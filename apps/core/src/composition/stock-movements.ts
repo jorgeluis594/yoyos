@@ -15,6 +15,7 @@ import { listStockMovements, type ListStockMovementsInput, type ListStockMovemen
 import { searchStockVariants } from "@core/src/features/products/application/search-stock-variants";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 import type { UserId } from "@shared/identity";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 
 /** An adjustment is one short transaction that may also serve waiting orders (initial values, adjustable). */
 const adjustmentTransaction: TransactionOptions = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 3000 };
@@ -26,8 +27,8 @@ const unavailable = (stage: RecordStage): RecordStockAdjustmentError => ({ code:
 const asRecordError = (failure: Readonly<{ code: string; errorCode?: string; message: string }>, stage: RecordStage): RecordStockAdjustmentError =>
   failure.errorCode === "INVALID_STORED_DATA" || failure.code === "INVALID_STORED_DATA" ? { code: "INVALID_STORED_DATA", message: failure.message, stage } : unavailable(stage);
 
-/** A failure of the engine's lock (or its main-warehouse lookup) keeps the `lock_stock` stage it had before the engine took the lock over. */
-const engineStage = (failure: object): RecordStage => "stage" in failure && (failure.stage === "lock_stock" || failure.stage === "main_warehouse") ? "lock_stock" : "apply_movements";
+/** A failure of the engine's lock keeps the `lock_stock` stage it had before the engine took the lock over. */
+const engineStage = (failure: object): RecordStage => "stage" in failure && failure.stage === "lock_stock" ? "lock_stock" : "apply_movements";
 
 function logFailure(input: RecordStockAdjustmentInput, userId: UserId, stage: string, errorCode: string, started: number, cause?: unknown) {
   log.error({ event: "stock_adjustment_failed", companyId: getCompanyId(), userId, adjustmentId: input.id, stage, errorCode,
@@ -43,8 +44,8 @@ export async function recordConfiguredStockAdjustment(input: RecordStockAdjustme
       transaction: (_companyId, work) => withinTransaction(work, adjustmentTransaction),
       insertAdjustment,
       // One engine call locks, plans and writes; it also reads each product's total so an addition keeps it in the safe range.
-      applyStockMovements: async (moves) => {
-        const applied = await applyStockMovements(moves, { productTotals: true });
+      applyStockMovements: async (warehouseId, moves) => {
+        const applied = await applyStockMovements(warehouseId, moves, { productTotals: true });
         return applied.success ? applied : err(asRecordError(applied.error, engineStage(applied.error)));
       },
       publishStockIncreased: async (event) => {
@@ -62,7 +63,7 @@ export async function recordConfiguredStockAdjustment(input: RecordStockAdjustme
   if (result.success) {
     const { movements, serving } = result.data;
     const durationMs = Math.round(performance.now() - started);
-    log.info({ event: "stock_adjustment_recorded", companyId: access.companyId, userId: access.userId, adjustmentId: input.id, lineCount: movements.length,
+    log.info({ event: "stock_adjustment_recorded", companyId: access.companyId, userId: access.userId, adjustmentId: input.id, warehouseId: input.warehouseId, lineCount: movements.length,
       increasedLines: movements.filter((move) => move.quantity > 0).length, decreasedLines: movements.filter((move) => move.quantity < 0).length,
       servedOrders: serving?.deducted ?? 0, serveCandidates: serving?.candidates ?? 0, serveBudgetExhausted: serving?.budgetExhausted ?? false, durationMs }, "stock_adjustment_recorded");
     if (serving && (serving.failed || serving.budgetExhausted)) log.warn({ event: "stock_adjustment_serving_incomplete", companyId: access.companyId, adjustmentId: input.id,
@@ -80,10 +81,10 @@ const readFailure = (stage: "orders" | "users", failure: Readonly<{ code: string
   return { code: failure.code === "INVALID_STORED_DATA" ? "INVALID_STORED_DATA" : "PERSISTENCE_UNAVAILABLE", message: "Unable to read stock movements" };
 };
 
-export function listConfiguredStockMovements(input: ListStockMovementsInput, access: ProductAccess) {
+export function listConfiguredStockMovements(input: ListStockMovementsInput, access: ProductAccess, scope: StockScope) {
   return listStockMovements(input, access, {
     pageSize: stockMovementPageSize,
-    readMovementPage,
+    readMovementPage: (criteria, companyId) => readMovementPage(scope, criteria, companyId),
     findOrderReferences: async (orderIds: readonly OrderId[]) => {
       const found = await findOrderReferences(orderIds);
       return found.success ? found : err(readFailure("orders", found.error));
@@ -95,4 +96,5 @@ export function listConfiguredStockMovements(input: ListStockMovementsInput, acc
   });
 }
 
-export const searchConfiguredStockVariants = (input: Readonly<{ search: string }>, access: ProductAccess) => searchStockVariants(input, access, { searchVariantsWithStock, productLimit: stockVariantSearchLimits.products });
+export const searchConfiguredStockVariants = (input: Readonly<{ search: string }>, access: ProductAccess, scope: StockScope) =>
+  searchStockVariants(input, access, { searchVariantsWithStock: (search, limit) => searchVariantsWithStock(scope, search, limit), productLimit: stockVariantSearchLimits.products });

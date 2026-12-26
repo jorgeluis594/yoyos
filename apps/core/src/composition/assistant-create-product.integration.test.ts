@@ -11,6 +11,8 @@ import { readWriteAudits } from "@core/src/features/assistants/infrastructure/wr
 import { touchConnection } from "@core/src/features/assistants/infrastructure/connection-access-repository";
 import { createCreateProductTool, type CreateProductToolInput } from "@core/src/features/assistants/presentation/tools/create-product-tool";
 import { createCreateProductCapabilities, createProductCapabilityPorts, type CreateProductCapabilityPorts } from "@core/src/composition/assistant-create-product-capabilities";
+import { branchesFeature } from "@core/src/features/business-features/domain/feature";
+import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { CreateProductInput } from "@core/src/features/assistants/application/create-product-by-assistant";
 
@@ -72,7 +74,7 @@ afterAll(async () => {
     await prisma.productCategory.deleteMany({});
     await prisma.image.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await systemPrisma.user.deleteMany({ where: { id: userId } });
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
@@ -132,7 +134,7 @@ describe("crear_producto with a real database", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const { deps } = toolWith({
-      create: async (input) => { const created = await createProductCapabilityPorts.create(input, userId); reached(); await gate; return created; },
+      create: async (input, _userId, stock) => { const created = await createProductCapabilityPorts.create(input, userId, stock); reached(); await gate; return created; },
     });
     const input = { key: `key-${randomUUID()}`, name: "Blusa retenida", description: null, hidden: false, categoryNames: [], photoLinks: [], options: [], variants: [{ values: [], price: "10", stock: 1 }] } satisfies CreateProductInput;
     const creating = deps.create(input, access);
@@ -191,4 +193,27 @@ describe("crear_producto with a real database", () => {
     expect(results.filter((result) => result.success)).toHaveLength(1);
     expect(results.find((result) => !result.success)).toMatchObject({ error: { code: "TWIN_CREATED" } });
   });
+});
+
+test("Crear producto without a warehouse puts the stock in the main branch's and says so", async () => {
+  const switches = createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
+  await switches.setFeature(companyId, branchesFeature, true);
+  await count(() => prisma.warehouse.create({ data: { id: randomUUID(), name: "Surco", nameKey: "surco" } }));
+  const { tool } = toolWith();
+  const run = async (input: CreateProductToolInput) => await count(async () => await tool.run(tool.inputSchema.parse(input), access)) as never as
+    { success: boolean; error?: { message: string }; data: { output: { avisos: string[] } } };
+
+  const unnamed = await run(blusa({ nombre: "Falda sin almacén" }));
+  expect(unnamed.data.output.avisos).toContain("El stock inicial quedó en el almacén Principal, el de la sucursal principal.");
+
+  const unknown = await run(blusa({ nombre: "Falda perdida", almacen: "Gamarra" }));
+  expect(unknown.error?.message).toBe('La tienda no tiene el almacén "Gamarra". Almacenes: Principal, Surco. No se creó nada.');
+  expect(await productsNamed("Falda perdida")).toBe(0);
+
+  const named = await run(blusa({ nombre: "Falda de Surco", almacen: "surco" }));
+  expect(named.data.output.avisos).toContain("El stock inicial quedó en el almacén Surco.");
+  const units = await count(() => prisma.warehouseStock.findMany({ where: { variant: { product: { name: "Falda de Surco" } } }, select: { quantity: true, warehouse: { select: { name: true } } } }));
+  expect(units.map((row) => [row.warehouse.name, Number(row.quantity)])).toEqual([["Surco", 2], ["Surco", 2]]);
+  // The cleanup deletes the company, which the switched-on feature would hold.
+  await switches.setFeature(companyId, branchesFeature, false);
 });

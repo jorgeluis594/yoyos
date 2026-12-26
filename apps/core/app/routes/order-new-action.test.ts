@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { RouterContextProvider, type ActionFunctionArgs } from "react-router";
 import { action, loader } from "@core/app/routes/order-new";
+import { branches } from "@core/src/features/branches/composition";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import resources from "@core/app/locales";
 import * as composition from "@core/src/features/orders/composition";
@@ -15,7 +16,7 @@ const input = { id: orderId, items: [{ variantId: "00000000-0000-4000-8000-00000
     destination: { districtCode: "040110", address: " Street ", instructions: null } }, expectedPrice: { amount: 8, currency: "PEN" } } };
 async function save(body: unknown) {
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin") } as unknown as ReadyAccess);
+  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin"), features: [] } as unknown as ReadyAccess);
   return action({ context, request: new Request("http://localhost/es-PE/orders/new", { method: "POST", body: new URLSearchParams({ order: JSON.stringify(body) }) }) } as ActionFunctionArgs);
 }
 afterEach(() => vi.restoreAllMocks());
@@ -80,12 +81,13 @@ test("the new-sale stock note promises the wait", () => {
 test("loads Nueva venta without searching the catalog", async () => {
   const search = vi.spyOn(composition.orders, "searchProducts");
   const settings = vi.spyOn(deliverySettings, "get").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "private" } } as never);
+  vi.spyOn(branches, "loadWorkplaces").mockResolvedValue({ success: true, data: { enabled: false } } as never);
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin") } as unknown as ReadyAccess);
+  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin"), features: [] } as unknown as ReadyAccess);
   const loaded = await loader({ context, request: new Request("http://localhost/es-PE/orders/new?search=cuaderno") } as never);
   expect(search).not.toHaveBeenCalled();
   expect(settings).toHaveBeenCalledOnce();
-  expect(loaded).toEqual({ base: "/es-PE/orders", orderId: expect.stringMatching(/^[0-9a-f-]{36}$/), currency: "PEN", settings: null, discountLimit: { kind: "unlimited" }, canConfigure: true, canCreateProducts: true });
+  expect(loaded).toEqual({ base: "/es-PE/orders", orderId: expect.stringMatching(/^[0-9a-f-]{36}$/), currency: "PEN", settings: null, discountLimit: { kind: "unlimited" }, canConfigure: true, canCreateProducts: true, saleBranch: { kind: "off" } });
   expect(loaded).not.toHaveProperty("products");
 });
 

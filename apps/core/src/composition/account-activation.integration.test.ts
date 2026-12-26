@@ -2,13 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
 import pg from "pg";
 import { afterAll, expect, test, vi } from "vitest";
-import type { CompanyId } from "@shared/identity";
 import { ok } from "@shared/functional";
 import express from "express";
 import { app } from "@core/src/app";
 import { loader as invitationsLoader } from "@core/app/routes/invitations";
 import { systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { createEventBusRuntime } from "@core/src/composition/event-bus";
+import { bootstrapEventHandlers, createMainPlaces } from "@core/src/composition/event-handlers";
+import { branches } from "@core/src/features/branches/composition";
+import { permissionsOf } from "@core/src/features/users";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { SendEmail } from "@core/src/shared/emails/application/send-email";
 import { checkActivation, createAccountSignupRouter } from "@core/src/composition/account-signups";
 import { createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -103,6 +107,7 @@ afterAll(async () => {
   await systemPrisma.user.deleteMany({ where: { email: { in: emails } } });
   for (const id of companies) await withTenantIsolation(id, async () => await systemPrisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT set_config('app.company_id', ${id}, true)`;
+    await tx.branch.deleteMany({ where: { companyId: id } });
     await tx.warehouse.deleteMany({ where: { companyId: id } });
     await tx.company.delete({ where: { id } });
   }));
@@ -123,6 +128,25 @@ test("activating verifies the email, creates the store in Peru with the person a
   expect(user.accounts).toMatchObject([{ providerId: "credential", accountId: user.id }]);
   expect(user.sessions).toHaveLength(1);
   expect(await signIn(email, password)).toBe(200);
+});
+
+test("the store of an activation gets its main branch and warehouse once the job runs, and its person sells there", async () => {
+  type Runtime = ReturnType<typeof createEventBusRuntime>;
+  const events = globalThis as typeof globalThis & { __yoyosEvents?: Runtime };
+  const runtime = createEventBusRuntime(true);
+  events.__yoyosEvents = runtime;
+  await runtime.provider.start();
+  const registered = await bootstrapEventHandlers(runtime.provider, [createMainPlaces])();
+  if (!registered.success) throw new Error(registered.error.message);
+  try {
+    const email = newEmail();
+    expect((await activate(await signUp({ email, name: "Rosa", storeName: newStoreName() }))).body).toEqual({ status: "activated" });
+    const user = await userOf(email);
+    const access = { companyId: user.companyId as CompanyId, userId: user.id as UserId, permissions: permissionsOf("admin"), features: [] };
+    await vi.waitFor(async () => expect((await branches.loadWorkplaces(access)).success).toBe(true), { timeout: 15_000 });
+    expect(await branches.loadWorkplaces(access)).toMatchObject({ success: true, data: {
+      sellsIn: [{ name: "Principal", isMain: true, warehouse: { name: "Principal" } }], warehouses: [{ name: "Principal" }] } });
+  } finally { await registered.data(); await runtime.provider.stop(); delete events.__yoyosEvents; }
 });
 
 test("opening the link several times does not spend it", async () => {

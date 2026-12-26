@@ -10,6 +10,8 @@ import type { EditorRow } from "@shared/product-variants";
 import { DeactivateDialog, DeleteDialog } from "@core/src/features/products/presentation/variant-detail-dialogs";
 import { deleteBlock, variantLabel, type VariantIntent, type VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import { VariantLabel, type LabelHandle } from "@core/src/features/products/presentation/variant-label";
+import { heldUnits, useWarehouseStock } from "@core/src/features/products/presentation/warehouse-stock";
+import { heldText } from "@core/src/features/products/presentation/warehouse-held";
 
 type Product = ProductDetailResponse["product"];
 type Body = Readonly<{ intent: "status"; status: "active" | "inactive" } | { intent: "delete" }>;
@@ -35,7 +37,8 @@ const hasPendingValues = (row: EditorRow) => row.original !== null && (row.sku !
 
 /** The actions of one saved variant in the panel: print its label, deactivate or activate it, delete it. Status and deletion are saved at once, with today's confirmations. */
 export function VariantActions({ config, row, disabled }: Readonly<{ config: VariantActionsConfig; row: EditorRow; disabled: boolean }>) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const stockByWarehouse = useWarehouseStock();
   const { product } = config;
   const fetcher = useFetcher<VariantOutcome>({ key: variantFetcherKey });
   const [confirming, setConfirming] = useState<"deactivate" | "delete" | null>(null);
@@ -60,8 +63,11 @@ export function VariantActions({ config, row, disabled }: Readonly<{ config: Var
 
   if (!variant || !row.id) return null;
   const original = row.original ?? row;
-  const shownVariant = { ...variant, stock: original.stock, status: row.status };
-  const block = deleteBlock(product, { ...variant, stock: original.stock, hasOrders: row.hasOrders });
+  // Units in any warehouse keep it from being deleted, also those the fields are not showing.
+  const held = heldUnits(stockByWarehouse?.data, row.id);
+  const units = Math.max(original.stock, held.reduce((total, warehouse) => total + warehouse.quantity, 0));
+  const shownVariant = { ...variant, stock: units, status: row.status };
+  const block = deleteBlock(product, { ...variant, stock: units, hasOrders: row.hasOrders });
   const inactive = row.status !== "active";
   const pendingIntent = busy ? sent?.intent : undefined;
   const lock = busy || disabled;
@@ -76,7 +82,7 @@ export function VariantActions({ config, row, disabled }: Readonly<{ config: Var
     window.print();
   }
   const blockText = block && (block.reason === "orders" ? t(inactive ? "variantDetail.blockedOrders" : "variantDetail.blockedOrdersDeactivate")
-    : block.reason === "stock" ? t(inactive ? "variantDetail.blockedStock" : "variantDetail.blockedStockDeactivate", { count: block.stock })
+    : block.reason === "stock" ? held.length > 0 ? heldText(t, i18n.language, { kind: "named", warehouses: [...held] }, !inactive) : t(inactive ? "variantDetail.blockedStock" : "variantDetail.blockedStockDeactivate", { count: block.stock })
     : t("variantDetail.blockedLast"));
 
   return <div className="grid gap-3 border-t border-border pt-4">

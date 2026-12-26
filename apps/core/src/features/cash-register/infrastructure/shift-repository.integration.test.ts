@@ -1,3 +1,4 @@
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { cashRegister } from "@core/src/features/cash-register/composition";
@@ -6,6 +7,7 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
+const actor = { permissions: permissionsOf("admin"), features: [] };
 const cleanups: (() => Promise<void>)[] = [];
 
 async function createStore() {
@@ -21,7 +23,7 @@ async function createStore() {
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   return { companyId, ana, luis };
@@ -29,7 +31,7 @@ async function createStore() {
 type Store = Awaited<ReturnType<typeof createStore>>;
 
 const open = (store: Store, userId: UserId, openingAmount: number, shiftId = randomUUID() as RegisterShiftId) =>
-  withTenantIsolation(store.companyId, () => cashRegister.openRegister({ shiftId, openingAmount }, { companyId: store.companyId, userId, currency: "PEN" }));
+  withTenantIsolation(store.companyId, () => cashRegister.openRegister({ shiftId, openingAmount, branchId: null }, { ...actor, companyId: store.companyId, userId, currency: "PEN" }));
 const shifts = (store: Store) => withTenantIsolation(store.companyId, async () => await prisma.registerShift.findMany());
 
 afterAll(async () => {
@@ -66,10 +68,10 @@ test("a company does not see another company's register", async () => {
   const opened = await open(store, store.ana, 50);
   if (!opened.success) throw new Error(opened.error.message);
   await withTenantIsolation(other.companyId, async () => {
-    expect(await cashRegister.findOpenShift()).toEqual({ success: true, data: null });
+    expect(await cashRegister.findOpenShift(null, { ...actor, companyId: other.companyId, userId: other.ana })).toEqual({ success: true, data: null });
     expect(await prisma.cashRegister.count()).toBe(0);
     expect(await prisma.registerShift.count()).toBe(0);
   });
   await expect(withTenantIsolation(other.companyId, async () => await withinTransaction(() => cashRegister.lockOpenShift(opened.data.id)))).resolves.toEqual({ success: true, data: null });
-  await withTenantIsolation(store.companyId, async () => expect(await cashRegister.findOpenShift()).toEqual({ success: true, data: opened.data }));
+  await withTenantIsolation(store.companyId, async () => expect(await cashRegister.findOpenShift(null, { ...actor, companyId: store.companyId, userId: store.ana })).toEqual({ success: true, data: opened.data }));
 });

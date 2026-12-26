@@ -25,8 +25,8 @@ export async function publishCatalog(companyId: string, subdomain = subdomainOf(
 export async function waitForMainWarehouse(companyId: string) {
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
-    const found = await withTenantIsolation(companyId, async () => await prisma.warehouse.findFirst({ where: { companyId, isMain: true }, select: { id: true } }));
-    if (found) return found.id;
+    const found = await withTenantIsolation(companyId, async () => await prisma.branch.findFirst({ where: { companyId, isMain: true }, select: { warehouseId: true } }));
+    if (found) return found.warehouseId;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`Main warehouse of company ${companyId} was not created within 10 s`);

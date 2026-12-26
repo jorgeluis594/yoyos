@@ -29,11 +29,23 @@ export { catalogResultLimit };
 
 const catalogKey = ["orders", "catalog"];
 
+/** Whose units the picker shows: the branch of a new sale or a saved order's warehouse; `null` reads what the person sees. */
+export type CatalogScope = Readonly<{ branchId: string }> | Readonly<{ orderId: string }> | null;
+
+/** The units these variants have in another branch, to read the lines of a sale again when its branch changes. */
+export const branchStockQuery = (variantIds: readonly string[], branchId: string) => ({
+  queryKey: ["orders", "line-stock", branchId, ...variantIds], staleTime: 0,
+  queryFn: ({ signal }: Readonly<{ signal: AbortSignal }>) =>
+    requestJson(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantIds.join(","), branchId })}`, orderCatalogSchema, { signal, headers: discountHeaders }),
+});
+
 /**
  * Debounced catalog search for the product picker: the answer of the latest search is shown, the previous results stay while a new
  * one loads, and only the empty text is kept (per `inStock`) until the catalog epoch changes. Nothing is requested while closed.
  */
-export function useCatalogSearch({ catalogEpoch, debounceMs = catalogSearchDebounceMs }: Readonly<{ catalogEpoch: number; debounceMs?: number }>): CatalogSearch {
+export function useCatalogSearch({ catalogEpoch, scope = null, debounceMs = catalogSearchDebounceMs }:
+  Readonly<{ catalogEpoch: number; scope?: CatalogScope; debounceMs?: number }>): CatalogSearch {
+  const scopeKey = scope === null ? null : "orderId" in scope ? `order:${scope.orderId}` : `branch:${scope.branchId}`;
   const [text, setTextState] = useState("");
   const [asked, setAsked] = useState("");
   const [inStock, setInStockState] = useState(false);
@@ -46,12 +58,12 @@ export function useCatalogSearch({ catalogEpoch, debounceMs = catalogSearchDebou
     return () => clearTimeout(timer);
   }, [isOpen, asked, query, debounceMs]);
   const { data, isFetching, isError, refetch } = useQuery({
-    queryKey: [...catalogKey, catalogEpoch, asked, inStock],
-    queryFn: ({ signal }) => requestJson(`/api/orders/catalog?${new URLSearchParams({ search: asked, ...(inStock ? { inStock: "true" } : {}) })}`, orderCatalogSchema, { signal, headers: discountHeaders }),
+    queryKey: [...catalogKey, catalogEpoch, asked, inStock, scopeKey],
+    queryFn: ({ signal }) => requestJson(`/api/orders/catalog?${new URLSearchParams({ search: asked, ...(inStock ? { inStock: "true" } : {}), ...scope })}`, orderCatalogSchema, { signal, headers: discountHeaders }),
     enabled: isOpen,
     ...(asked === "" ? { staleTime: Infinity, gcTime: Infinity } : {}),
     // The results of another epoch show old stock.
-    placeholderData: (previous, last) => last?.queryKey[2] === catalogEpoch ? previous : undefined,
+    placeholderData: (previous, last) => last?.queryKey[2] === catalogEpoch && last.queryKey[5] === scopeKey ? previous : undefined,
   });
   // The next page must not start from this one's stock.
   useEffect(() => () => queryClient.removeQueries({ queryKey: catalogKey }), [queryClient]);

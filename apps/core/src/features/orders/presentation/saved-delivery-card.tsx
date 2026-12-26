@@ -113,7 +113,7 @@ function FulfillmentFoot({ order, unsaved, busy, onFulfill }: Readonly<{ order: 
   const block = orderFulfillmentBlock(order, primary);
   const reason = block ? fulfillmentReason(block, primary, order, i18n.language) : null;
   const reasonText = unsaved ? t("orderView.status.saveFirst")
-    : block?.code === "PAYMENT_REQUIRED" ? t(`orderSaved.delivery.needsPayment.${primary}`) : reason ? t(reason.key, { items: reason.items }) : null;
+    : block?.code === "PAYMENT_REQUIRED" ? t(`orderSaved.delivery.needsPayment.${primary}`) : reason ? t(reason.key, { items: reason.items, warehouse: reason.warehouse }) : null;
   const blocked = reasonText !== null || busy;
   const shipped = order.deliveryStatus === "shipped" && order.shippedAt ? t("orderSaved.delivery.shippedOn", { date: full(order.shippedAt) }) : null;
   const note = reasonText ?? shipped;
@@ -200,6 +200,9 @@ export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onCh
           <dd className="min-w-0 text-right break-words">{row.value}{row.detail && <span className="block text-muted-foreground">{row.detail}</span>}</dd>
         </div>)}</dl>}
       <DispatchNoticeText state={state} />
+      {/* Where the goods are picked up, or will be; a cancelled order names no warehouse. */}
+      {order?.place?.warehouse && !order.cancelled && <p className="border-t pt-3.5 text-sm">
+        {t(order.stockDeducted ? "orderSaved.delivery.deductedFrom" : "orderSaved.delivery.leavesFrom", { warehouse: order.place.warehouse.name })}</p>}
       {order ? <FulfillmentFoot order={order} unsaved={unsaved} busy={busy} onFulfill={onFulfill} />
         : <DeliverOnSave checked={state.draft.deliverImmediately} invalid={coverMark} onChange={onDeliverImmediatelyChange} />}
       {feedback}

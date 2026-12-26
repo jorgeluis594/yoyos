@@ -14,6 +14,7 @@ import { matchingVariantsSql, pageSql, skuOwnerSql, vocabularyRowSchema, vocabul
 import { readProductInSnapshot } from "@core/src/features/products/infrastructure/repository";
 import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { seedSearchStore, storeA, storeB, type SearchStoreShape } from "@core/src/features/products/infrastructure/product-search-fixtures";
+import { mainStock } from "@core/tests/support/main-stock";
 
 /**
  * Performance check of technical design section 7.3. It seeds two large stores, so it only runs on request:
@@ -62,15 +63,16 @@ async function measureStore(companyId: string, products: number): Promise<{ prod
     const big = await withinTransaction(async () => ok(await prisma.$queryRaw<{ id: string; sku: string }[]>`SELECT p.id::text, v.sku FROM "Product" p JOIN "ProductVariant" v ON v."companyId" = p."companyId" AND v."productId" = p.id WHERE p."companyId" = ${companyId}::uuid AND p.name LIKE 'Catálogo completo%' LIMIT 1`));
     const hundred = big.success ? big.data[0]! : undefined;
     const detailStart = performance.now();
-    const detail = await withinTransaction(async () => readProductInSnapshot(hundred!.id as ProductId));
+    const detail = await withinTransaction(async () => readProductInSnapshot(hundred!.id as ProductId, (await mainStock()).scope));
     const detailMs = performance.now() - detailStart;
     expect(detail.success && detail.data?.product.variants.length).toBe(100);
+    const { scope } = await mainStock();
     return { products, measures: [
       { ...vocabularyMeasure, extra: { payloadBytes: Buffer.byteLength(JSON.stringify(rows)), rows: rows.length, zodParseMs: parseMs } },
-      await explain("page with all filters", pageSql(companyId, full)),
-      await explain("page filtered by value and stock, newest first", pageSql(companyId, filtered)),
-      await explain("text-only page sorted by name", pageSql(companyId, textOnly)),
-      await explain("matching variants of a full page", matchingVariantsSql(companyId, ids, filtered)),
+      await explain("page with all filters", pageSql(companyId, full, scope)),
+      await explain("page filtered by value and stock, newest first", pageSql(companyId, filtered, scope)),
+      await explain("text-only page sorted by name", pageSql(companyId, textOnly, scope)),
+      await explain("matching variants of a full page", matchingVariantsSql(companyId, ids, filtered, scope)),
       await explain("SKU owner of the 100-variant product", skuOwnerSql(companyId, hundred!.sku.toLowerCase())),
       { statement: "aggregate read of the 100-variant product (7 statements)", executionMs: detailMs, plan: "(Prisma queries; timed end to end)", sequentialScans: [], jit: false },
     ] };

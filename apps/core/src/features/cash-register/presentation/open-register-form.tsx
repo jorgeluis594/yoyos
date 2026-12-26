@@ -17,11 +17,15 @@ type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unver
  * «La caja está cerrada» with **Abrir caja**. One shift id lives as long as the form, so repeating a lost opening never creates a second shift.
  * The caller decides what replaces the form: it hears of the opened shift, of someone else's and of an answer it has to verify.
  */
-export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt }: Readonly<{
+export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onInDoubt, onBranchRefused }: Readonly<{
+  /** The branch whose register is opened; `null` while the business has no branches. */
+  branch?: Readonly<{ id: string; name: string }> | null;
   onOpened: (shift: OpenShiftJson) => void;
   onAlreadyOpen?: (details: ShiftAlreadyOpenJson) => void;
   /** Read the register again. Answering `true`, it was read and the form is still needed: nothing was saved. */
   onInDoubt: () => void | Promise<boolean | void>;
+  /** The person no longer sells in `branch`: opening its register again can never work, so the caller says it. */
+  onBranchRefused?: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const [typed, setTyped] = useState("");
@@ -38,7 +42,7 @@ export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt }: Readonl
     setSaid(null);
     setSaving(true);
     try {
-      const { shift } = await open.mutateAsync({ intent: "open", shiftId: shiftId.current ??= crypto.randomUUID(), openingAmount });
+      const { shift } = await open.mutateAsync({ intent: "open", shiftId: shiftId.current ??= crypto.randomUUID(), openingAmount, ...branch ? { branchId: branch.id } : {} });
       setSaving(false);
       onOpened(shift);
     } catch (error) {
@@ -51,6 +55,7 @@ export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt }: Readonl
     if (refusal.kind === "refused") {
       const { error } = refusal;
       if (error.code === "SHIFT_ALREADY_OPEN") { setSaid({ kind: "already_open", details: error }); onAlreadyOpen?.(error); return; }
+      if (error.code === "BRANCH_NOT_ALLOWED" && onBranchRefused) { onBranchRefused(); return; }
       // A shift that was already closed never opens again: the next attempt is a new shift.
       if (error.code === "SHIFT_ALREADY_CLOSED") { shiftId.current = null; setSaid({ kind: "shift_closed" }); return; }
       setSaid({ kind: error.code === "INVALID_AMOUNT" ? "invalid_amount" : "not_sent" });

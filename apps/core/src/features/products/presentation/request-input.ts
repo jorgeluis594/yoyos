@@ -49,7 +49,8 @@ function toNewVariant(variant: CreateProductRequest["variants"][number]): Create
   return photoId === undefined ? rest : { ...rest, photoId: photoId as ImageId };
 }
 
-export function toCreateInput(request: CreateProductRequest): CreateInput {
+/** The request without the warehouse of its stock, which the route resolves. */
+export function toCreateInput(request: CreateProductRequest): Omit<CreateInput, "warehouseId"> {
   const [first, ...rest] = request.variants.map(toNewVariant);
   return {
     id: request.id as ProductId, name: request.name, description: request.description, photoIds: request.photoIds as ImageId[], hidden: request.hidden,
@@ -58,7 +59,7 @@ export function toCreateInput(request: CreateProductRequest): CreateInput {
   };
 }
 
-export function toSaveInput(productId: ProductId, request: SaveProductRequest): SaveProductInput {
+export function toSaveInput(productId: ProductId, request: SaveProductRequest): Omit<SaveProductInput, "warehouseId"> {
   return {
     productId, structureVersion: request.structureVersion, name: request.name, description: request.description,
     ...request.photoIds === undefined ? {} : { photoIds: request.photoIds as ImageId[] },

@@ -1,7 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, brandHostHeaders, subdomainOf, test } from "@core/tests/e2e/fixtures";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("a report whose checkout name matches the sender of a read Yape of the order total is confirmed automatically", async ({ page, request }) => {
   const email = `wallet-auto-${crypto.randomUUID()}@example.test`;

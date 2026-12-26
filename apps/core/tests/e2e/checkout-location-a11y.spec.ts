@@ -33,7 +33,7 @@ async function fixture() {
     await prisma.company.create({ data: { id: companyId, name: "Tienda de ubicación", country: "PE", catalogSubdomain: subdomainOf(companyId) } });
     await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     const variant = { id: (await seedProduct({ name: "Cuaderno", variants: [{ attributes: { Color: "Azul" }, salePrice: 10, stock: 3 }] })).variantIds[0] };
-    const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] }, { companyId, userId });
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] }, { companyId, userId });
     if (!created.success) throw new Error("Order fixture failed");
   });
   const access = { companyId, userId };
@@ -66,7 +66,7 @@ async function fixture() {
         await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
       });
       await removeCompanyAppearance(companyId);
-      await withTenantIsolation(companyId, async () => { await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
+      await withTenantIsolation(companyId, async () => { await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
     },
   };
 }

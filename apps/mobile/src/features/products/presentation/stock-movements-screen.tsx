@@ -18,13 +18,16 @@ import {
 } from "../domain/stock-movement";
 import { ProductTopBar } from "./product-top-bar";
 import { useCan } from "@mobile/features/users/ui-composition";
-import { StockKindSheet, StockVariantFilterSheet } from "./stock-filter-sheets";
+import { StockKindSheet, StockVariantFilterSheet, StockWarehouseSheet } from "./stock-filter-sheets";
+import { useStockPlaces } from "./use-stock-places";
 import { StockMovementSheet, useActorText, useKindText } from "./stock-movement-sheet";
 import tokens from "../../../../../../docs/design-tokens.json";
 
-type Filters = Readonly<{ variantId: string | null; kind: MovementKindFilter | null }>;
-type Load = Readonly<{ status: "loading" | "ready" | "error" }>;
-const noFilters: Filters = { variantId: null, kind: null };
+type Filters = Readonly<{ variantId: string | null; kind: MovementKindFilter | null; warehouseId: string | null }>;
+type Load = Readonly<{ status: "loading" | "ready" | "error" | "lost" }>;
+const noFilters: Filters = { variantId: null, kind: null, warehouseId: null };
+const queryOf = (filters: Filters, page: number) => ({ page, ...(filters.variantId ? { variantId: filters.variantId } : {}),
+  ...(filters.kind ? { kind: filters.kind } : {}), ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}) });
 
 /** The history of stock movements: newest first, 20 per page. It keeps its filters, loaded rows and position while another screen is open above it. */
 export default function StockMovementsScreen() {
@@ -35,7 +38,8 @@ export default function StockMovementsScreen() {
   const params = useLocalSearchParams<{ variantId?: string; kind?: string; fresh?: string }>();
   const kindText = useKindText();
   const actorText = useActorText();
-  const [filters, setFilters] = useState<Filters>({ variantId: params.variantId ?? null, kind: isKindFilter(params.kind) ? params.kind : null });
+  const [filters, setFilters] = useState<Filters>({ variantId: params.variantId ?? null, kind: isKindFilter(params.kind) ? params.kind : null, warehouseId: null });
+  const places = useStockPlaces();
   const [items, setItems] = useState<readonly StockMovement[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
@@ -43,23 +47,33 @@ export default function StockMovementsScreen() {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [refreshing, setRefreshing] = useState(false);
   const [moreState, setMoreState] = useState<"idle" | "loading" | "error">("idle");
-  const [sheet, setSheet] = useState<"variant" | "kind" | null>(null);
+  const [sheet, setSheet] = useState<"variant" | "kind" | "warehouse" | null>(null);
   const [detail, setDetail] = useState<StockMovement | null>(null);
   const ticket = useRef(0);
+  const refreshPlaces = useRef(places.refresh);
+  useEffect(() => { refreshPlaces.current = places.refresh; }, [places.refresh]);
   const filtersRef = useRef(filters);
   useEffect(() => { filtersRef.current = filters; }, [filters]);
+
+  /** The filtered warehouse stopped being theirs: its rows go and the places are read again. */
+  const showLost = useCallback(() => { setItems([]); setLoad({ status: "lost" }); void refreshPlaces.current(); }, []);
 
   /** Page 1 replaces the list; `quiet` keeps the rows on screen while it loads (pull to refresh). */
   const loadFirst = useCallback(async (current: Filters, quiet: boolean) => {
     const mine = ++ticket.current;
     if (quiet) setRefreshing(true); else setLoad({ status: "loading" });
     setMoreState("idle");
-    const result = await stock.listStockMovements({ page: 1, ...(current.variantId ? { variantId: current.variantId } : {}), ...(current.kind ? { kind: current.kind } : {}) });
+    const result = await stock.listStockMovements(queryOf(current, 1));
     if (mine !== ticket.current) return;
     setRefreshing(false);
-    if (!result.success) { if (!quiet) { setItems([]); setLoad({ status: "error" }); } return; }
+    if (!result.success) {
+      // A lost warehouse drops the rows even on a pull to refresh.
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED") showLost();
+      else if (!quiet) { setItems([]); setLoad({ status: "error" }); }
+      return;
+    }
     setItems(result.data.items); setTotal(result.data.total); setPage(1); setFilterVariant(result.data.variant); setLoad({ status: "ready" });
-  }, []);
+  }, [showLost]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void loadFirst(filters, false); }, 0);
@@ -71,7 +85,7 @@ export default function StockMovementsScreen() {
   useEffect(() => {
     if (params.fresh === seenFresh.current) return;
     seenFresh.current = params.fresh;
-    if (filtersRef.current.variantId === null && filtersRef.current.kind === null) void loadFirst(noFilters, false);
+    if (Object.values(filtersRef.current).every((value) => value === null)) void loadFirst(noFilters, false);
     else setFilters(noFilters);
   }, [params.fresh, loadFirst]);
 
@@ -80,16 +94,24 @@ export default function StockMovementsScreen() {
     const current = filtersRef.current;
     const mine = ticket.current;
     setMoreState("loading");
-    const result = await stock.listStockMovements({ page: page + 1, ...(current.variantId ? { variantId: current.variantId } : {}), ...(current.kind ? { kind: current.kind } : {}) });
+    const result = await stock.listStockMovements(queryOf(current, page + 1));
     if (mine !== ticket.current) return;
-    if (!result.success) { setMoreState("error"); return; }
+    if (!result.success) {
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED") { setMoreState("idle"); showLost(); }
+      else setMoreState("error");
+      return;
+    }
     setItems((loaded) => appendPage(loaded, result.data.items)); setTotal(result.data.total); setPage(page + 1); setMoreState("idle");
   };
 
   const chooseVariant = (choice: VariantChoice) => { setSheet(null); setFilters((current) => ({ ...current, variantId: choice.variantId })); };
-  const filtered = filters.variantId !== null || filters.kind !== null;
+  const filtered = filters.variantId !== null || filters.kind !== null || filters.warehouseId !== null;
+  const warehouse = places.warehouses.find((candidate) => candidate.id === filters.warehouseId);
   const variantName = filterVariant ? variantLabel(filterVariant) : t("stockFilterVariant");
-  const newAdjustment = () => router.push({ pathname: "/products/stock-movements/new", params: filters.variantId && filterVariant ? { variantId: filters.variantId, search: filterVariant.productName } : {} });
+  const newAdjustment = () => router.push({ pathname: "/products/stock-movements/new", params: {
+    ...(filters.variantId && filterVariant ? { variantId: filters.variantId, search: filterVariant.productName } : {}),
+    ...(filters.warehouseId ? { warehouseId: filters.warehouseId } : {}),
+  } });
 
   const chip = (label: string, applied: boolean, open: () => void, clear: () => void) =>
     <View style={[styles.chip, { borderColor: applied ? theme.primary : theme.input, backgroundColor: applied ? theme.backgroundSelected : theme.background }]}>
@@ -102,14 +124,16 @@ export default function StockMovementsScreen() {
     </View>;
 
   const header = <View style={styles.filters}>
+    {places.enabled ? chip(warehouse?.name ?? t("stockWarehouse"), filters.warehouseId !== null, () => setSheet("warehouse"), () => setFilters((current) => ({ ...current, warehouseId: null }))) : null}
     {chip(filters.variantId ? variantName : t("stockFilterVariant"), filters.variantId !== null, () => setSheet("variant"), () => setFilters((current) => ({ ...current, variantId: null })))}
     {chip(filters.kind ? t(`stockKindOption_${filters.kind}`) : t("stockFilterKind"), filters.kind !== null, () => setSheet("kind"), () => setFilters((current) => ({ ...current, kind: null })))}
   </View>;
 
   const empty = load.status === "loading" ? <ScreenState status="loading" title={t("stockLoading")} />
     : load.status === "error" ? <ScreenState status="error" title={t("stockLoadError")} onRetry={() => void loadFirst(filters, false)} />
+    : load.status === "lost" ? <ScreenState status="error" title={t("stockWarehouseLost")} onRetry={() => setFilters((current) => ({ ...current, warehouseId: null }))} />
     : !filtered ? <ScreenState status="empty" title={t("stockEmpty")} action={canAdjust ? <Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button> : undefined} />
-    : filters.variantId && !filters.kind ? <ScreenState status="no-results" title={t("stockVariantEmpty")} action={canAdjust ? <Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button> : undefined} />
+    : filters.variantId && !filters.kind && !filters.warehouseId ? <ScreenState status="no-results" title={t("stockVariantEmpty")} action={canAdjust ? <Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button> : undefined} />
     : <ScreenState status="no-results" title={t("stockNoResults")} action={<Button variant="secondary" onPress={() => setFilters(noFilters)}>{t("stockClearFilters")}</Button>} />;
 
   const footer = load.status !== "ready" || items.length === 0 ? null
@@ -133,13 +157,14 @@ export default function StockMovementsScreen() {
         ListFooterComponent={footer}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => <Pressable accessibilityRole="button"
-          accessibilityLabel={`${variantLabel(item.variant)}. ${kindText(item)}. ${t("stockRowSummary", { quantity: signedQuantity(item.quantity), stock: item.resultingStock, date: movementDate(item.createdAt) })}. ${actorText(item.actor)}`}
+          accessibilityLabel={`${variantLabel(item.variant)}. ${kindText(item)}. ${t("stockRowSummary", { quantity: signedQuantity(item.quantity), stock: item.resultingStock, date: movementDate(item.createdAt) })}. ${item.warehouse ? `${item.warehouse.name}. ` : ""}${actorText(item.actor)}`}
           onPress={() => setDetail(item)}
           style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement, borderColor: theme.border }]}>
           <View style={styles.rowText}>
             <ThemedText style={styles.name}>{variantLabel(item.variant)}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">{kindText(item)}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">{movementDate(item.createdAt)}</ThemedText>
+            {item.warehouse ? <ThemedText type="small" themeColor="textSecondary">{item.warehouse.name}</ThemedText> : null}
           </View>
           <View style={styles.amounts}>
             <ThemedText style={[styles.quantity, item.quantity > 0 ? { color: theme.success } : null]}>{signedQuantity(item.quantity)}</ThemedText>
@@ -148,8 +173,9 @@ export default function StockMovementsScreen() {
         </Pressable>}
       />
     </View>
-    {sheet === "variant" ? <StockVariantFilterSheet onChoose={chooseVariant} onClose={() => setSheet(null)} /> : null}
+    {sheet === "variant" ? <StockVariantFilterSheet warehouseId={filters.warehouseId ?? undefined} onChoose={chooseVariant} onClose={() => setSheet(null)} /> : null}
     {sheet === "kind" ? <StockKindSheet value={filters.kind} onChoose={(kind) => { setSheet(null); setFilters((current) => ({ ...current, kind })); }} onClose={() => setSheet(null)} /> : null}
+    {sheet === "warehouse" ? <StockWarehouseSheet warehouses={places.warehouses} value={filters.warehouseId} onChoose={(warehouseId) => { setSheet(null); setFilters((current) => ({ ...current, warehouseId })); }} onClose={() => setSheet(null)} /> : null}
     {detail ? <StockMovementSheet movement={detail} onClose={() => setDetail(null)}
       onViewOrder={(id) => { setDetail(null); router.push({ pathname: "/products/stock-movements/order/[id]", params: { id } }); }} /> : null}
   </SafeAreaView></ThemedView>;

@@ -18,12 +18,13 @@ let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
 const person = (id: string, name: string, extra: Partial<TeamMember> = {}): TeamMember =>
-  ({ id, name, email: `${id}@example.test`, role: "seller", active: true, isSelf: false, hasAssistants: false, ...extra });
+  ({ id, name, email: `${id}@example.test`, role: "seller", active: true, isSelf: false, hasAssistants: false, branchIds: [], warehouseIds: [], ...extra });
 const team: TeamResponse = {
   members: [person("rosa", "Rosa Díaz", { role: "admin", isSelf: true }), person("ana", "Ana Pérez"), person("luis", "Luis Soto", { role: "admin", hasAssistants: true })],
-  invitations: [{ id: "00000000-0000-4000-8000-000000000001", email: "eva@gmail.com", role: "seller", expiresAt: "2026-12-29T15:00:00.000Z", expired: false },
-    { id: "00000000-0000-4000-8000-000000000002", email: "leo@gmail.com", role: "admin", expiresAt: "2026-12-01T15:00:00.000Z", expired: true }],
+  invitations: [{ id: "00000000-0000-4000-8000-000000000001", email: "eva@gmail.com", role: "seller", branchIds: [], warehouseIds: [], expiresAt: "2026-12-29T15:00:00.000Z", expired: false },
+    { id: "00000000-0000-4000-8000-000000000002", email: "leo@gmail.com", role: "admin", branchIds: [], warehouseIds: [], expiresAt: "2026-12-01T15:00:00.000Z", expired: true }],
   paymentReaderOffered: true,
+  places: null,
 };
 
 type Answer = () => Response | Promise<Response>;
@@ -55,7 +56,7 @@ test("the own row says Tú and has no actions", async () => {
   await mount();
   expect(rowOf("Rosa Díaz").textContent).toContain("Tú");
   expect(buttonsOf(rowOf("Rosa Díaz"))).toEqual([]);
-  expect(buttonsOf(rowOf("Ana Pérez"))).toEqual(["Cambiar rol", "Desactivar"]);
+  expect(buttonsOf(rowOf("Ana Pérez"))).toEqual(["Editar acceso", "Desactivar"]);
 });
 
 test("a deactivated person can only be reactivated", async () => {
@@ -72,7 +73,7 @@ test("an expired invitation stays listed", async () => {
 });
 
 test("alone in the team, says to invite", async () => {
-  await mount({}, { members: [team.members[0]!], invitations: [], paymentReaderOffered: false });
+  await mount({}, { members: [team.members[0]!], invitations: [], paymentReaderOffered: false, places: null });
   expect(container.textContent).toContain("Por ahora solo estás tú.");
   expect(container.textContent).not.toContain("Invitaciones pendientes");
 });
@@ -102,7 +103,7 @@ test("the payment reader sentence appears only for an administrator in a country
   expect(dialog().textContent).toContain(sentence);
   expect(dialog().textContent).toContain("Sus asistentes de IA se desconectarán.");
   await click(dialog(), "Mantener acceso");
-  await click(rowOf("Luis Soto"), "Cambiar rol");
+  await click(rowOf("Luis Soto"), "Editar acceso");
   expect(dialog().textContent).not.toContain(sentence);
   await act(async () => { dialog().querySelector<HTMLButtonElement>('button[role="radio"][value="seller"]')!.click(); });
   expect(dialog().textContent).toContain(sentence);
@@ -135,16 +136,16 @@ test("an answer that never came reloads the list before another action", async (
 
 test("the last administrator refusal is said and nothing changes", async () => {
   await mount({ role: refused("LAST_ADMINISTRATOR") });
-  await click(rowOf("Luis Soto"), "Cambiar rol");
+  await click(rowOf("Luis Soto"), "Editar acceso");
   await act(async () => { dialog().querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!.click(); });
-  await click(dialog(), "Guardar rol");
+  await click(dialog(), "Guardar acceso");
   expect(document.body.textContent).toContain("La tienda necesita al menos un administrador activo.");
 });
 
 test("saving the role the person already has changes nothing and says nothing", async () => {
   const sent = await mount();
-  await click(rowOf("Luis Soto"), "Cambiar rol");
-  await click(dialog(), "Guardar rol");
+  await click(rowOf("Luis Soto"), "Editar acceso");
+  await click(dialog(), "Guardar acceso");
   expect(sent("role")).toEqual([]);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
@@ -154,7 +155,7 @@ test("inviting an address already in the team offers to reactivate it", async ()
     invite: () => Response.json({ status: "already_in_team", member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "seller", active: false } }) });
   await click(container, "Invitar persona");
   await act(async () => { dialog().querySelector("form")!.requestSubmit(); });
-  expect(sent("invite")[0]!.body).toEqual({ email: "", role: "seller", language: "es" });
+  expect(sent("invite")[0]!.body).toEqual({ email: "", role: "seller", language: "es", branchIds: [], warehouseIds: [] });
   expect(dialog().textContent).toContain("El acceso de Ana Pérez está desactivado.");
   await click(dialog(), "Reactivar");
   expect(sent("access")).toEqual([{ url: "/api/team/members/ana/access", body: { active: true } }]);
@@ -180,11 +181,37 @@ test("a change after a failed re-read keeps the list while the new one is read",
     return loads === 2 ? lost() : new Promise<Response>((resolve) => { answer = () => resolve(Response.json(team)); });
   } });
   for (let change = 0; change < 2; change += 1) {
-    await click(rowOf("Luis Soto"), "Cambiar rol");
+    await click(rowOf("Luis Soto"), "Editar acceso");
     await act(async () => { dialog().querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!.click(); });
-    await click(dialog(), "Guardar rol");
+    await click(dialog(), "Guardar acceso");
   }
   expect(container.textContent).not.toContain("No pudimos cargar tu equipo.");
   await act(async () => answer());
   expect(rowOf("Luis Soto")).toBeDefined();
+});
+
+const places: NonNullable<TeamResponse["places"]> = {
+  branches: [{ id: "00000000-0000-4000-8000-00000000000a", name: "Principal", isMain: true }, { id: "00000000-0000-4000-8000-00000000000b", name: "Surco", isMain: false }],
+  warehouses: [{ id: "00000000-0000-4000-8000-00000000000c", name: "Principal" }],
+};
+
+test("with branches, each person shows where they work and a seller cannot be saved without one", async () => {
+  const sent = await mount({}, { ...team, places, members: [team.members[0]!, person("ana", "Ana Pérez", { branchIds: [places.branches[1]!.id] })] });
+  expect(rowOf("Rosa Díaz").textContent).toContain("Todas las sucursales");
+  expect(rowOf("Ana Pérez").textContent).toContain("Surco");
+  await click(rowOf("Ana Pérez"), "Editar acceso");
+  await act(async () => { dialog().querySelector<HTMLElement>('[role="checkbox"][aria-checked="true"]')!.click(); });
+  await click(dialog(), "Guardar acceso");
+  expect(dialog().textContent).toContain("Elige al menos una sucursal.");
+  expect(sent("role")).toEqual([]);
+});
+
+test("choosing almacenero takes the only warehouse and warns about the chats", async () => {
+  const sent = await mount({ role: () => Response.json({ member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "warehouse_keeper", active: true } }) },
+    { ...team, places });
+  await click(rowOf("Ana Pérez"), "Editar acceso");
+  await act(async () => { dialog().querySelector<HTMLButtonElement>('button[role="radio"][value="warehouse_keeper"]')!.click(); });
+  expect(dialog().textContent).toContain("WhatsApp");
+  await click(dialog(), "Guardar acceso");
+  expect(sent("role")[0]!.body).toEqual({ role: "warehouse_keeper", branchIds: [], warehouseIds: [places.warehouses[0]!.id] });
 });

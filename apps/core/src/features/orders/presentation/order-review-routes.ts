@@ -8,6 +8,7 @@ import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/sh
 import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { orders } from "@core/src/features/orders/composition";
+import { requestOrderPlace } from "@core/src/features/orders/presentation/order-place-json";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import type { ChangeSeq, OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderLinkActionId, OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
@@ -68,7 +69,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);
     const { review, order, changedMeanwhile, total, stockDue } = confirmed.data;
-    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) });
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(order.id, response) });
     return response.set("Cache-Control", "no-store").json(confirmOrderReviewResponseSchema.parse({ version: 1,
       review: { id: review.id, origin: review.origin, correctedItems: review.correctedItems, confirmedAt: review.confirmedAt.toISOString() },
       order: json, changedMeanwhile: changedMeanwhile.map((change) => changeJson(change, { discounts: readsDiscounts(request) })), total, stockDue: json.stockDue ?? null }));

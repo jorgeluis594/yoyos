@@ -33,7 +33,7 @@ async function company(name: string) {
   /** A pending checkout, optionally of a WhatsApp chat order that starts tied to its contact's empty customer. */
   async function pending(options: { chat?: boolean; billing?: unknown } = {}) {
     return withTenantIsolation(companyId, async () => {
-      const created = await orders.create({ pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: variantId as VariantId, quantity: 1 as PositiveInteger }] }, context);
+      const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: variantId as VariantId, quantity: 1 as PositiveInteger }] }, context);
       if (!created.success) throw new Error("Fixture creation failed");
       if (options.chat) {
         const customer = await withinTransaction(() => ensureCustomerForContact(contactId));
@@ -63,7 +63,7 @@ async function company(name: string) {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: sellerId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   }

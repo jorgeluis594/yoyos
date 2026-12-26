@@ -7,6 +7,7 @@ import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { listConfiguredStockMovements } from "@core/src/composition/stock-movements";
+import { offeredWarehouses, requireStockPlaces, requireStockScope } from "@core/app/stock-places";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { AdjustmentRow } from "@core/src/features/products/presentation/stock-adjustment-model";
 import { StockAdjustmentForm } from "@core/src/features/products/presentation/stock-adjustment-form";
@@ -25,23 +26,31 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const base = companyPath(url.pathname, company.country, "/products/stock-movements");
   const variantId = url.searchParams.get("variantId");
-  if (variantId === null || !uuid.test(variantId)) return { base, initialRows: [] as readonly AdjustmentRow[] };
+  const named = url.searchParams.get("warehouseId");
+  const places = await requireStockPlaces(context);
+  // A warehouse in the address that is not the person's refuses the page; with none named, their only one comes chosen.
+  const scope = requireStockScope(context, places, named, "record_adjustment");
+  const warehouses = offeredWarehouses(places);
+  const warehouseId = warehouses ? named ?? (warehouses.length === 1 ? warehouses[0]!.id : null) : null;
+  const opened = (initialRows: readonly AdjustmentRow[]) => ({ base, warehouses, warehouseId, initialRows });
+  if (variantId === null || !uuid.test(variantId)) return opened([]);
   try {
-    const result = await listConfiguredStockMovements({ variantId: variantId as VariantId, kind: null, page: 1 }, { companyId: company.id as CompanyId, userId: user.id as UserId });
-    if (!result.success || !result.data.variant) return { base, initialRows: [] as readonly AdjustmentRow[] };
+    const result = await listConfiguredStockMovements({ variantId: variantId as VariantId, kind: null, page: 1 },
+      { companyId: company.id as CompanyId, userId: user.id as UserId }, scope);
+    if (!result.success || !result.data.variant) return opened([]);
     const { variant, items } = result.data;
     const row: AdjustmentRow = { variantId: variant.id, productId: variant.productId, productName: variant.productName, optionValues: variant.optionValues, hasOptions: variant.optionValues.length > 0,
       stock: items[0]?.resultingStock ?? 0, status: variant.status, hidden: variant.productHidden, quantity: "", touched: false };
-    return { base, initialRows: [row] as readonly AdjustmentRow[] };
+    return opened([row]);
   } catch (cause) {
     log.error({ event: "unable_to_prepare_stock_adjustment", err: cause }, "unable_to_prepare_stock_adjustment");
-    return { base, initialRows: [] as readonly AdjustmentRow[] };
+    return opened([]);
   }
 }
 
 export default function StockAdjustmentNew() {
-  const { base, initialRows } = useLoaderData<typeof loader>();
-  return <StockAdjustmentForm base={base} initialRows={initialRows} />;
+  const { base, initialRows, warehouses, warehouseId } = useLoaderData<typeof loader>();
+  return <StockAdjustmentForm base={base} initialRows={initialRows} warehouses={warehouses} initialWarehouseId={warehouseId} />;
 }
 
 export function ErrorBoundary() {

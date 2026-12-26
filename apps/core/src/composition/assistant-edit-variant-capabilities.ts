@@ -7,7 +7,7 @@ import type { AssistantAccess } from "@core/src/features/assistants/application/
 import type { ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import type { RecordWrite, WriteTransaction } from "@core/src/features/assistants/application/product-write-ports";
 import {
-  editVariantByAssistant, editVariantTool, type EditVariantAnswerSource, type EditVariantError, type EditVariantFailure, type EditVariantRequest, type VariantEdited, type VariantStorefront,
+  editVariantByAssistant, editVariantTool, type EditVariantError, type EditVariantFailure, type EditVariantRequest, type VariantEdited, type VariantStorefront,
 } from "@core/src/features/assistants/application/edit-variant-by-assistant";
 import { diffVariantWrite, type AuditableVariant } from "@core/src/features/assistants/domain/write-diff-variant";
 import type { WriteIssue } from "@core/src/features/assistants/domain/write-issues";
@@ -15,10 +15,17 @@ import type { EditVariantToolDependencies } from "@core/src/features/assistants/
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
 import type { Display } from "@core/src/features/assistants/domain/order-projection";
 import { productNotFoundMessage, variantNotFoundMessage, writeAnswerFailureMessage, writeFailureMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
-import { variantAmbiguousMessage, variantWithoutOptionsMessage } from "@core/src/features/assistants/presentation/tools/edit-variant-texts";
+import { nothingChanged, variantAmbiguousMessage, variantWithoutOptionsMessage } from "@core/src/features/assistants/presentation/tools/edit-variant-texts";
 import { writeIssueLines } from "@core/src/features/assistants/presentation/tools/write-issue-texts";
 import { assistantWriteTransaction, recordWrite } from "@core/src/composition/assistant-write-transaction";
 import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
+import { readStorePlaces, storeStockScope, type ReadStorePlaces } from "@core/src/composition/assistant-places";
+import { placesReadFailure } from "@core/src/composition/assistant-branch-filter";
+import { writtenWarehouse } from "@core/src/features/assistants/domain/places";
+import { warehouseRefusalMessage } from "@core/src/features/assistants/presentation/tools/place-texts";
+import type { AssistantStock } from "@core/src/features/products/product-assistant-edit";
+import type { StockScope, WarehouseId } from "@core/src/features/products/domain/warehouse";
+import { products } from "@core/src/features/products/composition";
 import type { AssistantVariantEdit, AssistantVariantEdited, EditVariantForAssistantError } from "@core/src/features/products/application/edit-variant-for-assistant";
 import { toWriteIssues } from "@core/src/composition/assistant-write-issues";
 import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
@@ -32,7 +39,11 @@ type ReadError = Readonly<{ code: string; message: string }>;
 /** What the capability needs of products, catalog and the write framework; the real bindings are below, tests bind fakes. */
 export type EditVariantCapabilityPorts = Readonly<{
   /** The products feature's variant edit; runs inside the caller's transaction. */
-  edit: (input: AssistantVariantEdit, userId: AssistantAccess["userId"]) => Promise<Result<AssistantVariantEdited, EditVariantForAssistantError>>;
+  edit: (input: AssistantVariantEdit, userId: AssistantAccess["userId"], stock: AssistantStock) => Promise<Result<AssistantVariantEdited, EditVariantForAssistantError>>;
+  /** The store's branches and warehouses, read once per call and before the write transaction. */
+  readPlaces: ReadStorePlaces;
+  /** A product's units per warehouse; runs inside the write transaction. */
+  stockByWarehouse: (productId: ProductId, scope: StockScope) => ReturnType<typeof products.readStockByWarehouse>;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<StorefrontState, ReadError>>;
   transaction: WriteTransaction;
   recordWrite: RecordWrite;
@@ -177,9 +188,29 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
     }
   }
 
+  /**
+   * The warehouse the call writes, and what its figures add up: a new count is of one warehouse, so before and after show that warehouse; without a count
+   * they show the whole stock. `name` is set when the answer names it.
+   */
+  async function stockOf(request: EditVariantRequest, access: AssistantAccess): Promise<Result<Readonly<{ stock: AssistantStock; name?: string; everywhere?: StockScope }>, ToolRunError>> {
+    const places = await ports.readPlaces(access.companyId);
+    if (!places.success) return err(placesReadFailure(editVariantTool, access, places.error.code, writeFailureMessage));
+    if (request.changes.stock === undefined) {
+      return ok({ stock: { warehouseId: places.data.mainWarehouse.id as WarehouseId, scope: storeStockScope(places.data) } });
+    }
+    const found = writtenWarehouse(request.warehouse, places.data);
+    if (!found.ok) {
+      logRejected(access, "INVALID_INPUT", [`warehouse_${found.refusal.kind}`]);
+      return err({ code: "INVALID_INPUT", message: warehouseRefusalMessage(found.refusal, nothingChanged) });
+    }
+    const warehouseId = found.place.id as WarehouseId;
+    const counted = places.data.enabled ? { name: found.place.name, everywhere: storeStockScope(places.data) } : {};
+    return ok({ stock: { warehouseId, scope: [warehouseId] }, ...counted });
+  }
+
   return {
     appLink: ports.appLink,
-    async edit(request, access): Promise<Result<EditVariantAnswerSource, ToolRunError>> {
+    async edit(request, access) {
       const startedAt = Date.now();
       const rejected = (errorCode: string, reasons: readonly string[] = []) => logRejected(access, errorCode, reasons);
       if (request.ref.kind === "combination" && !uuid.test(request.ref.productId)) {
@@ -193,6 +224,8 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
         return err(issues === null ? { code: "FAILURE", message: writeFailureMessage } : toolError({ code: "INVALID_INPUT", message: "Invalid price", issues }));
       }
       const sent = prices.sent;
+      const warehouse = await stockOf(request, access);
+      if (!warehouse.success) return warehouse;
       let auditId: string | null = null;
       let edited: VariantEdited | null = null;
       const refusal: { issues: readonly AssistantWriteIssue[] | null } = { issues: null };
@@ -208,10 +241,19 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
               ...sent.price === undefined ? {} : { priceCents: sent.price }, ...sent.purchasePrice === undefined ? {} : { purchasePriceCents: sent.purchasePrice },
               ...changes.newSku === undefined ? {} : { sku: changes.newSku }, ...changes.stock === undefined ? {} : { stock: changes.stock }, ...changes.active === undefined ? {} : { active: changes.active },
             },
-          }, access.userId);
+          }, access.userId, warehouse.data.stock);
           if (!written.success) return err(failureOf(written.error, refusal));
-          edited = editedOf(written.data);
-          return ok(edited);
+          const { name, everywhere, stock } = warehouse.data;
+          let result: VariantEdited = { ...editedOf(written.data), ...name === undefined ? {} : { warehouse: { id: stock.warehouseId, name } } };
+          // The count is one warehouse's: the notice of a deactivation speaks of the units in all of them.
+          if (everywhere !== undefined && changes.active === false) {
+            const read = await ports.stockByWarehouse(written.data.product.id, everywhere);
+            if (!read.success) return err(unavailable);
+            const units = read.data.find((variant) => variant.variantId === written.data.after.id)?.units ?? [];
+            result = { ...result, unitsInAllWarehouses: units.reduce((sum, place) => sum + place.quantity, 0) };
+          }
+          edited = result;
+          return ok(result);
         },
       });
       if (!result.success && result.error.code === "INVALID_INPUT" && refusal.issues !== null) {
@@ -229,13 +271,15 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
       const { data } = result;
       if (data.changed) logWritten(access, data, auditId, startedAt);
       else log.info({ event: "assistant_product_write_unchanged", companyId: access.companyId, connectionId: access.connectionId, tool: editVariantTool, productId: data.product.id, variantId: data.before.id }, "assistant_product_write_unchanged");
-      return result;
+      return warehouse.data.name === undefined ? result : ok({ ...data, warehouse: warehouse.data.name });
     },
   };
 }
 
 export const editVariantToolDependencies: EditVariantToolDependencies = createEditVariantToolDependencies({
-  edit: (input, userId) => productAssistantVariant.edit(input, userId),
+  edit: (input, userId, stock) => productAssistantVariant.edit(input, userId, stock),
+  readPlaces: readStorePlaces,
+  stockByWarehouse: (productId, scope) => products.readStockByWarehouse(productId, scope),
   describe: (companyId) => catalogStorefront.describe(companyId),
   transaction: assistantWriteTransaction, recordWrite,
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),

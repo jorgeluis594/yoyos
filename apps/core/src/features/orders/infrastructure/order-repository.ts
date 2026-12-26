@@ -1,3 +1,5 @@
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { z } from "zod";
 import type { AdditionId } from "@core/src/features/orders/application/edit-order";
 import { transitDaysSchema } from "@shared/dispatch-days";
@@ -150,7 +152,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   if (!orderDiscounts) throw new InvalidStoredOrderError("Invalid stored order discounts");
   const transitDays = transitDaysSchema.nullable().safeParse(row.deliveryTransitDays);
   if (!transitDays.success) throw new InvalidStoredOrderError("Invalid stored delivery transit time");
-  const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
+  const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, branchId: row.branchId as BranchId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
@@ -158,6 +160,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,
     createdAt: row.createdAt, scheduledDispatchDate, deliveryTransitDays: transitDays.data, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
     delivery: delivery === null ? null : delivery.data, deliveryStatus: row.deliveryStatus, stockDeducted: row.stockDeducted, stockDeductedAt: row.stockDeductedAt,
+    stockWarehouseId: row.stockWarehouseId as WarehouseId | null,
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
     deliveryCost: row.deliveryCost === null ? null : { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
@@ -208,7 +211,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
   const items = [...order.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
   let inserting: string | null = null;
   try {
-    await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
+    await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, branchId: order.branchId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
       ...(source ? { chatId: source.chatId, customerId: source.customerId } : order.customerId ? { customerId: order.customerId } : {}),
       ...(order.billing ? { billing: order.billing } : {}),
       ...(order.inStore ? { registerShiftId: order.inStore.shiftId, cashierId: order.inStore.cashierId } : {}),
@@ -392,10 +395,11 @@ export async function setTaxSubmissionLock(id: OrderId, companyId: CompanyId, lo
 }
 
 /** The deduction time is written once: a time already stored (the first deduction) is never moved. Every item ends at its full quantity, also when only a pending part was deducted. */
-export async function saveStockDeduction(id: OrderId, companyId: CompanyId, stockDeductedAt: Date, operation?: string) {
+export async function saveStockDeduction(id: OrderId, companyId: CompanyId, stockDeductedAt: Date, warehouseId: WarehouseId, operation?: string) {
   requireActiveTransaction(companyId);
   try {
-    const updated = await prisma.$executeRaw`WITH marked AS (UPDATE "Order" SET "stockDeducted" = true, "stockDeductedAt" = COALESCE("stockDeductedAt", ${stockDeductedAt}::timestamptz)
+    const updated = await prisma.$executeRaw`WITH marked AS (UPDATE "Order" SET "stockDeducted" = true, "stockDeductedAt" = COALESCE("stockDeductedAt", ${stockDeductedAt}::timestamptz),
+        "stockWarehouseId" = CASE WHEN "stockDeducted" THEN "stockWarehouseId" ELSE ${warehouseId}::uuid END
       WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid AND (NOT "stockDeducted" OR EXISTS (SELECT 1 FROM "OrderItem" i WHERE i."companyId" = ${companyId}::uuid AND i."orderId" = ${id}::uuid AND i."stockDeductedQuantity" < i.quantity))
       RETURNING id),
       settled AS (UPDATE "OrderItem" i SET "stockDeductedQuantity" = i.quantity FROM marked WHERE i."companyId" = ${companyId}::uuid AND i."orderId" = marked.id AND i."stockDeductedQuantity" <> i.quantity RETURNING i.id)
@@ -623,6 +627,7 @@ function aggregatePredicates(criteria: AggregateCriteria, companyId: CompanyId) 
   if (criteria.deliveries) predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN (${Prisma.join(criteria.deliveries)})`);
   if (criteria.methods) predicates.push(Prisma.sql`o.delivery ->> 'method' IN (${Prisma.join(criteria.methods)})`);
   if (criteria.sources) predicates.push(Prisma.sql`(${Prisma.join(criteria.sources.map((source) => sourcePredicates[source]), " OR ")})`);
+  if (criteria.branchIds) predicates.push(Prisma.sql`o."branchId" IN (${Prisma.join(criteria.branchIds.map((id) => Prisma.sql`${id}::uuid`))})`);
   if (criteria.categoryId) predicates.push(Prisma.sql`EXISTS (SELECT 1 FROM "OrderItem" i
     JOIN "ProductVariant" v ON v."companyId" = i."companyId" AND v.id = i."variantId"
     JOIN "ProductCategoryAssignment" a ON a."companyId" = v."companyId" AND a."productId" = v."productId"
@@ -734,7 +739,7 @@ export async function summarizeUnpaidOrders(criteria: AggregateCriteria, company
 }
 
 const dispatchCandidateRow = z.object({
-  id: z.uuid(), number: z.string().regex(/^\d+$/), createdAt: z.date(), scheduledDispatchDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), stockDeducted: z.boolean(),
+  id: z.uuid(), warehouseId: z.uuid(), number: z.string().regex(/^\d+$/), createdAt: z.date(), scheduledDispatchDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), stockDeducted: z.boolean(),
   total: z.string().regex(/^\d+(\.\d+)?$/), currency: z.string(), method: z.enum(["home", "agency", "store"]).nullable(), hasReportedPayment: z.boolean(),
   items: z.array(z.object({ variantId: z.uuid(), quantity: z.number().int().positive().safe(), deducted: z.number().int().nonnegative().safe() })).min(1),
   payments: z.array(z.object({ amount: z.number().positive().finite(), currency: z.string(), deductStockIfPartial: z.boolean() })),
@@ -747,12 +752,14 @@ const dispatchCandidateRow = z.object({
 export async function findDispatchCandidates(through: DispatchDate, criteria: AggregateCriteria, max: number, companyId: CompanyId) {
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
-    const raw = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT o.id, o.number::text AS number, o."createdAt", o."scheduledDispatchDate"::text AS "scheduledDispatchDate",
+    const raw = await prisma.$queryRaw<unknown[]>(Prisma.sql`${branchWarehouses(companyId)} SELECT o.id, o.number::text AS number, o."createdAt", o."scheduledDispatchDate"::text AS "scheduledDispatchDate",
       o."stockDeducted", o.total::text AS total, o.currency, o.delivery ->> 'method' AS method, pay.reported AS "hasReportedPayment",
+      CASE WHEN o."stockDeducted" THEN o."stockWarehouseId" ELSE place."warehouseId" END AS "warehouseId",
       (SELECT coalesce(json_agg(json_build_object('variantId', i."variantId", 'quantity', i.quantity, 'deducted', i."stockDeductedQuantity") ORDER BY i.id), '[]'::json)
          FROM "OrderItem" i WHERE i."companyId" = o."companyId" AND i."orderId" = o.id) AS items,
       pay.confirmed AS payments
       FROM "Order" o
+      JOIN place ON place."branchId" = o."branchId"
       LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
       CROSS JOIN LATERAL (SELECT coalesce(json_agg(json_build_object('amount', p.amount, 'currency', p.currency, 'deductStockIfPartial', p."deductStockIfPartial") ORDER BY p.id)
           FILTER (WHERE p.status = 'confirmed'), '[]'::json) AS confirmed, coalesce(bool_or(p.status = 'reported'), false) AS reported
@@ -773,7 +780,7 @@ export async function findDispatchCandidates(through: DispatchDate, criteria: Ag
       return { id: parsed.data.id as OrderId, createdAt: parsed.data.createdAt, cancelled: false, stockDeducted: parsed.data.stockDeducted, deliveryStatus: "pending",
         total: { amount: Number(parsed.data.total), currency }, items: [line(first), ...rest.map(line)],
         confirmedPayments: parsed.data.payments.map((payment) => ({ amount: { amount: payment.amount, currency }, deductStockIfPartial: payment.deductStockIfPartial })),
-        number: number.data, scheduledDispatchDate: date.data, deliveryMethod: parsed.data.method, hasReportedPayment: parsed.data.hasReportedPayment };
+        warehouseId: parsed.data.warehouseId as WarehouseId, number: number.data, scheduledDispatchDate: date.data, deliveryMethod: parsed.data.method, hasReportedPayment: parsed.data.hasReportedPayment };
     });
     return ok<readonly DispatchCandidate[] | "too_many">(candidates);
   } catch (cause) {
@@ -1181,9 +1188,18 @@ export async function findOrderNumbers(ids: readonly OrderId[]) {
 
 
 /**
- * The due-and-fit rule in SQL, for an order aliased `o`, as two branches: an undeducted order that is paid enough
- * (first line repeats the `Order_undeducted_pending_idx` predicate with the same literals), or a deducted order with pending lines
- * (probed through the `(companyId, orderId, variantId)` unique index). Both require every pending unit to fit; the three stock queries and the definer function share it.
+ * The warehouse of each branch of the company, resolved once per statement: the view is the only SQL that knows the feature.
+ * Prefixes a statement, which left-joins `place` to reach the warehouse of an order not yet deducted: a plain join lets the planner drive from
+ * `branchId` over every order of the branch instead of from the partial index of the undeducted ones.
+ */
+const branchWarehouses = (companyId: CompanyId) => Prisma.sql`WITH place AS MATERIALIZED (
+  SELECT "branchId", "warehouseId" FROM "BranchStockWarehouse" WHERE "companyId" = ${companyId}::uuid)`;
+
+/**
+ * The due-and-fit rule in SQL, for an order aliased `o`, as two branches: an undeducted order that is paid enough, against the warehouse of its branch
+ * (first line repeats the `Order_undeducted_pending_idx` predicate with the same literals), or a deducted order with pending lines, against the warehouse
+ * it was deducted from (probed through the `(companyId, orderId, variantId)` unique index). Both require every pending unit to fit; the three stock queries
+ * and the definer function share it.
  */
 const undeductedDueAndFit = Prisma.sql`NOT o."stockDeducted" AND NOT o.cancelled AND o."deliveryStatus" = 'pending'
   AND (
@@ -1192,24 +1208,29 @@ const undeductedDueAndFit = Prisma.sql`NOT o."stockDeducted" AND NOT o.cancelled
     OR EXISTS (SELECT 1 FROM "Payment" p WHERE p."companyId" = o."companyId" AND p."orderId" = o.id
        AND p.status = 'confirmed' AND p."deductStockIfPartial")
   )
-  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN ("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")
-         ON s."variantId" = i."variantId" AND s."companyId" = i."companyId"
+  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN "WarehouseStock" s
+         ON s."companyId" = i."companyId" AND s."variantId" = i."variantId" AND s."warehouseId" = place."warehouseId"
        WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND coalesce(s.quantity, 0) < i.quantity)`;
 const pendingDueAndFit = Prisma.sql`o."stockDeducted" AND NOT o.cancelled AND o."deliveryStatus" = 'pending'
   AND EXISTS (SELECT 1 FROM "OrderItem" u WHERE u."companyId" = o."companyId" AND u."orderId" = o.id AND u."stockDeductedQuantity" < u.quantity)
-  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN ("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")
-         ON s."variantId" = i."variantId" AND s."companyId" = i."companyId"
+  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN "WarehouseStock" s
+         ON s."companyId" = i."companyId" AND s."variantId" = i."variantId" AND s."warehouseId" = o."stockWarehouseId"
        WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND i."stockDeductedQuantity" < i.quantity
          AND coalesce(s.quantity, 0) < i.quantity - i."stockDeductedQuantity")`;
-/** Oldest first; the branches are unioned instead of OR-ed so the first keeps its partial index. `filter` is a condition on `o`. */
-const dueAndFitIds = (companyId: CompanyId, filter: Prisma.Sql, limit: number) => Prisma.sql`SELECT id FROM (
-  SELECT o.id, o."createdAt" FROM "Order" o WHERE o."companyId" = ${companyId}::uuid AND ${filter} AND ${undeductedDueAndFit}
+/**
+ * Oldest first; the branches are unioned instead of OR-ed so the first keeps its partial index. `filter` is a condition on `o`;
+ * `warehouseId` keeps only the orders that take their stock from it, before the limit.
+ */
+const dueAndFitIds = (companyId: CompanyId, filter: Prisma.Sql, limit: number, warehouseId?: WarehouseId) => Prisma.sql`${branchWarehouses(companyId)} SELECT id FROM (
+  SELECT o.id, o."createdAt" FROM "Order" o LEFT JOIN place ON place."branchId" = o."branchId"
+    WHERE o."companyId" = ${companyId}::uuid AND ${filter} ${warehouseId ? Prisma.sql`AND coalesce(place."warehouseId" = ${warehouseId}::uuid, false)` : Prisma.empty} AND ${undeductedDueAndFit}
   UNION ALL
-  SELECT o.id, o."createdAt" FROM "Order" o WHERE o."companyId" = ${companyId}::uuid AND ${filter} AND ${pendingDueAndFit}
+  SELECT o.id, o."createdAt" FROM "Order" o
+    WHERE o."companyId" = ${companyId}::uuid AND ${filter} ${warehouseId ? Prisma.sql`AND o."stockWarehouseId" = ${warehouseId}::uuid` : Prisma.empty} AND ${pendingDueAndFit}
 ) due ORDER BY "createdAt", id LIMIT ${limit}`;
 
 const stockOrderRow = z.object({
-  id: z.uuid(), createdAt: z.date(), cancelled: z.boolean(), stockDeducted: z.boolean(), deliveryStatus: z.enum(["pending", "shipped", "delivered"]),
+  id: z.uuid(), warehouseId: z.uuid(), createdAt: z.date(), cancelled: z.boolean(), stockDeducted: z.boolean(), deliveryStatus: z.enum(["pending", "shipped", "delivered"]),
   total: z.string().regex(/^\d+(\.\d+)?$/), currency: z.string(),
   items: z.array(z.object({ variantId: z.uuid(), quantity: z.number().int().positive().safe(), deducted: z.number().int().nonnegative().safe() })).min(1),
   payments: z.array(z.object({ amount: z.number().positive().finite(), currency: z.string(), deductStockIfPartial: z.boolean() })),
@@ -1220,11 +1241,13 @@ export async function loadStockOrders(ids: readonly OrderId[], companyId: Compan
   requireActiveTransaction(companyId);
   try {
     const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id, o."createdAt", o.cancelled, o."stockDeducted", o."deliveryStatus", o.total::text AS total, o.currency,
+      CASE WHEN o."stockDeducted" THEN o."stockWarehouseId" ELSE v."warehouseId" END AS "warehouseId",
       (SELECT coalesce(json_agg(json_build_object('variantId', i."variantId", 'quantity', i.quantity, 'deducted', i."stockDeductedQuantity") ORDER BY i.id), '[]'::json)
          FROM "OrderItem" i WHERE i."companyId" = o."companyId" AND i."orderId" = o.id) AS items,
       (SELECT coalesce(json_agg(json_build_object('amount', p.amount, 'currency', p.currency, 'deductStockIfPartial', p."deductStockIfPartial") ORDER BY p.id), '[]'::json)
          FROM "Payment" p WHERE p."companyId" = o."companyId" AND p."orderId" = o.id AND p.status = 'confirmed') AS payments
-      FROM "Order" o WHERE o."companyId" = ${companyId}::uuid AND o.id = ANY(${[...ids]}::uuid[])`;
+      FROM "Order" o JOIN "BranchStockWarehouse" v ON v."companyId" = o."companyId" AND v."branchId" = o."branchId"
+      WHERE o."companyId" = ${companyId}::uuid AND o.id = ANY(${[...ids]}::uuid[])`;
     return ok(rows.map((raw): StockOrderRow => {
       const id = (raw as { id: string }).id as OrderId;
       const parsed = stockOrderRow.safeParse(raw);
@@ -1232,7 +1255,7 @@ export async function loadStockOrders(ids: readonly OrderId[], companyId: Compan
       if (!parsed.success || !first || !isCurrency(parsed.data.currency) || parsed.data.payments.some((payment) => payment.currency !== parsed.data.currency)) return { ok: false, id };
       const currency = parsed.data.currency;
       const line = (item: typeof first) => ({ variantId: item.variantId as VariantId, quantity: item.quantity as PositiveInteger, deducted: item.deducted as NonNegativeInteger });
-      return { ok: true, order: { id, createdAt: parsed.data.createdAt, cancelled: parsed.data.cancelled, stockDeducted: parsed.data.stockDeducted,
+      return { ok: true, order: { id, warehouseId: parsed.data.warehouseId as WarehouseId, createdAt: parsed.data.createdAt, cancelled: parsed.data.cancelled, stockDeducted: parsed.data.stockDeducted,
         deliveryStatus: parsed.data.deliveryStatus, total: { amount: Number(parsed.data.total), currency }, items: [line(first), ...rest.map(line)],
         confirmedPayments: parsed.data.payments.map((payment) => ({ amount: { amount: payment.amount, currency }, deductStockIfPartial: payment.deductStockIfPartial })) } };
     }));
@@ -1253,10 +1276,11 @@ export async function lockOrdersSkipLocked(ids: readonly OrderId[], companyId: C
  * One statement; returns how many orders it marked. Every item of those orders ends at its full quantity. A deduction time already stored (the first deduction) is never moved.
  * Like `saveStockDeduction`, an order already deducted with no pending line is not marked again, so a repeated mark answers 0.
  */
-export async function saveStockDeductions(ids: readonly OrderId[], companyId: CompanyId, stockDeductedAt: Date): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
+export async function saveStockDeductions(ids: readonly OrderId[], companyId: CompanyId, stockDeductedAt: Date, warehouseId: WarehouseId): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
   requireActiveTransaction(companyId);
   try {
-    return ok(await prisma.$executeRaw`WITH marked AS (UPDATE "Order" SET "stockDeducted" = true, "stockDeductedAt" = COALESCE("stockDeductedAt", ${stockDeductedAt}::timestamptz)
+    return ok(await prisma.$executeRaw`WITH marked AS (UPDATE "Order" SET "stockDeducted" = true, "stockDeductedAt" = COALESCE("stockDeductedAt", ${stockDeductedAt}::timestamptz),
+        "stockWarehouseId" = CASE WHEN "stockDeducted" THEN "stockWarehouseId" ELSE ${warehouseId}::uuid END
       WHERE "companyId" = ${companyId}::uuid AND id = ANY(${[...ids]}::uuid[])
         AND (NOT "stockDeducted" OR EXISTS (SELECT 1 FROM "OrderItem" u WHERE u."companyId" = "Order"."companyId" AND u."orderId" = "Order".id AND u."stockDeductedQuantity" < u.quantity))
       RETURNING id),
@@ -1275,12 +1299,12 @@ export async function saveLineDeductions(orderId: OrderId, companyId: CompanyId,
   } catch (cause) { return err(persistenceFailureResult(cause, "Unable to save line deductions")); }
 }
 
-/** Orders of the company with an item on one of these variants that are due and now fit, oldest first. Walks the partial index. */
-export async function listWaitingOrderIds(companyId: CompanyId, variantIds: readonly VariantId[], limit: number): Promise<Result<readonly OrderId[], TransactionEndingError | ContainedFailure>> {
+/** Orders of one warehouse with an item on one of these variants that are due and now fit there, oldest first. Walks the partial index. */
+export async function listWaitingOrderIds(companyId: CompanyId, warehouseId: WarehouseId, variantIds: readonly VariantId[], limit: number): Promise<Result<readonly OrderId[], TransactionEndingError | ContainedFailure>> {
   requireActiveTransaction(companyId);
   try {
     const rows = await prisma.$queryRaw<{ id: string }[]>(dueAndFitIds(companyId,
-      Prisma.sql`EXISTS (SELECT 1 FROM "OrderItem" w WHERE w."companyId" = o."companyId" AND w."orderId" = o.id AND w."variantId" = ANY(${[...variantIds]}::uuid[]))`, limit));
+      Prisma.sql`EXISTS (SELECT 1 FROM "OrderItem" w WHERE w."companyId" = o."companyId" AND w."orderId" = o.id AND w."variantId" = ANY(${[...variantIds]}::uuid[]))`, limit, warehouseId));
     return ok(rows.map((row) => row.id as OrderId));
   } catch (cause) { return err(persistenceFailureResult(cause, "Unable to list waiting orders")); }
 }

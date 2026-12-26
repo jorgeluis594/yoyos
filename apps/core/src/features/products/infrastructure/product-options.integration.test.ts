@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { toProductDetailResponse } from "@core/src/features/products/presentation/product-presenter";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
-import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { productEditing, productRepository } from "@core/tests/support/main-stock";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -18,7 +17,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });

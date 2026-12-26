@@ -6,6 +6,10 @@ import ProductScreen from './product-screen';
 import { sellerPermissions } from '@mobile/features/users/application/permissions.fixture';
 
 const mockLoad = jest.fn();
+// Branches off: every screen is the one of a business with one warehouse.
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
+  state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
+}) }));
 jest.mock('@mobile/features/products/composition', () => ({ products: { loadProduct: (id: string) => mockLoad(id) } }));
 jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ productId: 'p1' }),

@@ -259,7 +259,7 @@ function sampleDispatchOutput(count: number): z.output<typeof searchOutput> {
     pedidos: Array.from({ length: count }, (_, index) => ({
       grupo: "Atrasados" as const, numero: `#${1000 + index}`, cliente: long(200, "Ana "), modalidad: "Agencia" as const, courier: long(80, "Olva "), destino: long(300, "Calle "),
       despacho_programado: "28/10/2026", estado_pago: "Pago pendiente" as const, por_cobrar: "S/ 99,999,999.00", pago_por_revisar: true as const,
-      preparacion: { listo: false, texto: `Para enviar falta stock de ${long(120, "Camisa (M · Azul), ")}.` }, enlace: sampleSummary(index).enlace,
+      preparacion: { listo: false, texto: `Para enviar falta stock de ${long(120, "Camisa (M · Azul), ")} en el almacén ${long(60, "A")}.` }, enlace: sampleSummary(index).enlace,
     })),
   };
 }
@@ -282,6 +282,6 @@ function sampleOrderOutput(itemCount: number, paymentCount: number): z.output<ty
       estado: "Rechazado" as const, fecha: "30/10/2026 10:42", monto: "S/ 99,999,999.00", metodo: long(40, "Banco "), con_comprobante: true as const, motivo: long(maxRejectionReason, "Monto incorrecto "),
     })),
     entrega: { modalidad: "Agencia", destino: long(400, "Agencia "), courier: long(80, "Olva "), destinatario: long(200, "Ana "), telefono: "termina en 789", punto_de_recojo: long(100) },
-    stock: "Esperando stock", preparacion: { listo: false, texto: `Para enviar falta stock de ${long(300, "Camisa (M · Azul), ")}.` },
+    stock: "Esperando stock", preparacion: { listo: false, texto: `Para enviar falta stock de ${long(300, "Camisa (M · Azul), ")} en el almacén ${long(60, "A")}.` },
   };
 }

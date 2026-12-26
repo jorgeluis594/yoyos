@@ -2,7 +2,7 @@ import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import type { DispatchDate } from "@shared/dispatch-date";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { describeStockDue, isStockDeductionDue, toStockOrder, type StockDue, type StockOrder, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
+import { describeStockDue, isStockDeductionDue, toStockOrder, type StockDue, type StockFacts, type StockOrder, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 
 export const DISPATCH_PAGE_SIZE = 20;
@@ -12,7 +12,7 @@ export type DispatchCandidate = StockOrder & Readonly<{
   number: OrderNumber; scheduledDispatchDate: DispatchDate;
   deliveryMethod: "home" | "agency" | "store" | null; hasReportedPayment: boolean }>;
 /** What readiness reads of an order: a candidate without the fields only the queue's ordering uses. */
-export type ReadinessSubject = Omit<DispatchCandidate, "number" | "scheduledDispatchDate">;
+export type ReadinessSubject = StockFacts & Pick<DispatchCandidate, "deliveryMethod" | "hasReportedPayment">;
 export type DispatchStock = Readonly<{ stockDue: StockDue | null; shortAtCurrentStock: readonly VariantId[] }>;
 export type DispatchReadiness =
   | Readonly<{ kind: "ready"; operation: "ship" | "deliver" }>
@@ -28,16 +28,16 @@ export type OrderedDispatchQueue = Readonly<{ members: readonly (ClassifiedCandi
 /** The shared fulfillment rule reads the due stock as plain arrays; copying keeps this domain free of the transport contract. */
 const mutableStockDue = (due: StockDue | null) => due?.kind === "waiting" || due?.kind === "partial_waiting" ? { kind: due.kind, shortItems: [...due.shortItems] } : due;
 const cents = (amount: number) => Math.round(amount * 100);
-const confirmedCents = (order: StockOrder) => order.confirmedPayments.reduce((sum, payment) => sum + cents(payment.amount.amount), 0);
+const confirmedCents = (order: StockFacts) => order.confirmedPayments.reduce((sum, payment) => sum + cents(payment.amount.amount), 0);
 
 /** The orders whose items must be compared with current stock: due ones (for `stockDue`) and not-yet-deducted ones with a confirmed payment (partially paid, not due). */
-export function needsStockRead(order: StockOrder): boolean {
+export function needsStockRead(order: StockFacts): boolean {
   if (isStockDeductionDue(order)) return true;
   return !order.cancelled && !order.stockDeducted && order.deliveryStatus === "pending" && order.confirmedPayments.length > 0;
 }
 
 /** `stock` must contain the variants of any order for which `needsStockRead` is true; other orders are not compared, so a missing row never reads as zero stock for them. */
-export function describeDispatchStockOf(order: StockOrder, stock: VariantStock): DispatchStock {
+export function describeDispatchStockOf(order: StockFacts, stock: VariantStock): DispatchStock {
   if (!needsStockRead(order)) return { stockDue: null, shortAtCurrentStock: [] };
   return { stockDue: describeStockDue(order, stock),
     shortAtCurrentStock: order.items.filter((item) => (stock.get(item.variantId) ?? 0) < item.quantity).map((item) => item.variantId) };

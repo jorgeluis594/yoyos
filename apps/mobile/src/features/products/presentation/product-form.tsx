@@ -29,7 +29,7 @@ export type ProductFormField = Exclude<keyof ProductFormValues, "hidden"> | "for
 export { formEdges } from "./form-edges";
 
 export function ProductForm({
-  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, categories, setCategories, categorySource, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed,
+  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, categories, setCategories, categorySource, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed, warehouseField, stockByWarehouse,
 }: {
   title: string;
   headerAction?: ReactNode;
@@ -65,6 +65,10 @@ export function ProductForm({
   uncertain?: boolean;
   /** The save was rejected because the product changed since it was opened. */
   changed?: boolean;
+  /** The «Almacén» select, next to the counts it names; only with branches. */
+  warehouseField?: ReactNode;
+  /** «Stock por almacén» of a product without options, under its stock. */
+  stockByWarehouse?: ReactNode;
 }) {
   const page = useRef<ScrollView>(null);
   const revealNonce = photos.focus?.reveal ? photos.focus.nonce : null;
@@ -135,6 +139,7 @@ export function ProductForm({
       <VariantsCard draft={draft} disabled={disabled} errorCount={errorCount} formatPrice={(amount) => price.format(amount)} onEditOptions={onEditOptions} onOpenVariants={onOpenVariants} />
       <View style={card}>
         <ThemedText type="small" accessibilityRole="header" style={styles.cardHeading}>{t('inventory')}</ThemedText>
+        {warehouseField}
         {hasOptions ? <Field disabled>
           <FieldLabel>{t('stock')}</FieldLabel>
           <QuantityStepper value={String(summary.stock)} onChange={() => {}} disabled
@@ -151,6 +156,7 @@ export function ProductForm({
               accessibilityLabel={current ? t('stock') : t('optionalInitialStock')} decreaseLabel={t('decreaseStock')} increaseLabel={t('increaseStock')} />
             {errors.stock ? <FieldError>{errors.stock}</FieldError> : null}
             {current?.variants[0] ? <StockMovementsLink variantId={current.variants[0].id} /> : null}
+            {stockByWarehouse}
           </Field>
         </FieldGroup>}
       </View>

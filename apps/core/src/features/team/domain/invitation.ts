@@ -3,13 +3,14 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { Role } from "@core/src/features/users";
+import type { MemberPlaces } from "@core/src/features/team/domain/member-places";
 
 export type InvitationId = string & { readonly __brand: "InvitationId" };
 /** Trimmed and lowercased: every comparison of addresses depends on it. */
 export type InvitationEmail = string & { readonly __brand: "InvitationEmail" };
 export type InvalidEmailError = Readonly<{ code: "INVALID_EMAIL"; message: string }>;
 
-export type Invitation = Readonly<{ id: InvitationId; email: InvitationEmail; role: Role; expiresAt: Date; sentAt: Date }>;
+export type Invitation = Readonly<{ id: InvitationId; email: InvitationEmail; role: Role; expiresAt: Date; sentAt: Date }> & MemberPlaces;
 /** A valid invitation of the signed-in account's own address. */
 export type ReceivedInvitation = Readonly<{ companyId: CompanyId; companyName: string; role: Role; sentAt: Date }>;
 

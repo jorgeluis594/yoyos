@@ -21,6 +21,8 @@ import type { CategoryId } from "@core/src/features/products/domain/category";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { privateUserContext } from "@core/app/private-user-context";
 import { productEditing, productStockLevels } from "@core/src/features/products/product-editing";
+import { offeredWarehouses, requireStockPlaces, requireStockScope } from "@core/app/stock-places";
+import { NoWarehouseNotice } from "@core/src/features/products/presentation/no-warehouse-notice";
 import { requirePagePermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
@@ -46,14 +48,18 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       query.delete("category");
       throw redirect(query.size ? `${base}?${query}` : base);
     }
+    const places = await requireStockPlaces(context);
+    const scope = requireStockScope(context, places, null, "list_products");
+    const stockColumn = places.warehouses.length === 0 ? "none" as const : offeredWarehouses(places) ? "total" as const : "plain" as const;
     const refuse = (code: string) => new Response("Criterios de búsqueda no válidos.", { status: code === "VALIDATION_ERROR" ? 400 : 503 });
-    const page = { canManage: permissions.includes("products.manage"), search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })) };
-    if (level) {
-      const variants = await productStockLevels.list({ ...input, level });
+    const page = { canManage: permissions.includes("products.manage"), search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })), stockColumn };
+    // Without a warehouse there is no stock to filter by: everything would read as sold out.
+    if (level && stockColumn !== "none") {
+      const variants = await productStockLevels.list({ ...input, level }, scope);
       if (!variants.success) throw refuse(variants.error.code);
       return { ...page, stock: level, list: variants.data };
     }
-    const result = await productEditing.list(input);
+    const result = await productEditing.list(input, scope);
     if (!result.success) throw new Response("Criterios de búsqueda no válidos.", { status: 400 });
     return { ...page, stock: "" as const, list: result.data };
   } catch (cause) {
@@ -66,7 +72,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 export default function ProductList() {
   const { t, i18n } = useTranslation();
   const data = useLoaderData<typeof loader>();
-  const { canManage, list, search, base, categories, categoryId, stock } = data;
+  const { canManage, list, search, base, categories, categoryId, stock, stockColumn } = data;
   const submit = useSubmit();
   const trigger = useRef<HTMLButtonElement>(null);
   const categoryItems = [{ value: "all", label: t("productCategories.filterAll") }, ...categories.map((category) => ({ value: category.id, label: category.name }))];
@@ -99,7 +105,7 @@ export default function ProductList() {
     { id: "categories", header: t("productCategories.listColumn"), mobile: "description", cell: (item) => item.categories.length ? item.categories.join(", ") : "—" },
     { id: "sku", header: "SKU", mobile: "description", cell: (item) => item.sku ?? t("products.noSku") },
     { id: "price", header: t("products.salePrice"), mobile: "value", align: "right", cell: (item) => formatCurrency(item.salePrice.amount, item.salePrice.currency, i18n.language) },
-    { id: "stock", header: t("products.stock"), mobile: "description", align: "right", cell: (item) => item.stock },
+    { id: "stock", header: t(stockColumn === "total" ? "products.stockTotal" : "products.stock"), mobile: "description", align: "right", cell: (item) => item.stock },
   ];
   const columns: TableColumn<Item>[] = [
     {
@@ -133,13 +139,13 @@ export default function ProductList() {
       cell: (item) => item.activeVariantCount === 0 ? t("productEditor.noActiveList")
         : item.minSalePrice ? `${item.hasDifferentPrices ? t("products.from") : ""}${formatCurrency(item.minSalePrice.amount, item.minSalePrice.currency, i18n.language)}` : t("products.noPrice"),
     },
-    {
+    ...(stockColumn === "none" ? [] : [{
       id: "stock",
-      header: t("products.stock"),
+      header: t(stockColumn === "total" ? "products.stockTotal" : "products.stock"),
       mobile: "description",
       align: "right",
-      cell: (item) => item.totalStock,
-    },
+      cell: (item: Item) => item.totalStock,
+    } as const]),
   ];
 
   return <section aria-busy={navigation.state === "loading"}>
@@ -158,6 +164,7 @@ export default function ProductList() {
         </>}
       </PageHeader.Actions>
     </PageHeader>
+    {stockColumn === "none" && <NoWarehouseNotice />}
     <FilterBar searchName="search" searchValue={search} searchLabel={t("products.searchLabel")} submitLabel={t("products.search")}
       hiddenFields={[...(categoryId ? [{ name: "category", value: categoryId }] : []), ...(stock ? [{ name: "stock", value: stock }] : [])]}
       filters={<div className="flex flex-col gap-3 sm:flex-row">
@@ -168,13 +175,13 @@ export default function ProductList() {
             <SelectContent>{categoryItems.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
           </Select>
         </Field>
-        <Field className="sm:w-44">
+        {stockColumn !== "none" && <Field className="sm:w-44">
           <FieldLabel htmlFor="stock-filter">{t("products.stockFilter.label")}</FieldLabel>
           <Select items={stockItems} value={stock || "all"} onValueChange={(value) => choose({ stock: value })}>
             <SelectTrigger id="stock-filter"><SelectValue /></SelectTrigger>
             <SelectContent>{stockItems.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
           </Select>
-        </Field>
+        </Field>}
       </div>} />
     {data.stock
       ? <DataTable className="mt-6" columns={variantColumns} caption={t("products.caption")} getRowId={(item) => item.id} data={data.list.items}

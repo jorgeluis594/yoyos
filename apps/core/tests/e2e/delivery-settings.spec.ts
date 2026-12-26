@@ -2,10 +2,10 @@ import { deliveryOptionsSchema, deliverySettingsSchema } from "@shared/contracts
 import { mkdir } from "node:fs/promises";
 import { browserExpect, expect, openOptions, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 import type { Page } from "@playwright/test";
 
 /** Finds a place in the zone editor's search and adds it. */
@@ -121,7 +121,7 @@ test("seller toggles delivery methods and the pickup point without a save button
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -172,7 +172,7 @@ test("seller keeps the pickup text when reloading after a conflict from another 
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -308,7 +308,7 @@ test("an administrator adds a Shalom option and changes only its price", async (
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     if (agencyId) await deleteAgencies([agencyId]);
   }
@@ -330,7 +330,7 @@ test("seller saves delivery settings behind an HTTPS-terminating proxy", async (
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -401,7 +401,7 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryZoneProvince.deleteMany(); await prisma.deliveryZoneDepartment.deleteMany();
       await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

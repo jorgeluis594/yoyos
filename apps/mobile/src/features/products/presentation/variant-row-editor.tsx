@@ -25,6 +25,11 @@ import { VariantQr } from "./variant-qr";
 import { variantIssueText } from "./variant-row-issues";
 import { checkVariantForm, sameTiers, type FieldErrors, type VariantForm } from "./variant-fields";
 import { StockMovementsLink } from "./stock-movements-link";
+import { StockByWarehouse } from "./stock-by-warehouse";
+import { heldText } from "./stock-held-text";
+import { useStockPlaces } from "./use-stock-places";
+import { useWarehouseStock } from "./use-warehouse-stock";
+import { withProductStock } from "../domain/product-editor";
 import { VolumePricesLink } from "./volume-prices-link";
 import { moneyText, saleConflictText } from "./volume-price-texts";
 import { isOnline } from "@mobile/shared/infrastructure/is-online";
@@ -104,6 +109,8 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
+  const places = useStockPlaces();
+  const byWarehouse = useWarehouseStock(places.enabled ? product.id : null, editor.stockRevision);
   const startPrint = useStartProductPrint();
   const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -173,6 +180,11 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     if (result.success) { done(result.data); return; }
     const code = result.error.code;
     if (code === "PRODUCT_NOT_FOUND" || code === "VARIANT_NOT_FOUND") { setGone(true); return; }
+    if (code === "WAREHOUSE_NOT_ALLOWED" || code === "WAREHOUSE_REQUIRED") {
+      void places.refresh();
+      setNotice({ text: t(code === "WAREHOUSE_NOT_ALLOWED" ? "stockWarehouseLost" : "stockWarehouseChoose"), error: true });
+      return;
+    }
     if (handle(result.error)) return;
     setNotice({ text: [...uncertainCodes, "INVALID_RESPONSE"].includes(code) ? messages.uncertain : t("variantActionError"), error: true });
   };
@@ -185,7 +197,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     setTiersReview(conflict !== null);
     if (Object.keys(errors).length) { setFieldErrors(errors); return; }
     setFieldErrors({});
-    void run("save", () => variants.updateVariant(product.id, variantId, patch),
+    void run("save", () => variants.updateVariant(product.id, variantId, { ...patch, ...(editor.warehouseId === null ? {} : { warehouseId: editor.warehouseId }) }),
       { offline: t("variantSaveOffline"), uncertain: t("variantSaveUncertain") },
       (error) => {
         if (!["VALIDATION_ERROR", "INVALID_INPUT", "DUPLICATE_SKU"].includes(error.code)) return false;
@@ -205,11 +217,14 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
       (next) => { editor.adoptVariant(next, row.id); setFieldErrors({}); onSaved(); setNotice({ text: t("variantSaved"), error: false }); });
   };
 
+  /** A status change and a deletion answer the units of every warehouse: the screen keeps the ones of its own. */
+  const keepCounts = (answered: Product) => editor.warehouseId === null ? answered
+    : withProductStock(answered, (id, current) => product.variants.find((variant) => variant.id === id)?.stock ?? current);
   const changeStatus = (status: "active" | "inactive") => {
     const verb = status === "inactive" ? t("deactivateVerb") : t("activateVerb");
     void run(status === "inactive" ? "deactivate" : "activate", () => variants.changeStatus(product.id, variantId, status),
       { offline: t("variantActionOffline", { action: verb }), uncertain: t("variantActionUncertain") }, () => false,
-      (next) => { editor.adoptVariant(next, row.id); setNotice({ text: status === "inactive" ? t("variantDeactivated") : t("variantActivated"), error: false }); });
+      (next) => { editor.adoptVariant(keepCounts(next), row.id); setNotice({ text: status === "inactive" ? t("variantDeactivated") : t("variantActivated"), error: false }); });
   };
   const confirmDeactivate = () => {
     const last = product.variants.filter((other) => other.status === "active").length === 1 && !inactive;
@@ -223,11 +238,11 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     { offline: t("variantActionOffline", { action: t("deleteVerb") }), uncertain: t("variantActionUncertain") },
     (error) => {
       if (error.code === "VARIANT_HAS_ORDERS") { setBlockedDelete(t("deleteRejectedOrders")); return true; }
-      if (error.code === "VARIANT_HAS_STOCK") { setBlockedDelete(t("deleteRejectedStock")); return true; }
+      if (error.code === "VARIANT_HAS_STOCK") { setBlockedDelete(error.where ? heldText(t, error.where) : t("deleteRejectedStock")); return true; }
       if (error.code === "LAST_VARIANT") { setBlockedDelete(t("deleteBlockedLast")); return true; }
       return false;
     },
-    (next) => { editor.removeVariant(next, row.id); onDeleted(); });
+    (next) => { editor.removeVariant(keepCounts(next), row.id); onDeleted(); });
   const confirmDelete = () => showConfirmation({
     title: t("deleteTitle", { name: title }), description: [t("deleteBody"), ...lostValues].join(" "),
     confirmLabel: t("deleteVariant"), cancelLabel: t("keepVariant"), destructive: true, onConfirm: remove,
@@ -247,7 +262,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} stockLink={<StockMovementsLink variantId={row.id} disabled={working} />} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} stockLink={<><StockMovementsLink variantId={row.id} disabled={working} />{places.enabled ? <StockByWarehouse stock={byWarehouse} variantId={row.id} /> : null}</>} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>

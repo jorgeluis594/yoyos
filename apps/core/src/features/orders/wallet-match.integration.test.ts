@@ -49,7 +49,7 @@ async function createSeller(unitPrice = 25) {
       await prisma.image.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

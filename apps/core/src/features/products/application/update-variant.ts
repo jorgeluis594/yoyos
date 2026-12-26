@@ -7,11 +7,13 @@ import { salePriceConflictIssues, usableSalePrice, volumePriceIssues } from "@co
 import type { VolumePrice } from "@shared/volume-prices";
 import type { ProductBusinessError, ValidationError, ValidationIssue } from "@core/src/features/products/domain/errors";
 import type { ProductId, RawVolumePrice, VariantId } from "@core/src/features/products/domain/product";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 import type { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import { runVariantAction, type VariantActionDependencies } from "@core/src/features/products/application/variant-action";
 
-export type UpdateVariantInput = Readonly<{ productId: ProductId; variantId: VariantId; sku?: string | null; salePrice?: number; purchasePrice?: number | null; stock?: number; volumePrices?: readonly RawVolumePrice[] }>;
+/** `warehouseId`: whose units `stock` replaces; only needed when `stock` is sent. */
+export type UpdateVariantInput = Readonly<{ productId: ProductId; variantId: VariantId; warehouseId: WarehouseId | null; sku?: string | null; salePrice?: number; purchasePrice?: number | null; stock?: number; volumePrices?: readonly RawVolumePrice[] }>;
 export type VariantFieldChanges = Readonly<{ sku?: string | null; salePrice?: Money; purchasePrice?: Money | null }>;
 export type UpdateVariantDone = Readonly<{ variantId: VariantId; fields: readonly ("sku" | "salePrice" | "purchasePrice" | "stock" | "volumePrices")[] }>;
 export type UpdateVariantError = Extract<ProductBusinessError, { code: "VALIDATION_ERROR" | "PRODUCT_NOT_FOUND" | "VARIANT_NOT_FOUND" | "DUPLICATE_SKU" }> | ProductReadError;
@@ -77,7 +79,7 @@ export function updateVariant(input: UpdateVariantInput, access: ProductAccess, 
       if (!written.success) return written;
     }
     if (stock !== undefined) {
-      const written = await deps.setVariantStock({ counts: [{ variantId: input.variantId, stock }] });
+      const written = await deps.setVariantStock({ warehouseId: input.warehouseId, counts: [{ variantId: input.variantId, stock }] });
       if (!written.success) return written;
     }
     if (tiers !== undefined) {

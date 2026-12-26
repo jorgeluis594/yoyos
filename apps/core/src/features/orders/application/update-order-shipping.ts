@@ -13,6 +13,7 @@ export type UpdateOrderShippingDependencies = Readonly<{
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, UpdateOrderShippingError>>;
   saveDispatchSchedule: (id: OrderId, companyId: CompanyId, change: DispatchScheduleChange) => Promise<Result<null, UpdateOrderShippingError>>;
   saveFulfillment: (id: OrderId, companyId: CompanyId, change: FulfillmentChange) => Promise<Result<null, UpdateOrderShippingError>>;
+  findOrderWarehouse: FulfillOrderDependencies["findOrderWarehouse"];
   lockVariantStock: FulfillOrderDependencies["lockVariantStock"];
   deductStockBulk: FulfillOrderDependencies["deductStockBulk"];
   saveStockDeduction: FulfillOrderDependencies["saveStockDeduction"];

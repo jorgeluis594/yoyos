@@ -23,7 +23,7 @@ const stored: Product = { id: productId, name: "Polo", photoIds: photos(), curre
   options: [talla], variants: [variant("a", "v-m", "SKU-A"), variant("b", "v-l")] };
 
 const unchanged = (): SaveProductInput => ({
-  productId, structureVersion: 3, name: "Polo", description: null,
+  productId, warehouseId: null, structureVersion: 3, name: "Polo", description: null,
   options: [{ id: talla.id, name: "Talla", values: talla.values.map((value) => ({ id: value.id, name: value.name })) }],
   variants: [{ id: "a" as VariantId, sku: "SKU-A", salePrice: 10, purchasePrice: null }, { id: "b" as VariantId, sku: null, salePrice: 10, purchasePrice: null }],
   newVariants: [], deletedVariantIds: [],
@@ -104,7 +104,7 @@ describe("save product", () => {
     const input = { ...unchanged(), variants: [{ id: "a" as VariantId, sku: "SKU-A", salePrice: 10, purchasePrice: null, stock: 4 }, { id: "b" as VariantId, sku: null, salePrice: 10, purchasePrice: null, stock: 0 }] };
     expect(await saveProduct(input, access, context.deps)).toMatchObject({ success: true });
     expect(context.order).toEqual(["structure", "stock"]);
-    expect(context.stockWrites).toEqual([{ counts: [{ variantId: "a", stock: 4 }] }]);
+    expect(context.stockWrites).toEqual([{ warehouseId: null, counts: [{ variantId: "a", stock: 4 }] }]);
     expect(context.applied[0].variantFieldChanges).toEqual([]);
     expect(context.saved).toMatchObject([{ stockChanges: 1, updatedVariants: 0 }]);
   });

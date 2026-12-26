@@ -27,7 +27,8 @@ const storefront: StorefrontState = { currency: "PEN", catalog: { kind: "hidden_
 function setup(overrides: Partial<EditVariantCapabilityPorts> = {}, result: Result<AssistantVariantEdited, EditVariantForAssistantError> = ok(edited(2, 5))) {
   const ports: EditVariantCapabilityPorts = {
     edit: async () => result, describe: async () => ok(storefront),
-    transaction: async (_company, work) => work(), recordWrite: async () => ok(null),
+    readPlaces: async () => ok({ enabled: false, mainWarehouse: { id: "w-main", name: "Principal" } }),
+    stockByWarehouse: async () => ok([]), transaction: async (_company, work) => work(), recordWrite: async () => ok(null),
     storeUrl: (sub, path) => `https://${sub}.test${path ?? ""}`, appLink: (id) => `https://app.test/products/${id}`, display,
     clock: () => new Date("2026-12-10T12:00:00.000Z"), newId: () => "audit-1", ...overrides,
   };

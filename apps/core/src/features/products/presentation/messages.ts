@@ -5,6 +5,8 @@ import type { SaveProductError } from "@core/src/features/products/application/s
 import type { InputError } from "@core/src/features/products/presentation/request-input";
 import { formatCurrency } from "@core/app/format-currency";
 import type { ValidationIssue } from "@core/src/features/products/domain/errors";
+import type { VariantStockWhere } from "@shared/contracts/products";
+import { heldText } from "@core/src/features/products/presentation/warehouse-held";
 
 const translations = createInstance();
 void translations.init({ lng: "es", fallbackLng: "es", resources, initAsync: false, interpolation: { escapeValue: false } });
@@ -82,16 +84,16 @@ function inputErrors(error: InputError, language: Language): FormErrors {
   return errors;
 }
 
-function validationErrors(error: { issues: readonly [ValidationIssue, ...ValidationIssue[]] }, language: Language, currency?: string): FormErrors {
+function validationErrors(error: { issues: readonly [ValidationIssue, ...ValidationIssue[]] }, language: Language, currency?: string, where?: VariantStockWhere): FormErrors {
   const errors: Record<string, string> = {};
   for (const issue of error.issues) {
     const key = field(issue);
-    if (key) errors[key] = message(issue, language, currency);
+    if (key) errors[key] = issue.reason === "VARIANT_HAS_STOCK" && where ? heldText(translations.getFixedT(language, "translation"), language, where, false) : message(issue, language, currency);
   }
   return errors;
 }
 
-function translate(error: CreateError | SaveProductError | InputError, language: Language, currency?: string): FormErrors {
+function translate(error: CreateError | SaveProductError | InputError, language: Language, currency?: string, where?: VariantStockWhere): FormErrors {
   const t = translations.getFixedT(language, "translation");
   switch (error.code) {
     case "PRODUCT_NOT_FOUND": return { form: t("productErrors.productNotFound") };
@@ -101,13 +103,13 @@ function translate(error: CreateError | SaveProductError | InputError, language:
     case "DUPLICATE_COMBINATION": return { form: t("productErrors.duplicateAttributes") };
     case "PRODUCT_CHANGED": return { changed: t("productEditor.changed") };
     case "VARIANT_HAS_ORDERS": return { form: t("productEditor.deletedBlocked") };
-    case "VARIANT_HAS_STOCK": return { form: t("productEditor.hasStock") };
+    case "VARIANT_HAS_STOCK": return { form: where ? heldText(t, language, where, false) : t("productEditor.hasStock") };
     case "IMAGE_NOT_FOUND": return { form: t("productErrors.imageNotFound") };
     case "PERSISTENCE_UNAVAILABLE": return { form: t("productErrors.persistenceUnavailable") };
     case "INVALID_STORED_DATA": return { form: t("productErrors.invalidStoredData") };
     case "MALFORMED_JSON": return { form: t("productErrors.malformedJson") };
     case "INVALID_INPUT": return inputErrors(error, language);
-    case "VALIDATION_ERROR": return validationErrors(error, language, currency);
+    case "VALIDATION_ERROR": return validationErrors(error, language, currency, where);
   }
 }
 
@@ -116,11 +118,11 @@ export function createErrors(error: CreateError | InputError, language: Language
   return translate(error, language, currency);
 }
 
-export function saveErrors(error: SaveProductError | InputError, language: Language = "es", currency?: string): FormErrors {
-  return translate(error, language, currency);
+export function saveErrors(error: SaveProductError | InputError, language: Language = "es", currency?: string, where?: VariantStockWhere): FormErrors {
+  return translate(error, language, currency, where);
 }
 
-function issueText(issue: ValidationIssue, language: Language, currency?: string): string {
+function issueText(issue: ValidationIssue, language: Language, currency?: string, where?: VariantStockWhere): string {
   const t = translations.getFixedT(language, "translation");
   // A chosen photo the product no longer has: the row says so and the seller reloads; choosing again would not help.
   if ((issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "photoId") return t("productEditor.variantPhoto.gone");
@@ -130,7 +132,7 @@ function issueText(issue: ValidationIssue, language: Language, currency?: string
     case "INVALID_STOCK": return t("productEditor.stockInvalid");
     case "DUPLICATE_COMBINATION": case "DUPLICATE_VARIANT": return t("productEditor.combinationRepeated");
     case "VARIANT_HAS_ORDERS": return t("productEditor.hasOrders");
-    case "VARIANT_HAS_STOCK": return t("productEditor.hasStock");
+    case "VARIANT_HAS_STOCK": return where ? heldText(t, language, where, false) : t("productEditor.hasStock");
     // The table cell says more than the form field: the recovery is in the variant's detail.
     case "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE": return t("volumePrices.tableMark", { minQuantity: issue.minQuantity, amount: currency ? formatCurrency(issue.minimum, currency, language) : issue.minimum.toFixed(2) });
     case "INVALID_PRICE": return (issue.scope === "variant" || issue.scope === "newVariant") && issue.field === "salePrice" ? t("productEditor.priceInvalid") : message(issue, language);
@@ -144,10 +146,10 @@ function issueText(issue: ValidationIssue, language: Language, currency?: string
 }
 
 /** The editor's per-option, per-value and per-row messages of a rejected save; empty for every other failure. */
-export function feedbackIssues(error: CreateError | SaveProductError | InputError, language: Language = "es", currency?: string): readonly FeedbackIssue[] {
+export function feedbackIssues(error: CreateError | SaveProductError | InputError, language: Language = "es", currency?: string, where?: VariantStockWhere): readonly FeedbackIssue[] {
   if (error.code !== "VALIDATION_ERROR") return [];
   return error.issues.map((issue): FeedbackIssue => ({
-    scope: issue.scope, field: issue.field, reason: issue.reason, message: issueText(issue, language, currency),
+    scope: issue.scope, field: issue.field, reason: issue.reason, message: issueText(issue, language, currency, where),
     ...(issue.scope === "option" && issue.optionId ? { optionId: issue.optionId } : {}),
     ...(issue.scope === "value" && issue.valueId ? { valueId: issue.valueId } : {}),
     ...(issue.scope === "variant" ? { variantId: issue.variantId } : {}),
@@ -158,4 +160,6 @@ export function feedbackIssues(error: CreateError | SaveProductError | InputErro
 }
 
 export const createFeedback = (error: CreateError | InputError, language: Language = "es", currency?: string): SaveFeedback => ({ errors: createErrors(error, language, currency), issues: feedbackIssues(error, language, currency) });
-export const saveFeedback = (error: SaveProductError | InputError, language: Language = "es", currency?: string): SaveFeedback => ({ errors: saveErrors(error, language, currency), issues: feedbackIssues(error, language, currency) });
+/** `where` names the warehouses that still hold the units of a variant the save would delete. */
+export const saveFeedback = (error: SaveProductError | InputError, language: Language = "es", currency?: string, where?: VariantStockWhere): SaveFeedback =>
+  ({ errors: saveErrors(error, language, currency, where), issues: feedbackIssues(error, language, currency, where) });

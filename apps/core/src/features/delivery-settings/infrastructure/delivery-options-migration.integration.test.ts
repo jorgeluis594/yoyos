@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import pg from "pg";
 import { expect, test } from "vitest";
+import { insertMainPlaces } from "@core/tests/support/main-places-sql";
 
 const migrations = readdirSync("prisma/migrations", { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 const target = migrations.findIndex((name) => name.endsWith("_add_delivery_option_courier_and_dispatch"));
@@ -64,6 +65,7 @@ async function seed(db: pg.Client) {
       [agencyId, key.startsWith("s") ? shalom : olva, key]);
   for (const [companyId, zoneId] of [[companyA, zoneA], [companyB, zoneB]]) {
     await db.query(`INSERT INTO "Company" (id, name, country) VALUES ($1, 'Store', 'PE')`, [companyId]);
+    await insertMainPlaces(db, companyId!);
     await db.query(`INSERT INTO "CompanyDeliverySettings" ("companyId", "homeEnabled", "agencyEnabled", "storeEnabled", version) VALUES ($1, true, true, false, 7)`, [companyId]);
     await db.query(`INSERT INTO "DeliveryZone" (id, "companyId", name, enabled) VALUES ($1, $2, 'Lima', true)`, [zoneId, companyId]);
   }
@@ -86,8 +88,8 @@ async function seed(db: pg.Client) {
     [id(53), 1003, null, null, null, "2026-12-31"],
   ];
   for (const [orderId, number, freeDelivery, zoneId, delivery, day] of orders)
-    await db.query(`INSERT INTO "Order" (id, number, "companyId", currency, total, "itemsTotal", "createdAt", "freeDelivery", "deliveryZoneId", delivery, "scheduledDispatchDate", "deliveryCost", "fromCatalog")
-      VALUES ($1, $2, $3, 'PEN', 50, 50, now(), $4, $5, $6, $7, 10, true)`, [orderId, number, companyA, freeDelivery, zoneId, delivery, day]);
+    await db.query(`INSERT INTO "Order" (id, number, "companyId", currency, total, "itemsTotal", "createdAt", "freeDelivery", "deliveryZoneId", delivery, "scheduledDispatchDate", "deliveryCost", "fromCatalog", "branchId")
+      VALUES ($1, $2, $3, 'PEN', 50, 50, now(), $4, $5, $6, $7, 10, true, $3)`, [orderId, number, companyA, freeDelivery, zoneId, delivery, day]);
   await db.query(`INSERT INTO "Quotation" (id, "companyId", destination, "createdAt") VALUES ($1, $2, '{"country":"PE","districtCode":"150122","address":null,"instructions":null}', now())`, [id(61), companyA]);
   for (const [index, option] of options.filter((option) => !option.company).entries())
     await db.query(`INSERT INTO "DeliveryRate" (id, "companyId", "quotationId", method, "optionId", "districtCode", "priceAmount", "priceCurrency", "deliveryPayment", "settingsVersion", "createdAt")

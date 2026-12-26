@@ -6,6 +6,8 @@ export type StockMovement = Readonly<{
   id: string; createdAt: string; kind: string; saleOrigin: string | null; variant: MovementVariant; quantity: number; resultingStock: number; note: string | null;
   actor: Readonly<{ kind: string; name?: string | undefined }>;
   order: Readonly<{ id: string; number: number }> | null;
+  /** Only with branches: whose stock `resultingStock` is. */
+  warehouse?: Readonly<{ id: string; name: string }> | undefined;
 }>;
 export type StockMovementPage = Readonly<{ items: readonly StockMovement[]; page: number; pageSize: number; total: number; variant: MovementVariant | null }>;
 export type SearchedVariant = Readonly<{ id: string; optionValues: readonly string[]; sku: string | null; stock: number; status: string }>;

@@ -5,11 +5,11 @@ import { afterAll, beforeAll } from "vitest";
 import { paymentMethodsResponseSchema } from "@shared/contracts/payment-methods";
 import { brandHostHeaders, browserExpect, expect, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 import { startFakeS3 } from "@core/tests/e2e/fake-s3";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 // The QR is uploaded to the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
 let storage: Server;
@@ -172,7 +172,7 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
       await prisma.image.deleteMany();
       await prisma.customer.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });

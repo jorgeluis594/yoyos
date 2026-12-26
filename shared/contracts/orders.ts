@@ -1,4 +1,5 @@
 import { orderBillingSchema } from "@shared/orders-billing";
+import { maxBranches, orderPlaceSchema } from "@shared/contracts/branches";
 import { customerDocumentSchema } from "@shared/contracts/customers";
 import { freeDeliveryLossSchema, freeDeliveryLostDetails, lineDiscountRequestSchema, orderDiscountRequestSchema, orderDiscountsSchema, promotionSchema, sellerDiscountLimitDetails } from "@shared/contracts/order-discounts";
 import { z } from "zod";
@@ -18,6 +19,8 @@ export { dispatchDateSchema };
 export const orderSelectionSchema = z.strictObject({
   id: z.uuid(),
   items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe() })).min(1),
+  /** The branch of the sale; without it core takes the only one the person sells in. */
+  branchId: z.uuid().optional(),
 });
 export type OrderSelectionRequest = z.infer<typeof orderSelectionSchema>;
 
@@ -179,7 +182,9 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   createdAt: z.iso.datetime(), scheduledDispatchDate: dispatchDateSchema.nullable(), shippedAt: z.iso.datetime().nullable(), deliveredAt: z.iso.datetime().nullable(), completedAt: z.iso.datetime().nullable(), cancelledAt: z.iso.datetime().nullable(), stockDeductedAt: z.iso.datetime().nullable(), status: z.enum(["active", "cancelled", "completed"]),
   paymentStatus: z.enum(["pending", "paid"]), paidAmount: moneySchema, balanceDue: moneySchema, overpaidAmount: moneySchema,
   cancelled: z.boolean(), delivery: deliverySnapshotSchema.nullable(), deliveryStatus: z.enum(["pending", "shipped", "delivered"]),
-  stockDeducted: z.boolean(), stockDue: orderStockDueSchema.nullable(), items: z.array(z.strictObject({ id: z.uuid(), variantId: z.uuid(), productName: z.string(),
+  stockDeducted: z.boolean(), stockDue: orderStockDueSchema.nullable(),
+  /** Sent only to a client that knows branches, in a business with the feature on. */
+  place: orderPlaceSchema.optional(), items: z.array(z.strictObject({ id: z.uuid(), variantId: z.uuid(), productName: z.string(),
     variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(),
     unitPrice: moneySchema, subtotal: moneySchema, mentionedPrice: mentionedPriceSchema.nullable() })).min(1), payments: z.array(paymentSchema),
   itemsTotal: moneySchema, deliveryCost: moneySchema.nullable(), deliveryCharge: moneySchema, extraFeeCharge: moneySchema, total: moneySchema,
@@ -205,6 +210,8 @@ export const listOrderAggregatesSchema = z.strictObject({
   deliveryStatus: z.enum(["pending", "shipped", "delivered"]).optional(), courierId: z.uuid().optional(),
   scheduledFrom: dispatchDateSchema.optional(), scheduledThrough: dispatchDateSchema.optional(),
   unscheduled: z.literal("true").optional(),
+  /** Branches of the orders, comma separated; none means all. */
+  branchIds: z.string().transform((value) => value.split(",")).pipe(z.array(z.uuid()).min(1).max(maxBranches)).optional(),
   shippedFrom: z.iso.datetime().optional(), shippedBefore: z.iso.datetime().optional(),
 }).refine((value) => Number.isSafeInteger((value.page - 1) * 20),
     { message: "Page exceeds safe offset", path: ["page"] })
@@ -301,6 +308,7 @@ export const orderApiErrorSchema = z.strictObject({
     "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
     "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND",
     "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT", "FREE_DELIVERY_LOST",
+    "BRANCH_NOT_ALLOWED", "BRANCH_REQUIRED",
   ]),
   error: z.string(),
   issues: z.array(orderApiIssueSchema).optional(),
@@ -334,12 +342,15 @@ export const orderListFiltersSchema = z.strictObject({
   payment: listOptions(orderListPaymentOptions), delivery: listOptions(orderListDeliveryOptions), dispatch: listOptions(orderListDispatchOptions),
   method: listOptions(orderListMethodOptions), source: listOptions(orderListSourceOptions),
   category: z.uuid().optional(), customer: z.enum(["all", "general_public"]),
+  branch: z.array(z.uuid()).min(1).optional(),
 });
 export type OrderListFilters = z.infer<typeof orderListFiltersSchema>;
 export const orderListLoaderSchema = z.strictObject({ list: listOrderAggregatesResponseSchema.extend({ items: z.array(orderAggregateSummarySchema.extend({ itemCount: z.number().int().positive().safe(), balanceDue: moneySchema,
   deliveryMethod: z.enum(["home", "agency", "pickup", "none"]), district: z.string().nullable() })) }), filters: orderListFiltersSchema, base: z.string(),
   counts: z.strictObject({ unpaid: z.number().int().nonnegative(), undelivered: z.number().int().nonnegative() }),
   categories: z.array(z.strictObject({ id: z.uuid(), name: z.string() })), today: z.iso.date(),
+  /** The branches to filter by; empty with the feature off. */
+  branches: z.array(z.strictObject({ id: z.uuid(), name: z.string() })),
   courierUploadFormats: z.array(z.strictObject({ id: z.string(), name: z.string() })) });
 /** The orders of one customer: the fields «Ventas» cells read, without the web list's dispatch fields. */
 export const customerOrderPageSchema = listOrderAggregatesResponseSchema.extend({ items: z.array(orderAggregateSummarySchema.extend({ balanceDue: moneySchema })) });

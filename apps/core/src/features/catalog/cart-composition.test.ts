@@ -3,6 +3,9 @@ import { ok } from "@shared/functional";
 
 const { findOfferedVariants, resolveListImages, activePromotions, activeFreeDeliveries, getOfferedDelivery } = vi.hoisted(() => ({
   findOfferedVariants: vi.fn(), resolveListImages: vi.fn(), activePromotions: vi.fn(), activeFreeDeliveries: vi.fn(), getOfferedDelivery: vi.fn() }));
+// Stock is the main branch's: the lookup is not what these tests are about.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/features/branches/composition")>(),
+  withMainStock: (work: (stock: unknown) => unknown) => work({ warehouseId: "w", scope: ["w"] }) }));
 vi.mock("@core/src/features/products/composition", () => ({ products: { findOfferedVariants, resolveListImages } }));
 vi.mock("@core/src/features/orders", () => ({ orders: {} }));
 vi.mock("@core/src/features/discounts/reads-composition", () => ({ discountCapabilities: { activePromotions, activeFreeDeliveries } }));

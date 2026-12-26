@@ -117,7 +117,7 @@ test("the menu shows Venta en tienda and Caja only with the feature on", async (
 
 test("signing out empties the cache and another account starts with an empty one", async () => {
   await i18n.changeLanguage("es");
-  const teamOf = (name: string) => Response.json({ members: [{ id: name, name, email: `${name}@example.test`, role: "admin", active: true, isSelf: true, hasAssistants: false }], invitations: [], paymentReaderOffered: false });
+  const teamOf = (name: string) => Response.json({ members: [{ id: name, name, email: `${name}@example.test`, role: "admin", active: true, isSelf: true, hasAssistants: false, branchIds: [], warehouseIds: [] }], invitations: [], paymentReaderOffered: false, places: null });
   let answer: (response: Response) => void = () => undefined;
   vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(teamOf("Rosa")).mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; })));
   let account = "kira:rosa";
@@ -142,7 +142,7 @@ test("signing out empties the cache and another account starts with an empty one
 
 test("signing out keeps the list on screen, without asking again, until sign in appears", async () => {
   await i18n.changeLanguage("es");
-  const fetched = vi.fn(async () => new Response("{}", { status: 401 })).mockImplementationOnce(async () => Response.json({ members: [{ id: "r", name: "Rosa", email: "rosa@example.test", role: "admin", active: true, isSelf: true, hasAssistants: false }], invitations: [], paymentReaderOffered: false }));
+  const fetched = vi.fn(async () => new Response("{}", { status: 401 })).mockImplementationOnce(async () => Response.json({ members: [{ id: "r", name: "Rosa", email: "rosa@example.test", role: "admin", active: true, isSelf: true, hasAssistants: false, branchIds: [], warehouseIds: [] }], invitations: [], paymentReaderOffered: false, places: null }));
   vi.stubGlobal("fetch", fetched);
   const cleared = vi.spyOn(QueryClient.prototype, "clear");
   let openLogin: (value: null) => void = () => undefined;

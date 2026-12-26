@@ -55,6 +55,8 @@ export const createProductRequestSchema = z.strictObject({
   categories: categoriesRequestSchema,
   options: z.array(optionRequestSchema),
   variants: z.array(newVariantSchema).min(1),
+  // Where the initial stock enters; absent = the person's only warehouse.
+  warehouseId: uuidSchema.optional(),
 }).readonly();
 
 export const saveProductRequestSchema = z.strictObject({
@@ -74,6 +76,8 @@ export const saveProductRequestSchema = z.strictObject({
     photoId: uuidSchema.nullable().optional() })),
   newVariants: z.array(newVariantSchema),
   deletedVariantIds: z.array(uuidSchema),
+  // Whose units a sent count replaces and a new variant's initial stock enters; absent = the person's only warehouse.
+  warehouseId: uuidSchema.optional(),
 }).readonly();
 
 export const updateVariantRequestSchema = z.strictObject({
@@ -82,6 +86,7 @@ export const updateVariantRequestSchema = z.strictObject({
   purchasePrice: z.number().nullable().optional(),
   stock: z.number().optional(), // replaces the count; whole number ≥ 0, validated by core
   volumePrices: volumePricesRequestSchema,
+  warehouseId: uuidSchema.optional(), // whose count `stock` replaces
 }).readonly();
 
 export const changeVariantStatusRequestSchema = z.strictObject({ status: z.enum(["active", "inactive"]) }).readonly();
@@ -113,6 +118,9 @@ export const productListResponseSchema = z.object({
   pageSize: z.number().int().positive(),
   total: z.number().int().nonnegative(),
 });
+
+/** `warehouseId`: whose units `stock` shows and a count replaces; absent = every warehouse the person sees. */
+export const productWarehouseQuerySchema = z.object({ warehouseId: uuidSchema.optional() });
 
 // Responses are tolerant: their own non-strict objects, so a later optional field does not break a shipped build.
 const optionValueResponseSchema = z.object({ id: uuidSchema, name: z.string() });
@@ -195,6 +203,19 @@ export const productDetailResponseSchema = productDetailBaseSchema.superRefine(c
 // The PUT response: the saved product and whether this save hid the published catalog's last offered product.
 export const saveProductResponseSchema = productDetailBaseSchema.extend({ catalogEmptied: z.boolean() }).superRefine(checkProductDetail);
 
+export const productStockByWarehouseResponseSchema = z.object({
+  warehouses: z.array(z.object({ id: uuidSchema, name: z.string() })),
+  variants: z.array(z.object({ variantId: uuidSchema, units: z.array(z.object({ warehouseId: uuidSchema, quantity: z.number().int().nonnegative() })) })),
+});
+export type ProductStockByWarehouseResponse = z.infer<typeof productStockByWarehouseResponseSchema>;
+
+/** Why a variant cannot be deleted: where its units are, or that they are in a warehouse the business does not show (feature off). */
+export const variantStockWhereSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("named"), warehouses: z.array(z.object({ name: z.string(), quantity: z.number().int().positive() })) }),
+  z.object({ kind: z.literal("hidden") }),
+]);
+export type VariantStockWhere = z.infer<typeof variantStockWhereSchema>;
+
 // The company's categories A–Z, for the category picker of the mobile form.
 export const productCategoryListResponseSchema = z.object({ categories: z.array(productCategoryResponseSchema).max(categoryLimits.perCompany) });
 export type ProductCategoryListResponse = z.infer<typeof productCategoryListResponseSchema>;
@@ -203,7 +224,7 @@ export const productIdResponseSchema = z.object({ id: uuidSchema });
 export const productApiErrorCodeSchema = z.enum([
   "INVALID_INPUT", "VALIDATION_ERROR", "PRODUCT_NOT_FOUND", "VARIANT_NOT_FOUND", "IMAGE_NOT_FOUND",
   "PRODUCT_ID_CONFLICT", "PRODUCT_CHANGED", "ID_CONFLICT", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "VARIANT_HAS_ORDERS", "VARIANT_HAS_STOCK",
-  "LAST_VARIANT", "PRODUCT_WITHOUT_OPTIONS", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "UNSUPPORTED_MEDIA_TYPE",
+  "LAST_VARIANT", "PRODUCT_WITHOUT_OPTIONS", "WAREHOUSE_NOT_ALLOWED", "WAREHOUSE_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "UNSUPPORTED_MEDIA_TYPE",
 ]);
 export const productIssueReasonSchema = z.enum([
   "REQUIRED", "INVALID_TYPE", "TOO_LONG", "INVALID_CURRENCY", "INVALID_PRICE", "INVALID_PRECISION", "INVALID_STOCK", "INVALID_TOTAL_STOCK",
@@ -239,6 +260,8 @@ export const productApiErrorSchema = z.object({
   code: z.string().min(1),
   error: z.string(),
   issues: z.array(productApiIssueSchema).optional(),
+  // Only for a client that sends the branches header, on a refusal for stock.
+  where: variantStockWhereSchema.optional(),
 }).loose();
 
 export type CreateProductRequest = z.infer<typeof createProductRequestSchema>;

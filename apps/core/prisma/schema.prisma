@@ -37,6 +37,8 @@ model User {
   stockAdjustments     StockAdjustment[]
   stockMovements       StockMovement[]
   teamInvitations      TeamInvitation[]
+  branchAssignments    BranchAssignment[]
+  warehouseAssignments WarehouseAssignment[]
   accountSignup        AccountSignup?
 
   pendingResolutions PendingResolution[]
@@ -48,6 +50,7 @@ model User {
 enum CompanyRole {
   admin
   seller
+  warehouse_keeper
 }
 
 /// One row per switched-on feature of a business; an absent row means off. The application role only reads it.
@@ -67,6 +70,9 @@ model TeamInvitation {
   company         Company     @relation(fields: [companyId], references: [id])
   email           String
   role            CompanyRole
+  /// The places the person receives on joining; no foreign key, checked when they join.
+  branchIds       String[]    @default([]) @db.Uuid
+  warehouseIds    String[]    @default([]) @db.Uuid
   invitedByUserId String
   invitedBy       User        @relation(fields: [companyId, invitedByUserId], references: [companyId, id])
   expiresAt       DateTime    @db.Timestamptz(3)
@@ -189,6 +195,9 @@ model Company {
   socialPublicationProducts  SocialPublicationProduct[]
   orders                     Order[]
   cashRegisters              CashRegister[]
+  branches                   Branch[]
+  branchAssignments          BranchAssignment[]
+  warehouseAssignments       WarehouseAssignment[]
   registerShifts             RegisterShift[]
   registerExpenses           RegisterExpense[]
   assistantConnections       AssistantConnection[]
@@ -356,28 +365,28 @@ model Courier {
 }
 
 model DeliveryOption {
-  id               String                 @id @db.Uuid
-  companyId        String                 @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
-  company          Company                @relation(fields: [companyId], references: [id])
-  zoneId           String                 @db.Uuid
-  zone             DeliveryZone           @relation(fields: [companyId, zoneId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
-  method           String
-  name             String                 @db.VarChar(120)
-  enabled          Boolean
-  priceAmount      Decimal?               @db.Decimal(15, 2)
-  priceCurrency    String
-  deliveryPayment  String                 @default("prepaid")
-  extraFeeName     String?                @db.VarChar(40)
-  extraFeeAmount   Decimal?               @db.Decimal(15, 2)
-  extraFeePayment  String?
+  id              String                 @id @db.Uuid
+  companyId       String                 @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company                @relation(fields: [companyId], references: [id])
+  zoneId          String                 @db.Uuid
+  zone            DeliveryZone           @relation(fields: [companyId, zoneId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  method          String
+  name            String                 @db.VarChar(120)
+  enabled         Boolean
+  priceAmount     Decimal?               @db.Decimal(15, 2)
+  priceCurrency   String
+  deliveryPayment String                 @default("prepaid")
+  extraFeeName    String?                @db.VarChar(40)
+  extraFeeAmount  Decimal?               @db.Decimal(15, 2)
+  extraFeePayment String?
   /// The courier of an agency option. Null on home options, and on agency options left without one, which are not offered.
-  courierId        String?                @db.Uuid
-  courier          Courier?               @relation(fields: [courierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  courierId       String?                @db.Uuid
+  courier         Courier?               @relation(fields: [courierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   /// ISO weekdays, 1 Monday to 7 Sunday, sorted and unique; empty exactly when `transitDays` is null.
-  dispatchWeekdays Int[]                  @default([]) @db.SmallInt
-  transitDays      Int?                   @db.SmallInt
-  agencies         DeliveryOptionAgency[]
-  rates            DeliveryRate[]
+  dispatchWeekdays Int[]                 @default([]) @db.SmallInt
+  transitDays     Int?                   @db.SmallInt
+  agencies        DeliveryOptionAgency[]
+  rates           DeliveryRate[]
 
   @@unique([companyId, id])
   @@unique([companyId, method, id])
@@ -746,16 +755,66 @@ model ProductVariantOptionValue {
 }
 
 model Warehouse {
-  id             String           @id @db.Uuid
-  companyId      String           @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
-  company        Company          @relation(fields: [companyId], references: [id])
-  name           String           @db.VarChar(60)
-  isMain         Boolean
-  createdAt      DateTime         @default(now())
+  id             String                @id @db.Uuid
+  companyId      String                @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company        Company               @relation(fields: [companyId], references: [id])
+  name           String                @db.VarChar(60)
+  /// `comparableText(name)`: one warehouse per name, ignoring case, accents and spaces.
+  nameKey        String
+  createdAt      DateTime              @default(now())
   stocks         WarehouseStock[]
   stockMovements StockMovement[]
+  branches       Branch[]
+  assignments    WarehouseAssignment[]
+  orders         Order[]
 
   @@unique([companyId, id])
+  @@unique([companyId, nameKey])
+}
+
+/// Where a business sells. Each uses one warehouse; also UNIQUE (companyId) WHERE isMain, built only in SQL (migration add_branches).
+model Branch {
+  id          String             @id @db.Uuid
+  companyId   String             @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String             @db.VarChar(60)
+  nameKey     String
+  address     String?            @db.VarChar(200)
+  phone       String?            @db.VarChar(30)
+  warehouseId String             @db.Uuid
+  warehouse   Warehouse          @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  isMain      Boolean
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  register    CashRegister?
+  orders      Order[]
+  assignments BranchAssignment[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, nameKey])
+}
+
+/// A seller's branches. No row means not assigned, never the main branch.
+model BranchAssignment {
+  companyId String  @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  userId    String
+  user      User    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  branchId  String  @db.Uuid
+  branch    Branch  @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([companyId, userId, branchId])
+}
+
+/// An almacenero's warehouses.
+model WarehouseAssignment {
+  companyId   String    @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  userId      String
+  user        User      @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  warehouseId String    @db.Uuid
+  warehouse   Warehouse @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([companyId, userId, warehouseId])
 }
 
 model WarehouseStock {
@@ -810,6 +869,7 @@ model StockMovement {
   @@index([companyId, variantId, position(sort: Desc)])
   @@index([companyId, kind, position(sort: Desc)])
   @@index([companyId, adjustmentId])
+  @@index([companyId, warehouseId, position(sort: Desc)])
 }
 
 model Contact {
@@ -928,6 +988,9 @@ model Order {
   company               Company           @relation(fields: [companyId], references: [id])
   sellerId              String?
   seller                User?             @relation("OrderSeller", fields: [companyId, sellerId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// Where it was sold; fixed when the order is created.
+  branchId              String            @db.Uuid
+  branch                Branch            @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   /// Set together with `cashierId`, only on in-store sales: the shift of the register the sale was charged in.
   registerShiftId       String?           @db.Uuid
   registerShift         RegisterShift?    @relation(fields: [companyId, registerShiftId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
@@ -958,6 +1021,9 @@ model Order {
   cancelled             Boolean           @default(false)
   cancelledAt           DateTime?         @db.Timestamptz(3)
   stockDeductedAt       DateTime?         @db.Timestamptz(3)
+  /// The warehouse the units left, stored by the first deduction; null before it. CHECK: a deducted order has it (migration move_stock_to_branch_warehouses).
+  stockWarehouseId      String?           @db.Uuid
+  stockWarehouse        Warehouse?        @relation(fields: [companyId, stockWarehouseId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   createdAt             DateTime
   scheduledDispatchDate DateTime?         @db.Date
   shippedAt             DateTime?
@@ -993,6 +1059,7 @@ model Order {
   @@index([fromCatalog, checkoutConfirmedAt, createdAt])
   // Built in SQL as (companyId, registerShiftId) WHERE registerShiftId IS NOT NULL (migration add_order_register_shift_index); Prisma cannot declare the WHERE, so it is a plain index here.
   @@index([companyId, registerShiftId])
+  @@index([companyId, branchId, createdAt(sort: Desc), id])
 }
 
 model Payment {
@@ -1793,12 +1860,13 @@ model CashRegister {
   id        String          @id @db.Uuid
   companyId String          @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company   Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  isMain    Boolean
+  branchId  String          @db.Uuid
+  branch    Branch          @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   createdAt DateTime        @db.Timestamptz(3)
   shifts    RegisterShift[]
 
   @@unique([companyId, id])
-  // Also UNIQUE (companyId) WHERE isMain, built only in SQL (migration add_cash_register_and_in_store_sales).
+  @@unique([companyId, branchId])
 }
 
 model RegisterShift {

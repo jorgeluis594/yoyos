@@ -53,6 +53,10 @@ type Props = Readonly<{
   /** The four fields and volume prices of a product without options. */
   simpleFields: ReactNode;
   disabled: boolean;
+  /** Names the warehouse the total is of. */
+  stockTotalLabel?: string;
+  /** Whose counts the rows show; the panel drops what it holds of the previous one. */
+  warehouseId?: string | null;
 }>;
 
 const { options: maxOptions, variants: maxVariants } = productOptionLimits;
@@ -62,7 +66,7 @@ const narrowWidth = 576;
 type FocusTarget = "title" | "invalid" | "mark";
 
 /** «Precio y stock»: the four fields of a product without options, or its options, the variant list and the panel that edits the selection. */
-export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, onPanelInvalid, commitOption, onClearOptions, onEditingChange, simpleFields, disabled }: Props) {
+export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, onPanelInvalid, commitOption, onClearOptions, onEditingChange, simpleFields, disabled, stockTotalLabel, warehouseId = null }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const [panelInvalid, setPanelInvalid] = useState(false);
@@ -200,7 +204,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
     return { new: t("productEditor.tagNew"), inactive: t("productEditor.tagInactive"), removed: t("productEditor.tagRemoved"), deleted: t("productEditor.tagDeleted") }[view.tag];
   };
   const panelElement = <div ref={panel} key={key} className="@container">
-    <VariantPanel draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
+    <VariantPanel warehouseId={warehouseId} draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
       actions={actions} disabled={locked} titleRef={title} onInvalid={(invalid) => { setPanelInvalid(invalid); onPanelInvalid(invalid); }} focusMarks={focusMarks} onRemoved={() => setSelection(allSelection)} />
   </div>;
 
@@ -282,7 +286,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
               </div>
               <ul className="grid gap-1">{views.map(rowItem)}</ul>
               <div className="flex items-center justify-between rounded-md bg-muted px-2 py-2 text-sm font-medium">
-                <span>{t("productEditor.stockTotal")}</span><span>{stockTotal(draft) ?? "—"}</span>
+                <span>{stockTotalLabel ?? t("productEditor.stockTotal")}</span><span>{stockTotal(draft) ?? "—"}</span>
               </div>
               {uncreated > 0 && <div className="grid gap-2 px-2 text-sm">
                 {single ? <p className="flex flex-wrap items-center gap-2">{t("productEditor.uncreatedOne", { count: 1, label: single.label })}

@@ -445,3 +445,31 @@ test("maps the answers of Es este pago", async () => {
   expect(await pick(failing("SERVICE_UNAVAILABLE", 503))).toEqual({ kind: "not_sent" });
   expect(await pick(createOrderApi(async () => err({ code: "RATE_LIMITED", message: "Slow down" })))).toEqual({ kind: "not_sent" });
 });
+
+test("the chosen branches and the branch of a sale reach core", async () => {
+  const calls: [string, RequestInit | undefined][] = [];
+  const operations = createOrderOperations(createOrderApi(async (path, init) => { calls.push([path, init]); return ok({ items: [], page: 1, pageSize: 20, total: 0 }); }), storage());
+  await operations.loadMixedOrders({ page: 1, customer: { kind: "all" }, branchIds: [id(40), id(41)] });
+  expect(new URL(`http://localhost${calls[0]![0]}`).searchParams.get("branchIds")).toBe(`${id(40)},${id(41)}`);
+  await operations.searchOrderCatalog("polo", id(40));
+  expect(new URL(`http://localhost${calls[1]![0]}`).searchParams.get("branchId")).toBe(id(40));
+  await operations.loadOrderCatalog([id(2)], id(41));
+  expect(new URL(`http://localhost${calls[2]![0]}`).searchParams.get("branchId")).toBe(id(41));
+});
+
+test.each([["BRANCH_NOT_ALLOWED", 409], ["BRANCH_REQUIRED", 400]] as const)("a kept sale core refuses with %s stops being sent and keeps its branch", async (code, status) => {
+  const store = storage();
+  let posts = 0;
+  const api = createOrderApi(async (path, init) => {
+    if (init?.method !== "POST") return err({ code: "API_ERROR" as const, message: "API error", http: { status: 404, body: { code: "ORDER_NOT_FOUND", error: "Missing" } } });
+    posts += 1;
+    return err({ code: "API_ERROR" as const, message: "API error", http: { status, body: { code, error: "Refused" } } });
+  });
+  const operations = createOrderOperations(api, store);
+  const request = { id: id(3), branchId: id(40), items: [{ variantId: id(2), quantity: 1 }] };
+  await store.save({ version: 2, companyId, id: id(3), shownTotal: { amount: 10, currency: "PEN" }, request, branchName: "Surco" });
+  expect(await operations.syncPendingOrders(companyId)).toEqual({ waiting: 0 });
+  expect(await operations.syncPendingOrders(companyId)).toEqual({ waiting: 0 });
+  expect(posts).toBe(1);
+  expect(await store.list(companyId)).toMatchObject({ data: [{ request, branchName: "Surco", rejection: { code } }] });
+});

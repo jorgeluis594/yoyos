@@ -16,7 +16,7 @@ const debounceMs = 300;
 type Search = Readonly<{ status: "idle" | "loading" | "error" } | { status: "ready"; products: readonly SearchedProduct[] }>;
 
 /** Bottom sheet that searches variants by product name or SKU. Only the response to the latest text is shown. Variants in `taken` cannot be chosen. */
-export function StockVariantSearchSheet({ taken = [], onChoose, onClose }: { taken?: readonly string[]; onChoose: (choice: VariantChoice) => void; onClose: () => void }) {
+export function StockVariantSearchSheet({ taken = [], warehouseId, onChoose, onClose }: { taken?: readonly string[]; /** Whose stock each result shows. */ warehouseId?: string | undefined; onChoose: (choice: VariantChoice) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [text, setText] = useState("");
@@ -25,10 +25,10 @@ export function StockVariantSearchSheet({ taken = [], onChoose, onClose }: { tak
   const run = useCallback(async (value: string) => {
     const ticket = ++latest.current;
     setSearch({ status: "loading" });
-    const result = await stock.searchStockVariants(value);
+    const result = await stock.searchStockVariants(value, undefined, warehouseId);
     if (ticket !== latest.current) return;
     setSearch(result.success ? { status: "ready", products: result.data } : { status: "error" });
-  }, []);
+  }, [warehouseId]);
   const typed = text.trim();
   // Nothing typed shows the hint whatever the last search left behind; clearing the text also drops a search still in flight.
   const shown: Search = typed === "" ? { status: "idle" } : search;

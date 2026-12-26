@@ -12,8 +12,8 @@ import type { Result } from "@shared/result";
 import type { BrowseCatalogError, BrowseCatalogResult } from "@core/src/features/catalog/application/browse-catalog";
 import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { products } from "@core/src/features/products/composition";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { listNewestPerCategory } from "@core/tests/support/main-stock";
 
 type VariantSeed = { attributes?: Record<string, string>; sku?: string; price: number; purchasePrice?: number; stock: number; status?: "active" | "inactive" };
 const companies: string[] = [];
@@ -70,7 +70,7 @@ afterAll(async () => {
   for (const id of companies) await withTenantIsolation(id, async () => {
     await prisma.productCategory.deleteMany();
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });
@@ -445,7 +445,7 @@ test("a 40-character category name with an emoji lists in the row and shows on t
 
 /** The sections statement as the browse runs it: inside the tenant, under the restricted role. */
 const newestPerCategory = (companyId: string, categoryIds: readonly CategoryId[], currency: "PEN" | "USD" = "PEN") =>
-  withTenantIsolation(companyId, () => products.listNewestPerCategory({ currency, categoryIds, perCategory: 4 }));
+  withTenantIsolation(companyId, () => listNewestPerCategory({ currency, categoryIds, perCategory: 4 }));
 
 test("lists the 4 newest offered products of each requested category in the requested order", async () => {
   const companyId = await createCompany(true);

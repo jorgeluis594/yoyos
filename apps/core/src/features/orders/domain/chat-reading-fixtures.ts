@@ -11,6 +11,7 @@ import { buildPendingOrder, type OrderAggregate } from "@core/src/features/order
 import type { AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
 import type { StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 /** Domain scenarios of the chat reading: a small catalog, a chat with its order and pendings, and fixed reader answers. */
 export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -136,7 +137,7 @@ export function createChat(start: ChatStart = {}) {
       pendings = { ...pendings, pendings: life.alive };
       const ended: ChatMessageOutcome[] = life.ended.map((entry) => ({ kind: "pending_ended", pendingId: entry.id, reason: entry.reason }));
       const actions = checkReaderAnswer(answer, this.context(reading), { captionDoubt: reading.captionDoubt ?? false });
-      const applied = applyChatActions(target(), reading.underLock ?? pendings, actions, ids, now, limits, { ...seed, messageId: id(counter++) as ChatMessageId });
+      const applied = applyChatActions(target(), reading.underLock ?? pendings, actions, ids, now, limits, { branchId: testBranchId, ...seed, messageId: id(counter++) as ChatMessageId });
       if (!applied.success) throw new Error(applied.error.message);
       if (applied.data.createdOrder) orders = [...orders, applied.data.createdOrder];
       else if (applied.data.target.kind === "open") orders = orders.map((order) => (order.id === (applied.data.target as { order: OrderAggregate }).order.id ? (applied.data.target as { order: OrderAggregate }).order : order));
@@ -154,7 +155,7 @@ export function createChat(start: ChatStart = {}) {
   };
 
   function orderOf(lines: NonNullable<ChatStart["items"]>): OrderAggregate {
-    const built = buildPendingOrder({ number: 1023 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: t0,
+    const built = buildPendingOrder({ branchId: testBranchId, number: 1023 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: t0,
       items: lines.map(([key, attributes, quantity], index) => ({ id: id(700 + index) as OrderItemId, ...variantOf(key, attributes), quantity })) });
     if (!built.success) throw new Error(built.error.message);
     return { ...built.data, chatId };

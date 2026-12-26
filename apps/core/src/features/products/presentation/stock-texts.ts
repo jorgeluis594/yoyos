@@ -34,33 +34,40 @@ export function movementDate(iso: string): string {
 }
 
 /** The text under a row's quantity for what blocks it. */
-export function issueText(t: TFunction, issue: AdjustmentQuantityIssue, row: AdjustmentRow): string {
+export function issueText(t: TFunction, issue: AdjustmentQuantityIssue, row: AdjustmentRow, warehouse?: string): string {
   switch (issue) {
     case "REQUIRED": case "ZERO": return t("stock.issueRequired");
     case "NOT_A_NUMBER": case "NOT_WHOLE": return t("stock.issueNotWhole");
     case "TOO_LARGE": return t("stock.issueTooLarge");
     case "BELOW_STOCK": {
       const parsed = parseAdjustmentQuantity(row.quantity);
-      return t("stock.issueBelowStock", { stock: row.stock, quantity: parsed.success ? Math.abs(parsed.data) : row.quantity });
+      const quantity = parsed.success ? Math.abs(parsed.data) : row.quantity;
+      return warehouse ? t("warehouseStock.belowStock", { warehouse, stock: row.stock, quantity }) : t("stock.issueBelowStock", { stock: row.stock, quantity });
     }
   }
 }
 
-export function markText(t: TFunction, mark: RowMark): string {
+export function markText(t: TFunction, mark: RowMark, row: AdjustmentRow, warehouse?: string): string {
   switch (mark.kind) {
-    case "short": return t("stock.markShort", { available: mark.available });
+    case "short": {
+      const parsed = parseAdjustmentQuantity(row.quantity);
+      return warehouse && parsed.success ? t("warehouseStock.belowStock", { warehouse, stock: mark.available, quantity: Math.abs(parsed.data) }) : t("stock.markShort", { available: mark.available });
+    }
     case "missing": return t("stock.markMissing");
     case "total": return t("stock.markTotal");
   }
 }
 
+const shortOne = (t: TFunction, warehouse: string | undefined, line: Readonly<{ name: string; available: number; quantity: number }>) =>
+  warehouse ? t("warehouseStock.rejectedShortOne", { warehouse, ...line }) : t("stock.rejectedShortOne", line);
+
 /** The toast of a known refusal: it names the variant when one row is short, and counts them otherwise. */
-export function rejectionText(t: TFunction, summary: NonNullable<Rejection["summary"]>): string {
+export function rejectionText(t: TFunction, summary: NonNullable<Rejection["summary"]>, warehouse?: string): string {
   const count = Math.max(summary.lines.length, 1);
   const only = summary.lines[0];
   switch (summary.kind) {
     case "short": return only && count === 1
-      ? t("stock.rejectedShortOne", { name: variantTitle(only), available: only.stock, quantity: Math.abs(summary.quantities[only.variantId] ?? 0) })
+      ? shortOne(t, warehouse, { name: variantTitle(only), available: only.stock, quantity: Math.abs(summary.quantities[only.variantId] ?? 0) })
       : t("stock.rejectedShortMany", { count });
     case "missing": return count === 1 ? t("stock.rejectedMissingOne") : t("stock.rejectedMissingMany", { count });
     case "total": return t("stock.rejectedTotal");

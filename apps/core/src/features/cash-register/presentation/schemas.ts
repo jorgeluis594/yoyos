@@ -3,7 +3,7 @@ import { currencies } from "@shared/money";
 
 /** The routes of the register are used only by the web, so their schemas live here and not in `shared/contracts`. */
 export const cashRegisterActionSchema = z.discriminatedUnion("intent", [
-  z.strictObject({ intent: z.literal("open"), shiftId: z.uuid(), openingAmount: z.number() }),
+  z.strictObject({ intent: z.literal("open"), shiftId: z.uuid(), openingAmount: z.number(), branchId: z.uuid().optional() }),
   z.strictObject({ intent: z.literal("expense"), expenseId: z.uuid(), shiftId: z.uuid(), amount: z.number(), motive: z.string() }),
   z.strictObject({ intent: z.literal("void_expense"), expenseId: z.uuid() }),
   z.strictObject({ intent: z.literal("close"), shiftId: z.uuid(), countedAmount: z.number(), expectedCash: z.number() }),
@@ -51,10 +51,10 @@ export const cashRegisterErrorSchema = z.strictObject({ error: z.discriminatedUn
   z.strictObject({ code: z.literal("EXPECTED_CASH_CHANGED"), expectedCash: money }),
   /** `closedByName` comes with a refused closing; an opening whose id belongs to a closed shift has none. */
   z.strictObject({ code: z.literal("SHIFT_ALREADY_CLOSED"), closedByName: z.string().optional() }),
-  z.strictObject({ code: z.enum(["INVALID_REQUEST", "INVALID_AMOUNT", "INVALID_EXPENSE", "SHIFT_NOT_FOUND", "SHIFT_CLOSED", "EXPENSE_NOT_FOUND", "EXPENSE_ID_CONFLICT", "PERSISTENCE_UNAVAILABLE", "INVALID_STORED_DATA"]) }),
+  z.strictObject({ code: z.enum(["INVALID_REQUEST", "INVALID_AMOUNT", "INVALID_EXPENSE", "SHIFT_NOT_FOUND", "SHIFT_CLOSED", "EXPENSE_NOT_FOUND", "EXPENSE_ID_CONFLICT", "PERSISTENCE_UNAVAILABLE", "INVALID_STORED_DATA", "BRANCH_NOT_ALLOWED", "BRANCH_REQUIRED"]) }),
 ]) });
 export type CashRegisterErrorJson = z.infer<typeof cashRegisterErrorSchema>["error"];
 
 export const shiftListSchema = z.strictObject({ page: z.number().int(), pageSize: z.number().int(), total: z.number().int(),
-  shifts: z.array(z.strictObject({ id: z.uuid(), openedAt: z.iso.datetime(), openedByName: z.string(), closedAt: z.iso.datetime(), closedByName: z.string(), soldAmount: money, difference: money })) });
+  shifts: z.array(z.strictObject({ id: z.uuid(), branch: z.strictObject({ id: z.uuid(), name: z.string() }), openedAt: z.iso.datetime(), openedByName: z.string(), closedAt: z.iso.datetime(), closedByName: z.string(), soldAmount: money, difference: money })) });
 export type ShiftListJson = z.infer<typeof shiftListSchema>;

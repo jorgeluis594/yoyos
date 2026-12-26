@@ -5,7 +5,7 @@ import { permissionsOf, type Role } from "@core/src/features/users";
 
 export type Member = Readonly<{ id: UserId; name: string; email: string; role: Role; active: boolean }>;
 export type MemberChange = Readonly<{ kind: "role"; role: Role }> | Readonly<{ kind: "access"; active: boolean }>;
-export type MemberChangeError = Readonly<{ code: "MEMBER_NOT_FOUND" | "OWN_ACCESS" | "LAST_ADMINISTRATOR" | "PERSISTENCE_UNAVAILABLE" | "PERMISSION_DENIED"; message: string }>;
+export type MemberChangeError = Readonly<{ code: "MEMBER_NOT_FOUND" | "OWN_ACCESS" | "LAST_ADMINISTRATOR" | "PERSISTENCE_UNAVAILABLE" | "PERMISSION_DENIED" | "PLACES_REQUIRED" | "PLACE_NOT_FOUND" | "INVALID_INPUT"; message: string }>;
 
 /** An active person who may manage the team: the administrator the business cannot be left without. */
 export const managesTeam = (member: Member) => member.active && permissionsOf(member.role).includes("team.manage");

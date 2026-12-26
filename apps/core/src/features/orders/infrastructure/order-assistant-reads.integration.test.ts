@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mainStock } from "@core/tests/support/main-stock";
 import { Prisma } from "@prisma/client";
 import { expect, test } from "vitest";
 import type { DispatchDate } from "@shared/dispatch-date";
@@ -8,6 +9,7 @@ import { orders } from "@core/src/features/orders/composition";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 type SeedPayment = Readonly<{ amount: number; status?: "confirmed" | "reported" | "voided" }>;
 type SeedOrder = Readonly<{ number: number; total: number; quantity?: number; payments?: readonly SeedPayment[]; cancelled?: boolean; deliveryStatus?: "pending" | "shipped" | "delivered";
@@ -27,9 +29,9 @@ async function scenario<T>(work: (ctx: { companyId: CompanyId; access: { company
       const quantity = order.quantity ?? 1;
       const confirmed = order.confirmed ?? true;
       const createdAt = order.createdAt ?? new Date("2026-10-20T15:00:00Z");
-      await prisma.order.create({ data: { id, number: BigInt(order.number), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(order.number), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
         createdAt, cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? new Date("2026-10-21T15:00:00Z") : null,
-        deliveryStatus: order.deliveryStatus ?? "pending", stockDeducted: order.deliveryStatus === "shipped", stockDeductedAt: order.deliveryStatus === "shipped" ? new Date("2026-10-21T15:00:00Z") : null,
+        deliveryStatus: order.deliveryStatus ?? "pending", stockDeducted: order.deliveryStatus === "shipped", stockWarehouseId: order.deliveryStatus === "shipped" ? (await mainStock()).warehouseId : null, stockDeductedAt: order.deliveryStatus === "shipped" ? new Date("2026-10-21T15:00:00Z") : null,
         shippedAt: order.deliveryStatus === "shipped" ? new Date("2026-10-21T15:00:00Z") : null, fromCatalog: order.fromCatalog ?? false, checkoutEnabledAt: order.fromCatalog ? new Date("2026-10-20T15:00:00Z") : null,
         checkoutConfirmedAt: order.fromCatalog && confirmed ? new Date("2026-10-20T15:00:00Z") : null,
         scheduledDispatchDate: order.date ? new Date(`${order.date}T00:00:00Z`) : null, delivery: (order.delivery ?? Prisma.JsonNull) as never,

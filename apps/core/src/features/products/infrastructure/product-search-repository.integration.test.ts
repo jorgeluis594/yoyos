@@ -4,7 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { deleteSeededProducts, seedProduct, type SeedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { assistantReadBudget, assistantSnapshot, type AssistantSnapshot } from "@core/src/features/products/infrastructure/assistant-read";
@@ -15,13 +15,23 @@ import type { ProductSearchPage } from "@core/src/features/products/application/
 import { readProductInSnapshot } from "@core/src/features/products/infrastructure/repository";
 import { searchForAssistant, type AssistantProductSearch } from "@core/src/features/products/application/search-for-assistant";
 import { findForAssistant } from "@core/src/features/products/application/find-for-assistant";
+import { mainStock } from "@core/tests/support/main-stock";
 
 const store = randomUUID();
 const otherStore = randomUUID();
 const extraStores: string[] = [];
 
-const searchDeps = { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage };
-const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot, readCategories: readAssistantProductCategories };
+/** Each store's scope, read once, so that the measured statements are the search's alone. */
+const scopes = new Map<string, Awaited<ReturnType<typeof mainStock>>["scope"]>();
+async function scopeOfStore() {
+  const companyId = getCompanyId();
+  const scope = scopes.get(companyId) ?? (await mainStock()).scope;
+  scopes.set(companyId, scope);
+  return scope;
+}
+
+const searchDeps = { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage: async (query: Parameters<typeof searchPage>[0]) => searchPage(query, await scopeOfStore()) };
+const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: async (id: Parameters<typeof readProductInSnapshot>[0]) => readProductInSnapshot(id, await scopeOfStore()), readCategories: readAssistantProductCategories };
 
 const search = (companyId: string, input: Partial<AssistantProductSearch> = {}) =>
   withTenantIsolation(companyId, () => searchForAssistant({ sort: "recent", page: 1, ...input }, searchDeps));
@@ -63,7 +73,7 @@ afterAll(async () => {
   for (const id of [store, otherStore, ...extraStores]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.productCategory.deleteMany();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -355,6 +365,7 @@ test("issues the measured number of statements, within maxStatements, for the wo
   const tallas = Array.from({ length: 10 }, (_, index) => `T${index}`);
   const colores = Array.from({ length: 10 }, (_, index) => `C${index}`);
   const big = await seed(id, { name: "Cien variantes", variants: tallas.flatMap((talla) => colores.map((color) => variant(talla, color, 20, 2, `big-${talla}-${color}`))) });
+  await withTenantIsolation(id, () => scopeOfStore());
   const pg = await import("pg");
   const original = pg.Client.prototype.query;
   let statements: string[] = [];
@@ -419,6 +430,7 @@ async function categorizedStore() {
 
 test("issues the measured statements for a search with categoria, ver_producto by id and by SKU of a 100-variant product and ver_categorias, all within maxStatements", async () => {
   const { id, big } = await categorizedStore();
+  await withTenantIsolation(id, () => scopeOfStore());
   const storefront = 1;
   const worst = { text: "cien", values: ["T1", "Color: C2"], priceFromCents: 1000, priceToCents: 3000, stock: "low" as const, inCatalog: true };
 

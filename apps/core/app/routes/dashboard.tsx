@@ -4,17 +4,25 @@ import { PageHeader } from "@core/app/components/ui/page-header";
 import { privateUserContext } from "@core/app/private-user-context";
 import { companyPath } from "@core/app/locale";
 import { catalogPublicationAnchor } from "@core/app/components/store-appearance-editor-actions";
-import { administratorDashboard } from "@core/src/composition/administrator-dashboard";
+import { loadStockPlaces, stockScopeOf, workplaceAccess } from "@core/src/composition/stock-places";
+import { administratorDashboard, type ReadStockScope } from "@core/src/composition/administrator-dashboard";
 import { orderListQuery, pendingOrderFilters } from "@core/src/features/orders/presentation/order-list-filters";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { DashboardData } from "@core/src/features/dashboard/presentation/dashboard-data";
 import { DashboardView } from "@core/src/features/dashboard/presentation/dashboard-view";
 
+/** The whole business, without a branch selector: the stock counters add up what the person's product list adds up. */
+const stockScopeReader = (person: Parameters<typeof workplaceAccess>[0]): ReadStockScope => async () => {
+  const places = await loadStockPlaces(workplaceAccess(person));
+  return places.success ? stockScopeOf(null, places.data, "current") : places;
+};
+
 export async function loader({ request, context }: LoaderFunctionArgs) {
-  const { company, user, permissions } = context.get(privateUserContext);
+  const person = context.get(privateUserContext);
+  const { company, user, permissions } = person;
   // The page is for any active person: without the permission nothing of the business is read, rather than refusing the page.
   if (!permissions.includes("dashboard.view")) return { name: user.name, dashboard: null };
-  const read = await administratorDashboard.read({ companyId: company.id as CompanyId, userId: user.id as UserId });
+  const read = await administratorDashboard.read({ companyId: company.id as CompanyId, userId: user.id as UserId }, stockScopeReader(person));
   const to = (path: string) => companyPath(new URL(request.url).pathname, company.country, path);
   const sales = (filters: keyof typeof pendingOrderFilters) => `${to("/orders")}?${orderListQuery(pendingOrderFilters[filters])}`;
   const dashboard: DashboardData = !read.success ? { kind: "unavailable" }

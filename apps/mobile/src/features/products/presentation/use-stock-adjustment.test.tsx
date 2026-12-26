@@ -11,6 +11,7 @@ jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireA
 jest.mock("@mobile/features/products/composition", () => ({ stock: { recordStockAdjustment: (...args: unknown[]) => mockRecord(...args) } }));
 
 const variantId = "00000000-0000-4000-8000-000000000002";
+const places = { status: "ready" as const, refresh: jest.fn(), enabled: false, warehouses: [], noWarehouse: false, mainWarehouseId: null };
 const wrapper = ({ children }: { children: ReactNode }) => <ToastProvider>{children}</ToastProvider>;
 const deferred = () => { let resolve!: (outcome: AdjustmentOutcome) => void; const promise = new Promise<AdjustmentOutcome>((done) => { resolve = done; }); return { promise, resolve }; };
 
@@ -21,7 +22,7 @@ test("a late response of an earlier attempt does not change the screen", async (
   const second = deferred();
   mockRecord.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
   const onFinished = jest.fn();
-  const { result } = await renderHook(() => useStockAdjustment({ onFinished }), { wrapper });
+  const { result } = await renderHook(() => useStockAdjustment({ onFinished, places }), { wrapper });
   await act(async () => { result.current.add({ variantId, productId: "p", productName: "Polo", optionValues: ["M"], stock: 20, status: "active", hidden: false }); });
   await act(async () => { result.current.setQuantity(variantId, "5"); });
   const submit = result.current.submit;
@@ -36,7 +37,7 @@ test("a late response of an earlier attempt does not change the screen", async (
 
 test("a retry of an in-doubt adjustment that is not sent keeps the form locked and resends the same body", async () => {
   mockRecord.mockResolvedValueOnce({ status: "in_doubt" }).mockResolvedValueOnce({ status: "not_sent" }).mockResolvedValueOnce({ status: "in_doubt" });
-  const { result } = await renderHook(() => useStockAdjustment({ onFinished: jest.fn() }), { wrapper });
+  const { result } = await renderHook(() => useStockAdjustment({ onFinished: jest.fn(), places }), { wrapper });
   await act(async () => { result.current.add({ variantId, productId: "p", productName: "Polo", optionValues: ["M"], stock: 20, status: "active", hidden: false }); });
   await act(async () => { result.current.setQuantity(variantId, "5"); });
   await act(async () => { await result.current.submit(); });
@@ -55,7 +56,7 @@ test("a retry of an in-doubt adjustment that is not sent keeps the form locked a
 const notice = "Tu rol ya no permite esta acción.";
 async function refusedForm(...outcomes: AdjustmentOutcome[]) {
   outcomes.forEach((outcome) => mockRecord.mockResolvedValueOnce(outcome));
-  const view = await renderHook(() => ({ form: useStockAdjustment({ onFinished: jest.fn() }), toast: useToast() }), { wrapper });
+  const view = await renderHook(() => ({ form: useStockAdjustment({ onFinished: jest.fn(), places }), toast: useToast() }), { wrapper });
   await act(async () => { view.result.current.form.add({ variantId, productId: "p", productName: "Polo", optionValues: ["M"], stock: 20, status: "active", hidden: false }); });
   await act(async () => { view.result.current.form.setQuantity(variantId, "5"); });
   return view;

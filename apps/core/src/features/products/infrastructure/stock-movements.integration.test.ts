@@ -6,10 +6,11 @@ import { getCompanyId, prisma, systemPrisma, withinTransaction, withTenantIsolat
 import { adminSql } from "@core/tests/support/admin-sql";
 import { createTestCompany, deleteSeededProducts, seedProduct as seedProductWithMovements } from "@core/src/features/products/infrastructure/product-seed";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { applyStockMovements, deleteEmptyStockRows, insertStockRows, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
+import { deleteEmptyStockRows, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import type { OrderId } from "@core/src/features/orders";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger, StockAdjustmentId, StockMove } from "@core/src/features/products/domain/stock-movement";
+import { applyStockMovements, insertStockRows, mainStock } from "@core/tests/support/main-stock";
 
 const companies: string[] = [];
 const users: string[] = [];
@@ -29,7 +30,7 @@ afterAll(async () => {
   await systemPrisma.user.deleteMany({ where: { id: { in: users } } });
   for (const id of companies) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });
@@ -95,12 +96,12 @@ test("a count edit records the difference against the stock at save time and not
   const { companyId, userId } = await store();
   await withTenantIsolation(companyId, async () => {
     const [variantId] = (await seedProduct({ variants: [{ stock: 10 }] })).variantIds as [VariantId];
-    expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
+    expect(await withinTransaction(async () => setVariantStock({ warehouseId: (await mainStock()).warehouseId, counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
     expect((await movements(variantId)).map((row) => [row.kind, row.quantity, row.resultingStock, row.userId])).toEqual([["count_edit", 2n, 12n, userId]]);
-    expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
+    expect(await withinTransaction(async () => setVariantStock({ warehouseId: (await mainStock()).warehouseId, counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
     expect(await movements(variantId)).toHaveLength(1);
     expect(await stockOf(variantId)).toBe(12);
-    await expect(setVariantStock({ counts: [{ variantId, stock: 3 }] }, { companyId, userId }, setVariantStockDependencies)).rejects.toThrow(/active transaction/);
+    await expect(setVariantStock({ warehouseId: (await mainStock()).warehouseId, counts: [{ variantId, stock: 3 }] }, { companyId, userId }, setVariantStockDependencies)).rejects.toThrow(/active transaction/);
     expect(await stockOf(variantId)).toBe(12);
   });
 });
@@ -122,9 +123,10 @@ test("deleting a stock row with units is refused", async () => {
   const { companyId } = await store();
   await withTenantIsolation(companyId, async () => {
     const [full, empty] = (await seedProduct({ variants: [{ attributes: { Talla: "S" }, stock: 5 }, { attributes: { Talla: "M" }, stock: 0 }] })).variantIds as [VariantId, VariantId];
-    expect(await withinTransaction(async () => deleteEmptyStockRows([full]))).toEqual({ success: true, data: 0 });
+    expect(await withinTransaction(async () => deleteEmptyStockRows([full, empty]))).toEqual({ success: true, data: false });
     expect(await stockOf(full)).toBe(5);
-    expect(await withinTransaction(async () => deleteEmptyStockRows([full, empty]))).toEqual({ success: true, data: 1 });
+    expect(await prisma.warehouseStock.count({ where: { variantId: empty } })).toBe(1);
+    expect(await withinTransaction(async () => deleteEmptyStockRows([empty]))).toEqual({ success: true, data: true });
     expect(await prisma.warehouseStock.count({ where: { variantId: empty } })).toBe(0);
   });
 });
@@ -135,7 +137,7 @@ test("another company's variant is neither moved nor listed", async () => {
   const variantId = await withTenantIsolation(a.companyId, async () => (await seedProduct({ variants: [{ stock: 5 }] })).variantIds[0] as string);
   await withTenantIsolation(b.companyId, async () => {
     expect(await apply([sale(variantId, -1)])).toEqual({ success: true, data: { kind: "short", variantIds: [variantId], stock: new Map() } });
-    expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId: variantId as VariantId, stock: 9 }] }, b, setVariantStockDependencies)))
+    expect(await withinTransaction(async () => setVariantStock({ warehouseId: (await mainStock()).warehouseId, counts: [{ variantId: variantId as VariantId, stock: 9 }] }, b, setVariantStockDependencies)))
       .toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     expect(await movements()).toEqual([]);
   });

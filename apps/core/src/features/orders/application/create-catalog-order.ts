@@ -1,3 +1,4 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildCatalogOrder, cartPricesChanged, checkCartAvailability, priceCartLines, type CartLine, type CatalogPromotions, type LineIssue, type OfferedVariant } from "@core/src/features/orders/domain/catalog-order";
@@ -17,6 +18,8 @@ export type CreateCatalogOrderDependencies = Readonly<{
   findOfferedVariants: (ids: readonly VariantId[]) => Promise<Result<readonly OfferedVariant[], CreateCatalogOrderError>>;
   /** Discounts capability: the promotions active today for these products, in one read. */
   activePromotions: (productIds: readonly ProductId[]) => Promise<Result<CatalogPromotions, CreateCatalogOrderError>>;
+  /** A catalog order has no person: it belongs to the main branch. */
+  mainBranchId: (companyId: CompanyId) => Promise<Result<BranchId, CreateCatalogOrderError>>;
   allocateNumber: (companyId: CompanyId) => Promise<Result<OrderNumber, CreateCatalogOrderError>>;
   /** Fails with ORDER_ID_CONFLICT when the id is already stored, in this company or, invisible under RLS, in another one. */
   saveCatalogOrder: (order: OrderAggregate) => Promise<Result<null, CreateCatalogOrderError>>;
@@ -43,6 +46,8 @@ async function createInTransaction(input: CreateCatalogOrderInput, access: Catal
   const existing = await deps.findOrder(input.id);
   if (!existing.success) return existing;
   if (existing.data) return existing.data.fromCatalog ? ok(existing.data) : err(conflict);
+  const branchId = await deps.mainBranchId(access.companyId);
+  if (!branchId.success) return branchId;
   const variants = await deps.findOfferedVariants(input.lines.map((line) => line.variantId));
   if (!variants.success) return variants;
   const issues = checkCartAvailability(input.lines, variants.data);
@@ -54,7 +59,7 @@ async function createInTransaction(input: CreateCatalogOrderInput, access: Catal
   if (cartPricesChanged(input.lines, lines)) return err({ code: "PRICES_CHANGED", message: "The cart showed other prices" });
   const number = await deps.allocateNumber(access.companyId);
   if (!number.success) return number;
-  const built = buildCatalogOrder({ id: input.id, companyId: access.companyId, number: number.data, lines,
+  const built = buildCatalogOrder({ id: input.id, companyId: access.companyId, branchId: branchId.data, number: number.data, lines,
     itemIds: input.lines.map(() => deps.newItemId()), now: deps.clock() });
   if (!built.success) return err({ code: "INVALID_STORED_DATA", message: built.error.message });
   const saved = await deps.saveCatalogOrder(built.data);

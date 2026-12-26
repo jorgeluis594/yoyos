@@ -8,6 +8,7 @@ import type { OrderId, PaymentId, PositiveInteger, RegisterShiftId } from "@core
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { reportPlaceRefused } from "@core/src/features/branches/presentation/place-refused";
 import { resourceRefusal } from "@core/app/page-access";
 import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 
@@ -18,6 +19,7 @@ const noStore = { "Cache-Control": "no-store" };
 const statuses = {
   INVALID_SALE: 400, PAYMENTS_DO_NOT_MATCH: 400, ORDER_ALREADY_EXISTS: 409, TOTAL_CHANGED: 409, REGISTER_CLOSED: 409,
   INSUFFICIENT_STOCK: 422, VARIANT_NOT_FOUND: 422, PAYMENT_METHOD_NOT_FOUND: 422, SELLER_NOT_ACTIVE: 422,
+  BRANCH_NOT_ALLOWED: 409, SELLER_NOT_IN_BRANCH: 422,
   INVALID_BUYER: 422, PROFILE_INCOMPLETE: 422, TOKEN_REFUSED: 422, INVOICING_UNAVAILABLE: 422,
   PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 500,
 } as const;
@@ -42,8 +44,12 @@ export async function action({ context, request }: ActionFunctionArgs) {
   if (forbidden) return forbidden;
   const input = chargeRequestSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return refusal({ code: "INVALID_SALE" });
-  const { company, user } = context.get(privateUserContext);
-  const charged = await inStoreSales.charge(toInput(input.data), { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country });
-  if (!charged.success) return refusal(charged.error);
+  const { company, user, permissions, features } = context.get(privateUserContext);
+  const charged = await inStoreSales.charge(toInput(input.data), { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country, permissions, features });
+  if (!charged.success) {
+    if (charged.error.code === "BRANCH_NOT_ALLOWED")
+      reportPlaceRefused({ companyId: company.id, userId: user.id, operation: "charge_in_store_sale", code: charged.error.code, readsBranches: true });
+    return refusal(charged.error);
+  }
   return Response.json(saleResponseSchema.parse({ sale: charged.data }), { status: 201, headers: noStore });
 }

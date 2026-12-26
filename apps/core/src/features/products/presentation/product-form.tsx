@@ -17,19 +17,21 @@ import type { Edit } from "@shared/product-variants";
 import type { FormErrors, SaveFeedback } from "@core/src/features/products/presentation/messages";
 import type { OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, salePriceOf, tableConflicts, tierConflict, tiersAtOrAbove, type CategoryChip, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, salePriceOf, tableConflicts, tierConflict, tiersAtOrAbove, withWarehouseStock, type CategoryChip, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { ProductCategoriesCard, useCategoryFetcher } from "@core/src/features/products/presentation/product-categories-card";
 import { adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
 import { PriceStockCard } from "@core/src/features/products/presentation/price-stock-card";
+import { StockByWarehouse, useWarehouseStock } from "@core/src/features/products/presentation/warehouse-stock";
+import { WarehouseSelect, type WarehouseOption } from "@core/src/features/products/presentation/warehouse-select";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
 export const emptyProductFormValues: ProductFormValues = { name: "", description: "", sku: "", salePrice: "", purchasePrice: "", initialStock: "" };
 
 /** `categories` is the whole ordered list, present only when it differs from the loaded one (omitted = untouched). */
-export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos: PhotosToSave; draft: EditorDraft; hidden: boolean; categories?: readonly ({ id: string } | { name: string })[] }>;
+export type ProductFormSubmission = Readonly<{ values: ProductFormValues; photos: PhotosToSave; draft: EditorDraft; hidden: boolean; warehouseId?: string; categories?: readonly ({ id: string } | { name: string })[] }>;
 const noCategories: readonly Readonly<{ id: string; name: string }>[] = [];
 
 function ConnectedCategories({ href, chips, onChange, error, disabled }: Readonly<{ href: string; chips: readonly CategoryChip[]; onChange: (chips: readonly CategoryChip[]) => void; error?: string; disabled: boolean }>) {
@@ -87,9 +89,11 @@ export type ProductFormProps = {
   categories?: readonly Readonly<{ id: string; name: string }>[];
   /** The Categorías route that lists the seller's categories; without it the form has no categories card. */
   categoriesHref?: string;
+  /** The person's warehouses and the one whose counts the form opens with; absent with the feature off. */
+  warehouses?: Readonly<{ options: readonly WarehouseOption[]; initial: string | null }>;
 };
 
-export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantActions, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref }: ProductFormProps) {
+export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending, onSave, onReload, variantActions, values: initialValues = emptyProductFormValues, draft: initialDraft = emptyDraft, originalNames = {}, submitLabel, photos: savedPhotos = noPhotos, hidden: storedHidden = false, categories: storedCategories = noCategories, categoriesHref, warehouses }: ProductFormProps) {
   const { t, i18n } = useTranslation();
   const errors: FormErrors = feedback.errors;
   const [values, setValues] = useState<ProductFormValues>(initialValues);
@@ -115,7 +119,10 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const submitted = useRef<EditorDraft>(initialDraft);
   // The draft the form opened with follows the status changes the panel saves, so they stop counting as an edit of the form.
   const [openedDraft, setOpenedDraft] = useState(initialDraft);
-  const opened = useMemo(() => draftSnapshot([initialValues, openedDraft, "keep", storedHidden, chipsOf(storedCategories)]), [initialValues, openedDraft, storedHidden, storedCategories]);
+  const [openedValues, setOpenedValues] = useState(initialValues);
+  const opened = useMemo(() => draftSnapshot([openedValues, openedDraft, "keep", storedHidden, chipsOf(storedCategories)]), [openedValues, openedDraft, storedHidden, storedCategories]);
+  const stockByWarehouse = useWarehouseStock();
+  const [warehouseId, setWarehouseId] = useState(warehouses?.initial ?? null);
   // The form submits only through React, so a click before hydration would navigate with a native GET.
   const ready = useClientReady();
   const withOptions = hasOptions(draft);
@@ -173,7 +180,26 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     submitted.current = final;
     guard.allowLeaving();
     const categories = categoriesHref === undefined ? undefined : categoriesToSend(storedCategories, chips);
-    onSave({ values, photos: toSave, draft: final, hidden, ...categories === undefined ? {} : { categories } });
+    onSave({ values, photos: toSave, draft: final, hidden, ...(warehouses && warehouseId ? { warehouseId } : {}), ...categories === undefined ? {} : { categories } });
+  }
+
+  // A count typed for one warehouse cannot be shown as another's: it is saved or discarded first.
+  const unsavedCounts = saved && (draft.rows.some((row) => row.id !== null && row.original !== null && row.stock !== row.original.stock)
+    || (!withOptions && values.initialStock !== openedValues.initialStock));
+  const unread = saved && warehouses !== undefined && !stockByWarehouse?.data;
+
+  /** The saved counts shown become those of the warehouse chosen; nothing else typed changes. */
+  function chooseWarehouse(next: string) {
+    setWarehouseId(next);
+    if (!saved) return;
+    const stockOf = (variantId: string) => stockByWarehouse?.data?.variants.find((variant) => variant.variantId === variantId)?.units.find((unit) => unit.warehouseId === next)?.quantity ?? 0;
+    setDraft((current) => withWarehouseStock(current, stockOf));
+    setOpenedDraft((current) => withWarehouseStock(current, stockOf));
+    const single = withOptions ? undefined : draft.rows[0]?.id;
+    if (!single) return;
+    const initialStock = String(stockOf(single));
+    setValues((current) => ({ ...current, initialStock }));
+    setOpenedValues((current) => ({ ...current, initialStock }));
   }
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
@@ -199,6 +225,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         : <Input ref={key === "salePrice" ? salePriceField : undefined} {...shared} type={numeric ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : numeric ? "decimal" : undefined}
           step={key === "initialStock" ? "1" : numeric ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : numeric ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
       {error && <FieldError id={`${key}-error`}>{error}</FieldError>}
+      {key === "initialStock" && saved && !withOptions && draft.rows[0]?.id && <StockByWarehouse variantId={draft.rows[0].id} />}
       {key === "salePrice" && <VolumePricesField tiers={tiers} salePrice={salePrice} currency={currency} review={mark?.count} onChange={setTiers} />}
     </Field>;
   };
@@ -221,10 +248,15 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         {field("name")}
         {field("description")}
       </section>
-      <div className="order-2 min-w-0 lg:order-none lg:col-start-1 lg:row-start-3">
-        <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
+      <div className="order-2 grid min-w-0 gap-4 lg:order-none lg:col-start-1 lg:row-start-3">
+        {warehouses && warehouses.options.length > 0 && <WarehouseSelect id="product-warehouse" options={warehouses.options} value={warehouseId} onChange={chooseWarehouse}
+          disabled={pending || unsavedCounts || unread} help={unsavedCounts ? t("warehouseStock.saveFirst") : undefined} />}
+        {warehouses && saved && stockByWarehouse?.failed && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t("warehouseStock.loadError")}
+          <Button type="button" variant="outline" size="sm" onClick={stockByWarehouse.retry}>{t("warehouseStock.retry")}</Button></AlertDescription></Alert>}
+        <PriceStockCard warehouseId={warehouseId} draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
           currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
           onClearOptions={() => setDraft((current) => clearOptions(current))}
+          stockTotalLabel={warehouses && t("warehouseStock.totalIn", { name: warehouses.options.find((option) => option.id === warehouseId)?.name ?? "" })}
           simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}{field("initialStock")}{field("sku")}</div>} />
       </div>
     </div>

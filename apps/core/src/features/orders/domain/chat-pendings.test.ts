@@ -10,6 +10,7 @@ import type { ConfirmedPayment, ReportedPayment, VoidedPayment } from "@core/src
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const variantPending = {
@@ -119,11 +120,11 @@ const chatId = id(50) as ChatId;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 
 const orderOf = (n: number, createdAt: Date, changes: Partial<OrderAggregate> = {}): OrderAggregate => ({
-  number: (1000 + n) as OrderNumber, id: id(200 + n) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId,
+  branchId: testBranchId, number: (1000 + n) as OrderNumber, id: id(200 + n) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId,
   buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
-  payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(10), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10), taxSubmissionLock: null, billing: null, ...changes,
 });
 const confirmed = (order: OrderAggregate, paymentId: number, at: Date): ConfirmedPayment => ({ id: id(paymentId) as PaymentId, orderId: order.id, status: "confirmed", amount: money(4), method: "digital_wallet", deductStockIfPartial: false,

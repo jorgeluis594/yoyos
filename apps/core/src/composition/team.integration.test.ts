@@ -83,7 +83,7 @@ afterAll(async () => {
   });
   await systemPrisma.user.deleteMany({ where: { id: { in: people } } });
   for (const id of companies) await inTenant(id, async () => {
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     return prisma.company.delete({ where: { id } });
   });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -225,8 +225,8 @@ test("an account with a company cannot join another", async () => {
 test("two administrators who demote each other leave one", async () => {
   const { id, rosa, luis } = await store();
   const results = await Promise.all([
-    companyTeam.changeRole(luis.userId, "seller", { companyId: id, userId: rosa.userId }),
-    companyTeam.changeRole(rosa.userId, "seller", { companyId: id, userId: luis.userId }),
+    companyTeam.changeAccess({ memberId: luis.userId, role: "seller", enabled: false, branchIds: [], warehouseIds: [] }, { companyId: id, userId: rosa.userId }),
+    companyTeam.changeAccess({ memberId: rosa.userId, role: "seller", enabled: false, branchIds: [], warehouseIds: [] }, { companyId: id, userId: luis.userId }),
   ]);
   expect(results.map((result) => result.success ? "changed" : result.error.code).sort()).toEqual(["LAST_ADMINISTRATOR", "changed"]);
   expect([(await userRow(rosa)).companyRole, (await userRow(luis)).companyRole].sort()).toEqual(["admin", "seller"]);

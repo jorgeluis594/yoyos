@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { err } from "@shared/functional";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
+import { mainStock, productAssistantVariant } from "@core/tests/support/main-stock";
+import { productAssistantVariant as assistantVariant } from "@core/src/features/products/product-assistant-variant";
 
 const companyId = randomUUID();
 
@@ -19,7 +20,7 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await withTenantIsolation(companyId, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
@@ -82,17 +83,18 @@ async function countStatements(run: () => Promise<unknown>): Promise<string[]> {
   return statements;
 }
 
-// Ceiling of the design: 40. The measured number is pinned so later changes cannot grow it silently.
-const measured = 40; // 38, plus the main warehouse lookup of the stock write, plus the count edit split into lock-and-read, update and insert
+// The measured number is pinned so later changes cannot grow it silently.
+const measured = 41; // 38, plus the insert of missing stock rows before the lock, plus the count edit split into lock-and-read, update and insert
 
-test("a variant edit with price, stock and status runs at most 40 statements under the product lock", async () => {
+test("a variant edit with price, stock and status runs at most 41 statements under the product lock", async () => {
   await withTenantIsolation(companyId, async () => {
     const seeded = await polo("ST");
+    const stock = await mainStock();
     const statements = await countStatements(async () => {
-      const result = await withinTransaction(() => productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Negro" }, changes: { priceCents: 3000, stock: 8, active: false } }, testSeller()));
+      const result = await withinTransaction(() => assistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Negro" }, changes: { priceCents: 3000, stock: 8, active: false } }, testSeller(), stock));
       expect(result.success).toBe(true);
     });
-    expect(statements.length).toBeLessThanOrEqual(40);
+    expect(statements.length).toBeLessThanOrEqual(41);
     expect(statements.length).toBe(measured);
   });
 });

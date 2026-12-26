@@ -31,7 +31,7 @@ async function fixture() {
       await prisma.image.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: sellerId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -48,7 +48,7 @@ test("stores and reads back a payment's method id and copy through confirm and v
       await prisma.companyPaymentMethod.create({ data: { id: methodId, kind: "bank_transfer", name: "BCP", nameKey: "bcp", visibleToBuyers: true, position: 0,
         details: { bank: "BCP", holder: "Ana", accountNumber: "0012", cci: null }, createdAt: now, updatedAt: now } });
       const orderId = randomUUID() as OrderId;
-      const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: f.variantId, quantity: 2 as PositiveInteger }] }, { companyId: f.companyId, userId: f.sellerId });
+      const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: f.variantId, quantity: 2 as PositiveInteger }] }, { companyId: f.companyId, userId: f.sellerId });
       expect(created).toMatchObject({ success: true });
       const copy = { id: methodId, name: "BCP", kind: "bank_transfer" as const, bank: "BCP", holder: "Ana", accountNumber: "0012", cci: null };
       const confirmed = confirmPayment({ id: randomUUID() as PaymentId, orderId, source: "manual", amount: { amount: 0.2, currency: "PEN" }, method: "bank_transfer",
@@ -77,7 +77,7 @@ test("reads a stored payment with a method id and no copied text data as invalid
       const methodId = randomUUID();
       await prisma.companyPaymentMethod.create({ data: { id: methodId, kind: "cash", name: "Efectivo", nameKey: "efectivo", visibleToBuyers: false, position: 0, details: {}, createdAt: now, updatedAt: now } });
       const orderId = randomUUID() as OrderId;
-      await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: f.variantId, quantity: 1 as PositiveInteger }] }, { companyId: f.companyId, userId: f.sellerId });
+      await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: f.variantId, quantity: 1 as PositiveInteger }] }, { companyId: f.companyId, userId: f.sellerId });
       await prisma.payment.create({ data: { id: randomUUID(), orderId, status: "confirmed", amount: new Prisma.Decimal("0.1"), currency: "PEN", method: "cash",
         paymentMethodId: methodId, paymentMethodName: "Efectivo", data: { confirmedAt: now.toISOString(), confirmedBy: { kind: "seller", userId: f.sellerId }, evidence: { kind: "manual" } } } });
       expect(await findOrderAggregate(orderId, f.companyId)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });

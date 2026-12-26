@@ -35,6 +35,7 @@ function UnsentSale({ sale }: Readonly<{ sale: PendingOrderConfirmation }>) {
     { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
   const customer = sale.request.customer;
   return <View testID="unsent-sale" style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+    {sale.branchName ? <ThemedText type="small" themeColor="textSecondary">{t("saleBranch.current", { branch: sale.branchName })}</ThemedText> : null}
     {customer ? <ThemedText type="smallBold">{[customer.name, customer.phone].filter(Boolean).join(" · ")}</ThemedText> : null}
     {sale.request.items.map((item, index) => <ThemedText key={item.variantId}>{[
       `${item.quantity} × ${sale.productNames?.[item.variantId] ?? t("unnamedProduct", { number: index + 1 })}`,

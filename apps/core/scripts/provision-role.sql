@@ -23,6 +23,8 @@ SELECT format('GRANT SELECT, INSERT ON TABLE %I.%I TO core_app', schemaname, tab
 FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('StockMovement', 'StockAdjustment') \gexec
 SELECT format('GRANT SELECT ON TABLE %I.%I TO core_app', schemaname, tablename)
 FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('Courier', 'DeliveryAgency', 'BusinessFeature') \gexec
+-- Views are not in pg_tables. This one reads as its caller (security_invoker), so the tenant policies still apply.
+SELECT 'GRANT SELECT ON TABLE public."BranchStockWarehouse" TO core_app' WHERE to_regclass('public."BranchStockWarehouse"') IS NOT NULL \gexec
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_app;
 -- Functions require explicit grants, especially those using SECURITY DEFINER.

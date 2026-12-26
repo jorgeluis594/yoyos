@@ -68,3 +68,12 @@ test("a refusal by role or access is not in doubt", async () => {
   for (const code of ["PERMISSION_DENIED", "ACCESS_DEACTIVATED", "FEATURE_OFF"] as const) expect(await answer(code, 403)).toEqual({ status: "refused" });
   expect(await answer("API_ERROR", 403)).toEqual({ status: "in_doubt" });
 });
+
+test("a refused warehouse is a definite answer, when adjusting and when reading the history", async () => {
+  const lost = createStockApi(async () => err(httpError(409, { code: "WAREHOUSE_NOT_ALLOWED", error: "no" })));
+  expect(await lost.recordAdjustment(adjustment)).toEqual({ status: "rejected", reason: "warehouse_lost", lines: [] });
+  const history = await lost.listMovements({ page: 1, warehouseId: variantId });
+  expect(history).toMatchObject({ success: false, error: { code: "WAREHOUSE_NOT_ALLOWED" } });
+  const required = createStockApi(async () => err(httpError(400, { code: "WAREHOUSE_REQUIRED", error: "no" })));
+  expect(await required.recordAdjustment(adjustment)).toEqual({ status: "rejected", reason: "warehouse_required", lines: [] });
+});

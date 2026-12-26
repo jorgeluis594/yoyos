@@ -55,7 +55,7 @@ afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -158,7 +158,7 @@ test("hasIndexedProducts sees a product indexed only through a non-primary photo
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -185,7 +185,7 @@ test("hasIndexedProducts is true only when a product of the company has a curren
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -275,7 +275,7 @@ test("hasIndexedProducts and findNearestProductImages ignore a product whose var
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -309,7 +309,7 @@ test("nearest images and indexed products exclude hidden products and show them 
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -335,7 +335,7 @@ test("first photos come only from offered products (visible, with an active vari
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }

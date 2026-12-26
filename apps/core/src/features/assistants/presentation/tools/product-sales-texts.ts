@@ -3,6 +3,7 @@ import type { Display } from "@core/src/features/assistants/domain/order-project
 import type { SalesPeriod } from "@core/src/features/assistants/domain/sales-period";
 import type { Share } from "@core/src/features/assistants/domain/sales-figures";
 import { counted } from "@core/src/features/assistants/domain/sales-figures";
+import { branchParameter } from "@core/src/features/assistants/presentation/tools/place-texts";
 import type { OtherCurrencySales } from "@core/src/features/assistants/domain/product-sales-projection";
 
 /** «del 01/10/2026 al 20/10/2026 (hasta hoy)»: the period actually read, as every sales answer states it. */
@@ -51,13 +52,13 @@ export const unsoldTextHeader = (unsold: number, checked: number, text: string, 
   if (checked === 1) return `Tu único producto con stock que coincide con "${text}" no se vendió ${phrase}.`;
   return `${unsold} de tus ${checked} productos con stock que coinciden con "${text}" ${unsold === 1 ? "no se vendió" : "no se vendieron"} ${phrase}.`;
 };
-export const stockIsTodayNote = "El stock es el de hoy.";
+const inWarehouse = (warehouse: string | undefined) => (warehouse === undefined ? "" : ` en el almacén ${warehouse}`);
+export const stockNote = (warehouse?: string): string => `El stock es el de hoy${inWarehouse(warehouse)}.`;
 export const shortPeriodNote = (days: number): string => `Este periodo tiene solo ${counted(days, "día", "días")}: para ver lo que no rota, pide al menos un mes.`;
 export const noProductsAtAllMessage = "Tu tienda todavía no tiene productos.";
 export const noProductMatchesMessage = (text: string): string => `Ningún producto coincide con "${text}".`;
-export const noStockTodayMessage = (text: string | undefined): string => text === undefined
-  ? "Ninguno de tus productos tiene stock hoy, así que no hay productos parados que revisar."
-  : `Ninguno de tus productos que coinciden con "${text}" tiene stock hoy, así que no hay productos parados que revisar.`;
+export const noStockTodayMessage = (text: string | undefined, warehouse?: string): string =>
+  `Ninguno de tus productos${text === undefined ? "" : ` que coinciden con "${text}"`} tiene stock hoy${inWarehouse(warehouse)}, así que no hay productos parados que revisar.`;
 export const createdAfterMessage = (text: string | undefined, through: string, display: Display): string =>
   `Tus productos con stock${text === undefined ? "" : ` que coinciden con "${text}"`} se crearon después del ${display.day(through)}: ninguno estaba a la venta en esas fechas.`;
 export const allSoldMessage = (checked: number, text: string | undefined, phrase: string): string => {
@@ -77,6 +78,7 @@ export const bestSellersDescription = [
   "Lista lo más vendido por producto en un periodo, con las variantes que se vendieron (talla, color). Úsala para «¿qué es lo que más vendí?», «¿qué talla de polo sale más?» o «¿qué producto me deja más ventas?». Para totales, pagos y comparaciones usa resumen_de_ventas; para lo que no se mueve usa productos_sin_ventas.",
   periodFields,
   "orden: «unidades» (por defecto) o «monto». pagina: 20 productos por página.",
+  branchParameter,
   "texto: una frase buscada en el nombre del producto o en cualquier SKU, sin distinguir mayúsculas ni tildes; usa una palabra corta en singular o su raíz («polo» para «polos», «casac» para «casacas»). Con texto el ranking cubre solo los productos que coinciden, pero cada porcentaje sigue siendo del total de ventas de productos del periodo y la respuesta lo dice.",
   "producto: el id que devuelve esta herramienta o buscar_productos. Responde ese producto solo, con todas las variantes vendidas, sin tope; úsalo cuando una línea diga «y N variantes más» o para «¿qué talla sale más?». Con producto se ignoran texto, orden y pagina.",
   "Cada producto trae nombre, unidades, monto (suma de los subtotales de sus productos; nunca incluye el envío), su porcentaje del total de ventas de productos del periodo, id y enlace de Yoyos; debajo, hasta 3 variantes con su combinación, unidades y monto (las variantes no tienen porcentaje). Los porcentajes se redondean uno por uno y pueden sumar 99% o 101%: no los ajustes ni los recalcules.",
@@ -88,6 +90,7 @@ export const unsoldProductsDescription = [
   periodFields,
   "Cuando el dueño no nombre un periodo para esta pregunta, envía los últimos 30 días incluyendo hoy, contados desde la línea «Hoy es …» (desde = hoy menos 29 días, hasta = hoy; el 31/10/2026 son 2026-10-02 y 2026-10-31) en vez del mes en curso: a inicios de mes casi todo figura sin ventas. Un periodo de menos de 14 días trae un aviso para pedir al menos un mes.",
   "texto: una frase buscada en el nombre del producto o en cualquier SKU, sin distinguir mayúsculas ni tildes; usa una palabra corta en singular o su raíz («polo», «casac»). pagina: 20 productos por página.",
+  `${branchParameter} Con sucursal lista lo que esa sucursal no vendió y tiene stock en su almacén, y muestra el stock de ese almacén; sin ella, el total.`,
   "Se revisan los productos creados hasta el último día del periodo, con al menos una variante activa y stock total mayor que 0 hoy. El stock es el de hoy, no el del inicio del periodo. Cada producto trae nombre, stock con el resumen de sus variantes (sin alertas), la última venta antes del periodo («Ninguna venta antes del periodo» si no hay), «Volvió a venderse el …» solo si el periodo ya terminó y hubo una venta después, «Creado el …» si se creó dentro del periodo, id y enlace de Yoyos.",
   "Una unidad vendida en cualquier moneda cuenta como venta; la lista no trae montos. Los pedidos cancelados y los pedidos del catálogo sin confirmar nunca son una venta. Ordena por más stock, luego la venta más antigua antes del periodo (sin ventas primero) y luego el nombre.",
 ].join(" ");

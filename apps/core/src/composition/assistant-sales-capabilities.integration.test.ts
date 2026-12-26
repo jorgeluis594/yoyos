@@ -110,7 +110,7 @@ describe("the sales slots", () => {
     const hold = gate();
     const inFlight = [1, 2].map(() => guard("summary", access, 30, async () => { await hold.wait; return ok(1); }));
     const products = createProductToolsDependencies({
-      snapshot: async (work) => work(), describe: async () => ok({ currency: "PEN", catalog: { kind: "hidden", subdomain: "rosa" as never } }),
+      snapshot: async (work) => work(), describe: async () => ok({ currency: "PEN", catalog: { kind: "hidden", subdomain: "rosa" as never } }), readPlaces: async () => ok({ enabled: false, mainWarehouse: { id: "w-main", name: "Principal" } }), stockByWarehouse: async () => ok([]),
       search: async () => ok({ items: [], page: 1, total: 0, storeHasProducts: false }), find: async () => ok(null), listCategories: async () => ok([]),
       photoUrl: async () => null, storeUrl: () => "", appLink: () => "", slots: 1, slotWaitMs: 20,
     });

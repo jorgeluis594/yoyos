@@ -1,3 +1,4 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -186,6 +187,8 @@ export type ApplyChatMessageDependencies = Readonly<{
   lockContact: (contactId: ContactId) => Promise<Result<null, PersistenceError | ContactNotFound>>;
   ensureCustomerForContact: (contactId: ContactId) => Promise<Result<Readonly<{ customerId: CustomerId; buyer: ChatOrderBuyerCopy }>, PersistenceError | ContactNotFound>>;
   findChatOrderTargetForUpdate: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
+  /** A WhatsApp order belongs to the main branch, whoever works on it. */
+  mainBranchId: () => Promise<Result<BranchId, PersistenceError | InvalidStoredData>>;
   allocateNumber: () => Promise<Result<OrderNumber, PersistenceError>>;
   saveNewOrder: (order: OrderAggregate, link: OrderChatSource) => Promise<Result<null, PersistenceError | SellerUnavailable>>;
   saveItemChanges: (order: OrderAggregate, changes: OrderItemChanges) => Promise<Result<null, PersistenceError>>;
@@ -221,6 +224,8 @@ type RunError = ActiveDiscountsError | PersistenceError | InvalidStoredData | Co
 
 /** Placeholder of `NewChatOrderSeed.number` when `needsNewChatOrder` says no order is created. */
 const unusedNumber = 0 as OrderNumber;
+/** The same for its branch. */
+const unusedBranch = "" as BranchId;
 
 const noticeDueOf = (stored: StoredChatMessageOutcome) => isNoticeDue(stored.outcomes, stored.noticeSentAt);
 const hasChanges = (changes: OrderItemChanges) => changes.added.length + changes.updated.length + changes.removedItemIds.length > 0;
@@ -762,12 +767,14 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   if (!replaceable.success) return replaceable;
   const customer = needsNewChatOrder(target.data, alive, actions, deps.limits) ? await deps.ensureCustomerForContact(message.contactId) : null;
   if (customer && !customer.success) return customer;
+  const branchId = customer ? await deps.mainBranchId() : ok(unusedBranch);
+  if (!branchId.success) return branchId;
   const number = customer ? await deps.allocateNumber() : ok(unusedNumber);
   if (!number.success) return number;
   const pricing = await readPricing(changeTargetsOf(actions), deps);
   if (!pricing.success) return pricing;
   const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
-    { number: number.data, companyId: message.companyId, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data });
+    { number: number.data, companyId: message.companyId, branchId: branchId.data, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data });
   if (!actionsApplied.success) return actionsApplied;
   const priced = await priceTouchedLines(target.data, actionsApplied.data, pricing.data, deps);
   if (!priced.success) return priced;

@@ -34,11 +34,12 @@ function fakeClient(overrides: Partial<RegisterServer> = {}): RegisterServer {
   return { open: vi.fn(), read: vi.fn(async () => openState()), readShift: vi.fn(), recordExpense: vi.fn(), voidExpense: vi.fn(), close: vi.fn(), ...overrides };
 }
 
-async function mount(client: RegisterServer, permissions = { canVoidExpenses: true, mayReviewShifts: true }) {
+async function mount(client: RegisterServer, permissions = { canVoidExpenses: true, mayReviewShifts: true },
+  place: Readonly<{ branch?: Readonly<{ id: string; name: string }>; onBranchRefused?: () => void }> = {}) {
   serveRegister(client);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><MemoryRouter><CashRegisterScreen {...permissions} shiftsHref="/shifts" /></MemoryRouter></I18nextProvider>)));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><MemoryRouter><CashRegisterScreen {...permissions} {...place} shiftsHref="/shifts" /></MemoryRouter></I18nextProvider>)));
   await settle();
 }
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
@@ -315,4 +316,65 @@ test("an expired session on a later read is said together with the old register"
   await click("Anular gasto");
   expect(text()).toContain("Tu sesión venció.");
   expect(text()).toContain("Lo que ves puede estar desactualizado.");
+});
+
+const branchRefusal = { kind: "refused" as const, error: { code: "BRANCH_NOT_ALLOWED" as const } };
+const lostText = "Ya no vendes en Miraflores. Elige otra sucursal.";
+const inMiraflores = async (client: Partial<RegisterServer>) => {
+  const onBranchRefused = vi.fn();
+  await mount(fakeClient(client), undefined, { branch: { id: "00000000-0000-4000-8000-000000000040", name: "Miraflores" }, onBranchRefused });
+  return onBranchRefused;
+};
+/** The person is told, the branches are read again and nothing that would be refused is offered. */
+function expectTheBranchLost(onBranchRefused: () => void) {
+  expect(text()).toContain(lostText);
+  expect(onBranchRefused).toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  for (const name of ["Abrir caja", "Registrar gasto", "Cerrar caja", "Anular gasto"]) expect(button(name)).toBeUndefined();
+}
+
+test("a refused opening for the branch says it was lost", async () => {
+  const lost = await inMiraflores({ read: vi.fn(async () => ({ status: "closed" as const })), open: vi.fn(async () => branchRefusal) });
+  await type(container.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!, "50");
+  await click("Abrir caja");
+  expectTheBranchLost(lost);
+});
+
+test("a refused expense for the branch closes the dialog and says it was lost", async () => {
+  const lost = await inMiraflores({ recordExpense: vi.fn(async () => branchRefusal) });
+  await click("Registrar gasto");
+  const [amount, motive] = dialogInputs();
+  await type(amount!, "9");
+  await type(motive!, "Movilidad");
+  await press();
+  expectTheBranchLost(lost);
+});
+
+test("a refused voiding for the branch closes the dialog and says it was lost", async () => {
+  const lost = await inMiraflores({ read: vi.fn(async () => openState(109, [expense])), voidExpense: vi.fn(async () => branchRefusal) });
+  await click("Anular gasto");
+  await click("Anular gasto");
+  expectTheBranchLost(lost);
+});
+
+test("a refused closing for the branch closes the dialog and says it was lost", async () => {
+  const lost = await inMiraflores({ close: vi.fn(async () => branchRefusal) });
+  await click("Cerrar caja");
+  await type(dialogInputs()[0]!, "124");
+  await press();
+  expectTheBranchLost(lost);
+});
+
+test("a later read refused for the branch says it was lost over what was read", async () => {
+  const lost = await inMiraflores({ read: vi.fn(async () => openState()), recordExpense: vi.fn(async () => ({ kind: "ok" as const, body: { expenseId: expense.id } })) });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "POST" ? served(input, init) : Response.json({ error: { code: "BRANCH_NOT_ALLOWED" } }, { status: 409 })));
+  await click("Registrar gasto");
+  const [amount, motive] = dialogInputs();
+  await type(amount!, "9");
+  await type(motive!, "Movilidad");
+  await press();
+  expectTheBranchLost(lost);
+  expect(text()).toContain("124.00");
 });

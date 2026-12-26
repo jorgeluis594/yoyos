@@ -6,6 +6,7 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { toOrderAggregateListJson, toOrderListDispatchFields } from "@core/src/features/orders/presentation/order-json";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const district = (name: string) => ({ country: "PE", districtCode: "150122", district: name, province: "LIMA METROPOLITANA", department: "LIMA" }) as const;
@@ -22,7 +23,7 @@ const snapshots = {
 } as unknown as Record<string, DeliverySnapshot>;
 
 function order(delivery: DeliverySnapshot | null, cancelled = false): OrderAggregate {
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
     sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: new Date("2026-09-28T12:00:00Z"),
     items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Producto", variantAttributes: {}, sku: null, quantity: 1,
       unitPrice: { amount: 10, currency: "PEN" } }] });
@@ -52,7 +53,7 @@ test("the mobile list JSON never carries the web-only dispatch fields", () => {
 test("the web loader item schema requires the dispatch fields", () => {
   const json = toOrderAggregateListJson({ items: [order(snapshots.home)], page: 1, pageSize: 20, total: 1 });
   const item = { ...json.items[0], itemCount: 1, balanceDue: { amount: 10, currency: "PEN" } };
-  const parse = (extra: object) => orderListLoaderSchema.safeParse({ list: { ...json, items: [{ ...item, ...extra }] }, filters: { page: 1, customer: "all", unpaid: false, undelivered: false }, counts: { unpaid: 0, undelivered: 0 }, categories: [], today: "2026-12-12", base: "/orders", courierUploadFormats: [] });
+  const parse = (extra: object) => orderListLoaderSchema.safeParse({ list: { ...json, items: [{ ...item, ...extra }] }, filters: { page: 1, customer: "all", unpaid: false, undelivered: false }, counts: { unpaid: 0, undelivered: 0 }, categories: [], branches: [], today: "2026-12-12", base: "/orders", courierUploadFormats: [] });
   expect(parse({ deliveryMethod: "home", district: "MIRAFLORES" }).success).toBe(true);
   expect(parse({ deliveryMethod: "none", district: null }).success).toBe(true);
   expect(parse({}).success).toBe(false);

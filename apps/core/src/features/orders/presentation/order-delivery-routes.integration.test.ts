@@ -1,12 +1,15 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, expect, test } from "vitest";
+import { branchesHeader } from "@shared/contracts/branches";
 import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
 import { orderAggregateSchema } from "@shared/contracts/orders";
 import { quotationResponseSchema } from "@shared/contracts/quotations";
 import { offeredDispatchDays } from "@shared/dispatch-days";
 import { limaCalendarDay } from "@shared/orders-date";
 import { app } from "@core/src/app";
+import { branchesFeature } from "@core/src/features/business-features/composition";
+import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { orders } from "@core/src/features/orders/composition";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { createTestCompany, deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
@@ -35,9 +38,9 @@ afterAll(async () => {
   await systemPrisma.$disconnect();
 }, 60_000);
 
-type Client = Readonly<{ cookie?: string; dispatch?: boolean }>;
+type Client = Readonly<{ cookie?: string; dispatch?: boolean; branches?: boolean }>;
 const call = (path: string, client: Client, body?: unknown, method = body === undefined ? "GET" : "POST") =>
-  fetch(`${base}${path}`, { method, headers: { origin, ...client.cookie ? { cookie: client.cookie } : {}, ...client.dispatch ? { [deliveryDispatchHeader]: "1" } : {},
+  fetch(`${base}${path}`, { method, headers: { origin, ...client.cookie ? { cookie: client.cookie } : {}, ...client.dispatch ? { [deliveryDispatchHeader]: "1" } : {}, ...client.branches ? { [branchesHeader]: "1" } : {},
     ...body === undefined ? {} : { "content-type": "application/json" } }, ...body === undefined ? {} : { body: JSON.stringify(body) } });
 
 /** A store that ships at home for 8 soles and, when asked, through a Shalom agency for 12: both dispatch every day with 2 days of transit. */
@@ -78,6 +81,7 @@ async function store() {
     await prisma.companyCourier.deleteMany();
     await prisma.companyDeliverySettings.deleteMany();
     await systemPrisma.user.delete({ where: { id: user.id } });
+    await prisma.branch.deleteMany();
     await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
@@ -240,4 +244,22 @@ test("the courier filter finds orders saved before and after the conversion", as
   await f.run(() => prisma.order.update({ where: { id: earlier.id }, data: { delivery: snapshot, deliveryCost: 12, deliveryCharge: 12, total: 22 } }));
   expect((await f.putDelivery(earlier.id, { scheduledDispatchDate: firstDay })).status).toBe(200);
   expect((await listed()).sort()).toEqual([saved.id, earlier.id].sort());
+});
+
+test("each client gets only the keys its headers ask for", async () => {
+  const f = await store();
+  const switches = createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
+  await switches.setFeature(f.companyId as CompanyId, branchesFeature, true);
+  fixtures.push(() => switches.setFeature(f.companyId as CompanyId, branchesFeature, false).then(() => undefined));
+  const clients = [["installed", f.seller, false, false], ["dispatch days only", f.current, true, false],
+    ["current", { ...f.current, branches: true }, true, true]] as const;
+  for (const [name, client, dispatch, place] of clients) {
+    const keys = (body: unknown) => ({ name, dispatch: Object.hasOwn(body as object, "deliveryTransitDays"), place: Object.hasOwn(body as object, "place") });
+    const expected = { name, dispatch, place };
+    const { id, body } = await f.createOrder({}, client);
+    expect(keys(body)).toEqual(expected);
+    expect(keys(await (await f.putDelivery(id, await f.homeDelivery(), client)).json())).toEqual(expected);
+    expect(keys(await (await f.putDelivery(id, { scheduledDispatchDate: secondDay }, client)).json())).toEqual(expected);
+    expect(keys(await (await call(`/api/orders/${id}/aggregate`, client)).json())).toEqual(expected);
+  }
 });

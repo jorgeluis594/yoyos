@@ -4,6 +4,7 @@ import { buildPendingCatalogOrder, buildPendingOrder, orderForSaleDocumentOf, or
 import type { ConfirmedPayment, RejectedPayment, ReportedPayment, RejectionReason } from "@core/src/features/orders/domain/payment";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const createdAt = new Date("2026-09-29T12:00:00Z");
@@ -12,8 +13,9 @@ const stockAt = new Date("2026-09-30T13:00:00Z");
 const cancelAt = new Date("2026-09-30T14:00:00Z");
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const order = (): OrderAggregate => ({
+  branchId: testBranchId,
   number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
-  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, taxSubmissionLock: null, billing: null,
+  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, stockWarehouseId: null, taxSubmissionLock: null, billing: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null,
     quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false,
@@ -33,13 +35,13 @@ const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone
 
 describe("pending order construction", () => {
   test("preserves identity and snapshots while leaving payment, delivery and stock pending", () => {
-    const input = { number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
+    const input = { branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
       customer: { kind: "general_public" as const }, createdAt,
       items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: { Size: "M" },
         sku: null, quantity: 3, unitPrice: money(0.1) }] };
     const built = buildPendingOrder(input);
     expect(built).toMatchObject({ success: true, data: { id: id(1), createdAt, deliveredAt: null, completedAt: null, cancelled: false,
-      payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, cancelledAt: null, stockDeductedAt: null,
+      payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, cancelledAt: null, stockDeductedAt: null, stockWarehouseId: null,
       itemsTotal: money(0.3), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(0.3),
       items: [{ subtotal: money(0.3), variantAttributes: { Size: "M" } }] } });
     if (!built.success) return;
@@ -49,7 +51,7 @@ describe("pending order construction", () => {
   });
 
   test("rejects empty, repeated, invalidly priced and mixed currency items", () => {
-    const input = { number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
+    const input = { branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
       customer: { kind: "general_public" as const }, createdAt,
       items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {},
         sku: null, quantity: 1, unitPrice: money(10) }] };
@@ -63,7 +65,7 @@ describe("pending order construction", () => {
   });
 
   test("only a catalog order is built without a seller", () => {
-    const input = { number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
+    const input = { branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
       customer: { kind: "general_public" as const }, createdAt,
       items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {},
         sku: null, quantity: 1, unitPrice: money(10) }] };
@@ -74,7 +76,7 @@ describe("pending order construction", () => {
   });
 
   test("every creation path enables the checkout at the creation instant", () => {
-    const input = { number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
+    const input = { branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
       customer: { kind: "general_public" as const }, createdAt,
       items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {},
         sku: null, quantity: 1, unitPrice: money(10) }] };

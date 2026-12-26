@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { InvalidWriteInput, RecordWrite, WriteFailure, WriteTransaction } from "@core/src/features/assistants/application/product-write-ports";
+import type { AuditWarehouse } from "@core/src/features/assistants/domain/write-audit";
 import { diffVariantWrite, type AuditableVariant } from "@core/src/features/assistants/domain/write-diff-variant";
 
 /** The tool name the write log and the audit use. */
@@ -12,7 +13,8 @@ export type VariantReference =
   | Readonly<{ kind: "sku"; sku: string }>;
 /** What the agent asked to change: prices as sent (text or number, parsed by the products feature), `null` clears the purchase price or the SKU, `stock` is the new total. */
 export type VariantChangeRequest = Readonly<{ price?: string | number; purchasePrice?: string | number | null; newSku?: string | null; stock?: number; active?: boolean }>;
-export type EditVariantRequest = Readonly<{ ref: VariantReference; changes: VariantChangeRequest }>;
+/** `warehouse`: the name of the warehouse the new stock count is of, as the agent sent it. */
+export type EditVariantRequest = Readonly<{ ref: VariantReference; changes: VariantChangeRequest; warehouse?: string }>;
 
 export type EditedProduct = Readonly<{
   id: string; name: string; currency: string; hidden: boolean; hasOptions: boolean;
@@ -20,7 +22,13 @@ export type EditedProduct = Readonly<{
   activeVariantCount: number;
 }>;
 /** The variant as it was under the product lock and as it ended. */
-export type VariantEdited = Readonly<{ product: EditedProduct; before: AuditableVariant; after: AuditableVariant }>;
+export type VariantEdited = Readonly<{
+  product: EditedProduct; before: AuditableVariant; after: AuditableVariant;
+  /** The warehouse the new count was written in, in a store that uses warehouses. */
+  warehouse?: AuditWarehouse;
+  /** The variant's units in all warehouses, set when `after.stock` is one warehouse's and the answer needs the total. */
+  unitsInAllWarehouses?: number;
+}>;
 
 export type EditVariantFailure =
   | InvalidWriteInput
@@ -49,6 +57,7 @@ export type EditVariantAnswerSource = Readonly<{
   customerLink: string | null;
   /** Set when the call deactivated the product's last active variant: where buyers stopped seeing it. */
   lastActiveVariantGone: "sale_and_catalog" | "sale" | null;
+  unitsInAllWarehouses?: number;
 }>;
 
 export type EditVariantError = EditVariantFailure | Readonly<{ code: "APPLIED_WITHOUT_ANSWER"; message: string }>;
@@ -78,7 +87,7 @@ export async function editVariantByAssistant(
     const edited = await deps.editVariant(request);
     if (!edited.success) return edited;
     const { product, before, after } = edited.data;
-    const changes = diffVariantWrite(before, after);
+    const changes = diffVariantWrite(before, after, edited.data.warehouse);
     if (changes.length === 0) return ok({ edited: edited.data, changed: false });
     const recorded = await deps.recordWrite({
       id: deps.newId(), operation: "edit_variant",
@@ -91,7 +100,8 @@ export async function editVariantByAssistant(
 
   const { edited, changed } = applied.data;
   const { product, before, after } = edited;
-  const source = { product: { id: product.id, name: product.name, hasOptions: product.hasOptions }, before, after, changed };
+  const units = edited.unitsInAllWarehouses === undefined ? {} : { unitsInAllWarehouses: edited.unitsInAllWarehouses };
+  const source = { product: { id: product.id, name: product.name, hasOptions: product.hasOptions }, before, after, changed, ...units };
   if (!changed) return ok({ ...source, customerLink: null, lastActiveVariantGone: null });
 
   const lastGone = before.active && !after.active && product.activeVariantCount === 0;

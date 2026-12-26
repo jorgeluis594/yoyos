@@ -9,5 +9,8 @@ export function defineFeature(name: string): FeatureKey {
 /** «Venta en tienda»: the counter sale and its cash register, one feature. */
 export const inStoreSalesFeature = defineFeature("in_store_sales");
 
+/** «Sucursales y almacenes»: several places to sell from and to keep the goods in. */
+export const branchesFeature = defineFeature("branches_and_warehouses");
+
 /** The closed list of features. */
-export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature];
+export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature, branchesFeature];

@@ -18,3 +18,14 @@ export function editorProductOf(product: Product): Parameters<typeof draftFromPr
 
 /** The editor draft of a saved product. */
 export const editorDraftOf = (product: Product): EditorDraft => draftFromProduct(editorProductOf(product));
+
+/** The product with the units of another warehouse, or with the ones it showed before. */
+export const withProductStock = (product: Product, stockOf: (variantId: string, current: number) => number): Product =>
+  ({ ...product, variants: product.variants.map((variant) => ({ ...variant, stock: stockOf(variant.id, variant.stock) })) });
+
+/** The saved counts of the draft become those of another warehouse; a count the seller typed stays. */
+export const withDraftStock = (draft: EditorDraft, stockOf: (variantId: string) => number): EditorDraft => ({ ...draft, rows: draft.rows.map((row) => {
+  if (row.id === null || row.original === null) return row;
+  const stock = stockOf(row.id);
+  return { ...row, stock: row.stock === row.original.stock ? stock : row.stock, original: { ...row.original, stock } };
+}) });

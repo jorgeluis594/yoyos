@@ -7,6 +7,10 @@ import { cancelOrderResponseSchema, createOrderSchema, type OrderCustomerInputJs
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { operationError, unexpected } from "@core/src/features/orders/presentation/order-api-errors";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
+import { readsBranches } from "@core/src/shared/presentation/reads-branches";
+import { requestOrderPlace } from "@core/src/features/orders/presentation/order-place-json";
+import { isPlaceRefusal, reportPlaceRefused, type PlaceRefusalCode } from "@core/src/features/branches/http-composition";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { toSaleCatalogJson, toVariantPricesJson } from "@core/src/features/orders/presentation/order-discount-prices";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
@@ -33,12 +37,27 @@ import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentatio
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 const maxCatalogVariantIds = 100;
-const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional() });
+const branchId = z.uuid().optional();
+/** Whose units the catalog shows: the branch of a new sale, or a saved order's own warehouse. */
+const catalogPlace = { branchId, orderId: z.uuid().optional() };
+const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional(), ...catalogPlace });
 const catalogQuerySchema = z.union([searchSchema, z.strictObject({ variantIds: z.string().transform(value => value.split(","))
-  .pipe(z.array(z.uuid()).min(1).max(maxCatalogVariantIds).refine(values => new Set(values).size === values.length)) })]);
+  .pipe(z.array(z.uuid()).min(1).max(maxCatalogVariantIds).refine(values => new Set(values).size === values.length)), ...catalogPlace })])
+  .refine(query => !query.branchId || !query.orderId);
 /** The picker of the app names exactly one place its stock is read from: an order, or a new chat order. Both are the main warehouse, the only one there is. */
 const pickerPlace = { view: z.literal("picker"), search: z.string().trim().max(100).default("") };
 const pickerQuerySchema = z.union([z.strictObject({ ...pickerPlace, orderId: z.uuid() }), z.strictObject({ ...pickerPlace, newChatOrder: z.literal("true") })]);
+
+/**
+ * A place the person may not use, or did not name among several. An installed app cannot name one and only reads `INVALID_INPUT`
+ * as final, so that is what it gets.
+ */
+function placeRefused(response: Response<unknown, PrivateLocals>, operation: string, code: PlaceRefusalCode) {
+  const client = readsBranches(response.req);
+  reportPlaceRefused({ companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id, operation, code, readsBranches: client });
+  return client ? apiError(response, code === "BRANCH_REQUIRED" ? 400 : 409, code, code === "BRANCH_REQUIRED" ? "Choose the branch" : "The branch is not one of yours")
+    : apiError(response, 400, "INVALID_INPUT", "Invalid order input");
+}
 
 
 function queryFrom(request: Request, response: Response): Record<string, string> | null {
@@ -59,7 +78,8 @@ async function sendOrder(response: Response, order: OrderAggregate, options: Rea
   const described = await orders.describeStockDue([order]);
   if (!described.success) return operationError(response, described.error);
   const link = options.checkoutLink;
-  const json = { ...toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: readsDiscounts(response.req), dispatch: readsDispatch(response.req) }), ...(link && link.kind !== "unknown" ? { checkoutLink: link } : {}) };
+  const json = { ...toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: readsDiscounts(response.req), dispatch: readsDispatch(response.req),
+    place: await requestOrderPlace(order.id, response as Response<unknown, PrivateLocals>) }), ...(link && link.kind !== "unknown" ? { checkoutLink: link } : {}) };
   return response.status(options.status ?? 200).json(options.parse ? options.parse(json) : json);
 }
 
@@ -68,7 +88,8 @@ const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess =
 const sellingContext = (response: Response<unknown, PrivateLocals>): SellingAccess => sellingAccessOf(response.locals.auth);
 
 /** A creation can also be refused for its discounts; an installed app sends none, so it never is. */
-function creationError(response: Response, error: Parameters<typeof operationError>[1] | OrderDiscountError) {
+function creationError(response: Response<unknown, PrivateLocals>, error: Parameters<typeof operationError>[1] | OrderDiscountError) {
+  if (isPlaceRefusal(error.code)) return placeRefused(response, "create_order", error.code);
   return isDiscountError(error) ? sendOrderDiscountError(response, error, readsDiscounts(response.req)) : operationError(response, error);
 }
 const isDiscountError = (error: { code: string }): error is OrderDiscountError =>
@@ -82,11 +103,12 @@ function discountsOf(items: readonly Readonly<{ variantId: string; discount?: Di
 }
 const orderId = (value: string | undefined) => z.uuid().safeParse(value);
 /** These routes serve the installed app; the web «Nueva venta» creates its orders through its own action. */
-function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>): CreateOrderInput {
+function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>,
+  { permissions, features }: PrivateLocals["auth"]): CreateOrderInput {
   const [first, ...rest] = value.items;
   if (!first) throw new Error("Validated order has no items");
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
-  return { id: value.id as OrderId, pricing: "automatic_discounts", scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
+  return { id: value.id as OrderId, place: { kind: "person", branchId: value.branchId as BranchId | undefined ?? null, permissions, features }, pricing: "automatic_discounts", scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
     ...value.customer ? { customer: toOrderCustomerInput(value.customer) } : {}, items: [item(first), ...rest.map(item)] };
 }
 
@@ -111,12 +133,12 @@ orderRoutes.get("/mixed", requireApiPermission("orders.view"), async (request, r
   if (!query) return;
   const parsed = listOrderAggregatesSchema.safeParse(query);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order filters");
-  const { page, customer, createdFrom, createdBefore, search, view, deliveryStatus, courierId, shippedFrom, shippedBefore } = parsed.data;
+  const { page, customer, createdFrom, createdBefore, search, view, deliveryStatus, courierId, shippedFrom, shippedBefore, branchIds } = parsed.data;
   const scheduled = parseScheduledDispatchFilter({ scheduledFrom: parsed.data.scheduledFrom as DispatchDate | undefined,
     scheduledThrough: parsed.data.scheduledThrough as DispatchDate | undefined, unscheduled: parsed.data.unscheduled });
   if (!scheduled.success || (shippedFrom && shippedBefore && new Date(shippedFrom) >= new Date(shippedBefore))) return apiError(response, 400, "INVALID_INPUT", "Invalid order filters");
   try {
-    const result = await orders.listAggregates({ page, search, view, deliveryStatus, courierId, scheduled: scheduled.data,
+    const result = await orders.listAggregates({ page, search, view, deliveryStatus, courierId, scheduled: scheduled.data, branchIds,
       ...(shippedFrom ? { shippedFrom: new Date(shippedFrom) } : {}),
       ...(shippedBefore ? { shippedBefore: new Date(shippedBefore) } : {}),
       customer: { kind: customer },
@@ -136,14 +158,18 @@ async function sendPickerCatalog(request: Request, response: Response, query: Re
   } catch (error) { return unexpected(response, error); }
 }
 
-orderRoutes.get("/catalog", requireApiPermission("orders.view"), async (request, response) => {
+orderRoutes.get("/catalog", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const query = queryFrom(request, response);
   if (!query) return;
   if (query.view !== undefined) return sendPickerCatalog(request, response, query);
   const parsed = catalogQuerySchema.safeParse(query);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid search");
   try {
-    const result = await orders.searchProducts("search" in parsed.data ? parsed.data.search : "", "variantIds" in parsed.data ? parsed.data.variantIds : undefined,
+    const { company, user, permissions, features } = response.locals.auth;
+    const scope = parsed.data.orderId ? await orders.readOrderStockScope(parsed.data.orderId as OrderId, orderContext(response))
+      : await orders.readSaleScope(parsed.data.branchId as BranchId | undefined ?? null, { companyId: company.id as CompanyId, userId: user.id as UserId, permissions, features });
+    if (!scope.success) return isPlaceRefusal(scope.error.code) ? placeRefused(response, "read_catalog", scope.error.code) : operationError(response, scope.error);
+    const result = await orders.searchProducts(scope.data, "search" in parsed.data ? parsed.data.search : "", "variantIds" in parsed.data ? parsed.data.variantIds : undefined,
       { inStock: "inStock" in parsed.data && parsed.data.inStock === "true" });
     return result.success ? response.json(orderCatalogSchema.parse(toSaleCatalogJson(result.data, readsDiscounts(request)))) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
@@ -225,7 +251,7 @@ orderRoutes.post("/pending", requireApiPermission("orders.sell"), async (request
   const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
-    const result = await orders.create(toCreateOrderInput(parsed.data), orderContext(response));
+    const result = await orders.create(toCreateOrderInput(parsed.data, response.locals.auth), orderContext(response));
     return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -235,7 +261,7 @@ orderRoutes.post("/immediate-sale", requireApiPermission("orders.sell"), async (
   const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
-    const result = await orders.registerImmediateSale(toCreateOrderInput(parsed.data), orderContext(response));
+    const result = await orders.registerImmediateSale(toCreateOrderInput(parsed.data, response.locals.auth), orderContext(response));
     return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -249,7 +275,7 @@ orderRoutes.post("/:id/payments", requireApiPermission("payments.record"), async
     const input: RegisterPaymentInput = { orderId: parsedId.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
       amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial };
     const result = await orders.registerPayment(input, orderContext(response));
-    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) }) }))
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(result.data.order.id, response) }) }))
       : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -274,7 +300,7 @@ orderRoutes.post("/:id/payments/:paymentId/wallet-match", requireApiPermission("
   try {
     const result = await orders.confirmWithWalletPayment({ orderId: parsedId.data as OrderId, paymentId: parsedPaymentId.data as PaymentId,
       walletPaymentId: parsed.data.walletPaymentId as WalletPaymentId }, orderContext(response));
-    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) }) }))
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(result.data.order.id, response) }) }))
       : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -337,7 +363,7 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
   try {
     const context = orderContext(response);
     const discounts = "payment" in parsed.data ? undefined : discountsOf(parsed.data.items, parsed.data.orderDiscount, sellingContext(response));
-    const input = { ...toCreateOrderInput(parsed.data), ...discounts ? { discounts } : {} };
+    const input = { ...toCreateOrderInput(parsed.data, response.locals.auth), ...discounts ? { discounts } : {} };
     if ("payment" in parsed.data) {
       const result = await orders.registerImmediateSale(input, context);
       return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
@@ -353,7 +379,7 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
       payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
         deductStockIfPartial: payment.deductStockIfPartial })), delivery,
       deliverImmediately: parsed.data.deliverImmediately, shipImmediately: parsed.data.shipImmediately }, context);
-    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) })) : creationError(response, result.error);
+    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(result.data.order.id, response) })) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 

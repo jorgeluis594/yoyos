@@ -12,12 +12,13 @@ import type { ProductId, VariantId } from "@core/src/features/products/domain/pr
 import { discountLine } from "@core/src/features/orders/domain/order-discounts";
 import type { DiscountValue, Promotion } from "@shared/discounts";
 import { mentionedPriceNote } from "@shared/mentioned-price";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-10-22T12:00:00Z");
 const limits = { maxItemQuantity: 99 as PositiveInteger };
-const seed: NewChatOrderSeed = { number: 1024 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId: id(50) as ChatId, contactId: id(60) as ContactId, messageId: id(70) as ChatMessageId, buyer: { kind: "none" } };
+const seed: NewChatOrderSeed = { branchId: testBranchId, number: 1024 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId: id(50) as ChatId, contactId: id(60) as ContactId, messageId: id(70) as ChatMessageId, buyer: { kind: "none" } };
 let counter = 200;
 let pendingCounter = 300;
 const ids = { newOrderId: () => id(900) as OrderId, newItemId: () => id(counter++) as OrderItemId, newPendingId: () => id(pendingCounter++) as ChatPendingId };
@@ -31,7 +32,7 @@ const productOf = (variantId: VariantId) => ({ [poloM.variantId]: id(21), [poloL
 const identification = (item: { variantId: VariantId }) => ({ method: "text" as const, productId: productOf(item.variantId), confidence: 0.9 });
 
 const orderWith = (...lines: [Item, number][]): OrderAggregate => {
-  const built = buildPendingOrder({ number: 1023 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1023 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: at,
     items: lines.map(([item, quantity], index) => ({ id: id(100 + index) as OrderItemId, ...item, quantity })) });
   if (!built.success) throw new Error(built.error.message);

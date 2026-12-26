@@ -45,7 +45,7 @@ import { products } from "@core/src/features/products/composition";
 import { orders } from "@core/src/features/orders/composition";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
-const input = { pricing: "automatic_discounts", id: id(1) as OrderId, items: [{ variantId: id(2) as VariantId, quantity: 1 as PositiveInteger }] } as const;
+const input = { place: { kind: "main" }, pricing: "automatic_discounts", id: id(1) as OrderId, items: [{ variantId: id(2) as VariantId, quantity: 1 as PositiveInteger }] } as const;
 const context = { companyId: id(3) as CompanyId, userId: id(4) as UserId };
 
 test("returns a recoverable failure when transaction acquisition or commit fails", async () => {

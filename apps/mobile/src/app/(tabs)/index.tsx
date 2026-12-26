@@ -23,6 +23,7 @@ export default function HomeScreen() {
   const { t } = useTranslation();
   const canManageProducts = useCan('products.manage');
   const canUseReader = useCan('payment_reader.use');
+  const viewsOrders = useCan('orders.view');
   const accountKey = state.status === 'ready' ? readerOwnerKey(state.user.id, state.company.id) : null;
   const country = state.status === 'ready' ? state.company.country : null;
   const readerController = useMemo(() => (canUseReader && accountKey && country ? paymentReaderControllerFor({ accountKey, country }) : null), [canUseReader, accountKey, country]);
@@ -36,7 +37,7 @@ export default function HomeScreen() {
           <ThemedText themeColor="textSecondary">{t('greeting', { name: state.user.name })}</ThemedText>
           <ReaderIndicator controller={readerController} onPress={() => router.push('/settings/payment-reader')} />
         </View>
-        <View style={styles.section}>
+        {viewsOrders ? <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">{t('orders')}</ThemedText>
           <ThemedText themeColor="textSecondary">{t('homeOrdersDescription')}</ThemedText>
           <View style={[styles.actions, { backgroundColor: theme.backgroundElement }]}>
@@ -44,7 +45,7 @@ export default function HomeScreen() {
             <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }} />
             <ListRow title={t('viewOrders')} leading={<SymbolView name={{ ios: 'bag', android: 'shopping_bag' }} size={24} tintColor={theme.text} />} onPress={() => router.navigate('/orders')} />
           </View>
-        </View>
+        </View> : null}
         <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">{t('catalogTitle')}</ThemedText>
           <ThemedText themeColor="textSecondary">{t(canManageProducts ? 'catalogDescription' : 'catalogReadOnlyDescription')}</ThemedText>

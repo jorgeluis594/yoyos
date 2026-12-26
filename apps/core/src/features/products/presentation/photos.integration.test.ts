@@ -12,9 +12,8 @@ process.env.R2_PUBLIC_BASE_URL = "http://127.0.0.1:9/test-images";
 const { app } = await import("@core/src/app");
 const { prisma, systemPrisma, withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
 const { deleteSeededProducts, seedProduct } = await import("@core/src/features/products/infrastructure/product-seed");
-const { products } = await import("@core/src/features/products/composition");
 const { productEditing } = await import("@core/src/features/products/product-editing");
-const { findSellableVariants } = await import("@core/src/features/products/infrastructure/order-stock");
+const { findForCatalog, findSellableVariants, listForCatalog, mainStock } = await import("@core/tests/support/main-stock");
 const { catalogBrowse } = await import("@core/src/features/catalog/browse-composition");
 const { findVariantImages } = await import("@core/src/features/products/infrastructure/variant-photo-repository");
 
@@ -49,7 +48,7 @@ async function seller() {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -208,15 +207,15 @@ test("after a save that moves C first, catalog cards, cart lines and the checkou
   expect((await put(cookie, body.id, formOf(read, { photoIds: [c, a, b] }))).status).toBe(200);
   const variantId = read.product.variants[0].id;
   await withTenantIsolation(companyId, async () => {
-    const cards = await products.listForCatalog({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 10 });
+    const cards = await listForCatalog({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 10 });
     expect(cards.success && cards.data.items.map((card) => card.imageUrl)).toEqual([urlOf(c)]);
-    const found = await products.findForCatalog(body.id as never, "PEN");
+    const found = await findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([c, a, b].map(urlOf));
     const sellable = await findSellableVariants([variantId]);
     expect(sellable.success && sellable.data.map((item) => item.imageId)).toEqual([c]);
     const checkout = await findVariantImages([variantId as never]);
     expect(checkout).toEqual({ success: true, data: [{ variantId, imageId: c }] });
-    const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, { includeImages: true });
+    const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, (await mainStock()).scope, { includeImages: true });
     expect(listed.success && listed.data.items.map((item) => item.image?.id)).toEqual([c]);
   });
 });
@@ -225,14 +224,14 @@ test("product list, catalog cards and checkout thumbnails show no photo for a pr
   const { companyId } = await seller();
   const seeded = await withTenantIsolation(companyId, () => seedProduct({ name: "Sin foto" }));
   await withTenantIsolation(companyId, async () => {
-    const cards = await products.listForCatalog({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 10 });
+    const cards = await listForCatalog({ currency: "PEN", search: null, categoryId: null, offset: 0, limit: 10 });
     expect(cards.success && cards.data.items.map((card) => card.imageUrl)).toEqual([null]);
-    const found = await products.findForCatalog(seeded.productId as never, "PEN");
+    const found = await findForCatalog(seeded.productId as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([]);
     const sellable = await findSellableVariants([seeded.variantIds[0]]);
     expect(sellable.success && sellable.data.map((item) => item.imageId)).toEqual([null]);
     expect(await findVariantImages([seeded.variantIds[0] as never])).toEqual({ success: true, data: [{ variantId: seeded.variantIds[0], imageId: null }] });
-    const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, { includeImages: true });
+    const listed = await productEditing.list({ page: 1, pageSize: 20, sort: "recent" } as never, (await mainStock()).scope, { includeImages: true });
     expect(listed.success && listed.data.items.map((item) => item.image)).toEqual([undefined]);
   });
 });
@@ -261,7 +260,7 @@ test("the catalog product page data lists every photo in saved order", async () 
   const body = createBody([b, c, a]);
   expect((await call("/api/products", cookie, body)).status).toBe(201);
   await withTenantIsolation(companyId, async () => {
-    const found = await products.findForCatalog(body.id as never, "PEN");
+    const found = await findForCatalog(body.id as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([b, c, a].map(urlOf));
   });
 });
@@ -272,7 +271,7 @@ test("the catalog product read returns each active variant's chosen photo", asyn
   const seeded = await withTenantIsolation(companyId, () => seedProduct({ photoIds: [a, b, c],
     variants: [{ attributes: { Color: "Rojo" }, stock: 2, photoId: c }, { attributes: { Color: "Azul" }, stock: 2 }] }));
   await withTenantIsolation(companyId, async () => {
-    const found = await products.findForCatalog(seeded.productId as never, "PEN");
+    const found = await findForCatalog(seeded.productId as never, "PEN");
     expect(found.success && found.data?.photoUrls).toEqual([a, b, c].map(urlOf));
     expect(found.success && found.data?.variants.map((variant) => [variant.attributes.Color, variant.photoIndex])).toEqual(expect.arrayContaining([["Rojo", 2], ["Azul", null]]));
   });

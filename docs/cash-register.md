@@ -1,6 +1,6 @@
 # In-store sale and cash register
 
-Whoever stands at the counter scans or searches, charges and hands over the ticket on one screen. The store's cash register records the opening money and the expenses, and closing it says how much cash is missing or left over. Both are web only and also work in the phone's browser.
+Whoever stands at the counter scans or searches, charges and hands over the ticket on one screen. The cash register of each [branch](branches.md) records the opening money and the expenses, and closing it says how much cash is missing or left over. Both are web only and also work in the phone's browser.
 
 They are one business feature, `in_store_sales` («Venta en tienda»), off by default ([Access](access.md#business-features)). Reason: neither is useful alone. Every text is in Spanish and Portuguese.
 
@@ -11,7 +11,7 @@ Sources of truth, under `apps/core/`: `src/features/in-store-sales/` (charge, sc
 | Term | Meaning |
 | --- | --- |
 | In-store sale («Venta en tienda», «Venda na loja») | An order paid and handed over at the counter through this screen. «POS» is not shown |
-| Register («Caja», «Caixa») | The store's drawer |
+| Register («Caja», «Caixa») | The drawer of a branch |
 | Shift («turno») | From opening the register to closing it |
 | Expected cash («Efectivo esperado») | What the drawer should hold |
 | Counted («Contado») | What was found when closing |
@@ -26,7 +26,8 @@ Sources of truth, under `apps/core/`: `src/features/in-store-sales/` (charge, sc
 | All or nothing | Order, payments, stock and its place in the open shift are recorded together or not at all |
 | Prices | Sale price and [volume prices](volume-prices.md), resolved by core when charging. The seller cannot type a price. [Promotions, manual discounts and free delivery](discounts.md#reusing-the-calculation) do not apply in the in-store sale, so its ticket shows no line or order discount |
 | Total | If it differs from the one on screen, nothing is recorded, the sale takes the new prices and is charged again from one payment row. The voucher and its data are kept. Reason: the customer already heard an amount, and with two rows Yoyos cannot know which one takes the difference |
-| Stock | The main warehouse. If any product is short, nothing is recorded and every short line says what there is. An in-store sale never waits for stock, because the goods are handed over at once |
+| Branch | That of the register's shift; the request never names it. Charging needs a person who [sells there](branches.md#rules), and «Vendedor» offers only people who do («{{name}} no vende en esta sucursal. Elige otro vendedor.») |
+| Stock | The warehouse of that branch. If any product is short, nothing is recorded and every short line says what there is. An in-store sale never waits for stock, because the goods are handed over at once |
 | Payments | The rows add up exactly to the total, at most 20 rows. Methods are the business's current [payment methods](checkout.md#payment-methods), hidden ones included. The catalog of Yape, Plin and transfer offered elsewhere with an empty list is not used, because a shift's totals need named methods |
 | Cash received | At least the amount of its row; empty counts as the exact amount. The payment is the amount of the row, not the money handed over: the change is not income. Neither the received amount nor the change is stored |
 | Who sold, who charged | Both are kept. «Vendedor» is the person charging unless another active person of the team is chosen; who charges is whoever is signed in |
@@ -37,7 +38,7 @@ An unfinished sale is not kept: leaving with products asks «¿Descartar esta ve
 
 ### Sale screen
 
-- **Menu:** «Venta en tienda» and «Caja», after «Ventas», for both roles while the feature is on.
+- **Menu:** «Venta en tienda» and «Caja», after «Ventas», for administrators and sellers while the feature is on.
 - **Layout:** search on one side; customer, seller, lines, total and **Cobrar S/ 89.00** on the other. On a narrow window, one column with the total and **Cobrar** fixed at the bottom.
 - **Search** («Escanea o busca por nombre o código»): one result per variant whose product name or SKU contains the text, hidden products included, with combination, SKU, price and stock («Stock: 99 o más» from 99). The first 20, with a notice to type more when there are more. It is focused on opening and after each product, dialog and sale, but not on a touch screen, where the keyboard would cover the total.
 - **Lines:** quantity typed or with **−** and **+**, with the limits of any order; a line above the known stock says «Solo hay 3 disponibles.».
@@ -105,6 +106,8 @@ An 80 mm PDF, drawn from what is stored each time and never kept.
 | With boleta or factura not rejected, otherwise with nota de venta | The same content as its A4, legal texts included. The QR and hash appear only once the provider has answered, which is usually not yet the case right after charging; printed again later from the order, it has them |
 | Without voucher | Business name, «Venta #1042», date, lines, total and «Este documento no es un comprobante de pago.» |
 
+With branches and warehouses on, the branch's name, address and phone follow the business name, omitting what is empty; with boleta or factura the fiscal address stays. They are the current ones, also on a reprint.
+
 Every ticket adds the payments by method and «Atendido por» with the seller, never the received amount or the change. Names wrap and are never cut. An order that has a voucher is never printed as a plain ticket: with invoicing off, its ticket is refused.
 
 After charging, the browser's print dialog opens with it; on a touch device, which cannot print a hidden frame, it opens from the **Imprimir ticket** tap. Yoyos never says «impreso», because it cannot know. The order also prints it ([Order view](order-view.md#saved-order-header)), for anyone who can see orders and also with the feature off.
@@ -113,7 +116,9 @@ After charging, the browser's print dialog opens with it; on a touch device, whi
 
 | Aspect | Rule |
 | --- | --- |
-| One register, one open shift | The register belongs to the store, never to a person, and everyone who sells in store charges in it. Reason: several people charge in it, and a branch would only add a register |
+| One register per branch, one open shift each | A register belongs to its branch, never to a person, and everyone who sells there charges in it. Reason: several people charge in the same drawer, and each store counts its own. Several branches can have their shift open at once. Without the feature there is only the main branch's |
+| Who may use it | Opening, reading, expenses, their voiding and closing need a person who sells in the shift's branch |
+| Which branch | «Caja» shows the [chosen branch](branches.md#choosing-the-branch-of-a-sale), titled «Caja · Miraflores» |
 | States | A shift is open or closed, and only goes from open to closed. The register is closed when it has no open shift |
 | Which sales are in a shift | The in-store sales charged while it is open. Orders of any other origin are never in it, even paid in cash, because online orders do not depend on the counter |
 | Amount sold | The confirmed payments of those sales, so methods, sellers and sales add up to the same figure. A sale left without confirmed payments is not counted |
@@ -135,7 +140,7 @@ After charging, the browser's print dialog opens with it; on a touch device, whi
 - **Open:** who opened it and when, the summary, **Registrar gasto** and **Cerrar caja**.
 - **Summary:** number of in-store sales and amount sold; one line per payment method; opening amount, cash received, expenses and expected cash, plus counted and difference once closed; each expense with time, motive, amount and who recorded or voided it; and number of sales and amount by seller.
 - **Closing:** shows the expected cash and, as «Efectivo contado» is typed, «Cuadra», «Faltan …» or «Sobran …», and warns that nothing of the shift can change afterwards. The final summary stays on screen with **Abrir caja**.
-- **Turnos anteriores** (administrators): closed shifts, newest first, 20 per page, with who opened and closed, sold and difference; each opens its summary.
+- **Turnos anteriores** (administrators): closed shifts, newest first, 20 per page, with who opened and closed, sold and difference; each opens its summary. With branches on, each row names its branch and a filter «Sucursal» starts in «Todas las sucursales».
 - A failed load is never shown as a closed register. When reading it again after a change fails, the screen says what it shows may be old.
 
 | Situation | What happens |
@@ -153,7 +158,7 @@ After charging, the browser's print dialog opens with it; on a touch device, whi
 
 | Action | Permission ([Access](access.md#roles-and-permissions)) | Feature on |
 | --- | --- | --- |
-| Sell in store, open, record expenses, close, see the open shift with every seller's sales | `orders.sell` (both roles) | Required |
+| Sell in store, open, record expenses, close, see the open shift with every seller's sales | `orders.sell` (administrator and seller) | Required |
 | See the summary of a closed shift one closed, until another is opened | `orders.sell` | Required |
 | Void an expense, see earlier shifts | `payments.void` (administrator) | Required |
 | Print the ticket of an order | `orders.view` | Not required |
@@ -184,4 +189,4 @@ Logs: `in_store_sale_charged`, `in_store_sale_refused`, `register_opened`, `regi
 
 ## Not offered
 
-Several registers or branches, counting by denomination, accounting, mobile screens, discounts, seller codes, commissions, sale by weight, tables or kitchen, card terminals (a card payment is only a record), printing without a dialog, offline sale, returns and exchanges, reading the Yoyos label QR with the scanner, cash of other orders in the shift, adding cash during a shift, printing or exporting the shift summary, closing notes, notices of open shifts, automatic closing and register tools for AI assistants. Each needs the founder's request.
+Several registers in one branch, counting by denomination, accounting, mobile screens, discounts, seller codes, commissions, sale by weight, tables or kitchen, card terminals (a card payment is only a record), printing without a dialog, offline sale, returns and exchanges, reading the Yoyos label QR with the scanner, cash of other orders in the shift, adding cash during a shift, printing or exporting the shift summary, closing notes, notices of open shifts, automatic closing and register tools for AI assistants. Each needs the founder's request.
