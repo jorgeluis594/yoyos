@@ -18,6 +18,8 @@ export type ButtonProps = {
   icon?: SymbolViewProps['name'];
   disabled?: boolean;
   loading?: boolean;
+  /** Announced as busy by a button that tells what it is doing in its own words. */
+  busy?: boolean;
   /** For a button that toggles one of several choices: announced as selected or not. */
   selected?: boolean;
   /** Less side padding, for buttons that share a narrow row. */
@@ -26,7 +28,7 @@ export type ButtonProps = {
   accessibilityHint?: string;
 };
 
-export function Button({ children, onPress, variant = 'default', icon, disabled = false, loading = false, selected, compact = false, accessibilityLabel, accessibilityHint }: ButtonProps) {
+export function Button({ children, onPress, variant = 'default', icon, disabled = false, loading = false, busy = loading, selected, compact = false, accessibilityLabel, accessibilityHint }: ButtonProps) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   const blocked = disabled || loading;
@@ -40,7 +42,7 @@ export function Button({ children, onPress, variant = 'default', icon, disabled 
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? children}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: blocked, busy: loading, selected }}
+      accessibilityState={{ disabled: blocked, busy, selected }}
       disabled={blocked}
       onPress={onPress}
       onFocus={() => setFocused(true)}

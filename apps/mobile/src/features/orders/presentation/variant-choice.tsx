@@ -61,7 +61,7 @@ export function VariantChoice({ product, values, quantity, onChange, unavailable
     {typed.aboveLimit ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("productSearch.aboveLimit", { max: maxOrderLineQuantity })}</ThemedText> : null}
   </>;
   // Saving is told in words, so the button does not take the spinner that hides its label.
-  const button = <Button disabled={blocked || saving || !variant || typed.quantity === null} onPress={() => { if (variant && typed.quantity !== null) onAdd(variant, typed.quantity); }}>
+  const button = <Button busy={saving} disabled={blocked || saving || !variant || typed.quantity === null} onPress={() => { if (variant && typed.quantity !== null) onAdd(variant, typed.quantity); }}>
     {saving ? t("productSearch.adding") : variant && typed.quantity !== null ? t("productSearch.addAmount", { amount: format(variantAmount(product, variant, typed.quantity)) }) : t("productSearch.add")}
   </Button>;
   if (layout) return <>{layout({ values: <View style={styles.values}>{header}{groups}</View>, quantity: stepper, button })}</>;

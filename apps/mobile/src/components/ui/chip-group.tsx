@@ -19,13 +19,16 @@ export function ChipGroup({ options, value, onValueChange, disabled = false, acc
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const tiles = variant === 'tiles';
+  // One basis for every tile, wide enough for the longest word, so none is broken in the middle.
+  const longestWord = Math.max(0, ...options.flatMap(option => option.label.split(/\s+/).map(word => word.length)));
+  const tileBasis = Math.max(tileMinWidth, longestWord * tileCharWidth + tileInset) * fontScale;
   return <View accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} style={styles.chips}>
     {options.map(option => {
       const selected = value === option.value;
       const blocked = disabled || option.disabled === true;
       return <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled: blocked }} accessibilityLabel={option.description ? `${option.label}, ${option.description}` : option.label} disabled={blocked}
         onPress={() => onValueChange(option.value)}
-        style={({ pressed }) => [tiles ? [styles.tile, { minWidth: tileMinWidth * fontScale }] : styles.chip, {
+        style={({ pressed }) => [tiles ? [styles.tile, { flexBasis: tileBasis }] : styles.chip, {
           // The wider border tells the chosen tile apart without its color.
           borderColor: selected ? tiles ? theme.primary : theme.accent : tiles ? theme.input : theme.border, borderWidth: tiles && selected ? tokens.sizing.focusWidth : tokens.sizing.borderWidth,
           backgroundColor: selected || pressed ? theme.accent : 'transparent', opacity: option.disabled ? 0.5 : 1 }]}>
@@ -41,9 +44,12 @@ export function ChipGroup({ options, value, onValueChange, disabled = false, acc
 
 /** Four sizes fit side by side on a screen 360 wide. */
 const tileMinWidth = 64;
+/** A generous width of a character of the label, and the padding and borders around it. */
+const tileCharWidth = 9.6;
+const tileInset = tokens.spacing['1'] * 2 + tokens.sizing.focusWidth * 2;
 
 const styles = StyleSheet.create({
-  tile: { flexGrow: 1, flexBasis: 0, minHeight: tokens.sizing.touchTargetMinSize, paddingHorizontal: tokens.spacing['1'], paddingVertical: tokens.spacing['1'], borderRadius: tokens.radius.control, alignItems: 'center', justifyContent: 'center' },
+  tile: { flexGrow: 1, maxWidth: '100%', minHeight: tokens.sizing.touchTargetMinSize, paddingHorizontal: tokens.spacing['1'], paddingVertical: tokens.spacing['1'], borderRadius: tokens.radius.control, alignItems: 'center', justifyContent: 'center' },
   centered: { alignItems: 'center' },
   center: { textAlign: 'center' },
   caption: { textAlign: 'center', fontSize: tokens.typography.roles.caption.size, lineHeight: tokens.typography.roles.caption.lineHeight },

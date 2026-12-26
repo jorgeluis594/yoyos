@@ -66,8 +66,7 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
     if (busy.current) return;
     busy.current = true;
     setWrite({ request, phase: wasInDoubt ? "verifying" : "saving" });
-    // Pressing again means the seller has seen what the buyer wrote; core says so again if there is more.
-    setState((previous) => ({ ...previous, failure: null, choice: previous.choice && { ...previous.choice, conflict: false } }));
+    setState((previous) => ({ ...previous, failure: null }));
     setClosedOrder(null);
     try {
       if (!wasInDoubt && !await isOnline()) {
@@ -75,6 +74,8 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
         setState((previous) => ({ ...previous, failure: { kind: "not_sent" } }));
         return;
       }
+      // Sending again means the seller has seen what the buyer wrote; core says so again if there is more.
+      setState((previous) => ({ ...previous, choice: previous.choice && { ...previous.choice, conflict: false } }));
       const outcome = await handlers.send(request, wasInDoubt, () => setWrite({ request, phase: "verifying" }));
       if (outcome.kind === "in_doubt") { setWrite({ request, phase: "doubt" }); return; }
       setWrite(null);

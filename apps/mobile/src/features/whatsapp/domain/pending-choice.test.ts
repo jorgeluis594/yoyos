@@ -58,3 +58,14 @@ test("the buyer writing before the seller's own write is read is still told", ()
   expect(refreshChoice(asked, { ...later, quantity: 3 }, initialValues, chooseValues)).toMatchObject({ conflict: true, quantity: "3" });
   expect(refreshChoice(asked, { ...later, known: { Color: "Blanco" } }, initialValues, chooseValues)).toMatchObject({ conflict: true, values: { Color: "Blanco" } });
 });
+
+test("the seller's own write respelling a name or a value as core compares them is not the buyer writing", () => {
+  const first = currentPending({ kind: "variant", options: [polo], known: { Color: "Café", "Tamaño": "Grande" } });
+  const asked = ownChange(editChoice(startChoice(first, initialValues), { values: { Color: "Negro", Talla: "M" } }));
+  const later = { ...first, revision: "2026-12-26T10:01:00.000Z" };
+  const respelled: Record<string, string>[] = [{ Color: "Cafe", "Tamaño": "Grande" }, { color: "Café", "Tamaño": "Grande" }, { Color: "Café", Tamano: "Grande" }];
+  for (const known of respelled) {
+    expect(refreshChoice(asked, { ...later, known }, initialValues, chooseValues)).toMatchObject({ conflict: false, values: { Color: "Negro", Talla: "M" } });
+  }
+  expect(refreshChoice(asked, { ...later, known: { Color: "Blanco", "Tamaño": "Grande" } }, initialValues, chooseValues).conflict).toBe(true);
+});

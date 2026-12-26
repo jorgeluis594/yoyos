@@ -11,7 +11,7 @@ import { basic, currentPending, messageId, polo, polos, uuid } from "@mobile/fea
 import i18n from "@mobile/i18n";
 
 const order = { id: uuid(50), number: 1048, total: { amount: 25, currency: "PEN" }, paymentStatus: "pending", balanceDue: { amount: 25, currency: "PEN" } };
-const message = { id: "local-1", accountId: "1@lid", arrivalSeq: 1, direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "Quiero este también" },
+const message = { id: "local-1", accountId: "1@lid", chatId: "123456@lid", arrivalSeq: 1, direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "Quiero este también" },
   sync: { state: "synced", coreMessageId: messageId, syncedAt: new Date(1_700_000_000_000) }, send: { kind: "sent" } };
 const other = uuid(3);
 
@@ -451,4 +451,64 @@ test("with the keyboard open the title of the expanded action scrolls with its c
   expect(scrolls()).toBe(false);
   act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
   expect(scrolls()).toBe(true);
+});
+
+test("the other phone note stays when the message is under another chat", async () => {
+  core = resolving(currentPending({ messageId: uuid(77) as never }));
+  mockFind.mockResolvedValue(ok(null));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Ver mensaje" }));
+  expect(await screen.findByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+  mockFind.mockResolvedValue(ok({ ...message, chatId: "999@lid" }));
+  mockVersion.value = 1;
+  screen.rerender(<ConversationScreen />);
+  await act(async () => undefined);
+  expect(screen.getByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+});
+
+test("a press that sends nothing keeps what the buyer wrote", async () => {
+  core = resolving(variantPending());
+  mockApi.add.mockImplementationOnce(async () => {
+    core = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z", quantity: 3 });
+    return err({ code: "PENDING_CHANGED", message: "x" });
+  });
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText("Cantidad de Polo premium").props.value).toBe("3"));
+  mockOnline.mockResolvedValue(false);
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.")).toBeTruthy();
+  expect(screen.getByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeTruthy();
+});
+
+test("with the keyboard open a message scrolls with the values and Agregar stays outside", async () => {
+  core = resolving(variantPending());
+  mockOnline.mockResolvedValue(false);
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.");
+  const scrolled = () => screen.UNSAFE_getAllByType(ScrollView).map((scroll) => within(scroll));
+  expect(scrolled().some((scroll) => scroll.queryByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.") !== null)).toBe(true);
+  expect(scrolled().some((scroll) => scroll.queryByRole("button", { name: /^Agregar/ }) !== null)).toBe(false);
+});
+
+test("over the quantity keyboard the messages give up their room and a draft takes one line", async () => {
+  drafts.set("123456@lid", "una pregunta larga");
+  core = resolving(variantPending());
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  const minHeight = () => StyleSheet.flatten(screen.UNSAFE_getByType(FlatList).props.style).minHeight;
+  const boxHeight = () => StyleSheet.flatten(screen.getByLabelText("Escribe un mensaje").props.style).maxHeight;
+  const grown = boxHeight();
+  expect(minHeight()).toBeGreaterThan(0);
+  act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
+  expect(minHeight()).toBe(0);
+  expect(boxHeight()).toBeLessThan(grown);
+  act(() => { DeviceEventEmitter.emit("keyboardDidHide", {}); });
+  expect(minHeight()).toBeGreaterThan(0);
+  expect(boxHeight()).toBe(grown);
 });

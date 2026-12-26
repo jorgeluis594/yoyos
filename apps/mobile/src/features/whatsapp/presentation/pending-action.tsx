@@ -70,10 +70,12 @@ type Props = Readonly<{
   onQuestion: (question: string) => void;
   /** Set when the message of the shown pending is not on screen. */
   onShowMessage: (() => void) | undefined;
+  /** The action is expanded over a keyboard, so the screen around it has to give it room. */
+  onOverKeyboard: (over: boolean) => void;
 }>;
 
 /** The action above the text box: it resolves one product, that of the oldest buyer message. */
-export function PendingAction({ runtime, companyId, current, unread, writing, buyer, onResolved, onChanged, onQuestion, onShowMessage }: Props) {
+export function PendingAction({ runtime, companyId, current, unread, writing, buyer, onResolved, onChanged, onQuestion, onShowMessage, onOverKeyboard }: Props) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const { height, fontScale } = useWindowDimensions();
@@ -115,6 +117,17 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     // Only a new pending is announced, not each step of the same one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingId]);
+
+  const overKeyboard = keyboard && !shrunk && choice !== null && !(unread && write === null);
+  useEffect(() => {
+    onOverKeyboard(overKeyboard);
+    return () => onOverKeyboard(false);
+  }, [overKeyboard, onOverKeyboard]);
+
+  // The messages are the first of what scrolls: a new one brings the scroll back to them.
+  const scroll = useRef<ScrollView>(null);
+  const news = [write?.phase === "saving" ? "" : write?.phase, choice?.conflict && write === null && !action.held ? "conflict" : "", failure?.kind].join("");
+  useEffect(() => { if (news !== "") scroll.current?.scrollTo({ y: 0, animated: false }); }, [news]);
 
   const closed = action.closedOrder === null ? null
     : <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.closed}>{t("pending.closedOrder", { number: action.closedOrder })}</ThemedText>;
@@ -175,13 +188,13 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
       blocked={blocked} saving={saving === "add"} format={format} onAdd={(variant, quantity) => action.add(variant.id, quantity, variantLabel(product, variant))}
       headerAction={<Button variant="link" disabled={blocked} onPress={change}>{t("pending.change")}</Button>}
       layout={({ values, quantity, button }) => <>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {messages}
           {keyboard ? header : null}
           {keyboard ? showMessage : null}
           {values}
           {keyboard ? linkRow : null}
         </ScrollView>
-        {messages}
         <View style={styles.addRow}>
           <View style={styles.stepper}>{quantity}</View>
           <View style={[styles.cell, styles.add]}>{button}</View>
@@ -196,14 +209,14 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
       <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
     </View>;
     body = <>
-      <ScrollView style={[styles.scroll, styles.bleed]} contentContainerStyle={[styles.content, styles.bled]} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroll} style={[styles.scroll, styles.bleed]} contentContainerStyle={[styles.content, styles.bled]} keyboardShouldPersistTaps="handled">
+        {messages}
         {keyboard ? header : null}
         {keyboard ? showMessage : null}
         {choice.pending.name ? <ThemedText>{choice.pending.name}</ThemedText> : null}
         {choice.pending.kind === "product" ? <PendingOptions products={choice.pending.options} disabled={blocked} format={format} onSelect={action.pick} /> : null}
         {keyboard ? controls : null}
       </ScrollView>
-      {messages}
       {keyboard ? null : controls}
     </>;
   }
