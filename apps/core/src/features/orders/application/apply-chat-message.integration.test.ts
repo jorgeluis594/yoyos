@@ -1480,13 +1480,18 @@ test("creates the order with the person as seller when none is open, and it belo
   try {
     const catalog = await seedCatalog(f);
     const other = randomUUID();
-    await inTenant(f, () => systemPrisma.user.create({ data: { id: other, name: "Other", email: `${other}@example.test`, companyId: f.companyId, companyRole: "admin" } }));
+    await inTenant(f, () => systemPrisma.user.create({ data: { id: other, name: "Other", email: `${other}@example.test`, companyId: f.companyId, companyRole: "seller" } }));
+    await inTenant(f, async () => {
+      const warehouse = await prisma.warehouse.create({ data: { id: randomUUID(), name: "Second", nameKey: "second" } });
+      const branch = await prisma.branch.create({ data: { id: randomUUID(), name: "Second", nameKey: "second", warehouseId: warehouse.id, isMain: false } });
+      await prisma.branchAssignment.create({ data: { userId: other, branchId: branch.id } });
+    });
     const shown = await showProduct(f, catalog.polo.productId);
     expect(await choose(f, await currentOf(f, shown.messageId), { variantId: variantOf(catalog.polo, "L", "Blanco"), quantity: 2 }, { userId: other })).toMatchObject({ success: true });
     const [order, ...rest] = await chatOrders(f);
     expect(rest).toEqual([]);
-    const [main] = await inTenant(f, () => prisma.branch.findMany({ orderBy: { createdAt: "asc" } }));
-    expect(order).toMatchObject({ sellerId: other, chatId: f.chatId, branchId: main!.id, buyer: { contactId: f.contactId } });
+    const main = await inTenant(f, () => prisma.branch.findFirstOrThrow({ where: { isMain: true } }));
+    expect(order).toMatchObject({ sellerId: other, chatId: f.chatId, branchId: main.id, buyer: { contactId: f.contactId } });
     expect((await load(f, shown.messageId)).resolutions).toMatchObject([{ byMe: false, added: { createdOrder: { id: order!.id, number: Number(order!.number) } } }]);
   } finally { await f.cleanup(); }
 });
@@ -1533,17 +1538,56 @@ test("two sellers resolving the same pending leave one product", async () => {
   } finally { await f.cleanup(); }
 });
 
-test("a buyer answer and a seller choice at once leave one product, whichever is first", async () => {
-  const f = await fixture();
-  try {
-    const { shown, polo, cap } = await capAndPendingPolo(f);
-    const current = await currentOf(f, shown);
-    const answer = await message(f, { text: "negro M" });
-    const [applied] = await Promise.all([apply(f, answer, asReader(completeFirst({ Talla: "M", Color: "Negro" }))), choose(f, current, { variantId: polo })]);
-    expect(applied.success).toBe(true);
-    expect(quantities(await orderOf(f))).toEqual({ [cap]: 1, [polo]: 1 });
-  } finally { await f.cleanup(); }
-});
+/** Holds the order's row lock while the writers queue behind it in the given order: the first holds the contact lock, so the second waits for that one. */
+async function queuedBehindOrderLock<First, Second>(f: Fixture, orderId: string, first: () => Promise<First>, second: () => Promise<Second>): Promise<[First, Second]> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let locked!: () => void;
+  const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
+    await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId}::uuid`, () => ok(null));
+    locked();
+    await released;
+    return ok(null);
+  }));
+  await hasLock;
+  const waiters = async (count: number) => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%FOR UPDATE%'`);
+      if (waiting!.n >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`Fewer than ${count} writers waited for a row lock`);
+  };
+  const one = first();
+  await waiters(1);
+  const two = second();
+  await waiters(2);
+  release();
+  await holder;
+  return [await one, await two];
+}
+
+for (const winner of ["buyer", "seller"] as const) {
+  test(`a buyer answer and a seller choice at once leave one product, the ${winner} first`, () => withOrderTableGate("shared", async () => {
+    const f = await fixture();
+    try {
+      const { shown, polo, cap } = await capAndPendingPolo(f);
+      const current = await currentOf(f, shown);
+      const order = await orderOf(f);
+      const answer = await message(f, { text: "negro M" });
+      const buyer = () => apply(f, answer, asReader(completeFirst({ Talla: "M", Color: "Negro" })));
+      const seller = () => choose(f, current, { variantId: polo });
+      const [applied, chosen] = winner === "buyer"
+        ? await queuedBehindOrderLock(f, order.id, buyer, seller)
+        : (await queuedBehindOrderLock(f, order.id, seller, buyer)).reverse() as [Awaited<ReturnType<typeof buyer>>, Awaited<ReturnType<typeof seller>>];
+      expect(applied.success).toBe(true);
+      expect(chosen).toMatchObject(winner === "seller" ? { success: true } : { success: false, error: { code: "PENDING_RESOLVED" } });
+      expect(quantities(await orderOf(f))).toEqual({ [cap]: 1, [polo]: 1 });
+    } finally { await f.cleanup(); }
+  }));
+}
 
 test("a pending the buyer changed is refused and adds nothing", async () => {
   const f = await fixture();
