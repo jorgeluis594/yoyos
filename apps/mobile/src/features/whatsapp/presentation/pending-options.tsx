@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { useTranslation } from "react-i18next";
@@ -28,8 +28,10 @@ export function PendingOptions({ products, disabled, format, onSelect }: Readonl
   const cardWidth = sliding ? Math.floor((width - tokens.spacing["4"] * 2) / 3.1) : undefined;
   const cards = products.map((product) => {
     const price = cardPrice(product);
+    const stock = product.variants.reduce((total, variant) => total + variant.stock, 0);
     return <Pressable key={product.id} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}
-      accessibilityLabel={price ? t("pending.optionSpoken", { name: product.name, price: format(price.reduced) }) : product.name} onPress={() => onSelect(product)}
+      accessibilityLabel={price ? t("pending.optionSpoken", { name: product.name, price: format(price.reduced),
+        stock: stock > 0 ? t("productSearch.inStock", { count: stock }) : t("productSearch.outOfStock") }) : product.name} onPress={() => onSelect(product)}
       style={({ pressed }) => [styles.card, cardWidth === undefined ? styles.half : { width: cardWidth },
         { borderColor: theme.border, backgroundColor: pressed ? theme.backgroundSelected : theme.background, opacity: disabled ? 0.5 : 1 }]}>
       <View style={[styles.photo, { backgroundColor: theme.secondary }]}>
@@ -50,14 +52,17 @@ export function PendingOptions({ products, disabled, format, onSelect }: Readonl
 type Request = Readonly<{ message: StoredMessage; uri: string | null }>;
 
 /** «Lucía pidió», with the buyer's text or photo, read from this phone. The buyer's words never come from core. */
-export function BuyerRequest({ runtime, companyId, messageId, buyer }: Readonly<{
-  runtime: WhatsAppRuntime; companyId: CompanyId; messageId: CoreMessageId; buyer: string | null }>) {
+export function BuyerRequest({ runtime, companyId, messageId, buyer, onDownloaded }: Readonly<{
+  runtime: WhatsAppRuntime; companyId: CompanyId; messageId: CoreMessageId; buyer: string | null;
+  /** The photo was downloaded: whoever outlives the chat's bubbles deletes it. */
+  onDownloaded: (id: NativeMessageId) => void }>) {
+  const keep = useRef(onDownloaded);
+  useEffect(() => { keep.current = onDownloaded; });
   const { t } = useTranslation();
   const theme = useTheme();
   const [request, setRequest] = useState<Request | null>(null);
   useEffect(() => {
     let mounted = true;
-    let downloaded: NativeMessageId | null = null;
     void (async () => {
       const found = await runtime.store.findByCoreMessageId(companyId, messageId);
       if (!mounted || !found.success || found.data === null) return;
@@ -66,11 +71,10 @@ export function BuyerRequest({ runtime, companyId, messageId, buyer }: Readonly<
       if (message.content.type !== "image") return;
       const image = await runtime.viewImage(companyId, message.id);
       if (!image.success) return;
-      downloaded = message.id;
+      keep.current(message.id);
       if (mounted) setRequest({ message, uri: image.data.uri });
-      else void runtime.releaseImage(message.id);
     })();
-    return () => { mounted = false; if (downloaded !== null) void runtime.releaseImage(downloaded); };
+    return () => { mounted = false; };
   }, [runtime, companyId, messageId]);
 
   if (request === null) return null;

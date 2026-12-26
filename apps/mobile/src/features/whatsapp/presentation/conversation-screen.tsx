@@ -40,6 +40,7 @@ import { createReadingAnchor } from "@mobile/features/whatsapp/presentation/read
 import { useOpenQuestions } from "@mobile/features/whatsapp/presentation/use-open-questions";
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
 import { useTheme } from "@mobile/hooks/use-theme";
+import tokens from "../../../../../../docs/design-tokens.json";
 
 const pageSize = 30;
 
@@ -103,18 +104,20 @@ export default function ConversationScreen() {
   }, [anchor, orders.marks]);
   const coreIds = useMemo(() => chatCoreIdsOf(messages, accountId), [messages, accountId]);
   const pendings = useChatPendings(runtime ? runtime.loadChatPendings ?? null : undefined, companyId as CompanyId | null, coreIds, focused);
-  const current = pendings.current;
+  // Only what was read speaks for the chat: without it, or with a core without the feature, it works as before.
+  const current = pendings.status === "known" ? pendings.current : null;
   // The loaded message of the shown pending, and those whose question the action replaces.
   const shownMessage = current ? coreIds.get(current.messageId) ?? null : null;
-  const unresolvedMessages = useMemo(() => new Set(pendings.pendings.flatMap((pending) => coreIds.get(pending.messageId) ?? [])), [pendings.pendings, coreIds]);
+  const unresolvedMessages = useMemo(() => new Set(pendings.status === "known" ? pendings.pendings.flatMap((pending) => coreIds.get(pending.messageId) ?? []) : []),
+    [pendings.status, pendings.pendings, coreIds]);
   const resolutionsByMessage = useMemo(() => {
     const byMessage = new Map<string, PendingResolution[]>();
-    for (const resolution of pendings.resolutions) {
+    for (const resolution of pendings.status === "unsupported" ? [] : pendings.resolutions) {
       const id = coreIds.get(resolution.messageId);
       if (id !== undefined) byMessage.set(id, [...(byMessage.get(id) ?? []), resolution]);
     }
     return byMessage;
-  }, [pendings.resolutions, coreIds]);
+  }, [pendings.status, pendings.resolutions, coreIds]);
   const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });
   // What the rows show besides the messages; a new object only when it changes, so rows are not rebuilt on every render.
   const listState = useMemo(() => ({ marked, questions, marks: orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage }),
@@ -257,6 +260,8 @@ export default function ConversationScreen() {
   });
   useEffect(() => { highlighted.current = shownMessage; checkOnScreen.current(); }, [shownMessage]);
 
+  // The pending whose message turned out not to be on this phone.
+  const [missingFor, setMissingFor] = useState<string | null>(null);
   const showMessage = async () => {
     if (!runtime || !companyId || chatId === null || !current) return;
     const index = messages.findIndex((message) => message.id === shownMessage);
@@ -267,17 +272,21 @@ export default function ConversationScreen() {
     }
     // Older than what is loaded: load down to it, as a notice does.
     const located = await locateNoticeMessage(runtime.store, companyId as CompanyId, chatId, current.messageId, {});
-    if (!located.success) return;
+    if (!located.success) {
+      if (located.error.code === "MESSAGE_NOT_FOUND") setMissingFor(current.id);
+      return;
+    }
     setMessages(located.data.messages);
     setHasMore(true);
     setScrollTarget(located.data.target.id);
   };
 
   const pendingsChanged = () => {
-    void pendings.reload();
     void orders.reload();
     setNoticeArrivals((value) => value + 1);
+    return pendings.reload();
   };
+  const [writing, setWriting] = useState(false);
   // Where the app cannot send, the question is copied, and the note names the pending it was copied for.
   const [copiedFor, setCopiedFor] = useState<string | null>(null);
   const askBuyer = (question: string) => {
@@ -382,7 +391,8 @@ export default function ConversationScreen() {
           data={messages}
           extraData={listState}
           onViewableItemsChanged={onViewableItemsChanged}
-          style={styles.root}
+          // The action shrinks before the messages disappear.
+          style={styles.list}
           // With the keyboard open, a tap on Reintentar or Usar pregunta acts at once.
           keyboardShouldPersistTaps="handled"
           keyExtractor={(item) => item.id}
@@ -471,12 +481,13 @@ export default function ConversationScreen() {
           }}
         />
         {current !== null && copiedFor === current.id ? <ThemedText type="small" accessibilityLiveRegion="polite" style={styles.gone}>{t("whatsappQuestionCopied")}</ThemedText> : null}
-        {runtime && companyId && chatId !== null ? <PendingAction runtime={runtime} companyId={companyId as CompanyId} current={current} unread={pendings.status !== "known"}
-          buyer={contact?.customerName?.trim().split(/\s+/)[0] ?? null} onResolved={pendings.markResolved} onChanged={pendingsChanged} onQuestion={askBuyer}
+        {current !== null && missingFor === current.id ? <ThemedText type="small" accessibilityRole="alert" style={styles.gone}>{t("orderReview.points.otherPhone")}</ThemedText> : null}
+        {runtime && companyId && chatId !== null ? <PendingAction runtime={runtime} companyId={companyId as CompanyId} current={pendings.current} unread={pendings.status !== "known"}
+          writing={writing} buyer={contact?.customerName?.trim().split(/\s+/)[0] ?? null} onResolved={pendings.markResolved} onChanged={pendingsChanged} onQuestion={askBuyer}
           onShowMessage={current && (shownMessage === null || offScreen) ? () => void showMessage() : undefined} /> : null}
         {availability.band !== null ? <ConnectionBand band={availability.band} onReconnect={() => void runtime?.reception.connect()} onLink={() => router.push("/whatsapp")} /> : null}
         {supported && runtime && chatId !== null ? <MessageComposer inputRef={input} drafts={runtime.drafts} chatId={chatId} onSend={() => void send()} saving={saving}
-          blockedReason={blockedReason} saveFailed={saveFailed} /> : null}
+          blockedReason={blockedReason} saveFailed={saveFailed} onWritingChange={setWriting} /> : null}
         {link.review ? <OrderReviewModal origin="link" order={link.review.order} review={link.review.review} format={link.review.format}
           onClose={link.review.close} onConfirmed={link.review.confirmed} onReload={link.review.reload} onUndo={link.review.undo} /> : null}
   </>);
@@ -484,6 +495,7 @@ export default function ConversationScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  list: { flex: 1, minHeight: tokens.sizing.touchTargetMinSize },
   content: { paddingVertical: 12 },
   searching: { alignItems: "center", gap: 8, padding: 16 },
   gone: { paddingHorizontal: 16, paddingVertical: 8 },

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { DeviceEventEmitter } from "react-native";
 import { err, ok } from "@shared/functional";
 import { afterFailedWrite, repeatWhileInDoubt } from "@mobile/features/orders/in-doubt-composition";
 import { loadChatPendings } from "@mobile/features/whatsapp/application/load-chat-pendings";
@@ -14,6 +15,9 @@ const message = { id: "local-1", accountId: "1@lid", arrivalSeq: 1, direction: "
 const other = uuid(3);
 
 const mockApi = { read: jest.fn(), add: jest.fn(), decline: jest.fn(), ask: jest.fn(), undo: jest.fn() };
+const mockFind = jest.fn();
+const mockRelease = jest.fn(async (_id: string) => ok(undefined));
+const mockPicker = jest.fn();
 const mockOnline = jest.fn(async () => true);
 const mockSupported = { value: true };
 const mockDraftTexts = new Map<string, string>();
@@ -29,9 +33,10 @@ const mockRuntime = {
   loadChatPendings: loadChatPendings({ api: mockApi }),
   resolvePending: resolvePending({ api: mockApi, repeat: (attempt, options) => repeatWhileInDoubt(attempt, { ...options, wait: async () => undefined }), afterFailure: afterFailedWrite }),
   refreshContactNames: async () => ok(undefined),
+  viewImage: async () => ok({ uri: "file:///private/a.png" }), releaseImage: mockRelease,
   questions: { findOpenQuestions: async () => ok(new Map([[messageId, [{ id: "q1", text: "¿Qué talla?", about: "" }]]])) },
   store: {
-    listUnsentLinks: async () => ok([]), listMessages: async () => ok([message]), findByCoreMessageId: async () => ok(message),
+    listUnsentLinks: async () => ok([]), listMessages: async () => ok([message]), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: async () => ok([message]),
     findConversationContact: async () => ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: "Lucía Paredes" }),
   },
 };
@@ -39,7 +44,7 @@ const mockRuntime = {
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn(), canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => ({ chatId: "123456@lid" }), useIsFocused: () => true }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: () => undefined }));
 jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => true }));
-jest.mock("@mobile/features/orders/composition", () => ({ orders: { searchPickerCatalog: async () => ({ success: true, data: [] }) } }));
+jest.mock("@mobile/features/orders/composition", () => ({ orders: { searchPickerCatalog: (...args: unknown[]) => mockPicker(...args) } }));
 jest.mock("@mobile/features/orders/ui-composition", () => ({ meanwhileText: () => "", OrderReviewModal: () => null }));
 jest.mock("@mobile/shared/infrastructure/is-online", () => ({ isOnline: () => mockOnline() }));
 jest.mock("expo-crypto", () => { let next = 0; return { randomUUID: () => `00000000-0000-4000-8000-${String(900 + next++).padStart(12, "0")}` }; });
@@ -60,6 +65,8 @@ const lost = err({ code: "NETWORK_ERROR", message: "lost" });
 beforeEach(async () => {
   jest.clearAllMocks(); mockDraftTexts.clear(); mockSupported.value = true; mockOnline.mockResolvedValue(true);
   core = resolving();
+  mockFind.mockResolvedValue(ok(message));
+  mockPicker.mockResolvedValue({ success: true, data: [basic] });
   mockApi.read.mockImplementation(async () => ok(core));
   await i18n.changeLanguage("es");
 });
@@ -178,6 +185,7 @@ test("asking appends the question once and only after it was saved", async () =>
   mockApi.ask.mockResolvedValue(ok({ question: "¿Qué talla?" }));
   fireEvent.press(screen.getByRole("button", { name: "Preguntar" }));
   await waitFor(() => expect(drafts.get("123456@lid")).toBe("Hola Lucía\n¿Qué talla?"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Preguntar" }).props.accessibilityState.disabled).toBe(false));
   fireEvent.press(screen.getByRole("button", { name: "Preguntar" }));
   await waitFor(() => expect(mockApi.ask).toHaveBeenCalledTimes(3));
   expect(drafts.get("123456@lid")).toBe("Hola Lucía\n¿Qué talla?");
@@ -232,4 +240,140 @@ test("speaks Portuguese", async () => {
   const screen = render(<ConversationScreen />);
   expect(await screen.findByText("Qual destes o cliente quer?")).toBeTruthy();
   expect(screen.getByText("1 produto a resolver")).toBeTruthy();
+});
+
+/** The keyboard opens for a field: the field takes the focus and the system reports the keyboard. */
+const keyboard = (event: "keyboardDidShow" | "keyboardDidHide") => act(() => { DeviceEventEmitter.emit(event, {}); });
+const box = (screen: ReturnType<typeof render>) => screen.getByLabelText("Escribe un mensaje");
+
+test("shrinks for the keyboard of the text box, expands on demand and comes back when it closes", async () => {
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  fireEvent(box(screen), "focus");
+  keyboard("keyboardDidShow");
+  expect(screen.queryByTestId("pending-action")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "Elegir producto" }));
+  expect(screen.getByTestId("pending-action")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Ocultar la acción" }));
+  expect(screen.queryByTestId("pending-action")).toBeNull();
+  keyboard("keyboardDidHide");
+  expect(screen.getByTestId("pending-action")).toBeTruthy();
+});
+
+test("expanding over the keyboard stays expanded after it closes, also when the seller had shrunk it", async () => {
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Ocultar la acción" }));
+  fireEvent(box(screen), "focus");
+  keyboard("keyboardDidShow");
+  fireEvent.press(screen.getByRole("button", { name: "Elegir producto" }));
+  keyboard("keyboardDidHide");
+  expect(screen.getByTestId("pending-action")).toBeTruthy();
+});
+
+test("the keyboard of the quantity or of the search leaves the action and the search in place", async () => {
+  core = resolving(variantPending());
+  const screen = render(<ConversationScreen />);
+  const quantity = await screen.findByLabelText("Cantidad de Polo premium");
+  fireEvent(box(screen), "focus");
+  fireEvent(box(screen), "blur");
+  fireEvent(quantity, "focus");
+  keyboard("keyboardDidShow");
+  expect(screen.getByTestId("pending-action")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Cantidad de Polo premium"), "3");
+  expect(screen.getByLabelText("Cantidad de Polo premium").props.value).toBe("3");
+  expect(screen.getByRole("button", { name: "Preguntar" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Cambiar" }));
+  keyboard("keyboardDidShow");
+  expect(await screen.findByText("Buscar producto")).toBeTruthy();
+});
+
+test("a search open for one pending closes when another takes its place", async () => {
+  jest.useFakeTimers();
+  try {
+    core = resolving(currentPending({ kind: "unrecognized" }));
+    const screen = render(<ConversationScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Buscar" }));
+    expect(screen.getByText("Buscar producto")).toBeTruthy();
+    core = resolving(currentPending({ id: other, kind: "unrecognized" }));
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(screen.queryByText("Buscar producto")).toBeNull();
+    expect(screen.getByRole("button", { name: "Buscar" })).toBeTruthy();
+  } finally { jest.useRealTimers(); }
+});
+
+test("holds the action until a saved question is read back, and blames nobody for it", async () => {
+  let release: () => void = () => undefined;
+  mockApi.ask.mockImplementation(async () => {
+    const saved = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z" });
+    mockApi.read.mockImplementation(() => new Promise((resolve) => { release = () => resolve(ok(saved)); }));
+    return ok({ question: "¿Qué talla?" });
+  });
+  mockApi.add.mockImplementation(async () => { core = nothingLeft; return ok(undefined); });
+  core = resolving(currentPending({ options: polos }));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: /^Polo premium/ }));
+  fireEvent.press(screen.getByRole("radio", { name: /^M/ }));
+  fireEvent.press(screen.getByRole("button", { name: "Preguntar" }));
+  await waitFor(() => expect(drafts.get("123456@lid")).toBe("¿Qué talla?"));
+  expect(screen.getByRole("button", { name: /^Agregar/ }).props.accessibilityState.disabled).toBe(true);
+  await act(async () => { release(); });
+  await waitFor(() => expect(screen.getByRole("button", { name: /^Agregar/ }).props.accessibilityState.disabled).toBe(false));
+  expect(screen.queryByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeNull();
+});
+
+test("a core rolled back shows the question boxes again and nothing of the feature", async () => {
+  const added = { productName: "Polo premium", values: [], quantity: 1, createdOrder: null };
+  core = { ...resolving(), resolutions: [{ id: uuid(60), messageId, byMe: true, added, undo: { kind: "available" } }] };
+  mockApi.decline.mockImplementation(async () => { mockApi.read.mockResolvedValue(err({ code: "NOT_FOUND", message: "x" })); return err({ code: "NOT_FOUND", message: "x" }); });
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "No agregar" }));
+  expect(await screen.findByText("¿Qué talla?")).toBeTruthy();
+  expect(screen.queryByText("Producto por elegir")).toBeNull();
+  expect(screen.queryByText("Agregaste Polo premium")).toBeNull();
+});
+
+test("Ver mensaje says when the message is on another phone", async () => {
+  core = resolving(currentPending({ messageId: uuid(77) as never }));
+  mockFind.mockResolvedValue(ok(null));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Ver mensaje" }));
+  expect(await screen.findByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+});
+
+test.each([["Preguntar", "ask", "No se pudo guardar la pregunta."], ["No agregar", "decline", "No se pudo descartar el producto."]] as const)(
+  "a refused %s names that action", async (button, call, text) => {
+    core = resolving(currentPending({ kind: "unrecognized" }));
+    mockApi[call].mockResolvedValue(err({ code: "PERMISSION_DENIED", message: "x" }));
+    const screen = render(<ConversationScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: button }));
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+test("a product that stopped being sold is named, and the option announces its stock", async () => {
+  mockApi.ask.mockResolvedValue(err({ code: "PRODUCT_NOT_FOUND", message: "x" }));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: /^Polo premium, S\/.49\.00, 8 en stock$/ }));
+  fireEvent.press(screen.getByRole("button", { name: "Preguntar" }));
+  expect(await screen.findByText("Polo premium ya no está disponible.")).toBeTruthy();
+});
+
+test("closing the search keeps the downloaded photo until the chat is left", async () => {
+  mockFind.mockResolvedValue(ok({ ...message, content: { type: "image", caption: null, mimeType: "image/png", size: 1, reference: "wa-image:v1:x" } }));
+  core = resolving(currentPending({ kind: "unrecognized" }));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Buscar" }));
+  expect(await screen.findByLabelText("Foto del cliente")).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Cerrar" }));
+  expect(mockRelease).not.toHaveBeenCalled();
+  screen.unmount();
+  expect(mockRelease).toHaveBeenCalledWith("local-1");
+});
+
+test("an undo in doubt does not say it is still checking", async () => {
+  const added = { productName: "Polo premium", values: [], quantity: 1, createdOrder: null };
+  core = { pendings: [], current: null, resolutions: [{ id: uuid(60), messageId, byMe: true, added, undo: { kind: "available" } }] };
+  mockApi.undo.mockResolvedValue(lost);
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: /^Deshacer/ }));
+  expect(await screen.findByText("No sabemos si se deshizo.")).toBeTruthy();
 });

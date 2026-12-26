@@ -26,7 +26,8 @@ export function useChatPendings(load: ChatPendingsLoader | null | undefined, com
   const key = [...coreIds.keys()].join(",");
   const latest = useRef({ load, key, companyId });
   useEffect(() => { latest.current = { load, key, companyId }; }, [load, key, companyId]);
-  const running = useRef(false);
+  // The read in course, which also covers the triggers that arrive meanwhile.
+  const running = useRef<Promise<void> | null>(null);
   const again = useRef(false);
   const older = useRef<OlderBatches>(new Map());
   const epoch = useRef(0);
@@ -41,30 +42,36 @@ export function useChatPendings(load: ChatPendingsLoader | null | undefined, com
     return () => subscription.remove();
   }, []);
 
-  useEffect(() => { epoch.current += 1; running.current = false; again.current = false; older.current = new Map(); resolved.current = new Set(); }, [companyId]);
+  useEffect(() => { epoch.current += 1; running.current = null; again.current = false; older.current = new Map(); resolved.current = new Set(); }, [companyId]);
 
-  const refresh = useCallback(async () => {
-    if (running.current) { again.current = true; return; }
-    running.current = true;
-    const startedEpoch = epoch.current;
-    do {
-      again.current = false;
-      const { load: loader, key: current, companyId: forCompany } = latest.current;
-      if (!loader || current === "") break;
-      const settled = [...resolved.current];
-      if (dropOlder.current) { dropOlder.current = false; older.current = new Map(); }
-      const answer = await loader(current.split(","), older.current);
-      if (startedEpoch !== epoch.current) return;
-      if (!answer.success) {
-        const unsupported = answer.error.code === "NOT_FOUND";
-        setShown((previous) => previous.companyId === forCompany ? { ...previous, failed: true, unsupported } : { ...nothing, companyId: forCompany, failed: true, unsupported });
-        continue;
-      }
-      older.current = answer.data.older;
-      for (const id of settled) resolved.current.delete(id);
-      setShown({ companyId: forCompany, data: answer.data.pendings, key: current, failed: false, unsupported: false, resolved: new Set(resolved.current) });
-    } while (again.current);
-    running.current = false;
+  const refresh = useCallback((): Promise<void> => {
+    if (running.current) { again.current = true; return running.current; }
+    const read = async () => {
+      // Lets `running` be set before anything can end the read.
+      await Promise.resolve();
+      const startedEpoch = epoch.current;
+      do {
+        again.current = false;
+        const { load: loader, key: current, companyId: forCompany } = latest.current;
+        if (!loader || current === "") break;
+        const settled = [...resolved.current];
+        if (dropOlder.current) { dropOlder.current = false; older.current = new Map(); }
+        const answer = await loader(current.split(","), older.current);
+        if (startedEpoch !== epoch.current) return;
+        if (!answer.success) {
+          const unsupported = answer.error.code === "NOT_FOUND";
+          setShown((previous) => previous.companyId === forCompany ? { ...previous, failed: true, unsupported } : { ...nothing, companyId: forCompany, failed: true, unsupported });
+          continue;
+        }
+        older.current = answer.data.older;
+        for (const id of settled) resolved.current.delete(id);
+        setShown({ companyId: forCompany, data: answer.data.pendings, key: current, failed: false, unsupported: false, resolved: new Set(resolved.current) });
+      } while (again.current);
+      running.current = null;
+    };
+    const started = read();
+    running.current = started;
+    return started;
   }, []);
 
   const ready = companyId !== null && focused && active && key !== "";

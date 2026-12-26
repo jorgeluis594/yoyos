@@ -29,6 +29,8 @@ export function loadChatPendings(deps: LoadChatPendingsDeps) {
     }
     const older = new Map<string, readonly PendingResolution[]>();
     const oldestFirst = [...coreMessageIds].reverse();
+    // An older block can overlap the newest batch: for those messages only what was just read counts.
+    const newestIds = new Set(coreMessageIds.slice(0, batchSize));
     for (let at = 0; at < coreMessageIds.length - batchSize; at += batchSize) {
       const batch = oldestFirst.slice(at, at + batchSize);
       const key = batch.join(",");
@@ -41,7 +43,7 @@ export function loadChatPendings(deps: LoadChatPendingsDeps) {
       }
       older.set(key, found);
     }
-    const resolutions = new Map([...[...older.values()].flat(), ...newest.data.resolutions].map((resolution) => [resolution.id, resolution]));
+    const resolutions = new Map([...[...older.values()].flat().filter((resolution) => !newestIds.has(resolution.messageId)), ...newest.data.resolutions].map((resolution) => [resolution.id, resolution]));
     return ok({ pendings: { pendings: newest.data.pendings, current: newest.data.current, resolutions: [...resolutions.values()] }, older });
   };
 }

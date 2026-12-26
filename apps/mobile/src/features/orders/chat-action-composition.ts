@@ -7,5 +7,5 @@ export { VariantChoice } from "@mobile/features/orders/presentation/variant-choi
 export { promotedProduct } from "@mobile/features/orders/presentation/product-results";
 export { ProductTile, productInitials } from "@mobile/features/orders/presentation/product-tile";
 export { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
-export { attributeNames, initialValues, variantPrice, variantLabel } from "@mobile/features/orders/domain/variant-choice";
+export { attributeNames, chooseValues, initialValues, variantPrice, variantLabel } from "@mobile/features/orders/domain/variant-choice";
 export type { PickerProduct } from "@mobile/features/orders/domain/variant-choice";

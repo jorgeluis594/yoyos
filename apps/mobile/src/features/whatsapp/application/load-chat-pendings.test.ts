@@ -22,3 +22,16 @@ test("fails when the newest batch cannot be read", async () => {
   const error = { code: "NETWORK_ERROR" as const, message: "x" };
   expect(await loadChatPendings({ api: { read: async () => err(error) } })(ids(3))).toEqual(err(error));
 });
+
+test("a resolution undone elsewhere does not survive in a cached older block", async () => {
+  const resolution = { id: "r", messageId: "m60" as never, byMe: true, added: null, undo: { kind: "none" as const } };
+  let resolutions: readonly (typeof resolution)[] = [resolution];
+  const load = loadChatPendings({ api: { read: async () => ok({ pendings: [], current: null, resolutions }) } });
+  const first = await load(ids(150));
+  if (!first.success) throw new Error("failed");
+  resolutions = [];
+  const older = new Map([...first.data.older].map(([key]) => [key, [resolution]]));
+  const second = await load(ids(150), older);
+  // m60 is one of the newest hundred, so the cached copy is ignored.
+  expect(second.success && second.data.pendings.resolutions).toEqual([]);
+});

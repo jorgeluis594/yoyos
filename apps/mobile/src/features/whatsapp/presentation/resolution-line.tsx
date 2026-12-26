@@ -37,7 +37,7 @@ export function ResolutionLine({ resolution, send, onChanged }: Readonly<{ resol
     } finally { busy.current = false; }
   };
 
-  const message = undo.kind === "verifying" || undo.kind === "doubt" ? t("orderReview.undoInDoubt")
+  const message = undo.kind === "verifying" ? t("orderReview.undoInDoubt") : undo.kind === "doubt" ? t("pending.undoInDoubt")
     : undo.kind === "not_sent" || undo.kind === "failed" ? t("orderReview.undoFailed") : null;
 
   return (

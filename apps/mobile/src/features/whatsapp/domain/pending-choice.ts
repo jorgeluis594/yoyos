@@ -16,10 +16,14 @@ export type PendingChoice = Readonly<{
   quantity: string;
   /** The buyer wrote while the seller was choosing. */
   conflict: boolean;
+  /** A write of the seller changed the pending and its new revision has not been read yet. */
+  own: boolean;
 }>;
 
 /** What arrives marked for a product, given what the buyer said. */
 export type MarkedValues = (product: PickerProduct, said: ChosenValues) => ChosenValues;
+/** `chosen` plus each previous mark that is still sold with it. */
+export type KeptValues = (product: PickerProduct, previous: ChosenValues, chosen: ChosenValues) => ChosenValues;
 
 /** The product the pending is about: only a pending that names one has it. */
 export const subjectOf = (pending: CurrentPending): PickerProduct | null => pending.kind === "variant" ? pending.options[0] ?? null : null;
@@ -27,14 +31,16 @@ export const subjectOf = (pending: CurrentPending): PickerProduct | null => pend
 export function startChoice(pending: CurrentPending, marked: MarkedValues): PendingChoice {
   const product = subjectOf(pending);
   return { pending, revision: pending.revision, seen: pending.seen, touched: false, product, picked: false,
-    values: product ? marked(product, pending.known) : {}, quantity: String(pending.quantity), conflict: false };
+    values: product ? marked(product, pending.known) : {}, quantity: String(pending.quantity), conflict: false, own: false };
 }
 
 /**
  * The choice after a new read of the same pending. It shows the new data and keeps what the seller chose that still applies.
  * `refused` says core answered that the pending changed, which can happen with the same revision.
  */
-export function refreshChoice(previous: PendingChoice, pending: CurrentPending, marked: MarkedValues, refused = false): PendingChoice {
+export function refreshChoice(previous: PendingChoice, pending: CurrentPending, marked: MarkedValues, kept: KeptValues, refused = false): PendingChoice {
+  // The first new revision after a write of the seller is that write, not the buyer.
+  const fresh = previous.own && pending.revision !== previous.revision;
   const changed = pending.revision !== previous.revision || refused;
   const subject = subjectOf(pending);
   const subjectChanged = subjectOf(previous.pending)?.id !== subject?.id;
@@ -42,7 +48,7 @@ export function refreshChoice(previous: PendingChoice, pending: CurrentPending, 
   const chosen = keepsPick ? pending.options.find((option) => option.id === previous.product!.id) ?? previous.product : subject;
   const stated = Object.fromEntries(Object.entries(pending.known).filter(([name, value]) => previous.pending.known[name] !== value));
   const values = chosen === null ? {}
-    : previous.product?.id === chosen.id ? { ...previous.values, ...(Object.keys(stated).length > 0 ? marked(chosen, stated) : {}) }
+    : previous.product?.id === chosen.id ? kept(chosen, previous.values, marked(chosen, stated))
     : marked(chosen, pending.known);
   return {
     pending, product: chosen, picked: keepsPick, values,
@@ -50,7 +56,8 @@ export function refreshChoice(previous: PendingChoice, pending: CurrentPending, 
     revision: previous.touched && !changed ? previous.revision : pending.revision,
     seen: previous.touched && !changed ? previous.seen : pending.seen,
     touched: previous.touched,
-    conflict: previous.touched && changed ? true : previous.conflict,
+    conflict: previous.touched && changed && !fresh ? true : previous.conflict,
+    own: previous.own && !fresh,
   };
 }
 
@@ -64,7 +71,7 @@ export const pickProduct = (choice: PendingChoice, product: PickerProduct, marke
 export const dropProduct = (choice: PendingChoice): PendingChoice => ({ ...choice, product: null, picked: false, values: {}, touched: true });
 
 /** A write of the seller's own changed the pending: the next read is not the buyer's doing. */
-export const ownChange = (choice: PendingChoice): PendingChoice => ({ ...choice, touched: false, conflict: false });
+export const ownChange = (choice: PendingChoice): PendingChoice => ({ ...choice, touched: false, conflict: false, own: true });
 
 /** **Preguntar** saves first when it changes what is to be resolved; `undefined` when it saves nothing. */
 export function askToSave(choice: PendingChoice): Readonly<{ productId: string | null }> | undefined {
