@@ -68,3 +68,21 @@ test("every brand-host answer of the edge sends Referrer-Policy no-referrer once
   }
   expect((await get("/api/me", "localhost:3000")).headers["referrer-policy"]).toBeUndefined();
 });
+
+test("answers the deployed commit without a session", async () => {
+  const commit = "3f2a9c1b".repeat(5);
+  vi.stubEnv("SOURCE_COMMIT", commit);
+  const response = await get("/version", "localhost:3000");
+  expect(response).toMatchObject({ status: 200, headers: { "cache-control": "no-store" } });
+  expect(JSON.parse(response.body)).toEqual({ commit });
+  expect(await get("/health", "localhost:3000")).toMatchObject({ status: 200, body: "ok" });
+  vi.unstubAllEnvs();
+});
+
+test("answers a null commit when the deployment does not say it", async () => {
+  for (const value of [undefined, "", "main", "3f2a9c1"]) {
+    vi.stubEnv("SOURCE_COMMIT", value);
+    expect(JSON.parse((await get("/version", "localhost:3000")).body)).toEqual({ commit: null });
+  }
+  vi.unstubAllEnvs();
+});
