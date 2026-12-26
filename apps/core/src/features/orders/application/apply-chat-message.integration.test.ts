@@ -1752,13 +1752,16 @@ test("resolving one of two products does not bring back a question a later reque
   try {
     const catalog = await seedCatalog(f);
     const text = await message(f, { text: "esa y esa otra" });
-    const recognized = await showProduct(f, catalog.polo.productId);
+    await leaveUnknown(f, text, "text");
     await leaveUnknown(f, text, "text");
     await suggest(f, text);
-    await inTenant(f, () => prisma.chatPendings.updateMany({ where: { chatId: f.chatId }, data: { lastRequestAt: new Date(Date.now() + 60_000) } }));
-    await inTenant(f, () => prisma.unrecognizedPending.deleteMany({ where: { messageId: text } }));
+    expect(await openQuestions(f, text)).toHaveLength(1);
+    const lastRequestAt = new Date(Date.now() + 60_000);
+    await inTenant(f, () => prisma.chatPendings.upsert({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } },
+      create: { chatId: f.chatId, pendings: [], readyRemembered: false, lastRequestAt, updatedAt: new Date() }, update: { lastRequestAt } }));
     expect(await openQuestions(f, text)).toEqual([]);
-    expect(await choose(f, await currentOf(f, recognized.messageId), "decline")).toMatchObject({ success: true });
+    expect(await choose(f, await currentOf(f, text), { variantId: catalog.gorra.variantIds[0]! })).toMatchObject({ success: true });
+    expect(await unrecognizedRows(f)).toHaveLength(1);
     expect(await openQuestions(f, text)).toEqual([]);
   } finally { await f.cleanup(); }
 });
