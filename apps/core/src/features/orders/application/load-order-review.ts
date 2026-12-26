@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
-import type { ChatPending, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import { recognizedPendings, type ChatPending, type ChatPendings, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChangeSeq, OrderItemChange } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
@@ -43,10 +43,10 @@ export type LoadOrderReviewDependencies = Readonly<{
   pendingTtlMs: number;
 }>;
 
-const pendingProductIds = (pending: ChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
+const pendingProductIds = (pending: StoredChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
 
 /** The question a seller may send for a pending, from the catalog names. Buyer language is Spanish until the chat records it. */
-export function questionOfPending(pending: ChatPending, names: ReadonlyMap<ProductId, ProductNames>): Pick<ReviewPoint, "product" | "missing" | "question"> {
+export function questionOfPending(pending: StoredChatPending, names: ReadonlyMap<ProductId, ProductNames>): Pick<ReviewPoint, "product" | "missing" | "question"> {
   const named = pendingProductIds(pending).flatMap((productId) => { const found = names.get(productId); return found ? [found] : []; });
   if (pending.subject.kind === "variant") {
     const product = named[0];
@@ -82,7 +82,7 @@ export async function loadOrderReview(input: LoadOrderReviewInput, access: Order
   const sellable = restored.length === 0 ? ok<readonly SellableVariant[]>([]) : await deps.findSellableVariants([...new Set(restored)]);
   if (!sellable.success) return sellable;
   const rowPendings = changes.rows.flatMap((row) => [...row.pendingsBefore, ...row.pendingsAfter]);
-  const names = await deps.findProductNames([...new Set([...pendings, ...rowPendings].flatMap(pendingProductIds))]);
+  const names = await deps.findProductNames([...new Set([...recognizedPendings(pendings), ...rowPendings].flatMap(pendingProductIds))]);
   if (!names.success) return names;
   const quotes = await findQuotes(changes.unreviewed, order, deps);
 

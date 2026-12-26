@@ -1,7 +1,7 @@
 import type { Money } from "@shared/money";
 import type { ChatMessageOutcome, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChangeVariantResolution, ItemTarget, ReportOutcome, ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
-import { maxPendingCandidates, type ChatPending, type PhotoLeft } from "@core/src/features/orders/domain/chat-pendings";
+import { maxPendingCandidates, type StoredChatPending, type PhotoLeft } from "@core/src/features/orders/domain/chat-pendings";
 import { mentionedPriceOf, type StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
 import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, resolveVariant, type AdvanceRequest, type AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
@@ -29,7 +29,7 @@ export type CheckSnapshot = Readonly<{
   language: BuyerLanguage;
   products: readonly CheckProduct[];
   items: readonly CheckItem[];
-  pendings: readonly Readonly<{ ref: PendingRef; pending: ChatPending }>[];
+  pendings: readonly Readonly<{ ref: PendingRef; pending: StoredChatPending }>[];
   /** The refs of pendings that ended before this message; a request on one is urgent, never applied. */
   endedPendings?: readonly PendingRef[];
   order: "open" | "closed" | "none";
@@ -53,6 +53,8 @@ const coversShownProduct: ReadonlySet<ExtractedRequest["kind"]> = new Set(["add"
 const maxQuestionProducts = 10;
 
 const report = (outcome: ReportOutcome): ResolvedChatAction => ({ kind: "report", outcome });
+/** A request for a product core does not recognize keeps the quantity it stated for the product it leaves to resolve. */
+const unrecognized = (source: "photo" | "text", quantity: number): ResolvedChatAction => ({ kind: "report", outcome: { kind: "not_identified", source, identification: null, silent: false }, ...(quantity === 1 ? {} : { quantity }) });
 const invalid = (reason: Extract<ChatMessageOutcome, { kind: "invalid_action" }>["reason"]): ResolvedChatAction => report({ kind: "invalid_action", orderId: null, reason });
 const textIdentification = (productId: ProductId): ProductIdentification => ({ method: "text", productId, confidence: null });
 const identificationOf = (product: CheckProduct): ProductIdentification => product.identification ?? textIdentification(product.productId);
@@ -554,10 +556,10 @@ function unfoundItem(said: Said, found: Exclude<FoundItem, { kind: "found" }>, e
   return problem(said, { kind: "unclear_item", orderId: null, namedItem: false, namedProductId: null }, "unclear_item", items.length > 1 ? question(items) : null);
 }
 
-const productsOfPending = (pending: ChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
+const productsOfPending = (pending: StoredChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
 
 /** The single pending a named target points to: its product (the chosen one, or those it is between) is in exactly one pending and in no order line, which would keep the request. */
-function namedPending(request: ExtractedRequest, env: Env): ChatPending | undefined {
+function namedPending(request: ExtractedRequest, env: Env): StoredChatPending | undefined {
   if (request.target.kind !== "named") return undefined;
   const resolution = resolutionOf(request, env);
   const ids = resolution?.kind === "chosen" ? [resolution.productId] : resolution?.kind === "between" ? resolution.productIds : [];
@@ -568,7 +570,7 @@ function namedPending(request: ExtractedRequest, env: Env): ChatPending | undefi
 }
 
 /** The pending a request points to: by reference, by the product it names, or the only one there is when the photo just sent no longer counts. */
-function pendingOfRequest(request: ExtractedRequest, env: Env): ChatPending | undefined {
+function pendingOfRequest(request: ExtractedRequest, env: Env): StoredChatPending | undefined {
   const { snapshot } = env;
   const { target } = request;
   if (target.kind === "pending") return snapshot.pendings.find((entry) => entry.ref === target.ref)?.pending;
@@ -644,7 +646,7 @@ function addUnordered(said: Said, env: Env, productId: ProductId | null, quantit
 }
 
 /** A quantity change on a pending: low risk, and never better than «Con duda» unless it is high certainty. */
-function pendingQuantity(said: Said, pending: ChatPending, quantity: Pick<NonNullable<ExtractedRequest["quantity"]>, "value" | "mode">, targetNamed: Named, over: Partial<CertaintySignals> = {}): CheckedAction {
+function pendingQuantity(said: Said, pending: StoredChatPending, quantity: Pick<NonNullable<ExtractedRequest["quantity"]>, "value" | "mode">, targetNamed: Named, over: Partial<CertaintySignals> = {}): CheckedAction {
   const otherwise = report({ kind: "unclear_item", orderId: null, namedItem: false, namedProductId: null });
   const mode = quantity.mode === "add" ? "increase" : quantity.mode;
   const next = mode === "set" ? quantity.value : mode === "increase" ? pending.quantity + quantity.value : pending.quantity - quantity.value;
@@ -869,7 +871,7 @@ function checkNamedAdd(said: Said, env: Env, quantity: number): readonly Checked
   const resolution = resolutionOf(said.request, env);
   if (!resolution || resolution.kind === "none") {
     if (snapshot.messageKind === "photo_product") return [checked(said, invalid("not_the_shown_product"), signals, { urgent: { problem: "invalid_action", question: null } })];
-    return [checked(said, report({ kind: "not_identified", source: "text", identification: null, silent: false }), signals, { urgent: { problem: "not_identified", question: null } })];
+    return [checked(said, unrecognized("text", quantity), signals, { urgent: { problem: "not_identified", question: null } })];
   }
   const added: DoubtReason = { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null };
   if (resolution.kind === "between") {
@@ -882,7 +884,7 @@ function checkNamedAdd(said: Said, env: Env, quantity: number): readonly Checked
   if (resolution.kind === "between") return [checked(said, doubtfulDraft(said.request, resolution, quantity, snapshot), signalsOf(said, "named", { candidates: "several" }),
     { doubt: added, urgent: { problem: "not_clear", question: whichProduct(resolution.productIds, snapshot) } })];
   const product = snapshot.products.find((candidate) => candidate.productId === resolution.productId);
-  if (!product) return [checked(said, report({ kind: "not_identified", source: "text", identification: null, silent: false }), signals, { urgent: { problem: "not_identified", question: null } })];
+  if (!product) return [checked(said, unrecognized("text", quantity), signals, { urgent: { problem: "not_identified", question: null } })];
   const choices = valueChoices(said.request, product, resolution);
   // A caption naming another product completes that product's pending; without one it adds nothing.
   if (snapshot.messageKind === "photo_product" && !product.shown && matchPendings(product, choices, snapshot).kind === "none") {
@@ -898,7 +900,7 @@ function checkNamedAdd(said: Said, env: Env, quantity: number): readonly Checked
 function checkShown(said: Said, env: Env, quantity: number): readonly CheckedAction[] {
   const shown = env.snapshot.products.filter((product) => product.shown);
   if (shown.length === 0) {
-    return [checked(said, report({ kind: "not_identified", source: "photo", identification: null, silent: false }), signalsOf(said, "photo_same_message"), { urgent: { problem: "not_identified", question: null } })];
+    return [checked(said, unrecognized("photo", quantity), signalsOf(said, "photo_same_message"), { urgent: { problem: "not_identified", question: null } })];
   }
   const added: DoubtReason = { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null };
   return shown.map((product) => withProduct(said, env, product, choicesFor(said.request, product, env), quantity, signalsOf(said, env.contextual?.has(said.request.request) ? "context" : "photo_same_message"), added, qrChoices(product))).flat();
@@ -913,7 +915,7 @@ const whichProduct = (productIds: readonly ProductId[], snapshot: CheckSnapshot)
 function doubtfulDraft(request: ExtractedRequest, resolution: Extract<ProductResolution, { kind: "between" }>, quantity: number, snapshot: CheckSnapshot): ResolvedChatAction {
   const products = resolution.productIds.flatMap((productId) => snapshot.products.find((product) => product.productId === productId) ?? []).slice(0, maxPendingCandidates);
   const [first] = products;
-  if (!first || products.length < 2) return report({ kind: "not_identified", source: "text", identification: null, silent: false });
+  if (!first || products.length < 2) return unrecognized("text", quantity);
   const offered = (product: CheckProduct, choice: AttributeChoice) => product.attributes.find((attribute) => normalizeValue(attribute.name) === normalizeValue(choice.name))
     ?.values.find((value) => normalizeValue(value) === normalizeValue(choice.value));
   const known: Record<string, string> = {};
@@ -955,7 +957,7 @@ function withChoices(said: Said, env: Env, product: CheckProduct, choices: reado
   return checked(said, { kind: "advance_pending", request: advance, otherwise: fresh }, signals, { doubt, urgent });
 }
 
-type PendingMatch = Readonly<{ kind: "none" }> | Readonly<{ kind: "one"; pending: ChatPending }> | Readonly<{ kind: "several"; pendings: readonly ChatPending[] }>;
+type PendingMatch = Readonly<{ kind: "none" }> | Readonly<{ kind: "one"; pending: StoredChatPending }> | Readonly<{ kind: "several"; pendings: readonly StoredChatPending[] }>;
 
 /** Pendings of a product: its variant pendings and the doubtful ones that list it. */
 function matchPendings(product: CheckProduct, choices: readonly AttributeChoice[], snapshot: CheckSnapshot): PendingMatch {
@@ -983,11 +985,11 @@ function claimedPending(request: ExtractedRequest, snapshot: CheckSnapshot): str
 // ---- pendings ----
 
 /** The catalog products a pending stands for that the shop still lists. */
-const productsOf = (pending: ChatPending, snapshot: CheckSnapshot): readonly CheckProduct[] =>
+const productsOf = (pending: StoredChatPending, snapshot: CheckSnapshot): readonly CheckProduct[] =>
   snapshot.products.filter((product) => productsOfPending(pending).includes(product.productId));
 
 /** Whether the catalog sells the values on a pending's product, on top of what the pending already knows. */
-const acceptsValues = (pending: ChatPending, product: CheckProduct, choices: readonly AttributeChoice[]): boolean =>
+const acceptsValues = (pending: StoredChatPending, product: CheckProduct, choices: readonly AttributeChoice[]): boolean =>
   !conflictsWithKnown(pending.known, choices) && resolveVariant(product, pending.known, choices).kind !== "not_offered";
 
 function checkComplete(said: Said, env: Env, targetNamed: Named = "named"): CheckedAction {

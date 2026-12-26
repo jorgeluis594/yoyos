@@ -1,6 +1,6 @@
 import type { ChatMessageOutcome, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
-import type { ChatPending, LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending, LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
 import { photoJustSentOf } from "@core/src/features/orders/domain/photo-just-sent";
 import type { CheckItem, CheckProduct, CheckSnapshot, LastPhoto } from "@core/src/features/orders/domain/reader/check-requests";
 import type { BuyerLanguage, ContextMessageRef, PendingRef, ReadingInput } from "@core/src/features/orders/domain/reader/readings";
@@ -17,7 +17,7 @@ export type SnapshotInput = Readonly<{
   shown: readonly ShownProduct[];
   /** The chat's order and alive pendings: the locked ones when the checks decide, the unlocked ones for the early look at the confirming chain. */
   target: ChatOrderTarget;
-  alive: readonly ChatPending[];
+  alive: readonly StoredChatPending[];
   memory: LastIncomingPhoto | null;
   photo: Readonly<{ ref: ContextMessageRef; outcome: StoredChatMessageOutcome }> | null;
 }>;

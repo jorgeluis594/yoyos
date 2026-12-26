@@ -91,7 +91,7 @@ import * as contactCapabilities from "@core/src/features/contacts/composition";
 import * as customers from "@core/src/features/customers/composition";
 import type { CreateCustomerEvent } from "@core/src/features/orders/application/create-order";
 import { findOrderSourceMessage } from "@core/src/features/chats";
-import { findRecentChatMessages } from "@core/src/features/chats/composition";
+import { findRecentChatMessages, hasOutgoingMessageBetween } from "@core/src/features/chats/composition";
 import { loadReadingContext as loadReadingContextWith, type ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
 import { findMaskedTexts } from "@core/src/features/orders/infrastructure/message-masked-text-lookup";
 import { findShopCurrency } from "@core/src/features/orders/infrastructure/shop-currency-lookup";
@@ -107,6 +107,8 @@ import { readShadowConfig } from "@core/src/features/orders/infrastructure/reade
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import { readChatReaderEnv } from "@core/src/features/orders/infrastructure/chat-reader-env";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings, saveLastIncomingPhotoOfMessageChat } from "@core/src/features/orders/infrastructure/chat-pending-repository";
+import { deleteUnrecognizedPendings, findAnsweredUnrecognizedForUpdate, markUnrecognizedAnswered } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
+import { findLiveResolutions, markResolutionRepeated } from "@core/src/features/orders/infrastructure/pending-resolution-repository";
 import { recordFailedChatMessage } from "@core/src/features/orders/application/record-failed-chat-message";
 import { confirmOrderReview, type ConfirmOrderReviewInput } from "@core/src/features/orders/application/confirm-order-review";
 import { loadOrderReview, type LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
@@ -1269,6 +1271,12 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   findChatPendings,
   findChatPendingsForUpdate,
   findChatMemory,
+  findAnsweredUnrecognizedForUpdate,
+  deleteUnrecognizedPendings,
+  markUnrecognizedAnswered,
+  hasOutgoingMessageBetween: (chatId, after, until) => hasOutgoingMessageBetween(chatId, after, until),
+  findLiveResolutions,
+  markResolutionRepeated,
   saveChatPendings,
   readImage: (imageId) => readImageBytes(imageId),
   identifyProductsInImage: (input, signal) => products.identifyProductsInImage(input, signal),

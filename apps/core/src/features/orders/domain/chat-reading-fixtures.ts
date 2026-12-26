@@ -3,7 +3,7 @@ import type { ChatMessageOutcome } from "@core/src/features/orders/domain/chat-m
 import { applyChatActions, type ChatOrderLimits, type ChatOrderTarget, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { pendingLife } from "@core/src/features/orders/domain/chat-pendings";
 import { checkReaderAnswer, type ChatReadingContext, type ReaderAction, type ReaderAnswer, type ReadingItem, type ReadingProduct } from "@core/src/features/orders/domain/chat-reading";
-import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import { recognizedPendings, type StoredChatPending, type StoredChatPendings, type ChatPendingId, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { isOpenForMessageItems, type ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -83,13 +83,13 @@ export type Reading = Readonly<{ kind?: ChatReadingContext["kind"]; shown?: read
 export type Said = Readonly<{ outcomes: readonly ChatMessageOutcome[]; kinds: readonly ChatMessageOutcome["kind"][]; actions: readonly ResolvedChatAction[] }>;
 export type Chat = ReturnType<typeof createChat>;
 
-export type ChatStart = Readonly<{ items?: readonly (readonly [ProductKey, Readonly<Record<string, string>>, number])[]; pendings?: readonly ChatPending[]; readyRemembered?: boolean; unsellable?: readonly ProductKey[]; hidden?: readonly ProductKey[]; deleted?: readonly ProductKey[]; orders?: readonly OrderAggregate[] }>;
+export type ChatStart = Readonly<{ items?: readonly (readonly [ProductKey, Readonly<Record<string, string>>, number])[]; pendings?: readonly StoredChatPending[]; readyRemembered?: boolean; unsellable?: readonly ProductKey[]; hidden?: readonly ProductKey[]; deleted?: readonly ProductKey[]; orders?: readonly OrderAggregate[] }>;
 
 /** A chat that reads fixed reader answers through the real check and the real order transitions. */
 export function createChat(start: ChatStart = {}) {
   let now = t0;
   let counter = 500;
-  let pendings: ChatPendings = { pendings: start.pendings ?? [], readyRemembered: start.readyRemembered ?? false };
+  let pendings: StoredChatPendings = { pendings: start.pendings ?? [], readyRemembered: start.readyRemembered ?? false };
   /** Every order of the chat, oldest first; the last one is the chat's latest. */
   let orders: OrderAggregate[] = start.orders ? [...start.orders] : start.items?.length ? [orderOf(start.items)] : [];
   const unsellable = new Set(start.unsellable ?? []);
@@ -140,7 +140,7 @@ export function createChat(start: ChatStart = {}) {
       if (!applied.success) throw new Error(applied.error.message);
       if (applied.data.createdOrder) orders = [...orders, applied.data.createdOrder];
       else if (applied.data.target.kind === "open") orders = orders.map((order) => (order.id === (applied.data.target as { order: OrderAggregate }).order.id ? (applied.data.target as { order: OrderAggregate }).order : order));
-      pendings = applied.data.pendings;
+      pendings = { ...applied.data.pendings, pendings: recognizedPendings(applied.data.pendings.pendings) };
       const outcomes = [...ended, ...applied.data.outcomes];
       return { outcomes, kinds: outcomes.map((outcome) => outcome.kind), actions };
     },
@@ -162,13 +162,13 @@ export function createChat(start: ChatStart = {}) {
 }
 
 /** A stored pending, the way an earlier message left it. */
-export function pendingOf(key: ProductKey, fields: Partial<Pick<ChatPending, "known" | "price" | "lastChangedAt" | "order">> & Readonly<{ n?: number; quantity?: number }> = {}): ChatPending {
+export function pendingOf(key: ProductKey, fields: Partial<Pick<StoredChatPending, "known" | "price" | "lastChangedAt" | "order">> & Readonly<{ n?: number; quantity?: number }> = {}): StoredChatPending {
   const n = fields.n ?? 1;
   return { id: id(300 + n) as ChatPendingId, subject: { kind: "variant", productId: productId(key) }, known: fields.known ?? {}, quantity: (fields.quantity ?? 1) as PositiveInteger, price: fields.price ?? null,
     order: fields.order ?? null, lastChangedAt: fields.lastChangedAt ?? t0, sourceMessageId: id(80 + n) as ChatMessageId, requestId: id(300 + n) as ChatPendingId,
     doubt: null, pointSince: fields.lastChangedAt ?? t0, acknowledgedAt: null };
 }
 
-export function doubtfulPendingOf(keys: readonly [ProductKey, ProductKey, ...ProductKey[]], n = 1): ChatPending {
+export function doubtfulPendingOf(keys: readonly [ProductKey, ProductKey, ...ProductKey[]], n = 1): StoredChatPending {
   return { ...pendingOf(keys[0], { n }), subject: { kind: "product", candidates: keys.map(productId) as unknown as readonly [ProductId, ProductId, ...ProductId[]] } };
 }

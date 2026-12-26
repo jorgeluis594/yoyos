@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import { fixedShownAnswer, type ChatReadingContext, type ReaderAnswer } from "@core/src/features/orders/domain/chat-reading";
-import type { ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { ReadChatMessage, ReaderError, ReaderUsage } from "@core/src/features/orders/application/read-chat-message";
 import { buildReadingContext, listedItems, selectReadingProducts, type ShownProduct } from "@core/src/features/orders/application/reading-context";
@@ -25,7 +25,7 @@ export type LegacyReadingDependencies = Readonly<{
   limits: Readonly<{ maxReaderProducts: number; maxReaderItems: number; maxReaderTextChars: number }>;
 }>;
 
-export type LegacyChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings }>;
+export type LegacyChatState = Readonly<{ target: ChatOrderTarget; pendings: StoredChatPendings }>;
 export type LegacyReadingTrace = Readonly<{ readerCalls: 0 | 1; answer: "actions" | "no_intent" | "doubt" | "fixed"; actionKinds: readonly string[]; usage: ReaderUsage | null;
   contextTruncated: boolean; candidateMs: number | null; candidateMatchCount: number | null; candidatesTimedOut: boolean }>;
 export type LegacyAnswered = Readonly<{ answer: ReaderAnswer; captionDoubt: boolean; trace: LegacyReadingTrace }>;

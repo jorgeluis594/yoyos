@@ -2,8 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
-import type { ChatPending, ChatPendingId, ChatPendings, PendingPrice } from "@core/src/features/orders/domain/chat-pendings";
-import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
+import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, draftUnrecognized, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -59,7 +59,8 @@ export type ResolvedChatAction =
   /** The caption of this product's photo was doubted: the order domain tells the seller what the photo did. */
   | Readonly<{ kind: "caption_doubt"; productId: ProductId; identification: ProductIdentification | null }>
   | Readonly<{ kind: "ready" }>
-  | Readonly<{ kind: "report"; outcome: ReportOutcome }>;
+  /** `quantity`: the units a `not_identified` request stated, kept on the unrecognized pending it leaves; absent means 1. */
+  | Readonly<{ kind: "report"; outcome: ReportOutcome; quantity?: number }>;
 
 /** Every `ResolvedChatAction` kind; the compiler rejects a list that misses or invents one. */
 export const resolvedActionKinds = ["add", "remove", "set_quantity", "change_variant", "set_mentioned_price", "change_unfound_item", "increase_quantity", "lower_quantity",
@@ -86,7 +87,20 @@ export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: Compan
 
 export type ChatOrderLimits = Readonly<{ maxItemQuantity: PositiveInteger }>;
 export type ChatOrderIds = Readonly<{ newOrderId: () => OrderId; newItemId: () => OrderItemId; newPendingId: () => ChatPendingId }>;
-export type AppliedChatActions = Readonly<{ target: ChatOrderTarget; createdOrder: OrderAggregate | null; changes: OrderItemChanges; pendings: ChatPendings; outcomes: ChatMessageOutcomes }>;
+export type AppliedChatActions = Readonly<{ target: ChatOrderTarget; createdOrder: OrderAggregate | null; changes: OrderItemChanges; pendings: ChatPendings; outcomes: ChatMessageOutcomes;
+  /** The first unrecognized pending the message left; no outcome names it. */
+  unrecognizedId: ChatPendingId | null;
+  /** The asked unrecognized pending whose place the message took, out of `pendings` and joined to the open order. */
+  answered: ChatPending | null }>;
+
+/** What an incoming message decides about unrecognized products besides its actions. */
+export type UnrecognizedRules = Readonly<{
+  /** A photo leaves at most one, whatever its caption asks. */
+  photoMessage: boolean;
+  /** The asked unrecognized pending this message may replace: the seller wrote to the buyer after asking. */
+  replaceable: ChatPending | null;
+}>;
+const noUnrecognizedRules: UnrecognizedRules = { photoMessage: false, replaceable: null };
 
 type State = {
   /** The target as it was before this message, which item actions resolve against even after an add created a new order. */
@@ -104,6 +118,9 @@ type State = {
   /** A pending was completed or declined by the buyer (not ended by the system). */
   pendingResolved: boolean;
   captionDoubts: Array<Extract<ResolvedChatAction, { kind: "caption_doubt" }>>;
+  readonly unrecognized: UnrecognizedRules;
+  unrecognizedId: ChatPendingId | null;
+  answered: ChatPending | null;
   /** Current pricing of the variants the message changes to. */
   readonly pricing: ReadonlyMap<VariantId, VariantPricing>;
 };
@@ -131,10 +148,11 @@ export function changeTargetsOf(actions: readonly ResolvedChatAction[]): readonl
 }
 
 export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings, actions: readonly ResolvedChatAction[], ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed,
-  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map()): Result<AppliedChatActions, OrderDomainError> {
+  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map(), unrecognized: UnrecognizedRules = noUnrecognizedRules): Result<AppliedChatActions, OrderDomainError> {
   if (actions.length === 0) return err({ code: "INVALID_ORDER", message: "A message needs at least one action" });
   const state: State = { original: target, target, createdOrder: null, productIds: new Map(target.kind === "open" ? target.productIds : []), outcomes: [], pendings,
-    pendingsBefore: pendings.pendings.length, readyRequested: false, newRequest: false, pendingResolved: false, captionDoubts: [], pricing };
+    pendingsBefore: recognizedPendings(pendings.pendings).length, readyRequested: false, newRequest: false, pendingResolved: false, captionDoubts: [], pricing,
+    unrecognized, unrecognizedId: null, answered: null };
   for (const action of actions) {
     const step = applyAction(state, action, ids, now, limits, seed);
     if (!step.success) return step;
@@ -143,13 +161,14 @@ export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings
   const [first, ...rest] = state.outcomes;
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
   const next: ChatOrderTarget = state.target.kind === "open" ? { ...state.target, productIds: state.productIds } : state.target;
-  return ok({ target: next, createdOrder: state.createdOrder, changes: diffItems(target, state), pendings: state.pendings, outcomes: [first, ...rest] });
+  return ok({ target: next, createdOrder: state.createdOrder, changes: diffItems(target, state), pendings: state.pendings, outcomes: [first, ...rest],
+    unrecognizedId: state.unrecognizedId, answered: state.answered });
 }
 
 function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
   switch (action.kind) {
-    case "add": state.newRequest = true; return addItem(state, action, ids, now, limits, seed);
-    case "report": return report(state, action.outcome);
+    case "add": state.newRequest = true; return addNewProduct(state, action, ids, now, limits, seed);
+    case "report": return report(state, action, ids, now, limits, seed);
     case "ready": state.readyRequested = true; return done;
     case "increase_quantity": return withOrderItem(state, action.target, (order, item, named) => changeQuantity(state, order, item, item.quantity + action.quantity, named, "quantity_changed", limits));
     case "lower_quantity": return withOrderItem(state, action.target, (order, item, named) => {
@@ -185,11 +204,46 @@ function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds
 }
 
 /** A report that points at the chat order (unclear item, doubt, a request not allowed, an invalid action) carries the order it was read against, when the chat has an open one. */
-function report(state: State, outcome: ReportOutcome): Step {
+function report(state: State, action: Extract<ResolvedChatAction, { kind: "report" }>, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
+  const { outcome } = action;
+  if (outcome.kind === "not_identified" && !outcome.silent) leaveUnrecognized(state, outcome.source, action.quantity ?? null, ids, now, limits, seed);
   const open = state.original.kind === "open" ? state.original.order.id : null;
   const carriesOrder = outcome.kind === "unclear_item" || outcome.kind === "reader_doubt" || outcome.kind === "request_not_allowed" || outcome.kind === "invalid_action";
   state.outcomes.push(carriesOrder && outcome.orderId === null ? { ...outcome, orderId: open } : outcome);
   return done;
+}
+
+/** A product added by a request of its own, not by completing a pending: it takes the place of the asked one. */
+function addNewProduct(state: State, action: Extract<ResolvedChatAction, { kind: "add" }>, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
+  const added = state.outcomes.filter((outcome) => outcome.kind === "added").length;
+  const step = addItem(state, action, ids, now, limits, seed);
+  if (step.success && state.outcomes.filter((outcome) => outcome.kind === "added").length > added) replaceAsked(state);
+  return step;
+}
+
+/** The asked pending a new one of this message takes the place of, and the set without it; null when there is none to replace. */
+function withoutAsked(state: State): Readonly<{ asked: ChatPending; set: ChatPendings }> | null {
+  const replaceable = state.unrecognized.replaceable;
+  if (!replaceable || state.answered) return null;
+  const asked = state.pendings.pendings.find((pending) => pending.id === replaceable.id);
+  return asked ? { asked, set: { ...state.pendings, pendings: state.pendings.pendings.filter((pending) => pending.id !== asked.id) } } : null;
+}
+
+/** The asked pending leaves the set at once, so it no longer counts for the limit of what the message creates. */
+function replaceAsked(state: State): void {
+  const replaced = withoutAsked(state);
+  if (!replaced) return;
+  state.answered = replaced.asked;
+  state.pendings = replaced.set;
+}
+
+function leaveUnrecognized(state: State, source: "photo" | "text", quantity: number | null, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): void {
+  const { photoMessage } = state.unrecognized;
+  if (photoMessage && state.unrecognizedId) return;
+  replaceAsked(state);
+  const step = draftUnrecognized(state.pendings, { source: photoMessage ? "photo" : source, quantity }, transitionEnv(state, ids, now, limits, seed));
+  state.unrecognizedId ??= step.pendingId;
+  takeStep(state, step);
 }
 
 function setOrder(state: State, order: OrderAggregate): void {
@@ -238,8 +292,15 @@ function takeStep(state: State, step: PendingStep): void {
 }
 
 function draft(state: State, pendingDraft: PendingDraft, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
-  const step = draftPending(state.pendings, pendingDraft, transitionEnv(state, ids, now, limits, seed));
-  if (step.outcomes.some((outcome) => outcome.kind === "pending_created")) state.newRequest = true;
+  const replaced = withoutAsked(state);
+  // Drafted without the asked one, so it does not count for the limit; it stays when nothing is created.
+  const step = draftPending(replaced?.set ?? state.pendings, pendingDraft, transitionEnv(state, ids, now, limits, seed));
+  if (!step.outcomes.some((outcome) => outcome.kind === "pending_created")) {
+    state.outcomes.push(...step.outcomes);
+    return done;
+  }
+  state.newRequest = true;
+  if (replaced) state.answered = replaced.asked;
   takeStep(state, step);
   return done;
 }
@@ -288,9 +349,13 @@ const openOrderId = (state: State): OrderId | null => (state.target.kind === "op
 
 /** After every action: pendings join the open order, the seller learns what a doubted photo caption did, and the remembered «listo» is evaluated. */
 function finishPendings(state: State, now: Date): void {
-  if (state.target.kind === "open") state.pendings = attachOrderless(state.pendings, state.target.order.id, now);
+  if (state.target.kind === "open") {
+    state.pendings = attachOrderless(state.pendings, state.target.order.id, now);
+    if (state.answered && !state.answered.order) state.answered = { ...state.answered, order: { orderId: state.target.order.id, attachedAt: now } };
+  }
   for (const doubt of state.captionDoubts) noticeForDoubtedCaption(state, doubt);
-  const left = state.pendings.pendings;
+  // An unrecognized product holds back neither «listo» nor the payment answer.
+  const left = recognizedPendings(state.pendings.pendings);
   fillPaymentRequests(state, left);
   let remembered = state.pendings.readyRemembered && !state.newRequest;
   if (state.readyRequested) {
@@ -303,7 +368,7 @@ function finishPendings(state: State, now: Date): void {
 }
 
 /** A payment request goes to the order open after the message, else to the closed one it found, and carries what the chat still waits for. */
-function fillPaymentRequests(state: State, left: readonly ChatPending[]): void {
+function fillPaymentRequests(state: State, left: readonly StoredChatPending[]): void {
   const order: PaymentOrder = state.target.kind === "open" ? { kind: "open", orderId: state.target.order.id }
     : state.original.kind === "closed" ? { kind: "closed", orderId: state.original.orderId } : { kind: "none" };
   state.outcomes = state.outcomes.map((outcome): ChatMessageOutcome => (outcome.kind === "payment_requested" ? { ...outcome, order, ...describePendings(left) } : outcome));
@@ -315,7 +380,7 @@ function noticeForDoubtedCaption(state: State, doubt: Extract<ResolvedChatAction
   const hasNotice = state.outcomes.some((outcome) => ("productId" in outcome && outcome.productId === productId)
     || (outcome.kind === "not_clear" && outcome.productIds.includes(productId)));
   if (hasNotice) return;
-  const pendingStays = state.pendings.pendings.some((pending) => pending.subject.kind === "variant" && pending.subject.productId === productId);
+  const pendingStays = recognizedPendings(state.pendings.pendings).some((pending) => pending.subject.kind === "variant" && pending.subject.productId === productId);
   if (pendingStays) state.outcomes.push({ kind: "variant_missing", productId, identification: doubt.identification });
   else if (state.outcomes.some((outcome) => outcome.kind === "added" && outcome.identification.productId === productId)) {
     state.outcomes.push({ kind: "caption_not_applied", productId, orderId: openOrderId(state) });

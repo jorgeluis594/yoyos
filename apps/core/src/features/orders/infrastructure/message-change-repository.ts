@@ -6,7 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { pendingsSnapshotSchema, type ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { pendingsSnapshotSchema, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { lineSnapshotSchema, type ChangeSeq, type ChangeVerdict, type MessageChanges, type OrderItemChange, type OrderItemChangeId, type OrderItemChangeKind } from "@core/src/features/orders/domain/message-changes";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import { doubtReasonSchema } from "@core/src/features/orders/domain/reader/decision";
@@ -108,7 +108,7 @@ export async function findUnverdictedChanges(orderId: OrderId): Promise<Result<R
   }
 }
 
-function parsePendings(value: unknown, messageId: string): Result<readonly ChatPending[], InvalidStoredData> {
+function parsePendings(value: unknown, messageId: string): Result<readonly StoredChatPending[], InvalidStoredData> {
   if (value === null || value === undefined) return ok([]);
   const parsed = pendingsSnapshotSchema.safeParse(value);
   if (parsed.success) return ok(parsed.data);

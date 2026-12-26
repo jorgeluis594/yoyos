@@ -8,7 +8,7 @@ import { removedDiscountsMoved, restoreDiscounts, storedManualDiscountSchema, st
 import { productsAfterDiscounts } from "@core/src/features/orders/domain/order-discounts";
 import type { LineDiscounts } from "@core/src/features/orders/domain/order";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
-import { maxChatPendings, type ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { maxChatPendings, type ChatPending, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { isOpenForMessageItems } from "@core/src/features/orders/domain/message-order";
 import type { OrderId, OrderItem, OrderItemId, PositiveInteger, MentionedPrice } from "@core/src/features/orders/domain/order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
@@ -38,7 +38,7 @@ export type OrderItemChange = Readonly<{
   verdict: Readonly<{ kind: ChangeVerdict; at: Date }> | null; createdAt: Date;
 }>;
 export type MessageChanges = Readonly<{ orderId: OrderId; messageId: ChatMessageId; changes: readonly OrderItemChange[];
-  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[]; supersedes: readonly OrderItemChangeId[]; discountsBefore?: DiscountsBefore | null }>;
+  pendingsBefore: readonly StoredChatPending[]; pendingsAfter: readonly StoredChatPending[]; supersedes: readonly OrderItemChangeId[]; discountsBefore?: DiscountsBefore | null }>;
 
 const uuid = z.uuid();
 
@@ -89,7 +89,7 @@ export type DiffMessageChangesInput = Readonly<{
   decision: (variantId: VariantId) => OrderItemChange["decision"];
   /** The order's unverdicted changes that are not superseded yet, read under the order lock. */
   openChanges: readonly OrderItemChange[];
-  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[];
+  pendingsBefore: readonly StoredChatPending[]; pendingsAfter: readonly StoredChatPending[];
   newChangeId: () => OrderItemChangeId; at: Date; nextSeq: ChangeSeq;
 }>;
 
@@ -98,7 +98,7 @@ const withoutAcknowledgement = (pending: ChatPending): ChatPending => ({ ...pend
 const samePending = (a: ChatPending, b: ChatPending) => isDeepStrictEqual(withoutAcknowledgement(a), withoutAcknowledgement(b));
 
 /** The pendings whose value differs between two states, by id: what `OrderMessage.pendingsBefore/After` store. */
-function diffPendings(before: readonly ChatPending[], after: readonly ChatPending[]): Pick<MessageChanges, "pendingsBefore" | "pendingsAfter"> {
+function diffPendings(before: readonly StoredChatPending[], after: readonly StoredChatPending[]): Pick<MessageChanges, "pendingsBefore" | "pendingsAfter"> {
   const previous = new Map(before.map((pending) => [pending.id, pending]));
   const next = new Map(after.map((pending) => [pending.id, pending]));
   const changed = new Set([...previous.keys(), ...next.keys()].filter((pendingId) => {
@@ -150,7 +150,7 @@ export function nextVerdict(current: ChangeVerdict | null, incoming: ChangeVerdi
 }
 
 /** What undo reads about the message: its changes and the pendings it touched, as `OrderMessage` stores them. */
-export type UndoMessage = Readonly<{ messageId: ChatMessageId; changes: readonly OrderItemChange[]; pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[];
+export type UndoMessage = Readonly<{ messageId: ChatMessageId; changes: readonly OrderItemChange[]; pendingsBefore: readonly StoredChatPending[]; pendingsAfter: readonly StoredChatPending[];
   /** Stored when the message removed discounts or won a free delivery; absent or null otherwise. */
   discountsBefore?: DiscountsBefore | null }>;
 export type Undoability = Readonly<{ kind: "available" }> | Readonly<{ kind: "refused"; reason: UndoRefusal; variantId?: VariantId }>;
