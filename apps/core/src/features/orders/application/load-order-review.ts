@@ -81,7 +81,7 @@ export async function loadOrderReview(input: LoadOrderReviewInput, access: Order
   const restored = changes.rows.flatMap((row) => row.changes.flatMap((change) => (change.before ? [change.before.variantId] : [])));
   const sellable = restored.length === 0 ? ok<readonly SellableVariant[]>([]) : await deps.findSellableVariants([...new Set(restored)]);
   if (!sellable.success) return sellable;
-  const rowPendings = changes.rows.flatMap((row) => [...row.pendingsBefore, ...row.pendingsAfter]);
+  const rowPendings = recognizedPendings(changes.rows.flatMap((row) => [...row.pendingsBefore, ...row.pendingsAfter]));
   const names = await deps.findProductNames([...new Set([...recognizedPendings(pendings), ...rowPendings].flatMap(pendingProductIds))]);
   if (!names.success) return names;
   const quotes = await findQuotes(changes.unreviewed, order, deps);
@@ -96,7 +96,8 @@ async function findQuotes(unreviewed: readonly OrderItemChange[], order: OrderAg
   const quoted = unreviewed.filter((change) => change.decision.kind === "doubtful" && change.quoteId !== null && !order.cancelled && order.completedAt === null);
   const quotes = new Map<OrderItemChange["id"], string>();
   for (const messageId of new Set(quoted.map((change) => change.messageId))) {
-    const trace = await deps.findTraceQuotes(messageId);
+    // Only a message's change carries a quote, so the source is a message.
+    const trace = await deps.findTraceQuotes(messageId as ChatMessageId);
     if (!trace.success || !trace.data) continue;
     for (const change of quoted.filter((candidate) => candidate.messageId === messageId)) {
       const quote = trace.data.find((candidate) => candidate.id === change.quoteId);

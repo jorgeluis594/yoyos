@@ -33,7 +33,8 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
     const params = paramsSchema.safeParse(request.params);
     if (!params.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order or message id");
     const access = { companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId };
-    const input = { orderId: params.data.orderId as OrderId, messageId: params.data.messageId as ChatMessageId };
+    // The row of a seller's choice carries the id of the choice where a message row carries the message id.
+    const input = { orderId: params.data.orderId as OrderId, sourceId: params.data.messageId as ChatMessageId };
     const undone = await deps.undo(input, access);
     if (!undone.success) return undoFailure(response, input, undone.error, readsDiscounts(request));
     const review = await deps.loadReview({ orderId: input.orderId }, access);
@@ -54,7 +55,7 @@ function undoFailure(response: Response<unknown, PrivateLocals>, input: UndoMess
     case "MESSAGE_CHANGES_NOT_FOUND":
       return apiError(response, 404, "NOT_FOUND", "Order or message not found");
     case "UNDO_REFUSED":
-      log.info({ event: "order_message_undo_refused", companyId: response.locals.auth.company.id, orderId: input.orderId, messageId: input.messageId, reason: error.reason }, "order_message_undo_refused");
+      log.info({ event: "order_message_undo_refused", companyId: response.locals.auth.company.id, orderId: input.orderId, messageId: input.sourceId, reason: error.reason }, "order_message_undo_refused");
       return response.status(409).json(undoMessageErrorSchema.parse({ code: "UNDO_REFUSED", error: error.message, reason: undoRefusalJson(error.reason, { discounts }), ...(error.variantId ? { variantId: error.variantId } : {}) }));
     default:
       return apiError(response, 503, "SERVICE_UNAVAILABLE", "Undo unavailable");

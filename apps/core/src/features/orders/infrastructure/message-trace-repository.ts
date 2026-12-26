@@ -153,7 +153,7 @@ export async function readAuditedMessageTraces(audit: TraceReadAudit): Promise<R
     }
     const textIds = [...new Set([...audit.messageIds, ...traces.flatMap((trace) => trace.contextMessageIds)])];
     const texts = await prisma.messageMaskedText.findMany({ where: { companyId, messageId: { in: textIds } } });
-    const changes = await prisma.orderItemChange.findMany({ where: { companyId, messageId: { in: [...audit.messageIds] } },
+    const changes = await prisma.orderItemChange.findMany({ where: { companyId, messageId: { in: [...audit.messageIds] }, resolutionId: null },
       select: { messageId: true, orderId: true, kind: true, decision: true, doubt: true, verdict: true, verdictAt: true }, orderBy: [{ orderId: "asc" }, { seq: "asc" }] });
     const cases = await findScreenshotCases(audit.messageIds);
     if (!cases.success) return cases;

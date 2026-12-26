@@ -2,7 +2,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import { maxChatPendings, recognizedPendings, type ChatPending, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
-import { isMarked, itemOfSnapshot, undoability, undoPendings, type ChangeSeq, type LineSnapshot, type OrderItemChange, type OrderItemChangeId, type UndoRefusal } from "@core/src/features/orders/domain/message-changes";
+import { isMarked, itemOfSnapshot, undoability, undoPendings, type ChangeSeq, type ChangeSourceId, type LineSnapshot, type OrderItemChange, type OrderItemChangeId, type UndoRefusal } from "@core/src/features/orders/domain/message-changes";
 import { isOpenForMessageItems, type ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
@@ -26,7 +26,7 @@ export type OrderReviewProjection = Readonly<{
   points: readonly ReviewPoint[];
   products: readonly Readonly<{ itemId: OrderItemId; changedSinceLastReview: boolean }>[];
   removedSinceLastReview: readonly LineSnapshot[];
-  messageRows: readonly Readonly<{ messageId: ChatMessageId; at: Date; changes: readonly OrderItemChange[];
+  messageRows: readonly Readonly<{ messageId: ChangeSourceId; at: Date; changes: readonly OrderItemChange[];
     undo: Readonly<{ kind: "available" } | { kind: "refused"; reason: UndoRefusal } | { kind: "undone" }>;
     /** What undoing the message would change in the points: the ones that come back and the ones that end. */
     pendings: Readonly<{ back: readonly PointLabel[]; end: readonly PointLabel[] }> }>[];
@@ -36,9 +36,11 @@ export type OrderReviewProjection = Readonly<{
 
 const pointKind = (pending: StoredChatPending): ReviewPoint["kind"] => (pending.subject.kind === "variant" ? "variant_missing" : "not_clear");
 
-/** A message of the order that changed lines or pendings, as `OrderMessage` and its change rows are read. */
-export type MessageRowSource = Readonly<{ messageId: ChatMessageId; at: Date; undoneAt: Date | null; changes: readonly OrderItemChange[];
-  pendingsBefore: readonly StoredChatPending[]; pendingsAfter: readonly StoredChatPending[]; discountsBefore?: DiscountsBefore | null }>;
+/** A message of the order that changed lines or pendings, as `OrderMessage` and its change rows are read; or a seller's choice that added a product, under its own id. */
+export type MessageRowSource = Readonly<{ messageId: ChangeSourceId; at: Date; undoneAt: Date | null; changes: readonly OrderItemChange[];
+  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[]; discountsBefore?: DiscountsBefore | null;
+  /** Set when the source is a seller's choice: undoing it also restores the remembered «listo». */
+  resolution?: Readonly<{ readyBefore: boolean }> | null }>;
 export type MessageRows = OrderReviewProjection["messageRows"];
 
 /** «Cambios por mensajes»: each message with its changes, whether its undo is available, refused with a reason, or done, and the points an undo would bring back or end. */
@@ -57,7 +59,7 @@ export function messageRows(input: Readonly<{ order: OrderAggregate; rows: reado
     const restored = new Set(plan.restored.map((pending) => pending.id));
     const back = recognizedPendings(plan.restored).filter((pending) => !after.has(pending.id));
     // An unrecognized product the limit ends has no row text.
-    const end = [...row.pendingsAfter.filter((pending) => !restored.has(pending.id)), ...recognizedPendings(plan.overflow)];
+    const end = recognizedPendings([...row.pendingsAfter.filter((pending) => !restored.has(pending.id)), ...plan.overflow]);
     return { ...base, undo, pendings: { back: back.slice(0, maxChatPendings).map(label), end: end.slice(0, maxChatPendings).map(label) } };
   });
 }

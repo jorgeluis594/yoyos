@@ -783,7 +783,7 @@ test("two concurrent runs of one message write one item and one outcome", async 
 
 const changesOf = (f: Fixture) => inTenant(f, () => prisma.orderItemChange.findMany({ orderBy: { seq: "asc" } }));
 const access = (f: Fixture) => ({ companyId: f.companyId as CompanyId, userId: f.sellerId as UserId, userName: "Seller", discountAuthority: "unlimited" as const });
-const undo = (f: Fixture, orderId: string, messageId: string) => inTenant(f, () => orders.undoMessage({ orderId: orderId as OrderId, messageId: messageId as ChatMessageId }, access(f)));
+const undo = (f: Fixture, orderId: string, messageId: string) => inTenant(f, () => orders.undoMessage({ orderId: orderId as OrderId, sourceId: messageId as ChatMessageId }, access(f)));
 
 test("the message transaction writes order lines, pendings, outcome, order message and changes together or not at all", async () => {
   const f = await fixture();

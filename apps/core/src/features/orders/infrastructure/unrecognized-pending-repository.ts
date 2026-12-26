@@ -61,6 +61,31 @@ export const findUnrecognizedPendingsForUpdate = (chatId: ChatId) => read(chatId
 /** The ones a later message took the place of, kept while their life lasts. Part of the message transaction. */
 export const findAnsweredUnrecognizedForUpdate = (chatId: ChatId) => read(chatId, true, true);
 
+/** Part of the undo of a message: the ones that message took the place of, locked by id. */
+export async function findAnsweredUnrecognizedByMessage(chatId: ChatId, messageId: ChatMessageId): Promise<Result<readonly ChatPending[], PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT ${columns} FROM "UnrecognizedPending"
+      WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "answeredByMessageId" = ${messageId}::uuid ORDER BY id FOR UPDATE`;
+    return parseRows(rows, chatId);
+  } catch (cause) {
+    return unavailable("unable_to_read_unrecognized_pendings", chatId, cause, "Unable to read chat pendings");
+  }
+}
+
+/** Part of the undo of a message: the products are to be resolved again. */
+export async function clearUnrecognizedAnswered(chatId: ChatId, ids: readonly ChatPendingId[]): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.unrecognizedPending.updateMany({ where: { companyId, chatId, id: { in: [...ids] } }, data: { answeredByMessageId: null } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_unrecognized_pendings", chatId, cause, "Unable to save chat pendings");
+  }
+}
+
 /** Part of a transaction: the chat's unresolved unrecognized products become exactly these; the answered ones are not touched. */
 export async function saveUnrecognizedPendings(chatId: ChatId, pendings: readonly ChatPending[]): Promise<Result<null, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();

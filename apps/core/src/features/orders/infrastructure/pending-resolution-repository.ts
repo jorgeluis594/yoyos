@@ -83,6 +83,18 @@ export async function findLiveResolutions(chatId: ChatId, openOrderId: OrderId |
   }
 }
 
+/** Part of the undo of a choice; a choice already undone is not written again. */
+export async function markResolutionUndone(resolutionId: PendingResolutionId, at: Date): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.pendingResolution.updateMany({ where: { companyId, id: resolutionId, undoneAt: null }, data: { undoneAt: at } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_pending_resolution", cause, "Unable to save the choice");
+  }
+}
+
 /** Part of the message transaction: the buyer's repeat of the added product was taken once. */
 export async function markResolutionRepeated(resolutionId: PendingResolutionId, at: Date): Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();

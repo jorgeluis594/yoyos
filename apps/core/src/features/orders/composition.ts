@@ -128,6 +128,8 @@ import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/
 import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { pointsOfOrder, reviewStatus } from "@core/src/features/orders/domain/order-review";
 import { findLaterChanges, findMessageChanges, findUnverdictedChanges, markMessageUndone, releaseSupersededChanges, saveMessageChanges, saveSellerActedAt, setUndoneVerdicts, setVerdictsForEdit } from "@core/src/features/orders/infrastructure/message-change-repository";
+import { clearUnrecognizedAnswered, findAnsweredUnrecognizedByMessage } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
+import { markResolutionUndone } from "@core/src/features/orders/infrastructure/pending-resolution-repository";
 import { undoMessageChanges, type UndoMessageError, type UndoMessageInput } from "@core/src/features/orders/application/undo-message-changes";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { createChatReaderFromEnv } from "@core/src/features/orders/infrastructure/chat-reader-from-env";
@@ -153,6 +155,7 @@ import { findOrderInProgress, findOrderMarks } from "@core/src/features/orders/i
 import { renderSellerNotice } from "@core/src/features/orders/presentation/seller-notice-texts";
 import { products } from "@core/src/features/products/composition";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
@@ -970,6 +973,12 @@ function discountCounts(order: OrderAggregate) {
     orderDiscount: Boolean(order.discounts?.order), freeDelivery: Boolean(order.discounts?.freeDelivery) };
 }
 
+/** Saves the pendings of a chat without dropping what it remembers when no pending is left. */
+async function saveChatPendingsKeepingMemory(chatId: ChatId, pendings: ChatPendings) {
+  const memory = await findChatMemory(chatId);
+  return memory.success ? saveChatPendings(chatId, pendings, memory.data) : memory;
+}
+
 /** Undo runs in a producer-style transaction: lock waits end below Prisma's timer. The order lock comes first, then the chat's pendings, as the message apply does. */
 async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAccess) {
   const undone = await undoMessageChanges(input, access, {
@@ -981,7 +990,10 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
     findLaterChanges,
     findSellableVariants: findMainSellableVariants,
     saveItemChanges: saveOrderItemChanges,
-    saveChatPendings,
+    saveChatPendings: saveChatPendingsKeepingMemory,
+    findAnsweredUnrecognized: findAnsweredUnrecognizedByMessage,
+    clearUnrecognizedAnswered,
+    markResolutionUndone,
     markMessageUndone,
     setUndoneVerdicts,
     releaseSupersededChanges,
@@ -990,8 +1002,13 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
     newItemId: () => randomUUID() as OrderItemId,
     pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs,
   });
-  if (undone.success && undone.data.undone) afterTransactionCommit(() => log.info({ event: "order_message_undone", companyId: access.companyId, orderId: input.orderId,
-    messageId: input.messageId, userId: access.userId, changeCount: undone.data.changeCount, pendingsRestored: undone.data.pendingsRestored, pendingsEnded: undone.data.pendingsEnded }, "order_message_undone"));
+  if (undone.success && undone.data.undone) {
+    const { resolutionId, changeCount, pendingsRestored, pendingsEnded } = undone.data;
+    afterTransactionCommit(() => resolutionId
+      ? log.info({ event: "chat_pending_resolution_undone", companyId: access.companyId, userId: access.userId, resolutionId, kind: "added", orderId: input.orderId }, "chat_pending_resolution_undone")
+      : log.info({ event: "order_message_undone", companyId: access.companyId, orderId: input.orderId, messageId: input.sourceId, userId: access.userId,
+        changeCount, pendingsRestored, pendingsEnded }, "order_message_undone"));
+  }
   return undone satisfies Result<unknown, UndoMessageError>;
 }
 

@@ -46,11 +46,11 @@ function dependencies(world: World, overrides: Partial<UndoMessageChangesDepende
   const saveSellerActedAt = vi.fn<UndoMessageChangesDependencies["saveSellerActedAt"]>(async () => { writes.push("acted"); return ok(null); });
   const deps: UndoMessageChangesDependencies = { transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(world.order),
     findChatPendingsForUpdate: async () => ok(world.pendings), findMessageChanges: async () => ok(world.stored), findLaterChanges: async () => ok([]),
-    findSellableVariants: async () => ok(world.sellable), saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt,
+    findSellableVariants: async () => ok(world.sellable), findAnsweredUnrecognized: async () => ok([]), clearUnrecognizedAnswered: async () => ok(null), markResolutionUndone: async () => ok(null), saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt,
     clock: () => at, newItemId: () => id(990) as OrderItemId, pendingTtlMs: 7 * 86_400_000, ...overrides };
   return { deps, writes, saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt };
 }
-const input = { orderId: id(1) as OrderId, messageId };
+const input = { orderId: id(1) as OrderId, sourceId: messageId };
 const stored = (changes: readonly OrderItemChange[], rest: Partial<MessageRowSource> = {}): MessageRowSource =>
   ({ messageId, at, undoneAt: null, changes, pendingsBefore: [], pendingsAfter: [], ...rest });
 const sellable = (entry: OrderItem): SellableVariant => ({ variantId: entry.variantId, productName: entry.productName, variantAttributes: {}, sku: null, unitPrice: money(39), available: 9, volumePrices: [] });
