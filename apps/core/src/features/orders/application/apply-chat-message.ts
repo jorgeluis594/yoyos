@@ -835,7 +835,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
     if (!marked.success) return marked;
   }
   const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: plan.shownProductIds, applied: { ...applied, pendings: pendingsAfter } });
-  const memoryAfter: ChatMemory = { lastIncomingPhoto: photoAfter, lastRequestAt: plan.intentRequests ? now : memory.data.lastRequestAt };
+  const memoryAfter: ChatMemory = { lastIncomingPhoto: photoAfter, lastRequestAt: plan.intentRequests && late.data.kind === "none" ? now : memory.data.lastRequestAt };
   if (!isDeepStrictEqual(pendingsAfter, stored.data) || !isDeepStrictEqual(memoryAfter, memory.data)) {
     const savedPendings = await deps.saveChatPendings(message.chatId, pendingsAfter, memoryAfter);
     if (!savedPendings.success) return savedPendings;

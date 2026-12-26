@@ -1120,6 +1120,14 @@ describe("applyChatMessage: unrecognized products and choices of the seller", ()
     expect(h.calls).not.toContain("saveItemChanges");
   });
 
+  test("a late answer read as a request does not count as the buyer's last request", async () => {
+    const lastRequestAt = new Date(at.getTime() - 3 * 3_600_000);
+    const h = harness({ target: poloTarget(), choices: [choiceOfPoloM], message: textMessage("M"), memory: { lastIncomingPhoto: null, lastRequestAt },
+      script: { intent: requestsOf(intent("R1", "add", "M")), extraction: [extracted("R1", "add", { target: { kind: "named", words: current("M") } })], resolutions: [chosen("R1", productPolo)] } });
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "variant_only" }] });
+    expect(h.store.memory.lastRequestAt).toEqual(lastRequestAt);
+  });
+
   test("a new product after a choice follows today's rules", async () => {
     const h = harness({ target: poloTarget(), choices: [choiceOfPoloM], message: textMessage("una gorra"),
       script: { intent: requestsOf(intent("R1", "add", "gorra")), extraction: [extracted("R1", "add", { target: { kind: "named", words: current("gorra") } })], resolutions: [chosen("R1", productCap)] } });
