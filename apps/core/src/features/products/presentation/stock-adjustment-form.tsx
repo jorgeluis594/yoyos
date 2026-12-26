@@ -67,6 +67,8 @@ export function StockAdjustmentForm({ base, initialRows = [], warehouses = null,
     Promise.all(productIds.map((productId) => requestJson(`/api/products/${productId}/stock`, productStockByWarehouseResponseSchema))) });
   const locked = phase.kind !== "editing";
   const warehouseName = options?.find((option) => option.id === warehouseId)?.name;
+  // The only warehouse of the person comes chosen and is not asked; one lost while adjusting leaves the others to choose from.
+  const choosesWarehouse = warehouses !== null && warehouses.length > 1;
   const unchosen = options !== null && !warehouseId;
   const inDoubt = phase.kind === "in_doubt";
   const dirty = rows.length > 0;
@@ -185,13 +187,15 @@ export function StockAdjustmentForm({ base, initialRows = [], warehouses = null,
     </PageHeader>
     {inDoubt && <Alert ref={alert} tabIndex={-1} variant="warning" className="mt-4 outline-none"><AlertDescription>{t("stock.inDoubtAlert")}</AlertDescription></Alert>}
     <div className="mt-6 grid max-w-3xl gap-6">
-      {options && <WarehouseSelect id="stock-warehouse" options={options} value={warehouseId} disabled={locked} onChange={(next) => void choose(next)} />}
+      <div className={choosesWarehouse ? "grid items-start gap-6 sm:grid-cols-[15rem_minmax(0,1fr)] sm:gap-4" : "grid"}>
+        {choosesWarehouse && <WarehouseSelect id="stock-warehouse" options={options ?? []} value={warehouseId} disabled={locked} onChange={(next) => void choose(next)} />}
+        <StockVariantCombobox key={warehouseId ?? "none"} id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit || unchosen || reading !== "idle"}
+          warehouseId={options ? warehouseId : null}
+          hint={limit ? t("stock.limitReached", { max: stockAdjustmentLimits.lines }) : unchosen ? t("warehouseStock.chooseFirst") : undefined}
+          onPick={(entry) => { setRows((current) => addRow(current, rowFromSearch(entry.product, entry.variant))); }} />
+      </div>
       {reading === "failed" && warehouseId && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t("warehouseStock.readError")}
         <Button type="button" variant="outline" size="sm" onClick={() => void choose(warehouseId)}>{t("warehouseStock.retry")}</Button></AlertDescription></Alert>}
-      <StockVariantCombobox key={warehouseId ?? "none"} id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit || unchosen || reading !== "idle"}
-        warehouseId={options ? warehouseId : null}
-        hint={limit ? t("stock.limitReached", { max: stockAdjustmentLimits.lines }) : unchosen ? t("warehouseStock.chooseFirst") : undefined}
-        onPick={(entry) => { setRows((current) => addRow(current, rowFromSearch(entry.product, entry.variant))); }} />
       {rows.length === 0
         ? <p className="text-sm text-muted-foreground">{t("stock.rowsEmpty")}</p>
         : <ul aria-label={t("stock.rowsHeading")} className="grid gap-4">

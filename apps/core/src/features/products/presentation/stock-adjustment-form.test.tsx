@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -32,12 +32,12 @@ function Where() { const location = useLocation(); return <p data-testid="where"
 
 /** What core answers to each save; `lost` is a connection that drops. */
 type Send = (request: StockAdjustmentRequest) => Response | Promise<Response>;
-async function open(initialRows: readonly AdjustmentRow[], send: Send) {
+async function open(initialRows: readonly AdjustmentRow[], send: Send, places: Pick<ComponentProps<typeof StockAdjustmentForm>, "warehouses" | "initialWarehouseId"> = {}) {
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => send(JSON.parse(String(init.body)) as StockAdjustmentRequest)));
   const i18n = createInstance();
   await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
   const router = createMemoryRouter([
-    { path: `${base}/new`, element: <StockAdjustmentForm base={base} initialRows={initialRows} /> },
+    { path: `${base}/new`, element: <StockAdjustmentForm base={base} initialRows={initialRows} {...places} /> },
     { path: base, element: <Where /> },
     { path: "/es-PE/products", element: <Where /> },
   ], { initialEntries: [`${base}/new`] });
@@ -87,6 +87,21 @@ test("saving sends the typed quantities and returns to the history", async () =>
   expect(sent[0]).toMatchObject({ lines: [{ variantId: "v1", quantity: 12 }, { variantId: "v2", quantity: 6 }], note: null });
   expect(router.state.location.pathname).toBe(base);
   expect(router.state.location.state).toEqual({ stockToast: { kind: "saved", count: 2 } });
+});
+
+test("a person with one warehouse is not asked for it, and the adjustment names it", async () => {
+  const sent: StockAdjustmentRequest[] = [];
+  await open([medium], (request) => { sent.push(request); return saved(1); }, { warehouses: [{ id: "w1", name: "Surco" }], initialWarehouseId: "w1" });
+  expect(document.querySelector("#stock-warehouse")).toBeNull();
+  await type(input("Cantidad para M / Azul"), "2");
+  await click("Guardar ajuste");
+  expect(sent[0]).toMatchObject({ warehouseId: "w1" });
+});
+
+test("a person with several warehouses chooses one before adding variants", async () => {
+  await open([], () => saved(0), { warehouses: [{ id: "w1", name: "Surco" }, { id: "w2", name: "Principal" }] });
+  expect(document.querySelector("#stock-warehouse")).not.toBeNull();
+  expect(text()).toContain("Elige el almacén para agregar variantes.");
 });
 
 test("an invalid row is marked and nothing is sent", async () => {
