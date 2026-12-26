@@ -6,6 +6,10 @@ import { randomUUID } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import express from "express";
+import { chatPendingsResponseSchema } from "@shared/contracts/chat-pendings";
+import { createMessagePendingRoutes } from "@core/src/features/orders/presentation/message-pending-routes";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
@@ -1827,3 +1831,27 @@ async function replacedUnknown(f: Fixture) {
   expect(await unrecognizedRows(f)).toMatchObject([{ answeredByMessageId: messageId }]);
   return { answer: messageId, askedId: asked!.id };
 }
+
+test("the read answers what the app's contract expects", async () => {
+  const f = await fixture();
+  const app = express();
+  app.use(express.json());
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: f.companyId, country: "PE" }, user: { id: f.sellerId, name: "Seller" } };
+    void withTenantIsolation(f.companyId, async () => { next(); await new Promise<void>((resolve) => response.once("close", resolve)); }); });
+  app.use("/api/messages", createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: orders.resolvePending, ask: orders.askAboutPending, undo: orders.undoResolution }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const { shown, polo } = await capAndPendingPolo(f);
+    const read = async () => {
+      const { port } = server.address() as { port: number };
+      const response = await fetch(`http://127.0.0.1:${port}/api/messages/pendings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: 1, messageIds: [shown] }) });
+      expect(response.status).toBe(200);
+      return chatPendingsResponseSchema.parse(await response.json());
+    };
+    const before = await read();
+    expect(before.current?.options).toMatchObject([{ name: "Polo básico" }]);
+    await choose(f, await currentOf(f, shown), { variantId: polo });
+    expect((await read()).resolutions).toHaveLength(1);
+  } finally { server.close(); await f.cleanup(); }
+});
