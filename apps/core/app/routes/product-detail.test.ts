@@ -7,11 +7,13 @@ import { catalogStorefront } from "@core/src/features/catalog";
 import * as presenter from "@core/src/features/products/presentation/product-presenter";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { SavedProduct } from "@core/src/features/products/application/save-product";
-// The person's places are not what these tests are about: the feature is off, so stock is the main warehouse's.
+// The feature is off, so stock is the main warehouse's, unless a test gives the person their warehouses.
+const given = vi.hoisted((): { warehouses: { id: string; name: string }[] | null } => ({ warehouses: null }));
 vi.mock("@core/src/features/branches/composition", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@core/src/features/branches/composition")>();
   const main = { id: "b", warehouse: { id: "w", name: "Principal" } };
-  const loadWorkplaces = async () => ({ success: true, data: { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: [main.warehouse] } });
+  const off = { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: [main.warehouse] };
+  const loadWorkplaces = async () => ({ success: true, data: given.warehouses ? { ...off, enabled: true, warehouses: given.warehouses } : off });
   return { ...actual, branches: { ...actual.branches, loadWorkplaces } };
 });
 
@@ -21,7 +23,7 @@ const valid = { structureVersion: 3, name: "Nuevo", description: null, options: 
 const put = (body: unknown, path = "/es-PE/products/1") => new Request(`http://localhost${path}`, { method: "PUT", body: JSON.stringify(body) });
 const run = (request: Request) => action({ request, context, params: { productId: id } } as unknown as ActionFunctionArgs);
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { given.warehouses = null; vi.restoreAllMocks(); });
 
 test("rejects manipulated non-editable fields before invoking the save", async () => {
   const save = vi.spyOn(productEditing, "save");
@@ -44,6 +46,31 @@ test("answers a stale structure version with the reload notice and keeps the rej
     { scope: "newVariant", index: 0, field: "sku", reason: "DUPLICATE_SKU", message: "dup" },
   ] } });
   expect(await run(put(valid))).toMatchObject({ errors: { sku: "Este SKU ya está en uso." }, issues: [{ scope: "newVariant", index: 0, message: "SKU en uso por otra variante" }] });
+});
+
+/** Which warehouses the page asks the product with, and which one it opens on; `warehouse` is the one named in the address. */
+async function opensWith(warehouses: { id: string; name: string }[], warehouse?: string, role: "admin" | "seller" = "admin") {
+  given.warehouses = warehouses;
+  const get = vi.spyOn(productEditing, "get").mockResolvedValue({ success: true, data: { categories: [] } } as never);
+  vi.spyOn(presenter, "toProductDetailResponse").mockReturnValue({ product: {} } as never);
+  const personContext = { get: () => ({ ...(context.get as unknown as () => object)(), permissions: permissionsOf(role) }) };
+  const page = await loader({ context: personContext, params: { productId: id }, request: new Request(`http://localhost/es-PE/products/${id}${warehouse ? `?warehouseId=${warehouse}` : ""}`) } as unknown as LoaderFunctionArgs);
+  return { scope: get.mock.calls[0]![1], selected: page.selected };
+}
+const surco = { id: "s", name: "Surco" };
+const miraflores = { id: "m", name: "Miraflores" };
+
+test("a person with several warehouses opens the product on the sum of theirs, not on the main one", async () => {
+  expect(await opensWith([surco, miraflores])).toEqual({ scope: ["s", "m"], selected: null });
+});
+
+test("a warehouse named in the address opens the product on its units", async () => {
+  expect(await opensWith([surco, miraflores], "m")).toEqual({ scope: ["m"], selected: "m" });
+  expect(await opensWith([surco, miraflores], "m", "seller")).toEqual({ scope: ["m"], selected: "m" });
+});
+
+test("a person with one of several warehouses opens the product on it", async () => {
+  expect(await opensWith([surco])).toEqual({ scope: ["s"], selected: "s" });
 });
 
 test("maps absence and technical failures while loading the edit form", async () => {

@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import * as React from "react";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,26 @@ function ComboboxInput({ className, showTrigger = true, ...props }: React.Compon
       {showTrigger && <ComboboxPrimitive.Trigger aria-hidden="true" tabIndex={-1} className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground disabled:opacity-50">
         <ChevronDown className="size-4" />
       </ComboboxPrimitive.Trigger>}
+    </div>
+  );
+}
+
+/** Looks like a select: the chosen option closed, and a popup that opens with `ComboboxSearch` over the list. */
+function ComboboxTrigger({ className, children, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Trigger>) {
+  return (
+    <ComboboxPrimitive.Trigger data-slot="combobox-trigger" className={cn(controlClass, "flex items-center justify-between gap-2 text-left", className)} {...props}>
+      <span className="min-w-0 truncate">{children}</span>
+      <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
+    </ComboboxPrimitive.Trigger>
+  );
+}
+
+/** The search of a popup opened by `ComboboxTrigger`. */
+function ComboboxSearch({ className, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Input>) {
+  return (
+    <div data-slot="combobox-search" className="relative border-b border-border">
+      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <ComboboxPrimitive.Input className={cn("min-h-control w-full bg-transparent pr-3 pl-9 text-base outline-none placeholder:text-muted-foreground", className)} {...props} />
     </div>
   );
 }
@@ -72,4 +92,4 @@ function ComboboxCheckboxItem({ className, children, ...props }: React.Component
   );
 }
 
-export { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxEmpty, ComboboxItem, ComboboxCheckboxItem };
+export { Combobox, ComboboxInput, ComboboxTrigger, ComboboxSearch, ComboboxContent, ComboboxList, ComboboxEmpty, ComboboxItem, ComboboxCheckboxItem };

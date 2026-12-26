@@ -15,19 +15,30 @@ import { PageHeader } from "@core/app/components/ui/page-header";
 import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
 import { variantLabel } from "@core/src/features/products/presentation/variant-detail-model";
 import { VariantLabel, type LabelHandle } from "@core/src/features/products/presentation/variant-label";
-import { StockByWarehouse } from "@core/src/features/products/presentation/warehouse-stock";
+import { WarehousePicker } from "@core/src/features/products/presentation/warehouse-picker";
+import type { WarehouseOption } from "@core/src/features/products/presentation/warehouse-select";
+import { unitsIn, useWarehouseStock } from "@core/src/features/products/presentation/warehouse-stock";
 
 type Product = ProductDetailResponse["product"];
 type Variant = Product["variants"][number];
 
 /** The product page of a person who cannot change products: everything they sell with, no form and no cost. */
-export function ProductReadView({ product, categories, catalog, noStock }: Readonly<{ product: Product; categories: readonly Readonly<{ id: string; name: string }>[]; catalog: string;
+export function ProductReadView({ product, categories, catalog, noStock, warehouses }: Readonly<{ product: Product; categories: readonly Readonly<{ id: string; name: string }>[]; catalog: string;
   /** A person with no warehouse: their units are not 0, there are none to show. */
-  noStock?: boolean }>) {
+  noStock?: boolean;
+  /** The person's warehouses and the one whose units the product was read with, `null` for all; absent with the feature off. */
+  warehouses?: Readonly<{ options: readonly WarehouseOption[]; initial: string | null }> }>) {
   const { t, i18n } = useTranslation();
   const label = useRef<LabelHandle>(null);
   const [printing, setPrinting] = useState<Variant>();
   const [noFit, setNoFit] = useState<string>();
+  const stockByWarehouse = useWarehouseStock();
+  const choosesWarehouse = warehouses !== undefined && warehouses.options.length > 1;
+  const [warehouseId, setWarehouseId] = useState(warehouses?.initial ?? null);
+  const warehouse = choosesWarehouse ? warehouses.options.find((option) => option.id === warehouseId) : undefined;
+  const stockLabel = !choosesWarehouse ? t("products.stock") : warehouse ? t("warehouseStock.stockIn", { name: warehouse.name }) : t("productEditor.stockTotal");
+  /** The page's own figure until another warehouse is chosen, which needs the figures of each. */
+  const stockOf = (variant: Variant) => warehouseId === (warehouses?.initial ?? null) ? variant.stock : unitsIn(stockByWarehouse?.data, variant.id, warehouseId) ?? variant.stock;
   const money = (value: Variant["salePrice"]) => formatCurrency(value.amount, value.currency, i18n.language);
 
   function print(variant: Variant) {
@@ -56,9 +67,12 @@ export function ProductReadView({ product, categories, catalog, noStock }: Reado
       <span className="text-sm text-muted-foreground">{t("productCategories.listColumn")}</span>
       {categories.map((category) => <Badge key={category.id} variant="secondary">{category.name}</Badge>)}
     </div>}
+    {choosesWarehouse && <div className="mt-6 sm:w-56"><WarehousePicker id="product-warehouse" options={warehouses.options} value={warehouseId} onChange={setWarehouseId}
+      countedIds={product.variants.filter((variant) => variant.status === "active").map((variant) => variant.id)} /></div>}
     <ul className="mt-6 grid gap-4 md:grid-cols-2">
       {product.variants.map((variant) => {
         const combination = variantLabel(product, variant);
+        const inAll = warehouse && unitsIn(stockByWarehouse?.data, variant.id, null);
         return <li key={variant.id}><Card>
           {combination !== "" && <CardHeader><CardTitle>{combination}</CardTitle></CardHeader>}
           <CardContent className={combination === "" ? "grid gap-3 pt-4" : "grid gap-3"}>
@@ -67,11 +81,10 @@ export function ProductReadView({ product, categories, catalog, noStock }: Reado
               {variant.volumePrices.length > 0 && <DescriptionItem><DescriptionTerm>{t("volumePrices.title")}</DescriptionTerm><DescriptionDetails>
                 {variant.volumePrices.map((tier) => <span key={tier.minQuantity} className="block">{t("productRead.volumeTier", { quantity: tier.minQuantity, amount: money(tier.unitPrice) })}</span>)}
               </DescriptionDetails></DescriptionItem>}
-              {!noStock && <DescriptionItem><DescriptionTerm>{t("products.stock")}</DescriptionTerm><DescriptionDetails>{variant.stock}</DescriptionDetails></DescriptionItem>}
+              {!noStock && <DescriptionItem><DescriptionTerm>{stockLabel}</DescriptionTerm><DescriptionDetails>{stockOf(variant)}{inAll !== undefined && <span className="block text-sm text-muted-foreground">{t("warehouseStock.inAll", { count: inAll })}</span>}</DescriptionDetails></DescriptionItem>}
               <DescriptionItem><DescriptionTerm>SKU</DescriptionTerm><DescriptionDetails>{variant.sku ?? t("products.noSku")}</DescriptionDetails></DescriptionItem>
               <DescriptionItem><DescriptionTerm>{t("productRead.status")}</DescriptionTerm><DescriptionDetails>{t(variant.status === "active" ? "productRead.active" : "productEditor.tagInactive")}</DescriptionDetails></DescriptionItem>
             </DescriptionList>
-            <StockByWarehouse variantId={variant.id} />
             <ViewMovementsLink variantId={variant.id} />
             <div><Button type="button" variant="outline" className="min-h-touch" onClick={() => print(variant)}><Printer aria-hidden="true" data-icon="inline-start" />{t("productEditor.panel.print")}</Button></div>
             {noFit === variant.id && <FieldError role="alert">{t("variantDetail.labelNoFit")}</FieldError>}

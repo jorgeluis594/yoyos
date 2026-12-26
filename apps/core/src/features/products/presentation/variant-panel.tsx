@@ -9,12 +9,11 @@ import { formatCurrency } from "@core/app/format-currency";
 import type { PhotoField } from "@shared/product-photos";
 import { applyBulk, removeRow, setRow, type EditorDraft, type EditorRow, type RowPatch } from "@shared/product-variants";
 import { rowPhoto } from "@shared/variant-photos";
-import { isValidStock, salePriceOf, tiersAtOrAbove, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { isValidStock, salePriceOf, tiersAtOrAbove, type FeedbackTargets, type RowView, type StockField, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { VariantActions, type VariantActionsConfig } from "@core/src/features/products/presentation/variant-actions";
 import { groupValues, photoNote, replacesText, tickedTitle, valuesText, type PanelValue, type Selection } from "@core/src/features/products/presentation/variant-panel-model";
 import { VariantPhotoChooser } from "@core/src/features/products/presentation/variant-photo-chooser";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
-import { StockByWarehouse } from "@core/src/features/products/presentation/warehouse-stock";
 
 type Key = "salePrice" | "purchasePrice" | "stock";
 type Parsed = Readonly<{ ok: true; value: number | null }> | Readonly<{ ok: false }>;
@@ -49,22 +48,23 @@ export type PanelProps = Readonly<{
   titleRef: Ref<HTMLHeadingElement>;
   /** The open row was removed: the panel goes back to «All». */
   onRemoved: () => void;
-  /** Tells whether a field holds text that is not applied to the draft; cleared when the panel closes. */
-  onInvalid?: (invalid: boolean) => void;
+  /** Tells whether a field, and the stock among them, holds text that is not applied to the draft; cleared when the panel closes. */
+  onInvalid?: (invalid: boolean, stock: boolean) => void;
   /** Changes on each save the form stopped: the invalid fields show their text even if the seller never left them. */
   focusMarks: number;
-  /** Whose counts the targets hold. */
+  /** Whose counts the targets hold: one warehouse's, or all of them (`null`). */
   warehouseId: string | null;
+  stockField?: StockField;
 }>;
 
 const keys: readonly Key[] = ["salePrice", "purchasePrice", "stock"];
 
 /** Reports the panel's invalid state to the form, and clears it when the panel goes away. */
-function useReportInvalid(invalid: boolean, onInvalid?: (invalid: boolean) => void) {
+function useReportInvalid(invalid: boolean, stock: boolean, onInvalid?: PanelProps["onInvalid"]) {
   useEffect(() => {
-    onInvalid?.(invalid);
-    return () => onInvalid?.(false);
-  }, [invalid]); // eslint-disable-line react-hooks/exhaustive-deps
+    onInvalid?.(invalid, stock);
+    return () => onInvalid?.(false, false);
+  }, [invalid, stock]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /** True once a save was stopped after this panel opened. */
@@ -75,7 +75,7 @@ function useStoppedSave(focusMarks: number): boolean {
 
 /**
  * A count typed for one warehouse is never shown as another's: `reset` drops it when the warehouse changes, during the render that brings the new counts.
- * Only for saved variants, as the initial stock of a «Nueva» row stays. The panel is not remounted: an invalid price would be lost.
+ * Only on a saved product: the initial stock typed on a new one stays. The panel is not remounted: an invalid price would be lost.
  */
 function useWarehouseReset(warehouseId: string | null, saved: boolean, reset: () => void) {
   const [seen, setSeen] = useState(warehouseId);
@@ -105,13 +105,13 @@ function PanelField({ id, label, error, help, children }: Readonly<{ id: string;
   </Field>;
 }
 
-function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, actions, disabled, titleRef, onRemoved, onInvalid, focusMarks, warehouseId }: PanelProps & Readonly<{ view: RowView }>) {
+function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, actions, disabled, titleRef, onRemoved, onInvalid, focusMarks, warehouseId, stockField }: PanelProps & Readonly<{ view: RowView }>) {
   const { t, i18n } = useTranslation();
   const { row, label } = view;
   const [texts, setTexts] = useState<Readonly<Record<Key, string>>>({ salePrice: money(row.salePrice), purchasePrice: money(row.purchasePrice), stock: String(row.stock) });
   const [sku, setSku] = useState(row.sku ?? "");
   const [left, setLeft] = useState<ReadonlySet<Key>>(new Set());
-  useWarehouseReset(warehouseId, row.id !== null, () => {
+  useWarehouseReset(warehouseId, draft.saved, () => {
     setTexts((current) => ({ ...current, stock: String(row.stock) }));
     setLeft((current) => new Set([...current].filter((key) => key !== "stock")));
   });
@@ -120,7 +120,7 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
   const mark = tableMarks[row.ref];
   const salePrice = salePriceOf(texts.salePrice);
   const stoppedSave = useStoppedSave(focusMarks);
-  useReportInvalid(keys.some((key) => !parse(key, texts[key]).ok), onInvalid);
+  useReportInvalid(keys.some((key) => !parse(key, texts[key]).ok), !parse("stock", texts.stock).ok, onInvalid);
   function change(key: Key, text: string) {
     setTexts({ ...texts, [key]: text });
     const parsed = parse(key, text);
@@ -133,10 +133,11 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
     const id = `panel-${key}`;
     const error = errorOf(key);
     return <PanelField id={id} label={text} error={error} help={extra}>
-      <Input id={id} value={texts[key]} disabled={disabled} onChange={(event) => change(key, event.target.value)} onBlur={() => setLeft(new Set([...left, key]))}
+      <Input id={id} value={texts[key]} disabled={disabled || (key === "stock" && stockField?.readOnly)} onChange={(event) => change(key, event.target.value)} onBlur={() => setLeft(new Set([...left, key]))}
         aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} data-tier-mark={key === "salePrice" && mark ? "" : undefined} {...inputProps[key]} />
     </PanelField>;
   };
+  const stockHelp = stockField?.help(row.id);
   function quitar() {
     edit((current) => { const next = removeRow(current, row.ref); return next.success ? next.data : current; });
     onRemoved();
@@ -152,7 +153,9 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
       {field("salePrice", `${t("productEditor.salePrice")} (${currency}) *`,
         <VolumePricesField tiers={row.volumePrices} salePrice={salePrice} currency={currency} subtitle={label} review={mark && salePrice !== null ? tiersAtOrAbove(salePrice, row.volumePrices) : undefined} onChange={(volumePrices) => set({ volumePrices })} />)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
-      {field("stock", t("productEditor.stock"), row.id !== null ? <><StockByWarehouse variantId={row.id} /><ViewMovementsLink variantId={row.id} /></> : undefined)}
+      {field("stock", stockField?.label ?? t("productEditor.stock"), <>
+        {stockHelp && <FieldDescription>{stockHelp}</FieldDescription>}
+        {row.id !== null && <ViewMovementsLink variantId={row.id} />}</>)}
       <PanelField id="panel-sku" label={t("productEditor.sku")} error={skuError}>
         <Input id="panel-sku" value={sku} maxLength={100} disabled={disabled} aria-invalid={Boolean(skuError) || undefined} aria-describedby={skuError ? "panel-sku-error" : undefined} onChange={(event) => { setSku(event.target.value); set({ sku: event.target.value.trim() === "" ? null : event.target.value }); }} />
       </PanelField>
@@ -164,13 +167,13 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
   </div>;
 }
 
-function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disabled, titleRef, all, onInvalid, focusMarks, warehouseId }: PanelProps & Readonly<{ all: boolean }>) {
+function SeveralPanel({ draft, targets, edit, currency, photoField, tableMarks, disabled, titleRef, all, onInvalid, focusMarks, warehouseId, stockField }: PanelProps & Readonly<{ all: boolean }>) {
   const { t, i18n } = useTranslation();
   const [typed, setTyped] = useState<Partial<Record<Key, string>>>({});
   const [before, setBefore] = useState<Partial<Record<Key, ReadonlyMap<string, PanelValue>>>>({});
   const [left, setLeft] = useState<ReadonlySet<Key>>(new Set());
   const inputs = useRef<Partial<Record<Key, HTMLInputElement | null>>>({});
-  useWarehouseReset(warehouseId, targets.some((view) => view.row.id !== null), () => {
+  useWarehouseReset(warehouseId, draft.saved, () => {
     setTyped((current) => ({ ...current, stock: undefined }));
     setBefore((current) => ({ ...current, stock: undefined }));
     setLeft((current) => new Set([...current].filter((key) => key !== "stock")));
@@ -181,7 +184,7 @@ function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disable
   const marked = targets.map((view) => tableMarks[view.row.ref]).find(Boolean);
   const stoppedSave = useStoppedSave(focusMarks);
   const typedInvalid = (key: Key) => typed[key] !== undefined && typed[key]!.trim() !== "" && !parse(key, typed[key]!).ok;
-  useReportInvalid(keys.some(typedInvalid), onInvalid);
+  useReportInvalid(keys.some(typedInvalid), typedInvalid("stock"), onInvalid);
 
   const restore = (key: Key, values: ReadonlyMap<string, PanelValue>) =>
     edit((current) => [...values].reduce((draft, [ref, value]) => setRow(draft, ref, { [key]: value } as RowPatch), current));
@@ -215,8 +218,9 @@ function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disable
       ? <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span>{replacesText(t, i18n.language, previousGroups, format(key))}</span>
         <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => undo(key)}>{t("productEditor.undo")}</Button></p>
       : mixed && entry === undefined ? <FieldDescription>{valuesText(t, groups, format(key))}</FieldDescription> : null;
-    return <PanelField id={id} label={text} error={error} help={help}>
-      <Input ref={(element) => { inputs.current[key] = element; }} id={id} value={shown} placeholder={mixed ? t("productEditor.panel.several") : undefined} disabled={disabled}
+    const stockHelp = key === "stock" ? stockField?.help(null) : undefined;
+    return <PanelField id={id} label={text} error={error} help={stockHelp ? <>{help}<FieldDescription>{stockHelp}</FieldDescription></> : help}>
+      <Input ref={(element) => { inputs.current[key] = element; }} id={id} value={shown} placeholder={mixed ? t("productEditor.panel.several") : undefined} disabled={disabled || (key === "stock" && stockField?.readOnly)}
         onChange={(event) => change(key, event.target.value)} onBlur={() => setLeft(new Set([...left, key]))}
         aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} data-tier-mark={key === "salePrice" && marked ? "" : undefined} {...inputProps[key]} />
     </PanelField>;
@@ -231,7 +235,7 @@ function SeveralPanel({ targets, edit, currency, photoField, tableMarks, disable
     <div className="grid gap-4 gap-x-3 @[19rem]:grid-cols-2">
       {field("salePrice", `${t("productEditor.salePrice")} (${currency})`)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
-      {field("stock", t("productEditor.stock"))}
+      {field("stock", stockField?.label ?? t("productEditor.stock"))}
       <PanelField id="panel-sku" label={t("productEditor.sku")}>
         <Input id="panel-sku" value="" disabled placeholder={t("productEditor.panel.skuPerVariant")} />
       </PanelField>
