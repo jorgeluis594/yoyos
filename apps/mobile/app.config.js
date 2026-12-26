@@ -2,7 +2,7 @@ const { expo } = require('./app.json');
 const development = process.env.NODE_ENV === 'development';
 // A test app installed beside the real one: its own application id and name, the same scheme.
 const testApplicationId = process.env.ANDROID_APPLICATION_ID;
-// PENDING while app.json has no project UUID in expo.extra.eas.projectId: the APK asks for no
+// Without a project UUID in app.json (expo.extra.eas.projectId), as in a fork, the APK asks for no
 // updates and scripts/publish-update refuses to publish.
 const { projectId } = expo.extra.eas;
 const hasProject = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId);

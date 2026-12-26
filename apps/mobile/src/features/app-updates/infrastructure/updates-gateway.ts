@@ -1,6 +1,7 @@
 import * as Application from "expo-application";
 import * as Updates from "expo-updates";
 import { Platform } from "react-native";
+import { restartApp } from "@mobile/modules/app-restart";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { AppUpdateError, AppVersion } from "../domain/app-version";
@@ -15,13 +16,10 @@ export function hasDownloadedUpdate(): boolean {
   return enabled() && Updates.latestContext.isUpdatePending;
 }
 
+/** A new process, never a reload of the JavaScript: see modules/app-restart. */
 export async function restart(): Promise<Result<null, AppUpdateError>> {
-  try {
-    await Updates.reloadAsync();
-    return ok(null);
-  } catch {
-    return unavailable();
-  }
+  const restarted = await restartApp();
+  return restarted.success ? ok(null) : unavailable();
 }
 
 export async function download(): Promise<Result<"downloaded" | "none", AppUpdateError>> {

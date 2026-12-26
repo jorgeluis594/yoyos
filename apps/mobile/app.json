@@ -1,14 +1,15 @@
 {
   "expo": {
     "name": "Yoyos",
-    "slug": "mobile",
+    "slug": "yoyos",
+    "owner": "jorgeluis594s-team",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "mobile",
     "userInterfaceStyle": "automatic",
     "runtimeVersion": { "policy": "fingerprint" },
-    "extra": { "eas": { "projectId": "PENDING-EXPO-PROJECT-ID" } },
+    "extra": { "eas": { "projectId": "8f312ca2-8c32-4596-9638-3e9641473a3c" } },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#F7F4EF",

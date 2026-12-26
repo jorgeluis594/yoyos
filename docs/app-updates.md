@@ -38,20 +38,27 @@ opening is either a cold start or opening the app again while the process stayed
 - **The first opening of a process never restarts.** A cold start already runs the newest version
   downloaded before, and restarting there could loop on an update that crashed.
 - **From the second opening of the same process, a pending update is applied**, before anything of
-  the app is drawn. The restart does not stop the WhatsApp connection, which lives in the native
-  service.
+  the app is drawn.
 - **An update that finishes downloading while the app is open waits for the next opening**, so a half
   written order is never lost. Sending the app to the background and back downloads but does not
   apply.
+- **Applying restarts the whole process, not only the JavaScript** (`apps/mobile/modules/app-restart`).
+  The update library watches for an update that crashes only from a process start, so after a reload a
+  bad one left an empty screen on every opening. WhatsApp and the payment reader reconnect by
+  themselves; a payment notice that arrives in those seconds may be missed. Each restart also widens an
+  accepted limit of [WhatsApp](whatsapp.md): a buyer's device that asks for a message again after the
+  app process ended gets no answer, while the seller sees it as sent.
 - **Opening the app from a notice postpones the update**, because the restart would lose the tap.
-- **The latest 50 opened notices are remembered on the phone**, so a restart does not open one again:
-  the system hands the last tap over again after it.
+- **The latest 50 opened notices are remembered on the phone**, so none opens again. The restart
+  itself does not hand the tap over, but Android can recreate the activity with the notice's intent,
+  for example from recent apps.
 - **Preparing an update has a 5 s limit.** If the app does not become active or restart in time, or
   the restart fails, the current version is drawn, so the splash screen never stays.
 
 Without network, or when a download fails or is cut, the app opens with the version it had and shows
-no error; a later look tries again. An update that crashes before drawing is marked as failed by the
-library, which returns to the previous version, and the app does not download it again.
+no error; a later look tries again. An update that crashes while loading costs one opening stuck on
+the splash screen. The library marks it as failed, the next opening runs the previous version and the
+app does not download it again.
 
 The last line of Settings shows the version in use: the APK's version code alone for the version
 inside the APK, and also the update's short id and date for an update.
@@ -78,14 +85,16 @@ that Coolify sets. It is separate from `/health`, whose text the uptime monitor 
 
 `EXPO_TOKEN` reaches only the publishing step, so dependency install scripts cannot read it.
 
-## Setting up the Expo project
+## The Expo project
 
-1. Choose or create the Expo project, with the slug `mobile` of `app.json`. If push notices already
-   use a project, use that one.
-2. Write its id in `expo.extra.eas.projectId` of `apps/mobile/app.json`. While it holds no project
-   id, an APK asks for no updates and nothing is published.
-3. Create a robot user with the Developer role and save its token as the GitHub secret `EXPO_TOKEN`.
-4. Build and install an APK as below.
+Updates use the Expo project that already holds the push notice credentials. `apps/mobile/app.json`
+names it: `slug` `yoyos`, `owner` `jorgeluis594s-team` and `expo.extra.eas.projectId`. The GitHub
+secret `EXPO_TOKEN` is the token of a robot user with the Developer role.
+
+To replace the project, change those three values, give a robot user of the new project the Developer
+role, save its token as `EXPO_TOKEN`, and build and install an APK as below. The push notice
+credentials must move to the new project too. A new `slug` changes the runtime; the owner and the id
+do not. Without a project id an APK asks for no updates and nothing is published.
 
 ## When an update is enough
 
@@ -97,8 +106,10 @@ needed.
 
 ## Installing an APK
 
-Build from `origin/main` as usual, sign it and install it over the existing app. Then, with that same
-file:
+Build from `origin/main` as usual, but from a clean directory or with
+`./gradlew :app:createReleaseUpdatesResources --rerun assembleRelease`: an incremental build keeps the
+old `assets/fingerprint` when only native module sources changed, because Gradle does not see them as
+inputs of that task. Sign it and install it over the existing app. Then, with that same file:
 
 ```sh
 gh variable set MOBILE_APK_RUNTIME --body "$(unzip -p <apk> assets/fingerprint)"
@@ -106,7 +117,8 @@ gh workflow run mobile-update.yml
 ```
 
 The second command publishes what entered `main` meanwhile. If it answers «needs a new APK», that
-APK was not built from the same native part, for example with another `NODE_ENV`.
+APK was not built from the same native part, for example with another `NODE_ENV`, or it carries the
+old fingerprint of an incremental build.
 
 ## Trying an update on a test app
 
