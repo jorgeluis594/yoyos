@@ -28,7 +28,7 @@ Image.storageKey ─ core ─┬─ small    /cdn-cgi/image/width=400,…/<key> 
 | Seller's product page (web) and product screens (app) | Small. The biggest web tile is a 2×2 cell of a narrow grid and the biggest app photo is 144 dp. The web viewer opens the original. «Ficha del producto» in the definition is read as the public product page. |
 | Photo just uploaded in a form | Shows the original until the product is read again: `POST /api/images` also serves logos, receipts and QR codes, so its answer stays as it is. |
 | Payment QR, receipts, logo, store hero | Unchanged: they keep the original address. |
-| Assistants (MCP) | They keep receiving the original address, since a model reads the photo. When one edits a product and sends a sized address copied from the store page, it is taken back to the original first, so the photo the product already has is recognized instead of imported again. |
+| Assistants (MCP) | They keep receiving the original address, since a model reads the photo. When one creates or edits a product and sends a sized address copied from the store page, it is taken back to the original first, so the full photo is imported and recorded, and the photo a product already has is recognized instead of imported again. |
 | Existing carts | A cart saved in the browser keeps its old address, which still works, until the cart is refreshed from core. No migration. |
 | Mobile app | No code change and no new APK. |
 
@@ -91,6 +91,8 @@ export interface ImageStorage {
 
 **`editProductByAssistant` (assistants).** The entries go through the inverse function before they are resolved, with no other logic: `resolvePhotoEntries(input.photos.entries.map(originalPhotoUrl), current.photos)`. The domain function does not change.
 
+**`createProductByAssistant` (assistants).** Each link goes through the same function before it is parsed, after trimming: `parsePhotoLink(originalPhotoUrl(text.trim()))`. The original is what gets imported and saved as the source link, so a later edit recognizes it. The key fingerprint keeps using the input as sent.
+
 **`findCatalogProduct` (products).** Its image dependency also gives `largeUrl`, through its own composition function. `ListImage` stays `{ id, url }`, so nothing extra can reach the JSON the app reads. A photo that does not resolve is still dropped and reported.
 
 ## 6. Domain and typing
@@ -152,6 +154,7 @@ No schema in `shared/contracts` changes. Only the value of these existing addres
 | `src/features/store-appearance/presentation/product-thumbnail.tsx` and the five `src/features/products/presentation/` files of section 3 | Fallback; original in the viewer |
 | `src/features/in-store-sales/presentation/product-photo.tsx` | Fallback |
 | `src/features/assistants/application/edit-product-by-assistant.ts` | One call to `originalPhotoUrl` over the entries |
+| `src/features/assistants/application/create-product-by-assistant.ts` | `originalPhotoUrl` over each trimmed link |
 
 Naming: types, fields and functions carry no provider name. The path syntax lives only in `photo-address.ts`.
 
@@ -181,6 +184,7 @@ No new event. A wrong storage configuration is still logged as `image_storage_co
 
 **Unit, assistants**
 - `test("a sized address of a photo the product has is that photo and downloads nothing")`
+- `test("a sized address in a new product imports and records the original")`
 
 **Component, web**
 - `test("a photo whose small address fails shows the original")`
@@ -205,7 +209,6 @@ No new event. A wrong storage configuration is still logged as `image_storage_co
 - **Monthly limit:** 5,000 pairs cover about 2,500 photos seen in both sizes in a month. Past it, new photos weigh what they weigh today; nothing breaks and nothing is charged on the free plan.
 - **Large size without AVIF:** it barely shrinks PNG photos, as measured in section 3. The format is left to Cloudflare, as the definition asks.
 - **Rotation** is not proven here. Cloudflare documents that it applies the embedded orientation before filtering metadata ([features](https://developers.cloudflare.com/images/optimization/features/)). The 37 photos the public pages of Kira Store and Fantastidog show were read on 2026-12-26 and none carries an orientation other than 1. Merging activates the sizes, so the check of section 16 has to pass before the merge; if it fails, the task stops and reports it.
-- **New product from a store address:** when an assistant creates a product and sends a sized address, it is imported as sent, so that product gets the reduced photo. Only edits compare links with existing photos.
 - **Leftover uses of `photoUrls`:** the assistants have a field with that name for the links they receive; it is another concept and is not renamed.
 
 ## 16. Implementation plan
@@ -231,10 +234,10 @@ Wave 1: T1
 4. Outside production every address equals today's, through a single condition in the adapter, and the existing suites pass without changing the addresses they expect.
 5. When the sized address answers 404, each web screen of criteria 2 and 3 shows the original. When the original fails too, screens that show the initial today still do.
 6. Payment QR codes, receipts, logo, hero, assistants and `POST /api/images` answer original addresses.
-7. An assistant that edits a product and sends the small or large address of one of its photos keeps that photo, with no download.
+7. An assistant that edits a product and sends the small or large address of one of its photos keeps that photo, with no download. One that creates a product with a sized address imports and records the original.
 8. No schema in `shared/contracts` changes and no environment variable is added.
 
-**Files:** modifies those of section 12, their existing tests, and the documents above; creates `photo-address.ts`, `product-image.tsx` and their tests. Existing tests that change: `r2-image-storage.test.ts`, `images.test.ts`, `products/composition.test.ts`, `catalog-products.test.ts`, `catalog-product.test.ts`, `catalog-gallery.test.tsx`, `use-product-purchase.test.tsx`, `product-thumbnail.test.tsx`, `in-store-sale-screen.test.tsx`, `edit-product-by-assistant.test.ts` and the ones that build a `CatalogProduct` with `photoUrls`. Pattern to follow: `src/features/store-appearance/presentation/product-thumbnail.tsx` for the component and `src/shared/images/infrastructure/r2-image-storage.test.ts` for the adapter.
+**Files:** modifies those of section 12, their existing tests, and the documents above; creates `photo-address.ts`, `product-image.tsx` and their tests. Existing tests that change: `r2-image-storage.test.ts`, `images.test.ts`, `products/composition.test.ts`, `catalog-products.test.ts`, `catalog-product.test.ts`, `catalog-gallery.test.tsx`, `use-product-purchase.test.tsx`, `product-thumbnail.test.tsx`, `in-store-sale-screen.test.tsx`, `edit-product-by-assistant.test.ts`, `create-product-by-assistant.test.ts` and the ones that build a `CatalogProduct` with `photoUrls`. Pattern to follow: `src/features/store-appearance/presentation/product-thumbnail.tsx` for the component and `src/shared/images/infrastructure/r2-image-storage.test.ts` for the adapter.
 
 **Tests to leave green:** all of section 14.
 
@@ -263,6 +266,6 @@ After the deploy: the app check of section 14, and one look at the public catalo
 | What covers the installed app if the option is turned off in Cloudflare? | Nothing in code: the option stays on, and `docs/images.md` warns about it. The question is void, because there is no switch. | Founder, 2026-12-26 | No extra variable and no conditions spread through the code; errors and the monthly limit are already covered by the redirect | A server switch, `R2_IMAGE_RESIZING_ENABLED`; core checking by itself every few minutes; a second attempt in the app |
 | How do development and tests get the original? | One condition in the adapter: `NODE_ENV` other than `production` | Coordinator, from the reviewer's proposal | The adapter already asks the same to require HTTPS, and web and app need no condition | Deciding by host: it misses the test hosts or needs a second term |
 | Where is each address proven? | The exact address in the adapter's unit test; the size each consumer picks in unit tests with a fake storage; integration keeps the originals | Coordinator, from the reviewer's proposal | Integration in production mode also demands an `https` catalog address | Integration with sized addresses |
-| What if an assistant sends a sized address copied from the store page? | It goes through `originalPhotoUrl`, in one call | Coordinator, from the reviewer's proposal | Exact comparison would import a reduced copy as a new photo | Accepting the copy; comparing by key in the domain |
+| What if an assistant sends a sized address copied from the store page? | It goes through `originalPhotoUrl`, when creating and when editing | Coordinator, from the reviewer's proposal | Exact comparison would import a reduced copy as a new photo | Accepting the copy; comparing by key in the domain |
 
 The other decisions of the draft were accepted by the gate without changes: the size limits the width; small tiles and original when enlarged on the seller's page, with large only on the public product page; small photos in the app; the original for a photo just uploaded and for assistants; the original deduced on the web with no new response field; and one task with its own review.

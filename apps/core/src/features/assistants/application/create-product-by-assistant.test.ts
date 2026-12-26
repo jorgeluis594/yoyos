@@ -3,6 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { sizedPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import type { AssistantConnectionId, OAuthClientId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { PhotoLink } from "@core/src/features/assistants/domain/photo-link";
 import type { WriteAuditEntry } from "@core/src/features/assistants/domain/write-audit";
@@ -134,6 +135,14 @@ describe("createProductByAssistant", () => {
     const h = harness({ precheckCreate: async () => ok([issue]) }, { outcome: (link) => ({ kind: "refused", link, reason: "unreachable" }) });
     const error = failed(await run(h, input({ photoLinks: ["https://a.test/1.jpg"] })));
     expect(error).toMatchObject({ code: "INVALID_INPUT", issues: [issue], photos: [{ position: 1, reason: "unreachable" }] });
+  });
+
+  test("a sized address in a new product imports and records the original", async () => {
+    const original = "https://img.yoyos.lat/1.jpg";
+    const h = harness();
+    await run(h, input({ photoLinks: [`  ${sizedPhotoUrl(original, "small")}  `] }));
+    expect(h.importCalls).toEqual([[original]]);
+    expect(h.audits[0]?.photoSources).toEqual([{ imageId: "00000000-0000-4000-8000-000000000000", link: original }]);
   });
 
   test("refuses the same link twice in one call", async () => {
