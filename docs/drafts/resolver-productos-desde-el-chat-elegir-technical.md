@@ -204,7 +204,7 @@ type ResolvedItem = Readonly<{ productId: ProductId; variantId: VariantId; produ
 A resolution counts while it is not undone and its order is the chat's open one; one without an order counts for the lifetime of a pending. Words are compared without case or accents and split on anything that is not a letter or digit, keeping one-letter words. No word lists of any language are used.
 
 1. `value_only`: every word belongs to attribute names or values of one product added or declined, and the values fit one of its variants. It does not apply while a `variant` or `product` pending is alive, because the value goes to that one.
-2. `repeat`: only for an added product with `repeatedAt` null and no alive pending of the same product. Every word belongs to its name or to attribute names and values, at least one to its name, and no value differs from the variant added. The full name must be present, or the decided actions must touch only that product.
+2. `repeat`: only for an added product with `repeatedAt` null, whose variant is still in the order, and no alive pending of the same product. Every word belongs to its name or to attribute names and values, at least one to its name, and no value differs from the variant added. The full name must be present, or the decided actions must touch only that product.
 3. With several candidates, the most recent resolution wins; for `value_only`, one the order already satisfies wins first.
 
 «otro», «quiero», a number that is not a value of the product, and any other word fall to today's rules by construction.
