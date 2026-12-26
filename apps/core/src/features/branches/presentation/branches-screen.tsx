@@ -51,7 +51,7 @@ export function BranchesScreen({ adjustmentPath }: { adjustmentPath: string }) {
       <section aria-labelledby="places-branches" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="places-branches" className="text-lg font-semibold">{t("places.branches")}</h2>
-          <Button type="button" variant="outline" className="min-h-touch" disabled={fullBranches} onClick={() => setOpen({ kind: "branch", branch: null })}>{t("places.newBranch")}</Button>
+          <Button type="button" className="min-h-touch" disabled={fullBranches} onClick={() => setOpen({ kind: "branch", branch: null })}>{t("places.newBranch")}</Button>
         </div>
         {fullBranches && <p className="text-sm text-muted-foreground">{t("places.branchLimit", { max: maxBranches })}</p>}
         <Card className="overflow-hidden"><ul aria-labelledby="places-branches" className="divide-y divide-border">
@@ -73,7 +73,7 @@ export function BranchesScreen({ adjustmentPath }: { adjustmentPath: string }) {
       <section aria-labelledby="places-warehouses" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="places-warehouses" className="text-lg font-semibold">{t("places.warehouses")}</h2>
-          <Button type="button" className="min-h-touch" disabled={fullWarehouses} onClick={() => setOpen({ kind: "warehouse", warehouse: null })}>{t("places.newWarehouse")}</Button>
+          <Button type="button" variant="outline" className="min-h-touch" disabled={fullWarehouses} onClick={() => setOpen({ kind: "warehouse", warehouse: null })}>{t("places.newWarehouse")}</Button>
         </div>
         {fullWarehouses && <p className="text-sm text-muted-foreground">{t("places.warehouseLimit", { max: maxWarehouses })}</p>}
         <Card className="overflow-hidden"><ul aria-labelledby="places-warehouses" className="divide-y divide-border">

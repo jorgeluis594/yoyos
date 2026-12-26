@@ -22,6 +22,8 @@ test("an administrator creates a warehouse and a branch and assigns a seller", a
     await page.goto("/es-PE/dashboard");
     await page.getByRole("complementary").getByRole("link", { name: "Sucursales" }).click();
     await browserExpect(page.getByRole("list", { name: "Sucursales" })).toContainText("Recibe los pedidos en línea");
+    await browserExpect(page.getByRole("button", { name: "Nueva sucursal" })).toHaveAttribute("data-variant", "default");
+    await browserExpect(page.getByRole("button", { name: "Nuevo almacén" })).toHaveAttribute("data-variant", "outline");
 
     await page.getByRole("button", { name: "Nuevo almacén" }).click();
     await page.getByLabel("Nombre").fill("Miraflores");
