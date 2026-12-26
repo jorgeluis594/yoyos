@@ -1,6 +1,6 @@
 # Resolving products from the chat on mobile: product definition
 
-**Status:** draft with open questions (25/12/2026). Complements [message-to-order](../message-to-order.md), [order-review](../order-review.md), [whatsapp](../whatsapp.md) and [order-view](../order-view.md), which describe what exists. Todoist task 6jG83jMcVGg4F9w3; its decisions are the founder's. Approved mockups: `.impeccable/mocks/resolver-productos-chat/`; their names, prices and stock are sample data.
+**Status:** draft in product review, round 2 (25/12/2026), with no open questions. Complements [message-to-order](../message-to-order.md), [order-review](../order-review.md), [whatsapp](../whatsapp.md) and [order-view](../order-view.md), which describe what exists. Todoist task 6jG83jMcVGg4F9w3; its decisions are the founder's. Approved mockups: `.impeccable/mocks/resolver-productos-chat/`; their names, prices and stock are sample data.
 
 ## Problem and situation
 
@@ -64,7 +64,9 @@ Other paths:
 - One action is shown, that of the oldest buyer message. A newer one never replaces the one on screen.
 - The message of the shown action is highlighted with a border, a tint and «Producto por elegir», in the three cases. The other messages wait without a highlight. When that message is not on screen, the action offers **Ver mensaje**, which scrolls to it. The chat still opens on its last message, or on the notice's.
 - The arrow shrinks it to one line and expands it again. It shrinks by itself when the keyboard opens and expands when it closes, unless the seller had shrunk it. The line reads «Elegir producto», «Elegir color y talla» (the missing attributes) or «Producto no reconocido».
-- While it loads or cannot be loaded, no action is shown and the chat works as today; it is read again when the chat refreshes. **Enviar link** is also withheld until it is known that nothing is unresolved.
+- While it loads or cannot be loaded, no action is shown and the chat works as today; it is read again when the chat refreshes. **Enviar link** is also withheld until it is known that nothing is unresolved. If that cannot be read, the strip says «No pudimos revisar si falta algo.» with **Reintentar**, so the missing button is explained.
+- The connection band, when there is one, stays between the action and the text box.
+- Every control, the arrow, the values and **Deshacer** included, measures at least 44 pt, and texts have a contrast of at least 4.5:1 in light and dark.
 
 | Case | Title | Content | Controls |
 | --- | --- | --- | --- |
@@ -78,25 +80,35 @@ Other paths:
 
 - What the buyer said arrives marked, quantity included. An attribute with a single value arrives marked. Nothing else is preselected.
 - Each value of the last attribute shows the stock of its combination with the values already marked: «6 en stock» or «Sin stock». Without the other values, it shows no figure. A combination that is not sold is disabled with «No disponible».
-- **Agregar** shows quantity × current price, with volume prices and promotions. While a value is missing it reads **Agregar**, disabled. While it saves, it reads «Agregando…» and nothing in the action can be pressed.
+- **Agregar** shows quantity × current price, with volume prices and promotions. In the cards, the results and this step, a product in promotion shows its price struck through and the reduced one, as the app does today. While a value is missing it reads **Agregar**, disabled. While it saves, it reads «Agregando…» and nothing in the action can be pressed.
 - **Cambiar** returns to the options, or opens the search when there are none.
 - If the strip shows an order that no longer accepts products from the chat (paid, for example), the action says «Se agregará a un pedido nuevo.».
 
-**Buscar producto** (sheet over the chat or the order detail):
+**Buscar producto** (sheet over the chat or the order detail). It is the picker «Nueva venta» already has, with the photo, the buyer's request and the choice of size, color and quantity described above. «Nueva venta» keeps its current behavior.
 
 - From the chat, «Lucía pidió» with the photo or text of the message stays visible above the search field; without a name, «El cliente pidió». From the order detail that block is not there.
 - Each result: photo (initials without one), name, «2 colores · 4 tallas» and price, «Desde S/ 45.00» when variants differ. Other attributes read «Material: 3»; a product without options shows no second line.
-- It opens with the first products of the catalog and an empty field, with the keyboard closed. Up to 20 results.
-- States: «Buscando productos…»; «No encontramos «polo».»; «Todavía no hay productos.»; «No se pudo cargar el catálogo.» with **Reintentar**, keeping the text; «Mostrando los primeros 20. Escribe más para afinar la búsqueda.».
+- It opens with the first products of the catalog and an empty field, with the keyboard closed. Up to 20 results. Hidden products and products no longer sold are never listed, neither from the chat nor from **Agregar producto**. «Nueva venta», the point of sale and the web keep offering hidden ones as today.
+- States: «Buscando productos…»; «No encontramos «polo».» with «Los productos ocultos no aparecen aquí.»; «Todavía no hay productos.»; «No se pudo cargar el catálogo.» with **Reintentar**, keeping the text; «Mostrando los primeros 20. Escribe más para afinar la búsqueda.».
 - Closing it returns to the action as it was.
 
 **Under the resolved message:** «Agregaste Polo premium · Negro · M», with «· ×2» above one unit, and **Deshacer**. The person who did it reads «Agregaste…»; the others, «Se agregó…». After **No agregar**: «No se agregó este producto.» and **Deshacer**. If the seller's choice created the order, the message also carries today's «Creó el pedido #1049». A message that left two products shows one line for each.
 
-**Order strip:** the second line reads «1 producto por resolver» / «2 productos por resolver» instead of the payment status while something is unresolved, and **Enviar link** disappears. When nothing is left, both return without the seller doing anything.
+**Order strip:** the second line reads «1 producto por resolver» / «2 productos por resolver» instead of the payment status while something is unresolved, and **Enviar link** disappears. **Reintentar** of an earlier link message sends nothing meanwhile and says under it «Primero resuelve los productos que faltan.». When nothing is left, both return without the seller doing anything.
 
 **Conversation:** the bottom menu is hidden while a conversation is open and returns on leaving it. An order opened from the chat keeps the menu, as today. On iPhone, where the app cannot send, the action takes the bottom of the chat and **Preguntar** copies the question («Pregunta copiada»).
 
 **Order detail:** **Agregar producto** is the last row of «Productos», under the lines. It saves at once, one product at a time, and returns to the detail with «Se agregó Polo premium · Negro · M.» and the new total. Lines show the product's photo, or its initials without one; the rest of the card stays as it is. While **Editar** is open the row is not shown, so two ways of saving are never mixed. Where products are locked, the row is absent and the current lock text explains it.
+
+**«Por resolver» in the app's order detail and review:** the points shown today stay, with their title and **Copiar pregunta**, but no longer send the seller to the web:
+
+| Where | Text after the title | Control |
+| --- | --- | --- |
+| Order detail | «Resuélvelo en el chat. Si lo agregas aquí, seguirá por resolver.» | **Ir al chat**, which opens the conversation on that message |
+| Order review | «Resuélvelo en el chat.» | **Ir al chat**, which closes the review without sending the link; with corrections it first asks today's «¿Descartar los cambios?» |
+| Either, when the chat is not on this phone | «Resuélvelo desde el teléfono que tiene este chat.» | None |
+
+In the chat, the action shown is still the oldest one.
 
 ## Rules
 
@@ -127,9 +139,9 @@ Example: order #1048 is paid and Lucía sends another photo that is not recogniz
 | Quantity | 1 to 9999, the limit of the seller's edits. A variant already in the order grows on its line. |
 | Price | The current one when core saves it, with volume prices and promotions. The line of a product already in the order follows today's edit rules. |
 | Stock | Informative; it reserves nothing. A variant without stock can be added, and the order follows today's waiting rules. The figure is that of the order's warehouse; without an open order, that of the main branch's warehouse, where chat orders belong. |
-| Options Yoyos proposes | Only products on sale and not hidden. If a doubtful product is left with one option, that one is shown; with none, the action is «Producto no disponible». |
+| Products that can be chosen | Only those on sale and not hidden, among the options and in the search. If a doubtful product is left with one option, that one is shown; with none, the action is «Producto no disponible». |
 | **Preguntar** | It adds the suggested question below what is already written, never twice, and opens the keyboard. It is in the buyer's language and speaks of what is on screen: which product, which size of the chosen product, or the name of the product in the photo. It sends nothing. |
-| **Preguntar** after choosing the product | The chosen product is saved in what is to be resolved, so an answer «M» completes it. Until then, a tap on a product is only on screen. |
+| **Preguntar** that saves | In two cases it saves first and only then puts the question in the box. After choosing a product: that product is what is to be resolved from then on, so an answer «M» completes it. On an unrecognized product: that the seller is asking about it. Saving counts as a change and renews the 7 days. In the other cases it saves nothing and always works. Until **Preguntar** or **Agregar**, a tap on a product is only on screen. |
 | **No agregar** | It ends that product only and does not touch the order. No confirmation, because it can be undone. |
 | «Listo» | If the buyer had said «listo» and the seller resolves the last product, no «Pedido #N listo» is sent: the seller is in the chat and sees **Enviar link** return. The remembered «listo» ends there. |
 
@@ -140,9 +152,31 @@ Example: order #1048 is paid and Lucía sends another photo that is not recogniz
 | Double tap or retry | The product is added once. |
 | Another seller or a buyer message resolved it first | Nothing is added. The action disappears and the chat shows how it ended. |
 | A buyer message changed it without finishing it (gave the color, asked for 3) | Nothing is added. The action shows the new data, keeps the seller's choices that still apply and says «El cliente escribió mientras elegías. Revisa y agrega de nuevo.». |
-| The buyer's answer arrives after the seller resolved it | The buyer's next message, when it only gives what was missing, is the answer to that product and never adds another unit. If it matches what the seller added, nothing changes. If it differs (the seller added M and she says «L»), nothing changes and the seller gets «Revisa el chat». A message that asks for more («otro igual en L») is a new request. |
+| The buyer answers after the seller added or declined it | [Late answers](#late-answers). |
 | The chosen variant entered the order after the message was sent, by another message or by hand | The app asks «El pedido ya tiene Polo premium · Negro · M. ¿Agregar otro?» with **Agregar otro** / **No agregar**. |
-| The buyer answers about an unrecognized product | Question 1. The document assumes its recommended option: if the seller sent the question from **Preguntar**, the buyer's next message that adds a product or leaves one to resolve takes the place of the unrecognized one. Otherwise it stays until the seller decides. |
+| The buyer answers about an unrecognized product | If the seller asked, the buyer's next message that adds a product or leaves one to resolve takes the place of the unrecognized one, and under the photo it says «El cliente lo aclaró en otro mensaje.». If not, it stays until the seller decides. «Asked» means **Preguntar** on that product and then any message from the seller in that chat, edited or not, also from WhatsApp or iPhone. With several asked, it takes the place of the last one. |
+
+### Late answers
+
+One rule covers every buyer message about a product the seller already added or declined, while the chat's order is open (without an order, for 7 days). Each message is judged on its own, however many the answer takes.
+
+**A message that only gives data (a size, a color, a quantity or the product's name) that fits a product the seller already resolved never changes the order.** If it gives only size, color or quantity and the order already has exactly that, nothing happens. In any other case, also when it names the product again, because it could be asking for another, the seller gets «Revisa el chat», on that message.
+
+Two limits keep new requests from being lost:
+
+- **It asks for something new.** Words that add, change or remove («otro», «también», «cámbialo a L», «quítalo»), or a product other than the resolved ones, follow today's rules.
+- **Another product still to be resolved fits the message.** That one receives the data, because it is what the buyer still owes an answer to. It is applied «Con duda» unless the message names it.
+
+| Case | Result |
+| --- | --- |
+| The seller added Negro · M; «negro» arrives, then «L» | «negro» changes nothing. «L» changes nothing and notifies |
+| The seller added Negro · M; «ok» arrives, then «M» | Nothing, without a notice |
+| The seller added Polo premium · Negro · M; «polo premium negro M» arrives | It is not added again, and the seller is notified |
+| **No agregar** on Polo básico; «M» arrives | It stays out, no other product changes, and the seller is notified. **Deshacer** brings the action back |
+| Polo in M and polera in L added by the seller; one «L» arrives | Nothing changes and the seller is notified, because it does not match the polo |
+| The seller added the polo; the polera still lacks its size; «L» arrives | The polera is completed in L, «Con duda» |
+| The seller added the polo; «y otro en L» arrives | A new request, under today's rules |
+| **No agregar** on a photo nobody identified; «polo premium negro M» arrives | A new request: it is added, under today's rules |
 
 ### Undoing
 
@@ -162,13 +196,14 @@ Example: order #1048 is paid and Lucía sends another photo that is not recogniz
 | --- | --- |
 | Which orders | Those whose products can be edited today: neither shipped, delivered, completed nor cancelled. A paid order accepts it and shows the balance; an order confirmed by the buyer keeps its confirmation and its link shows the new total. A boleta or factura does not change. |
 | Changes made meanwhile | Adding does not overwrite other lines, so an edit or a message that arrived first does not block it. |
-| Products to resolve | Adding from the detail resolves none: the chat keeps its action. |
+| Products to resolve | Adding from the detail resolves none: the chat keeps its action. Each point of the detail says so and leads to the chat. |
 | Undoing | With **Editar** → **Quitar**; there is no **Deshacer**. |
 
 ### Web and installed apps
 
 - The web shows today's points and buttons. A product resolved from the app disappears from its «Por resolver» and appears in the order; the addition is its own row in «Cambios por mensajes», undone under the same conditions.
-- Unrecognized products are shown only in the app's chat (question 2).
+- Unrecognized products are shown only in the app's chat. The order detail and the review, on the app and the web, do not list them, and taking the link from there does not warn about them, as today.
+- Question boxes under a message stay only for messages that leave no product to resolve («uno más» without saying of what).
 - Apps already installed keep today's chat, question boxes and **Enviar link**. A product resolved from an updated phone is seen there as resolved.
 
 ## States
@@ -184,7 +219,7 @@ Transitions: to resolve → added, not added or ended; added or not added by the
 
 ## When something fails
 
-It applies to adding, not adding, undoing and adding from the detail. Nothing is shown as done before core confirms it.
+It applies to adding, not adding, undoing, adding from the detail and the **Preguntar** that saves. Nothing is shown as done before core confirms it.
 
 | Situation | What the user sees | What they can do |
 | --- | --- | --- |
@@ -196,6 +231,8 @@ It applies to adding, not adding, undoing and adding from the detail. Nothing is
 | Quantity above the limit | «Máximo 9999 unidades.» | Lower it |
 | The order closed meanwhile (the buyer paid) | The action disappears with «El pedido #1048 ya no acepta productos desde el chat.» | Add it from the order detail |
 | The order was shipped or cancelled meanwhile, from the detail | Today's lock text, and the detail is reloaded | None |
+| **Preguntar** that saves: not sent or in doubt | The same as «Not sent» and «In doubt», with the chosen product on screen and nothing placed in the text box. The seller can still write their own message | Press **Preguntar** again; when the check confirms it was saved, the question appears in the box |
+| **Preguntar** that saves: another person or message resolved, changed or ended it meanwhile | What [Never twice](#never-twice) says for **Agregar**; no question is placed | Go on with what the chat shows |
 | Undoing is no longer possible | The reason, and nothing changes | Correct it with **Editar** |
 
 Leaving the chat while a change is in doubt does not lose it: on return the chat shows the real state.
@@ -213,6 +250,7 @@ No new permission: attending chats and selling cover it. Company and person come
 ## Information that is kept
 
 - With the chat: the unrecognized product to resolve, with its message and quantity and never the buyer's words, for the same life as the others.
+- With the chat, for the time [late answers](#late-answers) need it: which products the seller added or declined, and which unrecognized ones they asked about.
 - With the order: that a person added the product for that message, who and when. Name, variant and price are copied as in any line.
 - Always current: options, prices and stock shown while choosing.
 - Not kept: taps not saved, the search text, and whether the action is shrunk.
@@ -244,6 +282,13 @@ Spanish is the source. The remaining texts are the current ones of the app.
 | «El precio cambió: se agregó a S/ 52.00.» | «O preço mudou: foi adicionado a R$ 52,00.» |
 | «El pedido #1048 ya no acepta productos desde el chat.» | «O pedido #1048 não aceita mais produtos pelo chat.» |
 | **Agregar producto** | **Adicionar produto** |
+| «Resuélvelo en el chat. Si lo agregas aquí, seguirá por resolver.» | «Resolva no chat. Se adicionar aqui, continuará a resolver.» |
+| «Resuélvelo en el chat.» / **Ir al chat** | «Resolva no chat.» / **Ir para o chat** |
+| «Resuélvelo desde el teléfono que tiene este chat.» | «Resolva no celular que tem este chat.» |
+| «El cliente lo aclaró en otro mensaje.» | «O cliente esclareceu em outra mensagem.» |
+| «Los productos ocultos no aparecen aquí.» | «Os produtos ocultos não aparecem aqui.» |
+| «No pudimos revisar si falta algo.» | «Não conseguimos verificar se falta algo.» |
+| «Primero resuelve los productos que faltan.» | «Primeiro resolva os produtos que faltam.» |
 
 Catalog names and values are never translated. A screen reader announces the title of a new action, each option with its price and stock, and each result. State is never told by color alone.
 
@@ -263,7 +308,9 @@ Catalog names and values are never translated. A screen reader announces the tit
 | **Enviar link** is absent from the chat while something is unresolved | A link must not go out missing a product |
 | A variant without stock can be added | Orders are already saved and charged without stock |
 | An unrecognized product has the life of any pending | An old message must not block the link forever |
-| The seller's choice is final and carries no mark | The seller is who resolves the doubt |
+| The seller's choice carries no mark, and a late answer never changes or repeats it | The seller is who resolves the doubt |
+| Nothing new the buyer asks for is lost silently | It is applied, left to resolve or notified |
+| Hidden products cannot be chosen in this feature | The task says they are not an option |
 
 ## Acceptance criteria
 
@@ -292,27 +339,29 @@ Catalog names and values are never translated. A screen reader announces the tit
 23. The keyboard and the action cover neither the text box nor the last message, 360 wide and with large fonts, light and dark, in Spanish and Portuguese.
 24. The bottom menu is hidden in the conversation and returns on leaving it.
 25. An installed app from before this change keeps showing its chat and question boxes without errors.
+26. A hidden product and one no longer sold appear neither among the options nor in **Buscar** nor in **Agregar producto**; the hidden one is still in «Nueva venta».
+27. The order detail shows «Falta la variante: Polo básico»: **Ir al chat** opens the conversation on that message. Adding the polo from the detail leaves the point there, and adding the same variant from the chat asks first.
+28. Without connection, **Preguntar** after choosing Polo premium says it was not saved, keeps the product and leaves the text box as it was.
+29. The seller added Negro · M; «negro» and then «L» arrive: the order keeps one Negro · M without «Con duda», and there is one notice, for «L».
+30. After **No agregar**, «M» arrives: neither the order nor another of its products changes, and the seller is notified.
+31. The seller resolved a polo in M and a polera in L; «L» arrives: nothing changes and the seller is notified.
+32. After the seller added the polo, «y también una gorra negra» adds the gorra under today's rules.
+33. An unrecognized photo, **Preguntar**, an edited question sent, and the buyer names the product: it is in the order once and the photo is no longer to be resolved. Without **Preguntar**, the photo stays.
+34. A promotion ends while the seller chooses: the product is added at the current price and the seller is told the amount.
+35. A person of another company can neither read, resolve nor undo products of this chat, nor add to its order; the answer is that of something that does not exist.
 
-## Open items and questions
+The pull request carries captures of every mockup state in the app, in light and dark, and updates the permanent documents listed in **Status**.
 
-Questions (answer with the option number):
+## Questions decided by the review gate
 
-1. The buyer sent a photo Yoyos did not recognize and later writes a product's name. Does that name answer the photo?
-   (1) Only if the seller asked with **Preguntar**. Recommended: the usual path closes by itself, and «y también una gorra» does not erase the photo's request. If the seller asked outside the app, they close it with one tap.
-   (2) Never. The seller always closes it by hand, also after every answered question; **Enviar link** stays hidden meanwhile.
-   (3) Always. No taps, but a request for something else silently erases the photo's.
+Decided by the coordinator after the reviewer's round 1, for the founder to confirm in the final pull request.
 
-2. Where are unrecognized products seen, besides the chat?
-   (1) Only in the app's chat. Recommended: the web does not change, as the task asks. Taking the link from the order detail, on the app or the web, does not warn about them, the same as today.
-   (2) Also in «Por resolver» of the detail and the review, app and web. The link never goes out without a warning, but it needs a web change and support for installed apps.
-
-3. Do hidden products appear in the search?
-   (1) Yes in **Buscar** and **Agregar producto**, never among the options Yoyos proposes. Recommended: «Nueva venta» and the web already let the seller sell them, and today's notice tells them they can add it.
-   (2) No, nowhere. A hidden product can be added only from the web, and that notice's text has to change.
-
-4. Messages that leave no product to resolve («uno más» without saying of what) also show today's question box under them. Does it stay for those?
-   (1) Yes, only for those. Recommended: they have no action, so removing it would lose the question.
-   (2) No, the box disappears from the chat. A cleaner chat, but the seller writes those questions from scratch.
+| Question | Answer | Reason | Discarded |
+| --- | --- | --- | --- |
+| Does a product's name written later answer an unrecognized photo? | Only if the seller asked with **Preguntar** | The usual path closes by itself without erasing a request the buyer still has | Never: **Enviar link** stays hidden after every answered question. Always: another request silently erases the photo's |
+| Where are unrecognized products seen? | Only in the app's chat | Web changes are out of the task, and not warning elsewhere is today's behavior | Also in the detail and the review, on app and web |
+| Do hidden products appear in the search? | No, in **Buscar** and **Agregar producto** only; «Nueva venta», the point of sale and the web do not change | The task says hidden products are not an option | Listing them, as «Nueva venta» does |
+| Does the question box stay for messages that leave no product to resolve? | Yes, only for those | Without an action, their question would be lost | Removing it from the chat |
 
 Decided unless objected:
 
@@ -320,7 +369,8 @@ Decided unless objected:
 - Without an order in the strip there is no count; the action is shown the same.
 - The count includes what a review already showed: a review does not resolve anything.
 - With a paid order in the strip, a new product to resolve also hides **Enviar link**, and adding it creates another order.
-- If the buyer answers something different after the seller already added, the order does not change and the seller gets «Revisa el chat».
+- A late answer never changes what the seller added or declined; if it does not match the order, the seller gets «Revisa el chat».
+- The seller of an order created from the chat's action is the person who resolved the product, not the one whose phone registered the message.
 - If the chosen product entered the order after the message, the app asks before adding another.
 - **No agregar** leaves a line with **Deshacer**, and undoing in the chat asks for no confirmation.
 - The only product of an order cannot be undone, as today.
