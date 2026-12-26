@@ -55,5 +55,10 @@ test("keeps waiting after a failed git fetch and counts the server's answers aga
 test("gives up at the deadline when git fetch never answers", async () => {
   let looks = 0;
   const refreshMain = () => { throw new Error("no network"); };
-  expect(await waitForPublication(waiting({ refreshMain, timedOut: () => ++looks === 3 }))).toBe("server_timeout");
+  expect(await waitForPublication(waiting({ refreshMain, timedOut: () => ++looks === 3 }))).toBe("remote_unreachable");
+});
+
+test("gives up on the server when git answers and the commit never shows", async () => {
+  let looks = 0;
+  expect(await waitForPublication(waiting({ serverCoversCommit: async () => false, timedOut: () => ++looks === 3 }))).toBe("server_timeout");
 });

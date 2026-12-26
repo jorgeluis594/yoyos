@@ -14,8 +14,10 @@ const appDir = join(import.meta.dirname, "../..");
 const appPaths = ["apps/mobile", "shared", "patches", "docs/design-tokens.json", ".github/workflows/mobile-update.yml"];
 const secondsBetweenLooks = 10;
 const minutesWaitingForServer = 40;
+// A fetch that hangs must not outlast the wait.
+const secondsForGitFetch = 60;
 
-const needsApkText = "Este cambio de la app necesita un APK nuevo: no se publicó como actualización.";
+const needsApkText = "main necesita un APK nuevo, por este cambio de la app o por uno anterior: no se publicó como actualización.";
 const appConfigSchema = z.object({ expo: z.object({ extra: z.object({ eas: z.object({ projectId: z.uuid() }) }) }) });
 const runtimeSchema = z.object({ runtimeVersion: z.string().min(1) });
 const publishedSchema = z.array(z.object({ group: z.string(), runtimeVersion: z.string(), platform: z.string() })).min(1);
@@ -25,8 +27,8 @@ const expoToken = process.env.EXPO_TOKEN;
 const envWithoutToken: NodeJS.ProcessEnv = { ...process.env };
 delete envWithoutToken.EXPO_TOKEN;
 
-const run = (command: string, args: string[], env: NodeJS.ProcessEnv = envWithoutToken) =>
-  execFileSync(command, args, { cwd: appDir, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"] }).trim();
+const run = (command: string, args: string[], env: NodeJS.ProcessEnv = envWithoutToken, timeout?: number) =>
+  execFileSync(command, args, { cwd: appDir, env, timeout, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"] }).trim();
 const git = (...args: string[]) => run("git", args);
 const isAncestor = (ancestor: string, descendant: string) => {
   try {
@@ -37,12 +39,12 @@ const isAncestor = (ancestor: string, descendant: string) => {
   }
 };
 
-function report(outcome: Publication | "server_timeout", title: string, details: Record<string, string>) {
+function report(outcome: Publication | "server_timeout" | "remote_unreachable", title: string, details: Record<string, string>) {
   const lines = Object.entries(details).map(([name, value]) => `- ${name}: ${value}`);
   console.log([title, ...lines].join("\n"));
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${title}\n\n${lines.join("\n")}\n`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `outcome=${outcome}\n`);
-  if (process.env.GITHUB_ACTIONS) console.log(`::${outcome === "needs_apk" || outcome === "server_timeout" ? "error" : "notice"} title=${title}::${lines.join("%0A")}`);
+  if (process.env.GITHUB_ACTIONS) console.log(`::${["needs_apk", "server_timeout", "remote_unreachable"].includes(outcome) ? "error" : "notice"} title=${title}::${lines.join("%0A")}`);
 }
 
 async function servedCommit(coreUrl: string): Promise<string | null> {
@@ -74,7 +76,7 @@ async function main(): Promise<number> {
   const publication = await waitForPublication({
     runtime,
     installedApkRuntime,
-    refreshMain: () => { git("fetch", "--quiet", "origin", "main"); },
+    refreshMain: () => { run("git", ["fetch", "--quiet", "origin", "main"], envWithoutToken, secondsForGitFetch * 1000); },
     newerAppChangeOnMain: () => git("log", "--format=%H", `${commit}..origin/main`, "--", ...appPaths.map((path) => `:(top)${path}`)) !== "",
     serverCoversCommit: async () => serverCoversCommit(await servedCommit(coreUrl), commit, isAncestor),
     timedOut: () => Date.now() >= deadline,
@@ -83,6 +85,10 @@ async function main(): Promise<number> {
 
   if (publication === "server_timeout") {
     report(publication, `El servidor no llegó a este commit en ${minutesWaitingForServer} minutos: no se publicó nada`, details);
+    return 1;
+  }
+  if (publication === "remote_unreachable") {
+    report(publication, `No se pudo traer main del repositorio en ${minutesWaitingForServer} minutos: no se publicó nada`, details);
     return 1;
   }
   if (publication === "superseded") {

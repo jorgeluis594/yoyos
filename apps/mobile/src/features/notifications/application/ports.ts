@@ -37,6 +37,9 @@ export type NoticeStore = Readonly<{
   clearPendingUnregister: () => Promise<void>;
   wasPrompted: () => Promise<boolean>;
   markPrompted: () => Promise<void>;
+  /** The ids of the latest opened taps; the library hands one over again after a restart, not always the last. */
+  readHandledResponses: () => Promise<readonly string[]>;
+  addHandledResponse: (id: string) => Promise<void>;
 }>;
 
 export type PushDeviceApi = Readonly<{

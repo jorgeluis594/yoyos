@@ -19,8 +19,11 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
-const updates = (downloaded: () => boolean): UpdateOnOpenOperations => ({
+/** `openedBefore` is true by default: the app already mounted once in this process. */
+const updates = (downloaded: () => boolean, openedBefore = true): UpdateOnOpenOperations => ({
   hasDownloadedUpdate: downloaded,
+  openedBefore: () => openedBefore,
+  noteOpening: () => { openedBefore = true; },
   applyDownloadedUpdate: jest.fn(async () => ok("restarting" as const)),
   downloadNewerVersion: jest.fn(async () => undefined),
 });
@@ -77,4 +80,42 @@ test("respects a notice tapped before the app is active", async () => {
   await moveTo("active");
   expect(screen.getByText("Pedido a medias")).toBeTruthy();
   expect(operations.applyDownloadedUpdate).not.toHaveBeenCalled();
+});
+
+test("does not restart on the first mount of the runtime, and does on the next one", async () => {
+  const operations = updates(() => true, false);
+  const first = render(app(operations));
+  await act(async () => {});
+  expect(screen.getByText("Pedido a medias")).toBeTruthy();
+  expect(operations.applyDownloadedUpdate).not.toHaveBeenCalled();
+  first.unmount();
+  render(app(operations));
+  await act(async () => {});
+  expect(screen.queryByText("Pedido a medias")).toBeNull();
+  expect(operations.applyDownloadedUpdate).toHaveBeenCalledTimes(1);
+});
+
+test("draws the current version when the app never becomes active, and does not restart later", async () => {
+  jest.useFakeTimers();
+  AppState.currentState = "background";
+  const operations = updates(() => true);
+  render(app(operations));
+  await act(async () => { jest.advanceTimersByTime(5_000); });
+  expect(screen.getByText("Pedido a medias")).toBeTruthy();
+  await moveTo("active");
+  expect(operations.applyDownloadedUpdate).not.toHaveBeenCalled();
+  jest.useRealTimers();
+});
+
+test("draws the current version when the restart never happens", async () => {
+  jest.useFakeTimers();
+  const operations = updates(() => true);
+  render(app(operations));
+  // The restart is asked for, resolves and nothing restarts.
+  await act(async () => {});
+  expect(screen.queryByText("Pedido a medias")).toBeNull();
+  await act(async () => { jest.advanceTimersByTime(5_000); });
+  expect(operations.applyDownloadedUpdate).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Pedido a medias")).toBeTruthy();
+  jest.useRealTimers();
 });

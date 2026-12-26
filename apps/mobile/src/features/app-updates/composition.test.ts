@@ -31,3 +31,11 @@ test("joins the download in progress instead of starting another one", async () 
   await first;
   expect(mockDownload).toHaveBeenCalledTimes(1);
 });
+
+test("counts the opening for as long as the runtime lives", () => {
+  const updates = started();
+  expect(updates.openedBefore()).toBe(false);
+  updates.noteOpening();
+  expect(updates.openedBefore()).toBe(true);
+  expect(started().openedBefore()).toBe(false);
+});
