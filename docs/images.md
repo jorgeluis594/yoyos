@@ -38,6 +38,17 @@ The resize segment goes right after the origin, before any path prefix of `R2_PU
 - **Fallback on the web:** a product photo whose sized address fails is asked once for its original; if that fails too, screens show the product's initial as before.
 - A photo just uploaded in a form shows the original until the product is read again.
 
+| Decision | Reason |
+| --- | --- |
+| Only two sizes, the same everywhere in Yoyos; a new one is not added for one screen | Each photo and size pair counts against the monthly limit |
+| Cloudflare resizes on request; Yoyos generates and stores no copies, and originals are never modified | It also covers the photos already uploaded and needs no new data, process or library |
+| The server builds the sized address, in the fields responses already have | The installed mobile app gets light photos without a new APK and no shared contract changes (rejected: a new field for the original, which the web derives from the sized address) |
+| Only the public product page uses the large size; the seller's product page and the app use the small one | Their biggest photos are small tiles (a 2×2 cell of a narrow grid on web, 144 dp in the app) |
+| Assistants receive original addresses, and a sized address they send back is turned into the original | A model reads the photo, and a reduced copy must not be imported as a new photo |
+| `POST /api/images` answers the original | It also serves logos, receipts and QR codes, which are not resized |
+| Only the two exact resize segments Yoyos writes are turned back into the original | A link from another site that resizes with other options stays as sent, so it keeps matching the saved source link |
+| No variable or switch enables resizing; `NODE_ENV` in the adapter is the only condition | Errors and the monthly limit are already covered by the redirect (rejected: a server switch, core probing Cloudflare, a second attempt in the app) |
+
 ## API
 
 | Operation | Input | Output |
