@@ -42,3 +42,9 @@ test("shows stock only for the last attribute and disables combinations that are
   fireEvent.press(screen.getByRole("radio", { name: "S, 4 en stock" }));
   expect(screen.getByRole("button", { name: "Agregar · S/ 30" }).props.accessibilityState.disabled).toBe(false);
 });
+
+test("an empty quantity counts as the 1 it shows", () => {
+  const screen = render(<Choice said={{ color: "Azul", talla: "S" }} />);
+  fireEvent.changeText(screen.getByLabelText("Cantidad de Polo básico"), "");
+  expect(screen.getByRole("button", { name: "Agregar · S/ 30" }).props.accessibilityState.disabled).toBe(false);
+});

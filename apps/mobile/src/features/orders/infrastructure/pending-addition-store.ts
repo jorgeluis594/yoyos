@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
 import type { Addition } from "@mobile/features/orders/domain/addition-attempt";
 
-const storedSchema = z.strictObject({ version: z.literal(1), additionId: z.uuid(), variantId: z.uuid(), quantity: z.number().int().min(1).max(maxOrderLineQuantity) });
+const storedSchema = z.strictObject({ version: z.literal(1), additionId: z.uuid(), variantId: z.uuid(), quantity: z.number().int().min(1).max(maxOrderLineQuantity), label: z.string() });
 
 type Storage = Readonly<{
   getItemAsync: (key: string) => Promise<string | null>;
@@ -27,8 +27,8 @@ export function createPendingAdditionStore(storage: Storage) {
       try { value = JSON.parse(raw); } catch { value = null; }
       const parsed = storedSchema.safeParse(value);
       if (!parsed.success) { await storage.deleteItemAsync(key(companyId, orderId)); return ok(null); }
-      const { additionId, variantId, quantity } = parsed.data;
-      return ok({ additionId, variantId, quantity });
+      const { additionId, variantId, quantity, label } = parsed.data;
+      return ok({ additionId, variantId, quantity, label });
     } catch { return unavailable("Cannot read the pending addition"); }
   };
   return {

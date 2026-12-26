@@ -19,6 +19,8 @@ import tokens from "../../../../../../docs/design-tokens.json";
 
 /** A pause in typing before each search. */
 export const searchDelayMs = 300;
+/** The longest search core takes. */
+const searchMaxLength = 100;
 
 type Props = Readonly<{
   place: PickerPlace;
@@ -103,7 +105,7 @@ export function ProductSearchSheet({ place, search, format, request, said, initi
             onAdd={(variant, quantity) => onAdd(selected, variant, quantity)}>{status}</VariantChoice>
         </ScrollView> : <>
           <View style={styles.search}>
-            <Input value={text} onChangeText={setText} accessibilityLabel={t("searchProductsByName")} placeholder={t("searchProductsByName")} />
+            <Input value={text} onChangeText={setText} maxLength={searchMaxLength} accessibilityLabel={t("searchProductsByName")} placeholder={t("searchProductsByName")} />
           </View>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.list}>
             {found.kind === "loading" ? <ScreenState status="loading" title={t("productSearch.searching")} />

@@ -70,9 +70,10 @@ export function chooseValue(product: PickerProduct, values: ChosenValues, name: 
   return next;
 }
 
-/** A typed quantity from 1 to the limit of a line, or why it is not one. */
+/** A typed quantity from 1 to the limit of a line, or why it is not one. An empty field counts as the 1 it shows. */
 export function choiceQuantity(text: string): Readonly<{ quantity: number | null; aboveLimit: boolean }> {
-  const value = /^\d+$/.test(text.trim()) ? Number(text) : null;
+  const typed = text.trim() || "1";
+  const value = /^\d+$/.test(typed) ? Number(typed) : null;
   return { quantity: value !== null && value >= 1 && value <= maxOrderLineQuantity ? value : null, aboveLimit: value !== null && value > maxOrderLineQuantity };
 }
 

@@ -74,10 +74,10 @@ export function useOrderAddition(companyId: string, orderId: string, handlers: H
       setSheetOpen(false);
       setAttempt(previous => isUnresolved(previous) ? previous : null);
     },
-    async add(variantId: string, quantity: number) {
+    async add(variantId: string, quantity: number, label: string) {
       if (busy.current || attempt?.kind !== "choosing") return;
       busy.current = true;
-      const addition = { additionId: attempt.additionId, variantId, quantity };
+      const addition = { additionId: attempt.additionId, variantId, quantity, label };
       setAttempt({ kind: "saving", addition });
       try {
         const sendable = await isOnline() && (await pendingAdditionStore.save(companyId, orderId, addition)).success;

@@ -1,5 +1,7 @@
 /** One product a seller adds from the order detail. The id is created when the sheet opens, before any tap. */
-export type Addition = Readonly<{ additionId: string; variantId: string; quantity: number }>;
+export type Addition = Readonly<{ additionId: string; variantId: string; quantity: number;
+  /** How the variant is named to the seller, also after the app was closed; core does not receive it. */
+  label: string }>;
 
 export type AdditionAttempt =
   /** Nothing is written yet: `failure` says why the last press saved nothing. */
@@ -8,7 +10,7 @@ export type AdditionAttempt =
   /** The answer was lost: the request may or may not have been saved. */
   | Readonly<{ kind: "in_doubt"; addition: Addition; verifying: boolean }>;
 
-export type AdditionFailure = Readonly<{ kind: "not_sent" } | { kind: "refused"; code: string; variantId: string }>;
+export type AdditionFailure = Readonly<{ kind: "not_sent" } | { kind: "refused"; code: string; label: string }>;
 
 /** While one is unresolved, its id is the only one there can be for the order. */
 export const isUnresolved = (attempt: AdditionAttempt | null) => attempt?.kind === "saving" || attempt?.kind === "in_doubt";
@@ -26,5 +28,5 @@ const uninformativeCodes = new Set(["SERVICE_UNAVAILABLE", "RATE_LIMITED", "UNAU
 export function afterFailedAddition(addition: Addition, code: string, wasInDoubt: boolean): AdditionAttempt {
   if (lostCodes.has(code) || (wasInDoubt && uninformativeCodes.has(code))) return { kind: "in_doubt", addition, verifying: false };
   return { kind: "choosing", additionId: addition.additionId,
-    failure: uninformativeCodes.has(code) ? { kind: "not_sent" } : { kind: "refused", code, variantId: addition.variantId } };
+    failure: uninformativeCodes.has(code) ? { kind: "not_sent" } : { kind: "refused", code, label: addition.label } };
 }

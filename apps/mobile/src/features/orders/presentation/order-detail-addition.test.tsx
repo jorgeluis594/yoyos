@@ -118,3 +118,43 @@ test("a new addition gets a new id only after the previous one is confirmed", as
   await waitFor(() => expect(mockAdd).toHaveBeenCalledTimes(2));
   expect(sentId(1)).not.toBe(first);
 });
+
+const refusedWith = (code: string) => ({ success: false, error: { code, message: code } });
+/** An addition whose answer was lost, left with the doubt on screen. */
+const lostAddition = async (screen: Screen) => {
+  mockAdd.mockResolvedValue(lost);
+  fireEvent.press(await open(screen));
+  await screen.findByRole("button", { name: "Comprobar de nuevo" });
+  const id = sentId(0);
+  mockAdd.mockReset();
+  return id;
+};
+
+test("says which variant is no longer available when checking again after reopening the app", async () => {
+  const first = render(<OrderDetailScreen />);
+  const id = await lostAddition(first);
+  first.unmount();
+  mockAdd.mockResolvedValue(refusedWith("VARIANT_NOT_FOUND"));
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Comprobar de nuevo" }));
+  await screen.findByText("Negro ya no está disponible.");
+  expect(screen.queryByText("No sabemos si se guardó.")).toBeNull();
+  expect(sentId(0)).toBe(id);
+  expect(mockStored.size).toBe(0);
+  expect(screen.getByRole("button", { name: "Agregar producto" }).props.accessibilityState.disabled).toBeFalsy();
+});
+
+test("says that the product was not added when the sheet is closed, until it is opened again or the products are edited", async () => {
+  const screen = render(<OrderDetailScreen />);
+  for (const next of ["Agregar producto", "Editar productos"]) {
+    await lostAddition(screen);
+    fireEvent.press(screen.getByRole("button", { name: "Cerrar" }));
+    mockAdd.mockResolvedValue(refusedWith("INVALID_INPUT"));
+    fireEvent.press(screen.getByRole("button", { name: "Comprobar de nuevo" }));
+    await screen.findByText("No se pudo agregar el producto.");
+    fireEvent.press(screen.getByRole("button", { name: next }));
+    expect(screen.queryByText("No se pudo agregar el producto.")).toBeNull();
+    if (next === "Agregar producto") fireEvent.press(screen.getByRole("button", { name: "Cerrar" }));
+    mockAdd.mockReset();
+  }
+});

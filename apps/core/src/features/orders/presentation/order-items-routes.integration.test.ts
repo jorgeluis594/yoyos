@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
-import { editOrderItemsErrorSchema, editOrderItemsResponseSchema } from "@shared/contracts/order-items-edit";
+import { editOrderItemsErrorSchema, editOrderItemsResponseSchema, orderItemPhotosResponseSchema } from "@shared/contracts/order-items-edit";
 import { chatPendingsHeader, orderReviewResponseSchema } from "@shared/contracts/order-review";
 import { orderAggregateSchema, pickerCatalogSchema } from "@shared/contracts/orders";
-import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
@@ -14,6 +13,9 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
+// The images module reads it at import time; no request is made to it.
+process.env.R2_PUBLIC_BASE_URL = "http://127.0.0.1:9/test-images";
+const { app } = await import("@core/src/app");
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
 const address = server.address();
@@ -287,4 +289,30 @@ test("the picker needs one place and accepts a new chat order", async () => {
     expect(answer.status).toBe(200);
     expect(pickerCatalogSchema.parse(await answer.json()).map((product) => product.name)).toEqual(["Polo básico"]);
   }
+});
+
+test("the item photos answer the photo of each variant that has one", async () => {
+  const seller = await openOrder();
+  const imageId = randomUUID();
+  await withTenantIsolation(seller.companyId, async () => {
+    const { productId } = await prisma.productVariant.findUniqueOrThrow({ where: { id: seller.poloId } });
+    await prisma.image.create({ data: { id: imageId, storageKey: imageId } });
+    await prisma.productPhoto.create({ data: { productId, imageId, position: 0 } });
+  });
+  cleanups.push(async () => { await withTenantIsolation(seller.companyId, async () => { await prisma.productPhoto.deleteMany(); await prisma.image.deleteMany(); }); });
+  const answer = await call(`/api/orders/${seller.orderId}/item-photos`, seller.cookie);
+  expect(answer.status).toBe(200);
+  expect(orderItemPhotosResponseSchema.parse(await answer.json()).photos).toEqual([{ variantId: seller.poloId, url: `${process.env.R2_PUBLIC_BASE_URL}/${imageId}` }]);
+});
+
+test("another company's order takes no addition and shows no photos", async () => {
+  const owner = await openOrder();
+  const stranger = await openOrder();
+  const added = await stranger.add(stranger.gorraId, 1, randomUUID(), owner.orderId);
+  expect(added.status).toBe(404);
+  expect(await added.json()).toMatchObject({ code: "ORDER_NOT_FOUND" });
+  const photos = await call(`/api/orders/${owner.orderId}/item-photos`, stranger.cookie);
+  expect(photos.status).toBe(404);
+  expect(await photos.json()).toMatchObject({ code: "ORDER_NOT_FOUND" });
+  expect(lines(await owner.aggregate())).toEqual([["Polo básico", 3], ["Gorra trucker", 1]]);
 });

@@ -183,8 +183,6 @@ function OrderDetail() {
   const itemsDirty = itemsDraft !== null && isDraftDirty(itemsDraft);
   /** «Se agregó Polo premium · Negro · M.» after the last addition. */
   const [addedText, setAddedText] = useState<string | null>(null);
-  /** The variant of the last press, to name it if it stopped being sold. */
-  const [triedVariant, setTriedVariant] = useState("");
   const scope = `${state.status === "ready" ? state.user.id : ""}:${companyId}:${id}`;
   const currentScope = useRef(scope);
   useLayoutEffect(() => { currentScope.current = scope; }, [scope]);
@@ -387,7 +385,7 @@ function OrderDetail() {
   const searchPicker = useCallback((text: string, place: PickerPlace) => orders.searchPickerCatalog(text, place), []);
   const endItemsEdit = (notice: ItemsNotice | null) => { setItemsDraft(null); setItemsNotice(notice); };
   function startItemsEdit(current: OrderAggregateResponse) {
-    setAddedText(null); setItemsNotice(null); setVariantPricing(null); setItemsDraft(startItemsDraft(current));
+    addition.close(); setAddedText(null); setItemsNotice(null); setVariantPricing(null); setItemsDraft(startItemsDraft(current));
     void loadVariantPricing(current.items.map(item => item.variantId)).then(prices => { if (currentScope.current === scope) setVariantPricing(prices); });
   }
   /** How a saved edit ended: the stored total is named when it differs from the estimate the seller saw. */
@@ -704,8 +702,10 @@ function OrderDetail() {
   const failureText = () => {
     if (!failure) return null;
     if (failure.kind === "not_sent") return t("productSearch.notSaved");
-    return failure.code === "VARIANT_NOT_FOUND" ? t("productSearch.unavailable", { variant: triedVariant }) : t("productSearch.refused");
+    return failure.code === "VARIANT_NOT_FOUND" ? t("productSearch.unavailable", { variant: failure.label }) : t("productSearch.refused");
   };
+  // One block for the sheet and, with it closed, the card: a doubt, or else why the last press added nothing.
+  const additionStatus = doubtBlock ?? (failure ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{failureText()}</ThemedText> : null);
   const itemsDone = !itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
     ? t(`itemsEdit.${itemsNotice}`, { total: savedTotal }) : null;
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
@@ -758,7 +758,7 @@ function OrderDetail() {
         <OrderDetailProductsCard order={order} format={format} reasonContext={reasonContext} doubts={marks}
           onEdit={canEditItems && !itemsDraft ? () => startItemsEdit(order) : undefined} editDisabled={writeBusy || addition.blocked} lockedText={itemsLockedText} notice={itemsDone ?? addedText}
           photos={photos} add={canEditItems && canSell && !itemsDraft ? { disabled: writeBusy || addition.blocked, onPress: () => { setAddedText(null); setItemsNotice(null); addition.open(); } } : undefined}
-          addStatus={addition.sheetOpen ? null : doubtBlock}
+          addStatus={addition.sheetOpen ? null : additionStatus}
           editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} authorName={discountAuthor} discountLimit={discountLimit} onDiscountOpen={refreshDiscountLimit} format={(amount, currency) => money(amount, currency, locale)} /> : null}
           foot={orderReview ? <MessageChangesFoot rows={orderReview.messageRows} moreRows={orderReview.moreRows} locale={locale} namesProduct={order.items.length > 1}
             busy={undoing} disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} onUndo={askUndo} onMore={() => void showAllRows()} loadingMore={loadingRows} /> : null} />
@@ -823,8 +823,8 @@ function OrderDetail() {
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}
     {receiptViewer}
     {addition.sheetOpen ? <ProductSearchSheet place={{ orderId: order.id }} search={searchPicker} format={format} unavailable={addition.unavailable}
-      blocked={addition.blocked} saving={attempt?.kind === "saving"} onClose={addition.close} onAdd={(product, variant, quantity) => { setTriedVariant(variantLabel(product, variant)); void addition.add(variant.id, quantity); }}
-      status={doubtBlock ?? (failure ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{failureText()}</ThemedText> : null)} /> : null}
+      blocked={addition.blocked} saving={attempt?.kind === "saving"} onClose={addition.close} onAdd={(product, variant, quantity) => void addition.add(variant.id, quantity, variantLabel(product, variant))}
+      status={additionStatus} /> : null}
     {discountingOrder && itemsDraft && orderDiscountProducts ? <DiscountSheet target={{ kind: "order", products: orderDiscountProducts }} current={editedOrderDiscount} cap={itemsDiscountCap(itemsDraft, variantPricing, discountLimit, null)} format={format}
       onApply={discount => { setItemsDraft(withItemsDiscount(itemsDraft, null, discount)); setDiscountingOrder(false); }}
       onRemove={() => { setItemsDraft(withItemsDiscount(itemsDraft, null, null)); setDiscountingOrder(false); }} onClose={() => setDiscountingOrder(false)} /> : null}
