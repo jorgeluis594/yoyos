@@ -9,6 +9,8 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { applyChatActions } from "@core/src/features/orders/domain/chat-order";
+import type { PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import { undoMessageChanges, type UndoMessageChangesDependencies } from "@core/src/features/orders/application/undo-message-changes";
 import type { MessageRowSource } from "@core/src/features/orders/domain/order-review";
 
@@ -124,4 +126,23 @@ test("gives back the earlier changes the undone message had superseded, so their
   const { deps, releaseSupersededChanges } = dependencies(world);
   expect(await undoMessageChanges(input, access, deps)).toMatchObject({ success: true, data: { undone: true } });
   expect(releaseSupersededChanges).toHaveBeenCalledWith(input.orderId, messageId);
+});
+
+test("a choice ends the remembered ready without a notice and undo restores it", async () => {
+  const pending = pendingOf(1, -5);
+  const gorra = item(4, "Gorra", 1, 25);
+  const before = orderOf([item(3, "Polo", 1, 35)]);
+  const chosen = applyChatActions({ kind: "open", order: before, productIds: new Map() }, { pendings: [pending], readyRemembered: true },
+    [{ kind: "resolve_pending", pendingId: pending.id, item: gorra, productId: id(401) as ProductId, quantity: 1 as PositiveInteger }],
+    { newOrderId: () => id(1) as OrderId, newItemId: () => gorra.id, newPendingId: () => id(980) as ChatPendingId }, at, { maxItemQuantity: 9999 as PositiveInteger },
+    { number: 1042 as OrderNumber, companyId: access.companyId, branchId: id(3) as never, sellerId: access.userId, chatId, contactId: id(10) as never, buyer: { kind: "none" }, messageId });
+  expect(chosen).toMatchObject({ success: true, data: { pendings: { pendings: [], readyRemembered: false } } });
+
+  const resolutionId = id(700) as PendingResolutionId;
+  const world: World = { order: orderOf([item(3, "Polo", 1, 35), gorra]), pendings: { pendings: [], readyRemembered: false }, sellable: [],
+    stored: stored([change({ messageId: resolutionId, kind: "added", before: null, after: snapshotOf(gorra, 1) })], { messageId: resolutionId, pendingsBefore: [pending], resolution: { readyBefore: true } }) };
+  const { deps, saveChatPendings, markMessageUndone } = dependencies(world);
+  expect(await undoMessageChanges({ orderId: input.orderId, sourceId: resolutionId }, access, deps)).toMatchObject({ success: true, data: { resolutionId } });
+  expect(saveChatPendings).toHaveBeenCalledWith(chatId, expect.objectContaining({ readyRemembered: true }));
+  expect(markMessageUndone).not.toHaveBeenCalled();
 });

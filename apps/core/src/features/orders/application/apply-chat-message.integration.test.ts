@@ -1555,7 +1555,6 @@ test("a pending the buyer changed is refused and adds nothing", async () => {
 test("a variant a message added meanwhile is refused once and accepted after it is seen", async () => {
   const f = await fixture();
   try {
-    const catalog = await seedCatalog(f);
     const cap = f.variantIds[1]!;
     await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
     const unknown = await message(f, { text: "esa" });

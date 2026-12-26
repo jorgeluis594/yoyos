@@ -84,4 +84,8 @@ describe("lateAnswerOf", () => {
     expect(answer("L", [added(), newer], { items: [] })).toMatchObject({ resolutionId: newer.id });
     expect(answer("M", [added(), newer], { items: inOrder })).toMatchObject({ satisfied: true });
   });
+
+  test("a new product after a choice follows today's rules", () => {
+    expect(answer("una gorra", [added()], { decided: [addOf(id(21) as ProductId)] })).toEqual({ kind: "none" });
+  });
 });
