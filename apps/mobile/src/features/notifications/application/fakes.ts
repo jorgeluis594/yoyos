@@ -25,8 +25,8 @@ export function createFakeGateway(initial: NoticePermission = "granted", token =
   return { gateway, state, emitResponse, emitReceived };
 }
 
-export function createFakeStore(initial: Partial<{ registration: StoredRegistration; pending: string; prompted: boolean; handledResponse: string }> = {}) {
-  const state = { registration: initial.registration ?? null as StoredRegistration | null, pending: initial.pending ?? null as string | null, prompted: initial.prompted ?? false, handledResponse: initial.handledResponse ?? null as string | null };
+export function createFakeStore(initial: Partial<{ registration: StoredRegistration; pending: string; prompted: boolean; handledResponses: string[] }> = {}) {
+  const state = { registration: initial.registration ?? null as StoredRegistration | null, pending: initial.pending ?? null as string | null, prompted: initial.prompted ?? false, handledResponses: initial.handledResponses ?? [] };
   const store: NoticeStore = {
     readRegistration: async () => state.registration,
     writeRegistration: async (registration) => { state.registration = registration; },
@@ -36,8 +36,8 @@ export function createFakeStore(initial: Partial<{ registration: StoredRegistrat
     clearPendingUnregister: async () => { state.pending = null; },
     wasPrompted: async () => state.prompted,
     markPrompted: async () => { state.prompted = true; },
-    readHandledResponse: async () => state.handledResponse,
-    writeHandledResponse: async (id) => { state.handledResponse = id; },
+    readHandledResponses: async () => [...state.handledResponses],
+    addHandledResponse: async (id) => { state.handledResponses.push(id); },
   };
   return { store, state };
 }

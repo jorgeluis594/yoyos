@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { NoticeStore, StoredRegistration } from "../application/ports";
 
 export type SecureValueStorage = Readonly<{
@@ -10,12 +11,22 @@ const registrationKey = "yoyos_notice_registration";
 const pendingKey = "yoyos_notice_pending_unregister";
 const promptedKey = "yoyos_notice_prompted";
 const handledKey = "yoyos_notice_handled";
+const handledLimit = 50;
+const handledSchema = z.array(z.string());
 
-/** Secure storage of the last registration, the pending unregister token, the once-per-installation prompt flag and the last opened tap. */
+/** Secure storage of the last registration, the pending unregister token, the once-per-installation prompt flag and the latest opened taps. */
 export function createNoticeStore(storage: SecureValueStorage): NoticeStore {
   const read = async (key: string) => { try { return await storage.getItemAsync(key); } catch { return null; } };
   const write = async (key: string, value: string) => { try { await storage.setItemAsync(key, value); } catch { /* the next check registers again */ } };
   const remove = async (key: string) => { try { await storage.deleteItemAsync(key); } catch { /* nothing to clear */ } };
+  const readHandled = async (): Promise<readonly string[]> => {
+    try {
+      const parsed = handledSchema.safeParse(JSON.parse((await read(handledKey)) ?? "[]"));
+      return parsed.success ? parsed.data : [];
+    } catch { return []; }
+  };
+  // One after another, so two quick taps do not overwrite each other.
+  let adding = Promise.resolve();
   return {
     readRegistration: async () => {
       const raw = await read(registrationKey);
@@ -32,7 +43,10 @@ export function createNoticeStore(storage: SecureValueStorage): NoticeStore {
     clearPendingUnregister: () => remove(pendingKey),
     wasPrompted: async () => (await read(promptedKey)) === "1",
     markPrompted: () => write(promptedKey, "1"),
-    readHandledResponse: () => read(handledKey),
-    writeHandledResponse: (id) => write(handledKey, id),
+    readHandledResponses: readHandled,
+    addHandledResponse: (id) => {
+      adding = adding.then(async () => write(handledKey, JSON.stringify([...(await readHandled()), id].slice(-handledLimit))));
+      return adding;
+    },
   };
 }

@@ -127,14 +127,17 @@ test("says a tapped notice is unhandled until it has been opened", async () => {
   expect(await controller.hasUnhandledResponse()).toBe(false);
 });
 
-test("does not open again a tap opened before the JavaScript restarted", async () => {
+test("does not open again any tap opened before the JavaScript restarted", async () => {
   const { controller, gateway, store } = setup();
-  gateway.state.last = { id: "n1", data: data() };
+  gateway.state.last = { id: "a", data: data() };
   controller.watchResponses(() => {});
   await settled();
-  expect(store.state.handledResponse).toBe("n1");
+  gateway.emitResponse({ id: "b", data: data() });
+  await settled();
+  expect(store.state.handledResponses).toEqual(["a", "b"]);
 
-  // A new runtime: its own memory, the same storage and the same tap handed over by the library.
+  // A new runtime: its own memory, the same storage. The library hands over the tap that
+  // launched the app, which is the oldest one.
   const restarted = createNoticesController({
     gateway: gateway.gateway, store: store.store, api: createFakeApi().api, platform: "android",
     readSessionId: async () => "session-1", locale: () => "es", confirm: async () => true,
@@ -142,10 +145,11 @@ test("does not open again a tap opened before the JavaScript restarted", async (
   expect(await restarted.hasUnhandledResponse()).toBe(false);
   const opened: unknown[] = [];
   restarted.watchResponses((destination) => opened.push(destination));
-  gateway.emitResponse({ id: "n1", data: data() });
+  gateway.emitResponse({ id: "a", data: data() });
+  gateway.emitResponse({ id: "b", data: data() });
   await settled();
   expect(opened).toEqual([]);
-  gateway.emitResponse({ id: "n2", data: data() });
+  gateway.emitResponse({ id: "c", data: data() });
   await settled();
   expect(opened).toEqual([data()]);
 });

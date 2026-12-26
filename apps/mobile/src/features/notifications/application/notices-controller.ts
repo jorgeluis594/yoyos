@@ -41,8 +41,8 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
   let session: NoticeSession = null;
   const handled = new Set<string>();
   // Read once, before this run opens any: what an earlier run of the JavaScript opened.
-  let openedEarlier: Promise<string | null> | undefined;
-  const readOpenedEarlier = () => openedEarlier ??= store.readHandledResponse();
+  let openedEarlier: Promise<readonly string[]> | undefined;
+  const readOpenedEarlier = () => openedEarlier ??= store.readHandledResponses();
   return {
     session: () => session,
     setSession: (next) => { session = next; },
@@ -61,11 +61,11 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
       let active = true;
       const handle = (response: { id: string; data: unknown }) => {
         void readOpenedEarlier().then((earlier) => {
-          if (!active || response.id === earlier || handled.has(response.id)) return;
+          if (!active || earlier.includes(response.id) || handled.has(response.id)) return;
           const destination = parseNoticeDestination(response.data);
           if (destination === null) return;
           handled.add(response.id);
-          void store.writeHandledResponse(response.id);
+          void store.addHandledResponse(response.id);
           listener(destination);
         });
       };
@@ -78,7 +78,7 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
       // and neither does a notice that opens nothing.
       const response = await gateway.lastResponse().catch(() => null);
       if (response === null || parseNoticeDestination(response.data) === null) return false;
-      return response.id !== await readOpenedEarlier() && !handled.has(response.id);
+      return !(await readOpenedEarlier()).includes(response.id) && !handled.has(response.id);
     },
     watchArrivals: (listener) => gateway.onReceived((data) => {
       const destination = parseNoticeDestination(data);
