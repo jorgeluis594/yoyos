@@ -139,17 +139,22 @@ export async function findSellableVariantStock(scope: StockScope, variantIds: re
   }
 }
 
-/** `inStock` keeps the products with at least one active variant in stock, still shown with all their active variants. */
-export async function searchSaleCatalog(scope: StockScope, search: string, variantIds?: readonly string[], filter: Readonly<{ inStock: boolean }> = { inStock: false }) {
+/** What the sale catalog is asked for: a search by name, or some variants or products by id. */
+type SaleCatalogRead = Readonly<{ scope: StockScope; search: string; variantIds?: readonly string[]; productIds?: readonly string[]; inStock: boolean;
+  /** The picker of the app: without hidden products, and with each product's first photo. */
+  picker: boolean }>;
+
+async function readSaleProducts({ scope, search, variantIds, productIds: onlyIds, inStock, picker }: SaleCatalogRead) {
   try {
     const variantFilter = { status: "active" as const, ...(variantIds ? { id: { in: [...variantIds] } } : {}) };
-    const productVariantFilter = filter.inStock ? { ...variantFilter, stocks: { some: { quantity: { gt: 0 }, warehouseId: { in: [...scope] } } } } : variantFilter;
+    const productVariantFilter = inStock ? { ...variantFilter, stocks: { some: { quantity: { gt: 0 }, warehouseId: { in: [...scope] } } } } : variantFilter;
+    const byId = variantIds !== undefined || onlyIds !== undefined;
     const { rows, attributes } = await withinReadSnapshot(async () => {
-      const rows = await prisma.product.findMany({ where: { status: "active", variants: { some: productVariantFilter }, ...(variantIds
-        ? {}
-        : { name: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const } }) },
-        orderBy: { name: "asc" }, ...(variantIds ? {} : { take: catalogResultLimit }),
-        include: { variants: { where: variantFilter, include: { stocks: { where: { warehouseId: { in: [...scope] } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
+      const rows = await prisma.product.findMany({ where: { status: "active", variants: { some: productVariantFilter }, ...(picker ? { hidden: false } : {}),
+        ...(onlyIds ? { id: { in: [...onlyIds] } } : variantIds ? {} : { name: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const } }) },
+        orderBy: { name: "asc" }, ...(byId ? {} : { take: catalogResultLimit }),
+        include: { ...(picker ? { photos: { where: { position: 0 }, select: { imageId: true } } } : {}),
+          variants: { where: variantFilter, include: { stocks: { where: { warehouseId: { in: [...scope] } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
       const productIds = rows.map((row) => row.id);
       const bySavedOrder = await savedVariantOrder(productIds);
       return { rows: rows.map((row) => ({ ...row, variants: [...row.variants].sort(bySavedOrder) })), attributes: await loadAttributesOfProducts(productIds, true) };
@@ -164,16 +169,28 @@ export async function searchSaleCatalog(scope: StockScope, search: string, varia
       log.error({ event: "invalid_stored_volume_price", variantId: invalidTier.id, stage: "sale_catalog" }, "invalid_stored_volume_price");
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
     }
-    return ok(rows.map((row) => ({ id: row.id, name: row.name, currency: row.currency,
+    return ok(rows.map((row) => ({ product: { id: row.id, name: row.name, currency: row.currency,
       variants: row.variants.map((variant) => ({ id: variant.id, attributes: { ...attributes.get(variant.id) }, sku: variant.sku,
         price: variant.salePrice.toNumber(), stock: Number(unitsOf(variant.stocks)),
-        volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) })));
+        volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) },
+      imageId: row.photos?.[0]?.imageId ?? null })));
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_search_sale_catalog", err: cause }, "unable_to_search_sale_catalog");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to search catalog" });
   }
 }
+
+/** `inStock` keeps the products with at least one active variant in stock, still shown with all their active variants. */
+export async function searchSaleCatalog(scope: StockScope, search: string, variantIds?: readonly string[], filter: Readonly<{ inStock: boolean }> = { inStock: false }) {
+  const found = await readSaleProducts({ scope, search, variantIds, inStock: filter.inStock, picker: false });
+  return found.success ? ok(found.data.map(({ product }) => product)) : found;
+}
+
+/** The picker view of the sale catalog: the first products that match the search, or the given ones. */
+export type PickerCatalogQuery = Readonly<{ search: string }> | Readonly<{ productIds: readonly ProductId[] }>;
+export const searchPickerCatalog = (scope: StockScope, query: PickerCatalogQuery) =>
+  readSaleProducts({ scope, search: "search" in query ? query.search : "", ...("productIds" in query ? { productIds: query.productIds } : {}), inStock: false, picker: true });
 
 /** The product of each variant, in one query; a variant that does not exist is simply absent from the map. */
 export async function findProductIdsOfVariants(variantIds: readonly VariantId[]) {

@@ -1,4 +1,4 @@
-export { findSellableVariants, findSellableVariantsByQrCodes, findProductIdsOfVariants, findVariantStock, findSellableVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products/infrastructure/order-stock";
+export { findSellableVariants, findSellableVariantsByQrCodes, findProductIdsOfVariants, findVariantStock, findSellableVariantStock, searchSaleCatalog, findVariantPricing, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
 export { deductStockBulk, lockVariantStock, restoreStockBulk } from "@core/src/features/products/stock-writer";
 export { findProductNoticeNames } from "@core/src/features/products/infrastructure/product-notice-names";
 

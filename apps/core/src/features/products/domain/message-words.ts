@@ -1,3 +1,5 @@
+import { messageWords } from "@core/src/shared/domain/message-words";
+
 /** Limits of the message candidate search (technical design §5.3). */
 export type TextMatchLimits = Readonly<{
   /** Sellable products returned. */
@@ -22,8 +24,7 @@ const minWordLength = 3;
  * Character-level work only (no accents, no case, split on non-alphanumerics), never morphology or word lists.
  */
 export function searchedWords(text: string): readonly string[] {
-  const words = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => [...word].length >= minWordLength);
+  const words = messageWords(text).filter((word) => [...word].length >= minWordLength);
   return [...new Set(words)].sort((left, right) => [...right].length - [...left].length);
 }
 

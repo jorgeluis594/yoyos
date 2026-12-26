@@ -6,27 +6,15 @@ import type { orderCatalogSchema } from "@shared/contracts/orders";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { Input } from "@mobile/components/ui/input";
-import { ListRow } from "@mobile/components/ui/list-row";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { priceLine } from "@shared/discounts";
+import { ProductResults } from "@mobile/features/orders/presentation/product-results";
+import { variantPrice } from "@mobile/features/orders/domain/variant-choice";
 import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Product = z.infer<typeof orderCatalogSchema>[number];
 type Variant = Product["variants"][number];
-/** The price of one unit of a variant with the product's promotions. */
-function promotedPrice(product: Product, variant: Variant) {
-  const regular = { amount: variant.price, currency: product.currency };
-  return { regular, reduced: priceLine({ regularUnitPrice: regular, promotions: product.promotions ?? [], manual: null }).unitPrice };
-}
-
-/** The variant with the lowest price now, when a promotion lowers it. */
-function promotedProduct(product: Product) {
-  const [lowest] = product.variants.map(variant => promotedPrice(product, variant)).sort((a, b) => a.reduced.amount - b.reduced.amount);
-  return lowest && lowest.reduced.amount < lowest.regular.amount ? lowest : null;
-}
-
 type Props = {
   visible: boolean;
   search: string;
@@ -65,14 +53,13 @@ export function ProductPickerSheet({ visible, search, loading, catalog, selected
             {selected.variants.map(variant => <View key={variant.id} style={styles.variant}>
               <View style={styles.flex}>
                 <ThemedText type="smallBold">{Object.entries(variant.attributes).map(([key, value]) => `${key}: ${value}`).join(" · ") || variant.sku || t('variant')}</ThemedText>
-                <DiscountPrice before={promotedPrice(selected, variant).regular} after={promotedPrice(selected, variant).reduced}
+                <DiscountPrice before={variantPrice({ ...selected, photoUrl: null }, variant).regular} after={variantPrice({ ...selected, photoUrl: null }, variant).reduced}
                   format={value => format(value.amount, value.currency)} suffix={` · ${t('stockCount', { count: variant.stock })}`} plainColor="textSecondary" />
               </View>
               <Button variant="secondary" disabled={addedVariantIds.includes(variant.id)} onPress={() => onAdd(selected, variant)}>{t('add')}</Button>
             </View>)}
-          </View> : catalog.length ? catalog.map(product => { const promoted = promotedProduct(product); return <ListRow key={product.id} title={product.name}
-            description={t('variantCount', { count: product.variants.length })} onPress={() => onSelect(product)}
-            trailing={promoted ? <DiscountPrice before={promoted.regular} after={promoted.reduced} format={value => format(value.amount, value.currency)} /> : undefined} />; })
+          </View> : catalog.length ? <ProductResults products={catalog} onSelect={onSelect} row={(product, promoted) => ({ description: t('variantCount', { count: product.variants.length }),
+            trailing: promoted ? <DiscountPrice before={promoted.regular} after={promoted.reduced} format={value => format(value.amount, value.currency)} /> : undefined })} />
             : <ScreenState status={search ? "no-results" : "empty"} title={search ? t('noProductsFound') : t('noProductsAvailable')} />}
         </ScrollView>
         {error ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.error, { color: theme.error }]}>{error}</ThemedText> : null}

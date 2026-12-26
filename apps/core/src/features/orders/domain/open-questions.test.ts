@@ -55,6 +55,19 @@ describe("openQuestionsOf", () => {
     expect(openQuestionsOf(outcomes, facts({ orders: new Map(), lastRequestAt: after }))).toEqual([]);
   });
 
+  test("a resolved message keeps the question without pending only while another of its products is unrecognized and no later request came", () => {
+    const outcomes: ChatMessageOutcomes = [{ kind: "not_identified", source: "photo", identification: null, silent: false }, { kind: "questions", questions: [question] }];
+    const resolved = (overrides: Partial<OpenQuestionFacts>) => openQuestionsOf(outcomes, facts({ orders: new Map(), resolved: true, ...overrides }));
+    expect(resolved({ unrecognizedAlive: true })).toEqual([question]);
+    expect(resolved({})).toEqual([]);
+    expect(resolved({ unrecognizedAlive: true, lastRequestAt: after })).toEqual([]);
+  });
+
+  test("a question whose named pending is gone stays while a product of the message is unrecognized", () => {
+    const outcomes: ChatMessageOutcomes = [{ kind: "pending_created", pendingId }, { kind: "questions", questions: [question] }];
+    expect(openQuestionsOf(outcomes, facts({ unrecognizedAlive: true }))).toEqual([question]);
+  });
+
   test("the order a new order replaced does not close the question", () => {
     const previousOrderId = "44444444-4444-4444-8444-444444444444" as OrderId;
     const outcomes: ChatMessageOutcomes = [{ kind: "new_order_after_closed", orderId, previousOrderId }, { kind: "questions", questions: [question] }];

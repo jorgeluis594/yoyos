@@ -3,12 +3,14 @@ import { err, ok } from "@shared/functional";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChangeSeq, OrderItemChange, OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { applyChatActions } from "@core/src/features/orders/domain/chat-order";
+import type { PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import { undoMessageChanges, type UndoMessageChangesDependencies } from "@core/src/features/orders/application/undo-message-changes";
 import type { MessageRowSource } from "@core/src/features/orders/domain/order-review";
 
@@ -31,7 +33,7 @@ const snapshotOf = (entry: OrderItem, position: number) => ({ itemId: entry.id, 
   quantity: entry.quantity, unitPrice: entry.unitPrice, mentionedPrice: null, position });
 const change = (overrides: Partial<OrderItemChange> & Pick<OrderItemChange, "kind" | "before" | "after">): OrderItemChange => ({ id: id(900) as OrderItemChangeId, orderId: id(1) as OrderId, messageId,
   position: 0, seq: 1 as ChangeSeq, decision: { kind: "applied" }, quoteId: null, supersededBy: null, reviewId: null, verdict: null, createdAt: at, ...overrides });
-const pendingOf = (n: number, minutes: number): ChatPending => ({ id: id(300 + n) as ChatPendingId, subject: { kind: "variant", productId: id(400 + n) as ProductId }, known: {}, quantity: 1 as PositiveInteger,
+const pendingOf = (n: number, minutes: number): StoredChatPending => ({ id: id(300 + n) as ChatPendingId, subject: { kind: "variant", productId: id(400 + n) as ProductId }, known: {}, quantity: 1 as PositiveInteger,
   price: null, order: null, lastChangedAt: new Date(at.getTime() + minutes * 60_000), sourceMessageId: id(500 + n) as ChatMessageId, requestId: id(300 + n) as ChatPendingId, doubt: null,
   pointSince: new Date(at.getTime() + minutes * 60_000), acknowledgedAt: null });
 
@@ -46,11 +48,11 @@ function dependencies(world: World, overrides: Partial<UndoMessageChangesDepende
   const saveSellerActedAt = vi.fn<UndoMessageChangesDependencies["saveSellerActedAt"]>(async () => { writes.push("acted"); return ok(null); });
   const deps: UndoMessageChangesDependencies = { transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(world.order),
     findChatPendingsForUpdate: async () => ok(world.pendings), findMessageChanges: async () => ok(world.stored), findLaterChanges: async () => ok([]),
-    findSellableVariants: async () => ok(world.sellable), saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt,
+    findSellableVariants: async () => ok(world.sellable), findAnsweredUnrecognized: async () => ok([]), clearUnrecognizedAnswered: async () => ok(null), markResolutionUndone: async () => ok(null), saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt,
     clock: () => at, newItemId: () => id(990) as OrderItemId, pendingTtlMs: 7 * 86_400_000, ...overrides };
   return { deps, writes, saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt };
 }
-const input = { orderId: id(1) as OrderId, messageId };
+const input = { orderId: id(1) as OrderId, sourceId: messageId };
 const stored = (changes: readonly OrderItemChange[], rest: Partial<MessageRowSource> = {}): MessageRowSource =>
   ({ messageId, at, undoneAt: null, changes, pendingsBefore: [], pendingsAfter: [], ...rest });
 const sellable = (entry: OrderItem): SellableVariant => ({ variantId: entry.variantId, productName: entry.productName, variantAttributes: {}, sku: null, unitPrice: money(39), available: 9, volumePrices: [] });
@@ -124,4 +126,23 @@ test("gives back the earlier changes the undone message had superseded, so their
   const { deps, releaseSupersededChanges } = dependencies(world);
   expect(await undoMessageChanges(input, access, deps)).toMatchObject({ success: true, data: { undone: true } });
   expect(releaseSupersededChanges).toHaveBeenCalledWith(input.orderId, messageId);
+});
+
+test("a choice ends the remembered ready without a notice and undo restores it", async () => {
+  const pending = pendingOf(1, -5);
+  const gorra = item(4, "Gorra", 1, 25);
+  const before = orderOf([item(3, "Polo", 1, 35)]);
+  const chosen = applyChatActions({ kind: "open", order: before, productIds: new Map() }, { pendings: [pending], readyRemembered: true },
+    [{ kind: "resolve_pending", pendingId: pending.id, item: gorra, productId: id(401) as ProductId, quantity: 1 as PositiveInteger }],
+    { newOrderId: () => id(1) as OrderId, newItemId: () => gorra.id, newPendingId: () => id(980) as ChatPendingId }, at, { maxItemQuantity: 9999 as PositiveInteger },
+    { number: 1042 as OrderNumber, companyId: access.companyId, branchId: id(3) as never, sellerId: access.userId, chatId, contactId: id(10) as never, buyer: { kind: "none" }, messageId });
+  expect(chosen).toMatchObject({ success: true, data: { pendings: { pendings: [], readyRemembered: false } } });
+
+  const resolutionId = id(700) as PendingResolutionId;
+  const world: World = { order: orderOf([item(3, "Polo", 1, 35), gorra]), pendings: { pendings: [], readyRemembered: false }, sellable: [],
+    stored: stored([change({ messageId: resolutionId, kind: "added", before: null, after: snapshotOf(gorra, 1) })], { messageId: resolutionId, pendingsBefore: [pending], resolution: { readyBefore: true } }) };
+  const { deps, saveChatPendings, markMessageUndone } = dependencies(world);
+  expect(await undoMessageChanges({ orderId: input.orderId, sourceId: resolutionId }, access, deps)).toMatchObject({ success: true, data: { resolutionId } });
+  expect(saveChatPendings).toHaveBeenCalledWith(chatId, expect.objectContaining({ readyRemembered: true }));
+  expect(markMessageUndone).not.toHaveBeenCalled();
 });

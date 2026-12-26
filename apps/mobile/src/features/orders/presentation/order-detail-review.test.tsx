@@ -4,6 +4,7 @@ import { act, configure, fireEvent, render, waitFor, within } from "@testing-lib
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
 import { MenuView as mockMenuView } from "@mobile/features/orders/testing/menu-mock";
+import { ChatOfMessageProvider } from "@mobile/features/orders/presentation/chat-of-message";
 import OrderDetailScreen from "@mobile/features/orders/presentation/order-detail-screen";
 import { emptyReview, fixtureId, reviewChange, reviewLine } from "@mobile/features/orders/testing/order-review-fixtures";
 
@@ -22,13 +23,14 @@ const mockRecord = jest.fn();
 const mockEditItems = jest.fn();
 const mockFindPrices = jest.fn();
 const mockClear = jest.fn();
+const mockNavigate = jest.fn();
 let mockOrder: OrderAggregateResponse;
 jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 let mockUuid = 0;
 jest.mock("expo-crypto", () => ({ randomUUID: () => `00000000-0000-4000-8000-${String(1000 + ++mockUuid).padStart(12, "0")}` }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }), useNavigation: () => ({ dispatch: jest.fn() }),
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn(), navigate: mockNavigate }), useNavigation: () => ({ dispatch: jest.fn() }),
   useLocalSearchParams: () => ({ id: mockOrderId }),
   useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
@@ -154,6 +156,24 @@ test("Deshacer mensaje is disabled while the review has corrections and enabled 
   expect(modal.getByLabelText("Cantidad de Polera gris").props.value).toBe("1");
   expect(modal.getByRole("button", { name: "Deshacer mensaje" }).props.accessibilityState.disabled).toBe(false);
   expect(modal.queryByRole("button", { name: "Descartar correcciones" })).toBeNull();
+});
+
+test("Ir al chat from a review with corrections asks to discard them first", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  showReview(doubtfulReview({ points: [{ ...pointFor, messageId: fixtureId(302) }] }));
+  const screen = render(<ChatOfMessageProvider value={async () => "chat-1"}><OrderDetailScreen /></ChatOfMessageProvider>);
+  fireEvent.press(await screen.findByRole("button", { name: "Copiar enlace" }));
+  await screen.findByText("Revisa el pedido #1001");
+  const modal = within(screen.getByTestId("order-review-modal"));
+  fireEvent.changeText(modal.getByLabelText("Cantidad de Polera gris"), "3");
+  fireEvent.press(await modal.findByRole("button", { name: "Ir al chat" }));
+  expect(alert).toHaveBeenCalledWith("¿Descartar los cambios?", undefined, expect.anything(), expect.anything());
+  expect(mockNavigate).not.toHaveBeenCalled();
+  const discard = alert.mock.calls.at(-1)![2]!.find((button) => button.style === "destructive")!;
+  act(() => discard.onPress!());
+  expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/whatsapp/chats/[chatId]", params: { chatId: "chat-1", noticeMessageId: fixtureId(302) } });
+  expect(screen.queryByTestId("order-review-modal")).toBeNull();
+  alert.mockRestore();
 });
 
 test("the review does not offer Deshacer mensaje for a doubtful change whose message is not among the loaded rows", async () => {

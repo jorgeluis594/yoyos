@@ -12,6 +12,8 @@ import { ProductDraftProvider } from '@/features/products/presentation/draft-gua
 import { OrderDraftProvider } from '@mobile/features/orders/presentation/order-draft-guard';
 import { PendingOrderSyncProvider } from '@mobile/features/orders/presentation/pending-order-sync-provider';
 import { ToastProvider } from '@mobile/components/ui/toast';
+import { findChatOfMessage } from '@mobile/composition/chat-of-message';
+import { ChatOfMessageProvider } from '@mobile/features/orders/presentation/chat-of-message';
 import { AccessGate } from '@/composition/access-gate';
 import { appUpdates } from '@mobile/features/app-updates/composition';
 import { UpdateOnOpen } from '@mobile/features/app-updates/presentation/update-on-open';
@@ -48,7 +50,7 @@ function TabLayout() {
       {/* Dark icons on the light theme, light icons on the dark one: the system default is not set by the app theme. */}
       <StatusBar barStyle={colorScheme === 'dark' ? 'light-content' : 'dark-content'} />
       <AnimatedSplashOverlay />
-      <ToastProvider><ProductDraftProvider><OrderDraftProvider><AccessProvider operations={auth}><PrintProvider><DispatchPrintProvider><PendingOrderSyncProvider><AccessGate /></PendingOrderSyncProvider></DispatchPrintProvider></PrintProvider></AccessProvider></OrderDraftProvider></ProductDraftProvider></ToastProvider>
+      <ToastProvider><ChatOfMessageProvider value={findChatOfMessage}><ProductDraftProvider><OrderDraftProvider><AccessProvider operations={auth}><PrintProvider><DispatchPrintProvider><PendingOrderSyncProvider><AccessGate /></PendingOrderSyncProvider></DispatchPrintProvider></PrintProvider></AccessProvider></OrderDraftProvider></ProductDraftProvider></ChatOfMessageProvider></ToastProvider>
     </ThemeProvider>
   );
 }

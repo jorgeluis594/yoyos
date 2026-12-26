@@ -8,7 +8,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
 import type { StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
-import { pendingLife, type ChatPending, type ChatPendings, type LastIncomingPhoto, type PendingLife } from "@core/src/features/orders/domain/chat-pendings";
+import { pendingLife, recognizedPendings, type StoredChatPending, type ChatPendings, type LastIncomingPhoto, type PendingLife } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { capContextText, fitReadingInput, type BudgetCut, type ReadingBudgets } from "@core/src/features/orders/domain/reader/budgets";
@@ -39,8 +39,8 @@ export type LoadReadingContextDependencies = Readonly<{
 export type ReadingContextData = Readonly<{
   /** The chat's order, as the caller read it. */
   target: ChatOrderTarget;
-  /** The chat's pendings split into those alive and those that ended. */
-  life: PendingLife;
+  /** The chat's recognized pendings split into those alive and those that ended. */
+  life: PendingLife<StoredChatPending>;
   /** The bounded input of the three stages. */
   input: ReadingInput;
   /** The message each context ref stands for, only for the context the input keeps. */
@@ -77,7 +77,7 @@ function missingOf(product: ProductForReading, known: Readonly<Record<string, st
   });
 }
 
-function pendingsOf(alive: readonly ChatPending[], products: ReadonlyMap<ProductId, ProductForReading>): readonly ReadingPending[] {
+function pendingsOf(alive: readonly StoredChatPending[], products: ReadonlyMap<ProductId, ProductForReading>): readonly ReadingPending[] {
   return alive.map((pending, index) => {
     const productIds = pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates;
     const listed = productIds.flatMap((id) => (products.has(id) ? [products.get(id)!] : []));
@@ -91,7 +91,7 @@ function pendingsOf(alive: readonly ChatPending[], products: ReadonlyMap<Product
  * The pendings that ended within the context window (last changed since `since`), numbered after the alive ones;
  * the stored set holds each one until this message is applied.
  */
-function endedPendingsOf(life: PendingLife, stored: readonly ChatPending[], products: ReadonlyMap<ProductId, ProductForReading>, firstNumber: number, since: Date): readonly ReadingEndedPending[] {
+function endedPendingsOf(life: PendingLife, stored: readonly StoredChatPending[], products: ReadonlyMap<ProductId, ProductForReading>, firstNumber: number, since: Date): readonly ReadingEndedPending[] {
   const byId = new Map(stored.map((pending) => [pending.id, pending] as const));
   const recent = life.ended.flatMap(({ id, reason }) => {
     const pending = byId.get(id);
@@ -119,9 +119,11 @@ async function openedSinceOf(deps: LoadReadingContextDependencies, chatId: ChatI
  * the outcome of the latest incoming photo of the window, the order lines and the alive pendings, with short refs, under the stage input budget.
  * All reads are outside the message transaction.
  */
-export async function loadReadingContext(deps: LoadReadingContextDependencies, message: ReadingMessage, target: ChatOrderTarget, pendings: ChatPendings,
+export async function loadReadingContext(deps: LoadReadingContextDependencies, message: ReadingMessage, target: ChatOrderTarget, stored: ChatPendings,
   photoMemory: LastIncomingPhoto | null): Promise<Result<ReadingContextData, LoadReadingContextError>> {
   const { budgets } = deps;
+  // Unrecognized products are never part of what the stages read.
+  const pendings = { ...stored, pendings: recognizedPendings(stored.pendings) };
   const found = await deps.findRecentChatMessages({ chatId: message.chatId, anchor: message.sentAt ?? message.receivedAt, messageId: message.id,
     limit: budgets.contextMessages, windowHours: budgets.contextHours });
   if (!found.success) return found;

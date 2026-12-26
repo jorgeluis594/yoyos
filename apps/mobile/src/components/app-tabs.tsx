@@ -1,8 +1,9 @@
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 
+import { isConversationPath } from '@mobile/components/conversation-path';
 import { Colors } from '@mobile/constants/theme';
 import { showConfirmation } from '@mobile/components/ui/show-confirmation';
 import { useProductDraft } from '@mobile/features/products/presentation/draft-guard';
@@ -34,6 +35,7 @@ export default function AppTabs() {
 
   return (
     <NativeTabs
+      hidden={isConversationPath(pathname)}
       backgroundColor={colors.background}
       tintColor={colors.primary}
       iconColor={{ default: colors.textSecondary, selected: colors.primary }}
@@ -54,7 +56,7 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>{t('orders')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="bag" md="shopping_bag" />
       </NativeTabs.Trigger> : null}
-      {viewsOrders ? <NativeTabs.Trigger name="whatsapp" disabled={dirty || orderDraft.dirty} listeners={{ tabPress: tabPress('/whatsapp') }}>
+      {viewsOrders ? <NativeTabs.Trigger name="whatsapp" disableAutomaticContentInsets={Platform.OS === 'android'} disabled={dirty || orderDraft.dirty} listeners={{ tabPress: tabPress('/whatsapp') }}>
         <NativeTabs.Trigger.Label>{t('whatsappNav')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="message" md="chat" />
       </NativeTabs.Trigger> : null}

@@ -4,7 +4,7 @@ import type { CancelledOrderState, CancellationOrderState, CancellationRequestEr
 import { cancelOrderParamsSchema, cancelOrderResponseSchema, cancelOrderErrorSchema } from "@shared/contracts/orders";
 import { orderCustomerResponseSchema } from "@shared/contracts/customers";
 import { checkoutLinkSchema } from "@shared/contracts/order-checkout";
-import { editOrderItemsErrorSchema, editOrderItemsRequestSchema, editOrderItemsResponseSchema, type EditOrderItemsRequest, type EditOrderItemsResponse } from "@shared/contracts/order-items-edit";
+import { addOrderItemRequestSchema, orderItemPhotosResponseSchema, type AddOrderItemRequest, editOrderItemsErrorSchema, editOrderItemsRequestSchema, editOrderItemsResponseSchema, type EditOrderItemsRequest, type EditOrderItemsResponse } from "@shared/contracts/order-items-edit";
 import { orderLinkMessageResponseSchema, type OrderLinkMessage } from "@shared/contracts/order-link-message";
 import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orderReviewErrorSchema, orderReviewResponseSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewResponse } from "@shared/contracts/order-review";
 import { undoMessageErrorSchema, undoMessageResponseSchema, type UndoMessageResponse } from "@shared/contracts/order-message-undo";
@@ -13,7 +13,7 @@ import { z } from "zod";
 import { sameOptionalMoney, type Money } from "@shared/money";
 import { discountLimitSchema, freeDeliveryLostDetails, orderDiscountsHeader, sellerDiscountLimitDetails, type DiscountLimitResponse } from "@shared/contracts/order-discounts";
 import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderAggregateSchema, orderApiErrorSchema,
-  orderCatalogSchema, variantPricesResponseSchema, changeOrderDeliveryRequestSchema, type ChangeOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
+  orderCatalogSchema, pickerCatalogSchema, variantPricesResponseSchema, changeOrderDeliveryRequestSchema, type ChangeOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
   rejectPaymentSchema, orderPaymentMethodsResponseSchema, type OrderPaymentMethodsResponse, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
@@ -27,8 +27,11 @@ import { maxOrderLines } from "@shared/orders-edit";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
+import type { PickerPlace, PickerProduct } from "@mobile/features/orders/domain/variant-choice";
 import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
+/** One product added from the order detail, with the id of its attempt. */
+export type AddOrderItemInput = Omit<AddOrderItemRequest, "version">;
 /** The final lines of the order and the items revision they were edited from. */
 export type EditOrderItemsInput = Omit<EditOrderItemsRequest, "version">;
 export type ConfirmOrderReviewInput = Omit<ConfirmOrderReviewRequest, "version">;
@@ -411,6 +414,23 @@ export function createOrderApi(send: Request) {
         return err({ code: "INVALID_INPUT", message: "Invalid variant IDs" });
       const found = await response(await request(`/api/orders/variant-prices?${new URLSearchParams({ variantIds: variantIds.join(",") })}`), variantPricesResponseSchema, "catalog");
       return found.success ? ok(new Map(found.data.map(({ variantId, salePrice, volumePrices }) => [variantId, { salePrice, volumePrices }]))) : found;
+    },
+    /** The picker of the app: offered products with their photo and the stock of the place. */
+    searchPickerCatalog: async (search: string, place: PickerPlace): Promise<Result<readonly PickerProduct[], OrderRequestError>> =>
+      response(await request(`/api/orders/catalog?${new URLSearchParams({ view: "picker", search, ..."orderId" in place ? { orderId: place.orderId } : { newChatOrder: "true" } })}`), pickerCatalogSchema, "catalog"),
+    addOrderItem: async (orderId: string, input: AddOrderItemInput): Promise<Result<EditOrderItemsResponse, OrderRequestError>> => {
+      const parsed = addOrderItemRequestSchema.safeParse({ version: 1, ...input });
+      if (!z.uuid().safeParse(orderId).success || !parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid addition" });
+      const raw = await request(`/api/orders/${orderId}/items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.data) });
+      if (!raw.success) return err(itemsEditError(raw.error));
+      const saved = editOrderItemsResponseSchema.safeParse(raw.data);
+      return saved.success && saved.data.order.id === orderId ? ok(saved.data) : err({ code: "INVALID_RESPONSE", message: "Unexpected saved order" });
+    },
+    /** The photo of each variant of the order; a variant without one is absent. */
+    itemPhotos: async (orderId: string): Promise<Result<ReadonlyMap<string, string>, OrderRequestError>> => {
+      if (!z.uuid().safeParse(orderId).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
+      const found = response(await request(`/api/orders/${orderId}/item-photos`), orderItemPhotosResponseSchema, "aggregate");
+      return found.success ? ok(new Map(found.data.photos.map(({ variantId, url }) => [variantId, url]))) : found;
     },
     searchCatalog: async (search: string, branchId?: string): Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>> =>
       response(await request(`/api/orders/catalog?${new URLSearchParams({ search, ...(branchId ? { branchId } : {}) })}`), orderCatalogSchema, "catalog"),

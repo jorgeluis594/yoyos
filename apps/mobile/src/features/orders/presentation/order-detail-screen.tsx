@@ -52,6 +52,9 @@ import { MessageChangesFoot } from "@mobile/features/orders/presentation/message
 import { OrderReviewModal } from "@mobile/features/orders/presentation/order-review-modal";
 import { loadVariantPricing, recordLinkAction, undoMessage, type LinkActionKind, type UndoOutcome } from "@mobile/features/orders/presentation/order-review-actions";
 import { countsText, doubtsByItem, meanwhileText, undoConfirmationLines, undoRefusalText } from "@mobile/features/orders/presentation/order-review-model";
+import { ProductSearchSheet } from "@mobile/features/orders/presentation/product-search-sheet";
+import { useOrderAddition } from "@mobile/features/orders/presentation/use-order-addition";
+import { variantLabel, type PickerPlace } from "@mobile/features/orders/domain/variant-choice";
 import { ReviewPoints } from "@mobile/features/orders/presentation/review-points";
 import { ActionMenu, type ActionMenuAction } from "@mobile/components/ui/action-menu";
 import { DetailCard } from "@mobile/features/orders/presentation/order-detail-card";
@@ -112,6 +115,7 @@ function OrderDetail() {
   const { id, noticeAt } = useLocalSearchParams<{ id: string; noticeAt?: string }>();
   const { state } = useAccess();
   const canCancelOrders = useCan("orders.cancel");
+  const canSell = useCan("orders.sell");
   const { limit: discountLimit, refresh: refreshDiscountLimit } = useDiscountLimit();
   const canVoidPayments = useCan("payments.void");
   const canConfigure = useCan("settings.manage");
@@ -177,6 +181,8 @@ function OrderDetail() {
   const sentOrderDiscount = useRef<ItemsDraft["discounts"]["order"]>(undefined);
   const [discountingOrder, setDiscountingOrder] = useState(false);
   const itemsDirty = itemsDraft !== null && isDraftDirty(itemsDraft);
+  /** «Se agregó Polo premium · Negro · M.» after the last addition. */
+  const [addedText, setAddedText] = useState<string | null>(null);
   const scope = `${state.status === "ready" ? state.user.id : ""}:${companyId}:${id}`;
   const currentScope = useRef(scope);
   useLayoutEffect(() => { currentScope.current = scope; }, [scope]);
@@ -347,9 +353,39 @@ function OrderDetail() {
       description: buyer ? t("voidDescription", { number: order.number, buyer }) : t("voidDescriptionNoBuyer", { number: order.number }),
       confirmLabel: t("voidConfirm"), cancelLabel: t("voidKeep"), destructive: true, onConfirm: () => void voidPayment(paymentId) });
   }
+  const addition = useOrderAddition(companyId, id, {
+    onSaved: (saved, added) => {
+      setOrder(saved); setItemsNotice(null);
+      const line = saved.items.find(item => item.variantId === added.variantId);
+      const text = t("productSearch.added", { name: line ? [line.productName, ...Object.values(line.variantAttributes)].join(" · ") : "" });
+      setAddedText(text);
+      AccessibilityInfo.announceForAccessibility(text);
+      void reload(true);
+    },
+    onLocked: () => { void readOrder(id).then(fresh => {
+      if (!fresh.success) { setAddedText(t("itemsEdit.failed")); return; }
+      setOrder(fresh.data);
+      endItemsEdit(fresh.data.cancelled ? "saveCancelled" : fresh.data.deliveryStatus === "shipped" ? "saveShipped" : "saveDelivered");
+    }); },
+  });
+  // Photos are asked once per set of variants, not on every refresh; a failed read leaves the initials.
+  const [photos, setPhotos] = useState<ReadonlyMap<string, string>>(new Map());
+  const variantKey = order ? order.items.map(item => item.variantId).sort().join(",") : "";
+  useEffect(() => {
+    if (!variantKey) return;
+    let current = true;
+    void (async () => {
+      try {
+        const found = await orders.itemPhotos(id);
+        if (current && found.success) setPhotos(found.data);
+      } catch { /* A photo is decorative. */ }
+    })();
+    return () => { current = false; };
+  }, [id, variantKey]);
+  const searchPicker = useCallback((text: string, place: PickerPlace) => orders.searchPickerCatalog(text, place), []);
   const endItemsEdit = (notice: ItemsNotice | null) => { setItemsDraft(null); setItemsNotice(notice); };
   function startItemsEdit(current: OrderAggregateResponse) {
-    setItemsNotice(null); setVariantPricing(null); setItemsDraft(startItemsDraft(current));
+    addition.close(); setAddedText(null); setItemsNotice(null); setVariantPricing(null); setItemsDraft(startItemsDraft(current));
     void loadVariantPricing(current.items.map(item => item.variantId)).then(prices => { if (currentScope.current === scope) setVariantPricing(prices); });
   }
   /** How a saved edit ended: the stored total is named when it differs from the estimate the seller saw. */
@@ -659,6 +695,20 @@ function OrderDetail() {
     { id: "internal", icon: menuIcons.internal, label: t("detailInternal"), onSelect: () => { if (internalOpen) scroll.current?.scrollToEnd({ animated: true }); else { internalToShow.current = true; setInternalOpen(true); } } },
     ...(canCancel && !writeBusy ? [{ id: "cancel", icon: menuIcons.cancel, label: t("orderCancellation.cancel"), destructive: true, onSelect: confirmCancellation }] : []),
   ];
+  const attempt = addition.attempt;
+  const doubtText = attempt?.kind === "in_doubt" ? t(attempt.verifying ? "productSearch.verifying" : "productSearch.inDoubt") : null;
+  const doubtBlock = doubtText ? <>
+    <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite">{doubtText}</ThemedText>
+    {attempt?.kind === "in_doubt" && !attempt.verifying ? <Button variant="secondary" onPress={() => void addition.check()}>{t("itemsEdit.checkAgain")}</Button> : null}
+  </> : null;
+  const failure = attempt?.kind === "choosing" ? attempt.failure : null;
+  const failureText = () => {
+    if (!failure) return null;
+    if (failure.kind === "not_sent") return t("productSearch.notSaved");
+    return failure.code === "VARIANT_NOT_FOUND" ? t("productSearch.unavailable", { variant: failure.label }) : t("productSearch.refused");
+  };
+  // One block for the sheet and, with it closed, the card: a doubt, or else why the last press added nothing.
+  const additionStatus = doubtBlock ?? (failure ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{failureText()}</ThemedText> : null);
   const itemsDone = !itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
     ? t(`itemsEdit.${itemsNotice}`, { total: savedTotal }) : null;
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
@@ -703,13 +753,15 @@ function OrderDetail() {
           {difference?.success ? <ThemedText>{t('amountDifference', { amount: money(difference.data.amount, order.total.currency, locale) })}</ThemedText> : null}
           <ThemedText type="small">{t('adjustCharge')}</ThemedText>
         </View> : null}
-        {reviewShown ? <ReviewPoints points={reviewShown.points} money={reasonContext.money} /> : null}
+        {reviewShown ? <ReviewPoints points={reviewShown.points} money={reasonContext.money} place={{ kind: "detail" }} /> : null}
         {reviewShown && reviewShown.status.entry === "detail" && reviewShown.status.toReview ? <View style={[styles.card, styles.section, cardStyle]}>
           {counts ? <ThemedText>{counts}</ThemedText> : null}
           <Button variant="secondary" disabled={!!itemsDraft} accessibilityHint={itemsDraft ? t("itemsEdit.saveFirst") : undefined} onPress={() => { if (!itemsDraft) setReviewFlow({ origin: "detail", action: null }); }}>{t("orderReview.open")}</Button>
         </View> : null}
         <OrderDetailProductsCard order={order} format={format} reasonContext={reasonContext} doubts={marks}
-          onEdit={canEditItems && !itemsDraft ? () => startItemsEdit(order) : undefined} editDisabled={writeBusy} lockedText={itemsLockedText} notice={itemsDone}
+          onEdit={canEditItems && !itemsDraft ? () => startItemsEdit(order) : undefined} editDisabled={writeBusy || addition.blocked} lockedText={itemsLockedText} notice={itemsDone ?? addedText}
+          photos={photos} add={canEditItems && canSell && !itemsDraft ? { disabled: writeBusy || addition.blocked, onPress: () => { setAddedText(null); setItemsNotice(null); addition.open(); } } : undefined}
+          addStatus={addition.sheetOpen ? null : additionStatus}
           editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} authorName={discountAuthor} discountLimit={discountLimit} onDiscountOpen={refreshDiscountLimit} format={(amount, currency) => money(amount, currency, locale)} /> : null}
           foot={orderReview ? <MessageChangesFoot rows={orderReview.messageRows} moreRows={orderReview.moreRows} locale={locale} namesProduct={order.items.length > 1}
             busy={undoing} disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} onUndo={askUndo} onMore={() => void showAllRows()} loadingMore={loadingRows} /> : null} />
@@ -773,6 +825,9 @@ function OrderDetail() {
       onClose={closeEditor}
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}
     {receiptViewer}
+    {addition.sheetOpen ? <ProductSearchSheet place={{ orderId: order.id }} search={searchPicker} format={format} unavailable={addition.unavailable}
+      blocked={addition.blocked} saving={attempt?.kind === "saving"} onClose={addition.close} onAdd={(product, variant, quantity) => void addition.add(variant.id, quantity, variantLabel(product, variant))}
+      status={additionStatus} /> : null}
     {discountingOrder && itemsDraft && orderDiscountProducts ? <DiscountSheet target={{ kind: "order", products: orderDiscountProducts }} current={editedOrderDiscount} cap={itemsDiscountCap(itemsDraft, variantPricing, discountLimit, null)} format={format}
       onApply={discount => { setItemsDraft(withItemsDiscount(itemsDraft, null, discount)); setDiscountingOrder(false); }}
       onRemove={() => { setItemsDraft(withItemsDiscount(itemsDraft, null, null)); setDiscountingOrder(false); }} onClose={() => setDiscountingOrder(false)} /> : null}

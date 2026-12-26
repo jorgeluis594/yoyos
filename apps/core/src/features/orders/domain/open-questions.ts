@@ -15,6 +15,10 @@ export type OpenQuestionFacts = Readonly<{
   lastRequestAt: Date | null;
   /** The orders the outcomes name; an order that is not here no longer exists for messages. */
   orders: ReadonlyMap<OrderId, OrderQuestionFacts>;
+  /** The message left an unrecognized product that is still to be resolved. */
+  unrecognizedAlive?: boolean;
+  /** A seller resolved something of this message, and the choice is not undone. */
+  resolved?: boolean;
 }>;
 
 /** The pendings this message created, updated or split. */
@@ -44,14 +48,17 @@ export function namedOrderIds(outcomes: ChatMessageOutcomes): readonly OrderId[]
 
 /**
  * The suggested questions of a read message that are still open.
- * With pendings, they stay while any pending the message named is alive. Without, they leave when a later message of the chat is read with order
- * intent, when the seller edits, undoes or reviews a named order, or when it stops being open for messages.
+ * With pendings, they stay while any pending the message named is alive or an unrecognized product of the message is still to be resolved. Without, they
+ * leave when a later message of the chat is read with order intent, when the seller edits, undoes or reviews a named order or resolves what the message
+ * left, or when the order stops being open for messages.
  */
 export function openQuestionsOf(outcomes: ChatMessageOutcomes, facts: OpenQuestionFacts): readonly SuggestedQuestion[] {
   const questions = outcomes.flatMap((outcome) => (outcome.kind === "questions" ? outcome.questions : []));
   if (questions.length === 0) return [];
   const pendings = namedPendingIds(outcomes);
-  const open = pendings.length > 0 ? pendings.some((id) => facts.alivePendingIds.has(id)) : openWithoutPending(outcomes, facts);
+  const open = pendings.length > 0
+    ? facts.unrecognizedAlive || pendings.some((id) => facts.alivePendingIds.has(id))
+    : openWithoutPending(outcomes, facts) && !(facts.resolved && !facts.unrecognizedAlive);
   return open ? questions.slice(0, maxQuestionsPerMessage) : [];
 }
 

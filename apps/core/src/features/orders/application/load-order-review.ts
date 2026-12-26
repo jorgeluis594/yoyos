@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
-import type { ChatPending, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import { recognizedPendings, type ChatPending, type ChatPendings, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChangeSeq, OrderItemChange } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
@@ -43,10 +43,10 @@ export type LoadOrderReviewDependencies = Readonly<{
   pendingTtlMs: number;
 }>;
 
-const pendingProductIds = (pending: ChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
+const pendingProductIds = (pending: StoredChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
 
 /** The question a seller may send for a pending, from the catalog names. Buyer language is Spanish until the chat records it. */
-export function questionOfPending(pending: ChatPending, names: ReadonlyMap<ProductId, ProductNames>): Pick<ReviewPoint, "product" | "missing" | "question"> {
+export function questionOfPending(pending: StoredChatPending, names: ReadonlyMap<ProductId, ProductNames>): Pick<ReviewPoint, "product" | "missing" | "question"> {
   const named = pendingProductIds(pending).flatMap((productId) => { const found = names.get(productId); return found ? [found] : []; });
   if (pending.subject.kind === "variant") {
     const product = named[0];
@@ -81,8 +81,8 @@ export async function loadOrderReview(input: LoadOrderReviewInput, access: Order
   const restored = changes.rows.flatMap((row) => row.changes.flatMap((change) => (change.before ? [change.before.variantId] : [])));
   const sellable = restored.length === 0 ? ok<readonly SellableVariant[]>([]) : await deps.findSellableVariants([...new Set(restored)]);
   if (!sellable.success) return sellable;
-  const rowPendings = changes.rows.flatMap((row) => [...row.pendingsBefore, ...row.pendingsAfter]);
-  const names = await deps.findProductNames([...new Set([...pendings, ...rowPendings].flatMap(pendingProductIds))]);
+  const rowPendings = recognizedPendings(changes.rows.flatMap((row) => [...row.pendingsBefore, ...row.pendingsAfter]));
+  const names = await deps.findProductNames([...new Set([...recognizedPendings(pendings), ...rowPendings].flatMap(pendingProductIds))]);
   if (!names.success) return names;
   const quotes = await findQuotes(changes.unreviewed, order, deps);
 
@@ -96,7 +96,8 @@ async function findQuotes(unreviewed: readonly OrderItemChange[], order: OrderAg
   const quoted = unreviewed.filter((change) => change.decision.kind === "doubtful" && change.quoteId !== null && !order.cancelled && order.completedAt === null);
   const quotes = new Map<OrderItemChange["id"], string>();
   for (const messageId of new Set(quoted.map((change) => change.messageId))) {
-    const trace = await deps.findTraceQuotes(messageId);
+    // Only a message's change carries a quote, so the source is a message.
+    const trace = await deps.findTraceQuotes(messageId as ChatMessageId);
     if (!trace.success || !trace.data) continue;
     for (const change of quoted.filter((candidate) => candidate.messageId === messageId)) {
       const quote = trace.data.find((candidate) => candidate.id === change.quoteId);

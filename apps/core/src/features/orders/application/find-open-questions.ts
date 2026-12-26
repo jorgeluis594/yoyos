@@ -21,13 +21,17 @@ export type FindOpenQuestionsDependencies = Readonly<{
   /** The pendings' ids and `lastRequestAt` of each chat that has a row. */
   findChatQuestionStates: (chatIds: readonly ChatId[]) => Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>>;
   findOrderQuestionFacts: (orderIds: readonly OrderId[]) => Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>>;
+  /** The messages among these that left an unrecognized product still to be resolved. */
+  findUnrecognizedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
+  /** The messages among these with a seller's choice that is not undone. */
+  findResolvedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
 }>;
 
 export type MessageQuestions = Readonly<{ messageId: ChatMessageId; questions: readonly SuggestedQuestion[] }>;
 
 const maxMessages = 100;
 
-/** The open suggested questions of the messages a chat view shows: four batched primary-key reads, and only messages that have some are returned. */
+/** The open suggested questions of the messages a chat view shows: six batched reads by key, and only messages that have some are returned. */
 export async function findOpenQuestions(messageIds: readonly ChatMessageId[], deps: FindOpenQuestionsDependencies): Promise<Result<readonly MessageQuestions[], FindOpenQuestionsError>> {
   if (messageIds.length < 1 || messageIds.length > maxMessages) return err({ code: "INVALID_INPUT", message: "Between 1 and 100 message ids are required" });
   const outcomes = await deps.findOutcomes(messageIds);
@@ -37,8 +41,13 @@ export async function findOpenQuestions(messageIds: readonly ChatMessageId[], de
   const ids = withQuestions.map((stored) => stored.messageId);
   const chats = await deps.findMessageChats(ids);
   if (!chats.success) return chats;
-  const states = await deps.findChatQuestionStates([...new Set(chats.data.values())]);
+  const chatIds = [...new Set(chats.data.values())];
+  const states = await deps.findChatQuestionStates(chatIds);
   if (!states.success) return states;
+  const unrecognized = await deps.findUnrecognizedMessageIds(chatIds, ids);
+  if (!unrecognized.success) return unrecognized;
+  const resolved = await deps.findResolvedMessageIds(chatIds, ids);
+  if (!resolved.success) return resolved;
   const orderIds = [...new Set(withQuestions.flatMap((stored) => namedOrderIds(stored.outcomes)))];
   const orders = orderIds.length > 0 ? await deps.findOrderQuestionFacts(orderIds) : ok(new Map<OrderId, OrderQuestionFacts>());
   if (!orders.success) return orders;
@@ -53,6 +62,8 @@ export async function findOpenQuestions(messageIds: readonly ChatMessageId[], de
       alivePendingIds: new Set(state?.pendingIds ?? []),
       lastRequestAt: state?.lastRequestAt ?? null,
       orders: orders.data,
+      unrecognizedAlive: unrecognized.data.has(stored.messageId),
+      resolved: resolved.data.has(stored.messageId),
     });
     if (questions.length > 0) result.push({ messageId: stored.messageId, questions });
   }

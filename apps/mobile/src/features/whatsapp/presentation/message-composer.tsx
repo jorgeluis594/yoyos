@@ -13,7 +13,7 @@ import tokens from "../../../../../../docs/design-tokens.json";
 const maxLines = 5;
 
 /** The text box fixed at the bottom of a chat, with **Enviar**. */
-export function MessageComposer({ drafts, chatId, onSend, saving, blockedReason, saveFailed, inputRef }: Readonly<{
+export function MessageComposer({ drafts, chatId, onSend, saving, blockedReason, saveFailed, inputRef, onWritingChange, oneLine = false }: Readonly<{
   /** The box's text is the chat's draft, which outlives the screen. */
   drafts: WhatsAppRuntime["drafts"];
   chatId: string;
@@ -24,6 +24,10 @@ export function MessageComposer({ drafts, chatId, onSend, saving, blockedReason,
   blockedReason: string | undefined;
   saveFailed: boolean;
   inputRef?: Ref<TextInput>;
+  /** The box gained or lost the focus. */
+  onWritingChange?: (writing: boolean) => void;
+  /** Keeps a box with a draft at one line while there is no room for more. */
+  oneLine?: boolean;
 }>) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -31,13 +35,13 @@ export function MessageComposer({ drafts, chatId, onSend, saving, blockedReason,
   const value = useSyncExternalStore(drafts.subscribe, () => drafts.get(chatId));
   const text = value.trim();
   const tooLong = text.length > MAX_TEXT_LENGTH;
-  const maxHeight = tokens.typography.roles.body.lineHeight * maxLines * fontScale + tokens.spacing["2"] * 2 + tokens.sizing.focusWidth * 2;
+  const maxHeight = tokens.typography.roles.body.lineHeight * (oneLine && value !== "" ? 1 : maxLines) * fontScale + tokens.spacing["2"] * 2 + tokens.sizing.focusWidth * 2;
   return (
     <View style={[styles.composer, { backgroundColor: theme.background, borderTopColor: theme.border }]}>
       {saveFailed ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("whatsappSaveFailed")}</ThemedText> : null}
       {tooLong ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("whatsappTextTooLong", { max: MAX_TEXT_LENGTH })}</ThemedText> : null}
       <View style={styles.row}>
-        <Textarea ref={inputRef} value={value} onChangeText={(next) => drafts.set(chatId, next)} invalid={tooLong}
+        <Textarea ref={inputRef} onFocus={() => onWritingChange?.(true)} onBlur={() => onWritingChange?.(false)} value={value} onChangeText={(next) => drafts.set(chatId, next)} invalid={tooLong}
           placeholder={t("whatsappComposerPlaceholder")} accessibilityLabel={t("whatsappComposerPlaceholder")}
           style={[styles.box, { maxHeight }]} />
         <Button disabled={text === "" || tooLong || saving || blockedReason !== undefined} accessibilityHint={blockedReason} onPress={onSend}>

@@ -1,6 +1,7 @@
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { z } from "zod";
+import type { AdditionId } from "@core/src/features/orders/application/edit-order";
 import { transitDaysSchema } from "@shared/dispatch-days";
 import { checkoutState, parseOrderNumber, type OrderBuyer, type OrderNumber, type PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -839,6 +840,32 @@ type ItemChangesFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: s
 function itemDiscountColumns(order: OrderAggregate) {
   const { discount, discountAmount, freeDelivery } = orderDiscountColumns(order);
   return { discount: jsonColumn(discount), discountAmount, freeDelivery: jsonColumn(freeDelivery), deliveryCharge: new Prisma.Decimal(order.deliveryCharge.amount.toString()) };
+}
+
+/** Whether a line of the order carries this addition from the order detail. */
+export async function findOrderAddition(orderId: OrderId, companyId: CompanyId, additionId: AdditionId): Promise<Result<boolean, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  requireActiveTransaction(companyId);
+  try {
+    return ok(await prisma.orderItem.findFirst({ where: { companyId, orderId, lastAdditionId: additionId }, select: { id: true } }) !== null);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_order_addition", orderId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_order_addition");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the order" });
+  }
+}
+
+/** Marks the line that an addition from the order detail created or raised. */
+export async function saveOrderAddition(orderId: OrderId, companyId: CompanyId, itemId: OrderItemId, additionId: AdditionId): Promise<Result<null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  requireActiveTransaction(companyId);
+  try {
+    const { count } = await prisma.orderItem.updateMany({ where: { companyId, orderId, id: itemId }, data: { lastAdditionId: additionId } });
+    if (count === 1) return ok(null);
+    log.error({ event: "unable_to_save_order_addition", orderId, errorCode: "UNEXPECTED_ROW_COUNT" }, "unable_to_save_order_addition");
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_save_order_addition", orderId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_save_order_addition");
+  }
+  return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to save the addition" });
 }
 
 /**
