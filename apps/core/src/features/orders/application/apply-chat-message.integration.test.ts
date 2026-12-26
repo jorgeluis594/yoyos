@@ -3,6 +3,7 @@ import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/o
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, test, vi } from "vitest";
+import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -11,7 +12,11 @@ import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/f
 import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges, saveDelivery } from "@core/src/features/orders/infrastructure/order-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
+import { deleteUnrecognizedPendings, findAnsweredUnrecognizedForUpdate, markUnrecognizedAnswered } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
+import { findLiveResolutions, insertPendingResolution, markResolutionRepeated } from "@core/src/features/orders/infrastructure/pending-resolution-repository";
+import { hasOutgoingMessageBetween } from "@core/src/features/chats/composition";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
+import type { PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import type { ExtractedRequest, IntentReading, ProductResolution, ReadingInput, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
@@ -65,7 +70,7 @@ async function fixture() {
   });
   return { companyId, sellerId, contactId, chatId, productId, variantIds, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "productPromotionProduct", "productPromotion", "freeDelivery", "product", "image"] as const)
+      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "pendingResolution", "unrecognizedPending", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "productPromotionProduct", "productPromotion", "freeDelivery", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
       await prisma.warehouse.deleteMany();
@@ -104,6 +109,12 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatPendings,
     findChatPendingsForUpdate,
     findChatMemory,
+    findAnsweredUnrecognizedForUpdate,
+    deleteUnrecognizedPendings,
+    markUnrecognizedAnswered,
+    hasOutgoingMessageBetween,
+    findLiveResolutions,
+    markResolutionRepeated,
     saveChatPendings,
     findRecentPhotoProducts: async () => ok([]),
     recordCaseResolution: recordResolvedProduct,
@@ -1237,5 +1248,158 @@ test("undoing a message that won a free delivery leaves the charge, the total an
     const restored = await read();
     expect([restored.deliveryCharge, restored.total]).toEqual([before.deliveryCharge, before.total]);
     expect(restored.discounts).toBeUndefined();
+  } finally { await f.cleanup(); }
+});
+
+// A frozen copy of the stored shapes of the previous core version: it must keep reading everything this version writes.
+const frozenUuid = z.uuid();
+const frozenDate = z.iso.datetime();
+const frozenPending = z.strictObject({
+  id: frozenUuid,
+  subject: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("variant"), productId: frozenUuid }),
+    z.strictObject({ kind: z.literal("product"), candidates: z.array(frozenUuid).min(2).max(4) }),
+  ]),
+  known: z.record(z.string().min(1), z.string().min(1)),
+  quantity: z.number().int().min(1),
+  price: z.strictObject({ amount: z.strictObject({ amount: z.number().positive(), currency: z.enum(["PEN", "USD"]) }), per: z.enum(["unit", "lot", "not_explicit"]), forQuantity: z.number().int().min(1) }).nullable(),
+  order: z.strictObject({ orderId: frozenUuid, attachedAt: frozenDate }).nullable(),
+  lastChangedAt: frozenDate,
+  sourceMessageId: frozenUuid,
+  requestId: frozenUuid,
+  doubt: z.strictObject({ reason: z.unknown() }).nullable(),
+  pointSince: frozenDate,
+  acknowledgedAt: frozenDate.nullable(),
+});
+const frozenPendings = z.array(frozenPending).max(10);
+const frozenPhoto = z.strictObject({ left: z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("pending"), pendingId: frozenUuid }),
+  z.strictObject({ kind: z.literal("item"), orderId: frozenUuid, variantId: frozenUuid, quantity: z.number().int().min(1).max(99) }),
+]).nullable() });
+/** The outcomes an unrecognized photo and the message after it leave. */
+const frozenOutcomes = z.array(z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("not_identified"), source: z.enum(["photo", "text"]), identification: z.unknown(), silent: z.boolean(), photoMiss: z.literal("several_products").nullable().optional() }),
+  z.strictObject({ kind: z.literal("added"), variantId: frozenUuid, quantity: z.number().int().min(1), identification: z.unknown() }),
+])).min(1);
+
+async function unrecognizedPhoto(f: Fixture, over: Partial<ApplyChatMessageDependencies> = {}) {
+  const messageId = await message(f, { codes: [] });
+  const result = await apply(f, messageId, { identifyProductsInImage: async () => ok({ kind: "not_found", reason: "low_confidence" }), catalogSearchReadiness: async () => ok("ready"), ...over });
+  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+  return { messageId, applied: result.data };
+}
+const unrecognizedRows = (f: Fixture) => inTenant(f, () => prisma.unrecognizedPending.findMany({ where: { chatId: f.chatId }, orderBy: { createdAt: "asc" } }));
+
+test("an unrecognized pending leaves the pendings row, the outcomes and the order message as the previous version reads them", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    setNow("2026-10-01T10:05:00Z");
+    await showProduct(f, catalog.polo.productId);
+    setNow("2026-10-01T10:10:00Z");
+    const photo = await unrecognizedPhoto(f);
+    expect(noticeDue(photo)).toBe(true);
+    expect(await unrecognizedRows(f)).toMatchObject([{ source: "photo", quantity: 1, messageId: photo.messageId, answeredByMessageId: null }]);
+    const stored = async () => inTenant(f, async () => ({ row: await prisma.chatPendings.findFirstOrThrow(), outcomes: await prisma.chatMessageOutcome.findMany(), messages: await prisma.orderMessage.findMany() }));
+    const check = async () => {
+      const { row, outcomes, messages } = await stored();
+      expect(frozenPendings.parse(row.pendings)).toHaveLength(1);
+      if (row.lastIncomingPhoto !== null) frozenPhoto.parse(row.lastIncomingPhoto);
+      for (const { outcomes: written } of outcomes.filter(({ messageId }) => messageId === photo.messageId)) frozenOutcomes.parse(written);
+      for (const { pendingsBefore, pendingsAfter } of messages) {
+        if (pendingsBefore !== null) frozenPendings.parse(pendingsBefore);
+        if (pendingsAfter !== null) frozenPendings.parse(pendingsAfter);
+      }
+    };
+    await check();
+    setNow("2026-10-01T10:15:00Z");
+    expect((await apply(f, await message(f, { codes: [f.variantIds[1]!] })))).toMatchObject({ success: true, data: { kind: "applied" } });
+    await check();
+    expect(await unrecognizedRows(f)).toHaveLength(1);
+  } finally { await f.cleanup(); }
+});
+
+test("an answered product is kept while its life lasts and deleted after it ends", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const addGorra = () => say(f, "gorra negra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    setNow("2026-10-01T10:05:00Z");
+    await unrecognizedPhoto(f);
+    const [asked] = await unrecognizedRows(f);
+    await inTenant(f, () => prisma.unrecognizedPending.updateMany({ where: { id: asked!.id }, data: { askId: randomUUID(), askedAt: new Date("2026-10-01T10:06:00Z") } }));
+    setNow("2026-10-01T10:07:00Z");
+    await addGorra(); // the seller has not written since asking
+    expect(await unrecognizedRows(f)).toMatchObject([{ answeredByMessageId: null }]);
+    await inTenant(f, () => prisma.chatMessage.create({ data: { id: randomUUID(), chatId: f.chatId, externalId: `ext-${randomUUID()}`, whatsappMessageId: `wa-${randomUUID()}`, direction: "outgoing",
+      source: "seller", type: "text", text: "¿cuál es?", uploadedByUserId: f.sellerId, sentAt: new Date("2026-10-01T10:08:00Z"), receivedAt: new Date("2026-10-01T10:08:00Z") } }));
+    setNow("2026-10-01T10:10:00Z");
+    const answer = await message(f, { text: "gorra negra" });
+    await inTenant(f, () => prisma.chatMessage.update({ where: { id: answer }, data: { receivedAt: new Date("2026-10-01T10:10:00Z") } }));
+    expect(await apply(f, answer, { ...asReader(addProduct(catalog.gorra.productId)), ...mentionsOf(catalog.gorra.productId) })).toMatchObject({ success: true, data: { kind: "applied" } });
+    expect(await unrecognizedRows(f)).toMatchObject([{ answeredByMessageId: answer }]);
+    for (const at of ["2026-10-01T10:11:00Z", "2026-10-01T10:12:00Z"]) { setNow(at); await say(f, "hola", noIntent); }
+    expect(await unrecognizedRows(f)).toHaveLength(1);
+    const [order] = await chatOrders(f);
+    await addPayment(f, order!.id, "confirmed", "2026-10-01T10:13:00Z");
+    setNow("2026-10-01T10:14:00Z");
+    await say(f, "hola", noIntent);
+    expect(await unrecognizedRows(f)).toEqual([]);
+  } finally { await f.cleanup(); }
+});
+
+test("an answered product does not count, is not shown and is not replaced again", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    setNow("2026-10-01T10:05:00Z");
+    const photo = await unrecognizedPhoto(f);
+    const [row] = await unrecognizedRows(f);
+    await inTenant(f, () => prisma.unrecognizedPending.updateMany({ where: { id: row!.id }, data: { askId: randomUUID(), askedAt: new Date("2026-10-01T10:06:00Z"), answeredByMessageId: photo.messageId } }));
+    await inTenant(f, () => prisma.chatMessage.create({ data: { id: randomUUID(), chatId: f.chatId, externalId: `ext-${randomUUID()}`, whatsappMessageId: `wa-${randomUUID()}`, direction: "outgoing",
+      source: "seller", type: "text", text: "¿cuál es?", uploadedByUserId: f.sellerId, sentAt: new Date("2026-10-01T10:08:00Z"), receivedAt: new Date("2026-10-01T10:08:00Z") } }));
+    const shown = await inTenant(f, () => findChatPendings(f.chatId as ChatId));
+    expect(shown).toMatchObject({ success: true, data: { pendings: [] } });
+    setNow("2026-10-01T10:10:00Z");
+    await say(f, "gorra negra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
+    expect(await unrecognizedRows(f)).toMatchObject([{ answeredByMessageId: photo.messageId }]);
+  } finally { await f.cleanup(); }
+});
+
+test("a late answer to a stored choice leaves the order as it is, and only a new value adds", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const chosen = variantOf(catalog.polo, "M", "Negro");
+    setNow("2026-10-01T10:00:00Z");
+    const shown = await showProduct(f, catalog.polo.productId);
+    setNow("2026-10-01T10:01:00Z");
+    await say(f, "negro M", completeFirst({ Talla: "M", Color: "Negro" }));
+    const [order] = await chatOrders(f);
+    const stored = await inTenant(f, () => withinTransaction(() => insertPendingResolution({ id: randomUUID() as PendingResolutionId, chatId: f.chatId as ChatId, messageId: shown.messageId,
+      pendingId: randomUUID() as ChatPendingId, userId: f.sellerId as UserId, createdAt: new Date("2026-10-01T10:02:00Z"), undoneAt: null, readyBefore: false, pendingsBefore: [], pendingsAfter: [],
+      result: { kind: "added", orderId: order!.id as OrderId, createdOrder: false, discountsBefore: null, repeatedAt: null,
+        item: { productId: catalog.polo.productId as ProductId, variantId: chosen as VariantId, productName: "Polo básico", variantAttributes: { Talla: "M", Color: "Negro" }, quantity: 1 as PositiveInteger } } })));
+    expect(stored).toMatchObject({ success: true });
+    const quantitiesNow = async () => quantities((await chatOrders(f))[0]!);
+    setNow("2026-10-01T10:05:00Z");
+    const size = await say(f, "L", variantOnly({ Talla: "L" }));
+    expect(outcomeKindsOf(size)).toEqual(["variant_only"]);
+    for (const text of ["negro", "M"]) expect(outcomeKindsOf(await say(f, text, variantOnly({ Talla: "M" })))).toEqual(["no_intent"]);
+    expect(await quantitiesNow()).toEqual({ [chosen]: 1 });
+    const addChosen: Reader = (text, input) => ({ ...addProduct(catalog.polo.productId, { Talla: "M", Color: "Negro" })(text, input),
+      resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: catalog.polo.productId as ProductId,
+        values: [{ attribute: "Talla", value: "M", quote: quote("M") }, { attribute: "Color", value: "Negro", quote: quote("Negro") }] }] });
+    const repeat = () => say(f, "polo básico Negro M", addChosen, mentionsOf(catalog.polo.productId));
+    await repeat();
+    expect(await quantitiesNow()).toEqual({ [chosen]: 1 });
+    await repeat();
+    expect(await quantitiesNow()).toEqual({ [chosen]: 2 });
   } finally { await f.cleanup(); }
 });
