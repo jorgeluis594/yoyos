@@ -1,6 +1,6 @@
 # App updates without another APK: technical design
 
-**Status:** draft with open questions (section 17). 2026-12-25. Based on [actualizar-la-app-sin-instalar-otro-apk.md](actualizar-la-app-sin-instalar-otro-apk.md). Base: `actualizar-la-app-sin-instalar-otro-apk` at `6b15fb23b`.
+**Status:** design closed, pending implementation; the founder still has to confirm the answer in section 17. 2026-12-25. Based on [actualizar-la-app-sin-instalar-otro-apk.md](actualizar-la-app-sin-instalar-otro-apk.md). Base: `actualizar-la-app-sin-instalar-otro-apk` at `6b15fb23b`.
 
 ## 1. Technical goal
 
@@ -19,7 +19,7 @@ phone: open app ──▶ check and download in background ◀────┘ �
 
 | Topic | Decision |
 | --- | --- |
-| Delivery service | EAS Update, on the Free plan. Comparison below; it is question 1 because it adds an external account. |
+| Delivery service | EAS Update, on the Free plan. Comparison below; decided by the review gate (section 17). |
 | Platform | Android only: the publication uses `--platform android` and nothing is built or published for iOS. |
 | Compatibility rule | `runtimeVersion: { policy: "fingerprint" }` with a versioned `apps/mobile/fingerprint.config.js`. The hash is computed from versioned sources and the lockfile, never typed by hand. |
 | Go library | The generated `WhatsAppGo.aar` is ignored; its inputs (`modules/whatsapp/go`, `patches`, `scripts/build-go.sh`) are added as sources. Reason: CI does not have the AAR, and the default fingerprint does not see the Go code at all. |
@@ -30,9 +30,9 @@ phone: open app ──▶ check and download in background ◀────┘ �
 | Server first | The job publishes only after `GET /version` on `https://app.yoyos.lat` answers the commit, or a later one of `main`, three times in a row 10 s apart. |
 | Order of merges | One job at a time (`concurrency`, without cancelling the running one). A commit is skipped when `main` already has a newer change to the app: that one has its own run and contains this one. |
 | «Needs a new APK» is said | The run ends in red with that title, which GitHub emails, and the merged pull request gets a comment. |
-| Rollback | `eas update:republish` of the previous update, then a revert on `main`. Procedure in section 15. |
+| Rollback | `eas update:rollback` of the bad update, then a revert on `main`. It returns to the previous update of that runtime or, if there is none, to the version inside the APK. Procedure in section 15. |
 | Version shown | One line at the end of Configuración: «Versión 11» for the APK as installed and «Versión 11 · a1b2c3d4 · 25 dic, 14:32» with an update (`versionCode`, first 8 characters of the update id, its date). |
-| Test app | `ANDROID_APPLICATION_ID` (already supported) also selects the update channel `test`, so a test app can never receive or send production updates. |
+| Test app | `ANDROID_APPLICATION_ID` (already supported) also selects the update channel `test`, so a test app can never receive or send production updates. The channel is part of the runtime, so the test app and the real APK have different runtimes. |
 | Expo project id | Versioned in `app.json` (`extra.eas.projectId`), not an environment variable. It is public. Reason: an APK built without it would never receive an update, and nobody would notice. |
 | Code signing | Not used: Expo offers it from the 199 USD/month plan. Updates travel over HTTPS and publishing needs the token. |
 | Contracts, database, permissions | No change. `GET /version` is public and returns only the commit of a public repository. |
@@ -44,7 +44,7 @@ phone: open app ──▶ check and download in background ◀────┘ �
 | Cost | 0 USD up to 1,000 phones that download at least one update per month and 100 GiB; then 19 USD/month (3,000 phones) | 0 USD of service; R2 storage and server traffic |
 | Code to own | A publish script and a workflow | Also the protocol: manifest endpoint with multipart responses and directives, asset upload and hashes, a table of published updates, rollback (estimated at three to four times the code) |
 | Credentials | `EXPO_TOKEN` in GitHub. Whoever has it can send JavaScript to the phones | A publish key of our own with the same power, plus the R2 keys core already has |
-| Rollback | `eas update:republish` or the button on expo.dev | Our own command and its tests |
+| Rollback | `eas update:rollback`, included in the CLI | Our own command and its tests |
 | Not ahead of the server | The job waits for `GET /version` | Strongest if the update travels inside the core image: it appears with its server. It makes the image install the mobile dependencies and run Metro on every deploy |
 | If the service is down | Phones keep the version they have; publication fails in red | Same, tied to core |
 
@@ -65,17 +65,18 @@ EAS Update wins because the hosted protocol, storage and rollback are what would
 | Local database | `whatsapp/infrastructure/local-database.ts` | Migrates forward by `user_version` and refuses to open a version it does not know |
 | Settings screen | `src/app/(tabs)/settings/index.tsx` | List of `ListRow`; shows no version |
 | Core health | `apps/core/src/app.ts` `GET /health` | Answers `ok`; does not say which commit runs |
-| Deployment | `apps/core/Dockerfile`, Coolify | Rolling update: the new container migrates, passes its healthcheck, then replaces the old one. Coolify documents `SOURCE_COMMIT` («Deployed Git commit») as a predefined variable |
+| Deployment | `apps/core/Dockerfile`, Coolify | Rolling update: the new container migrates, passes its healthcheck, then replaces the old one. `yoyos-web` receives `SOURCE_COMMIT` with the full 40-character commit (confirmed in production) |
 | CI | `.github/workflows/ci.yml` | Pull requests only. Nothing runs on push to `main` |
 
 **Measured on this repository** with `expo-updates` 57.0.29 and `@expo/fingerprint` 0.20.13, in throwaway copies:
 
 | Case | Runtime |
 | --- | --- |
-| Clean checkout; another path with a generated AAR, module build output and `google-services.json`; `versionCode` 11; other application id; other Expo project id | Equal |
+| Clean checkout; another path with a generated AAR, module build output and `google-services.json`; `versionCode` 11; other Expo project id | Equal |
 | Edit of app TypeScript, a module's TypeScript, a Go test, the package scripts | Equal |
 | Edit of Kotlin, Go, `go.mod`, a whatsmeow patch, the Brother AAR, a module manifest, a permission; new version of an Expo package | Different |
 | `NODE_ENV=development` instead of `production` | Different (cleartext HTTP is native) |
+| Channel `test` instead of `production` | Different (measured in the design review) |
 
 Not covered by that measurement: the hash Gradle writes in a real APK. By its source the build task calls the same function, and the final verification compares both.
 
@@ -118,6 +119,8 @@ export function downloadNewerVersion(input: DownloadNewerVersionInput, deps: Dow
 1. Less than 15 minutes since `lastCheckedAt`: return `too_soon`.
 2. Check and download. It never restarts. A failure is not shown to the seller; the next foreground tries again.
 
+`download` answers `downloaded` in two cases: a newer update, or an order to return to the version inside the APK. `expo-updates` reports the second with `isRollBackToEmbedded: true` and `isAvailable: false` in the check, and `isNew: false` in the fetch. The adapter therefore looks at both fields, and always calls the fetch, which is what records the return and leaves it pending for the next opening.
+
 ### `decidePublication` (publish script, new, pure)
 
 ```ts
@@ -131,7 +134,9 @@ export type Publication = "superseded" | "needs_apk" | "wait_for_server" | "publ
 export function decidePublication(facts: PublicationFacts): Publication;
 ```
 
-Evaluated in that order. The script reevaluates every 10 s while the answer is `wait_for_server`, for up to 40 minutes (initial value, adjustable), and then fails. `serverHasCommit` means the commit is the one in `GET /version` or its ancestor, seen three times in a row. An unknown or malformed answer counts as «no».
+Evaluated in that order. The script reevaluates every 10 s while the answer is `wait_for_server`, for up to 40 minutes (initial value, adjustable), and then fails. `serverHasCommit` means the commit is the one in `GET /version` or its ancestor, seen three times in a row. The answer is validated with Zod, and an unknown or malformed one counts as «no».
+
+Both Git facts need the full history of `main`: the checkout uses `fetch-depth: 0`, and the script runs `git fetch origin main` before each evaluation.
 
 ### `GET /version` (core, new route)
 
@@ -172,6 +177,8 @@ Restarting the JavaScript does not stop the WhatsApp connection, which lives in 
 | Update downloaded during a sale, payment or chat | Nothing changes until the app is closed and opened |
 | App only sent to the background and brought back | Downloads, does not apply |
 | Update that crashes before drawing | The library marks it as failed and returns to the previous one |
+| Return to the version inside the APK, found on coming to the foreground | Applied on the next opening, like an update |
+| The same return, found by the check of a cold start | Applied on the next cold start. The library does not mark it as pending there, so a process kept alive needs the next foreground check, at least 15 minutes later, and then an opening |
 | Restart fails | The current version is drawn |
 | Expo web and debug builds | `expo-updates` is disabled; nothing runs and the version line shows only the build number, or nothing without one |
 
@@ -210,10 +217,10 @@ Restarting the JavaScript does not stop the WhatsApp connection, which lives in 
 | --- | --- |
 | `apps/core/src/shared/presentation/version-route.ts`, `apps/core/src/app.ts` | New route and its registration |
 | `apps/mobile/scripts/publish-update/{decision,publish}.ts` | Pure decision, and the script that reads Git, `GET /version` and the runtime, and runs `eas-cli` at a pinned version (`28.5.0`). Run by Node 24 without a build |
-| `.github/workflows/mobile-update.yml` | On push to `main` for `apps/mobile/**`, `shared/**`, `patches/**`, `docs/design-tokens.json` and itself; also by hand. Permissions: `contents: read`, `pull-requests: write` |
+| `.github/workflows/mobile-update.yml` | On push to `main` for `apps/mobile/**`, `shared/**`, `patches/**`, `docs/design-tokens.json` and itself; also by hand. Permissions: `contents: read`, `pull-requests: write`. `EXPO_TOKEN` is given only to the step that runs the publish script, never to the job, so dependency install scripts cannot read it |
 | `docs/app-updates.md` | New permanent document: what an update can carry and what needs an APK, installing an APK, rollback |
 
-The publication command is `eas update --platform android --channel <channel> --environment production --message "<short sha> <subject>" --json --non-interactive`, with `NODE_ENV=production` and `.env.production` loaded by the script, because the CLI disables Expo's own `.env` loading. No variables are stored on Expo. After publishing, the script fails if the runtime in the answer is not the one it computed.
+The publication command is `eas update --platform android --channel <channel> --environment production --message "<short sha> <subject>" --json --non-interactive`, with `NODE_ENV=production` and `.env.production` loaded by the script, because the CLI disables Expo's own `.env` loading. No variables are stored on Expo. After publishing, the script validates the CLI's JSON answer with Zod and fails if its runtime is not the one it computed.
 
 ## 13. Observability
 
@@ -234,6 +241,8 @@ Core gets no new log event: `GET /version` is polled like `/health`. The app has
 - `test("downloads a newer version without restarting")`
 - `test("does not look again before 15 minutes")`
 - `test("reports the update service as unavailable without network")`
+- `test("downloads the return to the version inside the APK although no update is available")`
+- `test("a release build accepts a local core over HTTP and rejects any other HTTP address")`
 
 **Mobile, presentation**
 - `test("does not restart when an update finishes downloading while the app is open")`
@@ -256,6 +265,7 @@ Core gets no new log event: `GET /version` is polled like `/health`. The app has
 - `test("asks for a new APK when the native part differs, without waiting for the server")`
 - `test("asks for a new APK when the installed one is unknown")`
 - `test("waits while the server runs an older commit")`
+- `test("waits when the server's answer is malformed or has no commit")`
 - `test("accepts a server that already runs a later commit")`
 - `test("skips a commit when main has a newer app change")`
 
@@ -278,10 +288,20 @@ gh workflow run mobile-update.yml
 
 The second command publishes what entered `main` meanwhile. If it answers «needs a new APK», that APK was not built from the same native part, for example with another `NODE_ENV`.
 
-*Rolling back.* `eas update:list --branch production`, then `eas update:republish --channel production --group <previous group>`, or the same from expo.dev. Phones apply it like any update. Then revert the change on `main`, or the next merge publishes it again. If the bad update raised the `user_version` of the local WhatsApp database, do not go back: the older code refuses to open it and WhatsApp stops working in the app until a newer version arrives. In that case publish a fix.
+*Rolling back.* From `apps/mobile`, find the id of the bad update, which is the latest one, and roll it back:
+
+```sh
+pnpm dlx eas-cli@28.5.0 update:list --branch production
+pnpm dlx eas-cli@28.5.0 update:rollback <bad group> --platform android
+```
+
+The command republishes the update before it for the same runtime. If the bad one is the first of its runtime, as happens after an APK with another native part, there is no earlier update that phones would accept, and the command orders them to return to the version inside the APK. To go back further than one update: `update:republish --group <good group> --platform android`, without `--channel`, which the CLI rejects next to `--group`.
+
+Phones apply it on an opening, like any update. Then revert the change on `main`, or the next merge publishes it again.
+
+If the bad update raised the `user_version` of the local WhatsApp database, do not go back, neither to an earlier update nor to the version inside the APK: the older code refuses to open it and WhatsApp stops working in the app until a newer version arrives. In that case publish a fix.
 
 **Before the merge**
-- Confirm that `yoyos-web` receives `SOURCE_COMMIT` with a full commit, reading it in Coolify. If it does not, set it there.
 - Confirm that no deployment filter in Coolify skips commits that change only `apps/mobile`. If one exists, `GET /version` would never match.
 
 **How each criterion is proven before the merge.** Android emulator (AVD `pixel35`), a release build with a test application id, the `test` channel and a local core at `http://localhost`. Never the founder's phone, the `production` channel or production.
@@ -289,12 +309,12 @@ The second command publishes what entered `main` meanwhile. If it answers «need
 | Criterion | Proof |
 | --- | --- |
 | 1. A text change arrives | Publish it to `test`; open, close and open: the new text shows and the APK was not reinstalled |
-| 2. Another native part does not receive it | Publish to `test` from a copy with a Kotlin change: the app stays on its version. The runtime in `assets/fingerprint` equals the one computed in a clean checkout |
+| 2. Another native part does not receive it | Publish to `test` from a copy with a Kotlin change: the app stays on its version. The runtime in `assets/fingerprint` equals the one computed in a clean checkout with the same `ANDROID_APPLICATION_ID` |
 | 3. Documented | `docs/app-updates.md` |
 | 4. No connection or failed download | Open in airplane mode, and cut the network during a download: it opens with the version it had |
 | 5. Only on the next start | With an update downloaded and an order half written, nothing changes; after closing and opening, it applies. Repeated with notification access granted, which keeps the process alive |
 | 6. Published after the server, or reported | Run the publish script against the local core with an older commit, the right commit and a native change: it waits, publishes to `test`, and asks for an APK |
-| 7. Rollback | Republish the previous update on `test`: the old text returns |
+| 7. Rollback | On `test`, with the documented command: with two updates published, the text of the first returns; with only one, the text of the APK returns and Configuración shows only the APK number. The second case is repeated with notification access granted, bringing the app to the foreground after 15 minutes and then closing and opening it |
 | 8. Version visible | Screenshots of Configuración with two different updates |
 
 Only provable after the merge: the trigger on `main` and the secret inside GitHub. The first run must say «needs a new APK», because no installed APK can receive updates yet.
@@ -303,7 +323,7 @@ Only provable after the merge: the trigger on `main` and the secret inside GitHu
 
 | When | Step |
 | --- | --- |
-| Before the emulator checks | Create the Expo account and project, or name the existing one if push notices already use it, and give its project id |
+| Before the emulator checks | Choose the Expo project and give its id. An account already exists; it is not known whether a project does. If push notices already use one, it must be that one. Its slug must be `mobile`, the one in `app.json`, or the CLI refuses to work |
 | Before the emulator checks | Create a robot user with the Developer role and save its token as the GitHub secret `EXPO_TOKEN`, and on this machine for the checks |
 | After the merge | Build, sign and install the first APK with `expo-updates`, over the current app and without uninstalling it |
 | After the merge | Run the two commands of «Installing an APK» |
@@ -339,7 +359,8 @@ Wave 1: T1 ──▶ final verification (emulator)
 6. With the server on an older commit the script waits. With the server on the commit or a later one, it publishes. With another runtime or no `MOBILE_APK_RUNTIME`, it does not publish and ends in failure with the «needs a new APK» text.
 7. `GET /version` answers the commit of `SOURCE_COMMIT` without a session, and `/health` still answers `ok`.
 8. Configuración shows «Versión 11» on the APK as installed and a different text for each update, in Spanish and Portuguese.
-9. `docs/app-updates.md` has the three procedures of section 15.
+9. An order to return to the version inside the APK, received by a running app, is applied on the next opening, and Configuración then shows only the APK number.
+10. `docs/app-updates.md` has the three procedures of section 15, with the commands as written there.
 
 **Tests:** all the titles in section 14.
 
@@ -353,13 +374,11 @@ Wave 1: T1 ──▶ final verification (emulator)
 
 The table of criteria in section 15, on the emulator, after the founder's first two steps. The results and screenshots go in the pull request description.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-**Questions** (answer with the option number)
-
-1. Who hosts the updates?
-   (1) Expo (EAS Update). Recommended: free up to 1,000 phones a month, with rollback included and little code to maintain. It needs an Expo account and a token in GitHub, and whoever holds that token can send code to the phones.
-   (2) Our own server. No new account or external service, but the update protocol, its storage and its rollback have to be written and maintained, and core's deployment gets slower or gains a publishing endpoint.
+1. Who hosts the updates? **Expo (EAS Update).** Decided by the design reviewer; the founder confirms it in the final pull request.
+   - Reason: free at the current scale (Expo's pricing page gives 1,000 phones a month), rollback included and far less code to own. `GET /version` already guarantees that the server goes first. The accepted risk is that whoever holds the token can send code to the phones; the robot user has the Developer role and only the publish step receives the token.
+   - Discarded: our own server. It needs no external service, but the update protocol, its storage and its rollback would have to be written and maintained, and core's deployment would get slower or gain a publishing endpoint.
 
 **Decided unless objected**
 
@@ -370,4 +389,4 @@ The table of criteria in section 15, on the emulator, after the founder's first 
 - After installing an APK, the founder runs two commands to register it. Until then nothing is published, and it is said.
 - Updates are not signed with our own certificate: Expo charges 199 USD/month for it.
 - The Expo project id is versioned in the public repository; it is not a secret.
-- A rollback is not possible across a change of the local WhatsApp database; a fix is published instead.
+- A rollback, also to the version inside the APK, is not possible across a change of the local WhatsApp database; a fix is published instead.
