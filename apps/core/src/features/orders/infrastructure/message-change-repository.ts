@@ -6,13 +6,14 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { pendingsSnapshotSchema, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
-import { lineSnapshotSchema, type ChangeSeq, type ChangeVerdict, type MessageChanges, type OrderItemChange, type OrderItemChangeId, type OrderItemChangeKind } from "@core/src/features/orders/domain/message-changes";
+import { pendingsSnapshotSchema, resolutionPendingsSchema, type ChatPending, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { lineSnapshotSchema, type ChangeSeq, type ChangeSourceId, type ChangeVerdict, type MessageChanges, type OrderItemChange, type OrderItemChangeId, type OrderItemChangeKind } from "@core/src/features/orders/domain/message-changes";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import { doubtReasonSchema } from "@core/src/features/orders/domain/reader/decision";
 import type { QuoteId } from "@core/src/features/orders/domain/reader/refs";
 import type { MessageRowSource } from "@core/src/features/orders/domain/order-review";
 import { discountsBeforeSchema, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
+import type { PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { EditVerdicts } from "@core/src/features/orders/application/apply-items-edit";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -39,7 +40,7 @@ export function parseChangeRow(row: ChangeRow): Result<OrderItemChange, InvalidS
     log.error({ event: "invalid_stored_order_item_change", companyId: getCompanyId(), changeId: row.id }, "invalid_stored_order_item_change");
     return err({ code: "INVALID_STORED_DATA", message: "Invalid stored order item change" });
   }
-  return ok({ id: row.id as OrderItemChangeId, orderId: row.orderId as OrderId, messageId: row.messageId as ChatMessageId, position: row.position, seq: row.seq as ChangeSeq,
+  return ok({ id: row.id as OrderItemChangeId, orderId: row.orderId as OrderId, messageId: row.messageId as ChangeSourceId, position: row.position, seq: row.seq as ChangeSeq,
     kind: row.kind as OrderItemChangeKind, before: before?.success ? before.data : null, after: after?.success ? after.data : null,
     decision: doubt?.success ? { kind: "doubtful", reason: doubt.data } : { kind: "applied" }, quoteId: row.quoteId as QuoteId | null, supersededBy: row.supersededById as OrderItemChangeId | null,
     reviewId: row.reviewId as OrderItemChange["reviewId"], verdict: row.verdict && row.verdictAt ? { kind: row.verdict as ChangeVerdict, at: row.verdictAt } : null, createdAt: row.createdAt });
@@ -61,23 +62,23 @@ function unavailable(event: string, cause: unknown, message: string): Result<nev
   return err({ code: "PERSISTENCE_UNAVAILABLE", message });
 }
 
+const changeData = (companyId: string, change: OrderItemChange) => ({ id: change.id, companyId, orderId: change.orderId, messageId: change.messageId,
+  position: change.position, seq: change.seq, kind: change.kind, itemId: (change.after ?? change.before)!.itemId,
+  before: change.before ? checked(lineSnapshotSchema, change.before) : Prisma.DbNull, after: change.after ? checked(lineSnapshotSchema, change.after) : Prisma.DbNull,
+  decision: change.decision.kind, doubt: change.decision.kind === "doubtful" ? checked(doubtReasonSchema, change.decision.reason) : Prisma.DbNull,
+  quoteId: change.quoteId, createdAt: change.createdAt });
+
 /** Part of the message transaction, after the `OrderMessage` row exists: the change rows in one insert, the supersessions in one update and the pendings the message touched. */
 export async function saveMessageChanges(changes: MessageChanges): Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   try {
-    if (changes.changes.length > 0) {
-      await prisma.orderItemChange.createMany({ data: changes.changes.map((change) => ({ id: change.id, companyId, orderId: change.orderId, messageId: change.messageId,
-        position: change.position, seq: change.seq, kind: change.kind, itemId: (change.after ?? change.before)!.itemId,
-        before: change.before ? checked(lineSnapshotSchema, change.before) : Prisma.DbNull, after: change.after ? checked(lineSnapshotSchema, change.after) : Prisma.DbNull,
-        decision: change.decision.kind, doubt: change.decision.kind === "doubtful" ? checked(doubtReasonSchema, change.decision.reason) : Prisma.DbNull,
-        quoteId: change.quoteId, createdAt: change.createdAt })) });
-    }
+    if (changes.changes.length > 0) await prisma.orderItemChange.createMany({ data: changes.changes.map((change) => changeData(companyId, change)) });
     if (changes.supersedes.length > 0) {
       await prisma.$executeRaw`UPDATE "OrderItemChange" old SET "supersededById" = n.id
         FROM "OrderItemChange" n
         WHERE old."companyId" = ${companyId}::uuid AND old."orderId" = ${changes.orderId}::uuid AND old.id = ANY(${[...changes.supersedes]}::uuid[])
-          AND n."companyId" = old."companyId" AND n."orderId" = old."orderId" AND n."messageId" = ${changes.messageId}::uuid AND n."itemId" = old."itemId"`;
+          AND n."companyId" = old."companyId" AND n."orderId" = old."orderId" AND n."messageId" = ${changes.messageId}::uuid AND n."resolutionId" IS NULL AND n."itemId" = old."itemId"`;
     }
     const pendings = changes.pendingsBefore.length > 0 || changes.pendingsAfter.length > 0;
     if (pendings || changes.discountsBefore) {
@@ -91,7 +92,8 @@ export async function saveMessageChanges(changes: MessageChanges): Promise<Resul
   }
 }
 
-const changeColumns = Prisma.sql`id, "orderId", "messageId", position, seq, kind::text AS kind, before, after, decision::text AS decision, doubt, "quoteId", "supersededById", "reviewId",
+/** A change has one source: the choice of a seller that made it, or else the buyer's message. */
+const changeColumns = Prisma.sql`id, "orderId", COALESCE("resolutionId", "messageId") AS "messageId", position, seq, kind::text AS kind, before, after, decision::text AS decision, doubt, "quoteId", "supersededById", "reviewId",
   verdict::text AS verdict, "verdictAt", "createdAt"`;
 
 /** The order's changes that no one judged and no message superseded (the partial index), and its highest `seq`. Plain reads: their writers hold the order lock. */
@@ -124,38 +126,101 @@ export function parseDiscountsBefore(value: unknown, messageId: string): Result<
   return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message discounts" });
 }
 
-/** The message of the order, its change rows and the pendings it touched; null when the order has no such message. */
-export async function findMessageChanges(orderId: OrderId, messageId: ChatMessageId): Promise<Result<MessageRowSource | null, PersistenceError | InvalidStoredData>> {
+type StoredSource = Readonly<{ at: Date; undoneAt: Date | null; pendingsBefore: unknown; pendingsAfter: unknown; discountsBefore: unknown; readyBefore: boolean | null }>;
+
+function parseSourcePendings(source: StoredSource, sourceId: ChangeSourceId): Result<Readonly<{ before: readonly ChatPending[]; after: readonly ChatPending[] }>, InvalidStoredData> {
+  if (source.readyBefore === null) {
+    const [before, after] = [parsePendings(source.pendingsBefore, sourceId), parsePendings(source.pendingsAfter, sourceId)];
+    if (!before.success) return before;
+    return after.success ? ok({ before: before.data, after: after.data }) : after;
+  }
+  const [before, after] = [resolutionPendingsSchema.safeParse(source.pendingsBefore), resolutionPendingsSchema.safeParse(source.pendingsAfter)];
+  if (before.success && after.success) return ok({ before: before.data, after: after.data });
+  log.error({ event: "invalid_stored_pending_resolution", companyId: getCompanyId(), resolutionId: sourceId }, "invalid_stored_pending_resolution");
+  return err({ code: "INVALID_STORED_DATA", message: "Invalid stored pending resolution" });
+}
+
+/** The message of the order, or else the seller's choice with that id, its change rows and the pendings it touched; null when the order has neither. */
+export async function findMessageChanges(orderId: OrderId, sourceId: ChangeSourceId): Promise<Result<MessageRowSource | null, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const message = await prisma.orderMessage.findFirst({ where: { companyId, orderId, messageId } });
-    if (!message) return ok(null);
+    const message = await prisma.orderMessage.findFirst({ where: { companyId, orderId, messageId: sourceId } });
+    const choice = message ? null : await prisma.pendingResolution.findFirst({ where: { companyId, orderId, id: sourceId, kind: "added" } });
+    const row = message ?? choice;
+    if (!row) return ok(null);
+    const source: StoredSource = { at: row.createdAt, undoneAt: row.undoneAt, pendingsBefore: row.pendingsBefore, pendingsAfter: row.pendingsAfter, discountsBefore: row.discountsBefore,
+      readyBefore: choice ? choice.readyBefore : null };
+    const own = choice ? Prisma.sql`"resolutionId" = ${sourceId}::uuid` : Prisma.sql`"messageId" = ${sourceId}::uuid AND "resolutionId" IS NULL`;
     const rows = await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange"
-      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND "messageId" = ${messageId}::uuid ORDER BY seq`;
+      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND ${own} ORDER BY seq`;
     const changes = parseRows(rows);
     if (!changes.success) return changes;
-    const [before, after] = [parsePendings(message.pendingsBefore, messageId), parsePendings(message.pendingsAfter, messageId)];
-    if (!before.success) return before;
-    if (!after.success) return after;
-    const discounts = parseDiscountsBefore(message.discountsBefore, messageId);
+    const pendings = parseSourcePendings(source, sourceId);
+    if (!pendings.success) return pendings;
+    const discounts = parseDiscountsBefore(source.discountsBefore, sourceId);
     if (!discounts.success) return discounts;
-    return ok({ messageId, at: message.createdAt, undoneAt: message.undoneAt, changes: changes.data, pendingsBefore: before.data, pendingsAfter: after.data, discountsBefore: discounts.data });
+    return ok({ messageId: sourceId, at: source.at, undoneAt: source.undoneAt, changes: changes.data, pendingsBefore: pendings.data.before, pendingsAfter: pendings.data.after,
+      discountsBefore: discounts.data, resolution: choice ? { readyBefore: choice.readyBefore } : null });
   } catch (cause) {
     return unavailable("unable_to_read_message_changes", cause, "Unable to read message changes");
   }
 }
 
-/** The order's changes with `seq` after the given one, whatever their verdict, except those of undone messages: their lines are back as before, so they no longer block an earlier undo. */
-export async function findLaterChanges(orderId: OrderId, afterSeq: number): Promise<Result<readonly OrderItemChange[], PersistenceError | InvalidStoredData>> {
+/** The changes of an undone source no longer count: their lines are back as before. A choice and its source message are undone apart. */
+export const fromLiveSource = Prisma.sql`NOT CASE WHEN c."resolutionId" IS NULL
+  THEN EXISTS (SELECT 1 FROM "OrderMessage" m WHERE m."companyId" = c."companyId" AND m."messageId" = c."messageId" AND m."undoneAt" IS NOT NULL)
+  ELSE EXISTS (SELECT 1 FROM "PendingResolution" r WHERE r."companyId" = c."companyId" AND r.id = c."resolutionId" AND r."undoneAt" IS NOT NULL) END`;
+
+async function readLaterChanges(orderId: OrderId, afterSeq: number, only: Prisma.Sql): Promise<Result<readonly OrderItemChange[], PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange"
-      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND seq > ${afterSeq}::int
-        AND NOT EXISTS (SELECT 1 FROM "OrderMessage" m WHERE m."companyId" = "OrderItemChange"."companyId" AND m."messageId" = "OrderItemChange"."messageId" AND m."undoneAt" IS NOT NULL)
+    const rows = await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange" c
+      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND seq > ${afterSeq}::int AND ${fromLiveSource} ${only}
       ORDER BY seq`;
     return parseRows(rows);
   } catch (cause) {
     return unavailable("unable_to_read_later_changes", cause, "Unable to read order changes");
+  }
+}
+
+/** The order's changes with `seq` after the given one, whatever their verdict, except those of undone sources: they no longer block an earlier undo. */
+export const findLaterChanges = (orderId: OrderId, afterSeq: number) => readLaterChanges(orderId, afterSeq, Prisma.empty);
+/** The same, only the changes buyer messages made: what an unrecognized product has not seen yet. */
+export const findLaterMessageChanges = (orderId: OrderId, afterSeq: number) => readLaterChanges(orderId, afterSeq, Prisma.sql`AND c."resolutionId" IS NULL`);
+
+/** The changes these choices made to the order. */
+export async function findResolutionChanges(orderId: OrderId, resolutionIds: readonly PendingResolutionId[]): Promise<Result<readonly OrderItemChange[], PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  if (resolutionIds.length === 0) return ok([]);
+  try {
+    return parseRows(await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange"
+      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND "resolutionId" = ANY(${[...resolutionIds]}::uuid[]) ORDER BY seq`);
+  } catch (cause) {
+    return unavailable("unable_to_read_resolution_changes", cause, "Unable to read order changes");
+  }
+}
+
+/** The next free `position` among the changes of this message on this order, whoever made them. */
+export async function findNextChangePosition(orderId: OrderId, messageId: ChatMessageId): Promise<Result<number, PersistenceError>> {
+  const companyId = getCompanyId();
+  try {
+    const last = await prisma.orderItemChange.findFirst({ where: { companyId, orderId, messageId }, orderBy: { position: "desc" }, select: { position: true } });
+    return ok(last ? last.position + 1 : 0);
+  } catch (cause) {
+    return unavailable("unable_to_read_change_position", cause, "Unable to read order changes");
+  }
+}
+
+/** The change rows of a seller's choice, after its resolution exists: kept from the start, so nothing asks for review, and superseding nothing. */
+export async function saveResolutionChanges(resolutionId: PendingResolutionId, changes: readonly OrderItemChange[]): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  if (changes.length === 0) return ok(null);
+  try {
+    await prisma.orderItemChange.createMany({ data: changes.map((change) => ({ ...changeData(companyId, change), resolutionId, verdict: "kept" as const, verdictAt: change.createdAt })) });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_message_changes", cause, "Unable to save message changes");
   }
 }
 
@@ -173,12 +238,12 @@ export async function markMessageUndone(orderId: OrderId, messageId: ChatMessage
 }
 
 /** `undone` replaces `kept`, `quantity_changed` and `removed`, and fills an empty verdict; `not_reviewed` and an earlier `undone` stay. One statement. */
-export async function setUndoneVerdicts(orderId: OrderId, messageId: ChatMessageId, at: Date): Promise<Result<null, PersistenceError>> {
+export async function setUndoneVerdicts(orderId: OrderId, sourceId: ChangeSourceId, at: Date): Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   try {
     await prisma.$executeRaw`UPDATE "OrderItemChange" SET verdict = 'undone', "verdictAt" = ${at}::timestamptz
-      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND "messageId" = ${messageId}::uuid
+      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND COALESCE("resolutionId", "messageId") = ${sourceId}::uuid
         AND (verdict IS NULL OR verdict IN ('kept', 'quantity_changed', 'removed'))`;
     return ok(null);
   } catch (cause) {
@@ -187,14 +252,14 @@ export async function setUndoneVerdicts(orderId: OrderId, messageId: ChatMessage
 }
 
 /** Undoing a message makes the lines it superseded current again: the changes it had superseded lose their superseder, whatever their verdict. */
-export async function releaseSupersededChanges(orderId: OrderId, messageId: ChatMessageId): Promise<Result<null, PersistenceError>> {
+export async function releaseSupersededChanges(orderId: OrderId, sourceId: ChangeSourceId): Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   try {
     await prisma.$executeRaw`UPDATE "OrderItemChange" old SET "supersededById" = NULL
       FROM "OrderItemChange" n
       WHERE old."companyId" = ${companyId}::uuid AND old."orderId" = ${orderId}::uuid AND old."supersededById" = n.id
-        AND n."companyId" = old."companyId" AND n."orderId" = old."orderId" AND n."messageId" = ${messageId}::uuid`;
+        AND n."companyId" = old."companyId" AND n."orderId" = old."orderId" AND COALESCE(n."resolutionId", n."messageId") = ${sourceId}::uuid`;
     return ok(null);
   } catch (cause) {
     return unavailable("unable_to_release_superseded_changes", cause, "Unable to release the superseded changes");

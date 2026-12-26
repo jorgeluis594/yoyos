@@ -289,7 +289,7 @@ test("an earlier doubtful change asks for review again after the message that su
     await apply(f, second);
     const [order] = await chatOrders(f);
     expect((await load(f, order!.id)).status.doubtfulCount).toBe(0);
-    expect(await inTenant(f, () => orders.undoMessage({ orderId: order!.id as OrderId, messageId: second }, access(f)))).toMatchObject({ success: true, data: { undone: true } });
+    expect(await inTenant(f, () => orders.undoMessage({ orderId: order!.id as OrderId, sourceId: second }, access(f)))).toMatchObject({ success: true, data: { undone: true } });
     const after = await load(f, order!.id);
     expect(after.status).toMatchObject({ doubtfulCount: 1, toReview: true });
     expect(after.doubtful).toHaveLength(1);

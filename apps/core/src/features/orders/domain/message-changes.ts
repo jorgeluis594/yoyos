@@ -12,6 +12,7 @@ import { maxChatPendings, type ChatPending, type StoredChatPending } from "@core
 import { isOpenForMessageItems } from "@core/src/features/orders/domain/message-order";
 import type { OrderId, OrderItem, OrderItemId, PositiveInteger, MentionedPrice } from "@core/src/features/orders/domain/order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
+import type { PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import { orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChangeDecision } from "@core/src/features/orders/domain/reader/decision";
 import type { QuoteId } from "@core/src/features/orders/domain/reader/readings";
@@ -21,6 +22,8 @@ export type OrderReviewId = string & { readonly __brand: "OrderReviewId" };
 export type OrderItemChangeId = string & { readonly __brand: "OrderItemChangeId" };
 /** Per-order, assigned under the order lock as the order's previous highest plus one. */
 export type ChangeSeq = number & { readonly __brand: "ChangeSeq" };
+/** Who a change comes from and what undo takes out whole: the buyer's message, or the seller's choice that made it. */
+export type ChangeSourceId = ChatMessageId | PendingResolutionId;
 
 export type LineSnapshot = Readonly<{ itemId: OrderItemId; variantId: VariantId; productName: string; variantAttributes: Readonly<Record<string, string>>;
   sku: string | null; quantity: PositiveInteger; unitPrice: Money; mentionedPrice: MentionedPrice | null; position: number;
@@ -28,9 +31,9 @@ export type LineSnapshot = Readonly<{ itemId: OrderItemId; variantId: VariantId;
   regularUnitPrice?: Money; discounts?: Pick<LineDiscounts, "promotion" | "manual"> }>;
 export type OrderItemChangeKind = "added" | "removed" | "quantity_changed" | "variant_changed" | "mentioned_price_set";
 export type ChangeVerdict = "kept" | "quantity_changed" | "removed" | "undone" | "not_reviewed";
-/** One row per item change a message made. Marks, «Cambios por mensajes», undo, verdicts and labels derive from it. */
+/** One row per item change a message or a seller's choice made. `messageId` is read as the source of the change. Marks, «Cambios por mensajes», undo, verdicts and labels derive from it. */
 export type OrderItemChange = Readonly<{
-  id: OrderItemChangeId; orderId: OrderId; messageId: ChatMessageId; position: number; seq: ChangeSeq; kind: OrderItemChangeKind;
+  id: OrderItemChangeId; orderId: OrderId; messageId: ChangeSourceId; position: number; seq: ChangeSeq; kind: OrderItemChangeKind;
   /** Null before = added, null after = removed. */
   before: LineSnapshot | null; after: LineSnapshot | null;
   decision: Extract<ChangeDecision, { kind: "applied" }> | Extract<ChangeDecision, { kind: "doubtful" }>;
@@ -150,7 +153,7 @@ export function nextVerdict(current: ChangeVerdict | null, incoming: ChangeVerdi
 }
 
 /** What undo reads about the message: its changes and the pendings it touched, as `OrderMessage` stores them. */
-export type UndoMessage = Readonly<{ messageId: ChatMessageId; changes: readonly OrderItemChange[]; pendingsBefore: readonly StoredChatPending[]; pendingsAfter: readonly StoredChatPending[];
+export type UndoMessage = Readonly<{ messageId: ChangeSourceId; changes: readonly OrderItemChange[]; pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[];
   /** Stored when the message removed discounts or won a free delivery; absent or null otherwise. */
   discountsBefore?: DiscountsBefore | null }>;
 export type Undoability = Readonly<{ kind: "available" }> | Readonly<{ kind: "refused"; reason: UndoRefusal; variantId?: VariantId }>;
@@ -224,7 +227,9 @@ export function undoability(input: UndoabilityInput): Undoability {
 }
 
 export type UndoPlan = Readonly<{ order: OrderAggregate; changes: OrderItemChanges; pendings: readonly ChatPending[]; pendingsRestored: number; pendingsEnded: number }>;
-export type UndoPlanInput = Readonly<{ order: OrderAggregate; message: UndoMessage; pendings: readonly ChatPending[]; pendingTtlMs: number; now: Date; newItemId: () => OrderItemId }>;
+export type UndoPlanInput = Readonly<{ order: OrderAggregate; message: UndoMessage; pendings: readonly ChatPending[]; pendingTtlMs: number; now: Date; newItemId: () => OrderItemId;
+  /** The unrecognized products the message had taken the place of and are still alive: they return with what it replaced. */
+  replaced?: readonly ChatPending[] }>;
 
 /** A restored pending is dropped when its order is another one, or when it has no order and its time is up. */
 function isRestorable(pending: ChatPending, orderId: OrderId, now: Date, ttlMs: number): boolean {
@@ -235,13 +240,18 @@ function isRestorable(pending: ChatPending, orderId: OrderId, now: Date, ttlMs: 
 export type UndoPendings = Readonly<{ restored: readonly ChatPending[]; remaining: readonly ChatPending[]; ended: number; overflow: readonly ChatPending[] }>;
 
 /** The pendings an undo brings back, keeps and ends: the least recently changed other ones end when the restored ones would pass the limit. */
-export function undoPendings(input: Pick<UndoPlanInput, "order" | "message" | "pendings" | "pendingTtlMs" | "now">): UndoPendings {
-  const { message } = input;
-  const touched = new Set([...message.pendingsBefore, ...message.pendingsAfter].map((pending) => pending.id));
-  const restored = message.pendingsBefore.filter((pending) => isRestorable(pending, input.order.id, input.now, input.pendingTtlMs));
+export function undoPendings(input: Pick<UndoPlanInput, "order" | "message" | "pendings" | "pendingTtlMs" | "now" | "replaced">): UndoPendings {
+  const { message, replaced = [] } = input;
+  const touched = new Set([...message.pendingsBefore, ...message.pendingsAfter, ...replaced].map((pending) => pending.id));
+  const restored = [...message.pendingsBefore.filter((pending) => isRestorable(pending, input.order.id, input.now, input.pendingTtlMs)), ...replaced];
+  return limitRestored(input.pendings.filter((pending) => !touched.has(pending.id)), restored);
+}
+
+/** The restored pendings and the others, with the least recently changed other ones ending past the limit. */
+export function limitRestored(others: readonly ChatPending[], restored: readonly ChatPending[]): UndoPendings {
   const byAge = (a: ChatPending, b: ChatPending) => a.lastChangedAt.getTime() - b.lastChangedAt.getTime();
   const overflow: ChatPending[] = [];
-  let remaining = input.pendings.filter((pending) => !touched.has(pending.id));
+  let remaining = [...others];
   while (remaining.length + restored.length > maxChatPendings && remaining.length > 0) {
     const [oldest] = [...remaining].sort(byAge);
     remaining = remaining.filter((pending) => pending !== oldest);
@@ -265,7 +275,7 @@ export function undoPlan(input: UndoPlanInput): Result<UndoPlan, OrderDomainErro
     }),
     removedItemIds: order.items.filter((item) => !kept.has(item.id)).map((item) => item.id),
   };
-  const { restored, remaining, ended } = undoPendings({ order, message, pendings: input.pendings, pendingTtlMs: input.pendingTtlMs, now: input.now });
+  const { restored, remaining, ended } = undoPendings({ order, message, pendings: input.pendings, pendingTtlMs: input.pendingTtlMs, now: input.now, replaced: input.replaced });
   const pendings = [...remaining, ...restored].slice(-maxChatPendings);
   return ok({ order: rebuilt.data, changes, pendings, pendingsRestored: restored.length, pendingsEnded: ended });
 }

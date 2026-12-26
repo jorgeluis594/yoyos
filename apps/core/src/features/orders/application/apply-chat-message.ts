@@ -2,7 +2,7 @@ import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { applyChatActions, type ChatOrderBuyerCopy, changeTargetsOf, linesToPrice, needsNewChatOrder, priceAppliedLines, productsToPromote, withOrder, type AppliedChatActions, type PricedChatActions, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { applyChatActions, type ChatOrderBuyerCopy, changeTargetsOf, needsNewChatOrder, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { resolveVariant } from "@core/src/features/orders/domain/pending-transitions";
 import { lateAnswerOf, productsOfResolutions, type LateAnswer } from "@core/src/features/orders/domain/late-answer";
 import { isLiveResolution, type LiveResolution, type PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
@@ -14,9 +14,10 @@ import { chooseSellerNotice, closesLinkCycle, isNoticeDue } from "@core/src/feat
 import type { ChatId, OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import { diffMessageChanges, type ChangeSeq, type MessageChanges, type OrderItemChange, type OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import { deliveryPaymentOf, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
-import { discountDoubtVariant, settleMessageDiscounts, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
+import { type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
+import { discountDoubtVariant } from "@core/src/features/orders/domain/message-discounts";
 import type { FreeDeliveryTerms, Promotion } from "@shared/discounts";
+import { readPricing, saveChatOrder, writeChatOrder } from "@core/src/features/orders/application/write-chat-order";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { CompanyId, ContactId, OrderId, OrderItem, OrderItemId } from "@core/src/features/orders/domain/order";
 import { nextLastIncomingPhoto } from "@core/src/features/orders/domain/photo-just-sent";
@@ -656,48 +657,6 @@ function completionMarks(decided: DecidedChanges | null, alive: readonly StoredC
   return marks;
 }
 
-/**
- * Reprices the lines the actions added or whose quantity they changed, with the pricing already read for variant changes and one read for the rest, and gives the
- * lines of products new to the order their active promotions. A new line whose variant vanished is retried by the handler.
- */
-async function priceTouchedLines(before: ChatOrderTarget, applied: AppliedChatActions, read: ReadonlyMap<VariantId, VariantPricing>, deps: ApplyChatMessageDependencies): Promise<Result<PricedChatActions, RunError>> {
-  const ids = linesToPrice(before, applied);
-  if (ids.length === 0) return ok({ applied, repricedLines: 0 });
-  const rest = await readPricing(ids.filter((id) => !read.has(id)), deps);
-  if (!rest.success) return rest;
-  const products = productsToPromote(before, applied);
-  const promotions = products.length > 0 ? await deps.activePromotions(products) : ok<ReadonlyMap<ProductId, readonly Promotion[]>>(new Map());
-  if (!promotions.success) return promotions;
-  const priced = priceAppliedLines(before, applied, new Map([...read, ...rest.data]), deps.newItemId, promotions.data);
-  if (priced.success) return priced;
-  return err(priced.error.code === "VARIANT_NOT_FOUND" ? { code: "PERSISTENCE_UNAVAILABLE", message: "A variant vanished before the message was applied" } : priced.error);
-}
-
-const readPricing = async (ids: readonly VariantId[], deps: ApplyChatMessageDependencies) =>
-  ids.length > 0 ? deps.findVariantPricing(ids) : ok<ReadonlyMap<VariantId, VariantPricing>>(new Map());
-
-/** Whether a line was added or removed, or changed its variant, quantity or price. Noting a mentioned price changes none. */
-function changesLines(order: OrderAggregate, changes: AppliedChatActions["changes"]): boolean {
-  const stored = new Map(order.items.map((item) => [item.id, item]));
-  return changes.added.length + changes.removedItemIds.length > 0 || changes.updated.some((item) => {
-    const was = stored.get(item.id);
-    return was?.variantId !== item.variantId || was.quantity !== item.quantity || was.unitPrice.amount !== item.unitPrice.amount;
-  });
-}
-
-/** Removes what the changed order can no longer carry of its discounts. A new order has none a person gave. */
-async function settleDiscounts(before: ChatOrderTarget, applied: AppliedChatActions, deps: ApplyChatMessageDependencies):
-  Promise<Result<Readonly<{ applied: AppliedChatActions; removed: DiscountsBefore | null }>, RunError>> {
-  if (before.kind !== "open" || applied.target.kind !== "open" || !changesLines(before.order, applied.changes)) return ok({ applied, removed: null });
-  const { order } = applied.target;
-  const coverable = deliveryPaymentOf(order.delivery) === "prepaid" && (order.deliveryCost?.amount ?? 0) > 0;
-  const offers = coverable ? await deps.activeFreeDeliveries() : ok<readonly FreeDeliveryTerms[]>([]);
-  if (!offers.success) return offers;
-  const settled = settleMessageDiscounts(before.order, order, offers.data);
-  if (!settled.success) return settled;
-  return ok({ applied: withOrder(applied, settled.data.order), removed: settled.data.removed });
-}
-
 /** The answered products whose life ended are deleted, decided as if they had no mark. */
 async function dropEndedAnswered(chatId: ChatId, target: ChatOrderTarget, now: Date, deps: ApplyChatMessageDependencies): Promise<Result<null, PersistenceError | InvalidStoredData>> {
   const answered = await deps.findAnsweredUnrecognizedForUpdate(chatId);
@@ -776,12 +735,9 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
     { number: number.data, companyId: message.companyId, branchId: branchId.data, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data });
   if (!actionsApplied.success) return actionsApplied;
-  const priced = await priceTouchedLines(target.data, actionsApplied.data, pricing.data, deps);
-  if (!priced.success) return priced;
-  const { repricedLines } = priced.data;
-  const settled = await settleDiscounts(target.data, priced.data.applied, deps);
-  if (!settled.success) return settled;
-  const { applied, removed } = settled.data;
+  const written = await writeChatOrder(target.data, actionsApplied.data, pricing.data, deps);
+  if (!written.success) return written;
+  const { applied, removed, repricedLines } = written.data;
   const { createdOrder, changes } = applied;
   // A doubtful change to a pending leaves its doubt and an unacknowledged «Por resolver» point on it.
   const pendingsAfter: ChatPendings = { ...applied.pendings, pendings: applied.pendings.pendings.map((pending) => {
@@ -829,13 +785,9 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
   const finalOutcomes: ChatMessageOutcomes = [first, ...rest];
   const linkNotice = closesLinkCycle(chooseSellerNotice(finalOutcomes));
-  if (createdOrder && customer?.success) {
-    const saved = await deps.saveNewOrder(createdOrder, { chatId: message.chatId, customerId: customer.data.customerId });
-    if (!saved.success) return saved;
-  } else if (changedOrder) {
-    const saved = await deps.saveItemChanges(changedOrder, changes);
-    if (!saved.success) return saved;
-  }
+  const saved = await saveChatOrder({ createdOrder: customer?.success ? createdOrder : null, changedOrder, changes,
+    link: customer?.success ? { chatId: message.chatId, customerId: customer.data.customerId } : null }, deps);
+  if (!saved.success) return saved;
   // Marked before the pendings are saved, which deletes the unresolved rows that are no longer in the set.
   if (applied.answered) {
     const marked = await deps.markUnrecognizedAnswered(message.chatId, applied.answered, message.id);

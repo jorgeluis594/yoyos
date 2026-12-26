@@ -67,6 +67,7 @@ function touchedBy(action: ResolvedChatAction, productOfVariant: ReadonlyMap<Var
   };
   switch (action.kind) {
     case "add": return [action.identification.productId];
+    case "resolve_pending": return [action.productId];
     case "advance_pending": return [action.request.productId];
     case "draft_pending": return action.draft.subject.kind === "variant" ? [action.draft.subject.productId] : action.draft.subject.candidates;
     case "remove": case "set_quantity": case "increase_quantity": case "lower_quantity": case "set_mentioned_price": case "change_variant": case "change_unfound_item":

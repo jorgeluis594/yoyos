@@ -6,9 +6,11 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { resolutionPendingsSchema } from "@core/src/features/orders/domain/chat-pendings";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { discountsBeforeSchema } from "@core/src/features/orders/domain/message-discounts";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
-import type { OrderId } from "@core/src/features/orders/domain/order";
+import type { OrderId, UserId } from "@core/src/features/orders/domain/order";
+import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { resolvedItemSchema, type LiveResolution, type PendingResolution, type PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
@@ -80,6 +82,76 @@ export async function findLiveResolutions(chatId: ChatId, openOrderId: OrderId |
     return ok(resolutions);
   } catch (cause) {
     return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
+  }
+}
+
+const rowSchema = z.strictObject({
+  id: id.transform((value) => value as PendingResolutionId), chatId: id.transform((value) => value as ChatId), messageId: id.transform((value) => value as ChatMessageId),
+  pendingId: id.transform((value) => value as ChatPendingId), kind: z.enum(["added", "declined"]), orderId: id.transform((value) => value as OrderId).nullable(),
+  createdOrder: z.boolean(), item: z.unknown(), productIds: z.array(id.transform((value) => value as ProductId)), pendingsBefore: resolutionPendingsSchema, pendingsAfter: resolutionPendingsSchema,
+  readyBefore: z.boolean(), discountsBefore: z.unknown(), userId: z.string().min(1).transform((value) => value as UserId), createdAt: z.date(), repeatedAt: z.date().nullable(), undoneAt: z.date().nullable(),
+});
+const columns = { id: true, chatId: true, messageId: true, pendingId: true, kind: true, orderId: true, createdOrder: true, item: true, productIds: true, pendingsBefore: true,
+  pendingsAfter: true, readyBefore: true, discountsBefore: true, userId: true, createdAt: true, repeatedAt: true, undoneAt: true } as const;
+
+function parseResolution(row: Readonly<{ id: string }>): Result<PendingResolution, InvalidStoredData> {
+  const parsed = rowSchema.safeParse(row);
+  if (!parsed.success) return invalid(row.id);
+  const { kind, orderId, createdOrder, item, productIds, discountsBefore, repeatedAt, ...base } = parsed.data;
+  if (kind === "declined") return ok({ ...base, result: { kind, orderId, productIds } });
+  const added = resolvedItemSchema.safeParse(item);
+  const discounts = discountsBefore === null ? null : discountsBeforeSchema.safeParse(discountsBefore);
+  if (!added.success || !orderId || (discounts && !discounts.success)) return invalid(row.id);
+  return ok({ ...base, result: { kind, orderId, createdOrder, item: added.data, discountsBefore: discounts?.data ?? null, repeatedAt } });
+}
+
+export async function findPendingResolution(resolutionId: PendingResolutionId): Promise<Result<PendingResolution | null, PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const row = await prisma.pendingResolution.findFirst({ where: { companyId, id: resolutionId }, select: columns });
+    return row ? parseResolution(row) : ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
+  }
+}
+
+/** The choices of these messages of the chat that are not undone, oldest first. */
+export async function findResolutionsOfMessages(chatId: ChatId, messageIds: readonly ChatMessageId[]): Promise<Result<readonly PendingResolution[], PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.pendingResolution.findMany({ where: { companyId, chatId, messageId: { in: [...messageIds] }, undoneAt: null }, select: columns, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    const resolutions: PendingResolution[] = [];
+    for (const row of rows) {
+      const parsed = parseResolution(row);
+      if (!parsed.success) return parsed;
+      resolutions.push(parsed.data);
+    }
+    return ok(resolutions);
+  } catch (cause) {
+    return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
+  }
+}
+
+/** The messages among these with a choice that is not undone. */
+export async function findResolvedMessageIds(chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]): Promise<Result<ReadonlySet<ChatMessageId>, PersistenceError>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.pendingResolution.findMany({ where: { companyId, chatId: { in: [...chatIds] }, messageId: { in: [...messageIds] }, undoneAt: null }, select: { messageId: true } });
+    return ok(new Set(rows.map((row) => row.messageId as ChatMessageId)));
+  } catch (cause) {
+    return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
+  }
+}
+
+/** Part of the undo of a choice; a choice already undone is not written again. */
+export async function markResolutionUndone(resolutionId: PendingResolutionId, at: Date): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.pendingResolution.updateMany({ where: { companyId, id: resolutionId, undoneAt: null }, data: { undoneAt: at } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_pending_resolution", cause, "Unable to save the choice");
   }
 }
 
