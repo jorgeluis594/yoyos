@@ -334,12 +334,14 @@ async function readSaleScope(branchId: BranchId | null, access: WorkplaceAccess)
 /** The warehouse a new chat order would leave from: the main branch's, wherever the person sells. */
 const readNewChatOrderStockScope = () => withMainStock(async ({ scope }) => ok(scope));
 
-/** The warehouse a saved order's lines take their stock from, whoever looks at it. */
+/** The warehouse a saved order's lines take their stock from, whoever looks at it; a cancelled order still reads it, since the save is what refuses. */
 async function readOrderStockScope(orderId: OrderId, context: OrderAccess) {
   const order = await getOrderAggregate(orderId, context, findOrderAggregate);
   if (!order.success) return order;
-  const warehouse = await findOrderWarehouse(orderId);
-  return warehouse.success ? ok([warehouse.data] satisfies StockScope) : warehouse;
+  const places = await findOrderPlaces([orderId]);
+  if (!places.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: places.error.message });
+  const warehouseId = places.data[0]?.stockWarehouseId;
+  return warehouseId ? ok([warehouseId] satisfies StockScope) : err({ code: "INVALID_STORED_DATA" as const, message: "The order has no warehouse" });
 }
 
 /** Stock of these variants with every quantity validated; one unreadable quantity fails the read instead of counting as zero. */

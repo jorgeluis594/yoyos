@@ -381,7 +381,7 @@ Day filters select whole inclusive days in `America/Lima`, converted to UTC inst
 - **Mobile** owns interaction, the temporary cart, the shown total and recovery of uncertain confirmations. It imports shared contracts, `Money` and `Result`, never core entities.
 - Orders call the products feature to search the catalog and to lock, deduct and read stock; they do not write products tables directly. Products publishes stock increases through a publisher it receives by injection and never imports orders.
 
-The product picker reads `GET /api/orders/catalog` with `branchId` (a new sale) or `orderId` (the warehouse of that order), never both: the two name different warehouses, so a request with both is `400 INVALID_INPUT`.
+The product picker reads `GET /api/orders/catalog` with `branchId` (a new sale) or `orderId` (the warehouse of that order, also when it is cancelled, because the save is what refuses), never both: the two name different warehouses, so a request with both is `400 INVALID_INPUT`.
 
 ## Web sales flow
 

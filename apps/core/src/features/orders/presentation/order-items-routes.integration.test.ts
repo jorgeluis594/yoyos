@@ -311,7 +311,11 @@ async function twoBranches(stock: Readonly<{ main: number; miraflores: number }>
   const seller = await openOrder();
   const { companyId, poloId } = seller;
   const switches = createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
-  await switches.setFeature(companyId as CompanyId, branchesFeature, true);
+  cleanups.push(async () => {
+    await switches.setFeature(companyId as CompanyId, branchesFeature, false);
+    await withTenantIsolation(companyId, async () => { await prisma.branchAssignment.deleteMany(); });
+  });
+  expect((await switches.setFeature(companyId as CompanyId, branchesFeature, true)).success).toBe(true);
   const branches = await withTenantIsolation(companyId, async () => {
     const userId = (await prisma.user.findFirstOrThrow({ where: { companyId } })).id as UserId;
     const main = await prisma.branch.findFirstOrThrow({ where: { isMain: true } });
@@ -323,13 +327,10 @@ async function twoBranches(stock: Readonly<{ main: number; miraflores: number }>
       expect(counted.success).toBe(true);
     }
     const ids = { main: main.id, miraflores: miraflores.id };
-    await replaceAssignments(companyId as CompanyId, userId, { branchIds: sellsIn.map((name) => ids[name]) as BranchId[], warehouseIds: [] });
+    const assigned = await replaceAssignments(companyId as CompanyId, userId, { branchIds: sellsIn.map((name) => ids[name]) as BranchId[], warehouseIds: [] });
+    expect(assigned.success).toBe(true);
     await systemPrisma.user.update({ where: { id: userId }, data: { companyRole: "seller" } });
     return ids;
-  });
-  cleanups.push(async () => {
-    await switches.setFeature(companyId as CompanyId, branchesFeature, false);
-    await withTenantIsolation(companyId, async () => { await prisma.branchAssignment.deleteMany(); });
   });
   const poloStock = async (place: string) => {
     const answer = await call(`/api/orders/catalog?view=picker&search=polo&${place}`, seller.cookie);
@@ -351,6 +352,25 @@ test("shows the stock of the order's warehouse", async () => {
     body: JSON.stringify({ version: 1, additionId: randomUUID(), variantId: seller.poloId, quantity: 1 }) });
   expect(added.status).toBe(200);
   expect(editOrderItemsResponseSchema.parse(await added.json()).order.place?.branch.id).toBe(seller.branches.miraflores);
+});
+
+test("the picker of a cancelled order keeps showing its warehouse, and the addition is what refuses", async () => {
+  const seller = await twoBranches({ main: 10, miraflores: 6 }, ["miraflores"]);
+  await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: seller.orderId }, data: { branchId: seller.branches.miraflores } }); });
+  // Cancelling is the administrator's; the person here is a seller.
+  await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: seller.orderId }, data: { cancelled: true, cancelledAt: new Date() } }); });
+
+  expect(await seller.poloStock(`orderId=${seller.orderId}`)).toBe(6);
+  const refused = await seller.add(seller.poloId);
+  expect(refused.status).toBe(409);
+  expect(editOrderItemsErrorSchema.parse(await refused.json())).toMatchObject({ code: "ORDER_CANCELLED" });
+
+  // As after its stock was returned: the order keeps the warehouse its units left, which is not its branch's one today.
+  await withTenantIsolation(seller.companyId, async () => {
+    const { warehouseId } = await prisma.branch.findFirstOrThrow({ where: { isMain: true } });
+    await prisma.order.update({ where: { id: seller.orderId }, data: { stockWarehouseId: warehouseId, stockDeducted: false } });
+  });
+  expect(await seller.poloStock(`orderId=${seller.orderId}`)).toBe(10);
 });
 
 test("the picker of a new chat order shows the main branch to a seller of several branches", async () => {
