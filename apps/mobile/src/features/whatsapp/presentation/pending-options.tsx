@@ -24,8 +24,8 @@ export function PendingOptions({ products, disabled, format, onSelect }: Readonl
   const theme = useTheme();
   const { width } = useWindowDimensions();
   const sliding = products.length > 2;
-  // Three cards and a slice of the fourth.
-  const cardWidth = sliding ? Math.floor((width - tokens.spacing["4"] * 2) / 3.1) : undefined;
+  // Three cards and, past the third gap, a slice of the fourth up to the edge of the screen.
+  const cardWidth = sliding ? Math.floor((width - tokens.spacing["4"] - tokens.spacing["2"] * 3 - tokens.spacing["3"]) / 3) : undefined;
   const cards = products.map((product) => {
     const price = cardPrice(product);
     const stock = product.variants.reduce((total, variant) => total + variant.stock, 0);
@@ -34,7 +34,7 @@ export function PendingOptions({ products, disabled, format, onSelect }: Readonl
         stock: stock > 0 ? t("productSearch.inStock", { count: stock }) : t("productSearch.outOfStock") }) : product.name} onPress={() => onSelect(product)}
       style={({ pressed }) => [styles.card, cardWidth === undefined ? styles.half : { width: cardWidth },
         { borderColor: theme.border, backgroundColor: pressed ? theme.backgroundSelected : theme.background, opacity: disabled ? 0.5 : 1 }]}>
-      <View style={[styles.photo, { backgroundColor: theme.secondary }]}>
+      <View style={[styles.photo, sliding ? styles.narrowPhoto : null, { backgroundColor: theme.secondary }]}>
         {product.photoUrl ? <Image source={{ uri: product.photoUrl }} style={styles.fill} contentFit="cover" accessibilityIgnoresInvertColors />
           : <ThemedText type="subtitle" themeColor="textSecondary">{productInitials(product.name)}</ThemedText>}
       </View>
@@ -45,7 +45,7 @@ export function PendingOptions({ products, disabled, format, onSelect }: Readonl
     </Pressable>;
   });
   return sliding
-    ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>{cards}</ScrollView>
+    ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={[styles.row, styles.bled]}>{cards}</ScrollView>
     : <View style={styles.row}>{cards}</View>;
 }
 
@@ -94,6 +94,10 @@ const styles = StyleSheet.create({
   card: { borderWidth: tokens.sizing.borderWidth, borderRadius: tokens.radius.control, overflow: "hidden" },
   half: { flex: 1, minWidth: 0 },
   photo: { width: "100%", aspectRatio: 1.4, alignItems: "center", justifyContent: "center" },
+  narrowPhoto: { aspectRatio: 1.07 },
+  // The row reaches both edges of the action, so the cut card shows there are more.
+  bleed: { marginHorizontal: -tokens.spacing["4"] },
+  bled: { paddingHorizontal: tokens.spacing["4"] },
   fill: { width: "100%", height: "100%" },
   text: { padding: tokens.spacing["2"] },
   request: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"] },

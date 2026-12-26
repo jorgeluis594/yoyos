@@ -20,11 +20,13 @@ export type ButtonProps = {
   loading?: boolean;
   /** For a button that toggles one of several choices: announced as selected or not. */
   selected?: boolean;
+  /** Less side padding, for buttons that share a narrow row. */
+  compact?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
 };
 
-export function Button({ children, onPress, variant = 'default', icon, disabled = false, loading = false, selected, accessibilityLabel, accessibilityHint }: ButtonProps) {
+export function Button({ children, onPress, variant = 'default', icon, disabled = false, loading = false, selected, compact = false, accessibilityLabel, accessibilityHint }: ButtonProps) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   const blocked = disabled || loading;
@@ -45,6 +47,7 @@ export function Button({ children, onPress, variant = 'default', icon, disabled 
       onBlur={() => setFocused(false)}
       style={({ pressed }) => [
         styles.button,
+        compact && styles.compact,
         variant === 'link' && styles.link,
         {
           backgroundColor: variant === 'default' ? (pressed ? theme.primaryPressed : theme.primary)
@@ -80,6 +83,7 @@ const styles = StyleSheet.create({
   // The focus ring is wider than the resting border; the padding keeps the size when it appears.
   outline: { borderWidth: tokens.sizing.borderWidth, paddingHorizontal: tokens.spacing['2'] + 1, paddingVertical: tokens.spacing['2'] + 1 },
   link: { paddingHorizontal: 0, borderWidth: 0, minWidth: tokens.sizing.touchTargetMinSize, alignItems: 'flex-end' },
+  compact: { paddingHorizontal: tokens.spacing['1'] },
   withIcon: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: tokens.spacing['2'] },
   shrink: { flexShrink: 1 },
   label: {

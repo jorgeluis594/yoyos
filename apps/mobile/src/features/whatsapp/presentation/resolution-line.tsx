@@ -48,7 +48,7 @@ export function ResolutionLine({ resolution, send, onChanged }: Readonly<{ resol
         <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>{text}</ThemedText>
       </View>
       {message ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite">{message}</ThemedText> : null}
-      {resolution.undo.kind === "refused" ? <ThemedText type="small" themeColor="textSecondary">{t(`orderReview.undoRefused.${resolution.undo.reason}`)}</ThemedText> : null}
+      {resolution.undo.kind === "refused" ? <ThemedText type="small" themeColor="textSecondary" style={styles.indented}>{t(`orderReview.undoRefused.${resolution.undo.reason}`)}</ThemedText> : null}
       {resolution.undo.kind === "available" ? <View style={styles.action}>
         {undo.kind === "doubt" ? <Button variant="link" onPress={() => void run(true)}>{t("pending.checkAgain")}</Button>
           : <Button variant="link" loading={undo.kind === "saving" || undo.kind === "verifying"} accessibilityLabel={t("pending.undoSpoken", { line: text })}
@@ -62,5 +62,7 @@ const styles = StyleSheet.create({
   box: { marginHorizontal: tokens.spacing["4"], paddingHorizontal: tokens.spacing["3"], paddingTop: tokens.spacing["2"], gap: tokens.spacing["1"] },
   row: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"] },
   flex: { flex: 1 },
-  action: { alignSelf: "flex-start" },
+  // Under the text of the line, past its icon.
+  indented: { marginLeft: tokens.sizing.iconInline + 2 + tokens.spacing["2"] },
+  action: { alignSelf: "flex-start", marginLeft: tokens.sizing.iconInline + 2 + tokens.spacing["2"] },
 });

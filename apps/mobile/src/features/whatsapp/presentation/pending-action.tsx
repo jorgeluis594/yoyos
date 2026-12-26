@@ -182,12 +182,12 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   } else {
     const unmatched = choice.pending.kind === "unrecognized" || choice.pending.kind === "unavailable";
     const controls = <View style={styles.row}>
-      <View style={cell}><Button variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={action.openSearch}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
-      <View style={cell}><Button variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
-      <View style={cell}><Button variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
+      <View style={cell}><Button compact variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={action.openSearch}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
+      <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
+      <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
     </View>;
     body = <>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={[styles.scroll, styles.bleed]} contentContainerStyle={[styles.content, styles.bled]} keyboardShouldPersistTaps="handled">
         {keyboard ? showMessage : null}
         {choice.pending.name ? <ThemedText>{choice.pending.name}</ThemedText> : null}
         {choice.pending.kind === "product" ? <PendingOptions products={choice.pending.options} disabled={blocked} format={format} onSelect={action.pick} /> : null}
@@ -203,7 +203,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     {closed}
     {shrunk ? line : <View testID="pending-action" style={[styles.action, { maxHeight: height * maxHeightShare, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
       <View style={styles.header}>
-        <ThemedText type="smallBold" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
+        <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
         <Pressable accessibilityRole="button" accessibilityLabel={t("pending.shrink")} onPress={toggle} style={styles.arrow}>
           <ScaledSymbol name={{ ios: "chevron.down", android: "keyboard_arrow_down" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
         </Pressable>
@@ -228,6 +228,9 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", minHeight: tokens.sizing.touchTargetMinSize, paddingHorizontal: tokens.spacing["4"], borderTopWidth: tokens.sizing.borderWidth },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: tokens.spacing["2"] },
+  // The options slide up to the edges of the action.
+  bleed: { marginHorizontal: -tokens.spacing["4"] },
+  bled: { paddingHorizontal: tokens.spacing["4"] },
   row: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing["2"] },
   addRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: tokens.spacing["2"] },
   cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
