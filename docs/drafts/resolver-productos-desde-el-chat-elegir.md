@@ -1,6 +1,6 @@
 # Resolving products from the chat on mobile: product definition
 
-**Status:** draft in product review, round 4 (25/12/2026), with no open questions. Complements [message-to-order](../message-to-order.md), [order-review](../order-review.md), [whatsapp](../whatsapp.md) and [order-view](../order-view.md), which describe what exists. Todoist task 6jG83jMcVGg4F9w3; its decisions are the founder's. Approved mockups: `.impeccable/mocks/resolver-productos-chat/`; their names, prices and stock are sample data.
+**Status:** definition ready to implement (25/12/2026), approved by the product review gate in round 4. Complements [message-to-order](../message-to-order.md), [order-review](../order-review.md), [whatsapp](../whatsapp.md) and [order-view](../order-view.md), which describe what exists. Todoist task 6jG83jMcVGg4F9w3; its decisions are the founder's. Approved mockups: `.impeccable/mocks/resolver-productos-chat/`; their names, prices and stock are sample data.
 
 ## Problem and situation
 
@@ -93,7 +93,7 @@ Other paths:
 
 **Under the resolved message:** «Agregaste Polo premium · Negro · M», with «· ×2» above one unit, and **Deshacer**. The person who did it reads «Agregaste…»; the others, «Se agregó…». After **No agregar**: «No se agregó este producto.» and **Deshacer**. If the seller's choice created the order, the message also carries today's «Creó el pedido #1049». A message that left two products shows one line for each.
 
-**Order strip:** the second line reads «1 producto por resolver» / «2 productos por resolver» instead of the payment status while something is unresolved, and **Enviar link** disappears. When nothing is left, both return without the seller doing anything.
+**Order strip:** the second line reads «1 producto por resolver» / «2 productos por resolver» instead of the payment status while something is unresolved, and **Enviar link** disappears. **Reintentar** of an earlier link message that was not sent keeps today's conditions, also with something unresolved. When nothing is left, both return without the seller doing anything.
 
 **Conversation:** the bottom menu is hidden while a conversation is open and returns on leaving it. An order opened from the chat keeps the menu, as today. On iPhone, where the app cannot send, the action takes the bottom of the chat and **Preguntar** copies the question («Pregunta copiada»).
 
@@ -164,6 +164,7 @@ The seller who chooses without waiting for the buyer's answer is responsible for
 | Only a size or a color, in one or several messages («L», «azul L»), that fits a product the seller already added or declined | The order does not change and nothing is added. The seller gets the notice Yoyos already gives for an answer to a pending that ended: «Revisa el chat», «Un cliente mencionó una variante sin decir qué producto cambiar.». If the order already has that size or color of the product, there is no notice |
 | The product by its name, saying nothing different from what the seller added («polo premium negro M») | The first such text is the answer that crossed with the seller's choice: nothing is added and there is no notice. From the second on, today's rules |
 | Anything else that names a product, «quiero polo premium azul L» and «polo premium azul L» included, or a photo | Today's rules, also after **No agregar** |
+| A text that names no product and is more than a size or color («otro en L», «que sean 2», «cámbialo a L», «quítalo») | Today's rules |
 
 **Enviar link** stays available in the first two cases. If another product is still to be resolved, a size or color goes to it under today's rules.
 
@@ -290,7 +291,7 @@ Catalog names and values are never translated. A screen reader announces the tit
 | One action at a time, oldest first | The seller resolves without choosing where to start |
 | Help is asked only when there is doubt | What Yoyos knows needs no tap |
 | **Preguntar** only fills the text box | Yoyos never writes to the buyer by itself |
-| **Enviar link** is absent from the chat while something is unresolved | A link must not go out missing a product |
+| **Enviar link** is absent from the chat while something is unresolved | A link must not go out missing a product. Accepted exception: **Reintentar** of an earlier link message keeps today's conditions, because it is a rare case and the seller already chose to send that link |
 | A variant without stock can be added | Orders are already saved and charged without stock |
 | An unrecognized product has the life of any pending | An old message must not block the link forever |
 | The seller's choice carries no mark, and a late answer never changes or repeats it | The seller who chooses without waiting is responsible for the choice (founder, 25/12/2026) |
@@ -346,16 +347,16 @@ The pull request carries captures of every mockup state in the app, in light and
 
 ## Questions decided by the review gate
 
-Decided by the coordinator after the reviewer's round 1, for the founder to confirm in the final pull request.
+For the founder to confirm in the final pull request.
 
-| Question | Answer | Reason | Discarded |
-| --- | --- | --- | --- |
-| Does a product's name written later answer an unrecognized photo? | Only if the seller asked with **Preguntar** | The usual path closes by itself without erasing a request the buyer still has | Never: **Enviar link** stays hidden after every answered question. Always: another request silently erases the photo's |
-| Where are unrecognized products seen? | Only in the app's chat | Web changes are out of the task, and not warning elsewhere is today's behavior | Also in the detail and the review, on app and web |
-| Do hidden products appear in the search? | No, in **Buscar** and **Agregar producto** only; «Nueva venta», the point of sale and the web do not change | The task says hidden products are not an option | Listing them, as «Nueva venta» does |
-| Does the question box stay for messages that leave no product to resolve? | Yes, only for those | Without an action, their question would be lost | Removing it from the chat |
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Does a product's name written later answer an unrecognized photo? | Only if the seller asked with **Preguntar** | Coordinator, with the reviewer's agreement | The usual path closes by itself without erasing a request the buyer still has | Never: **Enviar link** stays hidden after every answered question. Always: another request silently erases the photo's |
+| Where are unrecognized products seen? | Only in the app's chat | Coordinator, with the reviewer's agreement | Web changes are out of the task, and not warning elsewhere is today's behavior | Also in the detail and the review, on app and web |
+| Do hidden products appear in the search? | No, in **Buscar** and **Agregar producto** only; «Nueva venta», the point of sale and the web do not change | Coordinator, with the reviewer's agreement | The task says hidden products are not an option | Listing them, as «Nueva venta» does |
+| Does the question box stay for messages that leave no product to resolve? | Yes, only for those | Coordinator, with the reviewer's agreement | Without an action, their question would be lost | Removing it from the chat |
 
-Decided unless objected:
+Routine decisions, reviewed without objection:
 
 - A buyer's text that names something the catalog does not have also becomes «No reconocimos el producto», not only photos.
 - Without an order in the strip there is no count; the action is shown the same.
