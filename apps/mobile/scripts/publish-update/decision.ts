@@ -45,8 +45,9 @@ export type Waiting = Readonly<{
 }>;
 
 /** Looks until there is something to say. A failed refresh is «not yet», not the end of the publication. */
-export async function waitForPublication(waiting: Waiting): Promise<Exclude<Publication, "wait_for_server"> | "server_timeout"> {
+export async function waitForPublication(waiting: Waiting): Promise<Exclude<Publication, "wait_for_server"> | "server_timeout" | "remote_unreachable"> {
   let matches = 0;
+  let everRefreshed = false;
   for (;;) {
     let refreshed = true;
     try {
@@ -54,6 +55,7 @@ export async function waitForPublication(waiting: Waiting): Promise<Exclude<Publ
     } catch {
       refreshed = false;
     }
+    everRefreshed ||= refreshed;
     matches = refreshed && (await waiting.serverCoversCommit()) ? matches + 1 : 0;
     if (refreshed) {
       const publication = decidePublication({
@@ -64,7 +66,7 @@ export async function waitForPublication(waiting: Waiting): Promise<Exclude<Publ
       });
       if (publication !== "wait_for_server") return publication;
     }
-    if (waiting.timedOut()) return "server_timeout";
+    if (waiting.timedOut()) return everRefreshed ? "server_timeout" : "remote_unreachable";
     await waiting.pause();
   }
 }
