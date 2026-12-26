@@ -16,6 +16,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "orders.sell": [
     "POST /api/orders", "POST /api/orders/pending", "POST /api/orders/immediate-sale", "PUT /api/orders/:id/delivery", "POST /api/orders/:orderId/checkout-link",
     "PATCH /api/orders/:orderId/items", "POST /api/orders/:orderId/items", "POST /api/orders/:orderId/reviews", "POST /api/orders/:orderId/link-actions", "GET /api/orders/:orderId/link-message", "POST /api/orders/:orderId/messages/:messageId/undo",
+    "POST /api/messages/:messageId/pendings/:pendingId/add", "POST /api/messages/:messageId/pendings/:pendingId/decline", "POST /api/messages/resolutions/:resolutionId/undo",
   ],
   "orders.dispatch": [
     "POST /api/orders/:id/ship", "POST /api/orders/:id/deliver", "PATCH /api/orders/:id/shipping", "POST /api/dispatch-labels", "POST /api/courier-upload-files",
@@ -29,7 +30,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "sale_documents.issue": [],
   "customers.manage": ["POST /api/customers/search", "POST /api/customers/conflicts"],
   "chats.attend": [
-    "POST /api/messages", "POST /api/messages/questions", "POST /api/messages/orders", "POST /api/contacts/names", "PUT /api/push-devices/current",
+    "POST /api/messages", "POST /api/messages/questions", "POST /api/messages/orders", "POST /api/messages/pendings", "POST /api/messages/:messageId/pendings/:pendingId/ask", "POST /api/contacts/names", "PUT /api/push-devices/current",
     "GET /api/seller-notices/:messageId", "PUT /api/whatsapp-link/qr",
   ],
   "products.view": [

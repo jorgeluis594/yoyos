@@ -1,10 +1,11 @@
+import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { Prisma } from "@prisma/client";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { chatPendingsSchema, isRecognized, lastIncomingPhotoSchema, recognizedPendings, type ChatPending, type ChatPendings, type LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
+import { chatPendingsSchema, isRecognized, lastIncomingPhotoSchema, recognizedPendings, type AskId, type ChatPending, type ChatPendingId, type ChatPendings, type LastIncomingPhoto, type PendingAsk } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { findUnrecognizedPendings, findUnrecognizedPendingsForUpdate, saveUnrecognizedPendings } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
@@ -43,6 +44,39 @@ export async function findChatMemory(chatId: ChatId): Promise<Result<ChatMemory,
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_read_chat_pendings", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_pendings");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat memory" });
+  }
+}
+
+const lastAskSchema = z.strictObject({ id: z.uuid().transform((value) => value as AskId), pendingId: z.uuid().transform((value) => value as ChatPendingId), at: z.iso.datetime().transform((value) => new Date(value)) });
+
+/** The chat's last question that named a product; null when none was saved. */
+export async function findChatLastAsk(chatId: ChatId): Promise<Result<PendingAsk | null, PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const row = await prisma.chatPendings.findFirst({ where: { companyId, chatId }, select: { lastAsk: true } });
+    if (!row || row.lastAsk === null) return ok(null);
+    const parsed = lastAskSchema.safeParse(row.lastAsk);
+    if (parsed.success) return ok(parsed.data);
+    log.error({ event: "invalid_stored_chat_pendings", companyId, chatId }, "invalid_stored_chat_pendings");
+    return err({ code: "INVALID_STORED_DATA", message: "Invalid stored chat ask" });
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_chat_pendings", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_pendings");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat memory" });
+  }
+}
+
+/** Part of the transaction that saved the asked pending, so the chat's row exists. */
+export async function saveChatLastAsk(chatId: ChatId, ask: PendingAsk): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.chatPendings.updateMany({ where: { companyId, chatId }, data: { lastAsk: { id: ask.id, pendingId: ask.pendingId, at: ask.at.toISOString() } } });
+    return ok(null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_save_chat_pendings", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_save_chat_pendings");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save chat pendings" });
   }
 }
 

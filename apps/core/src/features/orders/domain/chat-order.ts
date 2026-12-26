@@ -1,3 +1,4 @@
+import { mentionedPriceOf } from "@core/src/features/orders/domain/mentioned-price";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -57,6 +58,8 @@ export type ResolvedChatAction =
   /** A later message naming a pending's product. `otherwise` is the action when the pending is gone by the time it applies (ended under the lock, or completed by an earlier action). */
   | Readonly<{ kind: "advance_pending"; request: AdvanceRequest; otherwise: ResolvedChatAction }>
   | Readonly<{ kind: "decline_pending"; pendingId: ChatPendingId }>
+  /** A seller chose the product of a pending: the pending leaves whole and the chosen quantity goes to the order. */
+  | Readonly<{ kind: "resolve_pending"; pendingId: ChatPendingId; item: ChatOrderCatalogItem; productId: ProductId; quantity: PositiveInteger }>
   /** The caption of this product's photo was doubted: the order domain tells the seller what the photo did. */
   | Readonly<{ kind: "caption_doubt"; productId: ProductId; identification: ProductIdentification | null }>
   | Readonly<{ kind: "ready" }>
@@ -65,7 +68,7 @@ export type ResolvedChatAction =
 
 /** Every `ResolvedChatAction` kind; the compiler rejects a list that misses or invents one. */
 export const resolvedActionKinds = ["add", "remove", "set_quantity", "change_variant", "set_mentioned_price", "change_unfound_item", "increase_quantity", "lower_quantity",
-  "change_pending_quantity", "set_photo_item_quantity", "draft_pending", "advance_pending", "decline_pending", "caption_doubt", "ready", "report"] as const satisfies readonly ResolvedChatAction["kind"][];
+  "change_pending_quantity", "set_photo_item_quantity", "draft_pending", "advance_pending", "decline_pending", "resolve_pending", "caption_doubt", "ready", "report"] as const satisfies readonly ResolvedChatAction["kind"][];
 type MissingActionKinds = Exclude<ResolvedChatAction["kind"], (typeof resolvedActionKinds)[number]>;
 const everyActionKindListed: [MissingActionKinds] extends [never] ? true : never = true;
 void everyActionKindListed;
@@ -182,6 +185,7 @@ function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds
     case "draft_pending": return draft(state, action.draft, ids, now, limits, seed);
     case "advance_pending": return advance(state, action, ids, now, limits, seed);
     case "decline_pending": return decline(state, action.pendingId);
+    case "resolve_pending": return resolveBySeller(state, action, ids, now, limits, seed);
     case "caption_doubt": state.captionDoubts.push(action); return done;
     case "remove": return withOrderItem(state, action.target, (order, item, named) => action.amount === "one" && item.quantity > 1
       ? changeQuantity(state, order, item, item.quantity - 1, named, "quantity_lowered", limits) : removeFromOrder(state, order, item, named));
@@ -324,6 +328,23 @@ function advance(state: State, action: Extract<ResolvedChatAction, { kind: "adva
     const result = addItem(state, { kind: "add", ...added }, ids, now, limits, seed);
     if (!result.success) return result;
   }
+  return done;
+}
+
+/** The seller's quantity replaces the pending's. The price the buyer said goes with it, and a lot price leaves the other pendings of its request. */
+function resolveBySeller(state: State, action: Extract<ResolvedChatAction, { kind: "resolve_pending" }>, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
+  const pending = state.pendings.pendings.find((candidate) => candidate.id === action.pendingId);
+  if (!pending) return err({ code: "INVALID_ORDER", message: "The pending to resolve is not in the chat" });
+  const { item, quantity, productId } = action;
+  const { price } = pending;
+  const mentionedPrice = price ? mentionedPriceOf({ amount: String(price.amount.amount), currency: "not_named", per: price.per }, price.forQuantity, item.unitPrice) : null;
+  const lotReading = mentionedPrice !== null && mentionedPrice.units > 1;
+  const identification: ProductIdentification = { method: "text", productId, confidence: null };
+  const step = addItem(state, { kind: "add", item, quantity, mentionedPrice, identification }, ids, now, limits, seed);
+  if (!step.success || state.outcomes.some((outcome) => outcome.kind === "quantity_above_limit")) return step;
+  const others = state.pendings.pendings.filter((candidate) => candidate.id !== pending.id);
+  state.pendings = { ...state.pendings, pendings: others.map((candidate) => (lotReading && candidate.requestId === pending.requestId ? { ...candidate, price: null } : candidate)) };
+  state.pendingResolved = true;
   return done;
 }
 
