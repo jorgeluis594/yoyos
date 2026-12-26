@@ -164,7 +164,7 @@ With pnpm the tool does not hash the contents of the packages in `node_modules`;
 
 A seller who closes and opens the app expects the new version. With a service alive, the process and its JavaScript survive and only the root component mounts again. So the root mount is the moment of opening:
 
-1. The root component mounts. If an update is already downloaded, nothing is drawn, the app waits until it is `active` and `applyDownloadedUpdate` restarts the JavaScript. This is decided once per mount: an update that finishes downloading later waits for the next opening. An opening from a notice the app has not handled yet does not restart: the restart would lose the tap. It is asked just before restarting, once the app is `active`, and only an unhandled tap counts, since the library keeps the last one while the process lives. The notices feature exposes it and the root layout passes it, so `app-updates` does not import `notifications`.
+1. The root component mounts. The first mount of a JavaScript runtime never restarts: a cold start already runs the newest version downloaded before, so whatever is pending at that point was downloaded during this same opening, or is an update that crashed and that the library's startup check marks again. From the second mount of the same runtime on (process kept alive), if an update is already downloaded, nothing is drawn, the app waits until it is `active` and `applyDownloadedUpdate` restarts the JavaScript. This is decided once per mount: an update that finishes downloading later waits for the next opening. An opening from a notice the app has not handled yet does not restart: the restart would lose the tap. It is asked just before restarting, once the app is `active`, and only an unhandled tap counts, since the library keeps the last one while the process lives. The notices feature exposes it and the root layout passes it, so `app-updates` does not import `notifications`.
 2. Otherwise the app draws as today.
 3. On each return to the foreground, `downloadNewerVersion` runs.
 
@@ -176,7 +176,8 @@ Restarting the JavaScript does not stop the WhatsApp connection, which lives in 
 | Download cut halfway | The update is not used; the next check resumes with the missing files |
 | Update downloaded during a sale, payment or chat | Nothing changes until the app is closed and opened |
 | App only sent to the background and brought back | Downloads, does not apply |
-| Update that crashes before drawing | The library marks it as failed and returns to the previous one |
+| Update that crashes before drawing | The library marks it as failed and returns to the previous one, which draws; later openings do not restart |
+| Update applied after the app was opened from a notice | The notice already opened does not open again: the id of the last handled notice is kept on the phone, because the library hands it over again after a restart |
 | Return to the version inside the APK, found on coming to the foreground | Applied on the next opening, like an update |
 | The same return, found by the check of a cold start | Applied on the next cold start. The library does not mark it as pending there, so a process kept alive needs the next foreground check, at least 15 minutes later, and then an opening |
 | App opened by tapping a notice, with an update downloaded | The current version is drawn and the notice opens its order or chat; the update is applied on a later opening |
