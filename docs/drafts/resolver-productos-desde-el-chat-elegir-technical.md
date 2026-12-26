@@ -696,6 +696,31 @@ PR 717 reached `main` on 26/12/2026, before T2 and T4 started, so the work of th
 **Review:** own — stock per warehouse and isolation.
 **Depends on:** T1, T3 and PR 717 in `main`. T2 depends on it.
 
+### T6. Emulator check and finish of the chat action
+
+Added by the coordinator once T1 to T5 were merged. T4 was built with fakes, so this is the first time the app runs against core.
+
+**Scope:** walk the action, the search sheet, **Agregar producto**, the photos and **Ir al chat** on the Android emulator against this worktree's core; fix in the mobile app what does not match the approved mockups (`.impeccable/mocks/resolver-productos-chat/`) or the product draft; and close these review findings of T4:
+
+1. When the read after a saved question fails and the buyer writes meanwhile, the values the seller chose are not replaced without «El cliente escribió mientras elegías…»: the conflict is given when the choice was touched and `known` or `quantity` changed.
+2. In that same window, a `PENDING_CHANGED` refusal does not blame the connection.
+3. A resolution undone does not come back from the cached copy when many messages arrive later.
+4. «Resuélvelo desde el teléfono que tiene este chat.» goes away when the message reaches this phone.
+
+**Out of scope:** core, except a defect that prevents a criterion, which is reported before it is fixed; new features; new texts beyond the ones a finding needs.
+**Acceptance criteria:**
+1. At 360x640 dp, with the keyboard open and closed, the action never covers the text box, and all of its content can be reached by scrolling.
+2. **Preguntar** from an action expanded over the keyboard leaves it in one line, with the question in the text box.
+3. With the largest system font no text or button is cut or overlaps.
+4. Every mockup state is reached with real data and matches it in light and dark. The states without a mockup (saving, no connection, refusal, conflict) use the same look.
+5. The bottom menu is hidden inside a conversation and comes back on leaving it.
+6. Adding, declining, asking and undoing save in core, and the order detail shows the result.
+7. The texts are right in Portuguese.
+**Tests:** a mobile unit test for each finding and for each defect the walk finds that a unit test can reproduce.
+**Files:** `apps/mobile/src/features/whatsapp/` and, for defects found in the walk, `apps/mobile/src/features/orders/`.
+**Review:** own — visual fidelity and the conflict rules.
+**Depends on:** T2 and T4.
+
 ### Final verification
 
 - The 36 acceptance criteria of the product definition, on the Android emulator against a local core.
