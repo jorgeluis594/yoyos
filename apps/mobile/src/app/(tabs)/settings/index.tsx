@@ -6,6 +6,8 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { ListRow } from "@mobile/components/ui/list-row";
 import { isPaymentReaderOffered } from "@mobile/composition/payment-reader-controller";
+import { appUpdates } from "@mobile/features/app-updates/composition";
+import { AppVersionLine } from "@mobile/features/app-updates/presentation/app-version-line";
 import { PaymentReaderSettingsRow } from "@mobile/features/payment-reader/presentation/payment-reader-settings-row";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 
@@ -21,6 +23,7 @@ export default function SettingsIndex() {
       <ListRow title={t("appearanceTitle")} description={t("appearanceMenuDescription")} onPress={() => router.push("/settings/appearance")} />
       <ListRow title={t("catalogSettingsTitle")} description={t("catalogSettingsDescription")} onPress={() => router.push("/settings/catalog")} />
       <PaymentReaderSettingsRow offered={readerOffered} onPress={() => router.push("/settings/payment-reader")} />
+      <AppVersionLine version={appUpdates.currentVersion()} />
     </ScrollView>
   </SafeAreaView></ThemedView>;
 }

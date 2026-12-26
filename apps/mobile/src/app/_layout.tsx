@@ -13,6 +13,8 @@ import { OrderDraftProvider } from '@mobile/features/orders/presentation/order-d
 import { PendingOrderSyncProvider } from '@mobile/features/orders/presentation/pending-order-sync-provider';
 import { ToastProvider } from '@mobile/components/ui/toast';
 import { AccessGate } from '@/composition/access-gate';
+import { appUpdates } from '@mobile/features/app-updates/composition';
+import { UpdateOnOpen } from '@mobile/features/app-updates/presentation/update-on-open';
 import * as auth from '@/composition/auth';
 import { installForegroundNoticeHandler } from '@/composition/notifications';
 import i18n, { languageForLocale } from '@mobile/i18n';
@@ -23,7 +25,11 @@ import '../global.css';
 SplashScreen.preventAutoHideAsync();
 installForegroundNoticeHandler();
 
-export default function TabLayout() {
+export default function RootLayout() {
+  return <UpdateOnOpen updates={appUpdates}><TabLayout /></UpdateOnOpen>;
+}
+
+function TabLayout() {
   useEffect(() => {
     if (Platform.OS === 'web') void i18n.changeLanguage(languageForLocale(Intl.DateTimeFormat().resolvedOptions().locale));
     else void openWhatsAppDatabase().catch(() => console.error('WhatsApp database initialization failed'));
