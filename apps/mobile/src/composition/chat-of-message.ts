@@ -1,7 +1,4 @@
-/**
- * Where a buyer's message is on this phone. Apart from the order composition: the WhatsApp runtime already depends on the orders feature,
- * and it opens native modules that only a screen with a point to open needs.
- */
+/** Where a buyer's message is on this phone. The runtime is imported when asked, as it opens native modules that only a screen with a point to open needs. */
 export async function findChatOfMessage(companyId: string, coreMessageId: string): Promise<string | null> {
   try {
     const { getWhatsAppRuntime } = await import("@mobile/composition/whatsapp-runtime");

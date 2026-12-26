@@ -1,12 +1,13 @@
-import type { z } from "zod";
-import type { pickerProductSchema } from "@shared/contracts/orders";
 import { priceLine } from "@shared/discounts";
 import { multiply, type Money } from "@shared/money";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { resolveLineUnitPrice } from "@shared/volume-prices";
 
-export type PickerProduct = z.infer<typeof pickerProductSchema>;
-export type PickerVariant = PickerProduct["variants"][number];
+export type PickerVariant = Readonly<{ id: string; attributes: Readonly<Record<string, string>>; sku: string | null; price: number; stock: number;
+  volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: number }>[] }>;
+/** A product of the offered catalog. Prices are bare numbers in its currency. */
+export type PickerProduct = Readonly<{ id: string; name: string; currency: Money["currency"]; variants: readonly PickerVariant[];
+  promotions?: Parameters<typeof priceLine>[0]["promotions"]; photoUrl: string | null }>;
 /** Where the stock of a picker comes from: the warehouse of an order, or the one a new chat order would leave from. */
 export type PickerPlace = Readonly<{ orderId: string }> | Readonly<{ newChatOrder: true }>;
 /** The marked value of each attribute, by attribute name. */

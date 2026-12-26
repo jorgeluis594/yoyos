@@ -6,8 +6,8 @@ import type { OrderReviewResponse } from "@shared/contracts/order-review";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { QuestionBox } from "@mobile/components/ui/question-box";
-import { findChatOfMessage } from "@mobile/features/orders/composition-chat-messages";
-import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useFindChatOfMessage } from "@mobile/features/orders/presentation/chat-of-message";
+import { useAccess } from "@mobile/features/users/ui-composition";
 import { attributeText, pointDoubtText } from "@mobile/features/orders/presentation/order-review-model";
 import { useTheme } from "@mobile/hooks/use-theme";
 
@@ -44,6 +44,7 @@ export function ReviewPoints({ points, money, place }: Readonly<{ points: readon
 function ChatPoint({ point, messageId, money, place }: Readonly<{ point: Point; messageId: string; money: (amount: number) => string; place: PointPlace }>) {
   const { t } = useTranslation();
   const router = useRouter();
+  const findChatOfMessage = useFindChatOfMessage();
   const { state } = useAccess();
   const companyId = state.status === "ready" ? state.company.id : null;
   /** `undefined` while the phone looks for the message. */
@@ -53,7 +54,7 @@ function ChatPoint({ point, messageId, money, place }: Readonly<{ point: Point; 
     let current = true;
     void findChatOfMessage(companyId, messageId).then((found) => { if (current) setChatId(found); });
     return () => { current = false; };
-  }, [companyId, messageId]);
+  }, [companyId, messageId, findChatOfMessage]);
   const open = (chat: string) => () => router.navigate({ pathname: "/whatsapp/chats/[chatId]", params: { chatId: chat, noticeMessageId: messageId } });
   const todo = chatId === null ? t("orderReview.points.otherPhone") : t(place.kind === "detail" ? "orderReview.points.inChatDetail" : "orderReview.points.inChat");
   return <PointCard point={point} money={money} todo={todo}>

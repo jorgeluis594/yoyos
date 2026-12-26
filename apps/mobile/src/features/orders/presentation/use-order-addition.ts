@@ -5,7 +5,7 @@ import { orders } from "@mobile/features/orders/composition";
 import { pendingAdditionStore } from "@mobile/features/orders/composition-pending-sales";
 import { isLostAnswer, repeatWhileInDoubt } from "@mobile/features/orders/application/in-doubt";
 import { afterFailedAddition, isUnresolved, startAddition, type Addition, type AdditionAttempt } from "@mobile/features/orders/domain/addition-attempt";
-import { isOnline } from "@mobile/features/products/presentation/is-online";
+import { isOnline } from "@mobile/shared/infrastructure/is-online";
 
 type Handlers = Readonly<{
   onSaved: (order: OrderAggregateResponse, addition: Addition) => void;
