@@ -11,9 +11,10 @@ export type UpdateOnOpenOperations = Readonly<{
 
 /**
  * Mounting the root is the moment of opening the app, also when a native service kept the process
- * alive: only then is a downloaded update applied, before anything of the app is drawn.
+ * alive: only then is a downloaded update applied, before anything of the app is drawn. An opening
+ * from a notice not handled yet keeps the current version, so the notice opens its destination.
  */
-export function UpdateOnOpen({ updates, children }: Readonly<{ updates: UpdateOnOpenOperations; children: ReactNode }>) {
+export function UpdateOnOpen({ updates, hasUnhandledNotice, children }: Readonly<{ updates: UpdateOnOpenOperations; hasUnhandledNotice: () => Promise<boolean>; children: ReactNode }>) {
   // Decided once per mount: what finishes downloading later waits for the next opening.
   const [restarting, setRestarting] = useState(() => updates.hasDownloadedUpdate());
 
@@ -23,7 +24,10 @@ export function UpdateOnOpen({ updates, children }: Readonly<{ updates: UpdateOn
     const apply = () => {
       if (started) return;
       started = true;
-      void updates.applyDownloadedUpdate().then((result) => {
+      // Asked only now: a tap may arrive a little after the mount.
+      void hasUnhandledNotice().then(async (unhandled) => {
+        if (unhandled) return setRestarting(false);
+        const result = await updates.applyDownloadedUpdate();
         if (!result.success || result.data === "current") setRestarting(false);
       });
     };
@@ -31,7 +35,7 @@ export function UpdateOnOpen({ updates, children }: Readonly<{ updates: UpdateOn
     const appState = AppState.addEventListener("change", (next) => { if (next === "active") apply(); });
     if (AppState.currentState === "active") apply();
     return () => appState.remove();
-  }, [restarting, updates]);
+  }, [restarting, updates, hasUnhandledNotice]);
 
   useEffect(() => {
     if (restarting) return;

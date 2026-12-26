@@ -109,6 +109,20 @@ test("reports each tapped notice once, including the tap that launched the app",
   expect(opened).toHaveLength(2);
 });
 
+test("says a tapped notice is unhandled until it has been opened", async () => {
+  const { controller, gateway } = setup();
+  expect(await controller.hasUnhandledResponse()).toBe(false);
+  gateway.state.last = { id: "n1", data: data() };
+  expect(await controller.hasUnhandledResponse()).toBe(true);
+  const stop = controller.watchResponses(() => {});
+  await Promise.resolve();
+  // The library keeps the last tap while the process lives.
+  expect(await controller.hasUnhandledResponse()).toBe(false);
+  stop();
+  gateway.state.last = { id: "n2", data: { hello: "world" } };
+  expect(await controller.hasUnhandledResponse()).toBe(false);
+});
+
 test("reports an arriving notice only for the signed-in company", () => {
   const { controller, gateway } = setup();
   const arrived: unknown[] = [];

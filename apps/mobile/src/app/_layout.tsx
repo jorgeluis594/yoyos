@@ -16,7 +16,7 @@ import { AccessGate } from '@/composition/access-gate';
 import { appUpdates } from '@mobile/features/app-updates/composition';
 import { UpdateOnOpen } from '@mobile/features/app-updates/presentation/update-on-open';
 import * as auth from '@/composition/auth';
-import { installForegroundNoticeHandler } from '@/composition/notifications';
+import { installForegroundNoticeHandler, notices } from '@/composition/notifications';
 import i18n, { languageForLocale } from '@mobile/i18n';
 import { openWhatsAppDatabase } from '@mobile/features/whatsapp/infrastructure/local-database';
 
@@ -26,7 +26,7 @@ SplashScreen.preventAutoHideAsync();
 installForegroundNoticeHandler();
 
 export default function RootLayout() {
-  return <UpdateOnOpen updates={appUpdates}><TabLayout /></UpdateOnOpen>;
+  return <UpdateOnOpen updates={appUpdates} hasUnhandledNotice={notices.hasUnhandledResponse}><TabLayout /></UpdateOnOpen>;
 }
 
 function TabLayout() {

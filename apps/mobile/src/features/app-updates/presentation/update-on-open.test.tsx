@@ -24,7 +24,9 @@ const updates = (downloaded: () => boolean): UpdateOnOpenOperations => ({
   applyDownloadedUpdate: jest.fn(async () => ok("restarting" as const)),
   downloadNewerVersion: jest.fn(async () => undefined),
 });
-const app = (operations: UpdateOnOpenOperations) => <UpdateOnOpen updates={operations}><Text>Pedido a medias</Text></UpdateOnOpen>;
+const noNotice = async () => false;
+const app = (operations: UpdateOnOpenOperations, hasUnhandledNotice: () => Promise<boolean> = noNotice) =>
+  <UpdateOnOpen updates={operations} hasUnhandledNotice={hasUnhandledNotice}><Text>Pedido a medias</Text></UpdateOnOpen>;
 
 test("does not restart when an update finishes downloading while the app is open", async () => {
   let downloaded = false;
@@ -56,4 +58,23 @@ test("draws nothing of the app before restarting with a downloaded update", asyn
   expect(screen.queryByText("Pedido a medias")).toBeNull();
   expect(operations.applyDownloadedUpdate).toHaveBeenCalledTimes(1);
   expect(operations.downloadNewerVersion).not.toHaveBeenCalled();
+});
+
+test("draws the app without restarting when it is opened from a notice not handled yet", async () => {
+  const operations = updates(() => true);
+  render(app(operations, async () => true));
+  await act(async () => {});
+  expect(screen.getByText("Pedido a medias")).toBeTruthy();
+  expect(operations.applyDownloadedUpdate).not.toHaveBeenCalled();
+});
+
+test("respects a notice tapped before the app is active", async () => {
+  AppState.currentState = "background";
+  let tapped = false;
+  const operations = updates(() => true);
+  render(app(operations, async () => tapped));
+  tapped = true;
+  await moveTo("active");
+  expect(screen.getByText("Pedido a medias")).toBeTruthy();
+  expect(operations.applyDownloadedUpdate).not.toHaveBeenCalled();
 });
