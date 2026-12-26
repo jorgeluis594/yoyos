@@ -39,7 +39,7 @@ jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: () => {} })
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000a1" }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: jest.fn() }) }));
-jest.mock("./is-online", () => ({ isOnline: async () => true }));
+jest.mock("@mobile/shared/infrastructure/is-online", () => ({ isOnline: async () => true }));
 jest.mock("./use-product-navigation-guard", () => ({ useProductNavigationGuard: () => jest.fn() }));
 jest.mock("./draft-guard", () => ({ useProductDraft: () => ({ dirty: false, discardVersion: 0, discard: jest.fn() }) }));
 jest.mock("./product-photos-strip", () => ({ ProductPhotosStrip: () => null }));
