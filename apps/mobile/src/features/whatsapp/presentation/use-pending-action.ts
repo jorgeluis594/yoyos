@@ -74,11 +74,14 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
         setState((previous) => ({ ...previous, failure: { kind: "not_sent" } }));
         return;
       }
+      const conflict = state.choice?.conflict === true;
       // Sending again means the seller has seen what the buyer wrote; core says so again if there is more.
       setState((previous) => ({ ...previous, choice: previous.choice && { ...previous.choice, conflict: false } }));
       const outcome = await handlers.send(request, wasInDoubt, () => setWrite({ request, phase: "verifying" }));
       if (outcome.kind === "in_doubt") { setWrite({ request, phase: "doubt" }); return; }
       setWrite(null);
+      // Nothing reached core, so what the buyer wrote is still unanswered.
+      if (outcome.kind === "not_sent" && conflict) setState((previous) => ({ ...previous, choice: previous.choice && { ...previous.choice, conflict } }));
       settle(request, outcome);
     } finally { busy.current = false; }
   }

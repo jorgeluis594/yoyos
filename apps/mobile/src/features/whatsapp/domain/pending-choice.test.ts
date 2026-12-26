@@ -69,3 +69,11 @@ test("the seller's own write respelling a name or a value as core compares them 
   }
   expect(refreshChoice(asked, { ...later, known: { Color: "Blanco", "Tamaño": "Grande" } }, initialValues, chooseValues).conflict).toBe(true);
 });
+
+test("spaces tell two sizes apart, as core compares them", () => {
+  const sized = { ...polo, variants: ["11/2", "1 1/2"].map((size, index) => ({ ...polo.variants[0]!, id: `size-${index}`, attributes: { Talla: size } })) };
+  const first = currentPending({ kind: "variant", options: [sized], known: { Talla: "1 1/2" } });
+  expect(startChoice(first, initialValues).values).toEqual({ Talla: "1 1/2" });
+  const asked = ownChange(editChoice(startChoice(first, initialValues), {}));
+  expect(refreshChoice(asked, { ...first, revision: "2026-12-26T10:01:00.000Z", known: { Talla: "11/2" } }, initialValues, chooseValues).conflict).toBe(true);
+});

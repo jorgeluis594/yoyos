@@ -512,3 +512,43 @@ test("over the quantity keyboard the messages give up their room and a draft tak
   expect(minHeight()).toBeGreaterThan(0);
   expect(boxHeight()).toBe(grown);
 });
+
+const conflictText = "El cliente escribió mientras elegías. Revisa y agrega de nuevo.";
+const notSentText = "No se guardó. Revisa tu conexión e inténtalo de nuevo.";
+/** Picks a size, adds it and meets what the buyer wrote in the meantime. */
+const addIntoConflict = async () => {
+  core = resolving(variantPending());
+  mockApi.add.mockImplementationOnce(async () => {
+    core = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z", quantity: 3 });
+    return err({ code: "PENDING_CHANGED", message: "x" });
+  });
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText(conflictText);
+  await waitFor(() => expect(screen.getByLabelText("Cantidad de Polo premium").props.value).toBe("3"));
+  return screen;
+};
+
+test("the action scrolls to the top for a message that appears, not for one that goes away", async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: () => void }, "scrollTo");
+  const screen = await addIntoConflict();
+  mockOnline.mockResolvedValue(false);
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText(notSentText);
+  expect(scrollTo).toHaveBeenCalled();
+  scrollTo.mockClear();
+  fireEvent.press(screen.getByRole("radio", { name: /^M/ }));
+  expect(screen.queryByText(notSentText)).toBeNull();
+  expect(screen.getByText(conflictText)).toBeTruthy();
+  expect(scrollTo).not.toHaveBeenCalled();
+  scrollTo.mockRestore();
+});
+
+test("a write that never reached core keeps what the buyer wrote", async () => {
+  const screen = await addIntoConflict();
+  mockApi.add.mockResolvedValueOnce(err({ code: "RATE_LIMITED", message: "x" }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText(notSentText);
+  expect(screen.getByText(conflictText)).toBeTruthy();
+});

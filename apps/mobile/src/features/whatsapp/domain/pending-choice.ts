@@ -1,4 +1,4 @@
-import { comparableText } from "@shared/comparable-text";
+import { foldedText } from "@shared/comparable-text";
 import type { ChosenValues, PickerProduct } from "@mobile/features/orders/domain/variant-choice";
 import type { CurrentPending, SeenChanges } from "@mobile/features/whatsapp/domain/chat-pendings";
 
@@ -48,8 +48,8 @@ export function refreshChoice(previous: PendingChoice, pending: CurrentPending, 
   const keepsPick = previous.picked && previous.product !== null && !(subjectChanged && subject !== null);
   const chosen = keepsPick ? pending.options.find((option) => option.id === previous.product!.id) ?? previous.product : subject;
   // What the pending says now and did not before. The seller's own write can respell a name or a value, as core compares them, or drop one, never add it.
-  const before = new Map(Object.entries(previous.pending.known).map(([name, value]) => [comparableText(name), comparableText(value)]));
-  const stated = Object.fromEntries(Object.entries(pending.known).filter(([name, value]) => before.get(comparableText(name)) !== comparableText(value)));
+  const before = new Map(Object.entries(previous.pending.known).map(([name, value]) => [foldedText(name), foldedText(value)]));
+  const stated = Object.fromEntries(Object.entries(pending.known).filter(([name, value]) => before.get(foldedText(name)) !== foldedText(value)));
   // The buyer can write before the seller's own write is read, so that read is theirs too when it says something new.
   const buyer = !fresh || Object.keys(stated).length > 0 || pending.quantity !== previous.pending.quantity;
   const values = chosen === null ? {}

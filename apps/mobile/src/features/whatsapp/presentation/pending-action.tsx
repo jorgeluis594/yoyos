@@ -126,8 +126,13 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
 
   // The messages are the first of what scrolls: a new one brings the scroll back to them.
   const scroll = useRef<ScrollView>(null);
-  const news = [write?.phase === "saving" ? "" : write?.phase, choice?.conflict && write === null && !action.held ? "conflict" : "", failure?.kind].join("");
-  useEffect(() => { if (news !== "") scroll.current?.scrollTo({ y: 0, animated: false }); }, [news]);
+  const news = [write?.phase === "saving" ? "" : write?.phase, choice?.conflict && write === null && !action.held ? "conflict" : "", failure?.kind].filter(Boolean).join(" ");
+  const shown = useRef("");
+  useEffect(() => {
+    const before = shown.current.split(" ");
+    shown.current = news;
+    if (news.split(" ").some((key) => key !== "" && !before.includes(key))) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [news]);
 
   const closed = action.closedOrder === null ? null
     : <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.closed}>{t("pending.closedOrder", { number: action.closedOrder })}</ThemedText>;

@@ -19,9 +19,10 @@ export function ChipGroup({ options, value, onValueChange, disabled = false, acc
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
   const tiles = variant === 'tiles';
-  // One basis for every tile, wide enough for the longest word, so none is broken in the middle.
-  const longestWord = Math.max(0, ...options.flatMap(option => option.label.split(/\s+/).map(word => word.length)));
-  const tileBasis = Math.max(tileMinWidth, longestWord * tileCharWidth + tileInset) * fontScale;
+  // One basis for every tile, wide enough for the longest word of either line, so none is broken in the middle.
+  const labelWidth = longestWordWidth(options.map(option => option.label), labelCharWidth);
+  const descriptionWidth = longestWordWidth(options.map(option => option.description ?? ''), () => descriptionCharWidth);
+  const tileBasis = Math.max(tileMinWidth, labelWidth + tileInset, descriptionWidth + tileInset) * fontScale;
   return <View accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} style={styles.chips}>
     {options.map(option => {
       const selected = value === option.value;
@@ -44,8 +45,13 @@ export function ChipGroup({ options, value, onValueChange, disabled = false, acc
 
 /** Four sizes fit side by side on a screen 360 wide. */
 const tileMinWidth = 64;
-/** A generous width of a character of the label, and the padding and borders around it. */
-const tileCharWidth = 9.6;
+/** A generous width of a character of the label: an M or a W, another capital, any other. */
+const labelCharWidth = (char: string) => /[mw]/i.test(char) ? 15 : /\p{Lu}/u.test(char) ? 12 : 9.6;
+/** The same for the smaller description. */
+const descriptionCharWidth = 6;
+const longestWordWidth = (texts: readonly string[], charWidth: (char: string) => number) =>
+  Math.max(0, ...texts.flatMap(text => text.split(/\s+/).map(word => [...word].reduce((width, char) => width + charWidth(char), 0))));
+/** The padding and borders around the text of a tile. */
 const tileInset = tokens.spacing['1'] * 2 + tokens.sizing.focusWidth * 2;
 
 const styles = StyleSheet.create({
