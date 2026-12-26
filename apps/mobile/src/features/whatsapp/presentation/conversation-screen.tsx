@@ -281,6 +281,17 @@ export default function ConversationScreen() {
     setScrollTarget(located.data.target.id);
   };
 
+  // The note about another phone goes as soon as the message reaches this one.
+  const missingMessage = current !== null && missingFor === current.id ? current.messageId : null;
+  useEffect(() => {
+    if (!runtime || !companyId || missingMessage === null) return;
+    let cancelled = false;
+    void runtime.store.findByCoreMessageId(companyId as CompanyId, missingMessage).then((found) => {
+      if (!cancelled && found.success && found.data !== null) setMissingFor(null);
+    });
+    return () => { cancelled = true; };
+  }, [runtime, companyId, missingMessage, messagesVersion, messages]);
+
   const pendingsChanged = () => {
     void orders.reload();
     setNoticeArrivals((value) => value + 1);

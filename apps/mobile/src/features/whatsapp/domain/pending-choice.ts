@@ -46,7 +46,10 @@ export function refreshChoice(previous: PendingChoice, pending: CurrentPending, 
   const subjectChanged = subjectOf(previous.pending)?.id !== subject?.id;
   const keepsPick = previous.picked && previous.product !== null && !(subjectChanged && subject !== null);
   const chosen = keepsPick ? pending.options.find((option) => option.id === previous.product!.id) ?? previous.product : subject;
-  const stated = Object.fromEntries(Object.entries(pending.known).filter(([name, value]) => previous.pending.known[name] !== value));
+  // What the pending says now and did not before. The seller's own write can respell a value or drop one, never add it.
+  const stated = Object.fromEntries(Object.entries(pending.known).filter(([name, value]) => previous.pending.known[name]?.toLocaleLowerCase() !== value.toLocaleLowerCase()));
+  // The buyer can write before the seller's own write is read, so that read is theirs too when it says something new.
+  const buyer = !fresh || Object.keys(stated).length > 0 || pending.quantity !== previous.pending.quantity;
   const values = chosen === null ? {}
     : previous.product?.id === chosen.id ? kept(chosen, previous.values, marked(chosen, stated))
     : marked(chosen, pending.known);
@@ -56,7 +59,7 @@ export function refreshChoice(previous: PendingChoice, pending: CurrentPending, 
     revision: previous.touched && !changed ? previous.revision : pending.revision,
     seen: previous.touched && !changed ? previous.seen : pending.seen,
     touched: previous.touched,
-    conflict: previous.touched && changed && !fresh ? true : previous.conflict,
+    conflict: previous.touched && changed && buyer ? true : previous.conflict,
     own: previous.own && !fresh,
   };
 }
@@ -71,7 +74,7 @@ export const pickProduct = (choice: PendingChoice, product: PickerProduct, marke
 export const dropProduct = (choice: PendingChoice): PendingChoice => ({ ...choice, product: null, picked: false, values: {}, touched: true });
 
 /** A write of the seller's own changed the pending: the next read is not the buyer's doing. */
-export const ownChange = (choice: PendingChoice): PendingChoice => ({ ...choice, touched: false, conflict: false, own: true });
+export const ownChange = (choice: PendingChoice): PendingChoice => ({ ...choice, conflict: false, own: true });
 
 /** **Preguntar** saves first when it changes what is to be resolved; `undefined` when it saves nothing. */
 export function askToSave(choice: PendingChoice): Readonly<{ productId: string | null }> | undefined {

@@ -48,3 +48,13 @@ test("the first revision after the seller's own write is not the buyer writing, 
   const next = refreshChoice(touched, { ...first, revision: "2026-12-26T10:01:00.000Z" }, initialValues, chooseValues);
   expect(next).toMatchObject({ conflict: false, own: false, revision: "2026-12-26T10:01:00.000Z" });
 });
+
+test("the buyer writing before the seller's own write is read is still told", () => {
+  const first = currentPending({ kind: "variant", options: [polo], known: { Color: "negro" } });
+  const asked = ownChange(editChoice(startChoice(first, initialValues), { values: { Color: "Negro", Talla: "M" } }));
+  const later = { ...first, revision: "2026-12-26T10:01:00.000Z" };
+  // The seller's own write can respell what was said.
+  expect(refreshChoice(asked, { ...later, known: { Color: "Negro" } }, initialValues, chooseValues).conflict).toBe(false);
+  expect(refreshChoice(asked, { ...later, quantity: 3 }, initialValues, chooseValues)).toMatchObject({ conflict: true, quantity: "3" });
+  expect(refreshChoice(asked, { ...later, known: { Color: "Blanco" } }, initialValues, chooseValues)).toMatchObject({ conflict: true, values: { Color: "Blanco" } });
+});

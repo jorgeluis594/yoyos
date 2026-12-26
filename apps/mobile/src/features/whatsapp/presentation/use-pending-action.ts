@@ -66,7 +66,8 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
     if (busy.current) return;
     busy.current = true;
     setWrite({ request, phase: wasInDoubt ? "verifying" : "saving" });
-    setState((previous) => ({ ...previous, failure: null }));
+    // Pressing again means the seller has seen what the buyer wrote; core says so again if there is more.
+    setState((previous) => ({ ...previous, failure: null, choice: previous.choice && { ...previous.choice, conflict: false } }));
     setClosedOrder(null);
     try {
       if (!wasInDoubt && !await isOnline()) {
@@ -97,8 +98,8 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
     }
     const { code, orderNumber } = outcome.error;
     if (code === "PENDING_CHANGED") {
-      // With a change of the seller's own still unread, nobody else wrote: it only has to be read and pressed again.
-      if (state.choice?.own) setState((previous) => ({ ...previous, failure: { kind: "not_sent" } }));
+      // With a change of the seller's own still unread, the revision sent was the old one: it is read before saying anything about the buyer.
+      if (state.choice?.own) { const action = request.kind; setState((previous) => ({ ...previous, failure: { kind: "refused", action } })); }
       else setState((previous) => ({ ...previous, refused: true, choice: previous.choice && { ...previous.choice, conflict: true } }));
       void handlers.onChanged();
     } else if (code === "PENDING_RESOLVED" || code === "ORDER_CLOSED" || code === "NOT_FOUND") {
