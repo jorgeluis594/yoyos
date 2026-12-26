@@ -67,7 +67,7 @@ Web only, also from a phone's browser, for administrators (`branches.manage`), w
 
 | Part | Rule |
 | --- | --- |
-| Lists | «Sucursales»: name, address, phone, «Almacén: Miraflores» and «Recibe los pedidos en línea» on the main one. «Almacenes»: name and the branches that use it, or «Sin sucursal» |
+| Lists | «Sucursales»: name, address, phone, «Almacén: Miraflores» and «Recibe los pedidos en línea» on the main one. «Almacenes»: name and the branches that use it, or «Sin sucursal». «Nuevo almacén» is a secondary button |
 | Branch form | «Nombre» (required, up to 60 characters), «Dirección» (optional, up to 200), «Teléfono» (optional, up to 30) and «Almacén» (required). «Salen en el ticket de esta sucursal.» |
 | Warehouse form | «Nombre» (required, up to 60 characters) |
 | Names | Unique within their list ignoring case, accents and spaces; a branch and a warehouse may share one |
@@ -81,7 +81,7 @@ Web only, also from a phone's browser, for administrators (`branches.manage`), w
 The stock is distributed, not added again, because the main warehouse still holds everything.
 
 1. Create the warehouses, then the branches.
-2. For each store, one adjustment in the main warehouse subtracts what is on its shelves and another in its warehouse adds it, in that order, so no unit is counted twice on the way. Counting instead means typing each warehouse's count on the product page, starting with the main one.
+2. For each store, one adjustment in the main warehouse subtracts what is on its shelves and another in its warehouse adds it, in that order, so no unit is counted twice on the way. Counting instead means choosing each warehouse in the product page's [warehouse selector](products.md#warehouse-selector), typing its count and saving, starting with the main one.
 3. Assign people in «Equipo» afterwards: a store at 0 cannot charge at the counter.
 
 ## Choosing the branch of a sale
