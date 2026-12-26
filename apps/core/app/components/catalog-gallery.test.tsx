@@ -10,10 +10,12 @@ import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/p
 import { CatalogGallery, lightboxColors } from "@core/app/components/catalog-gallery";
 import { CatalogShell } from "@core/app/components/catalog-sections";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
+import { sizedPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+const sameSize = (photoUrls: readonly string[]) => photoUrls.map((url) => ({ smallUrl: url, largeUrl: url }));
 const urls = (count: number) => Array.from({ length: count }, (_, index) => `https://img.test/photo-${index + 1}.jpg`);
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
@@ -23,7 +25,7 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove
 
 const galleryElement = (photoUrls: string[], theme: (typeof storefrontThemeIds)[number], jumpTo?: number | null) =>
   <I18nextProvider i18n={i18n}><MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme }} storeName="Moda Lucía">
-    <CatalogGallery name="Polo básico" photoUrls={photoUrls} jumpTo={jumpTo} />
+    <CatalogGallery name="Polo básico" photos={sameSize(photoUrls)} jumpTo={jumpTo} />
   </CatalogShell></MemoryRouter></I18nextProvider>;
 async function mount(photoUrls: string[], theme: (typeof storefrontThemeIds)[number] = "classic") {
   container = document.body.appendChild(document.createElement("div"));
@@ -33,7 +35,7 @@ async function mount(photoUrls: string[], theme: (typeof storefrontThemeIds)[num
 /** The product page of a theme, through the registry, with a static purchase: only the gallery's markup matters here. */
 async function mountProductLayout(photoUrls: string[], theme: (typeof storefrontThemeIds)[number]) {
   const Product = storefrontLayouts[theme].product;
-  const product = { id: "p1", name: "Polo básico", description: null, photoUrls, price: { kind: "single", amount: { amount: 45, currency: "PEN" } }, soldOut: false, attributes: [], categories: [], variants: [] } as unknown as CatalogProduct;
+  const product = { id: "p1", name: "Polo básico", description: null, photos: sameSize(photoUrls), price: { kind: "single", amount: { amount: 45, currency: "PEN" } }, soldOut: false, attributes: [], categories: [], variants: [] } as unknown as CatalogProduct;
   const purchase = { selection: {}, select: () => {}, variant: null, quantity: 1, max: 0, setQuantity: () => {}, add: () => {}, notice: { text: "", id: 0 } };
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -398,5 +400,23 @@ describe("catalog gallery", () => {
     expect(thumbnails().every((thumb) => !thumb.querySelector("img")!.getAttribute("src"))).toBe(true);
     await act(async () => { part("catalog-product-photo")!.querySelector("img")!.dispatchEvent(new Event("load")); });
     expect(thumbnails().map((thumb) => thumb.querySelector("img")!.getAttribute("src"))).toEqual(urls(3));
+  });
+});
+
+describe("catalog gallery photo sizes", () => {
+  test("the gallery shows the large size, its thumbnails the small one and the lightbox the original", async () => {
+    const original = (n: number) => `https://img.test/photo-${n}`;
+    const photos = [1, 2].map((n) => ({ smallUrl: sizedPhotoUrl(original(n), "small"), largeUrl: sizedPhotoUrl(original(n), "large") }));
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter><CatalogShell appearance={{ logoUrl: null, theme: "classic" }} storeName="Moda Lucía">
+      <CatalogGallery name="Polo básico" photos={photos} />
+    </CatalogShell></MemoryRouter></I18nextProvider>));
+    const sources = (elements: Element[]) => elements.map((element) => element.querySelector("img")!.getAttribute("src"));
+    expect(sources(parts("catalog-gallery-large"))).toEqual(photos.map((photo) => photo.largeUrl));
+    await act(async () => { part("catalog-product-photo")!.querySelector("img")!.dispatchEvent(new Event("load")); });
+    expect(sources(thumbnails())).toEqual(photos.map((photo) => photo.smallUrl));
+    await click(thumbnails()[1]!);
+    expect([...lightbox()!.querySelectorAll("img")].map((image) => image.getAttribute("src"))).toEqual([original(1), original(2)]);
   });
 });

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import type { PhotoField } from "@shared/product-photos";
 import type { EditorRow } from "@shared/product-variants";
 import { chooserPreselection, photoChoices } from "@shared/variant-photos";
@@ -62,7 +63,7 @@ export function VariantPhotoChooser({ rows, label, field, onApply, onClose }: Re
             {choices.map((candidate) => <button key={candidate.imageId} type="button" role="radio" aria-checked={choice === candidate.imageId} data-choice={candidate.imageId} tabIndex={tabIndex(candidate.imageId)}
               aria-label={[t("productPhotos.name", { position: candidate.number, total: candidate.total }), candidate.primary ? t("productPhotos.nameState.primary") : ""].filter(Boolean).join(", ")}
               className={`${tile(candidate.imageId)} aspect-square min-h-16`} onClick={() => setChoice(candidate.imageId)}>
-              <img src={candidate.url} alt="" decoding="async" className="size-full object-cover" />
+              <ProductImage url={candidate.url} alt="" decoding="async" className="size-full object-cover" />
               {candidate.primary && <span className="absolute left-1 top-1 rounded bg-foreground px-1.5 py-0.5 text-xs font-medium text-background">{t("productPhotos.primary")}</span>}
               {choice === candidate.imageId && <span className="absolute bottom-1 right-1 rounded-full bg-primary p-1 text-primary-foreground"><Check aria-hidden="true" className="size-4" /></span>}
             </button>)}

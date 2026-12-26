@@ -10,6 +10,7 @@ import type { PhotoField } from "@shared/product-photos";
 import { applyBulk, removeRow, setRow, type EditorDraft, type EditorRow, type RowPatch } from "@shared/product-variants";
 import { rowPhoto } from "@shared/variant-photos";
 import { isValidStock, salePriceOf, tiersAtOrAbove, type FeedbackTargets, type RowView, type StockField, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import { VariantActions, type VariantActionsConfig } from "@core/src/features/products/presentation/variant-actions";
 import { groupValues, photoNote, replacesText, tickedTitle, valuesText, type PanelValue, type Selection } from "@core/src/features/products/presentation/variant-panel-model";
 import { VariantPhotoChooser } from "@core/src/features/products/presentation/variant-photo-chooser";
@@ -268,7 +269,7 @@ function PanelPhoto({ targets, field, editable, onApply }: Readonly<{ targets: r
   return <div className="flex flex-wrap items-center gap-3">
     <span className="text-sm font-medium">{t("productEditor.panel.photo")}</span>
     {photo.kind === "photo"
-      ? <img src={photo.url} alt="" className={`size-12 rounded border border-border object-cover${photo.marked ? " opacity-40" : ""}`} />
+      ? <ProductImage url={photo.url} alt="" className={`size-12 rounded border border-border object-cover${photo.marked ? " opacity-40" : ""}`} />
       : <span aria-hidden="true" className="size-12 rounded border border-dashed border-muted-foreground/50" />}
     {editable && <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" size="sm" onClick={() => setChoosing(true)}>{anyPhoto ? t("productEditor.panel.changePhoto") : t("productEditor.panel.choosePhoto")}</Button>

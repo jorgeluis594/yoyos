@@ -27,6 +27,7 @@ const storage: ImageStorage = {
   upload: async () => ok({ key: `memory/${randomUUID()}` }),
   read: async () => ({ success: false, error: { code: "IMAGE_NOT_FOUND", message: "none" } }),
   getUrl: async (storageKey) => ok(`https://cdn.test/${storageKey}`),
+  getSizedUrl: async (storageKey) => ok(`https://cdn.test/${storageKey}`),
   delete: async () => ok(undefined),
 };
 

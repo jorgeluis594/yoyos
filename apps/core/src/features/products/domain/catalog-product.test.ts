@@ -7,7 +7,7 @@ const product = (variants: StoredCatalogProduct["variants"], options: StoredCata
   ({ id: "p1" as ProductId, name: "Polo básico", description: null, photoIds: [], currency: "PEN", options, variants, categories: [] });
 const variant = (id: string, attributes: Record<string, string>, salePrice: number, stock: number, volumePrices: StoredCatalogProduct["variants"][number]["volumePrices"] = []) =>
   ({ id: id as VariantId, attributes, salePrice, stock, volumePrices, photoId: null as ImageId | null });
-const urlMap = (...urls: readonly (readonly [string, string])[]) => new Map(urls.map(([id, url]) => [id as ImageId, url] as const));
+const urlMap = (...urls: readonly (readonly [string, string])[]) => new Map(urls.map(([id, url]) => [id as ImageId, { smallUrl: url, largeUrl: `${url}?large` }] as const));
 
 test("shows «Desde» price when variants of a product have different prices", () => {
   const polo = toCatalogProduct(product([variant("m", { Talla: "M", Color: "Negro" }, 45, 3), variant("l", { Talla: "L", Color: "Negro" }, 49, 0)],
@@ -56,7 +56,7 @@ test("gives each catalog variant the position of its chosen photo among resolved
   const rojo = { ...variant("r", { Color: "Rojo" }, 45, 2), photoId: "p3" as ImageId };
   const polo = toCatalogProduct(withPhotos([rojo, variant("a", { Color: "Azul" }, 45, 2)], ["p1", "p2", "p3"]),
     urlMap(["p1", "https://img/1"], ["p2", "https://img/2"], ["p3", "https://img/3"]));
-  expect(polo.photoUrls).toEqual(["https://img/1", "https://img/2", "https://img/3"]);
+  expect(polo.photos.map(({ smallUrl }) => smallUrl)).toEqual(["https://img/1", "https://img/2", "https://img/3"]);
   expect(polo.variants.map(({ photoIndex }) => photoIndex)).toEqual([2, null]);
 });
 
@@ -64,6 +64,6 @@ test("a chosen photo that did not resolve leaves the variant without a photo ind
   const rojo = { ...variant("r", { Color: "Rojo" }, 45, 2), photoId: "p2" as ImageId };
   const negro = { ...variant("n", { Color: "Negro" }, 45, 2), photoId: "p3" as ImageId };
   const polo = toCatalogProduct(withPhotos([rojo, negro], ["p1", "p2", "p3"]), urlMap(["p1", "https://img/1"], ["p3", "https://img/3"]));
-  expect(polo.photoUrls).toEqual(["https://img/1", "https://img/3"]);
+  expect(polo.photos).toEqual([{ smallUrl: "https://img/1", largeUrl: "https://img/1?large" }, { smallUrl: "https://img/3", largeUrl: "https://img/3?large" }]);
   expect(polo.variants.map(({ photoIndex }) => photoIndex)).toEqual([null, 1]);
 });

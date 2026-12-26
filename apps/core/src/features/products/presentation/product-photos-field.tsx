@@ -6,6 +6,8 @@ import { Loader2, Plus, RotateCcw, Star, Trash2, TriangleAlert, Undo2, X } from 
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { ProductPhotoViewer } from "@core/src/features/products/presentation/product-photo-viewer";
 import { imageUpload } from "@core/src/shared/images/presentation/client";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
+import { originalPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import { RequestError } from "@core/app/lib/request";
 import { imageUploadLimits } from "@shared/contracts/images";
 import {
@@ -260,7 +262,7 @@ function Thumbnail({ photo, index, total, photos, onOpen }: { photo: FieldPhoto;
 
   return <li data-photo={photo.key} className={`group/tile relative aspect-square ${big ? "col-span-2 row-span-2" : ""}`}>
     <div role="group" aria-label={label} aria-describedby={reason ? `photo-reason-${photo.key}` : undefined} className="relative size-full overflow-hidden rounded-md border border-border bg-muted">
-      {src && <img src={src} alt="" decoding="async" className={marked || photo.kind === "uploading" || photo.kind === "failed" ? "size-full object-cover opacity-40" : "size-full object-cover"} />}
+      {src && <ProductImage url={src} alt="" decoding="async" className={marked || photo.kind === "uploading" || photo.kind === "failed" ? "size-full object-cover opacity-40" : "size-full object-cover"} />}
       {reason && <span id={`photo-reason-${photo.key}`} className="sr-only">{reason}</span>}
       {primary && <span className="absolute left-1 top-1 rounded bg-foreground px-1.5 py-0.5 text-xs font-medium text-background">{t("productPhotos.primary")}</span>}
       {photo.kind === "uploading" && <span className={`${chip} text-foreground`}>{big && <Loader2 aria-hidden="true" className="size-3 shrink-0 animate-spin motion-reduce:animate-none" />}{t("productPhotos.uploading")}</span>}
@@ -338,7 +340,7 @@ export function ProductPhotosField({ photos, error }: { photos: ProductPhotos; e
     marks: (marked, savedOnes) => t(savedOnes ? "productPhotos.markedSaved" : "productPhotos.markedNew", { count: marked }),
     freeUp: t("productPhotos.freeUp"),
   });
-  const viewable = field.photos.flatMap((photo, at) => isKept(photo) ? [{ key: photo.key, url: photo.url, position: at + 1, total: field.photos.length }] : []);
+  const viewable = field.photos.flatMap((photo, at) => isKept(photo) ? [{ key: photo.key, url: originalPhotoUrl(photo.url), position: at + 1, total: field.photos.length }] : []);
   const empty = field.photos.length === 0;
   const open = () => input.current?.click();
   // Free cells keep the box at 16 cells: the 12 small ones minus those taken by the photos next to the primary and by the add tile.

@@ -7,13 +7,23 @@ const { publishEvent, indexProductPhotos } = vi.hoisted(() => {
   process.env.OPENAI_API_KEY = "key";
   return { publishEvent: vi.fn(), indexProductPhotos: vi.fn() };
 });
+const storageKeys = vi.hoisted(() => ({ find: vi.fn(), findMany: vi.fn() }));
+vi.mock("@core/src/shared/images/infrastructure/image-repository", () => ({ imageRepository: storageKeys }));
+const findCatalog = vi.hoisted(() => vi.fn());
+vi.mock("@core/src/features/products/infrastructure/catalog-products-repository", () => ({ catalogProductRepositoryIn: () => ({ find: findCatalog }) }));
+// Three different addresses, so each consumer shows which one it picked.
+vi.mock("@core/src/shared/images/infrastructure/r2-image-storage", () => ({ r2ImageStorageFromEnvironment: () => ({
+  getUrl: async (key: string) => ({ success: true, data: `original:${key}` }),
+  getSizedUrl: async (key: string, size: string) => ({ success: true, data: `${size}:${key}` }),
+}) }));
 vi.mock("@core/src/composition/event-bus", () => ({ applicationEventBus: () => ({ publishEvent }) }));
 vi.mock("@core/src/shared/infrastructure/persistance", () => ({
   getCompanyId: () => "00000000-0000-4000-8000-000000000001", withTenantIsolation: (_company: string, work: () => unknown) => work() }));
 vi.mock("@core/src/features/products/application/index-product-photos", async (original) => ({
   ...await original<typeof import("@core/src/features/products/application/index-product-photos")>(), indexProductPhotos }));
 
-import { createVisualSearch, indexProductPhotosHandler, publishProductPhotosAdded } from "@core/src/features/products/composition";
+import { publicImageUrl, resolvePublicImages } from "@core/src/shared/images";
+import { createVisualSearch, indexProductPhotosHandler, listImages, products, publishProductPhotosAdded } from "@core/src/features/products/composition";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -123,5 +133,37 @@ describe("product image indexing logs", () => {
     indexProductPhotos.mockResolvedValueOnce(err({ code: "PERSISTENCE_UNAVAILABLE", message: "db" }));
     expect(await run(1)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", retryable: true } });
     expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "product_photos_index_failed", errorCode: "PERSISTENCE_UNAVAILABLE" }), "product_photos_index_failed");
+  });
+});
+
+describe("product photo sizes", () => {
+  const imageId = "00000000-0000-4000-8000-000000000009" as never;
+  const stored = () => storageKeys.findMany.mockResolvedValue(ok([{ id: imageId, storageKey: "key" }]));
+
+  test("the shared photo lookup of lists, orders, cart, checkout, picker and in-store sale gives the small address", async () => {
+    stored();
+    expect(await products.resolveListImages([imageId])).toEqual(new Map([[imageId, "small:key"]]));
+  });
+
+  test("the product detail gives the small address of every photo", async () => {
+    stored();
+    expect(await listImages.resolve([imageId])).toEqual(ok({ images: [{ id: imageId, url: "small:key" }], failures: [] }));
+  });
+});
+
+describe("product photo sizes outside the lists", () => {
+  const imageId = "00000000-0000-4000-8000-000000000009" as never;
+
+  test("the public product page asks for each photo small and large", async () => {
+    storageKeys.findMany.mockResolvedValue(ok([{ id: imageId, storageKey: "key" }]));
+    findCatalog.mockResolvedValue(ok({ id: "p1", name: "Polo", description: null, photoIds: [imageId], currency: "PEN", options: [], categories: [],
+      variants: [{ id: "v1", attributes: {}, salePrice: 30, stock: 1, volumePrices: [], photoId: null }] }));
+    expect(await products.findForCatalog("p1" as never, "PEN", {} as never)).toMatchObject({ success: true, data: { photos: [{ smallUrl: "small:key", largeUrl: "large:key" }] } });
+  });
+
+  test("the public address used for assistants, receipts and payment images is the original", async () => {
+    storageKeys.findMany.mockResolvedValue(ok([{ id: imageId, storageKey: "key" }]));
+    expect(await publicImageUrl("key")).toBe("original:key");
+    expect(await resolvePublicImages([imageId])).toMatchObject({ success: true, data: { images: [{ id: imageId, url: "original:key" }] } });
   });
 });

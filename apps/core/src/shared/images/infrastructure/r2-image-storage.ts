@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client, S3ServiceException } from "@aws-sdk/client-s3";
 import type { Result } from "@shared/result";
 import type { ImageStorage } from "@core/src/shared/images/application/images";
+import { sizedPhotoUrl } from "@core/src/shared/images/application/photo-address";
 
 type Config = {
   endpoint: string;
@@ -46,6 +47,11 @@ export function createR2ImageStorage(config: Config): ImageStorage {
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
   }) : null;
 
+  const getUrl: ImageStorage["getUrl"] = async (key) => {
+    if (!publicUrl) return configurationFailed("Image storage is not configured");
+    return { success: true, data: `${publicUrl.href.replace(/\/+$/, "")}/${encodeURIComponent(key)}` };
+  };
+
   return {
     async upload({ bytes, contentType }, options) {
       if (!client) return configurationFailed("Image storage is not configured");
@@ -75,9 +81,12 @@ export function createR2ImageStorage(config: Config): ImageStorage {
         return failed("IMAGE_STORAGE_UNAVAILABLE", "Image is unavailable");
       }
     },
-    async getUrl(key) {
-      if (!publicUrl) return configurationFailed("Image storage is not configured");
-      return { success: true, data: `${publicUrl.href.replace(/\/+$/, "")}/${encodeURIComponent(key)}` };
+    getUrl,
+    async getSizedUrl(key, size) {
+      const original = await getUrl(key);
+      // Only the production host resizes; development and test hosts answer 404 to the resize path.
+      if (!original.success || process.env.NODE_ENV !== "production") return original;
+      return { success: true, data: sizedPhotoUrl(original.data, size) };
     },
     async delete(key) {
       if (!client) return configurationFailed("Image storage is not configured");
@@ -90,4 +99,12 @@ export function createR2ImageStorage(config: Config): ImageStorage {
       }
     },
   };
+}
+
+export function r2ImageStorageFromEnvironment(): ImageStorage {
+  return createR2ImageStorage({
+    endpoint: process.env.R2_ENDPOINT ?? "", bucket: process.env.R2_BUCKET ?? "",
+    accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "", secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
+    publicBaseUrl: process.env.R2_PUBLIC_BASE_URL ?? "",
+  });
 }

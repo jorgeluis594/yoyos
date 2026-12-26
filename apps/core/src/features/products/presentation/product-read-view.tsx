@@ -12,6 +12,7 @@ import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm }
 import { FieldError } from "@core/app/components/ui/field";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
 import { variantLabel } from "@core/src/features/products/presentation/variant-detail-model";
 import { VariantLabel, type LabelHandle } from "@core/src/features/products/presentation/variant-label";
@@ -59,7 +60,7 @@ export function ProductReadView({ product, categories, catalog, noStock, warehou
     {product.hidden && <Badge variant="outline" className="mt-3"><EyeOff aria-hidden="true" />{t("products.hiddenBadge")}</Badge>}
     {product.photos.length > 0 && <ul className="mt-6 flex flex-wrap gap-3">
       {product.photos.map((photo, index) => <li key={photo.id}>
-        <img src={photo.url} alt={t("productRead.photo", { name: product.name, number: index + 1 })} className="size-32 rounded-md border border-border object-cover" />
+        <ProductImage url={photo.url} alt={t("productRead.photo", { name: product.name, number: index + 1 })} className="size-32 rounded-md border border-border object-cover" />
       </li>)}
     </ul>}
     {product.description && <p className="mt-6 whitespace-pre-line break-words">{product.description}</p>}
