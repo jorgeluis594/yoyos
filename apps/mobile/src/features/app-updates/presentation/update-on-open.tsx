@@ -46,7 +46,7 @@ export function UpdateOnOpen({ updates, hasUnhandledNotice, children }: Readonly
       const result = await updates.applyDownloadedUpdate();
       if (!result.success || result.data === "current") giveUp();
     };
-    // The library would resume the previous, destroyed activity if none is resumed yet.
+    // Android does not let an app in the background open its own activity again.
     const appState = AppState.addEventListener("change", (next) => { if (next === "active") void apply().catch(giveUp); });
     if (AppState.currentState === "active") void apply().catch(giveUp);
     return () => {

@@ -38,11 +38,14 @@ opening is either a cold start or opening the app again while the process stayed
 - **The first opening of a process never restarts.** A cold start already runs the newest version
   downloaded before, and restarting there could loop on an update that crashed.
 - **From the second opening of the same process, a pending update is applied**, before anything of
-  the app is drawn. The restart does not stop the WhatsApp connection, which lives in the native
-  service.
+  the app is drawn.
 - **An update that finishes downloading while the app is open waits for the next opening**, so a half
   written order is never lost. Sending the app to the background and back downloads but does not
   apply.
+- **Applying restarts the whole process, not only the JavaScript** (`apps/mobile/modules/app-restart`).
+  The update library watches for an update that crashes only from a process start, so after a reload a
+  bad one left an empty screen on every opening. WhatsApp and the payment reader reconnect by
+  themselves; a payment notice that arrives in those seconds may be missed.
 - **Opening the app from a notice postpones the update**, because the restart would lose the tap.
 - **The latest 50 opened notices are remembered on the phone**, so a restart does not open one again:
   the system hands the last tap over again after it.
@@ -50,8 +53,9 @@ opening is either a cold start or opening the app again while the process stayed
   the restart fails, the current version is drawn, so the splash screen never stays.
 
 Without network, or when a download fails or is cut, the app opens with the version it had and shows
-no error; a later look tries again. An update that crashes before drawing is marked as failed by the
-library, which returns to the previous version, and the app does not download it again.
+no error; a later look tries again. An update that crashes while loading costs one opening stuck on
+the splash screen. The library marks it as failed, the next opening runs the previous version and the
+app does not download it again.
 
 The last line of Settings shows the version in use: the APK's version code alone for the version
 inside the APK, and also the update's short id and date for an update.
