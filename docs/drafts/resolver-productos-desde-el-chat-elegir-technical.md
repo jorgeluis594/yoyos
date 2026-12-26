@@ -7,7 +7,7 @@
 A seller ends a chat pending from the mobile app with the same effect as a buyer message that gives the missing data. A photo or text that core does not recognize also leaves a pending. Every choice of a seller is one stored record: it is the idempotency key, the row of «Cambios por mensajes», the unit of undo and what recognizes a late answer. The order detail of the app adds one product at a time through the existing `editOrder`.
 
 ```text
-buyer message ──> applyChatMessage ──> ChatPendings (variant | product | unrecognized)
+buyer message ──> applyChatMessage ──> ChatPendings (variant | product) + UnrecognizedPending
                         ▲                     │ read            │ add / decline / ask
                         │ late answers        ▼                 ▼
                         └───────────── PendingResolution <── resolvePending (seller)
@@ -20,8 +20,9 @@ buyer message ──> applyChatMessage ──> ChatPendings (variant | product |
 
 | Topic | Decision |
 | --- | --- |
-| Unrecognized product | A third `PendingSubject`, `unrecognized`, in the same `ChatPendings` JSON. Life, limit, lock and storage are those of any pending. |
-| Record of a choice | New table `PendingResolution`, one row per product added or declined by a person. `Preguntar` leaves no row: its mark lives in the pending. |
+| Unrecognized product | A third `PendingSubject` in the domain, stored in its own table, `UnrecognizedPending`. The repository joins both sources into one set, so life, limit and transitions are those of any pending. |
+| Deploy and rollback | Nothing new is written where the previous core version reads with a strict schema: neither the `ChatPendings` JSON, the snapshots of `OrderMessage`, the message outcomes nor the photo memory. New data goes to new tables and nullable columns. One deploy, no flag and no manual step (section 7). |
+| Record of a choice | New table `PendingResolution`, one row per product added or declined by a person. `Preguntar` creates no resolution. |
 | Changes of a choice | `OrderItemChange` rows with a nullable `resolutionId`. `messageId` stays the buyer's source message. |
 | Identity of a change | The domain reads one `ChangeSourceId`: `COALESCE("resolutionId", "messageId")`. Review and undo treat a choice as one more source, so the web and the undo endpoint work without changes. |
 | Review | The changes of a choice are stored with verdict `kept`, so no «to review» filter changes. They supersede nothing: an earlier «Con duda» of a message keeps asking for review. |
@@ -30,22 +31,22 @@ buyer message ──> applyChatMessage ──> ChatPendings (variant | product |
 | Late answers | A pure rule over the words of the text, the live resolutions and the catalog, evaluated under the lock. The reader's prompts do not change, so no paid evaluation is needed. |
 | Price, promotion, new order | The same code as chat messages, extracted to one shared step. |
 | Add from the detail | `editOrder` accepts `items` as an addition. It is resolved to final lines under the order lock and carries no revision. |
-| Retry of that addition | `OrderItem.lastAdditionId`, a client UUID. |
+| Never twice from the detail | One `additionId` per opening of the sheet, created before the first tap and stored in `OrderItem.lastAdditionId` (section 10). |
 | Hidden products | Refused in core by both ways of adding, through `findOfferedVariants`; not only filtered in the search. |
-| Contracts | New endpoints, one new header and one new query parameter. No response an installed app receives changes. |
+| Contracts | New endpoints, one new header and a new view of the catalog. No response an installed app receives changes. |
 | Permissions | None new. Chat endpoints require `chats.attend`; add, decline and undo also require `orders.sell`. |
 | Events, jobs, flags | None new. |
-| PR 717 | Built on `main` with the main warehouse. The adaptation is task T5, after 717 reaches `main`. |
+| PR 717 | Built on `main` with the main warehouse. The app already says which place it asks about, so task T5 changes only core. |
 
 ### Decided unless objected
 
-1. An asked unrecognized product is replaced only by a message that adds a **new** product or leaves a new one to resolve. A message that merely completes another pending («M» for a polo that was waiting) does not replace it.
+1. An asked unrecognized product is replaced only by a message that adds a **new** product or leaves a new one to resolve. A message that merely completes another pending («M» for a polo that was waiting) does not replace it. This is narrower than the product definition, which says «adds a product or leaves one to resolve»; the final pull request must tell the founder.
 2. An unrecognized product does not hold back «Pedido #N listo»: notices stay as today. The chat still withholds **Enviar link**.
 3. For an unrecognized **text**, **Preguntar** needs a question that does not mention a photo: «¿Me dices el nombre del producto que buscas?» / «Pode me dizer o nome do produto que você procura?».
 4. The crossed answer that repeats what the seller added also counts with part of the name («polo negro M» for Polo premium), when today's rules would only touch that same product.
 5. An unrecognized photo followed by a text that is not recognized either leaves two products to resolve, as the product definition says literally.
 6. If the seller undoes a buyer message that had replaced an unrecognized product, that product returns while it would still be alive.
-7. Two sellers adding the same variant from the detail between a lost answer and its retry could add one unit too many. The window is seconds, and closing it needs its own table.
+7. Two sellers adding the same variant to the same order from the detail could leave one unit too many, only if the first one's answer was lost and the second one's addition lands before the first one's check. That check may come long after, because **Comprobar de nuevo** has no time limit. The extra unit is visible and removed with **Editar**. A single seller can never cause it.
 
 ## 3. Verified current state
 
@@ -85,13 +86,14 @@ All belong to `orders`. `access` is `SellingAccess` (company and person from the
 
 ### 5.1 `applyChatMessage` (modified)
 
-1. **Leaves an unrecognized pending.** Each applied `not_identified` with `silent: false` also creates one, with the stated quantity (1 without one, capped at 9999), no price and no words of the buyer. A photo leaves at most one. The outcomes are today's plus `pending_created`.
+1. **Leaves an unrecognized pending.** Each applied `not_identified` with `silent: false` also creates one, with the stated quantity (1 without one, capped at 9999), no price and no words of the buyer. A photo leaves at most one. The message's outcomes are exactly today's: the new row points to its message, and the screenshot case receives the id of the pending from the applied result.
 2. **Late answers.** With the state locked, it reads the live resolutions of the chat. `lateAnswerOf` (section 6) may replace the decided actions:
-   - `value_only`: nothing changes. The outcome is today's `variant_only`, or the silent `answer_already_resolved` when the order already has those values of that product.
-   - `repeat`: nothing changes, the outcome is `answer_already_resolved`, and the resolution gets `repeatedAt`.
+   - `value_only`: nothing changes. The outcome is today's `variant_only`, or the existing silent `no_intent` when the order already has those values of that product.
+   - `repeat`: nothing changes, the outcome is `no_intent`, and the resolution gets `repeatedAt`.
    - `none`: today's rules.
-3. **Replaces an asked one.** If the message adds a new product or creates a pending, the unrecognized pending with the latest `asked.at` ends with reason `answered`, provided an outgoing message of the chat has `receivedAt` after `asked.at` and not after the buyer message's. Both dates are core's clock.
-4. **What the order records.** An unrecognized pending never makes a message «point changed», so it does not link the message to the order or arm «Pedido #N cambió». It enters `pendingsBefore` only when the message replaces it.
+3. **Replaces an asked one.** If the message adds a new product or creates a pending, the unrecognized pending with the latest `asked.at` is marked with `answeredByMessageId` and stops being alive, provided an outgoing message of the chat has `receivedAt` after `asked.at` and not after the buyer message's. Both dates are core's clock.
+4. **What the order records.** An unrecognized pending never makes a message «point changed», so it does not link the message to the order or arm «Pedido #N cambió». It never enters `OrderMessage.pendingsBefore/After`; what a message replaced is known by `answeredByMessageId`.
+5. **What the reader sees.** Unrecognized pendings are left out of the reading context, so the prompts receive what they receive today.
 
 ### 5.2 `loadChatPendings` (new)
 
@@ -99,9 +101,9 @@ All belong to `orders`. `access` is `SellingAccess` (company and person from the
 
 1. Finds the chat with `findMessageChats`. No known message gives an empty answer.
 2. In one read snapshot, reads the order target, the pendings and the resolutions, and applies `pendingLife`. It writes nothing.
-3. Orders the pendings by the time of their source message, then by their place in the set. The first is `current`.
+3. Orders the pendings by the time of their source message, then by id. The first is `current`.
 4. Reads the offered products of `current` with photo, stock and prices. A doubtful one keeps the candidates still offered; with none, or with a variant pending whose product is not offered, the kind is `unavailable`.
-5. Renders the question in the language stored in the message's outcome, or in the one of the company's country.
+5. Renders the question: for an unrecognized pending, the one stored in the message's outcome if there is one, otherwise by its source; for the others, `questionOfPending`. The language is that of the stored question, or that of the company's country.
 6. For each resolution not undone, computes undo: `undoability` when its order is the open one; for a declined one, whether its pendings would still be alive; otherwise `none`.
 
 ### 5.3 `resolvePending` (new): add or decline
@@ -122,7 +124,7 @@ type ResolvePendingError =
   | PersistenceError | InvalidStoredData | OrderDomainError;
 ```
 
-1. Finds the chat and contact of the message in the company. Locks contact, open order and pendings.
+1. Finds the chat and contact of the message in the company. Locks contact, open order and pendings, of both sources.
 2. If `resolutionId` exists for this pending and kind, returns success and writes nothing. For another pending, `PENDING_RESOLVED`.
 3. Applies `pendingLife`. A pending that ended with its order gives `ORDER_CLOSED`; an absent or expired one, `PENDING_RESOLVED`.
 4. A different `revision` gives `PENDING_CHANGED`. For an unrecognized pending, so does a message change (not undone) that added or raised the chosen variant in the open order after `seen`. When the open order is not `seen.orderId`, all its message changes count.
@@ -138,10 +140,12 @@ type ResolvePendingError =
 
 **Input** `{ askId, messageId, pendingId, revision, productId: ProductId | null }`. **Output** the rendered question. **Errors** those of `resolvePending` that apply, and `PRODUCT_NOT_FOUND`.
 
-1. Locks as in 5.3. If `pending.asked.id === askId` and `lastChangedAt` equals `asked.at`, returns the question without writing.
+1. Locks as in 5.3. If the last `ask` of the pending has this `askId` and its time equals the pending's `lastChangedAt`, returns the question without writing.
 2. Same life and `revision` checks as 5.3.
 3. With a product (offered, or `PRODUCT_NOT_FOUND`), the subject becomes that product, and the known values it does not offer are dropped. `null` is valid only for an unrecognized pending.
-4. Writes `asked` and `lastChangedAt` with the same time.
+4. Writes the ask and `lastChangedAt` with the same time. Without a product, the ask stays in the `UnrecognizedPending` row. With one, the pending keeps its id and moves to the `ChatPendings` JSON with today's shape (the `UnrecognizedPending` row, if any, is deleted), and the ask goes to `ChatPendings.lastAsk`.
+
+`lastAsk` holds one ask per chat. If another one replaced it before the retry, the retry receives `PENDING_CHANGED` and the seller sees the current state; nothing is written twice.
 
 The **Preguntar** that saves nothing uses the question already in `current` and makes no request.
 
@@ -152,23 +156,24 @@ The **Preguntar** that saves nothing uses the question already in `current` and 
 ### 5.6 `undoMessageChanges` and `loadOrderReview` (modified)
 
 - `messageId` becomes `sourceId: ChangeSourceId`. `findMessageChanges` looks in `OrderMessage` and then in `PendingResolution`. The rest of the use case is the same.
+- When the source is a message, undo also brings back the unrecognized pending it had replaced, if it would still be alive.
 - When the source is a resolution, undo also restores `readyRemembered` and marks the resolution.
 - `loadOrderReview` adds one row per resolution that added a product, with its id in the `messageId` field of the response.
 - `pointsOfOrder`, the row texts and the list badges ignore unrecognized pendings.
+- `findOpenQuestions` closes the question of a message that has a live resolution, so an installed app stops asking about a photo already resolved.
 
 ### 5.7 `editOrder` (modified) and `readOrderItemPhotos` (new)
 
-- `items` becomes `{ base, lines, orderDiscount? } | { add: { additionId, variantId, quantity } }`. With `add`, after the lock: if a line has that `lastAdditionId`, it answers the current order; otherwise it checks the state locks and `findOfferedVariants`, builds the final lines (the stored ones plus the new or increased one, up to 9999) and continues as any edit. Prices, balance, free delivery and stock events are today's.
+- `items` becomes `{ base, lines, orderDiscount? } | { add: { additionId, variantId, quantity } }`. With `add`, after the lock: if any line has that `lastAdditionId`, it answers the current order and writes nothing, whatever the rest of the request says; otherwise it checks the state locks and `findOfferedVariants`, builds the final lines (the stored ones plus the new or increased one, up to 9999) stores the id on that line and continues as any edit. Prices, balance, free delivery and stock events are today's.
 - `readOrderItemPhotos({ orderId })` returns the photo of each variant of the order: the variant's, or the product's first one. Hidden and inactive products are included.
 
 ## 6. Domain and typing
 
 ```ts
 type PendingSubject = /* variant | product, unchanged */
-  | Readonly<{ kind: "unrecognized"; source: "photo" | "photo_several" | "text" }>;
+  | Readonly<{ kind: "unrecognized"; source: "photo" | "text"; asked: PendingAsk | null }>;
 /** Set by «Preguntar» that saves. Its id makes the retry idempotent; its time decides which one a message replaces. */
-type PendingAsked = Readonly<{ id: AskId; at: Date }>;
-type ChatPending = Readonly<{ /* unchanged */ asked?: PendingAsked }>;
+type PendingAsk = Readonly<{ id: AskId; pendingId: ChatPendingId; at: Date }>;
 
 type ChangeSourceId = ChatMessageId | PendingResolutionId;
 
@@ -187,11 +192,11 @@ type ResolvedItem = Readonly<{ productId: ProductId; variantId: VariantId; produ
 | --- | --- |
 | `PendingResolution` | Nothing records what a person decided about a pending; a message can have several. |
 | `ChangeSourceId` | A change has two possible authors, and undo compares authors. |
-| `PendingAsked` | «Asked» survives between requests and makes them repeatable. |
+| `PendingAsk` | «Asked» survives between requests and makes them repeatable. |
 | `SeenChanges` | An unrecognized pending does not change when the buyer adds the variant by name. |
 | `LateAnswer` | Closes the three results of the rule. |
 
-`asked` is optional in the stored schema, so existing rows parse. Functions that list the products of a pending return none for `unrecognized`. The photo memory never points to one.
+`pendingSchema`, `pendingsSnapshotSchema` and the outcomes schema keep today's shape for what is stored where it is stored today. The types separate it: `StoredChatPending` excludes the unrecognized subject and is the only one those writers accept, so a mistake does not compile. The snapshots of `PendingResolution` use a schema with the three subjects. Functions that list the products of a pending return none for `unrecognized`. The photo memory never points to one.
 
 **`lateAnswerOf(text, resolutions, products, alive, orderItems, decided): LateAnswer`** (pure, `domain/late-answer.ts`)
 
@@ -208,11 +213,26 @@ A resolution counts while it is not undone and its order is the chat's open one;
 | Contract | Strings and numbers validated with Zod; `revision` is an ISO date the client returns unchanged |
 | Application | Branded ids; company and person from the session, never from the body |
 | Domain | `ChatPending`, `PendingResolution`, `LateAnswer` |
-| Rows | JSON columns parsed with `pendingsSnapshotSchema` and `discountsBeforeSchema`; a mismatch is `INVALID_STORED_DATA` |
+| Rows | JSON columns parsed with their snapshot schema and `discountsBeforeSchema`; a mismatch is `INVALID_STORED_DATA` |
 
 ## 7. Persistence
 
-One additive migration, `add_pending_resolutions`, generated with the Prisma CLI.
+One additive migration, `add_pending_resolutions`, generated with the Prisma CLI and owned by T1.
+
+**`UnrecognizedPending`**
+
+| Column | Type | Rule |
+| --- | --- | --- |
+| `companyId`, `id` | uuid | Primary key; `companyId` with the tenant default |
+| `chatId`, `messageId` | uuid | Composite FKs with `companyId`, Cascade |
+| `source` | enum `photo`, `text` | |
+| `quantity` | integer | `CHECK` between 1 and 9999 |
+| `orderId`, `attachedAt` | nullable | Both or neither (`CHECK`); composite FK to `Order`, Cascade |
+| `lastChangedAt`, `createdAt` | timestamptz(3) | |
+| `askId`, `askedAt` | nullable | Both or neither (`CHECK`) |
+| `answeredByMessageId` | uuid, nullable | The message that took its place; it stops being alive and only the undo of that message returns it |
+
+Index on `(companyId, chatId)`. `findChatPendings` and `findChatPendingsForUpdate` return the joined set, and `saveChatPendings` writes each pending in its place. The limit of 10 is applied to the joined set when a pending is created, never when reading. Saving also deletes the rows of the chat that are no longer alive, answered ones included.
 
 **`PendingResolution`**
 
@@ -225,21 +245,22 @@ One additive migration, `add_pending_resolutions`, generated with the Prisma CLI
 | `orderId` | uuid, nullable | Composite FK, Cascade |
 | `createdOrder` | boolean, default false | |
 | `item` | jsonb, nullable | `ResolvedItem` |
-| `productIds` | uuid[] | Products of a declined pending |
+| `productIds` | uuid[] | Products of a declined pending, so a buyer message does not read the snapshots |
 | `pendingsBefore`, `pendingsAfter` | jsonb | |
 | `readyBefore` | boolean | |
 | `discountsBefore` | jsonb, nullable | |
 | `userId`, `createdAt` | text, timestamptz(3) | Who and when; composite FK to `User`, Restrict |
-| `repeatedAt`, `undoneAt`, `undoneById` | nullable | |
+| `repeatedAt`, `undoneAt` | nullable | Who undid it goes in the log |
 
 - `CHECK`: `added` has `orderId` and `item`; `declined` has neither `item` nor `createdOrder`.
 - Partial unique index on `(companyId, pendingId) WHERE "undoneAt" IS NULL`.
 - Indexes on `(companyId, chatId, createdAt)`, `(companyId, messageId)` and `(companyId, orderId)`.
-- RLS enabled and forced with the company policy, in the same transaction.
+- RLS enabled and forced with the company policy, in the same transaction, on both new tables.
 
 **Existing tables**
 
 - `OrderItemChange.resolutionId`: nullable uuid, composite FK to `PendingResolution` with Cascade, partial index where it is not null. `position` of a choice is the next free one for that message and order, so the current unique key stays.
+- `ChatPendings.lastAsk`: nullable jsonb, a `PendingAsk`.
 - `OrderItem.lastAdditionId`: nullable uuid, without index; it is read from the locked order.
 
 The nullable columns have no default and rewrite no rows. The new foreign key is added `NOT VALID` and validated in a second statement. No existing data changes.
@@ -249,9 +270,26 @@ The nullable columns have no default and rewrite no rows. The new foreign key is
 | Query | Change |
 | --- | --- |
 | `findMessageChanges`, `setUndoneVerdicts`, `releaseSupersededChanges`, supersede update | Filter by the source: `COALESCE("resolutionId", "messageId")` |
-| `findLaterChanges` and the later changes of the review | Also leave out the changes of undone resolutions |
-| `findOrderChanges` (rows) | Adds the resolutions of the order to the same limited, date-ordered list; a message's rows take only changes without `resolutionId` |
+| `findLaterChanges` and the later changes of the review | An undone message leaves out only its rows without `resolutionId`; an undone resolution, only its own. A live choice made from an undone message still counts |
+| `findOrderChanges` (rows) | Adds the resolutions of the order to the same limited, date-ordered list; a message's rows, its `EXISTS` and its count take only changes without `resolutionId` |
 | `findOrderMarks` | A message's mark ignores rows with `resolutionId`; the lowest `seq` is still computed over all rows |
+| `message_change_verdict_counts`, `screenshot_case_counts` | Replaced in the migration to ignore rows with `resolutionId`: a seller's choice is not a verdict on the reader |
+
+**The previous core version**
+
+It reads and writes the same database during the rolling deploy and after a rollback. The migration runs before either version uses it.
+
+| Previous core | Result |
+| --- | --- |
+| Reads a chat with unrecognized pendings | It sees only the JSON, with today's shape. The message is read, applied and saved as before this feature |
+| Saves or deletes the `ChatPendings` row | The unrecognized ones are in another table and stay. If it deletes the row, `lastAsk` is lost, which only turns a retry into «changed» |
+| Reads outcomes, photo memory, order messages and reviews | Only shapes it knows |
+| Reads an order with choices | It ignores `resolutionId`; the changes are ordinary rows with verdict `kept` |
+| Does not recognize an unrecognized request | It gives today's notice and leaves no pending, as before this feature |
+| Late answers and replacing an asked product | Today's rules while it runs |
+| Undoes a buyer message whose photo or text also has a choice | It may take out both. The order stays correct; on return, the line of that choice offers no undo |
+
+When the new version returns, the unrecognized pendings go on with the life they had: `pendingLife` ends those whose order closed or whose time passed.
 
 ## 8. Contracts between applications
 
@@ -266,13 +304,15 @@ New file `shared/contracts/chat-pendings.ts`. Everything is `z.strictObject` wit
 | `POST /api/messages/resolutions/:resolutionId/undo` | `version` | `{ version, resolutionId }` |
 
 ```ts
-/** `orderCatalogProductSchema` is the element of today's `orderCatalogSchema`, given a name in `shared/contracts/orders.ts` without changes. */
+// shared/contracts/orders.ts: `orderCatalogProductSchema` is the element of today's `orderCatalogSchema`, given a name without changes.
 export const pickerProductSchema = orderCatalogProductSchema.extend({ photoUrl: z.url().nullable() });
+
+// shared/contracts/chat-pendings.ts
 
 export const chatPendingsResponseSchema = z.strictObject({
   version: z.literal(1),
   /** Every alive pending, oldest first. Its length is the count of the strip. */
-  pendings: z.array(z.strictObject({ id: z.uuid(), messageId: z.uuid() })).max(10),
+  pendings: z.array(z.strictObject({ id: z.uuid(), messageId: z.uuid() })),
   current: z.strictObject({
     id: z.uuid(), messageId: z.uuid(), revision: z.iso.datetime(),
     kind: z.enum(["product", "variant", "unrecognized", "unavailable"]),
@@ -311,10 +351,14 @@ export const chatPendingsResponseSchema = z.strictObject({
 | --- | --- |
 | `POST /api/orders/:orderId/items` (new, `orders.sell`) | Request `{ version, additionId, variantId, quantity }`; response and errors of `PATCH` on the same path, without `ORDER_CHANGED` |
 | `GET /api/orders/:orderId/item-photos` (new, `orders.view`) | `{ version, photos: [{ variantId, url }] }`; a variant without a photo is absent |
-| `GET /api/orders/catalog` | `view=picker` leaves out hidden products and adds `photoUrl`. Without it, the response is the same as today |
+| `GET /api/orders/catalog?view=picker` | Leaves out hidden products and adds `photoUrl`. It requires exactly one place: `orderId=<uuid>`, the warehouse of that order, or `newChatOrder=true`, the warehouse a new chat order would leave from. Without `view`, the request and the response are today's |
 | Any response with a review | With the header `x-chat-pendings: 1`, each point carries `messageId`. Without it, the points are today's |
 
 The updated app sends the header from `apps/mobile/src/shared/infrastructure/api-client.ts`. Core is deployed before the app update is published. The web does not send the header.
+
+`newChatOrder` names no branch: core resolves it with the same function that gives a new chat order its branch, without checking where the person sells. So it can neither answer `BRANCH_REQUIRED` nor show another branch's stock. Until PR 717 arrives, both places give the main warehouse, the only one there is. `loadChatPendings` uses the same rule for the stock of `current`.
+
+`POST /api/messages/pendings` never answers 404. A 404 means a core without this feature (deploy or rollback): the app then treats the chat as today, with question boxes and **Enviar link**.
 
 ## 9. Events and cross-feature integration
 
@@ -324,7 +368,7 @@ No new event. A choice publishes what a chat message publishes when it writes an
 | --- | --- | --- |
 | The request does not reach core | Nothing is written | «No se guardó…», choices intact |
 | Commit done, answer lost | The same id is repeated and core answers success | «Verificando…», then the result |
-| Saved, but the later read fails | The app keeps the resolved pending hidden and reads again on refresh | The next action appears later; **Enviar link** stays hidden meanwhile |
+| Saved, but the later read fails | The app remembers which pending it resolved, does not show it again and reads again on refresh | The next action appears later; **Enviar link** stays hidden meanwhile |
 
 ## 10. Mobile
 
@@ -342,7 +386,10 @@ No new event. A choice publishes what a chat message publishes when it writes an
 | `orders/presentation/product-picker-sheet.tsx` | Uses `product-results.tsx` and behaves the same in «Nueva venta» |
 | `orders/presentation/order-detail-screen.tsx`, `order-detail-products-card.tsx` | **Agregar producto** and photos |
 | `orders/presentation/review-points.tsx`, `order-review-modal.tsx` | **Ir al chat** or the text for another phone, through a new operation of the composition |
-| `orders/infrastructure/order-api.ts` | Addition, photos and the picker view |
+| `orders/domain/addition-attempt.ts` (new) | The identifier and state of an addition: choosing, saving, in doubt, saved |
+| `orders/infrastructure/pending-addition-store.ts` (new) | The unconfirmed addition of each order, validated with Zod when read |
+| `orders/infrastructure/order-api.ts` | Addition, photos and the picker view with its place |
+| `apps/mobile/src/shared/infrastructure/api-client.ts` | The header `x-chat-pendings` |
 | `apps/mobile/src/components/app-tabs.tsx` | `hidden` on `/whatsapp/chats/<chatId>`, not on `/whatsapp/chats/order/<id>` |
 | `*-translations.ts` of both features | Every new text in Spanish and Portuguese |
 
@@ -350,13 +397,30 @@ No new event. A choice publishes what a chat message publishes when it writes an
 - **Where the chat is.** `MessageStore.findByCoreMessageId` says whether the message is on this phone. **Ir al chat** uses the existing `noticeMessageId` route parameter.
 - **Buyer's text and photo.** «Lucía pidió» reads the local message. The buyer's words do not come from core.
 - **iPhone.** With `supportsSending()` false, **Preguntar** copies with `expo-clipboard`.
-- No local table, migration or native module is added.
+- **Place of the search.** From the detail, its `orderId`. From the chat, the order in `current.seen`; without one, `newChatOrder`. The order of the strip is not used: it may be closed, and the choice would create another.
+- No local table, SQLite migration or native module is added.
+
+**Identifiers of a write**
+
+| | Chat (`resolutionId`, `askId`) | Order detail (`additionId`) |
+| --- | --- | --- |
+| Created | When the action shows a pending, before any tap | When the sheet opens, before any tap |
+| Identifies | The one choice for that pending | The one addition of that opening: the sheet adds one product and closes |
+| Lasts in the app | Until core confirms a save; a pending that returns after an undo gets a new one | Until core confirms the save, also if the app is closed. Refusals, changes of product or quantity and «not sent» keep it, because nothing was written |
+| Repeated in core | Success without writing. Another id for the same pending: `PENDING_RESOLVED`, by the unique index | Answers the current order without writing |
+| Lasts in core | With the resolution | While the line exists and no other addition from the detail falls on it |
+
+- **Double tap.** The press marks the attempt as saving before any `await`, so a second tap does nothing. If it did get through, it would carry the same id.
+- **In doubt.** Product, values and quantity are blocked, and **Comprobar de nuevo** repeats the same request with the same id until core gives a definite answer.
+- **Closing the sheet in doubt.** The attempt belongs to the detail screen, not to the sheet. While it is unresolved, **Agregar producto** and **Editar** are blocked and the detail shows **Comprobar de nuevo**. A new id cannot exist before the doubt ends.
+- **Leaving the detail or closing the app in doubt.** The attempt (id, order, variant, quantity) is stored on the phone before sending, one per company and order, and deleted on a definite answer. On return, the detail finds it, stays blocked as above and offers **Comprobar de nuevo**; a request still on its way cannot meet a second id. If it cannot be stored, nothing is sent and it is «not sent». It uses the storage of unsent sales (`pending-order-confirmation.ts`), with its own key.
+- **Not sent or in doubt.** The connection is checked before sending, as `products/presentation/is-online.ts` does. Without connection nothing is sent and it is «not sent». Any `NETWORK_ERROR` after sending is a doubt.
 
 | Situation | Decision |
 | --- | --- |
-| No connection before sending | Not sent; the next press uses a new id |
+| No connection before sending | Not sent; the next press uses the same id |
 | Lost answer | Same id, with the current delays; then **Comprobar de nuevo** with the same id |
-| Leaving the chat in doubt | Nothing is stored; the state is read on return |
+| Leaving the chat in doubt | Nothing is stored; the state is read on return, before the action is shown. The unique index of the pending stops a second save |
 | `PENDING_RESOLVED`, `PENDING_CHANGED`, `ORDER_CLOSED` | Reads pendings and orders again |
 
 ## 11. Transactions and concurrency
@@ -365,7 +429,7 @@ No new event. A choice publishes what a chat message publishes when it writes an
 
 1. Lock the contact.
 2. Lock the open order, if any.
-3. Lock the `ChatPendings` row.
+3. Lock the `ChatPendings` row and the `UnrecognizedPending` rows of the chat, by id.
 4. Check idempotency, life, revision and `seen`.
 5. Write order, change rows, pendings and resolution. Commit; then the success log.
 
@@ -377,15 +441,16 @@ No new event. A choice publishes what a chat message publishes when it writes an
 | Seller and buyer's «M» | Message first: `PENDING_RESOLVED`. Seller first: the message is decided under the lock and is a late answer |
 | Seller and «polo premium negro M» | Message first: resolved or changed. Seller first: `repeat` |
 | Payment while choosing | `ORDER_CLOSED`; the paid order does not change |
-| Two additions from the detail | They run one after the other, and both stay |
+| Two additions from the detail with different ids | They are two requests: they run one after the other, and both stay |
+| Two requests with the same `additionId` | The order lock serializes them; the second finds the id and writes nothing |
 
 ## 12. Code organization
 
 | Place | Contents |
 | --- | --- |
-| `domain/` | `late-answer.ts`, `pending-resolution.ts` (new); `chat-pendings.ts`, `pending-transitions.ts`, `chat-order.ts`, `chat-message-outcome.ts`, `message-changes.ts`, `order-review.ts`, `suggested-question.ts` |
+| `domain/` | `late-answer.ts`, `pending-resolution.ts` (new); `chat-pendings.ts`, `pending-transitions.ts`, `chat-order.ts`, `message-changes.ts`, `order-review.ts`, `suggested-question.ts` |
 | `application/` | `write-chat-order.ts` (new: `priceTouchedLines`, `settleDiscounts`, `readPricing` and the saving of the order, moved from `apply-chat-message.ts` without changing behavior); `load-chat-pendings.ts`, `resolve-pending.ts`, `ask-about-pending.ts`, `undo-resolution.ts`, `read-order-item-photos.ts` (new); the modified use cases of section 5 |
-| `infrastructure/` | `pending-resolution-repository.ts` (new); `message-change-repository.ts`, `order-review-repository.ts`, `chat-order-repository.ts`, `order-repository.ts` |
+| `infrastructure/` | `pending-resolution-repository.ts`, `unrecognized-pending-repository.ts` (new); `chat-pending-repository.ts`, `message-change-repository.ts`, `order-review-repository.ts`, `chat-order-repository.ts`, `order-repository.ts` |
 | `presentation/` | `message-pending-routes.ts` (new); `order-items-routes.ts`, `api-routes.ts`, `order-review-json.ts` |
 | `composition.ts` | Wires the new use cases; no rules |
 | `products` | `message-words.ts` (all words, shared with `searchedWords`), `order-stock.ts` (picker view, photos), `composition.ts` |
@@ -401,6 +466,7 @@ No new event. A choice publishes what a chat message publishes when it writes an
 | `chat_pending_resolution_undone` | info | After commit | `["companyId","userId","resolutionId","kind","orderId"]` |
 | `chat_late_answer_ignored` | info | After the message commits | `["companyId","chatId","messageId","resolutionId","kind","noticed"]` |
 | `order_item_added` | info | After commit | `["companyId","userId","orderId","variantId","quantity","repeated"]` |
+| `invalid_stored_unrecognized_pending` | error | Repository | `["companyId","chatId"]` |
 | `invalid_stored_pending_resolution` | error | Repository | `["companyId","resolutionId"]` |
 
 The buyer's text, names, phones, the question and the search text are never logged.
@@ -422,10 +488,18 @@ The buyer's text, names, phones, the question and the search text are never logg
 - `test("completing another pending does not take the place of an asked product")`
 - `test("an unrecognized product does not hold back the ready notice")`
 - `test("a choice ends the remembered ready without a notice and undo restores it")`
+- `test("a new product after a choice follows today's rules")`
 - `test("a doubtful pending with one offered candidate keeps it and with none is unavailable")`
 
 **Integration, core**
 
+- `test("an unrecognized pending leaves the pendings row, the outcomes and the order message as the previous version reads them")`
+- `test("saving or deleting the pendings row keeps the unrecognized ones")`
+- `test("undoing a message returns the unrecognized product it had replaced")`
+- `test("the report functions ignore the changes of a seller's choice")`
+- `test("a choice without stock leaves the order waiting for stock")`
+- `test("a live choice still blocks an earlier undo after its message is undone")`
+- `test("a question about a resolved photo closes for installed apps")`
 - `test("adds the chosen variant at the current price without a doubt mark or a review")`
 - `test("creates the order with the person as seller when none is open")`
 - `test("repeating a resolution adds the product once")`
@@ -446,7 +520,9 @@ The buyer's text, names, phones, the question and the search text are never logg
 - `test("adding from the detail keeps the other lines and their discounts")`
 - `test("adding from the detail to a paid order leaves the difference as balance")`
 - `test("repeating an addition from the detail adds it once")`
+- `test("two simultaneous requests with the same addition id add it once")`
 - `test("a shipped order refuses the addition")`
+- `test("the picker needs one place and accepts a new chat order")`
 
 **Mobile**
 
@@ -455,7 +531,12 @@ The buyer's text, names, phones, the question and the search text are never logg
 - `test("shows the oldest product and the link only after the last one")`
 - `test("withholds the link and offers a retry when the pendings cannot be read")`
 - `test("keeps the choices when the save was not sent")`
+- `test("two quick taps send one addition")`
+- `test("checking again repeats the same addition, also after closing the sheet or the app")`
+- `test("a new addition gets a new id only after the previous one is confirmed")`
 - `test("verifies a lost answer with the same id")`
+- `test("a core without the feature leaves the chat as today")`
+- `test("offers the four options of a doubtful product")`
 - `test("shows the buyer's change and keeps the choices that still apply")`
 - `test("asking appends the question once and only after it was saved")`
 - `test("shows the undo or its reason under the message")`
@@ -471,8 +552,8 @@ The web gets no new browser test: its screens do not change.
 
 ## 15. Limits and checks during implementation
 
-- **Left out:** any web change, listing unrecognized products outside the chat, adding several products at once, storing doubtful saves on the phone, and changes to the reader's prompts.
-- **Deploy window.** While old and new core run together, the old one cannot parse a chat with an unrecognized pending and answers `INVALID_STORED_DATA`; message handling retries. Going back to the previous version would leave those chats failing until their pendings are cleaned.
+- **Left out:** any web change, listing unrecognized products outside the chat, adding several products at once, storing the doubtful saves of the chat on the phone (the pending's unique index already protects them), and changes to the reader's prompts.
+- **Deploy window and rollback.** While the previous version runs, it leaves no unrecognized pendings and applies no late-answer rule, as today; no message fails and none stored is lost. The integration tests check the stored shapes with a frozen copy of the current schemas.
 - **Late answers are strict.** «la M porfa» has words outside the catalog and follows today's rules.
 - **Check the tab bar.** `hidden` must not leave an empty band or reset the navigation on the Android emulator. If it does, stop and report it to the coordinator.
 - **Check the height of the action** with the keyboard and large fonts at 360 wide.
@@ -484,26 +565,37 @@ The web gets no new browser test: its screens do not change.
 ### Order and parallelism
 
 ```text
-Wave 1:  T1 (core: messages)   ||  T3 (order detail and picker)
-Wave 2:  T2 (core: seller)     ||  T4 (mobile chat)              both after T1 and T3
-Wave 3:  T5 (branches and warehouses)                            after T2, T4 and PR 717 in main
+Wave 1:  T1 (core: messages, whole migration, chat contract)
+Wave 2:  T3 (core and mobile: order detail, catalog and picker)       after T1
+Wave 3:  T2 (core: seller)     ||  T4 (mobile chat)                   after T1 and T3
+Wave 4:  T5 (branches and warehouses, core)                           after T2, T4 and PR 717 in main
 ```
 
-5 tasks, and why not fewer: T1 and T2 share a folder, but together exceed 1,500 lines, and T1 also frees T4 with the contract. T3 depends on nothing; it gives T2 the catalog read with photos and T4 the picker. T4 is another application and as large as T2. T5 cannot start until another pull request is merged. At most two implementers run at once.
+5 tasks, and why not fewer: T1, T3 and T2 change `composition.ts` and other core files, so they go one after the other, and together they are some 4,700 lines. T4 is another application, touches no file of T2 and is as large. T5 waits for another pull request. T1 and T3 do not run in parallel because they would share the schema, `composition.ts` and `order-review.ts`; a separate base task would only move that wait.
+
+| Task | Expected lines, code and tests (estimate) |
+| --- | --- |
+| T1 | 1,500 |
+| T3 | 1,700 |
+| T2 | 1,500 |
+| T4 | 1,500 |
+| T5 | 250 |
+
+T3 is somewhat above the guide's reference. Splitting its core and mobile halves would add a task without freeing parallel work.
 
 ### T1. What a buyer message leaves and answers
 
-**Scope:** the migration of section 7 with `PendingResolution` and its repository; `shared/contracts/chat-pendings.ts` (with `orderCatalogProductSchema`); the subject `unrecognized` and `asked`; every reader of `subject.kind`; section 5.1; `lateAnswerOf`.
-**Out of scope:** endpoints, use cases of the seller, mobile, `OrderItem.lastAdditionId`.
+**Scope:** the whole migration of section 7, with the columns T2 and T3 use; both new repositories and the joined read and save of pendings; `shared/contracts/chat-pendings.ts` and the named product schemas in `shared/contracts/orders.ts`; the subject `unrecognized`; every reader of `subject.kind`; section 5.1; `lateAnswerOf`.
+**Out of scope:** endpoints, use cases of the seller, mobile, and any use of `lastAdditionId` or `lastAsk`.
 **Acceptance criteria:**
 1. A photo that matches nothing leaves one pending and today's notice; the order review, its list badge and the web show nothing new.
 2. The same photo while the catalog cannot be searched leaves none.
 3. With a stored resolution of Polo premium · Negro · M, «L» leaves the order equal with the `variant_only` notice; «negro» and «M» give none; «polo premium azul L» adds Azul · L.
 4. With that resolution, «polo premium negro M» adds nothing the first time and adds one the second.
 5. With an asked photo and a later outgoing message, «gorra negra» adds the gorra and ends the photo; without the outgoing message, the photo stays.
-6. Stored pendings from before the change still parse.
-**Tests:** the unit tests of core, except the ones about choosing and about offered candidates.
-**Files:** modifies `apps/core/prisma/schema.prisma`, `domain/chat-pendings.ts`, `domain/pending-transitions.ts`, `domain/chat-order.ts`, `domain/chat-message-outcome.ts`, `domain/photo-just-sent.ts`, `domain/order-review.ts`, `domain/reader/check-requests.ts`, `application/apply-chat-message.ts`, `application/load-order-review.ts`, `application/reader/load-reading-context.ts`, `products/domain/message-words.ts`, `composition.ts`; creates the migration, `domain/late-answer.ts`, `domain/pending-resolution.ts`, `infrastructure/pending-resolution-repository.ts`, `shared/contracts/chat-pendings.ts`; pattern: `infrastructure/message-change-repository.ts`.
+6. Everything stored after a photo that is not recognized parses with a frozen copy of the current schemas; the current message code reads and applies another message of that chat, and the unrecognized pending is still there.
+**Tests:** the unit tests of core, except the ones about choosing and about offered candidates; the integration ones about the previous version, about keeping the unrecognized pendings and about the report functions.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `domain/chat-pendings.ts`, `domain/pending-transitions.ts`, `domain/chat-order.ts`, `domain/photo-just-sent.ts`, `domain/order-review.ts`, `domain/reader/check-requests.ts`, `application/apply-chat-message.ts`, `application/load-order-review.ts`, `application/reader/load-reading-context.ts`, `infrastructure/chat-pending-repository.ts`, `products/domain/message-words.ts`, `shared/contracts/orders.ts`, `composition.ts`; creates the migration, `infrastructure/unrecognized-pending-repository.ts`, `domain/late-answer.ts`, `domain/pending-resolution.ts`, `infrastructure/pending-resolution-repository.ts`, `shared/contracts/chat-pendings.ts`; pattern: `infrastructure/message-change-repository.ts`.
 **Review:** own — migration, contract and what the buyer's messages do to an order.
 **Depends on:** nothing.
 **Implementation notes:** the live resolutions are read once per buyer message, inside the lock: one query led by `(companyId, chatId, createdAt)`, only rows that are not undone, with the pending lifetime as lower bound when they have no order, and only the columns the rule needs, without the pendings snapshots. The products they name are read in one batched query, and none is read when there are no live resolutions. The partial index on `OrderItemChange` locks its writes while it is built: keep that statement the last one of the migration.
@@ -518,28 +610,28 @@ Wave 3:  T5 (branches and warehouses)                            after T2, T4 an
 3. The web shows the choice as its own row, and its current undo button reverts it.
 4. The buyer pays first: `ORDER_CLOSED` with 1048 and the order does not change.
 5. A person of another company receives 404 on all five endpoints.
-**Tests:** the integration tests of core up to «another company…», and the unit ones about choosing and offered candidates.
-**Files:** modifies `application/apply-chat-message.ts`, `application/undo-message-changes.ts`, `application/load-order-review.ts`, `domain/message-changes.ts`, `domain/chat-order.ts`, `domain/suggested-question.ts`, `infrastructure/message-change-repository.ts`, `infrastructure/order-review-repository.ts`, `infrastructure/chat-order-repository.ts`, `composition.ts`, `apps/core/src/app.ts`, `apps/core/src/composition/route-permissions.integration.test.ts`; creates `application/write-chat-order.ts`, `load-chat-pendings.ts`, `resolve-pending.ts`, `ask-about-pending.ts`, `undo-resolution.ts`, `presentation/message-pending-routes.ts`; pattern: `application/undo-message-changes.ts` and `presentation/message-order-routes.ts`.
+**Tests:** the integration tests of core not listed in T1 or T3, and the unit ones about choosing and offered candidates.
+**Files:** modifies `application/apply-chat-message.ts`, `application/undo-message-changes.ts`, `application/load-order-review.ts`, `domain/message-changes.ts`, `domain/chat-order.ts`, `domain/suggested-question.ts`, `infrastructure/message-change-repository.ts`, `infrastructure/order-review-repository.ts`, `infrastructure/chat-order-repository.ts`, `infrastructure/pending-resolution-repository.ts`, `infrastructure/unrecognized-pending-repository.ts`, `application/find-open-questions.ts`, `infrastructure/open-question-repository.ts`, `composition.ts`, `apps/core/src/app.ts`, `apps/core/src/composition/route-permissions.integration.test.ts`; creates `application/write-chat-order.ts`, `load-chat-pendings.ts`, `resolve-pending.ts`, `ask-about-pending.ts`, `undo-resolution.ts`, `presentation/message-pending-routes.ts`; pattern: `application/undo-message-changes.ts` and `presentation/message-order-routes.ts`.
 **Review:** own — prices, locks, idempotency, isolation and contract.
-**Depends on:** T1 (table, subject and contract) and T3 (catalog read by product ids, with photos and without hidden products).
+**Depends on:** T1 (tables, subject and contract) and T3 (catalog read by product ids, with photos and without hidden products). It shares no file with T4.
 **Implementation notes:** a filter on `COALESCE("resolutionId", "messageId")` alone cannot use the current indexes: keep `companyId` and `orderId` in every such query, or filter by the concrete column once the source is known. `loadChatPendings` computes undo for all resolutions from one read of changes, one of later changes and one of order lines per order, never one per resolution. `loadChatPendings` takes no lock. In `resolvePending`, everything that does not depend on the locked state is read before the locks.
 
 ### T3. Add a product from the order detail
 
-**Scope:** section 5.7; `view=picker`, photos and `x-chat-pendings`; the search sheet and the choice of values; **Agregar producto**, photos of the lines and **Ir al chat**; a second small migration for `OrderItem.lastAdditionId`. The catalog read by product ids that T2 uses belongs here.
+**Scope:** section 5.7; `view=picker`, photos and `x-chat-pendings`; the search sheet and the choice of values; **Agregar producto**, photos of the lines and **Ir al chat**. The catalog read by product ids that T2 uses belongs here.
 **Out of scope:** the conversation, the strip and the bottom menu.
 **Acceptance criteria:**
 1. A manual order accepts a product and shows the new total; a shipped one does not show the row.
 2. A paid order of S/ 25.00 plus a product of S/ 49.00 shows S/ 49.00 as balance.
 3. A line edited meanwhile by another person keeps its change.
-4. A lost answer followed by its retry leaves one unit.
+4. Two quick taps, a lost answer with its retry, and **Comprobar de nuevo** after closing the sheet or the app leave one unit.
 5. A hidden product is not found from the detail and is still found in «Nueva venta».
 6. A point leads to its message, or shows the text for another phone; from the review with corrections it asks first.
 7. Without the header and the parameter, the responses are identical to today's.
-**Tests:** the integration tests of core from «a client without the header…»; the mobile ones about choosing values, the detail, the points and new sale.
-**Files:** modifies `application/edit-order.ts`, `infrastructure/order-repository.ts`, `presentation/order-items-routes.ts`, `presentation/api-routes.ts`, `presentation/order-review-json.ts`, `composition.ts`, `products/infrastructure/order-stock.ts`, `products/composition.ts`, `shared/contracts/orders.ts`, `shared/contracts/order-items-edit.ts`, the review contract, `apps/core/src/composition/route-permissions.integration.test.ts` and the `orders` files of section 10; creates `application/read-order-item-photos.ts`, `product-results.tsx`, `variant-choice.tsx`, `product-search-sheet.tsx`; pattern: `order-detail-products-card.tsx` and `product-picker-sheet.tsx`.
-**Review:** own — prices, idempotency, contract and migration.
-**Depends on:** nothing.
+**Tests:** the integration tests of core about the header, the picker and adding from the detail; the mobile ones about choosing values, the detail, the points and new sale.
+**Files:** modifies `application/edit-order.ts`, `application/load-order-review.ts`, `domain/order-review.ts`, `infrastructure/order-repository.ts`, `presentation/order-items-routes.ts`, `presentation/api-routes.ts`, `presentation/order-review-json.ts`, `composition.ts`, `products/infrastructure/order-stock.ts`, `products/composition.ts`, `shared/contracts/orders.ts`, `shared/contracts/order-items-edit.ts`, `shared/contracts/order-review.ts`, `apps/mobile/src/shared/infrastructure/api-client.ts`, `apps/core/src/composition/route-permissions.integration.test.ts` and the `orders` files of section 10; creates `application/read-order-item-photos.ts`, `product-results.tsx`, `variant-choice.tsx`, `product-search-sheet.tsx`, `orders/domain/addition-attempt.ts`, `orders/infrastructure/pending-addition-store.ts`; pattern: `order-detail-products-card.tsx` and `product-picker-sheet.tsx`.
+**Review:** own — prices, idempotency and contract.
+**Depends on:** T1 (columns and product schemas).
 **Implementation notes:** photos, stock and prices of the picker come from the same batched read, with only the first photo of each product, and the search keeps today's result limit. `readOrderItemPhotos` is one query over the variants of the order; the detail asks for it once per set of variants, not on every refresh. The sheet waits for a pause in typing before each search and drops answers of an earlier text.
 
 ### T4. The action in the chat
@@ -557,7 +649,7 @@ Wave 3:  T5 (branches and warehouses)                            after T2, T4 an
 **Tests:** the remaining mobile tests.
 **Files:** modifies `conversation-screen.tsx`, `order-strip.tsx`, `order-link.tsx`, `whatsapp/composition.ts`, the feature's translations, `app-tabs.tsx`; creates the new `whatsapp` files of section 10; pattern: `use-chat-orders.ts`, `infrastructure/chat-orders-api.ts`.
 **Review:** own — consumes the contract and retries writes that change an order.
-**Depends on:** T1 (contract) and T3 (picker). It is built against the contract with fakes; its emulator check needs T2.
+**Depends on:** T1 (contract) and T3 (picker). It is built against the contract with fakes; its emulator check runs when T2 is merged. It shares no file with T2.
 **Implementation notes:** the pendings load runs beside the orders load, not after it, one request at a time and with the same collapsing of triggers. The 30-second refresh asks only for the latest batch of 100; older batches are read again only when their messages change or after a resolution or an undo. Typing in the text box must not render the action or the message list again.
 
 ### T5. Branches and warehouses
@@ -569,7 +661,7 @@ Starts when PR 717 is in `main` and `main` is merged into the integration branch
 | What 717 changes | Built now | Adaptation |
 | --- | --- | --- |
 | `findSellableVariants`, `findOfferedVariants` and `searchSaleCatalog` take a `StockScope` | Main warehouse | `loadChatPendings` and `resolvePending` use the scope of the open order, or the main branch's |
-| `GET /api/orders/catalog` accepts `orderId` or `branchId` | Search without a place | The sheet sends the `orderId` of the detail or of the chat's open order; without one, nothing |
+| `GET /api/orders/catalog` accepts `orderId` or `branchId` | `view=picker` already receives `orderId` or `newChatOrder` | `orderId` resolves with `readOrderStockScope`; `newChatOrder`, with the warehouse of `mainBranchId`, without going through `readSaleScope`. The app does not change |
 | New chat orders need `branchId` | Seed without a branch | `resolvePending` passes `mainBranchId`, like `applyChatMessage` |
 | Responses with an order include `place` | `POST …/items` without it | It answers with `requestOrderPlace` |
 | `publishStockIncreased(warehouseId, …)` | Current signature | None of its own: `editOrder` resolves it |
@@ -578,10 +670,10 @@ Starts when PR 717 is in `main` and `main` is merged into the integration branch
 **Out of scope:** choosing a warehouse in the action or in the sheet.
 **Acceptance criteria:**
 1. With 6 units in the order's warehouse and 10 in another, the action, the search and the detail show 6.
-2. Without an open order, they show the main branch's warehouse, and the created order belongs to that branch.
+2. Without an open order, they show the main branch's warehouse, and the created order belongs to that branch. This holds for a person who sells in several branches and for one whose only branch is not the main one, without `BRANCH_REQUIRED`.
 3. The migrations of this feature are applied after those of 717.
-**Tests:** `test("shows the stock of the order's warehouse")`, `test("an order created from the chat belongs to the main branch")`.
-**Files:** `application/load-chat-pendings.ts`, `application/resolve-pending.ts`, `composition.ts`, `presentation/order-items-routes.ts`, `product-search-sheet.tsx`, `order-api.ts`; pattern: how 717 adapts `apply-chat-message.ts`.
+**Tests:** `test("shows the stock of the order's warehouse")`, `test("an order created from the chat belongs to the main branch")`, `test("the picker of a new chat order shows the main branch to a seller of several branches")`, `test("the picker of a new chat order shows the main branch to a seller of another branch")`.
+**Files:** modifies `application/load-chat-pendings.ts`, `application/resolve-pending.ts`, `composition.ts`, `presentation/api-routes.ts`, `presentation/order-items-routes.ts`; in mobile, only the merge conflicts of the table; pattern: how 717 adapts `apply-chat-message.ts`.
 **Review:** own — stock per warehouse and isolation.
 **Depends on:** T2, T4 and PR 717 in `main`.
 
@@ -590,5 +682,6 @@ Starts when PR 717 is in `main` and `main` is merged into the integration branch
 - The 36 acceptance criteria of the product definition, on the Android emulator against a local core.
 - Every mockup in `.impeccable/mocks/resolver-productos-chat/` compared with the app, 360 wide, light and dark, with large fonts, in Spanish and Portuguese. The captures go in the pull request.
 - The installed version of the app against the new core: chat, question boxes, review and **Enviar link** work.
+- Before publishing: the core of `main` against the migrated database, with a chat that has an unrecognized pending. It applies a buyer message, and the pending is still there with the new core.
 - The web: review, «Cambios por mensajes» and its undo with a seller's choice.
 - `docs/message-to-order.md`, `docs/order-review.md`, `docs/whatsapp.md` and `docs/order-view.md` updated, and the drafts retired as the Documentation skill says.
