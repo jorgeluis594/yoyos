@@ -1,3 +1,5 @@
+import { messageWords } from "@core/src/shared/domain/message-words";
+
 /** Limits of the message candidate search (technical design §5.3). */
 export type TextMatchLimits = Readonly<{
   /** Sellable products returned. */
@@ -16,11 +18,6 @@ export type TextMatchLimits = Readonly<{
 export const defaultTextMatchLimits: TextMatchLimits = { candidates: 8, unavailableCandidates: 2, minSimilarity: 0.3, pairBudget: 25_000, minWords: 3, maxWords: 30 };
 
 const minWordLength = 3;
-
-/** Every word of a text, one-letter ones included, without accents or case, split on anything that is not a letter or digit. No word lists, no morphology. */
-export function messageWords(text: string): readonly string[] {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0);
-}
 
 /**
  * The distinct words of a message, longest first, ties by first appearance.

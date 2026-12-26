@@ -3,13 +3,13 @@ import type { ResolvedChatAction } from "@core/src/features/orders/domain/chat-o
 import type { LiveResolution, PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { KnownValues } from "@core/src/features/orders/domain/pending-transitions";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import { messageWords } from "@core/src/features/products/domain/message-words";
+import { messageWords } from "@core/src/shared/domain/message-words";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 
 export type LateAnswer =
   /** Only a size or color of a product the seller decided about. `satisfied`: the order already has those values of it. */
   | Readonly<{ kind: "value_only"; resolutionId: PendingResolutionId; satisfied: boolean }>
-  /** The first text that asks for what the seller already added. */
+  /** The first text that asks for what the seller added and the order still has. */
   | Readonly<{ kind: "repeat"; resolutionId: PendingResolutionId }>
   | Readonly<{ kind: "none" }>;
 
@@ -89,7 +89,9 @@ function repeat(text: Words, resolutions: readonly LiveResolution[], products: R
   const pendingProducts = new Set(alive.filter(isRecognized).flatMap(({ subject }) => (subject.kind === "variant" ? [subject.productId] : subject.candidates)));
   const found = newestFirst(resolutions).find((resolution) => {
     if (resolution.kind !== "added" || resolution.repeatedAt || pendingProducts.has(resolution.item.productId)) return false;
-    const { productId, productName, variantAttributes } = resolution.item;
+    const { productId, variantId, productName, variantAttributes } = resolution.item;
+    // Once the seller removed it, asking for it again is a new request.
+    if (!orderItems.some((item) => item.variantId === variantId)) return false;
     const product = products.get(productId);
     if (!product) return false;
     const nameWords = new Set(messageWords(productName));

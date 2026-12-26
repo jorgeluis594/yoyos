@@ -58,6 +58,12 @@ describe("lateAnswerOf", () => {
     expect(answer("polo premium negro M", [added()], { alive: [waiting] })).toEqual({ kind: "none" });
   });
 
+  test("asking again for the added product follows today's rules once the order no longer has that variant", () => {
+    expect(answer("polo premium negro M", [added()], { items: [] })).toEqual({ kind: "none" });
+    const otherSize = { productId: premium, variantId: negroL.variantId, variantAttributes: negroL.variantAttributes };
+    expect(answer("polo premium negro M", [added()], { items: [otherSize] })).toEqual({ kind: "none" });
+  });
+
   test("otro, quiero, a quantity or a different value follow today's rules", () => {
     for (const text of ["otro", "quiero M", "2 negro", "polo premium azul L", "la M porfa", ""]) expect(answer(text, [added()], { decided: [addOf(premium)] })).toEqual({ kind: "none" });
   });
