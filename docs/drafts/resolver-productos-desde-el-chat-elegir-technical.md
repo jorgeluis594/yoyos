@@ -1,6 +1,6 @@
 # Resolving products from the chat: technical design
 
-**Status:** design closed, pending implementation. Based on `docs/drafts/resolver-productos-desde-el-chat-elegir.md`. Base: `5926167b1` (branch `resolver-productos-desde-el-chat-elegir`; `origin/main` at `54d8fb0fd`).
+**Status:** design closed, pending implementation. Based on `docs/drafts/resolver-productos-desde-el-chat-elegir.md`. Approved by the design review gate in round 3 (26/12/2026). Base: `5926167b1` (branch `resolver-productos-desde-el-chat-elegir`; `origin/main` at `54d8fb0fd`).
 
 ## 1. Technical goal
 
@@ -38,15 +38,7 @@ buyer message ──> applyChatMessage ──> ChatPendings (variant | product) 
 | Events, jobs, flags | None new. |
 | PR 717 | Built on `main` with the main warehouse. The app already says which place it asks about, so task T5 changes only core. |
 
-### Decided unless objected
-
-1. An asked unrecognized product is replaced only by a message that adds a **new** product or leaves a new one to resolve. A message that merely completes another pending («M» for a polo that was waiting) does not replace it. This is narrower than the product definition, which says «adds a product or leaves one to resolve»; the final pull request must tell the founder.
-2. An unrecognized product does not hold back «Pedido #N listo»: notices stay as today. The chat still withholds **Enviar link**.
-3. For an unrecognized **text**, **Preguntar** needs a question that does not mention a photo: «¿Me dices el nombre del producto que buscas?» / «Pode me dizer o nome do produto que você procura?».
-4. The crossed answer that repeats what the seller added also counts with part of the name («polo negro M» for Polo premium), when today's rules would only touch that same product.
-5. An unrecognized photo followed by a text that is not recognized either leaves two products to resolve, as the product definition says literally.
-6. If the seller undoes a buyer message that had replaced an unrecognized product, that product returns while it would still be alive.
-7. Two sellers adding the same variant to the same order from the detail could leave one unit too many, only if the first one's answer was lost and the second one's addition lands before the first one's check. That check may come long after, because **Comprobar de nuevo** has no time limit. The extra unit is visible and removed with **Editar**. A single seller can never cause it.
+The questions the review gate decided, for the founder to confirm, are in section 17.
 
 ## 3. Verified current state
 
@@ -160,7 +152,11 @@ The **Preguntar** that saves nothing uses the question already in `current` and 
 - When the source is a resolution, undo also restores `readyRemembered` and marks the resolution.
 - `loadOrderReview` adds one row per resolution that added a product, with its id in the `messageId` field of the response.
 - `pointsOfOrder`, the row texts and the list badges ignore unrecognized pendings.
-- `findOpenQuestions`: when a message has a live resolution, its question stays while any pending that message left or named, of either source, is alive, and closes when none is. Without a live resolution, today's rule. So an installed app stops asking about a photo already resolved, and keeps asking when one of two products is still to be resolved.
+- `findOpenQuestions` keeps today's rule with one addition for the unrecognized pendings of the message:
+  - If the message named a pending, its question stays while that pending or an unrecognized one the message left is alive.
+  - If it left only unrecognized ones, today's rule still closes it (a later request of the buyer, or the seller acting on a named order). A live resolution also closes it when none of them is alive. A resolution never opens a question again.
+
+  So an installed app stops asking about a photo already resolved and keeps asking when one of two products is still to be resolved.
 
 ### 5.7 `editOrder` (modified) and `readOrderItemPhotos` (new)
 
@@ -519,6 +515,7 @@ The buyer's text, names, phones, the question and the search text are never logg
 - `test("a live choice still blocks an earlier undo after its message is undone")`
 - `test("a question about a resolved photo closes for installed apps")`
 - `test("the question of a message that left two products stays until both are resolved")`
+- `test("resolving one of two products does not bring back a question a later request had closed")`
 - `test("adds the chosen variant at the current price without a doubt mark or a review")`
 - `test("creates the order with the person as seller when none is open")`
 - `test("repeating a resolution adds the product once")`
@@ -706,3 +703,26 @@ Starts when PR 717 is in `main` and `main` is merged into the integration branch
 - Before publishing: the core of `main` against the migrated database, with a chat that has an unrecognized pending. It applies a buyer message, and the pending is still there with the new core.
 - The web: review, «Cambios por mensajes» and its undo with a seller's choice.
 - `docs/message-to-order.md`, `docs/order-review.md`, `docs/whatsapp.md` and `docs/order-view.md` updated, and the drafts retired as the Documentation skill says.
+
+## 17. Questions decided by the review gate
+
+For the founder to confirm in the final pull request. «Coordinator» means the coordinator with the reviewer's agreement.
+
+| # | Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Which buyer message takes the place of an unrecognized product the seller asked about? | Only one that adds a **new** product or leaves a new one to resolve. One that merely completes another pending («M» for a polo that was waiting) does not. **This is narrower than the product definition**, which says «adds a product or leaves one to resolve»; the final pull request must tell the founder | Coordinator | «M» for another polo must not erase the photo's request | The literal text: any message that adds a product, also when it completes another pending |
+| 2 | Does an unrecognized product hold back «Pedido #N listo»? | No. The chat still withholds **Enviar link** | Coordinator | The product definition keeps notices as today | Holding the notice back, as the other pendings do |
+| 3 | What does **Preguntar** say for an unrecognized text? | «¿Me dices el nombre del producto que buscas?» / «Pode me dizer o nome do produto que você procura?» | Coordinator | There is no photo to ask about | Reusing the question about the photo |
+| 4 | Does the crossed answer that repeats what the seller added need the full name? | No. Part of it is enough («polo negro M» for Polo premium), when today's rules would only touch that same product | Coordinator | A buyer rarely writes the full name, and the condition prevents confusing it with another product | Only the full name, which would add a second unit |
+| 5 | What does an unrecognized photo followed by a text that is not recognized either leave? | Two products to resolve | Coordinator | It is what the product definition says | Joining them into one, which would need to guess that they are the same request |
+| 6 | If the seller undoes a buyer message that had replaced an unrecognized product, does the product return? | Yes, as it was, while it would still be alive | Coordinator | Undoing gives back what the message had replaced | Losing it |
+| 7 | Is the window of two sellers adding the same variant from the detail accepted? | Yes, only for two sellers and the same order. It could leave one unit too many if the first one's answer was lost and the second one's addition lands before the first one's check, which has no time limit because of **Comprobar de nuevo**. A single seller can never cause it | Coordinator | It is rare, and the extra unit is visible and removed with **Editar** | A table only for the additions of the detail |
+| 8 | What happens to buyer messages while the previous core version runs, in a deploy or a rollback? | They are applied as before this feature, and the stored unrecognized products are kept (section 7) | Reviewer asked for it in round 1; coordinator set the condition | A stored shape the previous version cannot read makes a message fail for good, not retry | Storing the new shape in `ChatPendings`. A flag or two deploys |
+| 9 | Which stock is shown when the chat has no open order and there are several branches? | That of the warehouse the new order would leave from, named by `newChatOrder` | Reviewer asked for it in round 1; coordinator set the condition | A seller of several branches, or of another one, must see the figure of the order that will be created | Sending no place. Naming the main branch from the app, which core refuses to someone who does not sell there |
+| 10 | How long is the row of a replaced unrecognized product kept? | Until the life it already had ends (section 7) | Reviewer asked for it in round 2; coordinator set the limit | Undoing needs the row, and its life covers the time in which undoing is possible | Deleting it on the next save. Keeping it without a limit |
+
+**Risks left open.** Without a Todoist task unless the founder asks for one:
+
+- The two-seller window of question 7.
+- An undo run by the previous core version does not return a replaced unrecognized product. It only happens during a deploy or after a rollback.
+- Without T5, criterion 22 of the product definition stays pending if this feature is published before PR 717 or together with it.
