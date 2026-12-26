@@ -15,7 +15,7 @@ import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-e
 import type { BuyerName, PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { permissionsOf, type ReadyAccess } from "@core/src/features/users";
-import type { ChargeRequest, CodeMatchJson, SearchJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargeRequest, CatalogJson, CodeMatchJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterAll(async () => {
@@ -47,7 +47,7 @@ async function createStore() {
     if (!opened.success) throw new Error(opened.error.message);
   });
   cleanups.push(() => withTenantIsolation(companyId, async () => {
-    await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
+    await prisma.productCategory.deleteMany(); await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
     await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany(); await prisma.companyPaymentMethod.deleteMany();
     await prisma.productPromotion.deleteMany(); await prisma.freeDelivery.deleteMany(); await prisma.customer.deleteMany();
     await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
@@ -231,19 +231,53 @@ test("a hidden product can be sold and a deactivated variant cannot", async () =
   await store.add({ name: "Chompa", variants: [{ sku: "CHO-M", attributes: { Talla: "M" }, status: "inactive" }] });
   expect(await find(store, { code: "MED-1" })).toMatchObject({ match: { status: "sellable", variant: { variantId: hidden } } });
   expect(await find(store, { code: "cho-m" })).toEqual({ match: { status: "deactivated", name: "Chompa · M" } });
-  expect((await find<SearchJson>(store, { text: "medias" })).variants.map((variant) => variant.variantId)).toEqual([hidden]);
-  expect((await find<SearchJson>(store, { text: "chompa" })).variants).toEqual([]);
+  const { products } = await find<CatalogJson>(store, { text: "" });
+  expect(products.map((product) => product.name)).toEqual(["Medias", "Polo"]);
+  expect(products[0]!.variants.map((variant) => variant.variantId)).toEqual([hidden]);
 });
 
-test("the search returns one row per variant and says when there are more", async () => {
+test("the catalog gives a product once with its options in saved order and every variant it can sell", async () => {
   const store = await createStore();
-  const sizes = Array.from({ length: 21 }, (_, index) => ({ attributes: { Talla: String(index + 1) }, sku: index === 0 ? "ZAP-UNO" : null, salePrice: 80 }));
-  const ids = await store.add({ name: "Zapatilla", variants: sizes });
-  const found = await find<SearchJson>(store, { text: "zapa" });
-  expect(found.hasMore).toBe(true);
-  expect(found.variants).toHaveLength(20);
-  expect(found.variants.every((variant) => ids.includes(variant.variantId))).toBe(true);
-  expect(await find<SearchJson>(store, { text: "zap-u" })).toMatchObject({ hasMore: false, variants: [{ variantId: ids[0], variantAttributes: { Talla: "1" } }] });
+  const attributes = (color: string, size: string) => ({ Color: color, Talla: size });
+  const ids = await store.add({ name: "Zapatilla", options: [{ name: "Color", values: ["Negro", "Blanco", "Azul"] }, { name: "Talla", values: ["40", "38"] }], variants: [
+    { attributes: attributes("Blanco", "38"), sku: "ZAP-UNO", salePrice: 80, stock: 2 }, { attributes: attributes("Negro", "38"), salePrice: 85 },
+    { attributes: attributes("Negro", "40"), salePrice: 80, stock: 500 }, { attributes: attributes("Azul", "40"), status: "inactive" }] });
+  const { products, next, categories } = await find<CatalogJson>(store, { text: " zap-u " });
+  expect({ next, categories }).toEqual({ next: null, categories: [] });
+  expect(products).toMatchObject([{ name: "Zapatilla", imageUrl: null, options: [{ name: "Color", values: ["Negro", "Blanco"] }, { name: "Talla", values: ["40", "38"] }],
+    variants: [{ variantId: ids[2], available: 99, unitPrice: { amount: 80, currency: "PEN" } }, { variantId: ids[1], available: 0 }, { variantId: ids[0], available: 2, sku: "ZAP-UNO" }] }]);
+  expect((await find<CatalogJson>(store, { text: "%" })).products).toEqual([]);
   // Another company's products never appear.
-  expect((await find<SearchJson>(await createStore(), { text: "zapa" })).variants).toEqual([]);
+  expect((await find<CatalogJson>(await createStore(), { text: "zapa" })).products).toEqual([]);
+});
+
+test("the catalog arrives in parts without repeating or skipping a product", async () => {
+  const store = await createStore();
+  // The same name twice around the cut, so the order needs more than the name.
+  for (let index = 0; index < 42; index += 1) await store.add({ name: `Gorra ${String(Math.floor(index / 2)).padStart(2, "0")}`, variants: [{ salePrice: 20, stock: index === 5 ? 0 : 1 }] });
+  const first = await find<CatalogJson>(store, { text: "gorra" });
+  expect(first.products).toHaveLength(40);
+  expect(first.next).toBe(first.products.at(-1)!.productId);
+  const last = await find<CatalogJson>(store, { text: "gorra", after: first.next! });
+  expect(last).toMatchObject({ next: null, categories: null });
+  const all = [...first.products, ...last.products];
+  expect(new Set(all.map((product) => product.productId)).size).toBe(42);
+  expect(all.map((product) => product.name)).toEqual(all.map((product) => product.name).toSorted());
+});
+
+test("the catalog filters by a category and offers only the categories with something to sell", async () => {
+  const store = await createStore();
+  const [polos, abrigos, vacia] = [randomUUID(), randomUUID(), randomUUID()];
+  const [coat, old] = [randomUUID(), randomUUID()];
+  await store.add({ id: coat, name: "Casaca", hidden: true });
+  await store.add({ id: old, name: "Parka", variants: [{ status: "inactive" }] });
+  await withTenantIsolation(store.companyId, async () => {
+    const polo = await prisma.productVariant.findFirstOrThrow({ where: { id: store.polo } });
+    for (const [id, name] of [[polos, "Polos"], [abrigos, "abrigos"], [vacia, "Vacía"]] as const) await prisma.productCategory.create({ data: { id, name, normalizedName: name.toLowerCase() } });
+    await prisma.productCategoryAssignment.createMany({ data: [{ productId: polo.productId, categoryId: polos, position: 0 }, { productId: coat, categoryId: abrigos, position: 0 }, { productId: old, categoryId: vacia, position: 0 }] });
+  });
+  const found = await find<CatalogJson>(store, { text: "", category: abrigos });
+  expect(found.products.map((product) => product.name)).toEqual(["Casaca"]);
+  expect(found.categories).toEqual([{ id: abrigos, name: "abrigos" }, { id: polos, name: "Polos" }]);
+  expect((await find<CatalogJson>(store, { text: "polo", category: abrigos })).products).toEqual([]);
 });

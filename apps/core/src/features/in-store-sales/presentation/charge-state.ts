@@ -71,6 +71,28 @@ export type SaleMethodsState =
 
 export type PaymentRow = Readonly<{ paymentMethodId: string | null; amount: string; received: string; typed: boolean }>;
 
+/** One row for the whole total, with the first cash method or the first of the list. */
+export function firstRows(methods: SaleMethodsState, total: Money): readonly PaymentRow[] {
+  const list = methods.kind === "ready" ? methods.methods : [];
+  const method = list.find((item) => item.kind === "cash") ?? list[0];
+  return [{ paymentMethodId: method?.id ?? null, amount: total.amount.toFixed(2), received: "", typed: false }];
+}
+
+export const isCashRow = (methods: SaleMethodsState) => (row: PaymentRow) =>
+  methods.kind === "ready" && methods.methods.some((method) => method.id === row.paymentMethodId && method.kind === "cash");
+
+/** **Agregar otro medio**: a row with the next method not used yet, for what is left. */
+export function addedRows(rows: readonly PaymentRow[], methods: readonly SaleMethod[], total: Money): readonly PaymentRow[] {
+  const method = methods.find((item) => !rows.some((row) => row.paymentMethodId === item.id)) ?? methods[0];
+  return withRemainder([...rows, { paymentMethodId: method?.id ?? null, amount: "", received: "", typed: false }], total);
+}
+
+/** The only row left pays the whole total: its amount is not on screen to be corrected. */
+export function withoutRow(rows: readonly PaymentRow[], index: number, total: Money): readonly PaymentRow[] {
+  const left = rows.filter((_, at) => at !== index);
+  return withRemainder(left.length === 1 ? left.map((row) => ({ ...row, typed: false })) : left, total);
+}
+
 /** Money as typed, with a point or a comma: more than 0 with up to two decimals, otherwise `null`. */
 export function typedAmount(text: string): number | null {
   const value = /^\d{1,9}([.,]\d{1,2})?$/.test(text.trim()) ? Number(text.trim().replace(",", ".")) : 0;
