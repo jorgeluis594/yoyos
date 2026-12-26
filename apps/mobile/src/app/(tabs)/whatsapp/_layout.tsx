@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
+import { MenuInset } from "@mobile/components/menu-inset";
 
 export default function WhatsAppStack() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return <MenuInset><Stack screenOptions={{ headerShown: false }} /></MenuInset>;
 }

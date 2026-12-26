@@ -56,7 +56,7 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>{t('orders')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="bag" md="shopping_bag" />
       </NativeTabs.Trigger> : null}
-      {viewsOrders ? <NativeTabs.Trigger name="whatsapp" disabled={dirty || orderDraft.dirty} listeners={{ tabPress: tabPress('/whatsapp') }}>
+      {viewsOrders ? <NativeTabs.Trigger name="whatsapp" disableAutomaticContentInsets disabled={dirty || orderDraft.dirty} listeners={{ tabPress: tabPress('/whatsapp') }}>
         <NativeTabs.Trigger.Label>{t('whatsappNav')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="message" md="chat" />
       </NativeTabs.Trigger> : null}
