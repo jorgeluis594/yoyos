@@ -506,6 +506,7 @@ Wave 3:  T5 (branches and warehouses)                            after T2, T4 an
 **Files:** modifies `apps/core/prisma/schema.prisma`, `domain/chat-pendings.ts`, `domain/pending-transitions.ts`, `domain/chat-order.ts`, `domain/chat-message-outcome.ts`, `domain/photo-just-sent.ts`, `domain/order-review.ts`, `domain/reader/check-requests.ts`, `application/apply-chat-message.ts`, `application/load-order-review.ts`, `application/reader/load-reading-context.ts`, `products/domain/message-words.ts`, `composition.ts`; creates the migration, `domain/late-answer.ts`, `domain/pending-resolution.ts`, `infrastructure/pending-resolution-repository.ts`, `shared/contracts/chat-pendings.ts`; pattern: `infrastructure/message-change-repository.ts`.
 **Review:** own — migration, contract and what the buyer's messages do to an order.
 **Depends on:** nothing.
+**Implementation notes:** the live resolutions are read once per buyer message, inside the lock: one query led by `(companyId, chatId, createdAt)`, only rows that are not undone, with the pending lifetime as lower bound when they have no order, and only the columns the rule needs, without the pendings snapshots. The products they name are read in one batched query, and none is read when there are no live resolutions. The partial index on `OrderItemChange` locks its writes while it is built: keep that statement the last one of the migration.
 
 ### T2. The seller resolves, asks and undoes
 
@@ -521,6 +522,7 @@ Wave 3:  T5 (branches and warehouses)                            after T2, T4 an
 **Files:** modifies `application/apply-chat-message.ts`, `application/undo-message-changes.ts`, `application/load-order-review.ts`, `domain/message-changes.ts`, `domain/chat-order.ts`, `domain/suggested-question.ts`, `infrastructure/message-change-repository.ts`, `infrastructure/order-review-repository.ts`, `infrastructure/chat-order-repository.ts`, `composition.ts`, `apps/core/src/app.ts`, `apps/core/src/composition/route-permissions.integration.test.ts`; creates `application/write-chat-order.ts`, `load-chat-pendings.ts`, `resolve-pending.ts`, `ask-about-pending.ts`, `undo-resolution.ts`, `presentation/message-pending-routes.ts`; pattern: `application/undo-message-changes.ts` and `presentation/message-order-routes.ts`.
 **Review:** own — prices, locks, idempotency, isolation and contract.
 **Depends on:** T1 (table, subject and contract) and T3 (catalog read by product ids, with photos and without hidden products).
+**Implementation notes:** a filter on `COALESCE("resolutionId", "messageId")` alone cannot use the current indexes: keep `companyId` and `orderId` in every such query, or filter by the concrete column once the source is known. `loadChatPendings` computes undo for all resolutions from one read of changes, one of later changes and one of order lines per order, never one per resolution. `loadChatPendings` takes no lock. In `resolvePending`, everything that does not depend on the locked state is read before the locks.
 
 ### T3. Add a product from the order detail
 
@@ -538,6 +540,7 @@ Wave 3:  T5 (branches and warehouses)                            after T2, T4 an
 **Files:** modifies `application/edit-order.ts`, `infrastructure/order-repository.ts`, `presentation/order-items-routes.ts`, `presentation/api-routes.ts`, `presentation/order-review-json.ts`, `composition.ts`, `products/infrastructure/order-stock.ts`, `products/composition.ts`, `shared/contracts/orders.ts`, `shared/contracts/order-items-edit.ts`, the review contract, `apps/core/src/composition/route-permissions.integration.test.ts` and the `orders` files of section 10; creates `application/read-order-item-photos.ts`, `product-results.tsx`, `variant-choice.tsx`, `product-search-sheet.tsx`; pattern: `order-detail-products-card.tsx` and `product-picker-sheet.tsx`.
 **Review:** own — prices, idempotency, contract and migration.
 **Depends on:** nothing.
+**Implementation notes:** photos, stock and prices of the picker come from the same batched read, with only the first photo of each product, and the search keeps today's result limit. `readOrderItemPhotos` is one query over the variants of the order; the detail asks for it once per set of variants, not on every refresh. The sheet waits for a pause in typing before each search and drops answers of an earlier text.
 
 ### T4. The action in the chat
 
@@ -555,6 +558,7 @@ Wave 3:  T5 (branches and warehouses)                            after T2, T4 an
 **Files:** modifies `conversation-screen.tsx`, `order-strip.tsx`, `order-link.tsx`, `whatsapp/composition.ts`, the feature's translations, `app-tabs.tsx`; creates the new `whatsapp` files of section 10; pattern: `use-chat-orders.ts`, `infrastructure/chat-orders-api.ts`.
 **Review:** own — consumes the contract and retries writes that change an order.
 **Depends on:** T1 (contract) and T3 (picker). It is built against the contract with fakes; its emulator check needs T2.
+**Implementation notes:** the pendings load runs beside the orders load, not after it, one request at a time and with the same collapsing of triggers. The 30-second refresh asks only for the latest batch of 100; older batches are read again only when their messages change or after a resolution or an undo. Typing in the text box must not render the action or the message list again.
 
 ### T5. Branches and warehouses
 
