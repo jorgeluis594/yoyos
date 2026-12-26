@@ -2,17 +2,24 @@ import { applyDownloadedUpdate } from "@mobile/features/app-updates/application/
 import { downloadNewerVersion } from "@mobile/features/app-updates/application/download-newer-version";
 import { currentVersion, download, hasDownloadedUpdate, restart } from "@mobile/features/app-updates/infrastructure/updates-gateway";
 
-// The library already looks on each cold start. Kept here, not in a component, because a process
-// kept alive by a native service mounts the app again.
-let lastCheckedAt = new Date();
+// Kept here, not in a component, because a process kept alive by a native service mounts the app
+// again. Nothing counts as looked at start: the library's own look may have failed without network.
+let lastCheckedAt = new Date(0);
+let looking: Promise<void> | null = null;
+
+async function look() {
+  const result = await downloadNewerVersion({ lastCheckedAt }, { clock: () => new Date(), download });
+  // A failed look does not count: the next return to the foreground tries again.
+  if (result.success && result.data !== "too_soon") lastCheckedAt = new Date();
+}
 
 export const appUpdates = {
   hasDownloadedUpdate,
   applyDownloadedUpdate: () => applyDownloadedUpdate({ hasDownloadedUpdate, restart }),
-  async downloadNewerVersion() {
-    const result = await downloadNewerVersion({ lastCheckedAt }, { clock: () => new Date(), download });
-    // A failed look does not count: the next return to the foreground tries again.
-    if (result.success && result.data !== "too_soon") lastCheckedAt = new Date();
+  /** A call during a slow download joins it instead of queueing another one. */
+  downloadNewerVersion(): Promise<void> {
+    looking ??= look().finally(() => { looking = null; });
+    return looking;
   },
   currentVersion,
 };
