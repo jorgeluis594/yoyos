@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import { z } from "zod";
+import { chatPendingsHeader } from "@shared/contracts/order-review";
 import type { Result } from "@shared/result";
 import { accessRefusalCodes, type AccessRefusalCode, type TransportError } from "@/shared/application/transport-error";
 import { coreUrl } from "./core-url";
@@ -21,7 +22,7 @@ export function createApiClient(session: SessionTransport, fetcher: typeof fetch
       try {
         const response = await fetcher(`${coreUrl}${path}`, {
           ...init,
-          headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: `Bearer ${token}` },
+          headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: `Bearer ${token}`, [chatPendingsHeader]: "1" },
         });
         if (__DEV__ && path === "/api/me") console.info(`[api] ${init.method ?? "GET"} ${coreUrl}${path} -> ${response.status}`);
         return response;
