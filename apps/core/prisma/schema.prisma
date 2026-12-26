@@ -1796,9 +1796,9 @@ model CashRegister {
   isMain    Boolean
   createdAt DateTime        @db.Timestamptz(3)
   shifts    RegisterShift[]
-  // Also UNIQUE (companyId) WHERE isMain, built only in SQL (migration add_cash_register_and_in_store_sales).
 
   @@unique([companyId, id])
+  // Also UNIQUE (companyId) WHERE isMain, built only in SQL (migration add_cash_register_and_in_store_sales).
 }
 
 model RegisterShift {
