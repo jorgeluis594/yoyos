@@ -452,7 +452,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
     const doomed = await s.run(() => seedProduct({ name: "Efimero", variants: [{ attributes: { Talla: "L" }, salePrice: 50, stock: 3 }] }));
     const variantId = doomed.variantIds[0] as VariantId;
     const { revisions } = await s.load(id);
-    const deps: EditOrderDependencies = { transaction: (_companyId, work) => withinTransaction(work), findOrderForUpdate: (orderId, companyId) => findOrderForUpdate(orderId, companyId, "edit_order"),
+    const deps: EditOrderDependencies = { findOfferedVariants: async () => ok([]), findAddition: async () => ok(false), saveAddition: async () => ok(null), transaction: (_companyId, work) => withinTransaction(work), findOrderForUpdate: (orderId, companyId) => findOrderForUpdate(orderId, companyId, "edit_order"),
       findSellableVariants: async (ids) => {
         const found = await findSellableVariants(ids);
         await prisma.warehouseStock.deleteMany({ where: { variantId } });
@@ -557,7 +557,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
     const id = await s.create();
     unwrap(await s.pay(id, 150));
     const { revisions } = await s.load(id);
-    const deps: EditOrderDependencies = { transaction: (_companyId, work) => withinTransaction(work), findOrderForUpdate: (orderId, companyId) => findOrderForUpdate(orderId, companyId, "edit_order"),
+    const deps: EditOrderDependencies = { findOfferedVariants: async () => ok([]), findAddition: async () => ok(false), saveAddition: async () => ok(null), transaction: (_companyId, work) => withinTransaction(work), findOrderForUpdate: (orderId, companyId) => findOrderForUpdate(orderId, companyId, "edit_order"),
       findSellableVariants: async (ids) => { const found = await findSellableVariants(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),

@@ -279,6 +279,7 @@ export const orderCatalogProductSchema = z.strictObject({ id: z.uuid(), name: z.
 export const orderCatalogSchema = z.array(orderCatalogProductSchema);
 /** A product of the picker of the app (`view=picker`): the catalog product with its photo. */
 export const pickerProductSchema = orderCatalogProductSchema.extend({ photoUrl: z.url().nullable() });
+export const pickerCatalogSchema = z.array(pickerProductSchema);
 /** `GET /api/orders/variant-prices?variantIds=a,b`: 1 to maxOrderLines distinct UUIDs, comma separated. */
 export const variantPricesQuerySchema = z.strictObject({ variantIds: z.string().transform((value) => value.split(","))
   .pipe(z.array(z.uuid()).min(1).max(maxOrderLines).refine((values) => new Set(values).size === values.length)) });

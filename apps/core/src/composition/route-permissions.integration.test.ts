@@ -9,13 +9,13 @@ type Declared = Permission | "any_active_person";
 const table: Readonly<Record<Declared, readonly string[]>> = {
   "orders.view": [
     "GET /api/orders", "GET /api/orders/mixed", "GET /api/orders/catalog", "GET /api/orders/variant-prices", "GET /api/orders/discount-limit", "GET /api/orders/:id", "GET /api/orders/:id/aggregate",
-    "GET /api/orders/:id/customer", "GET /api/orders/:id/payment-methods", "GET /api/orders/:orderId/review", "GET /api/company/payment-methods",
+    "GET /api/orders/:id/customer", "GET /api/orders/:id/payment-methods", "GET /api/orders/:orderId/review", "GET /api/orders/:orderId/item-photos", "GET /api/company/payment-methods",
     "GET /api/company/dispatch-sender", "GET /api/delivery-settings", "GET /api/delivery-settings/courier-catalog", "GET /api/delivery-settings/agency-catalog",
     "GET /api/delivery-settings/zones", "GET /api/delivery-settings/options",
   ],
   "orders.sell": [
     "POST /api/orders", "POST /api/orders/pending", "POST /api/orders/immediate-sale", "PUT /api/orders/:id/delivery", "POST /api/orders/:orderId/checkout-link",
-    "PATCH /api/orders/:orderId/items", "POST /api/orders/:orderId/reviews", "POST /api/orders/:orderId/link-actions", "GET /api/orders/:orderId/link-message", "POST /api/orders/:orderId/messages/:messageId/undo",
+    "PATCH /api/orders/:orderId/items", "POST /api/orders/:orderId/items", "POST /api/orders/:orderId/reviews", "POST /api/orders/:orderId/link-actions", "GET /api/orders/:orderId/link-message", "POST /api/orders/:orderId/messages/:messageId/undo",
   ],
   "orders.dispatch": [
     "POST /api/orders/:id/ship", "POST /api/orders/:id/deliver", "PATCH /api/orders/:id/shipping", "POST /api/dispatch-labels", "POST /api/courier-upload-files",

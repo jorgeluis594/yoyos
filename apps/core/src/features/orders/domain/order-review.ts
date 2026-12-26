@@ -15,7 +15,7 @@ export type OrderLinkActionId = string & { readonly __brand: "OrderLinkActionId"
 export type { UndoRefusal };
 
 export type PointKey = Readonly<{ pendingId: ChatPendingId; since: Date }>;
-export type ReviewPoint = Readonly<{ key: PointKey; kind: "variant_missing" | "not_clear" | "variant_not_available"; product: string | null;
+export type ReviewPoint = Readonly<{ key: PointKey; messageId: ChatMessageId; kind: "variant_missing" | "not_clear" | "variant_not_available"; product: string | null;
   quantity: PositiveInteger; missing: readonly string[]; doubt: DoubtReason | null; acknowledged: boolean; question: SuggestedQuestion }>;
 export type PointLabel = Pick<ReviewPoint, "kind" | "product">;
 export type ReviewStatus = Readonly<{ openForMessages: boolean; toReview: boolean; doubtfulCount: number; pointCount: number;
@@ -141,7 +141,7 @@ export type ReviewProjectionInput = Readonly<{
 export function reviewProjection(input: ReviewProjectionInput): OrderReviewProjection {
   const { order, unreviewed } = input;
   const points = pointsOfOrder(input.pendings, order, input.latestChatOrderId, input.now, input.pendingTtlMs).map((pending): ReviewPoint => ({
-    key: { pendingId: pending.id, since: pending.pointSince }, kind: pointKind(pending), quantity: pending.quantity,
+    key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: pointKind(pending), quantity: pending.quantity,
     doubt: pending.doubt?.reason ?? null, acknowledged: (pending.acknowledgedAt?.getTime() ?? Number.NEGATIVE_INFINITY) >= pending.pointSince.getTime(), ...input.describePoint(pending) }));
   const shown = isWhatsAppOrder(order) && !isFinished(order);
   const touched = new Set(unreviewed.flatMap((change) => (change.after ? [change.after.itemId] : [])));

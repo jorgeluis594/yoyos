@@ -9,6 +9,8 @@ import { freeDeliveryLossSchema, orderDiscountErrorSchema } from "@shared/contra
 const maxReviewChangeIds = 500;
 const maxReviewPoints = 10;
 const date = z.iso.datetime();
+/** A client that sends this header as `1` reads which message each point comes from. */
+export const chatPendingsHeader = "x-chat-pendings";
 const count = z.number().int().nonnegative().safe();
 
 type DoubtReason =
@@ -52,6 +54,8 @@ export const reviewPointSchema = z.strictObject({
   quantity: z.number().int().positive().safe(), missing: z.array(z.string()), doubt: doubtReasonSchema.nullable(), acknowledged: z.boolean(),
   /** The suggested question for the buyer, already rendered in the buyer's language. */
   question: z.string().min(1),
+  /** The buyer's message the point comes from, only for a client that sends `x-chat-pendings: 1`. */
+  messageId: z.uuid().optional(),
 });
 /** What the client sends back unchanged: the snapshot the review was shown against. */
 export const reviewLoadedSchema = z.strictObject({
