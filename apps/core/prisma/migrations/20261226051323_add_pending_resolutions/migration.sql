@@ -1,4 +1,7 @@
 -- The new tables are empty and the new columns have no default, so no row is rewritten; both tables get their row level security in this one transaction.
+-- Recovery if it fails (name: 20261226051323_add_pending_resolutions):
+--   First transaction: nothing was applied. `prisma migrate resolve --rolled-back <name>` and deploy again.
+--   Second transaction: the first one stays. Run that block by hand, then `prisma migrate resolve --applied <name>`.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
@@ -173,7 +176,14 @@ $$;
 
 COMMIT;
 
+-- "OrderItemChange" already holds rows the running version writes, so these waits are bounded too.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
+
 ALTER TABLE "OrderItemChange" VALIDATE CONSTRAINT "OrderItemChange_companyId_resolutionId_fkey";
 
--- CreateIndex. It locks the writes of "OrderItemChange" while it is built, so it stays the last statement.
+-- CreateIndex. It locks the writes of "OrderItemChange" while it is built, so it stays the last statement before the commit.
 CREATE INDEX "OrderItemChange_companyId_resolutionId_idx" ON "OrderItemChange"("companyId", "resolutionId") WHERE "resolutionId" IS NOT NULL;
+
+COMMIT;
