@@ -29,6 +29,8 @@ export type NoticesController = Readonly<{
   onTokenChange: (listener: () => void) => () => void;
   /** Calls back with each notice the seller taps, the one that launched the app included; never twice for the same tap. */
   watchResponses: (listener: (destination: NoticeDestination) => void) => () => void;
+  /** Whether the last tap on a notice still waits to be opened; a restart would lose it. */
+  hasUnhandledResponse: () => Promise<boolean>;
   /** Calls back with each notice of the signed-in company that reaches the running app. */
   watchArrivals: (listener: (destination: NoticeDestination) => void) => () => void;
   decideForeground: (data: unknown) => Promise<ForegroundDecision>;
@@ -64,6 +66,12 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
       const unsubscribe = gateway.onResponse(handle);
       void gateway.lastResponse().then((response) => { if (response !== null) handle(response); }).catch(() => undefined);
       return () => { active = false; unsubscribe(); };
+    },
+    hasUnhandledResponse: async () => {
+      // The library keeps the last tap while the process lives, so one already opened does not count,
+      // and neither does a notice that opens nothing.
+      const response = await gateway.lastResponse().catch(() => null);
+      return response !== null && !handled.has(response.id) && parseNoticeDestination(response.data) !== null;
     },
     watchArrivals: (listener) => gateway.onReceived((data) => {
       const destination = parseNoticeDestination(data);

@@ -5,7 +5,8 @@ const parsedUrl = z.url().safeParse(configuredUrl);
 if (!parsedUrl.success || !/^https?:\/\//.test(configuredUrl)) {
   throw new Error("EXPO_PUBLIC_CORE_URL must be an absolute HTTP(S) URL");
 }
-if (!__DEV__ && !configuredUrl.startsWith("https://")) {
+// Plain HTTP reaches only a test APK: Android blocks it in the real one.
+if (!__DEV__ && !configuredUrl.startsWith("https://") && !/^http:\/\/localhost(:\d+)?(\/|$)/.test(configuredUrl)) {
   throw new Error("EXPO_PUBLIC_CORE_URL must use HTTPS outside development");
 }
 

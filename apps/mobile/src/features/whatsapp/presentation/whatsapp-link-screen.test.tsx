@@ -137,6 +137,7 @@ function fakeController(permission: "granted" | "denied" | "undetermined") {
     flushPending: async () => false,
     onTokenChange: () => () => {},
     watchResponses: () => () => {},
+    hasUnhandledResponse: async () => false,
     watchArrivals: () => () => {},
     decideForeground: async () => "show",
   };
