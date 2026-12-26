@@ -21,7 +21,9 @@ const runtimeSchema = z.object({ runtimeVersion: z.string().min(1) });
 const publishedSchema = z.array(z.object({ group: z.string(), runtimeVersion: z.string(), platform: z.string() })).min(1);
 
 // Only eas-cli gets the Expo token.
-const { EXPO_TOKEN: expoToken, ...envWithoutToken } = process.env;
+const expoToken = process.env.EXPO_TOKEN;
+const envWithoutToken: NodeJS.ProcessEnv = { ...process.env };
+delete envWithoutToken.EXPO_TOKEN;
 
 const run = (command: string, args: string[], env: NodeJS.ProcessEnv = envWithoutToken) =>
   execFileSync(command, args, { cwd: appDir, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"] }).trim();
