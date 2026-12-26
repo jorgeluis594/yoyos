@@ -553,3 +553,29 @@ test("a write that never reached core keeps what the buyer wrote", async () => {
   await screen.findByText(notSentText);
   expect(screen.getByText(conflictText)).toBeTruthy();
 });
+
+test("what the buyer added while the seller searched is a conflict, said once before adding another", async () => {
+  jest.useFakeTimers();
+  try {
+    const seen = { orderId: order.id, seq: 1 };
+    const later = { orderId: order.id, seq: 2 };
+    const unmatched = (at: typeof seen) => resolving(currentPending({ kind: "unrecognized", seen: at }));
+    core = unmatched(seen);
+    // Each read parses new objects, so a refusal is followed by a new one even with nothing else to tell.
+    mockApi.add.mockImplementationOnce(async () => { core = unmatched(later); return err({ code: "PENDING_CHANGED", message: "x" }); })
+      .mockImplementation(async () => { core = nothingLeft; return ok(undefined); });
+    const screen = render(<ConversationScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Buscar" }));
+    core = unmatched(later);
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(screen.queryByText(conflictText)).toBeNull();
+    fireEvent.press(await screen.findByRole("button", { name: /^Polo básico/ }));
+    fireEvent.press(screen.getByRole("radio", { name: /^M/ }));
+    fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+    expect(await screen.findByText(conflictText)).toBeTruthy();
+    expect(mockApi.add.mock.calls[0]![0].seen).toEqual(seen);
+    fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+    expect(await screen.findByRole("button", sendLink)).toBeTruthy();
+    expect(mockApi.add.mock.calls[1]![0].seen).toEqual(later);
+  } finally { jest.useRealTimers(); }
+});

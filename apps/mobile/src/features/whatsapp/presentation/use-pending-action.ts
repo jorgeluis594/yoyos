@@ -135,7 +135,8 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
   return {
     held: held !== null && held === state.choice?.pending.id,
     searching: state.searching,
-    openSearch: () => setState((previous) => ({ ...previous, searching: true })),
+    // Searching is already choosing: what the seller saw stays as it was when the search opened.
+    openSearch: () => setState((previous) => ({ ...previous, searching: true, choice: previous.choice && editChoice(previous.choice, {}) })),
     closeSearch: () => setState((previous) => ({ ...previous, searching: false })),
     choice: state.choice, unavailable: state.unavailable, failure: state.failure, write, closedOrder,
     edit: (edit: Parameters<typeof editChoice>[1]) => change((choice) => editChoice(choice, edit)),
