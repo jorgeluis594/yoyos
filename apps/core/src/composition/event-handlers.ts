@@ -6,7 +6,8 @@ import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLett
 import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core/src/features/notifications/application/send-chat-message-notice-policy";
 import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
-import { createMainWarehouseHandler, indexProductPhotosHandler } from "@core/src/features/products/composition";
+import { createMainPlacesHandler } from "@core/src/features/branches/composition";
+import { indexProductPhotosHandler } from "@core/src/features/products/composition";
 import { tagProductPolicy } from "@core/src/features/products/application/tag-product";
 import { tagProductHandler } from "@core/src/features/products/tagging-composition";
 import { parseCompanyCreated } from "@core/src/features/companies/infrastructure/event-payloads";
@@ -52,8 +53,8 @@ export function defineEventHandler<Events extends object, Name extends EventName
 const restorationTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 } as const;
 
 /** Gives the cancelled order's units back in one stock write; a missing stock row or a failed statement is retried like any other restoration failure. */
-async function restoreCancelledLines(lines: Parameters<typeof restoreStockBulk>[0], userId: Parameters<typeof restoreStockBulk>[1]["userId"]) {
-  const restored = await restoreStockBulk(lines, { kind: "cancellation", userId });
+async function restoreCancelledLines(warehouseId: Parameters<typeof restoreStockBulk>[0], lines: Parameters<typeof restoreStockBulk>[1], userId: Parameters<typeof restoreStockBulk>[2]["userId"]) {
+  const restored = await restoreStockBulk(warehouseId, lines, { kind: "cancellation", userId });
   if (restored.success && restored.data === lines.length) return ok(null);
   return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
 }
@@ -91,8 +92,9 @@ export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_
 export const tagProductOnAppearanceChange = defineEventHandler<AppEvents, "product_appearance_changed">("product_appearance_changed",
   (payload, metadata, context) => tagProductHandler(payload, metadata, context),
   { id: "tag-product", parsePayload: parseProductAppearanceChanged, policy: tagProductPolicy });
-export const createMainWarehouse = defineEventHandler<AppEvents, "company_created">("company_created",
-  (payload, metadata, context) => createMainWarehouseHandler(payload, metadata, context),
+// The queue id predates the branches: a job already queued under it still runs.
+export const createMainPlaces = defineEventHandler<AppEvents, "company_created">("company_created",
+  (payload, metadata, context) => createMainPlacesHandler(payload, metadata, context),
   { id: "create-main-warehouse", parsePayload: parseCompanyCreated });
 // Imports of one store run one at a time; the dead letter records the failure and releases the store's key.
 export const importSocialAccountVideos = defineEventHandler<AppEvents, "social_account_import_requested">("social_account_import_requested",
@@ -112,7 +114,7 @@ let sendTaxSubmissionHandler: ReturnType<typeof createSendTaxSubmissionHandler> 
 export const sendTaxSubmission = defineEventHandler<AppEvents, "tax_submission_queued">("tax_submission_queued",
   (payload, metadata, context) => (sendTaxSubmissionHandler ??= createSendTaxSubmissionHandler(orders))(payload, metadata, context),
   { id: sendTaxSubmissionQueueId, parsePayload: parseTaxSubmissionQueued, policy: sendTaxSubmissionPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainWarehouse];
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainPlaces];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

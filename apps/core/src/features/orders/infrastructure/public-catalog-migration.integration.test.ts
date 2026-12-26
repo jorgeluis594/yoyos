@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import pg from "pg";
 import { expect, test } from "vitest";
+import { insertMainPlaces } from "@core/tests/support/main-places-sql";
 
 const migrations = readdirSync("prisma/migrations", { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 const firstCatalogMigration = migrations.findIndex((name) => name.endsWith("_add_public_catalog"));
@@ -28,9 +29,9 @@ async function withScratchDatabase(work: (db: pg.Client, migrate: (names: readon
   }
 }
 
-const insertOrder = (db: pg.Client, values: Readonly<{ companyId: string; number: number; sellerId: string | null; fromCatalog?: boolean; chatId?: string }>) =>
-  db.query(`INSERT INTO "Order" (id, number, "companyId", "sellerId", currency, total, "itemsTotal", "createdAt"${values.fromCatalog === undefined ? "" : `, "fromCatalog"`}${values.chatId ? `, "chatId"` : ""})
-    VALUES ($1, $2, $3, $4, 'PEN', 10, 10, now()${values.fromCatalog === undefined ? "" : `, ${values.fromCatalog}`}${values.chatId ? `, '${values.chatId}'` : ""})`,
+const insertOrder = (db: pg.Client, values: Readonly<{ companyId: string; number: number; sellerId: string | null; fromCatalog?: boolean; chatId?: string; branchId?: string }>) =>
+  db.query(`INSERT INTO "Order" (id, number, "companyId", "sellerId", currency, total, "itemsTotal", "createdAt"${values.fromCatalog === undefined ? "" : `, "fromCatalog"`}${values.chatId ? `, "chatId"` : ""}${values.branchId ? `, "branchId"` : ""})
+    VALUES ($1, $2, $3, $4, 'PEN', 10, 10, now()${values.fromCatalog === undefined ? "" : `, ${values.fromCatalog}`}${values.chatId ? `, '${values.chatId}'` : ""}${values.branchId ? `, '${values.branchId}'` : ""})`,
   [randomUUID(), values.number, values.companyId, values.sellerId]);
 
 test("migration keeps existing orders valid and the number sequence continues", async () => {
@@ -46,7 +47,7 @@ test("migration keeps existing orders valid and the number sequence continues", 
 
     migrate(migrations.slice(firstCatalogMigration));
 
-    expect((await db.query(`SELECT * FROM "Order" ORDER BY number`)).rows).toEqual(before.map((row) => ({ ...row, cancelledAt: null, stockDeductedAt: null, sellerActedAt: null, taxSubmissionLock: null, billing: null, fromCatalog: false, checkoutEnabledAt: row.createdAt, extraFeeCharge: "0.00", discount: null, discountAmount: "0.00", freeDelivery: null, deliveryZoneId: null, registerShiftId: null, cashierId: null, deliveryTransitDays: null })));
+    expect((await db.query(`SELECT * FROM "Order" ORDER BY number`)).rows).toEqual(before.map((row) => ({ ...row, cancelledAt: null, stockDeductedAt: null, sellerActedAt: null, taxSubmissionLock: null, billing: null, fromCatalog: false, checkoutEnabledAt: row.createdAt, extraFeeCharge: "0.00", discount: null, discountAmount: "0.00", freeDelivery: null, deliveryZoneId: null, registerShiftId: null, cashierId: null, branchId: expect.any(String), stockWarehouseId: null, deliveryTransitDays: null })));
     const next = await db.query(`UPDATE "Company" SET "nextOrderNumber" = "nextOrderNumber" + 1 WHERE id = $1 RETURNING "nextOrderNumber" - 1 AS number`, [companyId]);
     expect(next.rows[0].number).toBe("1004");
     expect((await db.query(`SELECT "catalogPublished" FROM "Company" WHERE id = $1`, [companyId])).rows[0].catalogPublished).toBe(false);
@@ -58,10 +59,11 @@ test("database rejects an order without seller that is not from the catalog, and
     migrate(migrations);
     const companyId = randomUUID();
     await db.query(`INSERT INTO "Company" (id, name, country) VALUES ($1, 'Store', 'PE')`, [companyId]);
-    await expect(insertOrder(db, { companyId, number: 1001, sellerId: null })).rejects.toMatchObject({ code: "23514", constraint: "Order_seller_present" });
-    await expect(insertOrder(db, { companyId, number: 1001, sellerId: null, fromCatalog: true, chatId: randomUUID() }))
+    await insertMainPlaces(db, companyId);
+    await expect(insertOrder(db, { companyId, branchId: companyId, number: 1001, sellerId: null })).rejects.toMatchObject({ code: "23514", constraint: "Order_seller_present" });
+    await expect(insertOrder(db, { companyId, branchId: companyId, number: 1001, sellerId: null, fromCatalog: true, chatId: randomUUID() }))
       .rejects.toMatchObject({ code: "23514", constraint: "Order_catalog_without_chat" });
-    await insertOrder(db, { companyId, number: 1001, sellerId: null, fromCatalog: true });
+    await insertOrder(db, { companyId, branchId: companyId, number: 1001, sellerId: null, fromCatalog: true });
     expect((await db.query(`SELECT count(*)::int AS count FROM "Order"`)).rows[0].count).toBe(1);
   });
 });

@@ -24,6 +24,7 @@ Under the greeting, «Por resolver hoy» and then «Hoy», in one column on a ph
 - A counter equals the total of the list it opens, over all its pages; counter and list apply the same criteria. A new counter needs its list filter.
 - Each counter is one link, its late mark included and written in words, not only color. A counter at zero is not shown; with all at zero the block says «No tienes nada por resolver hoy.».
 - Variants of hidden products count, because they are still sold by hand.
+- The stock counters and the list each opens add up every [warehouse](products.md#stock-per-warehouse) (with branches and warehouses off, the main one). The page has no branch selector: every figure is of the whole business.
 - «Por despachar» differs from the «Por entregar» toggle of Ventas, which also includes shipped orders and orders without a scheduled date.
 - The stock counters count variants, not products. Reason: stock levels belong to a variant, and the list row names what to restock.
 
@@ -47,7 +48,7 @@ Example: order #1001 of S/ 120.00 is paid, #1002 of S/ 80.00 unpaid and #1003 of
 
 ## First steps
 
-While the business never had an order, «Primeros pasos» replaces both blocks: «Crea un producto» (new product), «Publica tu catálogo» (the publication card of «Apariencia de la tienda») and «Registra una venta» (new sale). A step already done shows a check and «Listo» and still opens its page. One order, even cancelled, shows the dashboard.
+While the business never had an order, «Primeros pasos» replaces both blocks: «Crea un producto» (new product), «Publica tu catálogo» (the publication card of «Apariencia de la tienda») and «Registra una venta» (new sale). A step already done shows a check and «Listo» and still opens its page. One order, even cancelled, shows the dashboard. First steps does not need the business's [main branch](branches.md) to exist yet, so a company just registered sees it.
 
 ## Reading
 

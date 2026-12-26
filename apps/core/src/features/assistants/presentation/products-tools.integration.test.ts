@@ -121,7 +121,7 @@ afterAll(async () => {
       await prisma.assistantConnection.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { id: store.userId } });
-    await withTenantIsolation(store.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: store.companyId } }); });
+    await withTenantIsolation(store.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: store.companyId } }); });
   }
   await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   await systemPrisma.$disconnect();

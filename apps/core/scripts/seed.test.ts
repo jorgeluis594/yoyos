@@ -59,7 +59,7 @@ test("seed is repeatable, preserves edits, and repairs a missing company", async
     expect(() => runSeed({ NODE_ENV: "production" })).toThrow(/Seed is disabled in production/);
   } finally {
     await systemPrisma.user.deleteMany({ where: { email } });
-    for (const id of companyIds) await withTenantIsolation(id, async () => { await prisma.warehouse.deleteMany({ where: { companyId: id } }); await prisma.company.deleteMany({ where: { id } }); });
+    for (const id of companyIds) await withTenantIsolation(id, async () => { await prisma.branch.deleteMany({ where: { companyId: id } }); await prisma.warehouse.deleteMany({ where: { companyId: id } }); await prisma.company.deleteMany({ where: { id } }); });
     await systemPrisma.$disconnect();
   }
 });

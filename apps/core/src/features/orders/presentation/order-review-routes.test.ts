@@ -1,3 +1,4 @@
+import { testBranchId } from "@core/tests/support/test-branch";
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
@@ -115,7 +116,7 @@ test("without the header the removed discounts are told as what happened to the 
 });
 
 test("review confirmation answers the transit time only with the dispatch header", async () => {
-  const built = buildPendingOrder({ number: 1042 as never, id: orderId as never, companyId: "00000000-0000-4000-8000-000000000002" as never, sellerId: "seller" as never,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1042 as never, id: orderId as never, companyId: "00000000-0000-4000-8000-000000000002" as never, sellerId: "seller" as never,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-31T12:00:00Z"), items: [{ id: itemId as never, variantId: "00000000-0000-4000-8000-000000000103" as never,
       productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 35, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid test order");

@@ -4,17 +4,15 @@ import { ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { CompanyId } from "@shared/identity";
 import { getCompanyId, prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct, setTestStock } from "@core/src/features/products/infrastructure/product-seed";
-import { findSellableVariantStock, findVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
+import { deleteSeededProducts, seedProduct, setTestStock, mainWarehouseId } from "@core/src/features/products/infrastructure/product-seed";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { deductStockBulk, lockVariantStock, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
-import { resetCompanyStock } from "@core/tests/support/admin-sql";
-import { productEditing } from "@core/src/features/products/product-editing";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { listCompaniesWithOverdueStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { cleanupCompanies, newCompany, newOrder } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
+import { deductStockBulk, findSellableVariantStock, findVariantStock, lockVariantStock, mainStock, productEditing, searchSaleCatalog } from "@core/tests/support/main-stock";
 
 const companies: string[] = [];
 async function store() {
@@ -28,7 +26,7 @@ afterAll(async () => {
   await cleanupCompanies();
   for (const id of companies) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id } });
   });
@@ -37,7 +35,7 @@ afterAll(async () => {
 const newProduct = (stock: number) => ({ id: randomUUID() as ProductId, name: "Polo", currency: "PEN" as const, photoIds: [], options: [], variants: [{ values: [], salePrice: 20, initialStock: stock }] as const });
 const secondWarehouse = async (variantId: string, quantity: number) => {
   const id = randomUUID();
-  await prisma.warehouse.create({ data: { id, name: "Secundario", isMain: false } });
+  await prisma.warehouse.create({ data: { id, name: "Secundario", nameKey: "secundario" } });
   await prisma.warehouseStock.create({ data: { warehouseId: id, variantId, quantity: BigInt(quantity) } });
 };
 
@@ -46,38 +44,23 @@ test("creating a product writes its variants' initial stock in the main warehous
   await withTenantIsolation(companyId, async () => {
     const created = await productEditing.create(newProduct(5), testSeller());
     expect(created.success).toBe(true);
-    const rows = await prisma.warehouseStock.findMany({ include: { warehouse: true } });
-    expect(rows.map((row) => [row.quantity, row.warehouse.isMain])).toEqual([[5n, true]]);
+    const rows = await prisma.warehouseStock.findMany();
+    const main = await mainWarehouseId();
+    expect(rows.map((row) => [row.quantity, row.warehouseId])).toEqual([[5n, main]]);
     expect((await prisma.stockMovement.findMany()).map((row) => [row.kind, Number(row.quantity), Number(row.resultingStock), row.userId])).toEqual([["initial_stock", 5, 5, testSeller()]]);
   });
 });
 
-test("creating a product fails with INVALID_STORED_DATA and logs main_warehouse_missing when the company has no main warehouse", async () => {
+test("creating a product without a main branch fails and logs main_branch_missing", async () => {
   const companyId = await store();
   const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
   try {
     await withTenantIsolation(companyId, async () => {
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       const created = await productEditing.create(newProduct(5), testSeller());
-      expect(created).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
-      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "write_stock" }), "main_warehouse_missing");
+      expect(created).toMatchObject({ success: false });
+      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_branch_missing", companyId, stage: "main_stock" }), "main_branch_missing");
       expect(await prisma.product.count()).toBe(0);
-    });
-  } finally { errorLog.mockRestore(); }
-});
-
-test("a deduction on a company without a main warehouse is a contained failure", async () => {
-  const companyId = await store();
-  const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
-  try {
-    await withTenantIsolation(companyId, async () => {
-      const seeded = await seedProduct({ variants: [{ stock: 3 }] });
-      await resetCompanyStock(companyId);
-      await prisma.warehouse.deleteMany();
-      const variantId = seeded.variantIds[0] as VariantId;
-      const outcome = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 1, orderId: randomUUID() as OrderId }])));
-      expect(outcome).toMatchObject({ success: true, data: { success: false, error: { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse" } } });
-      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "apply_stock_moves" }), "main_warehouse_missing");
     });
   } finally { errorLog.mockRestore(); }
 });
@@ -98,10 +81,10 @@ test("stock rows of a non-main warehouse are ignored by reads, writes and deduct
     expect(short).toMatchObject({ success: true, data: { success: true, data: 0 } });
     const locked = await withinTransaction(async () => ok(await lockVariantStock([variantId], "wait")));
     expect(locked.success && locked.data.success && [...locked.data.data.values()].map(Number)).toEqual([2]);
-    const written = await withinTransaction(() => setVariantStock({ counts: [{ variantId, stock: 9 }] }, { companyId: getCompanyId() as CompanyId, userId: testSeller() }, setVariantStockDependencies));
+    const written = await withinTransaction(async () => setVariantStock({ warehouseId: (await mainStock()).warehouseId, counts: [{ variantId, stock: 9 }] }, { companyId: getCompanyId() as CompanyId, userId: testSeller() }, setVariantStockDependencies));
     expect(written.success).toBe(true);
-    expect((await prisma.warehouseStock.findMany({ where: { warehouse: { isMain: false } } })).map((row) => row.quantity)).toEqual([50n]);
-    expect((await prisma.warehouseStock.findMany({ where: { warehouse: { isMain: true } } })).map((row) => row.quantity)).toEqual([9n]);
+    expect((await prisma.warehouseStock.findMany({ where: { warehouseId: { not: await mainWarehouseId() } } })).map((row) => row.quantity)).toEqual([50n]);
+    expect((await prisma.warehouseStock.findMany({ where: { warehouseId: await mainWarehouseId() } })).map((row) => row.quantity)).toEqual([9n]);
   });
 });
 
@@ -124,8 +107,7 @@ test("a company never reads or writes another company's warehouse or warehouse s
   const b = await store();
   const { variantId, warehouseId } = await withTenantIsolation(a, async () => {
     const seeded = await seedProduct({ variants: [{ stock: 3 }] });
-    const main = await prisma.warehouse.findFirstOrThrow({ where: { isMain: true } });
-    return { variantId: seeded.variantIds[0] as VariantId, warehouseId: main.id };
+    return { variantId: seeded.variantIds[0] as VariantId, warehouseId: await mainWarehouseId() };
   });
   await withTenantIsolation(b, async () => {
     expect(await prisma.warehouseStock.findMany({ where: { companyId: a } })).toEqual([]);

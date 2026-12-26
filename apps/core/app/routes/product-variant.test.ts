@@ -6,6 +6,13 @@ import { action, clientAction, loader } from "@core/app/routes/product-variant";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import type { Detail } from "@core/src/features/products/application/get";
+// The person's places are not what these tests are about: the feature is off, so stock is the main warehouse's.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@core/src/features/branches/composition")>();
+  const main = { id: "b", warehouse: { id: "w", name: "Principal" } };
+  const loadWorkplaces = async () => ({ success: true, data: { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: [main.warehouse] } });
+  return { ...actual, branches: { ...actual.branches, loadWorkplaces } };
+});
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const productId = id(50), variantId = id(60), color = id(1), azul = id(2);
@@ -41,10 +48,10 @@ test("the old variant address of an id that is not a product answers not found",
 test("variant detail action runs the requested use case and answers the rejection next to its field", async () => {
   const update = vi.spyOn(productVariantActions, "update").mockResolvedValue({ success: false, error: { code: "DUPLICATE_SKU", message: "dup" } });
   expect(await action(post({ intent: "update", sku: "A-1" }))).toEqual({ intent: "update", failed: true, errors: { sku: "Este SKU ya lo usa otra variante." } });
-  expect(update).toHaveBeenCalledWith({ productId, variantId, sku: "A-1" }, "user-1");
+  expect(update).toHaveBeenCalledWith({ warehouseId: null, productId, variantId, sku: "A-1" }, "user-1", ["w"]);
   const status = vi.spyOn(productVariantActions, "changeStatus").mockResolvedValue({ success: true, data: detail() });
   expect(await action(post({ intent: "status", status: "inactive" }))).toMatchObject({ intent: "status", saved: "Variante desactivada.", product: { id: productId } });
-  expect(status).toHaveBeenCalledWith({ productId, variantId, status: "inactive" }, "user-1");
+  expect(status).toHaveBeenCalledWith({ productId, variantId, status: "inactive" }, "user-1", ["w"]);
 });
 
 test("variant detail action rejects unknown fields and reports an uncertain result as in doubt", async () => {

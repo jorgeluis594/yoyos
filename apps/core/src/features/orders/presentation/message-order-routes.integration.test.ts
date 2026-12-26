@@ -4,6 +4,8 @@ import { app } from "@core/src/app";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { Prisma } from "@prisma/client";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -18,7 +20,7 @@ let numberSeed = 1001 + Math.floor(Math.random() * 1e8);
 async function seller() {
   const companyId = randomUUID();
   const email = `chat-orders-${randomUUID()}@example.test`;
-  await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "Orders", country: "PE" } }));
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Orders", country: "PE" } }); await seedMainPlaces(); });
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: json, body: JSON.stringify({ name: "Seller", email, password: "test-password-123" }) });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
@@ -42,7 +44,7 @@ async function seller() {
     const id = randomUUID();
     const number = numberSeed++;
     const createdAt = new Date();
-    await prisma.order.create({ data: { id, number: BigInt(number), sellerId: userId, chatId, currency: "PEN", total, itemsTotal: total, createdAt } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(number), sellerId: userId, chatId, currency: "PEN", total, itemsTotal: total, createdAt } });
     const variant = [...(await seedProduct({ variants: [{}] })).variantIds][0]!;
     await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: variant, productName: "Polo", variantAttributes: {}, quantity: BigInt(1), unitPrice: new Prisma.Decimal(total), subtotal: new Prisma.Decimal(total) } });
     await prisma.orderMessage.create({ data: { orderId: id, messageId, createdAt: new Date() } });
@@ -60,7 +62,7 @@ afterAll(async () => {
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
       await deleteSeededProducts();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chatMessage.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();

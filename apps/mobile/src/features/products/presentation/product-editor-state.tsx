@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import type { Currency } from "@shared/money";
 import type { Product } from "../domain/product";
 import { adoptVariant, removeSavedVariant, type EditorDraft, type EditorTier } from "@shared/product-variants";
-import { editorProductOf } from "../domain/product-editor";
+import { editorProductOf, withDraftStock, withProductStock } from "../domain/product-editor";
 import { useFormPhotos, type FormPhotos } from "./use-photo-field";
 import type { Upload } from "./use-photo-uploads";
 
@@ -31,6 +31,13 @@ type EditorContext = Readonly<{
   /** The saved product as last read or answered by core: the saved variant detail reuses it and publishes what its actions answer. */
   detail: Product | null;
   publish: (product: Product) => void;
+  /** The warehouse whose counts the draft holds and a save replaces; `null` when none is named. */
+  warehouseId: string | null;
+  setWarehouseId: (warehouseId: string | null) => void;
+  /** Shows the saved counts of another warehouse, keeping everything else typed. */
+  recount: (stockOf: (variantId: string) => number) => void;
+  /** Grows whenever stock may have been saved or read again: what «Stock por almacén» showed is read again. */
+  stockRevision: number;
   /** Counts the requests of the variants screen for the product screen, underneath it, to reload the product. */
   reloadRequests: number;
   requestReload: () => void;
@@ -62,6 +69,12 @@ export function ProductEditorProvider({ children, upload }: { children: ReactNod
     return tiers === null ? rest : { ...rest, [ref]: tiers };
   }), []);
   const [detail, publish] = useState<Product | null>(null);
+  const [warehouseId, setWarehouseId] = useState<string | null>(null);
+  const [stockRevision, setStockRevision] = useState(0);
+  const recount = useCallback((stockOf: (variantId: string) => number) => {
+    setState((current) => ({ ...current, draft: current.draft && withDraftStock(current.draft, stockOf), baseline: current.baseline && withDraftStock(current.baseline, stockOf) }));
+    publish((current) => current && withProductStock(current, stockOf));
+  }, []);
   const [reloadRequests, setReloadRequests] = useState(0);
   const requestReload = useCallback(() => setReloadRequests((value) => value + 1), []);
   const reset = useCallback((draft: EditorDraft, currency: Currency) => {
@@ -69,6 +82,7 @@ export function ProductEditorProvider({ children, upload }: { children: ReactNod
     setSelection([]);
     setErrors(noEditorErrors);
     setRowTiersState({});
+    setStockRevision((value) => value + 1);
   }, []);
   const setDraft = useCallback((draft: EditorDraft) => setState((current) => ({ ...current, draft })), []);
   const answer = useCallback((answered: Product, variantId: string, change: (draft: EditorDraft) => EditorDraft) => {
@@ -78,14 +92,15 @@ export function ProductEditorProvider({ children, upload }: { children: ReactNod
       return { ...current, rows: Object.fromEntries(Object.entries(current.rows).filter(([ref]) => !refs.includes(ref))) };
     });
     publish(answered);
+    setStockRevision((value) => value + 1);
   }, [state.draft]);
   const adopt = useCallback((answered: Product, variantId: string) => answer(answered, variantId, (draft) => adoptVariant(draft, editorProductOf(answered), variantId)), [answer]);
   const removeVariant = useCallback((answered: Product, variantId: string) => answer(answered, variantId, (draft) => removeSavedVariant(draft, variantId)), [answer]);
   const value = useMemo(() => ({
     draft: state.draft, baseline: state.baseline, currency: state.currency, photos,
     dirty: state.draft !== null && state.baseline !== null && state.draft !== state.baseline && JSON.stringify(state.draft) !== JSON.stringify(state.baseline),
-    selection, rowTiers, setRowTiers, errors, detail, publish, reloadRequests, requestReload, adoptVariant: adopt, removeVariant, reset, setDraft, setSelection, setErrors,
-  }), [state, photos, selection, rowTiers, setRowTiers, errors, detail, reloadRequests, requestReload, adopt, removeVariant, reset, setDraft]);
+    selection, rowTiers, setRowTiers, errors, detail, publish, warehouseId, setWarehouseId, recount, stockRevision, reloadRequests, requestReload, adoptVariant: adopt, removeVariant, reset, setDraft, setSelection, setErrors,
+  }), [state, photos, selection, rowTiers, setRowTiers, errors, detail, warehouseId, recount, stockRevision, reloadRequests, requestReload, adopt, removeVariant, reset, setDraft]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

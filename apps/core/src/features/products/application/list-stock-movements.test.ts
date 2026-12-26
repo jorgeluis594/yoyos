@@ -4,13 +4,14 @@ import type { CompanyId, UserId } from "@shared/identity";
 import type { OrderId } from "@core/src/features/orders";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { StockMovementId, StockMovementKind } from "@core/src/features/products/domain/stock-movement";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { listStockMovements, type ListStockMovementsDependencies, type OrderReference, type StoredMovementRow } from "@core/src/features/products/application/list-stock-movements";
 
 const access = { companyId: "00000000-0000-4000-8000-000000000001" as CompanyId, userId: "u1" as UserId };
 const variant = { id: "00000000-0000-4000-8000-00000000000a" as VariantId, productId: "p" as ProductId, productName: "Polo", optionValues: ["M", "Azul"], status: "active", productHidden: false };
 const orderId = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, "0")}` as OrderId;
 const row = (kind: StockMovementKind, extra: Partial<StoredMovementRow> = {}): StoredMovementRow =>
-  ({ id: `m-${kind}` as StockMovementId, createdAt: new Date(0), kind, variant, quantity: 1, resultingStock: 1, orderId: null, userId: null, note: null, ...extra });
+  ({ id: `m-${kind}` as StockMovementId, createdAt: new Date(0), kind, variant, quantity: 1, resultingStock: 1, orderId: null, userId: null, note: null, warehouseId: "00000000-0000-4000-8000-0000000000aa" as WarehouseId, ...extra });
 
 function run(rows: StoredMovementRow[], orders: Record<string, OrderReference> = {}, names: Record<string, string> = { u1: "Ana", seller: "Beto" }, overrides: Partial<ListStockMovementsDependencies> = {}) {
   return listStockMovements({ variantId: null, kind: null, page: 1 }, access, {

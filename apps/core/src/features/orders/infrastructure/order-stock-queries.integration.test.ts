@@ -8,6 +8,8 @@ import { isStockDeductionDue } from "@core/src/features/orders/domain/stock-dedu
 import { listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { mainStock } from "@core/tests/support/main-stock";
 
 type SeedPayment = Readonly<{ amount: number; status?: "confirmed" | "voided" | "reported"; deductStockIfPartial?: boolean }>;
 type SeedOrder = Readonly<{ total: number; items: readonly [number, number][]; payments?: readonly SeedPayment[]; createdAt?: Date; stockDeducted?: boolean; /** Units already taken per item, in the order of `items`; defaults to all (deducted) or none. */ deducted?: readonly number[]; cancelled?: boolean; deliveryStatus?: string }>;
@@ -24,8 +26,8 @@ async function scenario<T>(stocks: number[], work: (ctx: { companyId: CompanyId;
     const seed = async (order: SeedOrder) => {
       const id = randomUUID();
       const createdAt = order.createdAt ?? new Date();
-      await prisma.order.create({ data: { id, number: BigInt(numbers++), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
-        createdAt, stockDeducted: order.stockDeducted ?? false, stockDeductedAt: order.stockDeducted ? createdAt : null,
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(numbers++), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
+        createdAt, stockDeducted: order.stockDeducted ?? false, stockWarehouseId: order.stockDeducted ? (await mainStock()).warehouseId : null, stockDeductedAt: order.stockDeducted ? createdAt : null,
         cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? createdAt : null, deliveryStatus: order.deliveryStatus ?? "pending",
         fromCatalog: false, sellerId } });
       for (const [index, [variant, quantity]] of order.items.entries()) await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: variants[variant]!, productName: "Camisa", variantAttributes: {},
@@ -39,13 +41,15 @@ async function scenario<T>(stocks: number[], work: (ctx: { companyId: CompanyId;
   });
 }
 const tx = <T>(work: () => Promise<T>) => withinTransaction(async () => ok(await work())).then((result) => (result as { data: T }).data);
+const waitingOf = async (companyId: CompanyId, variantIds: readonly VariantId[], limit: number) => listWaitingOrderIds(companyId, (await mainStock()).warehouseId, variantIds, limit);
+const saveFor = async (ids: readonly OrderId[], companyId: CompanyId, at: Date) => saveStockDeductions(ids, companyId, at, (await mainStock()).warehouseId);
 const data = <T>(result: { success: boolean; data?: T }) => { if (!result.success) throw new Error("expected success"); return result.data as T; };
 
 test("a partially paid order without deduction request is never listed as waiting or overdue", async () => {
   await scenario([100], async ({ companyId, variants, seed }) => {
     for (let n = 0; n < 300; n += 1) await seed({ total: 100, items: [[0, 1]], payments: [{ amount: 40 }] });
     expect(data(await tx(() => listOverdueOrderIds(companyId, 500, [])))).toEqual([]);
-    expect(data(await tx(() => listWaitingOrderIds(companyId, [variants[0]!], 500)))).toEqual([]);
+    expect(data(await tx(() => waitingOf(companyId, [variants[0]!], 500)))).toEqual([]);
   });
 });
 
@@ -59,8 +63,8 @@ test("lists waiting orders of a variant oldest first, due and fitting, within th
     await seed({ total: 100, items: [[0, 1]], payments: [{ amount: 100, status: "voided" }] });
     await seed({ total: 100, items: [[0, 1]], payments: [{ amount: 100 }], cancelled: true });
     await seed({ total: 100, items: [[0, 1]], payments: [{ amount: 100 }], stockDeducted: true });
-    expect(data(await tx(() => listWaitingOrderIds(companyId, [variants[0]!], 100)))).toEqual([older, newer]);
-    expect(data(await tx(() => listWaitingOrderIds(companyId, [variants[0]!], 1)))).toEqual([older]);
+    expect(data(await tx(() => waitingOf(companyId, [variants[0]!], 100)))).toEqual([older, newer]);
+    expect(data(await tx(() => waitingOf(companyId, [variants[0]!], 1)))).toEqual([older]);
   });
 });
 
@@ -79,8 +83,8 @@ test("locks a set of orders in one statement and skips those held elsewhere", as
     } finally { release(); await holder; }
     expect(data(await tx(() => lockOrdersSkipLocked([second, first], companyId)))).toEqual([first, second]);
     const deductedAt = new Date("2026-10-30T10:00:00Z");
-    expect(data(await tx(() => saveStockDeductions([first, second], companyId, deductedAt)))).toBe(2);
-    expect(data(await tx(() => saveStockDeductions([first, second], companyId, new Date("2026-10-30T11:00:00Z"))))).toBe(0); // nothing pending: not marked again, the first deduction time stays
+    expect(data(await tx(() => saveFor([first, second], companyId, deductedAt)))).toBe(2);
+    expect(data(await tx(() => saveFor([first, second], companyId, new Date("2026-10-30T11:00:00Z"))))).toBe(0); // nothing pending: not marked again, the first deduction time stays
     expect((await prisma.order.findMany({ where: { id: { in: [first, second] } } })).map((order) => order.stockDeductedAt)).toEqual([deductedAt, deductedAt]);
   });
 });

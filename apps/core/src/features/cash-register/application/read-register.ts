@@ -6,6 +6,7 @@ import type { Expense } from "@core/src/features/cash-register/domain/expense";
 import type { OpenShift, RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
 import { peopleOfSummary, summarizeShift, type ShiftSummary } from "@core/src/features/cash-register/domain/shift-summary";
 import type { ReadShiftSales } from "@core/src/features/orders/application/read-shift-sales";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 
 export type RegisterState =
   | Readonly<{ status: "closed" }>
@@ -20,7 +21,7 @@ export type SummaryDependencies = Readonly<{
 
 export type ReadRegisterDependencies = SummaryDependencies & Readonly<{
   inSnapshot: <T>(read: () => Promise<Result<T, RegisterFailure>>) => Promise<Result<T, RegisterFailure>>;
-  findOpenShift: (companyId: CompanyId) => Promise<Result<OpenShift | null, RegisterFailure>>;
+  findOpenShift: (companyId: CompanyId, branchId: BranchId) => Promise<Result<OpenShift | null, RegisterFailure>>;
 }>;
 
 /** The summary of a shift as it stands, with the names of everyone it shows and of `alsoNamed`: one read for sales, one for expenses, one for names. */
@@ -37,9 +38,9 @@ export async function buildSummary(shift: OpenShift, companyId: CompanyId, alsoN
   return ok({ summary: summarizeShift(shift.openingAmount, sales.data, expenses.data, names.data), names: names.data });
 }
 
-export function readRegister(access: Readonly<{ companyId: CompanyId }>, deps: ReadRegisterDependencies): Promise<Result<RegisterState, RegisterFailure>> {
+export function readRegister(access: Readonly<{ companyId: CompanyId; branchId: BranchId }>, deps: ReadRegisterDependencies): Promise<Result<RegisterState, RegisterFailure>> {
   return deps.inSnapshot<RegisterState>(async () => {
-    const shift = await deps.findOpenShift(access.companyId);
+    const shift = await deps.findOpenShift(access.companyId, access.branchId);
     if (!shift.success) return shift;
     if (!shift.data) return ok({ status: "closed" });
     const built = await buildSummary(shift.data, access.companyId, [shift.data.openedByUserId], deps);

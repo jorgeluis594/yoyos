@@ -9,7 +9,8 @@ import type { DeductionOutcome } from "@core/src/features/orders/application/ded
 
 /** What a use case that published a stock event answers: the order, its `stockDue`, and what the listener did (null on a replay that published nothing). */
 export type StockEventResult = OrderWithStockDue & Readonly<{ outcome: DeductionOutcome | null }>;
-export type StockReader = (variantIds: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, unknown>, TransactionEndingError>>;
+/** The stock rows each order is deducted from, those of its warehouse, for any number of orders at once. */
+export type StockReader = (orders: readonly OrderAggregate[]) => Promise<Result<ReadonlyMap<OrderId, ReadonlyMap<VariantId, unknown>>, TransactionEndingError>>;
 
 /** A missing row counts as 0. An unreadable quantity is a data fault that the deduction path reports; the order then reads as being deducted. */
 function describeWith(order: OrderAggregate, rows: ReadonlyMap<VariantId, unknown>): StockDue | null {
@@ -34,7 +35,7 @@ function withDeducted(order: OrderAggregate, deducted: (item: OrderItem) => numb
  */
 export async function orderWithStockDue(order: OrderAggregate, outcome: DeductionOutcome, readStock: StockReader): Promise<Result<StockEventResult, TransactionEndingError>> {
   switch (outcome.kind) {
-    case "deducted": return ok({ order: { ...order, stockDeducted: true, stockDeductedAt: order.stockDeductedAt ?? outcome.deductedAt,
+    case "deducted": return ok({ order: { ...order, stockDeducted: true, stockDeductedAt: order.stockDeductedAt ?? outcome.deductedAt, stockWarehouseId: outcome.warehouseId,
       items: withDeducted(order, (item) => item.quantity) }, stockDue: null, outcome });
     case "not_due": return ok({ order, stockDue: null, outcome });
     case "adjusted": {
@@ -46,8 +47,8 @@ export async function orderWithStockDue(order: OrderAggregate, outcome: Deductio
     case "skipped_locked":
     case "failed": {
       if (!isStockDeductionDue(toStockOrder(order))) return ok({ order, stockDue: null, outcome });
-      const rows = await readStock(order.items.map((item) => item.variantId));
-      return rows.success ? ok({ order, stockDue: describeWith(order, rows.data), outcome }) : err(rows.error);
+      const rows = await readStock([order]);
+      return rows.success ? ok({ order, stockDue: describeWith(order, rows.data.get(order.id) ?? new Map()), outcome }) : err(rows.error);
     }
   }
 }
@@ -64,10 +65,9 @@ export async function describeOrderStockDue(orders: readonly OrderAggregate[], d
   const due = orders.filter((order) => isStockDeductionDue(toStockOrder(order)));
   const described = new Map<OrderId, StockDue | null>(orders.map((order) => [order.id, null]));
   if (due.length === 0) return ok(described);
-  const variantIds = [...new Set(due.flatMap((order) => order.items.map((item) => item.variantId)))];
-  const rows = await deps.inSnapshot(() => deps.readStock(variantIds));
+  const rows = await deps.inSnapshot(() => deps.readStock(due));
   if (!rows.success) return err(rows.error);
-  for (const order of due) described.set(order.id, describeWith(order, rows.data));
+  for (const order of due) described.set(order.id, describeWith(order, rows.data.get(order.id) ?? new Map()));
   return ok(described);
 }
 

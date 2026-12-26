@@ -6,7 +6,7 @@ import { ErrorState } from "@core/app/components/ui/error-state";
 import { localizedPath } from "@core/app/locale";
 import type { SectionRefusal } from "@core/app/page-access";
 
-const refusalSchema = z.object({ reason: z.enum(["section_forbidden", "feature_off"]) });
+const refusalSchema = z.object({ reason: z.enum(["section_forbidden", "feature_off", "warehouse_forbidden"]) });
 
 /** The refusal of a page guard, or null for any other error. A page with its own boundary asks this first. */
 export function sectionRefusalOf(error: unknown): SectionRefusal | null {
@@ -19,7 +19,7 @@ export function SectionRefused({ reason }: Readonly<{ reason: SectionRefusal }>)
   const { pathname } = useLocation();
   const forbidden = reason === "section_forbidden";
   return <ErrorState
-    title={t(forbidden ? "sectionRefused.forbidden" : "sectionRefused.featureOff")}
+    title={t(reason === "warehouse_forbidden" ? "sectionRefused.warehouse" : forbidden ? "sectionRefused.forbidden" : "sectionRefused.featureOff")}
     description={forbidden ? t("sectionRefused.askAdministrator") : undefined}
     action={<Button asChild className="min-h-touch"><Link to={localizedPath(pathname, "/dashboard")}>{t("sectionRefused.home")}</Link></Button>}
   />;

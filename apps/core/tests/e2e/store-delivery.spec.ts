@@ -1,7 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -9,6 +8,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { chooseDeliveryOption, deliveryOptions, editDelivery, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("rated pickup freezes its point, a recipient correction records the editor and a method change replaces it keeping stock deduction", async ({ page }) => {
   const email = `store-order-${crypto.randomUUID()}@example.test`;
@@ -29,7 +29,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       const created = await productEditing.create({ name: "Pickup product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } });
-      expect(await orders.create({ pricing: "automatic_discounts", id: orderId as OrderId, 
+      expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId as OrderId, 
         items: [{ variantId: variant.id as VariantId, quantity: 2 as PositiveInteger }] },
       { companyId: tenantId as CompanyId, userId: sellerId as UserId })).toMatchObject({ success: true });
       return variant.id;
@@ -143,7 +143,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email: { in: [email, otherEmail] } } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

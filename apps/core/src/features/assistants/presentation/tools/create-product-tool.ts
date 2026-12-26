@@ -9,11 +9,11 @@ import {
 import type { Display } from "@core/src/features/assistants/domain/order-projection";
 import type { ProjectableProduct } from "@core/src/features/assistants/domain/product-projection";
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
-import { unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
+import { placeName, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { productReadFailureMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
 import { writeAnswerFailureMessage, writeFailureMessage } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
 import {
-  createProductDescription, createRefusalMessage, keyReusedMessage, toCreateAnswer, twinCreatedMessage, type CreateAnswer,
+  createProductDescription, createRefusalMessage, keyReusedMessage, stockPlaceNotice, toCreateAnswer, twinCreatedMessage, type CreateAnswer,
 } from "@core/src/features/assistants/presentation/tools/create-product-texts";
 
 const text = z.string();
@@ -44,6 +44,7 @@ export const createProductInput = z.strictObject({
   fotos: z.array(z.string({ error: "fotos debe ser una lista de links." }).max(4000, "Cada link de fotos admite como máximo 4000 caracteres."), { error: "fotos debe ser una lista de links." }).max(12, "fotos admite hasta 12 links.").optional(),
   opciones: z.array(optionInput, { error: "opciones debe ser una lista." }).max(3, "opciones admite hasta 3 opciones.").optional(),
   variantes: z.array(variantInput, { error: "variantes debe ser una lista." }).min(1, "variantes necesita al menos una variante.").max(100, "variantes admite hasta 100 variantes."),
+  almacen: placeName("almacen").optional(),
 }, unknownField);
 export type CreateProductToolInput = z.output<typeof createProductInput>;
 
@@ -55,9 +56,14 @@ export const createProductOutput = z.strictObject({
 }) satisfies z.ZodType<CreateAnswer>;
 export type CreateProductToolOutput = z.output<typeof createProductOutput>;
 
+/** `mainBranch`: none was named, so it is the main branch's. */
+export type CreatedStockPlace = Readonly<{ name: string; mainBranch: boolean }>;
+export type InvalidWarehouse = Readonly<{ code: "INVALID_WAREHOUSE"; message: string }>;
+
 /** What the tool needs of the assistants use case; `src/composition/assistant-create-product-capabilities.ts` binds it. */
 export type CreateProductToolDependencies = Readonly<{
-  create: (input: CreateProductInput, access: AssistantAccess) => Promise<Result<CreateOutcome, CreateByAssistantError>>;
+  /** `warehouse`: where the initial stock went, set for a new product with stock in a store that uses warehouses. `INVALID_WAREHOUSE` carries its text. */
+  create: (input: CreateProductInput, access: AssistantAccess) => Promise<Result<CreateOutcome & Readonly<{ warehouse?: CreatedStockPlace }>, CreateByAssistantError | InvalidWarehouse>>;
   appLink: (productId: string) => string;
 }>;
 
@@ -68,6 +74,7 @@ export function toCreateProductInput(input: CreateProductToolInput): CreateProdu
     key: input.clave ?? null, name: input.nombre, description: description === "" ? null : description, hidden: input.en_catalogo === "no",
     categoryNames: input.categorias ?? [], photoLinks: input.fotos ?? [],
     options: (input.opciones ?? []).map((option) => ({ name: option.nombre, values: option.valores })),
+    ...input.almacen === undefined ? {} : { warehouse: input.almacen },
     variants: input.variantes.map((variant) => ({
       values: variant.valores, price: variant.precio, stock: variant.stock,
       ...variant.sku === undefined ? {} : { sku: variant.sku }, ...variant.precio_compra === undefined ? {} : { purchasePrice: variant.precio_compra },
@@ -77,8 +84,9 @@ export function toCreateProductInput(input: CreateProductToolInput): CreateProdu
 
 const refusal = (code: ToolRunError["code"], message: string): ToolRunError => ({ code, message });
 
-function toRunError(error: CreateByAssistantError, appLink: CreateProductToolDependencies["appLink"]): ToolRunError {
+function toRunError(error: CreateByAssistantError | InvalidWarehouse, appLink: CreateProductToolDependencies["appLink"]): ToolRunError {
   switch (error.code) {
+    case "INVALID_WAREHOUSE": return refusal("INVALID_INPUT", error.message);
     case "KEY_REUSED": return refusal("INVALID_INPUT", keyReusedMessage(error.productName, appLink(error.productId)));
     case "TWIN_CREATED": return refusal("INVALID_INPUT", twinCreatedMessage(error.productName, appLink(error.productId)));
     case "INVALID_INPUT": return refusal("INVALID_INPUT", createRefusalMessage(error.issues, error.photos));
@@ -99,7 +107,9 @@ export function createCreateProductTool(deps: CreateProductToolDependencies, opt
     async run(input, access): Promise<ToolRun<CreateProductToolOutput>> {
       const created = await deps.create(toCreateProductInput(input), access);
       if (!created.success) return err(toRunError(created.error, deps.appLink));
-      return ok({ output: toCreateAnswer(created.data.source.product, created.data.replayed, context), empty: false });
+      const answer = toCreateAnswer(created.data.source.product, created.data.replayed, context);
+      const { warehouse } = created.data;
+      return ok({ output: warehouse ? { ...answer, avisos: [...answer.avisos, stockPlaceNotice(warehouse)] } : answer, empty: false });
     },
   };
 }

@@ -44,7 +44,7 @@ const variantStatus = (product: string, variant: Record<string, string>) => with
 beforeAll(async () => { await seedEvalCatalog(catalog, privateCompanyId, null); });
 afterAll(async () => {
   await withTenantIsolation(privateCompanyId, async () => {
-    for (const table of ["chatPendings", "chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image", "warehouse"] as const) {
+    for (const table of ["chatPendings", "chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image", "branch", "warehouse"] as const) {
       await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
     }
     await systemPrisma.user.deleteMany({ where: { companyId: privateCompanyId } });
@@ -140,6 +140,6 @@ test("seeding again leaves the eval company with one main warehouse that holds i
 
   await seedEvalCatalog(catalog, privateCompanyId, null);
 
-  expect(await withTenantIsolation(privateCompanyId, async () => await prisma.warehouse.count({ where: { isMain: true } }))).toBe(1);
+  expect(await withTenantIsolation(privateCompanyId, async () => await prisma.branch.count({ where: { isMain: true } }))).toBe(1);
   expect(await withTenantIsolation(privateCompanyId, async () => await prisma.warehouseStock.count())).toBeGreaterThan(0);
 });

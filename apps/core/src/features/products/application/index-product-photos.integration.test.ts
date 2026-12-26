@@ -26,11 +26,11 @@ vi.mock("@core/src/shared/images/application/images", async (importOriginal) => 
 import { createPublishEvent } from "@core/src/composition/event-bus";
 import { indexProductPhotos } from "@core/src/composition/event-handlers";
 import { findNearestProductImages, listProductsMissingEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
-import { productEditing, productSaveDependencies } from "@core/src/features/products/product-editing";
+import { productSaveDependencies } from "@core/src/features/products/product-editing";
 import { saveProduct } from "@core/src/features/products/application/save-product";
-import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller, testSellerOf } from "@core/tests/support/test-seller";
+import { mainStock, productEditing, productRepository } from "@core/tests/support/main-stock";
 
 test("a product created with two photos is indexed by the worker for both photos and retried while the embedder is down", async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
@@ -53,8 +53,9 @@ test("a product created with two photos is indexed by the worker for both photos
     if (!loaded.success || !loaded.data) throw new Error("product not found");
     const product = loaded.data;
     // The detail read resolves image URLs, which needs storage; the reload only has to answer.
-    const deps = { ...productSaveDependencies(companyId, productId), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
-    return await saveProduct({ productId, structureVersion: product.structureVersion, name: product.name, description: product.description ?? null, photoIds: [...product.photoIds],
+    const { warehouseId, scope } = await mainStock();
+    const deps = { ...productSaveDependencies(companyId, productId, scope), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
+    return await saveProduct({ productId, warehouseId, structureVersion: product.structureVersion, name: product.name, description: product.description ?? null, photoIds: [...product.photoIds],
       options: [], variants: product.variants.map((variant) => ({ id: variant.id, sku: variant.sku ?? null, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null })),
       newVariants: [], deletedVariantIds: [], ...change }, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, deps);
   });
@@ -109,7 +110,7 @@ test("a product created with two photos is indexed by the worker for both photos
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id: companyId } });
     });

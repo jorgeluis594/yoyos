@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate } from "react-router";
 import { Minus, Plus, Trash2 } from "lucide-react";
+import { productStockByWarehouseResponseSchema } from "@shared/contracts/products";
 import { stockAdjustmentLimits, stockAdjustmentResponseSchema, stockApiErrorSchema, type StockAdjustmentRequest } from "@shared/contracts/stock";
 import { refusalOf } from "@core/app/lib/access-refusal";
 import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
@@ -16,9 +17,10 @@ import { Textarea } from "@core/app/components/ui/textarea";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import {
-  addRow, applyRejection, atLineLimit, buildRequest, firstBlockedRow, groupRows, removeRow, rowFromSearch, rowName, rowView, setQuantity, stepQuantity, touchRows,
+  addRow, applyRejection, atLineLimit, buildRequest, firstBlockedRow, groupRows, removeRow, rowFromSearch, rowName, rowView, setQuantity, stepQuantity, touchRows, withWarehouseCounts,
   type AdjustmentRow, type Phase, type RowMarks,
 } from "@core/src/features/products/presentation/stock-adjustment-model";
+import { WarehouseSelect, type WarehouseOption } from "@core/src/features/products/presentation/warehouse-select";
 import { issueText, markText, rejectionText } from "@core/src/features/products/presentation/stock-texts";
 import { StockVariantCombobox } from "@core/src/features/products/presentation/stock-variant-combobox";
 
@@ -30,16 +32,26 @@ type Props = Readonly<{
   base: string;
   /** Rows the form opens with: the variant «Nuevo ajuste» was opened from. */
   initialRows?: readonly AdjustmentRow[];
+  /** The warehouses the person adjusts; `null` with the feature off, when none is named. */
+  warehouses?: readonly WarehouseOption[] | null;
+  /** The one the form opens with; its rows already hold that warehouse's stock. */
+  initialWarehouseId?: string | null;
 }>;
 
 type Notice = Readonly<{ text: string; id: number }>;
 
 /** «Nuevo ajuste»: variants, signed quantities and a note, saved all or nothing. The adjustment's id is made when the form opens and travels on every retry. */
-export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
+export function StockAdjustmentForm({ base, initialRows = [], warehouses = null, initialWarehouseId = null }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [adjustmentId] = useState(() => crypto.randomUUID());
-  const [rows, setRows] = useState<readonly AdjustmentRow[]>(initialRows);
+  const [options, setOptions] = useState(warehouses);
+  const [warehouseId, setWarehouseId] = useState(initialWarehouseId);
+  // Without a chosen warehouse the variant the form was opened with waits: its stock is of no warehouse yet.
+  const [pending, setPending] = useState<readonly AdjustmentRow[]>(warehouses && !initialWarehouseId ? initialRows : []);
+  const [rows, setRows] = useState<readonly AdjustmentRow[]>(warehouses && !initialWarehouseId ? [] : initialRows);
+  const [reading, setReading] = useState<"idle" | "busy" | "failed">("idle");
+  const readCount = useRef(0);
   const [note, setNote] = useState("");
   const [marks, setMarks] = useState<RowMarks>({});
   const [phase, setPhase] = useState<Phase>({ kind: "editing" });
@@ -51,7 +63,11 @@ export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
   // Leaving the form lets a save finish: the callbacks of `mutate` do not run then, so a late answer touches no other screen.
   const adjust = useMutation({ mutationFn: (request: StockAdjustmentRequest) => requestJson("/api/stock/adjustments", stockAdjustmentResponseSchema, jsonBody("POST", request)) });
 
+  const readStock = useMutation({ mutationFn: (productIds: readonly string[]) =>
+    Promise.all(productIds.map((productId) => requestJson(`/api/products/${productId}/stock`, productStockByWarehouseResponseSchema))) });
   const locked = phase.kind !== "editing";
+  const warehouseName = options?.find((option) => option.id === warehouseId)?.name;
+  const unchosen = options !== null && !warehouseId;
   const inDoubt = phase.kind === "in_doubt";
   const dirty = rows.length > 0;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname);
@@ -76,12 +92,19 @@ export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
     const refused = error instanceof RequestError ? stockApiErrorSchema.safeParse(error.body).data : undefined;
     const status = error instanceof RequestError ? error.status : undefined;
     if (status === 409 && refused?.code === "ADJUSTMENT_ALREADY_RECORDED") return close({ stockToast: { kind: "already_recorded" } });
+    // The warehouse stopped being theirs: nothing was saved, the rows stay and another one is chosen.
+    if (status === 409 && refused?.code === "WAREHOUSE_NOT_ALLOWED" && !fromDoubt) {
+      setOptions((current) => current?.filter((option) => option.id !== request.warehouseId) ?? null);
+      setWarehouseId(null);
+      setPhase({ kind: "editing" });
+      return tell(t("warehouseStock.lost"));
+    }
     if (status === 422 && refused) {
       const rejection = applyRejection(rows, refused);
       setRows(rejection.rows);
       setMarks(rejection.marks);
       setPhase({ kind: "editing" });
-      return tell(rejection.summary ? rejectionText(t, rejection.summary) : t("stock.notSaved"));
+      return tell(rejection.summary ? rejectionText(t, rejection.summary, warehouseName) : t("stock.notSaved"));
     }
     // Only a `fetch` that failed while offline never left: a time limit or an unreadable answer may have saved it.
     const notSent = status === 0 || (error instanceof TypeError && navigator.onLine === false);
@@ -102,9 +125,30 @@ export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
     });
   }
 
+  /** The rows stay; their current stock is read again from the warehouse chosen. */
+  async function choose(next: string) {
+    const sequence = ++readCount.current;
+    const kept = rows.length > 0 ? rows : pending;
+    setWarehouseId(next);
+    setMarks({});
+    if (kept.length === 0) return setReading("idle");
+    setReading("busy");
+    try {
+      const answers = await readStock.mutateAsync([...new Set(kept.map((row) => row.productId))]);
+      if (sequence !== readCount.current) return;
+      const stockOf = new Map(answers.flatMap((answer) => answer.variants.map((variant) => [variant.variantId, variant.units.find((unit) => unit.warehouseId === next)?.quantity ?? 0] as const)));
+      setRows((current) => withWarehouseCounts(current.length > 0 ? current : pending, stockOf));
+      setPending([]);
+      setReading("idle");
+    } catch {
+      if (sequence === readCount.current) setReading("failed");
+    }
+  }
+
   function save() {
-    if (locked) return;
-    const request = buildRequest(adjustmentId, rows, note);
+    if (locked || reading !== "idle") return;
+    if (options && !warehouseId) return tell(t("warehouseStock.choose"));
+    const request = buildRequest(adjustmentId, rows, note, options ? warehouseId : null);
     if (!request) {
       setRows(touchRows(rows));
       tell(t("stock.reviewRows"));
@@ -121,9 +165,9 @@ export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
   const groups = groupRows(rows);
   const rowError = (row: AdjustmentRow): string | null => {
     const mark = marks[row.variantId];
-    if (mark) return markText(t, mark);
+    if (mark) return markText(t, mark, row, warehouseName);
     const shown = rowView(row).shownIssue;
-    return shown ? issueText(t, shown, row) : null;
+    return shown ? issueText(t, shown, row, warehouseName) : null;
   };
 
   return <section>
@@ -136,13 +180,17 @@ export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
         <Button asChild variant="outline"><Link to={base}>{t("stock.cancel")}</Link></Button>
         {inDoubt
           ? <Button type="button" onClick={() => phase.kind === "in_doubt" && submit(phase.request, true)}>{t("stock.retry")}</Button>
-          : <Button type="button" disabled={rows.length === 0 || locked} aria-busy={locked || undefined} onClick={save}>{phase.kind === "sending" ? t("stock.saving") : t("stock.save")}</Button>}
+          : <Button type="button" disabled={rows.length === 0 || locked || reading !== "idle"} aria-busy={locked || undefined} onClick={save}>{phase.kind === "sending" ? t("stock.saving") : t("stock.save")}</Button>}
       </PageHeader.Actions>
     </PageHeader>
     {inDoubt && <Alert ref={alert} tabIndex={-1} variant="warning" className="mt-4 outline-none"><AlertDescription>{t("stock.inDoubtAlert")}</AlertDescription></Alert>}
     <div className="mt-6 grid max-w-3xl gap-6">
-      <StockVariantCombobox id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit}
-        hint={limit ? t("stock.limitReached", { max: stockAdjustmentLimits.lines }) : undefined}
+      {options && <WarehouseSelect id="stock-warehouse" options={options} value={warehouseId} disabled={locked} onChange={(next) => void choose(next)} />}
+      {reading === "failed" && warehouseId && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t("warehouseStock.readError")}
+        <Button type="button" variant="outline" size="sm" onClick={() => void choose(warehouseId)}>{t("warehouseStock.retry")}</Button></AlertDescription></Alert>}
+      <StockVariantCombobox key={warehouseId ?? "none"} id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit || unchosen || reading !== "idle"}
+        warehouseId={options ? warehouseId : null}
+        hint={limit ? t("stock.limitReached", { max: stockAdjustmentLimits.lines }) : unchosen ? t("warehouseStock.chooseFirst") : undefined}
         onPick={(entry) => { setRows((current) => addRow(current, rowFromSearch(entry.product, entry.variant))); }} />
       {rows.length === 0
         ? <p className="text-sm text-muted-foreground">{t("stock.rowsEmpty")}</p>

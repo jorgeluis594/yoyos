@@ -37,7 +37,8 @@ import { OrderLabelSelectionBar } from "@core/src/features/orders/presentation/o
 import { pageSelectionState, selectionScope, skipReason, summarizeSelection, type SelectedOrder } from "@core/src/features/orders/presentation/order-label-selection";
 import { useOrderLabelSelection } from "@core/src/features/orders/presentation/use-order-label-selection";
 import { requirePagePermission } from "@core/app/page-access";
-import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
+import { branchesFeature, inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
+import { branches as branchPlaces } from "@core/src/features/branches/composition";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
@@ -45,9 +46,13 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const url = new URL(request.url);
   const parsed = parseOrderListQuery(url.searchParams);
   if (!parsed.success) throw new Response("INVALID_FILTERS", { status: 400 });
-  const filters = parsed.data;
   const { company, user, permissions, features } = context.get(privateUserContext);
   const access = { companyId: company.id, userId: user.id };
+  // With the feature off there is no branch to filter by, whatever the address says.
+  const withBranches = features.includes(branchesFeature);
+  const workplaces = withBranches ? await branchPlaces.loadWorkplaces({ ...access, permissions, features }) : null;
+  if (workplaces && !workplaces.success) throw new Response(workplaces.error.message, { status: 503 });
+  const filters = withBranches ? parsed.data : { ...parsed.data, branch: undefined };
   const today = limaCalendarDay(new Date());
   const criteria = orderListCriteria(filters, today);
   /** A toggle's counter is what the list would hold with it on; with it on, that is the list's own total. */
@@ -65,6 +70,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   return { ...orderListLoaderSchema.parse({ list: { ...list, items }, filters, base: companyPath(url.pathname, company.country, "/orders"),
     counts: { unpaid: total(unpaid), undelivered: total(undelivered) },
     categories: categories.data.map(({ id, name }) => ({ id, name })), today,
+    branches: workplaces?.success ? workplaces.data.branches.map(({ id, name }) => ({ id, name })) : [],
     courierUploadFormats: courierUploadFiles.formats(company.country) }), canChangeSender: permissions.includes("settings.manage"),
     offersInStoreOrigin: features.includes(inStoreSalesFeature) };
 }
@@ -86,7 +92,7 @@ function OrderLink({ sale, base }: { sale: Sale; base: string }) {
 
 export default function OrderList() {
   const { t, i18n } = useTranslation();
-  const { list, filters, base, counts, categories, today, courierUploadFormats, canChangeSender, offersInStoreOrigin } = useLoaderData<typeof loader>();
+  const { list, filters, base, counts, categories, branches, today, courierUploadFormats, canChangeSender, offersInStoreOrigin } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const labels = useOrderLabelSelection(selectionScope(base, filters));
   const [printIds, setPrintIds] = useState<readonly string[]>([]);
@@ -134,9 +140,9 @@ export default function OrderList() {
           {(["unpaid", "undelivered"] as const).map((toggle) => <QuickToggle key={toggle} pressed={filters[toggle]} count={counts[toggle]} label={t(`orderList.${toggle}`)}
             onPressedChange={() => navigate(listUrl({ ...filters, [toggle]: !filters[toggle], page: 1 }))} />)}
         </div>
-        <OrderFilterSheet key={JSON.stringify(filters)} filters={filters} base={base} categories={categories} offersInStoreOrigin={offersInStoreOrigin} onApply={(next) => navigate(listUrl(next))} />
+        <OrderFilterSheet key={JSON.stringify(filters)} filters={filters} base={base} categories={categories} branches={branches} offersInStoreOrigin={offersInStoreOrigin} onApply={(next) => navigate(listUrl(next))} />
       </div>} />
-    <AppliedFilters filters={filters} categories={categories} today={today} listUrl={listUrl} />
+    <AppliedFilters filters={filters} categories={categories} branches={branches} today={today} listUrl={listUrl} />
     <div className="order-list-section mt-6">
       <label className="order-list-select-page flex min-h-touch items-center gap-3 px-1 text-sm font-medium">
         {pageCheckbox(t("dispatchLabels.selectPageShort"))}
@@ -186,6 +192,7 @@ function QuickToggle({ pressed, count, label, onPressedChange }: { pressed: bool
 }
 
 type Category = LoaderData["categories"][number];
+type Branch = LoaderData["branches"][number];
 
 const optionKeys = {
   payment: { none: "orderList.payment.none", partial: "orderList.payment.partial", paid: "orderList.payment.paid", to_review: "orderList.payment.to_review" },
@@ -199,7 +206,7 @@ type OptionKey = { [G in OptionGroup]: (typeof optionKeys)[G][keyof (typeof opti
 const optionLabel = (t: TFunction, group: OptionGroup, value: string) => t((optionKeys[group] as Readonly<Record<string, OptionKey>>)[value]);
 
 /** The applied label of one drawer filter. */
-export function groupLabel(t: TFunction, group: DrawerGroup, filters: OrderListFilters, categories: readonly Category[], language: string, today: string): string {
+export function groupLabel(t: TFunction, group: DrawerGroup, filters: OrderListFilters, categories: readonly Category[], language: string, today: string, branches: readonly Branch[] = []): string {
   const day = (value: string) => listDay(new Date(`${value}T12:00:00.000Z`), language, today);
   switch (group) {
     case "date":
@@ -208,18 +215,19 @@ export function groupLabel(t: TFunction, group: DrawerGroup, filters: OrderListF
       return filters.from ? t("orderList.date.since", { from: day(filters.from) }) : t("orderList.date.until", { to: day(filters.to!) });
     case "category": return categories.find((category) => category.id === filters.category)?.name ?? t("orderList.group.category");
     case "customer": return t("orderList.noCustomer");
+    case "branch": return (filters.branch ?? []).map((id) => branches.find((branch) => branch.id === id)?.name ?? t("orderList.group.branch")).join(", ");
     default: return (filters[group] ?? []).map((value) => optionLabel(t, group, value)).join(", ");
   }
 }
 
-function AppliedFilters({ filters, categories, today, listUrl }: { filters: OrderListFilters; categories: readonly Category[]; today: string; listUrl: (next: OrderListFilters) => string }) {
+function AppliedFilters({ filters, categories, branches, today, listUrl }: { filters: OrderListFilters; categories: readonly Category[]; branches: readonly Branch[]; today: string; listUrl: (next: OrderListFilters) => string }) {
   const { t, i18n } = useTranslation();
   const groups = appliedGroups(filters);
   if (groups.length === 0) return null;
   return <div className="mt-3 flex flex-wrap items-center gap-2">
     <span className="text-sm text-muted-foreground">{t("orderList.filteringBy")}</span>
     {groups.map((group) => {
-      const label = groupLabel(t, group, filters, categories, i18n.language, today);
+      const label = groupLabel(t, group, filters, categories, i18n.language, today, branches);
       return <span key={group} className="inline-flex items-center gap-1 rounded-[var(--radius-control)] border bg-card py-0.5 pr-0.5 pl-2.5 text-sm">
         {label}
         <Link to={listUrl(withoutGroup(filters, group))} aria-label={t("orderList.remove", { label })}
@@ -230,9 +238,9 @@ function AppliedFilters({ filters, categories, today, listUrl }: { filters: Orde
   </div>;
 }
 
-type Draft = Pick<OrderListFilters, "date" | "from" | "to" | "payment" | "delivery" | "dispatch" | "method" | "source" | "category" | "customer">;
+type Draft = Pick<OrderListFilters, "date" | "from" | "to" | "payment" | "delivery" | "dispatch" | "method" | "source" | "category" | "branch" | "customer">;
 const draftOf = (filters: OrderListFilters): Draft => ({ date: filters.date, from: filters.from, to: filters.to, payment: filters.payment, delivery: filters.delivery,
-  dispatch: filters.dispatch, method: filters.method, source: filters.source, category: filters.category, customer: filters.customer });
+  dispatch: filters.dispatch, method: filters.method, source: filters.source, category: filters.category, branch: filters.branch, customer: filters.customer });
 
 function OptionButton({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
   return <button type="button" aria-pressed={pressed} onClick={onClick}
@@ -246,7 +254,7 @@ const toggled = <T extends string>(values: readonly T[] | undefined, value: T): 
   return next.length ? next : undefined;
 };
 
-function OrderFilterSheet({ filters, base, categories, offersInStoreOrigin, onApply }: { filters: OrderListFilters; base: string; categories: readonly Category[]; offersInStoreOrigin: boolean; onApply: (next: OrderListFilters) => void }) {
+function OrderFilterSheet({ filters, base, categories, branches, offersInStoreOrigin, onApply }: { filters: OrderListFilters; base: string; categories: readonly Category[]; branches: readonly Branch[]; offersInStoreOrigin: boolean; onApply: (next: OrderListFilters) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftOf(filters));
@@ -282,6 +290,8 @@ function OrderFilterSheet({ filters, base, categories, offersInStoreOrigin, onAp
               <Field><FieldLabel htmlFor="order-filter-to">{t("orderList.date.to")}</FieldLabel><Input id="order-filter-to" type="date" value={draft.to ?? ""} min={draft.from} onChange={(event) => set({ to: event.target.value || undefined })} /></Field>
             </div>}
           </>)}
+          {branches.length > 0 && group("branch", branches.map((branch) =>
+            <OptionButton key={branch.id} pressed={!!draft.branch?.includes(branch.id)} onClick={() => set({ branch: toggled(draft.branch, branch.id) })}>{branch.name}</OptionButton>))}
           {multi("payment", ["none", "partial", "paid", "to_review"])}
           {multi("delivery", ["pending", "shipped", "delivered"])}
           {multi("dispatch", ["overdue", "today"])}

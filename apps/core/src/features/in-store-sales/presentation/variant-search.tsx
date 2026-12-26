@@ -19,7 +19,9 @@ const variantId = (variant: SaleVariantJson) => variant.variantId;
  * «Escanea o busca por nombre o código»: one result per variant. ↓ ↑ move and Enter picks; Enter typed with nothing highlighted looks
  * the text up as a code, which covers slow readers and codes shorter than a burst.
  */
-export function VariantSearch({ inputRef, onPick, onCode }: Readonly<{
+export function VariantSearch({ inputRef, onPick, onCode, branchId = null }: Readonly<{
+  /** The branch whose warehouse the units are read from. */
+  branchId?: string | null;
   inputRef: RefObject<HTMLInputElement | null>;
   onPick: (variant: SaleVariantJson) => void;
   onCode: (code: string) => void;
@@ -36,7 +38,7 @@ export function VariantSearch({ inputRef, onPick, onCode }: Readonly<{
     const timer = setTimeout(() => setAsked(query), searchPauseMs);
     return () => clearTimeout(timer);
   }, [query, asked]);
-  const search = useQuery({ ...variantSearchQuery(asked), enabled: asked !== "" });
+  const search = useQuery({ ...variantSearchQuery(asked, branchId), enabled: asked !== "" });
 
   // Only the answer to the text on screen is shown; results already read stay through a failed re-read.
   const found = query && asked === query ? search.data : undefined;

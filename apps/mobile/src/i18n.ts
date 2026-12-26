@@ -16,6 +16,7 @@ import { translations as storeAppearanceTranslations } from '@mobile/features/st
 import { translations as whatsappTranslations } from '@mobile/features/whatsapp/presentation/translations';
 import { translations as noticeTranslations } from '@mobile/features/notifications/presentation/translations';
 import { translations as paymentReaderTranslations } from '@mobile/features/payment-reader/presentation/translations';
+import { translations as branchTranslations } from '@mobile/features/branches/presentation/translations';
 import { translations as printTranslations } from '@mobile/features/printing/presentation/translations';
 
 const i18n = createInstance();
@@ -33,6 +34,7 @@ const resources = {
     ...orderDiscountTranslations.es,
     ...productTranslations.es,
     ...printTranslations.es,
+    ...branchTranslations.es,
     ...deliverySettingsTranslations.es,
     ...catalogTranslations.es,
     ...storeAppearanceTranslations.es,
@@ -51,6 +53,7 @@ const resources = {
     ...orderDiscountTranslations['pt-BR'],
     ...productTranslations['pt-BR'],
     ...printTranslations['pt-BR'],
+    ...branchTranslations['pt-BR'],
     ...deliverySettingsTranslations['pt-BR'],
     ...catalogTranslations['pt-BR'],
     ...storeAppearanceTranslations['pt-BR'],

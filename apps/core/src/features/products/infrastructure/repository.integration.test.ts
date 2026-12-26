@@ -6,9 +6,8 @@ import type { CreateInput } from "@core/src/features/products/application/create
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
-import { seedProduct, deleteSeededProducts, seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, seedMainWarehouse, mainWarehouseId } from "@core/src/features/products/infrastructure/product-seed";
 import { createTestCompanyWithSeller, deleteTestSeller, testSellerOf } from "@core/tests/support/test-seller";
-import { findMainWarehouseId } from "@core/src/features/products/infrastructure/stock-movements";
 
 test("product persistence is atomic, isolated, and constrained", async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
@@ -30,15 +29,16 @@ test("product persistence is atomic, isolated, and constrained", async () => {
   let companyAProductId: ProductId | undefined;
   let foreignVariantId: VariantId | undefined;
   const { prisma, withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
-  const { productRepository } = await import("@core/src/features/products/infrastructure/repository");
+  const { productRepositoryIn } = await import("@core/src/features/products/infrastructure/repository");
+  const { productRepository, mainStock } = await import("@core/tests/support/main-stock");
   const { createProduct } = await import("@core/src/features/products/application/create");
   const { getProduct } = await import("@core/src/features/products/application/get");
   const { productCreateDependencies, productGetDependencies } = await import("@core/src/features/products/product-editing");
-  await expect(productRepository.get(randomUUID() as ProductId)).resolves.toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  await expect(productRepositoryIn([]).get(randomUUID() as ProductId)).resolves.toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
   const newDeps = (companyId: string) => ({ ...productCreateDependencies(companyId), findImages: async (ids: readonly ImageId[]) => ok(new Set((await prisma.image.findMany({ where: { id: { in: [...ids] } }, select: { id: true } })).map((row) => row.id as ImageId))), newId: randomUUID, clock: () => new Date("2026-09-24T00:00:00.000Z"), publishProductPhotosAdded: async () => ok(undefined) });
-  const create = (companyId: string, input: CreateInput, overrides: Partial<ReturnType<typeof newDeps>> = {}) => createProduct(input, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, { ...newDeps(companyId), ...overrides });
-  const detail = (id: ProductId, resolveImages: typeof productGetDependencies.resolveImages = async () => ok({ images: [], failures: [] })) => getProduct(id, { ...productGetDependencies, resolveImages });
-  const base = (sku?: string): CreateInput => ({ name: "Camisa", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 19.99, purchasePrice: 0, ...(sku === undefined ? {} : { sku }), initialStock: 4 }] });
+  const create = async (companyId: string, input: Omit<CreateInput, "warehouseId">, overrides: Partial<ReturnType<typeof newDeps>> = {}) => createProduct({ ...input, warehouseId: (await mainStock()).warehouseId }, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, { ...newDeps(companyId), ...overrides });
+  const detail = async (id: ProductId, resolveImages: ReturnType<typeof productGetDependencies>["resolveImages"] = async () => ok({ images: [], failures: [] })) => getProduct(id, { ...productGetDependencies((await mainStock()).scope), resolveImages });
+  const base = (sku?: string): Omit<CreateInput, "warehouseId"> => ({ name: "Camisa", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 19.99, purchasePrice: 0, ...(sku === undefined ? {} : { sku }), initialStock: 4 }] });
   try {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompanyWithSeller({ data: { id, name: id, country: "PE" } }));
     await withTenantIsolation(companyB, async () => await prisma.image.create({ data: { id: imageId, storageKey: "image" } }));
@@ -119,14 +119,14 @@ test("product persistence is atomic, isolated, and constrained", async () => {
       await expect(prisma.productPhoto.create({ data: { productId, imageId, position: 0 } })).rejects.toThrow(/ProductPhoto_companyId_imageId_fkey/);
       await expect(prisma.productVariant.create({ data: { id: variantId, productId: foreignProductId!, combinationKey: randomUUID(), salePrice: 1, qrCode: randomUUID(), status: "active" } })).rejects.toThrow(/ProductVariant_companyId_productId_fkey/);
       await seedMainWarehouse();
-      const warehouseId = (await findMainWarehouseId("write_stock"))!;
+      const warehouseId = await mainWarehouseId();
       await expect(prisma.warehouseStock.create({ data: { warehouseId, variantId: foreignVariantId!, quantity: 1n } })).rejects.toThrow(/WarehouseStock_companyId_variantId_fkey/);
     });
   } finally {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({ where: { companyId: id } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id } });
     });
@@ -159,7 +159,7 @@ async function withSeededVariants(run: (ctx: { mine: { id: string; qrCode: strin
   } finally {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id } });
     });

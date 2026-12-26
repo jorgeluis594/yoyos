@@ -130,7 +130,7 @@ test("edit products from the private form, preserve unchanged data, and enforce 
         await prisma.productOption.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.product.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.image.deleteMany({ where: { companyId: user.companyId! } });
-        await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
+        await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
       });
     }
   }

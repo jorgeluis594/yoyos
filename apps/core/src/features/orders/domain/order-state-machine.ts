@@ -1,3 +1,5 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { OrderBilling } from "@shared/orders-billing";
 import { parseOrderNumber, type OrderNumber, type OrderBuyer } from "@core/src/features/orders/domain/checkout";
 import { add, compare, currencies, isCurrency, subtract, type Currency, type Money } from "@shared/money";
@@ -57,6 +59,8 @@ export type OrderAggregate = Readonly<{
   number: OrderNumber;
   id: OrderId;
   companyId: CompanyId;
+  /** The branch it was sold in; fixed at creation. */
+  branchId: BranchId;
   /** null only for catalog orders, which have no creating user. */
   sellerId: UserId | null;
   fromCatalog: boolean;
@@ -88,6 +92,8 @@ export type OrderAggregate = Readonly<{
   stockDeducted: boolean;
   /** Time of the first stock deduction, kept when a cancelled order's stock is restored: `stockDeducted` implies it, not the converse. */
   stockDeductedAt: Date | null;
+  /** The warehouse the stock was deducted from, set by the first deduction; `stockDeducted` implies it. */
+  stockWarehouseId: WarehouseId | null;
   itemsTotal: Money;
   /** null: no price agreed (only paid at destination); never zero. */
   deliveryCost: Money | null;
@@ -127,7 +133,7 @@ export type CancelledOrder = OrderAggregate & Readonly<{ cancelled: true; cancel
 export type AggregateValidationError = Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH"; message: string }>;
 export type CancellationDomainError = AggregateValidationError | Readonly<{ code: "INVALID_TRANSITION"; message: string }>;
 export type CancellationPlan = Readonly<{ nextOrder: CancelledOrder; emitOrderCancelled: boolean }>;
-export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId; number: OrderNumber; scheduledDispatchDate?: DispatchDate }>;
+export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId; number: OrderNumber; branchId: BranchId; scheduledDispatchDate?: DispatchDate }>;
 export type BuildPendingCatalogOrderInput = Omit<BuildPendingOrderInput, "sellerId">;
 export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate" | "deliveryTransitDays">;
 export type FulfillmentChange = Pick<OrderAggregate, "deliveryStatus" | "shippedAt" | "deliveredAt" | "completedAt">;
@@ -148,19 +154,19 @@ export function buildPendingCatalogOrder(input: BuildPendingCatalogOrderInput): 
   return newPendingOrder({ ...input, sellerId: null }, true);
 }
 
-function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "number" | "scheduledDispatchDate">, fromCatalog: boolean): Result<OrderAggregate, BuildOrderError> {
+function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "number" | "branchId" | "scheduledDispatchDate">, fromCatalog: boolean): Result<OrderAggregate, BuildOrderError> {
   if (!parseOrderNumber(input.number).success) return err({ code: "INVALID_ORDER", message: "Invalid order number" });
   const built = buildOrder(input);
   if (!built.success) return built;
   const snapshot = built.data;
   if (snapshot.total.amount <= 0) return err({ code: "INVALID_ORDER", message: "The products must charge something" });
   const zero: Money = { amount: 0, currency: snapshot.total.currency };
-  return ok({ number: input.number, id: snapshot.id, companyId: snapshot.companyId, sellerId: snapshot.sellerId,
+  return ok({ number: input.number, id: snapshot.id, companyId: snapshot.companyId, branchId: input.branchId, sellerId: snapshot.sellerId,
     buyer: snapshot.customer.kind === "contact" ? { contactId: snapshot.customer.contactId, name: snapshot.customer.name, phone: snapshot.customer.phone }
       : snapshot.customer.kind === "buyer" ? { contactId: null, name: snapshot.customer.name, phone: snapshot.customer.phone } : null,
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
     createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
-    payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+    payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
     itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, taxSubmissionLock: null, billing: null, buyerContact: null });
 }
 

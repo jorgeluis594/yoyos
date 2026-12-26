@@ -5,11 +5,12 @@ import type { OrderId } from "@core/src/features/orders";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { StockMovementId, StockMovementKind } from "@core/src/features/products/domain/stock-movement";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 export type MovementVariant = Readonly<{ id: VariantId; productId: ProductId; productName: string; optionValues: readonly string[]; status: string; productHidden: boolean }>;
 export type StoredMovementRow = Readonly<{
   id: StockMovementId; createdAt: Date; kind: StockMovementKind; variant: MovementVariant; quantity: number; resultingStock: number;
-  orderId: OrderId | null; userId: UserId | null; note: string | null;
+  orderId: OrderId | null; userId: UserId | null; note: string | null; warehouseId: WarehouseId;
 }>;
 export type MovementCriteria = Readonly<{ variantId: VariantId | null; kind: StockMovementKind | null; page: number; pageSize: number }>;
 export type OrderSource = "catalog" | "whatsapp" | "manual" | "in_store";
@@ -22,6 +23,8 @@ export type MovementActor = Readonly<{ kind: "user"; userId: UserId; name: strin
 export type StockMovementView = Readonly<{
   id: StockMovementId; createdAt: Date; kind: StockMovementKind; saleOrigin: OrderSource | null; variant: MovementVariant;
   quantity: number; resultingStock: number; note: string | null; actor: MovementActor; order: Readonly<{ id: OrderId; number: number }> | null;
+  /** The resulting stock is this warehouse's. */
+  warehouseId: WarehouseId;
 }>;
 export type StockMovementPage = Readonly<{ items: readonly StockMovementView[]; page: number; pageSize: number; total: number; variant: MovementVariant | null }>;
 
@@ -66,7 +69,7 @@ export async function listStockMovements(input: ListStockMovementsInput, access:
     const order = row.orderId ? orders.data.get(row.orderId) : undefined;
     const actor = describeMovementActor(row, order, names.data);
     return { id: row.id, createdAt: row.createdAt, kind: row.kind, saleOrigin: row.kind === "sale" && order ? order.source : null, variant: row.variant,
-      quantity: row.quantity, resultingStock: row.resultingStock, note: row.note, actor, order: row.orderId && order ? { id: row.orderId, number: order.number } : null };
+      quantity: row.quantity, resultingStock: row.resultingStock, note: row.note, warehouseId: row.warehouseId, actor, order: row.orderId && order ? { id: row.orderId, number: order.number } : null };
   });
   if (items.some((item, index) => item.actor.kind === "none" && read.data.rows[index]!.kind !== "sale" && read.data.rows[index]!.userId))
     return err({ code: "INVALID_STORED_DATA", message: "A movement's user is missing" });

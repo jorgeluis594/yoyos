@@ -8,11 +8,12 @@ import { findSkuOwner } from "@core/src/features/products/infrastructure/product
 import { readAssistantProductCategories } from "@core/src/features/products/infrastructure/assistant-categories";
 import { lockProduct, readProductInSnapshot } from "@core/src/features/products/infrastructure/repository";
 import { findForAssistant } from "@core/src/features/products/application/find-for-assistant";
+import { mainStock } from "@core/tests/support/main-stock";
 
 const company = randomUUID();
 const productId = randomUUID();
 const images = [randomUUID(), randomUUID(), randomUUID()];
-const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot, readCategories: readAssistantProductCategories };
+const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: async (id: Parameters<typeof readProductInSnapshot>[0]) => readProductInSnapshot(id, (await mainStock()).scope), readCategories: readAssistantProductCategories };
 
 beforeAll(async () => {
   await withTenantIsolation(company, async () => {
@@ -28,7 +29,7 @@ afterAll(async () => {
   await withTenantIsolation(company, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany({});
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: company } });
   });
   await systemPrisma.$disconnect();
@@ -70,7 +71,8 @@ test("Ver producto by id and by SKU stays at 12 statements with photos", async (
 });
 
 test("a form save and a variant action do not read photo sources", async () => {
-  const statements = await statementsOf(() => withTenantIsolation(company, () => withinTransaction(async () => lockProduct(productId as ProductId))));
+  const { scope } = await withTenantIsolation(company, mainStock);
+  const statements = await statementsOf(() => withTenantIsolation(company, () => withinTransaction(async () => lockProduct(productId as ProductId, scope))));
   expect(statements.filter((text) => /"storageKey"|"sourceUrl"/.test(text))).toEqual([]);
   expect(statements.some((text) => /"ProductPhoto"/.test(text))).toBe(true);
 });

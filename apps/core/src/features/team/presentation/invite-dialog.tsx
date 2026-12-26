@@ -2,8 +2,9 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { apiErrorResponseSchema, type ApiErrorCode } from "@shared/contracts/registration";
-import { invitePersonResponseSchema, type InvitePersonRequest, type TeamMember, type TeamRole } from "@shared/contracts/team";
+import { invitePersonResponseSchema, type InvitePersonRequest, type TeamMember, type TeamPlaceCatalog, type TeamRole } from "@shared/contracts/team";
 import { inDoubt, jsonBody, requestJson, RequestError } from "@core/app/lib/request";
+import { initialPlaces, missingPlaces, PlacesField, placesOfRole } from "./places-field";
 import { RoleOptions } from "./role-options";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -15,6 +16,7 @@ import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 type Found = Pick<TeamMember, "id" | "name" | "active">;
 type Props = Readonly<{
   language: "es" | "pt";
+  places: TeamPlaceCatalog | null;
   onClose: () => void;
   onSent: (email: string, emailSent: boolean) => void;
   onReload: () => void;
@@ -29,10 +31,12 @@ export function teamErrorCode(error: unknown): ErrorCode {
 }
 const problemKey = (code: ErrorCode) => code === "INVITATION_LIMIT_REACHED" ? "team.limitReached" : code === "IN_DOUBT" ? "team.inDoubt" : "team.notSaved";
 
-export function InviteDialog({ language, onClose, onSent, onReload, onReactivate }: Props) {
+export function InviteDialog({ language, places, onClose, onSent, onReload, onReactivate }: Props) {
   const { t } = useTranslation();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<TeamRole>("seller");
+  const [chosen, setChosen] = useState(() => initialPlaces(places, undefined, true));
+  const [unchosen, setUnchosen] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const [problem, setProblem] = useState<ErrorCode | null>(null);
   const [found, setFound] = useState<Found | null>(null);
@@ -50,7 +54,8 @@ export function InviteDialog({ language, onClose, onSent, onReload, onReactivate
     event.preventDefault();
     if (sending) return;
     setInvalid(false); setProblem(null); setFound(null);
-    invite.mutate({ email, role, language }, {
+    if (missingPlaces(places, role, chosen)) { setUnchosen(true); return; }
+    invite.mutate({ email, role, language, ...placesOfRole(role, chosen) }, {
       onSuccess: (answer) => {
         if (answer.status === "invited") onSent(answer.invitation.email, answer.emailSent);
         else setFound(answer.member);
@@ -68,7 +73,7 @@ export function InviteDialog({ language, onClose, onSent, onReload, onReactivate
     onConfirm={onClose} onCancel={() => setDiscarding(false)} />;
 
   return <Dialog open onOpenChange={(next) => { if (!next) requestClose(); }}>
-    <DialogContent closeLabel={t("team.close")} aria-describedby={undefined}>
+    <DialogContent closeLabel={t("team.close")} aria-describedby={undefined} className="max-h-[90dvh] overflow-y-auto">
       <DialogHeader><DialogTitle>{t("team.invite")}</DialogTitle></DialogHeader>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field invalid={invalid}>
@@ -77,7 +82,8 @@ export function InviteDialog({ language, onClose, onSent, onReload, onReactivate
             onChange={(event) => { setEmail(event.target.value); setInvalid(false); setFound(null); setProblem(null); }} />
           {invalid && <FieldError id="invite-email-error">{t("team.invalidEmail")}</FieldError>}
         </Field>
-        <RoleOptions value={role} disabled={sending} onChange={setRole} />
+        <RoleOptions value={role} disabled={sending} offerKeeper={places !== null} onChange={(next) => { setRole(next); setUnchosen(false); }} />
+        <PlacesField catalog={places} role={role} value={chosen} who={t("team.thisPerson")} invalid={unchosen} disabled={sending} onChange={setChosen} />
         {found && <Alert role="alert" className="flex flex-col items-start gap-2">
           <AlertDescription>{t(found.active ? "team.alreadyInTeam" : "team.alreadyDeactivated", { name: found.name })}</AlertDescription>
           {!found.active && <Button type="button" variant="outline" className="min-h-touch" onClick={() => onReactivate(found)}>{t("team.reactivate")}</Button>}

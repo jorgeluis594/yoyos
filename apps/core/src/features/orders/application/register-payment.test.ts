@@ -9,6 +9,7 @@ import { registerPayment, type RegisterPaymentDependencies } from "@core/src/fea
 import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1) as CompanyId;
@@ -18,7 +19,7 @@ const input = { orderId, paymentId: id(3) as PaymentId, amount: { amount: 10, cu
   choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
 
 function pendingOrder(price = 10) {
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: orderId, companyId, sellerId: context.userId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: orderId, companyId, sellerId: context.userId, customer: { kind: "general_public" },
     createdAt: new Date("2026-09-29T12:00:00Z"), items: [{ id: id(4) as OrderItemId, variantId: id(5) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: price, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid test order");
@@ -40,7 +41,7 @@ function fixture(outcome: DeductionOutcome, initial = pendingOrder(), stock: unk
     saveCompletion: async () => { throw new Error("Undelivered order cannot be completed"); },
     settleUnreviewedChanges: async () => { throw new Error("Only a completing payment settles the changes"); },
     publishPaymentConfirmed: async (event) => { events.push(event); order.push("publish"); return ok(outcome); },
-    findVariantStock: async () => ok(new Map([[variantId, stock]])),
+    findVariantStock: async (due) => ok(new Map(due.map((order) => [order.id, new Map([[variantId, stock]])]))),
     clock: () => new Date("2026-09-30T12:00:00Z"),
   };
   return { deps, events, saved, order };
@@ -55,7 +56,7 @@ test("records a covering payment with short stock and returns the waiting order"
 });
 
 test("records a covering payment with enough stock and returns the deducted order", async () => {
-  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") });
+  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never });
   expect(await registerPayment(input, context, f.deps)).toMatchObject({ success: true, data: { order: { stockDeducted: true }, stockDue: null } });
 });
 

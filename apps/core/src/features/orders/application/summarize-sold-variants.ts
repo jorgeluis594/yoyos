@@ -7,8 +7,8 @@ import type { SalesReadFailure, SalesWindow } from "@core/src/features/orders/ap
 export type SoldVariant = Readonly<{ variantId: string; currency: Currency; units: number; amount: Money }>;
 export type CurrencySoldTotals = Readonly<{ currency: Currency; orders: number; units: number; amount: Money }>;
 export type SoldVariantsSummary = Readonly<{ variants: readonly SoldVariant[]; currencies: readonly CurrencySoldTotals[] }>;
-/** `variantIds` narrows `variants`, never `currencies`: the totals of the whole window are the denominator of every share. */
-export type SummarizeSoldVariantsInput = Readonly<{ window: SalesWindow; variantIds?: readonly string[] }>;
+/** `variantIds` narrows `variants`, never `currencies`: the totals of the whole window are the denominator of every share. `branchId` narrows both to one branch. */
+export type SummarizeSoldVariantsInput = Readonly<{ window: SalesWindow; variantIds?: readonly string[]; branchId?: string }>;
 export type SummarizeSoldVariantsDependencies = Readonly<{
   readSoldVariants: (input: SummarizeSoldVariantsInput, companyId: CompanyId) => Promise<Result<SoldVariantsSummary, SalesReadFailure>>;
 }>;

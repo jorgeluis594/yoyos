@@ -10,9 +10,14 @@ export type TicketTexts = Readonly<{
 }>;
 export type TicketWording = Readonly<{ texts: TicketTexts; money: (amount: number) => string }>;
 
+/** The branch that sold, as far as the business filled it in. */
+export type TicketBranch = Readonly<{ name: string; address: string | null; phone: string | null }>;
+
 /** Everything the ticket prints, already formatted. The amount received and the change are not part of a sale, so they cannot appear. */
 export type TicketContent = Readonly<{
   document: PrintableSaleDocument;
+  /** Under the business name; empty without a branch. */
+  branchLines: readonly string[];
   payments: Readonly<{ title: string; lines: readonly Readonly<{ label: string; value: string }>[] }>;
   attendedBy: string | null;
 }>;
@@ -38,8 +43,9 @@ export function plainDocument(order: TicketOrder, companyName: string, { texts, 
   };
 }
 
-export function ticketContent(order: TicketOrder, sale: Readonly<{ document: PrintableSaleDocument; sellerName: string | null }>, { texts, money }: TicketWording): TicketContent {
+export function ticketContent(order: TicketOrder, sale: Readonly<{ document: PrintableSaleDocument; sellerName: string | null; branch?: TicketBranch | null }>, { texts, money }: TicketWording): TicketContent {
   const lines = order.payments.flatMap((payment) => payment.status === "confirmed"
     ? [{ label: payment.paymentMethod?.name ?? texts.kinds[payment.method], value: money(payment.amount.amount) }] : []);
-  return { document: sale.document, payments: { title: texts.payments, lines }, attendedBy: sale.sellerName ? fill(texts.attendedBy, { name: sale.sellerName }) : null };
+  const branchLines = sale.branch ? [sale.branch.name, sale.branch.address, sale.branch.phone].filter((value): value is string => !!value?.trim()) : [];
+  return { document: sale.document, branchLines, payments: { title: texts.payments, lines }, attendedBy: sale.sellerName ? fill(texts.attendedBy, { name: sale.sellerName }) : null };
 }

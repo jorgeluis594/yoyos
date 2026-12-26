@@ -6,6 +6,15 @@ import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmChe
 import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import type { WorkplaceAccess } from "@core/src/features/branches/composition";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { branches, saleBranch, saleStockScope, withMainStock } from "@core/src/features/branches/composition";
+import type { OrderPlace } from "@shared/contracts/branches";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
+import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import type { SalePlace } from "@core/src/features/orders/application/create-order";
 import { readDiscountLimit } from "@core/src/features/orders/application/read-discount-limit";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { randomUUID } from "node:crypto";
@@ -155,6 +164,8 @@ import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 
+const readOrderStock = orderStockReader(findVariantStock);
+
 async function orderTransaction<T, E extends AppError>(callback: () => Promise<Result<T, E>>, deliveryContext?: Readonly<{ orderId: string; userId: string }>, options?: TransactionOptions): Promise<Result<T, E | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   try {
     return await withinTransaction(callback, options);
@@ -188,18 +199,18 @@ export const WAITING_ORDERS_BUDGET_MS = 500;
 
 function emitStockEvent(event: StockEvent) {
   switch (event.kind) {
-    case "deducted": return afterTransactionCommit(() => log.info({ event: "order_stock_deducted", companyId: event.companyId, orderId: event.orderId, trigger: event.trigger,
+    case "deducted": return afterTransactionCommit(() => log.info({ event: "order_stock_deducted", companyId: event.companyId, warehouseId: event.warehouseId, orderId: event.orderId, trigger: event.trigger,
       itemCount: event.itemCount, durationMs: event.durationMs }, "order_stock_deducted"));
-    case "waiting": return afterTransactionCommit(() => log.info({ event: "order_stock_waiting", companyId: event.companyId, orderId: event.orderId, trigger: event.trigger,
+    case "waiting": return afterTransactionCommit(() => log.info({ event: "order_stock_waiting", companyId: event.companyId, warehouseId: event.warehouseId, orderId: event.orderId, trigger: event.trigger,
       shortItemCount: event.shortItemCount }, "order_stock_waiting"));
-    case "adjusted": return event.returnedUnits + event.deductedUnits + event.pendingLines === 0 ? undefined : afterTransactionCommit(() => log.info({ event: "order_stock_adjusted", companyId: event.companyId, orderId: event.orderId, trigger: event.trigger,
+    case "adjusted": return event.returnedUnits + event.deductedUnits + event.pendingLines === 0 ? undefined : afterTransactionCommit(() => log.info({ event: "order_stock_adjusted", companyId: event.companyId, warehouseId: event.warehouseId, orderId: event.orderId, trigger: event.trigger,
       returnedUnits: event.returnedUnits, deductedUnits: event.deductedUnits, pendingLines: event.pendingLines, durationMs: event.durationMs }, "order_stock_adjusted"));
     case "skipped_invalid": return log.error({ event: "stock_deduction_failed", companyId: event.companyId, orderId: event.orderId, trigger: "product_stock_increased",
       stage: "load_order", errorCode: "INVALID_STORED_DATA" }, "stock_deduction_failed");
   }
 }
 
-export const deductDueStockDependencies: DeductDueStockDependencies = { loadStockOrders, lockOrdersSkipLocked, lockVariantStock, deductStockBulk, restoreStock: (lines, editor) => restoreStockBulk(lines, { kind: "order_edit", userId: editor }), saveLineDeductions, saveStockDeductions, listWaitingOrderIds,
+export const deductDueStockDependencies: DeductDueStockDependencies = { loadStockOrders, lockOrdersSkipLocked, lockVariantStock, deductStockBulk, restoreStock: (warehouseId, lines, editor) => restoreStockBulk(warehouseId, lines, { kind: "order_edit", userId: editor }), saveLineDeductions, saveStockDeductions, listWaitingOrderIds,
   limitStatementsToMs: (ms) => setLocalTimeouts({ statementTimeout: `${ms}ms`, lockTimeout: `${ms}ms` }),
   emit: emitStockEvent, waitingOrdersBatchSize: WAITING_ORDERS_BATCH_SIZE, waitingOrdersBudgetMs: WAITING_ORDERS_BUDGET_MS, clock: () => new Date() };
 
@@ -235,8 +246,8 @@ export const createStockPublisher = (registry: InTransactionRegistry<Transaction
 const publishStock = createStockPublisher(stockRegistry);
 
 /** Reported from the outcome once the savepoint has ended, so a rolled-back serving cannot lose it; warn when the budget ran out or serving failed. */
-function logServed(companyId: string, variantCount: number, outcome: ServeOutcome, durationMs: number) {
-  afterTransactionCommit(() => log[outcome.budgetExhausted || outcome.failed ? "warn" : "info"]({ event: "waiting_orders_served", companyId, variantCount,
+function logServed(companyId: string, warehouseId: WarehouseId, variantCount: number, outcome: ServeOutcome, durationMs: number) {
+  afterTransactionCommit(() => log[outcome.budgetExhausted || outcome.failed ? "warn" : "info"]({ event: "waiting_orders_served", companyId, warehouseId, variantCount,
     candidates: outcome.candidates, deducted: outcome.deducted, skippedLocked: outcome.skippedLocked, skippedInvalid: outcome.skippedInvalid,
     budgetExhausted: outcome.budgetExhausted, ...(outcome.failed ? { stage: outcome.failed.stage, errorCode: outcome.failed.errorCode } : {}), durationMs }, "waiting_orders_served"));
 }
@@ -245,7 +256,7 @@ export const publishStockEvent: typeof publishStock = (async (name: Parameters<t
   const started = performance.now();
   const result = await publishStock(name, payload);
   if (name === "product_stock_increased" && result.success)
-    logServed(payload.companyId, (payload as { variantIds: readonly unknown[] }).variantIds.length, result.data as ServeOutcome, Math.round(performance.now() - started));
+    logServed(payload.companyId, (payload as { warehouseId: WarehouseId }).warehouseId, (payload as { variantIds: readonly unknown[] }).variantIds.length, result.data as ServeOutcome, Math.round(performance.now() - started));
   return result;
 }) as typeof publishStock;
 
@@ -291,13 +302,10 @@ export const recoverStockDeductionsJob: ScheduledJobHandler = async ({ signal })
   return result.success ? ok(undefined) : err({ ...result.error, retryable: false });
 };
 
-/** Stock rows of these variants, read without lock; the quantities are validated by whoever uses them. */
-const readStock = findVariantStock;
-
 /** `stockDue` of orders returned after commit (void, reject, ship, deliver, cancel, aggregate reads): one stock read for all the due ones, none when nothing is due. */
 async function describeStockDue(found: readonly OrderAggregate[]): Promise<Result<ReadonlyMap<OrderId, StockDue | null>, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   try {
-    const described = await describeOrderStockDue(found, { readStock, inSnapshot: withinReadSnapshot });
+    const described = await describeOrderStockDue(found, { readStock: readOrderStock, inSnapshot: withinReadSnapshot });
     return described.success ? described : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: described.error.message });
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
@@ -306,17 +314,51 @@ async function describeStockDue(found: readonly OrderAggregate[]): Promise<Resul
   }
 }
 
-/** Stock of these variants with every quantity validated; one unreadable quantity fails the read instead of counting as zero. */
-async function readValidStock(variantIds: readonly VariantId[]): Promise<Result<VariantStock, ListDispatchQueueError>> {
-  const rows = await readStock(variantIds);
-  if (!rows.success) return err({ code: "PERSISTENCE_UNAVAILABLE", message: rows.error.message });
-  const stock = new Map<VariantId, NonNegativeInteger>();
-  for (const [variantId, raw] of rows.data) {
-    const quantity = parseStockQuantity(raw);
-    if (!quantity.success) return err({ code: "INVALID_ORDER", message: "Invalid stored stock quantity" });
-    stock.set(variantId, quantity.data);
+/** The branch and warehouse of an order, or `undefined` when they cannot be read: an order already written is answered without them. */
+async function describePlace(orderId: OrderId): Promise<OrderPlace | undefined> {
+  const places = await findOrderPlaces([orderId]);
+  const found = places.success ? places.data[0] : undefined;
+  if (!found) {
+    log.warn({ event: "order_place_unavailable", orderId, errorCode: places.success ? "INVALID_STORED_DATA" : places.error.code }, "order_place_unavailable");
+    return undefined;
   }
-  return ok(stock);
+  return { branch: found.branch, warehouse: found.warehouse };
+}
+
+/** The warehouses whose units a sale of this person reads: the one of the branch named, or all of theirs while none is chosen. */
+async function readSaleScope(branchId: BranchId | null, access: WorkplaceAccess) {
+  const workplaces = await branches.loadWorkplaces(access);
+  return workplaces.success ? saleStockScope(branchId, workplaces.data) : workplaces;
+}
+
+/** The warehouse a new chat order would leave from: the main branch's, wherever the person sells. */
+const readNewChatOrderStockScope = () => withMainStock(async ({ scope }) => ok(scope));
+
+/** The warehouse a saved order's lines take their stock from, whoever looks at it; a cancelled order still reads it, since the save is what refuses. */
+async function readOrderStockScope(orderId: OrderId, context: OrderAccess) {
+  const order = await getOrderAggregate(orderId, context, findOrderAggregate);
+  if (!order.success) return order;
+  const places = await findOrderPlaces([orderId]);
+  if (!places.success) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: places.error.message });
+  const warehouseId = places.data[0]?.stockWarehouseId;
+  return warehouseId ? ok([warehouseId] satisfies StockScope) : err({ code: "INVALID_STORED_DATA" as const, message: "The order has no warehouse" });
+}
+
+/** Stock of these variants with every quantity validated; one unreadable quantity fails the read instead of counting as zero. */
+async function readValidStock(warehouseIds: readonly WarehouseId[], variantIds: readonly VariantId[]): Promise<Result<ReadonlyMap<WarehouseId, VariantStock>, ListDispatchQueueError>> {
+  const rows = await findVariantStock(warehouseIds, variantIds);
+  if (!rows.success) return err({ code: "PERSISTENCE_UNAVAILABLE", message: rows.error.message });
+  const byWarehouse = new Map<WarehouseId, VariantStock>();
+  for (const [warehouseId, quantities] of rows.data) {
+    const stock = new Map<VariantId, NonNegativeInteger>();
+    for (const [variantId, raw] of quantities) {
+      const quantity = parseStockQuantity(raw);
+      if (!quantity.success) return err({ code: "INVALID_ORDER", message: "Invalid stored stock quantity" });
+      stock.set(variantId, quantity.data);
+    }
+    byWarehouse.set(warehouseId, stock);
+  }
+  return ok(byWarehouse);
 }
 
 const dispatchQueueDependencies: ListDispatchQueueDependencies = { inSnapshot: withinReadSnapshot, findDispatchCandidates, readStock: readValidStock,
@@ -339,8 +381,7 @@ async function readDispatchQueue(input: ListDispatchQueueInput, context: OrderAc
 /** Stock due and current-stock shortfall of full orders, in one snapshot with one stock read. */
 async function describeOrdersDispatchStock(found: readonly OrderAggregate[]) {
   try {
-    return await describeDispatchStock(found, { inSnapshot: withinReadSnapshot,
-      readStock: async (variantIds) => { const stock = await readValidStock(variantIds); return stock.success ? stock : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: stock.error.message }); } });
+    return await describeDispatchStock(found, { inSnapshot: withinReadSnapshot, readStock: readOrderStock });
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_describe_dispatch_stock", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_describe_dispatch_stock");
@@ -348,9 +389,21 @@ async function describeOrdersDispatchStock(found: readonly OrderAggregate[]) {
   }
 }
 
+// Selling names no warehouse yet: availability is the main branch's.
+const findMainSellableVariants = (ids: Parameters<typeof findSellableVariants>[1]) => withMainStock(({ scope }) => findSellableVariants(scope, ids));
+const findMainOfferedVariants = (ids: Parameters<typeof products.findOfferedVariants>[1]) => withMainStock(({ scope }) => products.findOfferedVariants(scope, ids));
+
+/** The warehouse a locked order not yet deducted takes its stock from. */
+const findOrderWarehouse: FulfillOrderDependencies["findOrderWarehouse"] = async (id) => {
+  const places = await findOrderPlaces([id]);
+  if (!places.success) return err({ code: "PERSISTENCE_UNAVAILABLE", message: places.error.message });
+  const warehouse = places.data[0]?.warehouse;
+  return warehouse ? ok(warehouse.id) : err({ code: "INVALID_STORED_DATA", message: "The order has no warehouse" });
+};
+
 /** One batched lookup per order; an unreadable stored variant is a persistence failure for the sale. */
 const findSellableOrderVariants: CreateOrderDependencies["findVariants"] = async (ids) => {
-  const found = await findSellableVariants(ids);
+  const found = await findMainSellableVariants(ids);
   return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message });
 };
 const pendingTransaction: CreateOrderDependencies["transaction"] = scopedOrderTransaction;
@@ -402,8 +455,8 @@ function forFulfillment<A extends unknown[], T>(operation: FulfillmentOperation,
 // Shipping and delivering deduct pending stock, so each deduction logs under the operation that asked for it, like set_order_delivery does.
 const fulfillmentDependenciesFor = (operation: FulfillmentOperation): FulfillOrderDependencies => ({ transaction: fulfillmentTransaction, findOrderForUpdate,
   saveFulfillment, settleUnreviewedChanges, clock: () => new Date(),
-  lockVariantStock: forFulfillment(operation, lockVariantStock, "lock_stock"), deductStockBulk: forFulfillment(operation, deductStockBulk, "deduct_stock"),
-  saveStockDeduction: (id, companyId, at) => saveStockDeduction(id, companyId, at, operation) });
+  findOrderWarehouse, lockVariantStock: forFulfillment(operation, lockVariantStock, "lock_stock"), deductStockBulk: forFulfillment(operation, deductStockBulk, "deduct_stock"),
+  saveStockDeduction: (id, companyId, at, warehouseId) => saveStockDeduction(id, companyId, at, warehouseId, operation) });
 
 export async function setConfiguredOrderDelivery(input: SetDeliveryInput, context: OrderAccess) {
   const started = performance.now();
@@ -440,7 +493,7 @@ export async function setConfiguredOrderDelivery(input: SetDeliveryInput, contex
     readOptionDispatch: (companyId, optionId) => { observed.stage = "read_option_dispatch"; return deliverySettings.readOptionDispatch(companyId, optionId); },
     rememberOrderDetails: (details) => { observed.stage = "remember_customer_details"; return customerCapabilities.rememberOrderDetails(details); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return publishStockEvent("order_delivery_changed", payload); },
-    findVariantStock,
+    findVariantStock: readOrderStock,
   });
   const durationMs = Math.round(performance.now() - started);
   if (result.success) {
@@ -480,6 +533,17 @@ function reportNewOrderCustomer(event: CreateCustomerEvent) {
   afterTransactionCommit(() => log.info({ event: "customer_resolved", companyId, orderNumber: event.orderNumber, customerId: event.customerId,
     outcome: event.outcome, source: event.source }, "customer_resolved"));
 }
+const mainBranchId = async (companyId: CompanyId, stage: string) => map(await branches.mainBranch(companyId, stage), (branch) => branch.id);
+
+/** Joins the creation's transaction. A catalog order and a WhatsApp one have no person, so they take the main branch too. */
+const resolveSaleBranch: CreateOrderDependencies["resolveSaleBranch"] = async (place: SalePlace, access) => {
+  if (place.kind === "register") return ok(place.branchId);
+  if (place.kind === "main") return mainBranchId(access.companyId, "create_order");
+  const workplaces = await branches.loadWorkplaces({ companyId: access.companyId, userId: access.userId, permissions: place.permissions, features: place.features });
+  if (!workplaces.success) return workplaces;
+  return map(saleBranch(place.branchId, workplaces.data), (branch) => branch.id);
+};
+
 const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCustomerForOrder, settleTypedCustomer: customers.settleTypedCustomer,
   rememberOrderDetails: customers.rememberOrderDetails, reportCustomer: reportNewOrderCustomer };
 
@@ -491,7 +555,7 @@ export async function createConfiguredOrder(input: CreateCompleteOrderInput, con
     setDelivery: (delivery, access) => setConfiguredOrderDelivery(delivery, access),
     findPaymentMethodsForPayments,
     recordPayment: async (payment, access) => logExceededBalance(await recordPayment(payment, access, {
-      findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() }),
+      findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() }),
       "create_order", payment, access),
     ship: orders.ship,
     deliver: orders.deliver,
@@ -726,7 +790,8 @@ async function createConfiguredCatalogOrder(input: CreateCatalogOrderInput, acce
       if (found.success) return found;
       return err({ code: found.error.code === "PERSISTENCE_UNAVAILABLE" ? found.error.code : "INVALID_STORED_DATA" as const, message: found.error.message });
     },
-    findOfferedVariants: products.findOfferedVariants,
+    findOfferedVariants: findMainOfferedVariants,
+    mainBranchId: (companyId) => mainBranchId(companyId, "create_catalog_order"),
     allocateNumber: allocateOrderNumber,
     saveCatalogOrder: async (order) => {
       const saved = await savePendingOrder(order);
@@ -821,8 +886,8 @@ export async function editConfiguredOrder(input: EditOrderInput, access: Selling
       if (found.success) observed.previous = found.data;
       return found;
     },
-    findSellableVariants: (ids) => { observed.stage = "resolve_variants"; return findSellableVariants(ids); },
-    findOfferedVariants: (ids) => { observed.stage = "resolve_variants"; return products.findOfferedVariants(ids); },
+    findSellableVariants: (ids) => { observed.stage = "resolve_variants"; return findMainSellableVariants(ids); },
+    findOfferedVariants: (ids) => { observed.stage = "resolve_variants"; return findMainOfferedVariants(ids); },
     findAddition: (id, companyId, additionId) => { observed.stage = "find_addition"; return findOrderAddition(id, companyId, additionId); },
     saveAddition: (id, companyId, itemId, additionId) => { observed.stage = "save_items"; return saveOrderAddition(id, companyId, itemId, additionId); },
     findVariantPricing: (ids) => { observed.stage = "resolve_variants"; return findVariantPricing(ids); },
@@ -854,8 +919,8 @@ export async function editConfiguredOrder(input: EditOrderInput, access: Selling
     saveDispatchSchedule: (id, companyId, change) => { observed.stage = "save_dispatch"; return saveDispatchSchedule(id, companyId, change); },
     readOptionDispatch: (companyId, optionId) => { observed.stage = "read_option_dispatch"; return deliverySettings.readOptionDispatch(companyId, optionId); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return timed(() => publishStockEvent("order_edited", payload), (ms) => { observed.deductStockMs = ms; }); },
-    publishStockIncreased: (variantIds) => { observed.stage = "restock"; return publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }); },
-    findVariantStock,
+    publishStockIncreased: (warehouseId, variantIds) => { observed.stage = "restock"; return publishStockEvent("product_stock_increased", { companyId: access.companyId, warehouseId, variantIds }); },
+    findVariantStock: readOrderStock,
     newItemId: () => randomUUID() as OrderItemId,
     setVerdictsForEdit,
     saveSellerActedAt,
@@ -914,7 +979,7 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
     findChatPendingsForUpdate,
     findMessageChanges,
     findLaterChanges,
-    findSellableVariants,
+    findSellableVariants: findMainSellableVariants,
     saveItemChanges: saveOrderItemChanges,
     saveChatPendings,
     markMessageUndone,
@@ -933,7 +998,7 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
 /** The review of an order, read from one snapshot. The web loader, the review route and the answer of an undo all call it. */
 function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess) {
   return loadOrderReview(input, access, { inSnapshot: withinReadSnapshot, findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); }, findOrderChanges, findChatPendings, findLatestChatOrder, findTraceQuotes,
-    findSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
 }
 
 /** The photos of an order's lines, a seller read as the detail's. */
@@ -956,10 +1021,10 @@ async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, acce
     ...orderDiscountDependencies,
     transaction: (companyId, work) => producerTransaction(companyId, work),
     findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
-    findSellableVariants, findVariantPricing, findProductIdsOfVariants, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
+    findSellableVariants: findMainSellableVariants, findVariantPricing, findProductIdsOfVariants, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
     publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
-    publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }),
-    findVariantStock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, warehouseId, variantIds }),
+    findVariantStock: readOrderStock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
   if (confirmed.success) afterTransactionCommit(() => log.info({ event: "order_review_confirmed", companyId: access.companyId, orderId: input.orderId, reviewId: input.reviewId, userId: access.userId,
     origin: input.origin, correctedItems: input.corrections.length, shownChanges: input.loaded.changeIds.length, doubtfulShown: confirmed.data.doubtfulShown, pointsAcknowledged: confirmed.data.pointsAcknowledged, repricedLines: confirmed.data.repricedLines, changedMeanwhile: confirmed.data.changedMeanwhile.length, linkAction: input.linkAction?.action ?? null }, "order_review_confirmed"));
   return confirmed;
@@ -994,7 +1059,9 @@ async function lineCatalog(order: Pick<OrderAggregate, "id" | "items" | "cancell
   Promise<Readonly<Record<string, Readonly<{ stock: number }>>> | null> {
   if (productsLocked(order)) return null;
   const variantIds = order.items.map((item) => item.variantId);
-  const stock = await findSellableVariantStock(variantIds);
+  // The stock of the order's own warehouse, whoever looks at it.
+  const warehouse = await findOrderWarehouse(order.id);
+  const stock = warehouse.success ? await findSellableVariantStock([warehouse.data], variantIds) : warehouse;
   if (!stock.success) {
     log.warn({ event: "order_line_catalog_unavailable", orderId: order.id, entryPoint, errorCode: stock.error.code, variantCount: variantIds.length }, "order_line_catalog_unavailable");
     return null;
@@ -1024,7 +1091,7 @@ export const orders = {
       ...orderDiscountDependencies,
       transaction: producerTransaction, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
       saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed, ...checkoutCustomerDependencies,
-      saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock,
+      saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock: readOrderStock,
       getStoreSettings: deliverySettings.getForCompany, resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
     }));
     if (!result.success) {
@@ -1157,7 +1224,7 @@ export const orders = {
   },
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
     registerImmediateSale(input, context, { ...orderDiscountDependencies, transaction: immediateTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
+      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
   registerPayment: async (input: Parameters<typeof registerPayment>[0], context: Parameters<typeof registerPayment>[1]) => {
@@ -1166,7 +1233,7 @@ export const orders = {
     const markUpdated: typeof updatePayment = async (...args) => { const result = await updatePayment(...args); if (result.success) applied = true; return result; };
     const result = logPaymentMethodNotFound(await registerPayment(input, context, { transaction: paymentTransaction, findOrderForUpdate, findPaymentMethodsForPayments,
       savePayment: markSaved, updatePayment: markUpdated, saveCompletion, settleUnreviewedChanges,
-      publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() }), input, context);
+      publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() }), input, context);
     if (result.success) {
       const { order, stockDue } = result.data;
       const stockStatus = order.stockDeducted ? "deducted" : stockDue?.kind ?? "not_due";
@@ -1223,14 +1290,18 @@ export const orders = {
   readDiscountLimit: (access: Pick<SellingAccess, "discountAuthority">) => readDiscountLimit(access, orderDiscountDependencies),
   create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
     createOrder(input, context, { ...orderDiscountDependencies, transaction: pendingTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
+      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   /** The sale catalog with regular prices and the active promotions of each product. */
-  searchProducts: (search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
-    readSaleCatalog(() => searchSaleCatalog(search, variantIds, filter), orderDiscountDependencies),
+  searchProducts: (scope: StockScope, search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
+    readSaleCatalog(() => searchSaleCatalog(scope, search, variantIds, filter), orderDiscountDependencies),
   /** The picker of the app: offered products only, each with its photo, its regular prices and its active promotions. */
-  searchPickerProducts: (query: PickerCatalogQuery) => readSaleCatalog(() => products.readPickerCatalog(query), orderDiscountDependencies),
+  searchPickerProducts: (scope: StockScope, query: PickerCatalogQuery) => readSaleCatalog(() => products.readPickerCatalog(scope, query), orderDiscountDependencies),
+  readSaleScope,
+  readOrderStockScope,
+  readNewChatOrderStockScope,
+  describePlace,
   findSalePrices: (ids: readonly VariantId[]) => readSaleVariantPrices(ids, { ...orderDiscountDependencies, findVariantPricing, findProductIdsOfVariants }),
   /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */
   findVariantPricing,
@@ -1318,6 +1389,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   },
   findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
   allocateNumber: () => allocateOrderNumber(getCompanyId() as CompanyId),
+  mainBranchId: () => mainBranchId(getCompanyId() as CompanyId, "apply_chat_message"),
   saveNewOrder: (order, link) => savePendingOrder(order, link),
   saveItemChanges: saveChatItemChanges,
   recordOrderMessage: recordProcessedMessage,
@@ -1375,7 +1447,7 @@ export const chatMessageDeadLetterHandler = createChatMessageDeadLetterHandler(c
 
 /** Wallet matching. The read-payment capabilities run in the caller's tenant transaction; the lazy wrappers keep module load free of repository access. */
 const confirmWalletPaymentDependencies = (): ConfirmWalletPaymentDependencies => ({ findOrderForUpdate, consumeWalletPayment: (id, since, consumedAt) => walletPaymentReads.consumeWalletPayment(id, since, consumedAt),
-  findSingleWalletOfProvider, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock: () => new Date() });
+  findSingleWalletOfProvider, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() });
 const confirmWalletPaymentStep: ConfirmWithWalletPaymentDependencies["confirm"] = (input) => confirmWalletPayment(input, confirmWalletPaymentDependencies());
 const walletMatchLimits = readWalletMatchLimits(process.env);
 const matchWalletPaymentDependencies: MatchWalletPaymentDependencies = { transaction: producerTransaction,

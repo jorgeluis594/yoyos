@@ -4,6 +4,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 /** Test-only database fixture of the invoicing integration tests: companies with a product, paid orders and their cleanup. */
 export const sentinel = "factpro-sentinel-token-5d4c3b";
@@ -52,7 +53,7 @@ export async function newOrder(company: Company, options: Readonly<{ total?: num
   const quantity = options.quantity ?? 1;
   const createdAt = new Date("2026-12-01T15:00:00Z");
   await asSeller(company, async () => {
-    await prisma.order.create({ data: { id, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId: company.sellerId, currency: "PEN", total: new Prisma.Decimal(total), itemsTotal: new Prisma.Decimal(total),
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId: company.sellerId, currency: "PEN", total: new Prisma.Decimal(total), itemsTotal: new Prisma.Decimal(total),
       createdAt, delivery: options.delivery === false ? Prisma.JsonNull : options.delivery === "unpriced" ? unpricedHome : storePickup, ...(options.delivery === "unpriced" ? { deliveryCost: null } : {}), ...(options.cancelled ? { cancelled: true, cancelledAt: createdAt } : {}) } });
     await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: company.variantId, productName: "Traje de Príncipe Azul", variantAttributes: { Talla: "M" }, sku: "TP-M",
       quantity: BigInt(quantity), unitPrice: new Prisma.Decimal(total / quantity), subtotal: new Prisma.Decimal(total) } });
@@ -68,7 +69,7 @@ export async function cleanupCompanies(): Promise<void> {
     await withTenantIsolation(company.id, async () => {
       await prisma.taxSubmissionXml.deleteMany(); await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany();
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await deleteSeededProducts(); await prisma.warehouse.deleteMany();
+      await deleteSeededProducts(); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.documentSeries.deleteMany(); await prisma.fiscalProfile.deleteMany();
       await systemPrisma.user.delete({ where: { id: company.sellerId } });
       await prisma.company.delete({ where: { id: company.id } });

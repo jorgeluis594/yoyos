@@ -11,9 +11,6 @@ import { getImages, readImageBytes } from "@core/src/shared/images/application/i
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
-import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
-import { createMainWarehouse } from "@core/src/features/products/application/create-main-warehouse";
-import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 import { indexProductPhotos, indexProductPhotosPolicy, type EmbedImage, type PhotoIndexFailure } from "@core/src/features/products/application/index-product-photos";
 import type { EmbeddingModel } from "@core/src/features/products/domain/image-identification";
 import { findPhotoIndexState, saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
@@ -23,6 +20,8 @@ import type { ListImageDependencies, ListImageFailure } from "@core/src/features
 import { z } from "zod";
 import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
+import { readStockByWarehouse, readVariantHoldings } from "@core/src/features/products/infrastructure/stock-by-warehouse-read";
 import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantPricing, searchPickerCatalog, searchSaleVariants, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
@@ -33,7 +32,7 @@ import { createOpenAIProductLocator } from "@core/src/features/products/infrastr
 import { createOpenAIProductChooser } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
 import { MAX_CANDIDATES } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
 import { findCatalogProduct, listCatalogCategories, listCatalogProducts, listNewestPerCategory, resolveImages } from "@core/src/features/products/application/catalog-products";
-import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
+import { catalogProductRepositoryIn } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import { findVariantPhotos } from "@core/src/features/products/application/variant-photos";
 import { findVariantImages } from "@core/src/features/products/infrastructure/variant-photo-repository";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -93,8 +92,8 @@ export async function findImages(imageIds: readonly ImageId[]) {
 }
 
 /** A photo is decorative: an image that does not resolve leaves the product without one and is reported with the others. */
-async function readPickerCatalog(query: PickerCatalogQuery) {
-  const found = await searchPickerCatalog(query);
+async function readPickerCatalog(scope: StockScope, query: PickerCatalogQuery) {
+  const found = await searchPickerCatalog(scope, query);
   if (!found.success) return found;
   const resolved = await resolveImages(found.data.flatMap(({ imageId }) => imageId ? [imageId as ImageId] : []), listImages);
   return ok(found.data.map(({ product, imageId }) => ({ ...product, photoUrl: (imageId && resolved.get(imageId as ImageId)) || null })));
@@ -265,43 +264,26 @@ function logPhotoFailure(failure: PhotoIndexFailure, base: Readonly<{ companyId:
     err: { code: failure.code, message: failure.message } }, "product_photo_index_failed");
 }
 
-/** Handler of `company_created`: the company gets its main warehouse; a repeated or retried job answers `existing` and creates nothing. */
-export const createMainWarehouseHandler: EventHandler<AppEvents, "company_created"> = async (payload, _metadata, context) => {
-  const started = performance.now();
-  let warehouseId: WarehouseId | null = null;
-  const result = await withTenantIsolation(payload.companyId, () => createMainWarehouse(payload, {
-    insertMainWarehouse,
-    newWarehouseId: () => (warehouseId = newWarehouseId()),
-  }));
-  if (!result.success) {
-    log.error({ event: "main_warehouse_create_failed", companyId: payload.companyId, errorCode: result.error.code, attempt: context.attempt, retryable: true, err: result.error }, "main_warehouse_create_failed");
-    return err({ code: result.error.code, message: result.error.message, retryable: true });
-  }
-  const created = result.data === "created";
-  log.info({ event: "main_warehouse_created", companyId: payload.companyId, warehouseId: created ? warehouseId : null, created, attempt: context.attempt,
-    durationMs: Math.round(performance.now() - started) }, "main_warehouse_created");
-  return ok(undefined);
-};
-
 export const products = {
+  /** The main warehouse of the company of the tenant context; joins the transaction that creates its main branch. */
   /** The vocabulary of a store with no tags, for callers that have none to read. */
   emptyTagVocabulary,
   /** Runs `work` in one budgeted read snapshot that the assistant reads below join; `operation` names it in `product_search_failed`. */
   readForAssistant: <T, E extends AppError>(work: () => Promise<Result<T, E>>, operation: AssistantReadOperation): Promise<Result<T, E | AssistantReadError>> =>
     assistantSnapshot(operation)(work),
   /** Products by text, variant values, price, stock and catalog membership, 20 per page; joins the open snapshot or opens its own. */
-  searchForAssistant: (input: AssistantProductSearch) =>
-    searchForAssistant(input, { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage }),
+  searchForAssistant: (input: AssistantProductSearch, scope: StockScope) =>
+    searchForAssistant(input, { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage: (query) => searchPage(query, scope) }),
   /** One product by identifier or SKU with its variants in saved order; `null` when it does not exist. */
-  findForAssistant: (reference: AssistantProductReference) =>
-    findForAssistant(reference, { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot, readCategories: readAssistantProductCategories }),
+  findForAssistant: (reference: AssistantProductReference, scope: StockScope) =>
+    findForAssistant(reference, { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: (id) => readProductInSnapshot(id, scope), readCategories: readAssistantProductCategories }),
   /** Current names, combinations and the text match of the given variants, or of one product; joins the snapshot of the sales read that is open. */
   listCategoriesForAssistant: (input: Parameters<typeof listCategoriesForAssistant>[0]) =>
     listCategoriesForAssistant(input, { readCategories: readAssistantCategoryCounts }),
 
   describeVariantsForAssistant: (input: DescribeVariantsInput) => describeVariantsForAssistant(input, { readVariants: readDescribedVariants }),
   /** Products matching a text with stock today and created before a date, with their variants, and the counts that tell the empty answers apart; joins the open snapshot. */
-  listStockedForAssistant: (input: ListStockedInput) => listStockedForAssistant(input, { readStocked: readStockedProducts }),
+  listStockedForAssistant: (input: ListStockedInput, scope: StockScope) => listStockedForAssistant(input, { readStocked: (criteria) => readStockedProducts(criteria, scope) }),
   identifyProductsInImage: (input: IdentifyInput, signal?: AbortSignal) => identifyProductsInImage(input, identificationDependencies, signal),
   /** Active variants and attribute values of these products, for the chat reader. Absent products are deleted ones. */
   findProductsForReading: (productIds: readonly ProductId[]) => findProductsForReading(productIds, { readRows: readProductRowsForReading, labelOf: (id: TaxonomyId) => tagLabel(loadTaxonomy(), id) }),
@@ -318,22 +300,24 @@ export const products = {
   /** Active variants of offered products (active and not hidden) with their stock: the buyer's cart and **Continuar**. */
   findOfferedVariants,
   /** The picker view of the sale catalog (offered products only), by search or by product ids, each with the URL of its first photo. */
-  readPickerCatalog: (query: PickerCatalogQuery) => readPickerCatalog(query),
+  readPickerCatalog: (scope: StockScope, query: PickerCatalogQuery) => readPickerCatalog(scope, query),
   /** Sale price and tiers of any variant of the company, active or not, in one statement; absent variants are simply missing. */
   findVariantPricing,
   /** The in-store sale's search by name or SKU, one row per sellable variant. */
   searchSaleVariants,
   /** The variant of a scanned code; `null` when no variant has it. */
   findVariantByCode,
-  listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0]) =>
-    listCatalogProducts(criteria, { repository: catalogProductRepository, images: listImages }),
+  readStockByWarehouse,
+  readVariantHoldings,
+  listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0], scope: StockScope) =>
+    listCatalogProducts(criteria, { repository: catalogProductRepositoryIn(scope), images: listImages }),
   /** The public URL of each image in one lookup; unresolved ids and a failed lookup are reported once and left out of the map. */
   resolveListImages: (imageIds: readonly ImageId[]) => resolveImages(imageIds, listImages),
   findVariantPhotos: (variantIds: readonly VariantId[]) => findVariantPhotos(variantIds, { findVariantImages, images: listImages }),
-  listCatalogCategories: (input: Parameters<typeof listCatalogCategories>[0]) =>
-    listCatalogCategories(input, { repository: catalogProductRepository, images: listImages }),
-  listNewestPerCategory: (criteria: Parameters<typeof listNewestPerCategory>[0]) =>
-    listNewestPerCategory(criteria, { repository: catalogProductRepository, images: listImages }),
-  findForCatalog: (id: Parameters<typeof findCatalogProduct>[0], currency: Parameters<typeof findCatalogProduct>[1]) =>
-    findCatalogProduct(id, currency, { repository: catalogProductRepository, images: listImages }),
+  listCatalogCategories: (input: Parameters<typeof listCatalogCategories>[0], scope: StockScope) =>
+    listCatalogCategories(input, { repository: catalogProductRepositoryIn(scope), images: listImages }),
+  listNewestPerCategory: (criteria: Parameters<typeof listNewestPerCategory>[0], scope: StockScope) =>
+    listNewestPerCategory(criteria, { repository: catalogProductRepositoryIn(scope), images: listImages }),
+  findForCatalog: (id: Parameters<typeof findCatalogProduct>[0], currency: Parameters<typeof findCatalogProduct>[1], scope: StockScope) =>
+    findCatalogProduct(id, currency, { repository: catalogProductRepositoryIn(scope), images: listImages }),
 };

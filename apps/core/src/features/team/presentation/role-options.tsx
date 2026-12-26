@@ -4,10 +4,12 @@ import type { TeamRole } from "@shared/contracts/team";
 import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@core/app/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
 
-const roles: readonly TeamRole[] = ["seller", "admin"];
+const usualRoles: readonly TeamRole[] = ["seller", "admin"];
+const everyRole: readonly TeamRole[] = ["seller", "warehouse_keeper", "admin"];
 
-/** The two roles, each with the line that says what it does. */
-export function RoleOptions({ value, disabled, onChange }: Readonly<{ value: TeamRole; disabled: boolean; onChange: (role: TeamRole) => void }>) {
+/** The roles, each with the line that says what it does. Almacenero is offered with branches and warehouses, or to who already is one. */
+export function RoleOptions({ value, disabled, offerKeeper, onChange }: Readonly<{ value: TeamRole; disabled: boolean; offerKeeper: boolean; onChange: (role: TeamRole) => void }>) {
+  const roles = offerKeeper ? everyRole : usualRoles;
   const { t } = useTranslation();
   const id = useId();
   return <FieldSet>

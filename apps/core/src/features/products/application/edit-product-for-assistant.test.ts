@@ -19,7 +19,7 @@ const store = [["c-blusas", "Blusas"], ["c-faldas", "Faldas"], ["c-moda", "Moda"
 const category = (name: string): Category => ({ id: store.find((entry) => entry.name === name)!.id as CategoryId, name: name as CategoryName });
 
 function setup(options: Readonly<{ product?: Product | null; categories?: readonly string[]; save?: AssistantEditDependencies["saveProduct"] }> = {}) {
-  const saves: SaveProductInput[] = [];
+  const saves: Omit<SaveProductInput, "warehouseId">[] = [];
   const deps: AssistantEditDependencies = {
     lockProduct: async () => ok(options.product === undefined ? stored : options.product),
     listCategories: async () => ok(store),

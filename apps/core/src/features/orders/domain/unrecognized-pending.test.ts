@@ -8,6 +8,7 @@ import { draftPending, draftUnrecognized, type TransitionEnv } from "@core/src/f
 import { pendingLife, type ChatPending, type ChatPendingId, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import { catalog, pendingOf, productId, variantOf } from "@core/src/features/orders/domain/chat-reading-fixtures";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const now = new Date("2026-12-20T10:00:00Z");
@@ -43,7 +44,7 @@ describe("an unrecognized product", () => {
 describe("an asked product", () => {
   const unrecognized = draftUnrecognized(empty, { source: "photo", quantity: null }, env(1)).set.pendings[0]!;
   const asked: ChatPending = { ...unrecognized, subject: { kind: "unrecognized", source: "photo", asked: { id: id(2) as AskId, pendingId: unrecognized.id, at: now } } };
-  const seed = { number: 1001 as OrderNumber, companyId: id(3) as CompanyId, sellerId: "seller" as UserId, chatId: id(4) as ChatId, contactId: id(5) as ContactId, buyer: { kind: "none" as const }, messageId: id(6) as ChatMessageId };
+  const seed = { number: 1001 as OrderNumber, companyId: id(3) as CompanyId, branchId: testBranchId, sellerId: "seller" as UserId, chatId: id(4) as ChatId, contactId: id(5) as ContactId, buyer: { kind: "none" as const }, messageId: id(6) as ChatMessageId };
   let counter = 100;
   const ids = { newOrderId: () => id(counter++) as OrderId, newItemId: () => id(counter++) as OrderItemId, newPendingId: () => id(counter++) as ChatPendingId };
   const apply = (pendings: ChatPendings, actions: Parameters<typeof applyChatActions>[2]) => {

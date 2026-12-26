@@ -12,6 +12,7 @@ import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@cor
 import { settleTypedCustomer as settleTypedWith, type SettleDeps } from "@core/src/features/customers/application/settle-customer";
 import { correctCustomer as correctWith } from "@core/src/features/customers/application/correct-customer";
 import type { Customer, CustomerDocument, CustomerId, CustomerName, FavoritePaymentMethodId, PhoneNumber as CustomerPhone } from "@core/src/features/customers/domain/customer";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -29,11 +30,11 @@ const item = (n: number, name: string, attributes: Record<string, string>, quant
 const payment: Payment = { id: id(60) as PaymentId, orderId: id(1) as OrderId, amount: money(150), status: "confirmed", method: "digital_wallet", deductStockIfPartial: false,
   data: { confirmedAt: at, confirmedBy: { kind: "seller", userId: access.userId }, evidence: { kind: "manual" } } };
 const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
-  number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false,
+  branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false,
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
-  payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), taxSubmissionLock: null, billing: null, ...overrides,
 });
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308), ...overrides });
@@ -112,7 +113,7 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery,
     findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null),
     reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch, publishStockEvent, publishStockIncreased,
-    findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
+    findVariantStock: async (due) => ok(new Map(due.map((order) => [order.id, new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])]))), newItemId: () => id(900) as OrderItemId, ...overrides };
   return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
 const revisionsOf = (stored: OrderAggregate) => orderRevisions(stored);
@@ -184,11 +185,11 @@ test("answers the pending part of an adjusted order as partial_waiting and serve
   const stored = order({ stockDeducted: true, stockDeductedAt: at, items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)]
     .map((entry) => ({ ...entry, stockDeductedQuantity: entry.quantity })) as never });
   const { deps, publishStockEvent, publishStockIncreased } = dependencies({ current: stored });
-  publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", returnedUnits: 1, deductedUnits: 0, pending: [{ variantId: variantOf(4), available: 0 as never }],
+  publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", warehouseId: "w" as never, returnedUnits: 1, deductedUnits: 0, pending: [{ variantId: variantOf(4), available: 0 as never }],
     deductedByVariant: new Map(), returnedVariantIds: [variantOf(5)] }));
   const result = await editOrder(input, access, deps);
   expect(result).toMatchObject({ success: true, data: { stockDue: { kind: "partial_waiting", shortItems: [{ variantId: variantOf(4) }] } } });
-  expect(publishStockIncreased).toHaveBeenCalledWith([variantOf(5)]);
+  expect(publishStockIncreased).toHaveBeenCalledWith("w", [variantOf(5)]);
 });
 
 test("rolls the edit back when the listener could not settle the stock of a deducted order", async () => {
@@ -307,7 +308,7 @@ test("publishes nothing for a customer-only edit", async () => {
 test("returns the order deducted when the edit covers the total and stock fits", async () => {
   const stored = order();
   const deductedAt = new Date("2026-09-29T13:00:00Z");
-  const { deps } = dependencies({ current: stored }, { publishStockEvent: async () => ok({ kind: "deducted", stock: new Map(), deductedAt }) });
+  const { deps } = dependencies({ current: stored }, { publishStockEvent: async () => ok({ kind: "deducted", stock: new Map(), deductedAt, warehouseId: "w" as never }) });
   const result = await editOrder(request(stored, { items: { lines: lines(line(5, 1)) } }), access, deps);
   expect(result).toMatchObject({ success: true, data: { order: { stockDeducted: true, stockDeductedAt: deductedAt, total: money(120) }, stockDue: null } });
 });

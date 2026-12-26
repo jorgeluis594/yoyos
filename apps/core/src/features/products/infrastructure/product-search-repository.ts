@@ -12,7 +12,8 @@ import { stockLevelOf } from "@core/src/features/products/domain/stock-level";
 import { productMatchesText } from "@core/src/features/products/infrastructure/product-text-match";
 import type { AssistantReadError } from "@core/src/features/products/application/assistant-read";
 import type { ActiveSummary, ProductSearchPage, ProductSearchQuery, SearchedProduct, SearchedVariant, SkuSummary } from "@core/src/features/products/application/search-for-assistant";
-import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { stockIn } from "@core/src/features/products/infrastructure/warehouse-repository";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { atStockLevel } from "@core/src/features/products/infrastructure/stock-level-condition";
 
 export type Stage = "vocabulary" | "page" | "summaries" | "matching_variants" | "sku_owner" | "categories" | "product_categories" | "category_counts";
@@ -99,13 +100,13 @@ const categoryNames = (companyId: string, productId: Prisma.Sql) => Prisma.sql`A
       JOIN "ProductCategory" c ON c."companyId" = a."companyId" AND c.id = a."categoryId"
       WHERE a."companyId" = ${companyId}::uuid AND a."productId" = ${productId} ORDER BY a.position)`;
 
-export function pageSql(companyId: string, query: ProductSearchQuery): Prisma.Sql {
+export function pageSql(companyId: string, query: ProductSearchQuery, scope: StockScope): Prisma.Sql {
   const product: Prisma.Sql[] = [Prisma.sql`p."companyId" = ${companyId}::uuid`];
   const text = query.text?.trim();
   if (text) product.push(productMatchesText(text));
   if (hasVariantFilters(query)) {
     product.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductVariant" v
-      JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
+      CROSS JOIN ${stockIn(scope)}
       WHERE ${and([Prisma.sql`v."companyId" = p."companyId"`, Prisma.sql`v."productId" = p.id`, Prisma.sql`v.status = 'active'`, ...variantConditions(query)])})`);
   }
   if (query.categoryId !== undefined) {
@@ -127,9 +128,9 @@ export function pageSql(companyId: string, query: ProductSearchQuery): Prisma.Sq
 
 /**
  * Prices, stock levels and SKU of the products of one page, over their active variants; no photo and no purchase price.
- * Every variant has a stock row (it is created with the variant), so the join is inner like the filters'; a page product without one reads as invalid stored data.
+ * Each variant's stock adds up the warehouses of `scope`, one row per variant like the filters'.
  */
-export function summariesSql(companyId: string, ids: readonly string[], lowStockThreshold: number): Prisma.Sql {
+export function summariesSql(companyId: string, ids: readonly string[], lowStockThreshold: number, scope: StockScope): Prisma.Sql {
   return Prisma.sql`SELECT p.id::text AS id, p.name, p.hidden, p.currency,
       count(v.id)::int AS "variantCount",
       (count(v.id) FILTER (WHERE v.status = 'active'))::int AS "activeCount",
@@ -143,13 +144,13 @@ export function summariesSql(companyId: string, ids: readonly string[], lowStock
       ${categoryNames(companyId, Prisma.sql`p.id`)} AS categories
     FROM "Product" p
     JOIN "ProductVariant" v ON v."companyId" = p."companyId" AND v."productId" = p.id
-    JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
+    CROSS JOIN ${stockIn(scope)}
     WHERE p."companyId" = ${companyId}::uuid AND p.id = ANY(${[...ids]}::uuid[])
     GROUP BY p.id`;
 }
 
 /** At most `matchingVariantCap` variants per product that meet every variant filter, in saved order, with the count of all that do. */
-export function matchingVariantsSql(companyId: string, ids: readonly string[], query: ProductSearchQuery): Prisma.Sql {
+export function matchingVariantsSql(companyId: string, ids: readonly string[], query: ProductSearchQuery, scope: StockScope): Prisma.Sql {
   const conditions = [Prisma.sql`v."companyId" = ${companyId}::uuid`, Prisma.sql`v."productId" = ANY(${[...ids]}::uuid[])`, Prisma.sql`v.status = 'active'`, ...variantConditions(query)];
   return Prisma.sql`SELECT m."productId"::text AS "productId", m.id::text AS id, m.sku, m."salePrice"::text AS "salePrice", m.stock::text AS stock, m."values", m.total
     FROM (
@@ -160,7 +161,7 @@ export function matchingVariantsSql(companyId: string, ids: readonly string[], q
           coalesce(array_agg(ov.name ORDER BY o.position) FILTER (WHERE ov.id IS NOT NULL), '{}') AS "values",
           coalesce(array_agg(ov.position ORDER BY o.position) FILTER (WHERE ov.id IS NOT NULL), '{}') AS keys
         FROM "ProductVariant" v
-        JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
+        CROSS JOIN ${stockIn(scope)}
         LEFT JOIN "ProductVariantOptionValue" l ON l."companyId" = v."companyId" AND l."variantId" = v.id
         LEFT JOIN "ProductOption" o ON o."companyId" = l."companyId" AND o."productId" = l."productId" AND o.id = l."optionId"
         LEFT JOIN "ProductOptionValue" ov ON ov."companyId" = l."companyId" AND ov."optionId" = l."optionId" AND ov.id = l."valueId"
@@ -196,16 +197,16 @@ function toVariant(row: z.infer<typeof matchingVariantRowSchema>, currency: Mone
   return { id: row.id as VariantId, values: row.values, sku: row.sku, salePrice: money(row.salePrice, currency), stock: row.stock, level: stockLevelOf(row.stock) };
 }
 
-export async function searchPage(query: ProductSearchQuery): Promise<Result<ProductSearchPage, AssistantReadError>> {
+export async function searchPage(query: ProductSearchQuery, scope: StockScope): Promise<Result<ProductSearchPage, AssistantReadError>> {
   const companyId = getCompanyId();
-  const page = await read("page", pageSql(companyId, query), pageRowSchema);
+  const page = await read("page", pageSql(companyId, query, scope), pageRowSchema);
   if (!page.success) return page;
   const { ids, total, storeHasProducts } = page.data[0] ?? { ids: [], total: 0, storeHasProducts: false };
   const pageNumber = Math.floor(query.offset / query.limit) + 1;
   if (!ids.length) return ok({ items: [], page: pageNumber, total, storeHasProducts });
-  const summaries = await read("summaries", summariesSql(companyId, ids, query.lowStockThreshold), summaryRowSchema);
+  const summaries = await read("summaries", summariesSql(companyId, ids, query.lowStockThreshold, scope), summaryRowSchema);
   if (!summaries.success) return summaries;
-  const matching = hasVariantFilters(query) ? await read("matching_variants", matchingVariantsSql(companyId, ids, query), matchingVariantRowSchema) : null;
+  const matching = hasVariantFilters(query) ? await read("matching_variants", matchingVariantsSql(companyId, ids, query, scope), matchingVariantRowSchema) : null;
   if (matching && !matching.success) return matching;
   const summaryOf = new Map(summaries.data.map((row) => [row.id, row] as const));
   const items: SearchedProduct[] = [];

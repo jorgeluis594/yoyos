@@ -24,16 +24,16 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import type { CartQuantity } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { findOrderAggregate } from "@core/src/features/orders/infrastructure/order-repository";
+import { catalogProductRepository } from "@core/tests/support/main-stock";
 
 // The read of the sellable variants is real; the hook lets a test change the store right after it, like a concurrent seller would.
 const afterSellableRead = vi.hoisted(() => ({ run: undefined as (() => Promise<void>) | undefined }));
 vi.mock("@core/src/features/products/infrastructure/order-stock", async (importOriginal) => {
   const original = await importOriginal<typeof import("@core/src/features/products/infrastructure/order-stock")>();
-  return { ...original, findOfferedVariants: async (ids: readonly string[]) => {
-    const found = await original.findOfferedVariants(ids);
+  return { ...original, findOfferedVariants: async (...args: Parameters<typeof original.findOfferedVariants>) => {
+    const found = await original.findOfferedVariants(...args);
     const hook = afterSellableRead.run;
     afterSellableRead.run = undefined;
     await hook?.();
@@ -97,7 +97,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
     await deleteSeededProducts();
     await prisma.customer.deleteMany();
     await deleteTestSeller();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
   return { companyId, productId, black, beige };

@@ -18,15 +18,15 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { uploadImage, type UploadImageError, type UploadImageOptions } from "@mobile/shared/infrastructure/image-api";
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { CategoryId, ImageId, OptionId, OptionValueId, Product, ProductCategory, ProductId, ProductListCriteria, ProductPage, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
+import type { CategoryId, ImageId, OptionId, OptionValueId, Product, ProductCategory, ProductId, ProductListCriteria, ProductPage, VariantId, VariantQrCode, VariantStockWhere } from "@mobile/features/products/domain/product";
 import type { GetProductError } from "@mobile/features/products/application/product-printing";
 
 export type ProductIssue = Readonly<{ field: string; reason: string; message?: string; scope?: string; index?: number; optionIndex?: number; optionId?: string; valueIndex?: number; valueId?: string; variantId?: string; maximum?: number; maxLength?: number; tierIndex?: number; minQuantity?: number; minimum?: number }>;
 type MobileTransportCode = Extract<TransportError["code"], "UNAUTHENTICATED" | "COMPANY_REQUIRED" | "NETWORK_ERROR" | "SERVICE_UNAVAILABLE" | "RATE_LIMITED" | "SERVER_ERROR" | "INVALID_RESPONSE" | "OPERATION_CANCELLED" | "SECURE_STORAGE_ERROR" | "API_ERROR">;
 type ProductTransportFailure = Readonly<{ code: MobileTransportCode; message: string }>;
 type ApiFailure =
-  | Readonly<{ code: "INVALID_INPUT"; message: string; issues?: readonly ProductIssue[] }>
-  | Readonly<{ code: "VALIDATION_ERROR"; message: string; issues?: readonly ProductIssue[] }>
+  | Readonly<{ code: "INVALID_INPUT"; message: string; issues?: readonly ProductIssue[]; where?: VariantStockWhere | undefined }>
+  | Readonly<{ code: "VALIDATION_ERROR"; message: string; issues?: readonly ProductIssue[]; where?: VariantStockWhere | undefined }>
   | Readonly<{ code: "DUPLICATE_SKU"; message: string }>
   | Readonly<{ code: "PRODUCT_ID_CONFLICT"; message: string }>
   | Readonly<{ code: "ID_CONFLICT"; message: string }>
@@ -34,7 +34,9 @@ type ApiFailure =
   | Readonly<{ code: "PRODUCT_CHANGED"; message: string }>
   | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string }>
   | Readonly<{ code: "VARIANT_HAS_ORDERS"; message: string }>
-  | Readonly<{ code: "VARIANT_HAS_STOCK"; message: string }>
+  | Readonly<{ code: "VARIANT_HAS_STOCK"; message: string; where?: VariantStockWhere | undefined }>
+  | Readonly<{ code: "WAREHOUSE_NOT_ALLOWED"; message: string }>
+  | Readonly<{ code: "WAREHOUSE_REQUIRED"; message: string }>
   | Readonly<{ code: "LAST_VARIANT"; message: string }>
   | Readonly<{ code: "PRODUCT_WITHOUT_OPTIONS"; message: string }>
   | Readonly<{ code: "PRODUCT_NOT_FOUND"; message: string }>
@@ -49,12 +51,12 @@ export type ProductListInputIssue = Readonly<{ field: string; reason: "INVALID_T
 export type ListProductsError = ProductTransportFailure
   | Readonly<{ code: "INVALID_INPUT"; message: string; issues: readonly [ProductListInputIssue, ...ProductListInputIssue[]] }>
   | Readonly<{ code: "VALIDATION_ERROR"; message: string; issues: readonly [ProductListCriteriaIssue, ...ProductListCriteriaIssue[]] }>;
-export type CreateProductError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "PRODUCT_ID_CONFLICT" | "ID_CONFLICT" | "IMAGE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" }>;
+export type CreateProductError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "PRODUCT_ID_CONFLICT" | "ID_CONFLICT" | "IMAGE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "WAREHOUSE_NOT_ALLOWED" | "WAREHOUSE_REQUIRED" }>;
 /** The saved detail plus whether this save hid the last product a published catalog showed. */
 export type SavedProduct = Readonly<{ product: Product; catalogEmptied: boolean }>;
-export type SaveProductError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "PRODUCT_CHANGED" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" | "PRODUCT_NOT_FOUND" | "IMAGE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" }>;
+export type SaveProductError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "PRODUCT_CHANGED" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" | "PRODUCT_NOT_FOUND" | "IMAGE_NOT_FOUND" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "WAREHOUSE_NOT_ALLOWED" | "WAREHOUSE_REQUIRED" }>;
 type VariantNotFound = "PRODUCT_NOT_FOUND" | "VARIANT_NOT_FOUND";
-export type UpdateVariantError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | VariantNotFound }>;
+export type UpdateVariantError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "VALIDATION_ERROR" | "DUPLICATE_SKU" | "WAREHOUSE_NOT_ALLOWED" | "WAREHOUSE_REQUIRED" | VariantNotFound }>;
 export type ChangeVariantStatusError = ProductTransportFailure | Extract<ApiFailure, { code: "INVALID_INPUT" | "PRODUCT_WITHOUT_OPTIONS" | VariantNotFound }>;
 export type DeleteVariantError = ProductTransportFailure | Extract<ApiFailure, { code: "VARIANT_HAS_ORDERS" | "VARIANT_HAS_STOCK" | "LAST_VARIANT" | VariantNotFound }>;
 /** Only transport failures: the list has no input to refuse. */
@@ -74,7 +76,7 @@ export const expectedStatus: Readonly<Record<string, number>> = {
   PRODUCT_NOT_FOUND: 404, VARIANT_NOT_FOUND: 404, IMAGE_NOT_FOUND: 404, PAYLOAD_TOO_LARGE: 413,
   UNSUPPORTED_MEDIA_TYPE: 415, UNAUTHENTICATED: 401, COMPANY_REQUIRED: 409,
   SERVICE_UNAVAILABLE: 503, INTERNAL_ERROR: 500, INVALID_IMAGE: 400, IMAGE_TOO_LARGE: 413,
-  IMAGE_STORAGE_UNAVAILABLE: 502,
+  IMAGE_STORAGE_UNAVAILABLE: 502, WAREHOUSE_NOT_ALLOWED: 409, WAREHOUSE_REQUIRED: 400,
 };
 
 function readApiFailure(error: TransportError, allowed: readonly string[]): ApiFailure | ProductTransportFailure {
@@ -99,6 +101,7 @@ function readApiFailure(error: TransportError, allowed: readonly string[]): ApiF
     code: parsed.data.code as ApiFailure["code"],
     message: "The product request failed",
     ...(parsed.data.issues === undefined ? {} : { issues: parsed.data.issues }),
+    ...(parsed.data.where === undefined ? {} : { where: parsed.data.where }),
   };
 }
 
@@ -180,8 +183,9 @@ export function createProductApi(request: Request, sessionGeneration: () => numb
     const result = await request(path, init);
     return result.success ? result : err(readApiFailure(result.error, allowed));
   };
-  const readProduct = async (id: ProductId): Promise<Result<Product, GetProductError>> => {
-    const result = restrictFailure(await run(`/api/products/${encodeURIComponent(id)}`, {}, ["PRODUCT_NOT_FOUND", "UNAUTHENTICATED", "COMPANY_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]), ["PRODUCT_NOT_FOUND"] as const);
+  const readProduct = async (id: ProductId, warehouseId?: string): Promise<Result<Product, GetProductError>> => {
+    const query = warehouseId ? `?${new URLSearchParams({ warehouseId })}` : "";
+    const result = restrictFailure(await run(`/api/products/${encodeURIComponent(id)}${query}`, {}, ["PRODUCT_NOT_FOUND", "UNAUTHENTICATED", "COMPANY_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]), ["PRODUCT_NOT_FOUND"] as const);
     if (!result.success) return result;
     const parsed = productDetailResponseSchema.safeParse(result.data);
     return parsed.success ? ok(productDetail(parsed.data)) : err(fieldFailure("INVALID_RESPONSE", "Server returned invalid product data"));
@@ -214,11 +218,12 @@ export function createProductApi(request: Request, sessionGeneration: () => numb
         ? ok({ ...parsed.data, items: parsed.data.items.map(productListItem) })
         : err(fieldFailure("INVALID_RESPONSE", "Server returned invalid products"));
     },
-    get(id: ProductId): Promise<Result<Product, GetProductError>> {
-      const key = `${sessionGeneration()}:${id}`;
+    /** `warehouseId`: whose units `stock` shows; absent = every warehouse the person sees. */
+    get(id: ProductId, warehouseId?: string): Promise<Result<Product, GetProductError>> {
+      const key = `${sessionGeneration()}:${id}:${warehouseId ?? ""}`;
       const pending = pendingProducts.get(key);
       if (pending) return pending;
-      const read = readProduct(id).finally(() => pendingProducts.delete(key));
+      const read = readProduct(id, warehouseId).finally(() => pendingProducts.delete(key));
       pendingProducts.set(key, read);
       return read;
     },
@@ -234,7 +239,7 @@ export function createProductApi(request: Request, sessionGeneration: () => numb
       if (!body.success) return err({ code: "INVALID_INPUT", message: "Invalid product input" });
       const result = restrictFailure(await run("/api/products", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body.data),
-      }, ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "PRODUCT_ID_CONFLICT", "ID_CONFLICT", "IMAGE_NOT_FOUND", "PAYLOAD_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE", "UNAUTHENTICATED", "COMPANY_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]), ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "PRODUCT_ID_CONFLICT", "ID_CONFLICT", "IMAGE_NOT_FOUND", "PAYLOAD_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE"] as const);
+      }, ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "PRODUCT_ID_CONFLICT", "ID_CONFLICT", "IMAGE_NOT_FOUND", "PAYLOAD_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE", "WAREHOUSE_NOT_ALLOWED", "WAREHOUSE_REQUIRED", "UNAUTHENTICATED", "COMPANY_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]), ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "PRODUCT_ID_CONFLICT", "ID_CONFLICT", "IMAGE_NOT_FOUND", "PAYLOAD_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE", "WAREHOUSE_NOT_ALLOWED", "WAREHOUSE_REQUIRED"] as const);
       if (!result.success) return result;
       const parsed = productIdResponseSchema.safeParse(result.data);
       return parsed.success ? ok(parsed.data.id as ProductId) : err(fieldFailure("INVALID_RESPONSE", "Server returned invalid product ID"));
@@ -247,7 +252,7 @@ export function createProductApi(request: Request, sessionGeneration: () => numb
     async save(id: ProductId, input: SaveProductRequest): Promise<Result<SavedProduct, SaveProductError>> {
       const body = saveProductRequestSchema.safeParse(input);
       if (!body.success) return err({ code: "INVALID_INPUT", message: "Invalid product input" });
-      const codes = ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "PRODUCT_CHANGED", "ID_CONFLICT", "VARIANT_HAS_ORDERS", "PRODUCT_NOT_FOUND", "IMAGE_NOT_FOUND", "PAYLOAD_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE"] as const;
+      const codes = ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "PRODUCT_CHANGED", "ID_CONFLICT", "VARIANT_HAS_ORDERS", "PRODUCT_NOT_FOUND", "IMAGE_NOT_FOUND", "PAYLOAD_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE", "WAREHOUSE_NOT_ALLOWED", "WAREHOUSE_REQUIRED"] as const;
       const result = restrictFailure(await run(`/api/products/${encodeURIComponent(id)}`, {
         method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body.data),
       }, [...codes, "UNAUTHENTICATED", "COMPANY_REQUIRED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]), codes);
@@ -258,7 +263,7 @@ export function createProductApi(request: Request, sessionGeneration: () => numb
     async updateVariant(productId: ProductId, variantId: VariantId, input: UpdateVariantRequest): Promise<Result<Product, UpdateVariantError>> {
       const body = updateVariantRequestSchema.safeParse(input);
       if (!body.success) return err({ code: "INVALID_INPUT", message: "Invalid variant input" });
-      return variantAction(productId, variantId, "", json("PATCH", body.data), ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "PRODUCT_NOT_FOUND", "VARIANT_NOT_FOUND"] as const);
+      return variantAction(productId, variantId, "", json("PATCH", body.data), ["INVALID_INPUT", "VALIDATION_ERROR", "DUPLICATE_SKU", "WAREHOUSE_NOT_ALLOWED", "WAREHOUSE_REQUIRED", "PRODUCT_NOT_FOUND", "VARIANT_NOT_FOUND"] as const);
     },
     changeStatus(productId: ProductId, variantId: VariantId, status: "active" | "inactive"): Promise<Result<Product, ChangeVariantStatusError>> {
       return variantAction(productId, variantId, "/status", json("PUT", changeVariantStatusRequestSchema.parse({ status })),

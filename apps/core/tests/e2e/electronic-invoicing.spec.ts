@@ -1,8 +1,8 @@
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 /** Screenshots of the settings form for the review: only when the run asks for them (`E2E_SCREENSHOT_DIR`), never committed. */
 async function screenshot(page: import("@playwright/test").Page, name: string) {

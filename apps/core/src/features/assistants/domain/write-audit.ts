@@ -10,7 +10,9 @@ export type AuditField = "name" | "description" | "sale_price" | "purchase_price
 export const auditFields: readonly [AuditField, ...AuditField[]] = [
   "name", "description", "sale_price", "purchase_price", "sku", "stock", "active", "categories", "hidden", "general_photos", "variant_count",
 ];
-export type AuditChange = Readonly<{ field: AuditField; before: AuditValue; after: AuditValue }>;
+/** The warehouse a stock count is of, with the name it had then; only on a stock change of a store that uses warehouses. */
+export type AuditWarehouse = Readonly<{ id: string; name: string }>;
+export type AuditChange = Readonly<{ field: AuditField; before: AuditValue; after: AuditValue; warehouse?: AuditWarehouse }>;
 
 export type WriteAuditEntry = Readonly<{
   id: string;

@@ -3,6 +3,8 @@ import { afterAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -19,7 +21,7 @@ const questionText = "Polo básico: ¿en qué talla, S, M o L?";
 async function seller() {
   const companyId = randomUUID();
   const email = `open-questions-${randomUUID()}@example.test`;
-  await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "Questions", country: "PE" } }));
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Questions", country: "PE" } }); await seedMainPlaces(); });
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: json, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
@@ -50,7 +52,7 @@ async function seller() {
   });
   const order = (number: number, data: { sellerActedAt?: Date; cancelled?: boolean } = {}) => run(async () => {
     const id = randomUUID();
-    await prisma.order.create({ data: { id, number: BigInt(1000 + number), sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date("2026-10-31T14:00:00.000Z"), ...data } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(1000 + number), sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date("2026-10-31T14:00:00.000Z"), ...data } });
     return id;
   });
   return { companyId, cookie, chat, message, storePendings, order, run };
@@ -63,6 +65,7 @@ afterAll(async () => {
       await prisma.chatMessageOutcome.deleteMany();
       await prisma.chatMessage.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
     });

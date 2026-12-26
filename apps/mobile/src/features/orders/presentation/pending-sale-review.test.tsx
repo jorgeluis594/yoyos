@@ -9,6 +9,8 @@ const mockReviewOrder = jest.fn();
 const mockCompleteOrder = jest.fn();
 let mockPending: unknown = ok([]);
 
+jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/features/branches/testing/places-mock").branchesComposition);
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
 jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), replace: jest.fn() }), useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));

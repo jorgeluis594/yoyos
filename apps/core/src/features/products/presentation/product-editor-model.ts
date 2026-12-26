@@ -140,3 +140,12 @@ export function tableConflicts(draft: EditorDraft): Readonly<Record<string, Tier
 // Categories: the rules of the «Categorías» card live in shared so the mobile card applies the same ones.
 export { categoriesChanged, categoriesToSend, chipsOf, searchCategories } from "@shared/product-categories";
 export type { CategoryChip, CategoryOption, CategorySearch } from "@shared/product-categories";
+
+/** The saved rows with the units another warehouse holds; typed «Nueva» rows keep theirs. */
+export function withWarehouseStock(draft: EditorDraft, stockOf: (variantId: string) => number): EditorDraft {
+  return { ...draft, rows: draft.rows.map((row) => {
+    if (row.id === null) return row;
+    const stock = stockOf(row.id);
+    return { ...row, stock, original: row.original && { ...row.original, stock } };
+  }) };
+}

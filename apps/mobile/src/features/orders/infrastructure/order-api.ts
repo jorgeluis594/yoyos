@@ -49,6 +49,7 @@ const statusByCode: Record<OrderApiError["code"], number> = {
   INTERNAL_ERROR: 500, DELIVERY_METHOD_DISABLED: 422, PAYMENT_METHOD_NOT_FOUND: 422,
   RATE_UNAVAILABLE: 422, TOTAL_CHANGED: 409, INVALID_DISTRICT: 422, INVALID_DELIVERY_RATE: 422, PAYMENT_EXCEEDS_BALANCE: 409, CUSTOMER_NOT_FOUND: 422,
   INVALID_DISCOUNT: 422, DISCOUNTS_COVER_PRODUCTS: 409, SELLER_DISCOUNT_LIMIT: 409, FREE_DELIVERY_LOST: 409,
+  BRANCH_NOT_ALLOWED: 409, BRANCH_REQUIRED: 400,
 };
 function httpErrorSchema(codes: readonly OrderApiError["code"][], invalidInputStatus = 400) {
   return z.object({
@@ -74,7 +75,7 @@ const errorSchemas = {
     "INSUFFICIENT_STOCK", "ORDER_ALREADY_EXISTS", "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "PAYMENT_METHOD_NOT_FOUND",
     "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED", "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED",
     "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE",
-    "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
+    "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT", "BRANCH_NOT_ALLOWED", "BRANCH_REQUIRED", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   payment: httpErrorSchema(["ORDER_NOT_FOUND", "INVALID_ORDER", "INVALID_PAYMENT", "CURRENCY_MISMATCH",
     "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND", "INVALID_TRANSITION", "ORDER_CANCELLED", "PAYMENT_EXCEEDS_BALANCE",
     "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
@@ -94,7 +95,7 @@ const errorSchemas = {
   aggregate: httpErrorSchema(["ORDER_NOT_FOUND"]),
   list: commonErrorSchema,
   mixed: commonErrorSchema,
-  catalog: commonErrorSchema,
+  catalog: httpErrorSchema(["BRANCH_NOT_ALLOWED"]),
   sender: commonErrorSchema,
 } satisfies Record<Operation, z.ZodType>;
 
@@ -314,7 +315,8 @@ export function createOrderApi(send: Request) {
       return result.success ? ok({ name: result.data.effective.name, phone: result.data.effective.phone }) : result;
     },
     listAggregates: async (input: ListOrderAggregatesRequest): Promise<Result<z.infer<typeof listOrderAggregatesResponseSchema>, OrderRequestError>> => {
-      const parsed = listOrderAggregatesSchema.safeParse(input);
+      // The schema reads the branches as the query writes them, comma separated.
+      const parsed = listOrderAggregatesSchema.safeParse({ ...input, branchIds: input.branchIds?.join(",") });
       if (!parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid order filters" });
       const query = new URLSearchParams();
       for (const [key, value] of Object.entries(parsed.data)) if (value !== undefined) query.set(key, String(value));
@@ -401,10 +403,10 @@ export function createOrderApi(send: Request) {
       return response(await request("/api/orders", { method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify(parsed.data) }), orderAggregateSchema, "create");
     },
-    findCatalog: async (variantIds: readonly string[]): Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>> => {
+    findCatalog: async (variantIds: readonly string[], branchId?: string): Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>> => {
       if (!z.array(z.uuid()).min(1).refine(values => new Set(values).size === values.length).safeParse(variantIds).success)
         return err({ code: "INVALID_INPUT", message: "Invalid catalog variant IDs" });
-      return response(await request(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantIds.join(",") })}`), orderCatalogSchema, "catalog");
+      return response(await request(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantIds.join(","), ...(branchId ? { branchId } : {}) })}`), orderCatalogSchema, "catalog");
     },
     /** What the variants cost now (any status), for the estimates of the edit screens. Variants the company does not have are absent. */
     findVariantPrices: async (variantIds: readonly string[]): Promise<Result<ReadonlyMap<string, VariantPricing>, OrderRequestError>> => {
@@ -430,7 +432,7 @@ export function createOrderApi(send: Request) {
       const found = response(await request(`/api/orders/${orderId}/item-photos`), orderItemPhotosResponseSchema, "aggregate");
       return found.success ? ok(new Map(found.data.photos.map(({ variantId, url }) => [variantId, url]))) : found;
     },
-    searchCatalog: async (search: string): Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>> =>
-      response(await request(`/api/orders/catalog?${new URLSearchParams({ search })}`), orderCatalogSchema, "catalog"),
+    searchCatalog: async (search: string, branchId?: string): Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>> =>
+      response(await request(`/api/orders/catalog?${new URLSearchParams({ search, ...(branchId ? { branchId } : {}) })}`), orderCatalogSchema, "catalog"),
   };
 }

@@ -1,3 +1,4 @@
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
@@ -14,6 +15,7 @@ import type { DeductionOutcome } from "@core/src/features/orders/application/ded
 import type { ConfirmWalletPaymentDependencies, ConsumedWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
 import type { MatchWalletPaymentDependencies } from "@core/src/features/orders/application/match-wallet-payment";
 import { confirmWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const companyId = id(1) as CompanyId;
@@ -38,10 +40,10 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
   const published: unknown[] = [];
   const locked: OrderId[] = [];
   let transactions = 0;
-  const outcome = options.outcome ?? { kind: "deducted", stock: new Map(), deductedAt: now };
+  const outcome = options.outcome ?? { kind: "deducted", stock: new Map(), deductedAt: now, warehouseId: "00000000-0000-4000-8000-0000000000aa" as WarehouseId };
 
   function addOrder(n: number, total = 25, createdAt = new Date("2026-12-07T10:30:00Z"), buyerName: string | null = defaultBuyer): OrderAggregate {
-    const built = buildPendingOrder({ number: (1000 + n) as OrderNumber, id: orderIdOf(n), companyId, sellerId: "seller-1" as UserId, customer: { kind: "general_public" }, createdAt,
+    const built = buildPendingOrder({ branchId: testBranchId, number: (1000 + n) as OrderNumber, id: orderIdOf(n), companyId, sellerId: "seller-1" as UserId, customer: { kind: "general_public" }, createdAt,
       items: [{ id: id(400 + n) as OrderItemId, variantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: total, currency: "PEN" } }] });
     if (!built.success) throw new Error("Invalid fixture order");
     const withBuyer = { ...built.data, buyer: buyerName === null ? null : { contactId: null, name: buyerName, phone: "+51987654321" } };
@@ -95,7 +97,7 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
     saveCompletion: async () => ok(null),
     settleUnreviewedChanges: async () => ok(null),
     publishPaymentConfirmed: async (event) => { published.push(event); return ok(outcome); },
-    findVariantStock: async () => ok(new Map([[variantId, 3n]])),
+    findVariantStock: async (due) => ok(new Map(due.map((order) => [order.id, new Map([[variantId, 3n]])]))),
     clock: () => now,
   };
   const confirmStep = (input: Parameters<typeof confirmWalletPayment>[0]) => confirmWalletPayment(input, confirmDeps);

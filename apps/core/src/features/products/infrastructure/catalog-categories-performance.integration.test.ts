@@ -4,8 +4,8 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { CompanyId } from "@shared/identity";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
-import { products } from "@core/src/features/products/composition";
 import type { CategoryId } from "@core/src/features/products/domain/category";
+import { listCatalogCategories, listForCatalog } from "@core/tests/support/main-stock";
 
 // Opt-in: `CATALOG_CATEGORY_PERFORMANCE=1 sh scripts/run-tests.sh integration src/features/products/infrastructure/catalog-categories-performance.integration.test.ts`
 // seeds 5,000 offered products, 100 categories and 3 assignments per product as `core_app` (plans differ under RLS) and prints each timing and plan.
@@ -105,9 +105,9 @@ const countsPlan = (company: CompanyId, requested: string | null) => withTenantI
 
 describe.skipIf(!enabled)("catalog categories on a 5,000-product store", () => {
   test("counts 5,000 offered products in 100 categories within the initial 100 ms budget", async () => {
-    const time = await withTenantIsolation(loaded, () => median(7, () => products.listCatalogCategories({ currency: "PEN", requestedId: null })));
+    const time = await withTenantIsolation(loaded, () => median(7, () => listCatalogCategories({ currency: "PEN", requestedId: null })));
     report("counts", time);
-    const counted = await withTenantIsolation(loaded, () => products.listCatalogCategories({ currency: "PEN", requestedId: null }));
+    const counted = await withTenantIsolation(loaded, () => listCatalogCategories({ currency: "PEN", requestedId: null }));
     expect(counted).toMatchObject({ success: true, data: { total: productCount } });
     expect(counted.success && counted.data.categories).toHaveLength(categoryCount);
     report("counts plan", (await countsPlan(loaded, null)).success ? "see below" : "");
@@ -117,11 +117,11 @@ describe.skipIf(!enabled)("catalog categories on a 5,000-product store", () => {
 
   test("the filtered page statement stays within 100 ms for the largest and for a 5-product category", async () => {
     for (const [label, categoryId] of [["largest", polosId], ["small", smallId]] as const) {
-      const time = await withTenantIsolation(loaded, () => median(7, () => products.listForCatalog({ currency: "PEN", search: null, categoryId: categoryId as CategoryId, offset: 0, limit: 24 })));
+      const time = await withTenantIsolation(loaded, () => median(7, () => listForCatalog({ currency: "PEN", search: null, categoryId: categoryId as CategoryId, offset: 0, limit: 24 })));
       report(`page ${label}`, time);
       expect(time).toBeLessThan(budgetMs);
     }
-    const small = await withTenantIsolation(loaded, () => products.listForCatalog({ currency: "PEN", search: null, categoryId: smallId as CategoryId, offset: 0, limit: 24 }));
+    const small = await withTenantIsolation(loaded, () => listForCatalog({ currency: "PEN", search: null, categoryId: smallId as CategoryId, offset: 0, limit: 24 }));
     expect(small.success && small.data.items).toHaveLength(5);
     const plan = await withTenantIsolation(loaded, () => withinTransaction(async () => ({ success: true as const, data: (await prisma.$queryRaw<{ "QUERY PLAN": string }[]>(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS)
       SELECT p.id FROM "Product" p
@@ -160,7 +160,7 @@ describe.skipIf(!enabled)("catalog categories on a 5,000-product store", () => {
     // Both scans of `offered` appear in the plan but never run: the uncorrelated EXISTS is false.
     expect(plan).not.toMatch(/Seq Scan on "?Product"?[^\n]*actual time=[^\n]*rows=[1-9]/);
     expect(plan).not.toMatch(/Index (Only )?Scan[^\n]*on "?Product"?[^\n]*actual time=[^\n]*rows=[1-9]/);
-    const time = await withTenantIsolation(empty, () => median(7, () => products.listCatalogCategories({ currency: "PEN", requestedId: null })));
+    const time = await withTenantIsolation(empty, () => median(7, () => listCatalogCategories({ currency: "PEN", requestedId: null })));
     report("counts without categories", time);
     expect(time).toBeLessThan(budgetMs);
   }, 120_000);

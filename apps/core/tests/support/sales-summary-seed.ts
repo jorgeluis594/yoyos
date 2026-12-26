@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 /** A payment of a seeded sale; a reported or rejected one carries no amount, as the stored ones do. */
 export type SeedPayment = Readonly<{ status: "confirmed" | "reported" | "rejected" | "voided"; amount?: number; method?: "digital_wallet" | "bank_transfer" | "cash"; walletProvider?: "yape" | "plin"; methodName?: string }>;
@@ -9,6 +10,8 @@ export type SeedPayment = Readonly<{ status: "confirmed" | "reported" | "rejecte
 export type SeedSale = Readonly<{
   number: number; createdAt: Date; items: number; charge?: number; extraFee?: number; currency?: string; cancelled?: boolean;
   unconfirmedCatalog?: boolean; payments?: readonly SeedPayment[];
+  /** The main branch unless said otherwise. */
+  branchId?: string;
 }>;
 
 export type SalesStore = Readonly<{ companyId: string; sellerId: string; variantId: string; sell: (sale: SeedSale) => Promise<string>; dispose: () => Promise<void> }>;
@@ -46,6 +49,7 @@ export async function createSalesStore(name: string): Promise<SalesStore> {
     const charge = sale.charge ?? 0;
     const extraFee = sale.extraFee ?? 0;
     await prisma.order.create({ data: {
+      branchId: sale.branchId ?? getCompanyId(),
       id, number: BigInt(sale.number), currency: sale.currency ?? "PEN", total: new Prisma.Decimal(sale.items + charge + extraFee), extraFeeCharge: new Prisma.Decimal(extraFee), itemsTotal: new Prisma.Decimal(sale.items), deliveryCost: new Prisma.Decimal(charge), deliveryCharge: new Prisma.Decimal(charge),
       createdAt: sale.createdAt, cancelled: sale.cancelled ?? false, cancelledAt: sale.cancelled ? sale.createdAt : null,
       fromCatalog: sale.unconfirmedCatalog ?? false, checkoutEnabledAt: sale.unconfirmedCatalog ? sale.createdAt : null, sellerId: sale.unconfirmedCatalog ? null : sellerId,

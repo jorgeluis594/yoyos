@@ -1,3 +1,4 @@
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { paymentMethodsResponseSchema, webPaymentMethodsResponseSchema } from "@shared/contracts/payment-methods";
@@ -12,6 +13,7 @@ import { createConfiguredOrder, orders } from "@core/src/features/orders/composi
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { mainStock } from "@core/tests/support/main-stock";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -46,13 +48,13 @@ async function createStore() {
     await prisma.companyPaymentMethod.create({ data: { id: card, kind: "card", name: "Tarjeta", nameKey: "tarjeta", visibleToBuyers: false, position: 0, details: {}, createdAt: at, updatedAt: at } });
   });
   const shiftId = randomUUID() as RegisterShiftId;
-  const opened = await withTenantIsolation(companyId, () => cashRegister.openRegister({ shiftId, openingAmount: 50 }, { companyId, userId: ana, currency: "PEN" }));
+  const opened = await withTenantIsolation(companyId, () => cashRegister.openRegister({ shiftId, openingAmount: 50, branchId: null }, { companyId, userId: ana, currency: "PEN", permissions: permissionsOf("admin"), features: [] }));
   if (!opened.success) throw new Error(opened.error.message);
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
       await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany(); await prisma.companyPaymentMethod.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   return { companyId, cookie, ana, luis, variantId, card, shiftId };
@@ -62,7 +64,7 @@ type Store = Awaited<ReturnType<typeof createStore>>;
 /** Luis sells one shirt, Ana charges it by card and it leaves with the customer. */
 function sell(store: Store, expected = 95) {
   const orderId = randomUUID() as OrderId;
-  return withTenantIsolation(store.companyId, async () => ({ orderId, result: await createConfiguredOrder({ id: orderId, pricing: "regular",
+  return withTenantIsolation(store.companyId, async () => ({ orderId, result: await createConfiguredOrder({ place: { kind: "main" }, id: orderId, pricing: "regular",
     items: [{ variantId: store.variantId, quantity: 1 as PositiveInteger }],
     inStore: { shiftId: store.shiftId, sellerId: store.luis, expectedTotal: { amount: expected, currency: "PEN" } },
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 95, currency: "PEN" }, choice: { kind: "listed", paymentMethodId: store.card }, deductStockIfPartial: false }],
@@ -113,7 +115,7 @@ test("the manual origin filter leaves in-store sales out", async () => {
 test("the stock movement of an in-store sale names its seller", async () => {
   const store = await createStore();
   await completedSale(store);
-  const page = await withTenantIsolation(store.companyId, () => listConfiguredStockMovements({ variantId: null, kind: "sale", page: 1 }, { companyId: store.companyId, userId: store.ana }));
+  const page = await withTenantIsolation(store.companyId, async () => listConfiguredStockMovements({ variantId: null, kind: "sale", page: 1 }, { companyId: store.companyId, userId: store.ana }, (await mainStock()).scope));
   expect(page).toMatchObject({ success: true, data: { items: [{ saleOrigin: "in_store", actor: { kind: "user", userId: store.luis, name: "Luis" } }] } });
 });
 

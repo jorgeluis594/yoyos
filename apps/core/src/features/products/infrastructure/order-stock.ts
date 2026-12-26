@@ -6,7 +6,8 @@ import { z } from "zod";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VariantPricing, VolumePrice } from "@shared/volume-prices";
 import { getCompanyId, prisma, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
-import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { stockIn } from "@core/src/features/products/infrastructure/warehouse-repository";
+import type { StockScope, WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { Result } from "@shared/result";
@@ -18,6 +19,9 @@ import { volumePriceRowSchema } from "@core/src/features/products/infrastructure
 function knownFailure(cause: unknown) {
   return cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError;
 }
+
+const unitsOf = (stocks: readonly Readonly<{ quantity: bigint }>[]) => stocks.reduce((total, stock) => total + stock.quantity, 0n);
+const storable = (quantity: bigint) => quantity >= 0n && quantity <= BigInt(Number.MAX_SAFE_INTEGER);
 
 type SellableRow = Prisma.ProductVariantGetPayload<{ include: { product: true } }>;
 
@@ -42,16 +46,16 @@ function toVolumePrices(variantId: string, tiers: readonly Readonly<{ minQuantit
 }
 
 /** Active variants of active products with their current stock, read without lock: nothing is reserved. `product` narrows which products qualify. */
-async function readSaleVariants(ids: readonly string[], product: Prisma.ProductWhereInput) {
+async function readSaleVariants(scope: StockScope, ids: readonly string[], product: Prisma.ProductWhereInput) {
   try {
     const { rows, attributes } = await withinReadSnapshot(async () => {
-      const rows = await prisma.productVariant.findMany({ where: { id: { in: [...ids] }, status: "active", product }, include: { product: { include: { photos: { where: { position: 0 }, select: { imageId: true } } } }, stocks: { where: { warehouse: { isMain: true } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } });
+      const rows = await prisma.productVariant.findMany({ where: { id: { in: [...ids] }, status: "active", product }, include: { product: { include: { photos: { where: { position: 0 }, select: { imageId: true } } } }, stocks: { where: { warehouseId: { in: [...scope] } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } });
       return { rows, attributes: await loadAttributesOfVariants(rows.map((row) => row.id)) };
     });
     const items: SaleVariant[] = [];
     for (const row of rows) {
       const item = toCatalogItem(row, attributes);
-      const stock = row.stocks[0]?.quantity ?? 0n;
+      const stock = unitsOf(row.stocks);
       if (!item) {
         log.error({ event: "invalid_stored_sale_variant", variantId: row.id }, "invalid_stored_sale_variant");
         return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read catalog" });
@@ -69,10 +73,10 @@ async function readSaleVariants(ids: readonly string[], product: Prisma.ProductW
 }
 
 /** Sellable: the seller can sell it. Hidden products are included: Nueva venta, the point of sale and the order editor ignore visibility. */
-export const findSellableVariants = (ids: readonly string[]) => readSaleVariants(ids, { status: "active" });
+export const findSellableVariants = (scope: StockScope, ids: readonly string[]) => readSaleVariants(scope, ids, { status: "active" });
 
 /** Offered: sellable and not hidden. The buyer's cart and **Continuar** read this. */
-export const findOfferedVariants = (ids: readonly string[]) => readSaleVariants(ids, { status: "active", hidden: false });
+export const findOfferedVariants = (scope: StockScope, ids: readonly string[]) => readSaleVariants(scope, ids, { status: "active", hidden: false });
 
 export async function findSellableVariantsByQrCodes(codes: readonly string[]) {
   try {
@@ -97,25 +101,31 @@ export async function findSellableVariantsByQrCodes(codes: readonly string[]) {
 
 export type StockQuantities = ReadonlyMap<VariantId, unknown>;
 
-/** Current stock without lock and without a status filter: inactive variants count. Raw quantities: the caller validates them. */
-export async function findVariantStock(variantIds: readonly VariantId[]): Promise<Result<StockQuantities, TransactionEndingError>> {
+/** The stock of each warehouse by variant; a variant without a row in a warehouse is absent from its map. */
+export type StockByWarehouse = ReadonlyMap<WarehouseId, StockQuantities>;
+
+/** Current stock of these warehouses without lock and without a status filter: inactive variants count. One statement; raw quantities: the caller validates them. */
+export async function findVariantStock(warehouseIds: readonly WarehouseId[], variantIds: readonly VariantId[]): Promise<Result<StockByWarehouse, TransactionEndingError>> {
   try {
-    const rows = await prisma.$queryRaw<{ variantId: string; quantity: unknown }[]>(Prisma.sql`SELECT s."variantId", s.quantity FROM ${mainWarehouseStock} WHERE s."variantId" = ANY(${[...variantIds]}::uuid[])`);
-    return ok(new Map(rows.map((row) => [row.variantId as VariantId, row.quantity])));
+    const rows = await prisma.$queryRaw<{ warehouseId: string; variantId: string; quantity: unknown }[]>(Prisma.sql`SELECT "warehouseId", "variantId", quantity FROM "WarehouseStock"
+      WHERE "companyId" = ${getCompanyId()}::uuid AND "warehouseId" = ANY(${[...warehouseIds]}::uuid[]) AND "variantId" = ANY(${[...variantIds]}::uuid[])`);
+    const stock = new Map<WarehouseId, Map<VariantId, unknown>>(warehouseIds.map((id) => [id, new Map()]));
+    for (const row of rows) stock.get(row.warehouseId as WarehouseId)!.set(row.variantId as VariantId, row.quantity);
+    return ok<StockByWarehouse>(stock);
   } catch (cause) { return err(transactionEndingOrThrow(cause, "Unable to read stock")); }
 }
 
 /** Stock of the given variants that are active in an active product (the `findSellableVariants` filter); a sellable variant without a stock row reads 0, and an unsellable one is absent. */
-export async function findSellableVariantStock(variantIds: readonly VariantId[]) {
+export async function findSellableVariantStock(scope: StockScope, variantIds: readonly VariantId[]) {
   try {
-    const rows = await prisma.$queryRaw<{ variantId: string; quantity: bigint | null }[]>(Prisma.sql`SELECT v.id AS "variantId", s.quantity FROM "ProductVariant" v
+    const rows = await prisma.$queryRaw<{ variantId: string; quantity: bigint }[]>(Prisma.sql`SELECT v.id AS "variantId", s.quantity FROM "ProductVariant" v
       JOIN "Product" p ON p.id = v."productId" AND p."companyId" = v."companyId"
-      LEFT JOIN ${mainWarehouseStock} ON s."variantId" = v.id AND s."companyId" = v."companyId"
+      CROSS JOIN ${stockIn(scope)}
       WHERE v.id = ANY(${[...variantIds]}::uuid[]) AND v.status = 'active' AND p.status = 'active'`);
     const stock = new Map<VariantId, number>();
     for (const row of rows) {
-      const quantity = row.quantity ?? 0n;
-      if (quantity < 0n || quantity > BigInt(Number.MAX_SAFE_INTEGER)) {
+      const quantity = row.quantity;
+      if (!storable(quantity)) {
         log.error({ event: "invalid_stored_variant_stock", variantId: row.variantId }, "invalid_stored_variant_stock");
         return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read stock" });
       }
@@ -130,26 +140,26 @@ export async function findSellableVariantStock(variantIds: readonly VariantId[])
 }
 
 /** What the sale catalog is asked for: a search by name, or some variants or products by id. */
-type SaleCatalogRead = Readonly<{ search: string; variantIds?: readonly string[]; productIds?: readonly string[]; inStock: boolean;
+type SaleCatalogRead = Readonly<{ scope: StockScope; search: string; variantIds?: readonly string[]; productIds?: readonly string[]; inStock: boolean;
   /** The picker of the app: without hidden products, and with each product's first photo. */
   picker: boolean }>;
 
-async function readSaleProducts({ search, variantIds, productIds: onlyIds, inStock, picker }: SaleCatalogRead) {
+async function readSaleProducts({ scope, search, variantIds, productIds: onlyIds, inStock, picker }: SaleCatalogRead) {
   try {
     const variantFilter = { status: "active" as const, ...(variantIds ? { id: { in: [...variantIds] } } : {}) };
-    const productVariantFilter = inStock ? { ...variantFilter, stocks: { some: { quantity: { gt: 0 }, warehouse: { isMain: true } } } } : variantFilter;
+    const productVariantFilter = inStock ? { ...variantFilter, stocks: { some: { quantity: { gt: 0 }, warehouseId: { in: [...scope] } } } } : variantFilter;
     const byId = variantIds !== undefined || onlyIds !== undefined;
     const { rows, attributes } = await withinReadSnapshot(async () => {
       const rows = await prisma.product.findMany({ where: { status: "active", variants: { some: productVariantFilter }, ...(picker ? { hidden: false } : {}),
         ...(onlyIds ? { id: { in: [...onlyIds] } } : variantIds ? {} : { name: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const } }) },
         orderBy: { name: "asc" }, ...(byId ? {} : { take: catalogResultLimit }),
         include: { ...(picker ? { photos: { where: { position: 0 }, select: { imageId: true } } } : {}),
-          variants: { where: variantFilter, include: { stocks: { where: { warehouse: { isMain: true } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
+          variants: { where: variantFilter, include: { stocks: { where: { warehouseId: { in: [...scope] } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
       const productIds = rows.map((row) => row.id);
       const bySavedOrder = await savedVariantOrder(productIds);
       return { rows: rows.map((row) => ({ ...row, variants: [...row.variants].sort(bySavedOrder) })), attributes: await loadAttributesOfProducts(productIds, true) };
     });
-    if (rows.some((row) => row.variants.some((variant) => !variant.stocks[0] || variant.stocks[0].quantity < 0n || variant.stocks[0].quantity > BigInt(Number.MAX_SAFE_INTEGER)))) {
+    if (rows.some((row) => row.variants.some((variant) => !storable(unitsOf(variant.stocks))))) {
       log.error({ event: "invalid_stored_sale_catalog" }, "invalid_stored_sale_catalog");
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
     }
@@ -161,7 +171,7 @@ async function readSaleProducts({ search, variantIds, productIds: onlyIds, inSto
     }
     return ok(rows.map((row) => ({ product: { id: row.id, name: row.name, currency: row.currency,
       variants: row.variants.map((variant) => ({ id: variant.id, attributes: { ...attributes.get(variant.id) }, sku: variant.sku,
-        price: variant.salePrice.toNumber(), stock: Number(variant.stocks[0].quantity),
+        price: variant.salePrice.toNumber(), stock: Number(unitsOf(variant.stocks)),
         volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) },
       imageId: row.photos?.[0]?.imageId ?? null })));
   } catch (cause) {
@@ -172,15 +182,15 @@ async function readSaleProducts({ search, variantIds, productIds: onlyIds, inSto
 }
 
 /** `inStock` keeps the products with at least one active variant in stock, still shown with all their active variants. */
-export async function searchSaleCatalog(search: string, variantIds?: readonly string[], filter: Readonly<{ inStock: boolean }> = { inStock: false }) {
-  const found = await readSaleProducts({ search, variantIds, inStock: filter.inStock, picker: false });
+export async function searchSaleCatalog(scope: StockScope, search: string, variantIds?: readonly string[], filter: Readonly<{ inStock: boolean }> = { inStock: false }) {
+  const found = await readSaleProducts({ scope, search, variantIds, inStock: filter.inStock, picker: false });
   return found.success ? ok(found.data.map(({ product }) => product)) : found;
 }
 
 /** The picker view of the sale catalog: the first products that match the search, or the given ones. */
 export type PickerCatalogQuery = Readonly<{ search: string }> | Readonly<{ productIds: readonly ProductId[] }>;
-export const searchPickerCatalog = (query: PickerCatalogQuery) =>
-  readSaleProducts({ search: "search" in query ? query.search : "", ...("productIds" in query ? { productIds: query.productIds } : {}), inStock: false, picker: true });
+export const searchPickerCatalog = (scope: StockScope, query: PickerCatalogQuery) =>
+  readSaleProducts({ scope, search: "search" in query ? query.search : "", ...("productIds" in query ? { productIds: query.productIds } : {}), inStock: false, picker: true });
 
 /** The product of each variant, in one query; a variant that does not exist is simply absent from the map. */
 export async function findProductIdsOfVariants(variantIds: readonly VariantId[]) {
@@ -245,7 +255,7 @@ function unreadableCatalog(cause: unknown, event: string) {
  * The sellable variants whose product name or SKU contains the text, hidden products included, one row per variant: the first
  * `saleSearchLimit` by product name, and whether there are more.
  */
-export async function searchSaleVariants(text: string) {
+export async function searchSaleVariants(scope: StockScope, text: string) {
   const query = text.trim();
   if (!query) return ok<SaleSearch>({ variants: [], hasMore: false });
   const contains = { contains: query.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
@@ -257,7 +267,7 @@ export async function searchSaleVariants(text: string) {
       return { ids: rows.map((row) => row.id), productOf: new Map(rows.map((row) => [row.id, row.productId])),
         bySavedOrder: await savedVariantOrder([...new Set(rows.map((row) => row.productId))]) };
     });
-    const found = await findSellableVariants(ids.slice(0, saleSearchLimit));
+    const found = await findSellableVariants(scope, ids.slice(0, saleSearchLimit));
     if (!found.success) return found;
     const byId = new Map(found.data.map((variant) => [variant.variantId as string, variant]));
     // The query's product order, with the variants of each product in their saved order.
@@ -268,7 +278,7 @@ export async function searchSaleVariants(text: string) {
 }
 
 /** The variant whose SKU is exactly the code, ignoring case and surrounding spaces; never a partial match. `null` when no variant has it. */
-export async function findVariantByCode(code: string) {
+export async function findVariantByCode(scope: StockScope, code: string) {
   try {
     // The expressions of the unique SKU index, so at most one row.
     const rows = await prisma.$queryRaw<{ id: string; productName: string; sellable: boolean }[]>(Prisma.sql`SELECT v.id, p.name AS "productName",
@@ -281,7 +291,7 @@ export async function findVariantByCode(code: string) {
       const label = Object.values((await loadAttributesOfVariants([row.id])).get(row.id) ?? {}).join(" / ");
       return ok<ScannedVariant | null>({ status: "deactivated", name: label ? `${row.productName} · ${label}` : row.productName });
     }
-    const found = await findSellableVariants([row.id]);
+    const found = await findSellableVariants(scope, [row.id]);
     if (!found.success) return found;
     return ok<ScannedVariant | null>(found.data[0] ? { status: "sellable", variant: found.data[0] } : null);
   } catch (cause) { return unreadableCatalog(cause, "unable_to_find_variant_by_code"); }

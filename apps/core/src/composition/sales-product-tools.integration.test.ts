@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
@@ -11,6 +12,7 @@ import { createAssistantMcpRoutes } from "@core/src/composition/assistant-server
 import { toolModules } from "@core/src/composition/assistant-tools";
 import { salesPathStatements } from "@core/src/features/orders/infrastructure/sales-read";
 import { seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const suffix = randomUUID();
 const clientId = `sales-products-client-${suffix}`;
@@ -77,6 +79,7 @@ async function countSnapshotStatements<T>(work: () => Promise<T>): Promise<{ res
 async function createStore(store: Store, name: string) {
   await withTenantIsolation(store.companyId, async () => {
     await prisma.company.create({ data: { id: store.companyId, name, country: "PE" } });
+    await seedMainPlaces();
     await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId, companyRole: "admin" } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai",
@@ -94,7 +97,7 @@ async function sell(store: Store, createdAt: string, items: readonly SoldItem[],
   const total = items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   await withTenantIsolation(store.companyId, async () => {
     const id = randomUUID();
-    await prisma.order.create({ data: { id, number: BigInt(++orderNumber), currency: extra.currency ?? "PEN", total: new Prisma.Decimal(total + (extra.charge ?? 0)), itemsTotal: new Prisma.Decimal(total),
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(++orderNumber), currency: extra.currency ?? "PEN", total: new Prisma.Decimal(total + (extra.charge ?? 0)), itemsTotal: new Prisma.Decimal(total),
       deliveryCharge: new Prisma.Decimal(extra.charge ?? 0), deliveryCost: new Prisma.Decimal(extra.charge ?? 0), createdAt: created, cancelled: extra.cancelled ?? false, cancelledAt: extra.cancelled ? created : null,
       fromCatalog: extra.unconfirmedCatalog ?? false, checkoutEnabledAt: extra.unconfirmedCatalog ? created : null, sellerId: extra.unconfirmedCatalog ? null : store.userId } });
     for (const item of items) await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: created, variantId: item.variant, productName: "x", variantAttributes: {}, quantity: BigInt(item.quantity),

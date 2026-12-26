@@ -131,3 +131,13 @@ test("after a save that only changes categories the form remounts with the store
   expect(prevented()).toBe(false);
   expect(document.body.textContent).not.toContain("¿Descartar cambios?");
 });
+
+test("the product page of a person with no warehouse shows the notice and no stock figure", async () => {
+  const data = { canManage: false, product: product(false), catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false, categories: [], warehouses: [], selected: null, noWarehouse: true };
+  const router = createMemoryRouter([{ path: "/es-PE/products/:productId", element: <ProductDetail />, loader: () => data }], { initialEntries: [`/es-PE/products/${id(50)}`] });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
+  expect(container.textContent).toContain("No tienes un almacén asignado.");
+  const terms = [...container.querySelectorAll("dt")].map((term) => term.textContent);
+  expect(terms).toContain("SKU");
+  expect(terms).not.toContain("Stock");
+});

@@ -1,3 +1,4 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
@@ -73,7 +74,7 @@ async function fixture() {
       for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "pendingResolution", "unrecognizedPending", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "productPromotionProduct", "productPromotion", "freeDelivery", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -97,6 +98,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
   const companyId = f.companyId as CompanyId;
   return {
     ...orderDiscountDependencies,
+    mainBranchId: async () => ok(companyId as string as BranchId),
     findOutcome,
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });

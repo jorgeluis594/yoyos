@@ -2,7 +2,7 @@ import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/o
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { ok } from "@shared/functional";
+import { map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createVisualSearch, products, type ImageEmbedder } from "@core/src/features/products/composition";
@@ -14,7 +14,7 @@ import { hasIndexedProducts } from "@core/src/features/products/infrastructure/i
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
-import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants, findVariantStock } from "@core/src/features/products";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { setVariantStatus } from "@core/src/features/products/infrastructure/variant-repository";
 import { saveCheckoutBuyer, saveCheckoutConfirmed } from "@core/src/features/orders/infrastructure/checkout-repository";
@@ -23,7 +23,6 @@ import { reportPayment } from "@core/src/features/orders/application/report-paym
 import { registerPayment } from "@core/src/features/orders/application/register-payment";
 import { voidPayment } from "@core/src/features/orders/application/void-payment";
 import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain/payment";
-import { findVariantStock } from "@core/src/features/products";
 import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
@@ -40,6 +39,7 @@ import { chatMessageDeadlineMs } from "@core/src/features/orders/application/cha
 import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, findOrderForUpdate, recordProcessedMessage, saveCancellation, saveCompletion, savePayment, savePendingOrder, updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
 import { settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
+import { branches } from "@core/src/features/branches/composition";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, noChatMemory, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { deleteUnrecognizedPendings, findAnsweredUnrecognizedForUpdate, markUnrecognizedAnswered } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
@@ -60,6 +60,7 @@ import { catalogOf, describeVariantId, findVariant, productById, productIdOf, va
 import type { EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
 import { evalCompanyId, privateCompanyId, readRegisteredImage, registerImageFile, scopeOfCompany, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 
 /**
  * The production code path of message-to-order, wired as `orders/composition.ts` and `products/composition.ts` wire it, against the
@@ -249,6 +250,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
     },
     findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    mainBranchId: async () => map(await branches.mainBranch(company.companyId as CompanyId, "eval"), (branch) => branch.id),
     allocateNumber: () => allocateOrderNumber(company.companyId as CompanyId),
     saveNewOrder: (order, link) => savePendingOrder(order, link),
     saveItemChanges: saveChatItemChanges,
@@ -540,7 +542,7 @@ async function applyEvent(step: EventStep, chat: Chat, company: EvalCompany, clo
     if (!aggregate) throw new Error("Order not found");
     await run(() => registerPayment({ orderId, paymentId: id as PaymentId, source, amount: partial ? { ...aggregate.total, amount: Math.floor(Math.round(aggregate.total.amount * 100) / 2) / 100 } : aggregate.total, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false },
       access, { transaction, findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, findPaymentMethodsForPayments: async () => ok(new Map()),
-        publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock, clock }));
+        publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: orderStockReader(findVariantStock), clock }));
   };
   switch (step.event) {
     case "cancel_order":

@@ -1,3 +1,4 @@
+import { testBranchId } from "@core/tests/support/test-branch";
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
@@ -5,6 +6,7 @@ import { orderDeliveryRoutes } from "@core/src/features/orders/presentation/orde
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import * as orderComposition from "@core/src/features/orders/composition";
 import { orders } from "@core/src/features/orders/composition";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { app as fullApp } from "@core/src/app";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
@@ -17,7 +19,7 @@ async function request(path: string, country = "PE", init?: RequestInit) {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    response.locals.auth = { permissions: permissionsOf("admin"), company: { id: companyId, country }, user: { id: "seller" } };
+    response.locals.auth = { permissions: permissionsOf("admin"), features: [], company: { id: companyId, country }, user: { id: "seller" } };
     next();
   });
   app.use("/api/orders", orderDeliveryRoutes);
@@ -51,6 +53,8 @@ test("order API maps a validated customer and UTC interval to the existing list 
     completedFrom: new Date("2026-09-28T05:00:00.000Z"), completedBefore: new Date("2026-09-29T05:00:00.000Z") });
 });
 
+const saleScope = ["00000000-0000-4000-8000-000000000009" as WarehouseId];
+
 test("order API takes company and seller from access and identifies rejected stock", async () => {
   const create = vi.spyOn(orders, "registerImmediateSale").mockResolvedValue({ success: false,
     error: { code: "INSUFFICIENT_STOCK", message: "No stock", variantId: contactId } });
@@ -65,11 +69,11 @@ test("order API takes company and seller from access and identifies rejected sto
   expect(response).toMatchObject({ status: 409, body: { code: "INSUFFICIENT_STOCK",
     issues: [{ field: "items", variantId: contactId }] } });
   expect(create).toHaveBeenCalledOnce();
-  expect(create).toHaveBeenCalledWith({ ...input, pricing: "automatic_discounts", source: "installed_app" }, { companyId, userId: "seller" });
+  expect(create).toHaveBeenCalledWith({ ...input, pricing: "automatic_discounts", source: "installed_app", place: { kind: "person", branchId: null, permissions: permissionsOf("admin"), features: [] } }, { companyId, userId: "seller" });
   expect(pending).not.toHaveBeenCalled();
   expect(await request("/", "PE", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }))
     .toMatchObject({ status: 409, body: { code: "ORDER_ALREADY_EXISTS" } });
-  expect(pending).toHaveBeenCalledWith({ ...input, pricing: "automatic_discounts", source: "installed_app", payments: undefined, delivery: undefined, deliverImmediately: undefined }, { companyId, userId: "seller" });
+  expect(pending).toHaveBeenCalledWith({ ...input, pricing: "automatic_discounts", source: "installed_app", payments: undefined, delivery: undefined, deliverImmediately: undefined, place: { kind: "person", branchId: null, permissions: permissionsOf("admin"), features: [] } }, { companyId, userId: "seller" });
   expect(create).toHaveBeenCalledOnce();
   expect(await request("/", "PE", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ ...input, payment: { method: "digital_wallet" } }) }))
@@ -168,20 +172,37 @@ test("rejects more than 100 variant ids in the catalog query", async () => {
 });
 
 test("accepts exactly 100 variant ids in the catalog query", async () => {
+  vi.spyOn(orders, "readSaleScope").mockResolvedValue({ success: true, data: saleScope });
   const search = vi.spyOn(orders, "searchProducts").mockResolvedValue({ success: true, data: [] });
   const ids = Array.from({ length: 100 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`);
   expect(await request(`/catalog?variantIds=${ids.join(",")}`)).toMatchObject({ status: 200, body: [] });
-  expect(search).toHaveBeenCalledWith("", ids, { inStock: false });
+  expect(search).toHaveBeenCalledWith(saleScope, "", ids, { inStock: false });
 });
 
 test("passes the in-stock flag to the catalog search and rejects other values", async () => {
+  vi.spyOn(orders, "readSaleScope").mockResolvedValue({ success: true, data: saleScope });
   const search = vi.spyOn(orders, "searchProducts").mockResolvedValue({ success: true, data: [] });
   expect(await request("/catalog?search=pr&inStock=true")).toMatchObject({ status: 200, body: [] });
-  expect(search).toHaveBeenLastCalledWith("pr", undefined, { inStock: true });
+  expect(search).toHaveBeenLastCalledWith(saleScope, "pr", undefined, { inStock: true });
   expect(await request("/catalog?search=pr")).toMatchObject({ status: 200 });
-  expect(search).toHaveBeenLastCalledWith("pr", undefined, { inStock: false });
+  expect(search).toHaveBeenLastCalledWith(saleScope, "pr", undefined, { inStock: false });
   expect(await request("/catalog?inStock=false")).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
   expect(await request(`/catalog?variantIds=${"00000000-0000-4000-8000-000000000001"}&inStock=true`)).toMatchObject({ status: 400 });
+});
+
+test("the catalog of a saved order reads its warehouse, and never takes a branch with it", async () => {
+  const orderId = "00000000-0000-4000-8000-000000000009";
+  const read = vi.spyOn(orders, "readOrderStockScope").mockResolvedValue({ success: true, data: saleScope });
+  const sale = vi.spyOn(orders, "readSaleScope");
+  const search = vi.spyOn(orders, "searchProducts").mockResolvedValue({ success: true, data: [] });
+  expect(await request(`/catalog?orderId=${orderId}`)).toMatchObject({ status: 200 });
+  expect(read).toHaveBeenCalledWith(orderId, { companyId, userId: "seller" });
+  expect(search).toHaveBeenCalledWith(saleScope, "", undefined, { inStock: false });
+  expect(sale).not.toHaveBeenCalled();
+  expect(await request(`/catalog?orderId=${orderId}&branchId=${orderId}`)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+  expect(await request(`/catalog?variantIds=${orderId}&orderId=${orderId}&branchId=${orderId}`)).toMatchObject({ status: 400 });
+  read.mockResolvedValue({ success: false, error: { code: "ORDER_NOT_FOUND", message: "Order not found" } });
+  expect(await request(`/catalog?orderId=${orderId}`)).toMatchObject({ status: 404, body: { code: "ORDER_NOT_FOUND" } });
 });
 
 test("answers 409 PAYMENT_EXCEEDS_BALANCE with the pending balance", async () => {
@@ -243,7 +264,7 @@ test("wallet match route validates the body and maps an unavailable read payment
 
 test("wallet match answers the transit time only with the dispatch header", async () => {
   const id = "00000000-0000-4000-8000-000000000003";
-  const built = buildPendingOrder({ number: 1042 as never, id: id as never, companyId: companyId as never, sellerId: "seller" as never,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1042 as never, id: id as never, companyId: companyId as never, sellerId: "seller" as never,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-31T12:00:00Z"), items: [{ id: "00000000-0000-4000-8000-000000000005" as never, variantId: contactId as never,
       productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 35, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid test order");

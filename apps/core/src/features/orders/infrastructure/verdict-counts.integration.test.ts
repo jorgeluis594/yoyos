@@ -5,6 +5,8 @@ import { reportConfiguredVerdictLabels } from "@core/src/features/orders/composi
 import { hashToken, parseTraceReaders } from "@core/src/features/orders/presentation/trace-reader-token";
 import { runVerdictsReport } from "@core/src/features/orders/presentation/verdicts-command";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 afterAll(() => systemPrisma.$disconnect());
 
@@ -18,13 +20,14 @@ async function company(seeds: readonly Seed[]) {
   const messageId = randomUUID();
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Verdicts", country: "PE" } });
+    await seedMainPlaces();
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const contact = await prisma.contact.create({ data: { whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
     const chat = await prisma.chat.create({ data: { contactId: contact.id } });
     await prisma.chatMessage.create({ data: { id: messageId, chatId: chat.id, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
       source: "contact", type: "text", text: "quiero polos secretos", uploadedByUserId: sellerId, sentAt: new Date(), receivedAt: new Date() } });
     const orderId = randomUUID();
-    await prisma.order.create({ data: { id: orderId, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, chatId: chat.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, chatId: chat.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
     const resolutionId = randomUUID();
     if (seeds.some((seed) => seed.bySeller)) await prisma.pendingResolution.create({ data: { id: resolutionId, chatId: chat.id, messageId, pendingId: randomUUID(), kind: "added", orderId,
       createdOrder: false, item: {}, pendingsBefore: [], pendingsAfter: [], readyBefore: false, userId: sellerId, createdAt: at } });
@@ -36,6 +39,7 @@ async function company(seeds: readonly Seed[]) {
       await prisma.orderItemChange.deleteMany();
       await prisma.pendingResolution.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chatMessage.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();

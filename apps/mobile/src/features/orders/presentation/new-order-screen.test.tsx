@@ -6,6 +6,7 @@ import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
 import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
+import { branchOf, gamarra, refreshPlaces, remembered, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
 import { loadedChoices, resetPaymentChoices, transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
 
 const mockId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -20,6 +21,8 @@ const mockDiscardPending = jest.fn();
 const mockLoadReview = jest.fn();
 const mockReviewOrder = jest.fn();
 const mockDiscardHeld = jest.fn();
+const mockLoadCatalog = jest.fn();
+let mockSearchedBranches: (string | undefined)[] = [];
 let mockDirty = false;
 let mockPermissions: readonly string[] | null = null;
 let mockDiscountLimit: unknown = { kind: "none" };
@@ -35,6 +38,8 @@ const mockDispatch = jest.fn();
 const mockUsePreventRemove = jest.fn();
 const mockShowConfirmation = jest.fn();
 const mockShow = jest.fn();
+jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/features/branches/testing/places-mock").branchesComposition);
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
 jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), replace: mockReplace }),
   useNavigation: () => ({ dispatch: mockDispatch }) }));
@@ -51,7 +56,8 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
   discardHeldSale: (...args: unknown[]) => mockDiscardHeld(...args),
-  searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN", promotions: mockPromotions,
+  loadOrderCatalog: (...args: unknown[]) => mockLoadCatalog(...args),
+  searchOrderCatalog: async (_search: string, branchId?: string) => (mockSearchedBranches.push(branchId), { success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN", promotions: mockPromotions,
     variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock, volumePrices: mockTiers }] }] }),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
   discountLimit: async () => ({ success: true, data: mockDiscountLimit }),
@@ -210,7 +216,7 @@ test("delivered status explains missing payment and allows saving with a payment
   expect(screen.queryByText(/Registra al menos un pago/)).toBeNull();
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
 });
-beforeEach(() => { jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
+beforeEach(() => { resetPlaces(); mockSearchedBranches = []; jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
   mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscountLimit = { kind: "none" }; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; mockPromotions = []; });
 
@@ -782,7 +788,7 @@ test("a refused sale is reviewed on its page with its delivery and saved again u
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Revisar venta" })); });
   expect(screen.getByText(/No se pudo abrir la venta/)).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Revisar venta" })); });
-  expect(mockLoadReview).toHaveBeenLastCalledWith(mockId(1), mockId(3));
+  expect(mockLoadReview).toHaveBeenLastCalledWith(mockId(1), mockId(3), undefined);
   expect(screen.queryByText("Venta no guardada")).toBeNull();
   expectNotSaved(screen, "Guardar otra vez");
   selectDistrict(screen);
@@ -1034,6 +1040,222 @@ test("a seller whose cap is removed during a new sale reads that discounts can n
   expect(screen.getByRole("button", { name: "Quitar descuento" })).toBeTruthy();
 });
 
+const account = "company:seller";
+const catalogWith = (stock: number) => ok([{ id: mockId(4), name: "Camisa", currency: "PEN", promotions: [],
+  variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock, volumePrices: [] }] }]);
+const completed = ok({ kind: "completed", shownTotal: { amount: 10, currency: "PEN" }, order: { id: mockId(3) } });
+let current: ReturnType<typeof render>;
+const screen = () => current;
+const save = () => act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar pedido" })); });
+async function open() {
+  current = render(<NewOrderScreen />);
+  await act(async () => {});
+}
+async function addLine() {
+  fireEvent.press(screen().getByRole("button", { name: "Agregar productos" }));
+  fireEvent.press(await screen().findByRole("button", { name: /Camisa/ }));
+  fireEvent.press(screen().getByRole("button", { name: "Agregar" }));
+}
+async function addAndContinue() {
+  await addLine();
+  fireEvent.press(screen().getByRole("button", { name: "Continuar" }));
+}
+
+test("a new sale asks for the branch once and remembers it for the account", async () => {
+  setPlaces([gamarra, surco]);
+  mockCompleteOrder.mockResolvedValue(completed);
+  await open();
+  expect(screen().getByRole("header", { name: "¿En qué sucursal estás?" })).toBeTruthy();
+  expect(screen().getByRole("button", { name: "Agregar productos" })).toBeDisabled();
+  fireEvent.press(screen().getByRole("button", { name: "Surco" }));
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(remembered.get(account)).toBe(surco.id);
+  await addAndContinue();
+  expect(mockSearchedBranches).toContain(surco.id);
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  await save();
+  expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({ branchId: surco.id, branchName: "Surco" }), mockId(1));
+  current.unmount();
+  await open();
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(screen().queryByRole("header", { name: "¿En qué sucursal estás?" })).toBeNull();
+});
+
+test("a person with one branch has nothing to choose", async () => {
+  setPlaces([surco, { ...gamarra, sellsHere: false }]);
+  await open();
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(screen().queryByRole("button", { name: "Cambiar" })).toBeNull();
+});
+
+test("a person without a branch is told so and cannot start a sale", async () => {
+  setPlaces([{ ...gamarra, sellsHere: false }]);
+  await open();
+  expect(screen().getByText("No tienes una sucursal asignada.")).toBeTruthy();
+  expect(screen().getByRole("button", { name: "Agregar productos" })).toBeDisabled();
+});
+
+test("places that cannot be read offer a retry and no sale starts", async () => {
+  setPlaces({ status: "failed" });
+  await open();
+  expect(screen().getByText("No pudimos cargar tus sucursales.")).toBeTruthy();
+  expect(screen().getByRole("button", { name: "Agregar productos" })).toBeDisabled();
+  fireEvent.press(screen().getByRole("button", { name: "Reintentar" }));
+  expect(refreshPlaces).toHaveBeenCalled();
+});
+
+test("with branches off the sale says nothing about them and sends none", async () => {
+  mockCompleteOrder.mockResolvedValue(completed);
+  await open();
+  await addAndContinue();
+  expect(screen().queryByText(/Sucursal/)).toBeNull();
+  await save();
+  expect(mockSearchedBranches.every(branchId => branchId === undefined)).toBe(true);
+  expect(mockCompleteOrder.mock.calls[0]![0].branchId).toBeUndefined();
+});
+
+test("changing the branch reads the units of the new one for the lines", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  mockLoadCatalog.mockResolvedValue(catalogWith(0));
+  await open();
+  await addLine();
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Surco" })); });
+  expect(mockLoadCatalog).toHaveBeenCalledWith([mockId(2)], surco.id);
+  expect(screen().getByText(/Solo hay 0 disponibles/)).toBeTruthy();
+});
+
+test("a later read of the places neither moves a sale in progress nor takes back that its branch was lost", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, surco.id);
+  mockCompleteOrder.mockResolvedValue(err({ code: "BRANCH_NOT_ALLOWED", message: "Refused" }));
+  await open();
+  await addAndContinue();
+  await save();
+  expect(refreshPlaces).toHaveBeenCalled();
+  const lost = "Ya no vendes en Surco. Elige otra sucursal.";
+  expect(screen().getByText(lost)).toBeTruthy();
+  act(() => setPlaces([gamarra]));
+  act(() => setPlaces({ status: "loading" }));
+  act(() => setPlaces([gamarra, surco]));
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(screen().getByText(lost)).toBeTruthy();
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  act(() => { fireEvent.press(screen().getByRole("button", { name: "Gamarra" })); });
+  expect(screen().getByText("Sucursal: Gamarra")).toBeTruthy();
+  expect(screen().queryByText(lost)).toBeNull();
+});
+
+const keptSale = (request: object, rejection: { code: string; message: string }, branchName?: string) => ({ version: 2, companyId: mockId(1), id: mockId(3),
+  shownTotal: { amount: 10, currency: "PEN" }, request: { id: mockId(3), items: [{ variantId: mockId(2), quantity: 1 }], ...request }, rejection,
+  ...(branchName ? { branchName } : {}) });
+const reviewOf = (pending: ReturnType<typeof keptSale>) => ok({ kind: "review", pending, unavailableVariantIds: [], draft: { kind: "items", id: mockId(3),
+  items: [{ variantId: mockId(2), quantity: 1, productName: "Camisa", variantAttributes: {}, sku: null, shownUnitPrice: { amount: 10, currency: "PEN" }, shownStock: 3 }] } });
+
+test("a kept sale whose branch was lost waits as not saved with its reason", async () => {
+  setPlaces([gamarra, { ...surco, sellsHere: false }, branchOf(63, "Miraflores")]);
+  const pending = keptSale({ branchId: surco.id }, { code: "BRANCH_NOT_ALLOWED", message: "Refused" }, "Surco");
+  mockPending = ok([pending]);
+  mockLoadReview.mockResolvedValue(reviewOf(pending));
+  mockLoadCatalog.mockResolvedValue(catalogWith(5));
+  mockReviewOrder.mockResolvedValue(completed);
+  await open();
+  expect(screen().getByText("Venta no guardada")).toBeTruthy();
+  expect(screen().getByText("Ya no vendes en Surco. Elige otra sucursal.")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(screen().getByRole("header", { name: "¿En qué sucursal estás?" })).toBeTruthy();
+  expect(screen().getByRole("button", { name: "Guardar otra vez" })).toBeDisabled();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Gamarra" })); });
+  expect(mockLoadCatalog).toHaveBeenCalledWith([mockId(2)], gamarra.id);
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar otra vez" })); });
+  expect(mockReviewOrder).toHaveBeenCalledTimes(1);
+  expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ id: mockId(3), branchId: gamarra.id }));
+});
+
+test("a sale kept by an older app asks for the branch when reviewed", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, surco.id);
+  const pending = keptSale({}, { code: "BRANCH_REQUIRED", message: "Required" });
+  mockPending = ok([pending]);
+  mockLoadReview.mockResolvedValue(reviewOf(pending));
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(mockLoadReview).toHaveBeenCalledWith(mockId(1), mockId(3), undefined);
+  expect(screen().getByRole("header", { name: "¿En qué sucursal estás?" })).toBeTruthy();
+  expect(screen().getByRole("button", { name: "Guardar otra vez" })).toBeDisabled();
+});
+
+const lostSurco = "Ya no vendes en Surco. Elige otra sucursal.";
+const refusedBranch = err({ code: "BRANCH_NOT_ALLOWED", message: "Refused" });
+
+test("changing to a branch that was lost says so and offers no retry", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  mockLoadCatalog.mockResolvedValue(refusedBranch);
+  await open();
+  await addLine();
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Surco" })); });
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+  expect(refreshPlaces).toHaveBeenCalled();
+  expect(screen().queryByText("No pudimos leer el stock de la sucursal.")).toBeNull();
+  act(() => setPlaces([gamarra]));
+  expect(screen().queryByText("Pídeselo a quien administra la tienda.")).toBeNull();
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Gamarra" })); });
+  expect(screen().queryByText(lostSurco)).toBeNull();
+});
+
+test("losing the only branch during a sale says who to ask", async () => {
+  setPlaces([surco]);
+  mockCompleteOrder.mockResolvedValue(refusedBranch);
+  await open();
+  await addAndContinue();
+  await save();
+  act(() => setPlaces([{ ...surco, sellsHere: false }]));
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+  expect(screen().getByText("Pídeselo a quien administra la tienda.")).toBeTruthy();
+});
+
+test("a kept sale whose branch core refuses while it opens asks for another in the same tap", async () => {
+  setPlaces([gamarra, surco, branchOf(63, "Miraflores")]);
+  const pending = keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  mockLoadReview.mockResolvedValueOnce(refusedBranch).mockResolvedValue(reviewOf(pending));
+  mockLoadCatalog.mockResolvedValue(catalogWith(5));
+  mockReviewOrder.mockResolvedValue(completed);
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(mockLoadReview.mock.calls.map(call => call[2])).toEqual([surco.id, undefined]);
+  expect(refreshPlaces).toHaveBeenCalled();
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+  expect(screen().getByRole("header", { name: "¿En qué sucursal estás?" })).toBeTruthy();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Gamarra" })); });
+  expect(screen().queryByText(lostSurco)).toBeNull();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar otra vez" })); });
+  expect(mockReviewOrder).toHaveBeenCalledTimes(1);
+  expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ id: mockId(3), branchId: gamarra.id }));
+});
+
+test("a kept sale that opens in the only branch left says why", async () => {
+  setPlaces([gamarra]);
+  const pending = keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  mockLoadReview.mockResolvedValue(reviewOf(pending));
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(screen().getByText("Sucursal: Gamarra")).toBeTruthy();
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+});
+
+test("a kept sale is not opened while the places cannot be read", async () => {
+  setPlaces({ status: "failed" });
+  mockPending = ok([keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco")]);
+  await open();
+  expect(screen().getByRole("button", { name: "Revisar venta" })).toBeDisabled();
+});
+
 test("store pickup is chosen without a district and a sale is saved with the delivery undefined", async () => {
   mockSettingsGet.mockResolvedValue(ok(allMethods));
   mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
@@ -1186,3 +1408,60 @@ test.each([["picked in the form is dropped", false, undefined], ["noted in the r
     expect(mockCompleteOrder.mock.calls[0]![0].ratedDelivery.delivery.method).toBe("store");
     expect(mockCompleteOrder.mock.calls[0]![0].scheduledDispatchDate).toBe(sent);
   });
+
+const dayRow = () => within(screen().getByRole("button", { name: /^Despacho: / }));
+const changeBranch = async (name: string) => {
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name })); });
+};
+
+test("the branch and the delivery with its day are chosen without moving each other", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+  mockLoadCatalog.mockResolvedValue(catalogWith(5));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  await open();
+  await addAndContinue();
+  openShipping(screen());
+  selectDistrict(screen());
+  await chooseRate(screen(), /^Standard/);
+  fireEvent.changeText(screen().getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen());
+  fireEvent.press(screen().getByText("jue 31 dic"));
+  expect(screen().getByText("Sucursal: Gamarra")).toBeTruthy();
+
+  await changeBranch("Surco");
+
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(screen().getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Av. Lima 123");
+  expect(radio(screen(), /^Standard/).props.accessibilityState.checked).toBe(true);
+  expect(dayRow().getByText(/jue 31 dic/)).toBeTruthy();
+  expect(mockQuotation).toHaveBeenCalledTimes(1);
+  await save();
+  expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({ branchId: surco.id, scheduledDispatchDate: "2026-12-31",
+    ratedDelivery: expect.objectContaining({ delivery: expect.objectContaining({ method: "home" }) }) }), mockId(1));
+});
+
+test("a refused sale comes back with its branch, its delivery and its day", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  const pending = keptSale({ branchId: surco.id, scheduledDispatchDate: "2026-12-31", delivery: { expectedPrice: firstRate.price,
+    delivery: { method: "home", rateId: firstRate.id, recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } },
+      destination: { country: "PE", districtCode: "150122", address: "Original street" } } } }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  const opened = reviewOf(pending);
+  mockLoadReview.mockResolvedValue(ok({ ...opened.data, draft: { ...opened.data.draft, scheduledDispatchDate: "2026-12-31" } }));
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+  mockReviewOrder.mockResolvedValue(completed);
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  selectDistrict(screen());
+  await chooseRate(screen(), /^Standard/);
+  expect(screen().getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Original street");
+  expect(dayRow().getByText(/jue 31 dic/)).toBeTruthy();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar otra vez" })); });
+  expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ branchId: surco.id, scheduledDispatchDate: "2026-12-31",
+    ratedDelivery: expect.objectContaining({ delivery: expect.objectContaining({ method: "home" }) }) }));
+});

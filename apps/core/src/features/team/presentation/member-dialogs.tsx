@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { TeamMember, TeamRole } from "@shared/contracts/team";
+import type { MemberAccessInput, TeamMember, TeamPlaceCatalog, TeamRole } from "@shared/contracts/team";
+import { initialPlaces, missingPlaces, PlacesField, placesOfRole } from "./places-field";
 import { RoleOptions } from "./role-options";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -9,23 +10,33 @@ import { permissionsOf } from "@core/src/features/users";
 /** What a role loses that is worth warning about: the payment reader works only for who may use it. */
 const usesReader = (role: TeamRole) => permissionsOf(role).includes("payment_reader.use");
 
-export function RoleDialog({ member, paymentReaderOffered, busy, onClose, onSave }: Readonly<{
-  member: TeamMember; paymentReaderOffered: boolean; busy: boolean; onClose: () => void; onSave: (role: TeamRole) => void;
+export function AccessDialog({ member, places, paymentReaderOffered, busy, onClose, onSave }: Readonly<{
+  member: TeamMember; places: TeamPlaceCatalog | null; paymentReaderOffered: boolean; busy: boolean; onClose: () => void; onSave: (access: MemberAccessInput) => void;
 }>) {
   const { t } = useTranslation();
   const [role, setRole] = useState<TeamRole>(member.role);
+  const [chosen, setChosen] = useState(() => initialPlaces(places, member));
+  const [invalid, setInvalid] = useState(false);
   const losesReader = paymentReaderOffered && usesReader(member.role) && !usesReader(role);
   const losesAssistants = member.hasAssistants && permissionsOf(member.role).includes("assistants.manage") && !permissionsOf(role).includes("assistants.manage");
+  const losesChats = permissionsOf(member.role).includes("chats.attend") && !permissionsOf(role).includes("chats.attend");
+  function save() {
+    if (missingPlaces(places, role, chosen)) { setInvalid(true); return; }
+    // With the feature off places are not asked: core keeps what the person has.
+    onSave({ role, ...places ? placesOfRole(role, chosen) : { branchIds: [], warehouseIds: [] } });
+  }
   return <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
-    <DialogContent closeLabel={t("team.close")} aria-describedby={undefined}>
-      <DialogHeader><DialogTitle>{t("team.roleTitle", { name: member.name })}</DialogTitle></DialogHeader>
-      <RoleOptions value={role} disabled={busy} onChange={setRole} />
-      {(losesAssistants || losesReader) && <div aria-live="polite" className="flex flex-col gap-2 text-sm text-muted-foreground">
+    <DialogContent closeLabel={t("team.close")} aria-describedby={undefined} className="max-h-[90dvh] overflow-y-auto">
+      <DialogHeader><DialogTitle>{t("team.accessTitle", { name: member.name })}</DialogTitle></DialogHeader>
+      <RoleOptions value={role} disabled={busy} offerKeeper={places !== null || member.role === "warehouse_keeper"} onChange={(next) => { setRole(next); setInvalid(false); }} />
+      <PlacesField catalog={places} role={role} value={chosen} who={member.name} invalid={invalid} disabled={busy} onChange={setChosen} />
+      {(losesAssistants || losesReader || losesChats) && <div aria-live="polite" className="flex flex-col gap-2 text-sm text-muted-foreground">
+        {losesChats && <p>{t("team.deactivateChats")}</p>}
         {losesAssistants && <p>{t("team.assistantsWillEnd")}</p>}
         {losesReader && <p>{t("team.readerWillStop")}</p>}
       </div>}
       <DialogFooter>
-        <Button type="button" className="min-h-touch" disabled={busy} onClick={() => onSave(role)}>{t(busy ? "team.saving" : "team.saveRole")}</Button>
+        <Button type="button" className="min-h-touch" disabled={busy} onClick={save}>{t(busy ? "team.saving" : "team.saveAccess")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

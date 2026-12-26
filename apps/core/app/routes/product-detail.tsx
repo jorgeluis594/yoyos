@@ -26,6 +26,13 @@ import { ProductForm, type ProductFormSubmission, type ProductFormValues } from 
 import { variantFetcherKey } from "@core/src/features/products/presentation/variant-actions";
 import type { VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { logPageRefusal, offeredWarehouses, requireStockPlaces, requireStockScope } from "@core/app/stock-places";
+import { refusedForStock, saveNeedsWarehouse, variantStockWhere, writtenWarehouse } from "@core/src/composition/stock-places";
+import { adjustableWarehouse, type Workplaces } from "@core/src/features/branches/domain/workplaces";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import { refusedWarehouse } from "@core/app/page-access";
+import { NoWarehouseNotice } from "@core/src/features/products/presentation/no-warehouse-notice";
+import { WarehouseStockProvider } from "@core/src/features/products/presentation/warehouse-stock";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { ProductReadView } from "@core/src/features/products/presentation/product-read-view";
@@ -36,13 +43,20 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
   requirePagePermission(context, "products.view");
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const { company, permissions } = context.get(privateUserContext);
+  // A refusal of the warehouse is not a failed read: it is thrown before the block that answers 503.
+  const places = await requireStockPlaces(context);
+  const canManage = permissions.includes("products.manage");
+  const { scope, selected } = pageStock(context, places, new URL(request.url).searchParams.get("warehouseId"), canManage);
   try {
-    const result = await productEditing.get(params.productId as ProductId);
+    const result = await productEditing.get(params.productId as ProductId, scope);
     if (!result.success) throw new Response("La imagen no está disponible.", { status: 503 });
     if (!result.data) throw new Response("Not found", { status: 404 });
     const detail = toProductDetailResponse(result.data, permissions.includes("products.view_cost"));
     return {
-      canManage: permissions.includes("products.manage"),
+      canManage,
+      warehouses: offeredWarehouses(places),
+      selected,
+      noWarehouse: places.warehouses.length === 0,
       product: detail.product,
       categories: result.data.categories.map(({ id, name }) => ({ id, name })),
       catalog: companyPath(new URL(request.url).pathname, company.country, "/products"),
@@ -57,12 +71,24 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
   }
 }
 
+/**
+ * Whose units the page shows. Who changes products edits one warehouse's counts: the one in the address, or the main branch's; anyone else reads the named
+ * one or all of theirs.
+ */
+function pageStock(context: LoaderFunctionArgs["context"], places: Workplaces, named: string | null, canManage: boolean) {
+  if (!canManage || !places.enabled) return { scope: requireStockScope(context, places, named, "read_product"), selected: null };
+  const warehouse = adjustableWarehouse((named ?? places.main.warehouse.id) as WarehouseId, places);
+  if (warehouse.success) return { scope: [warehouse.data.id as WarehouseId], selected: warehouse.data.id as string };
+  logPageRefusal(context, "read_product", warehouse.error);
+  throw refusedWarehouse();
+}
+
 /** The currency of the product, read only when a sale price refusal has an amount to write. */
-async function currencyOfRefusedSalePrice(error: { code: string }, productId: ProductId): Promise<string | undefined> {
+async function currencyOfRefusedSalePrice(error: { code: string }, productId: ProductId, scope: readonly WarehouseId[]): Promise<string | undefined> {
   const issues = "issues" in error ? error.issues as readonly { reason: string }[] : [];
   if (!issues.some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")) return undefined;
   try {
-    const result = await productEditing.get(productId);
+    const result = await productEditing.get(productId, scope);
     // Only the currency is read, so the cost does not travel.
     return result.success && result.data ? toProductDetailResponse(result.data, false).product.currency : undefined;
   } catch { return undefined; }
@@ -76,10 +102,23 @@ export async function action({ request, context, params }: ActionFunctionArgs): 
   if (!parsed.success) return saveFeedback(parsed.error, language);
   const company = context.get(privateUserContext).company;
   try {
-    const result = await productEditing.save(toSaveInput(params.productId as ProductId, parsed.data), context.get(privateUserContext).user.id as UserId);
-    if (!result.success) return saveFeedback(result.error, language, await currencyOfRefusedSalePrice(result.error, params.productId as ProductId));
+    const userId = context.get(privateUserContext).user.id as UserId;
+    const places = await requireStockPlaces(context);
+    const warehouse = writtenWarehouse(parsed.data.warehouseId, saveNeedsWarehouse(parsed.data), places);
+    if (!warehouse.success) {
+      logPageRefusal(context, "save_product", warehouse.error);
+      const { stock, warehouseStock } = resources[language].translation;
+      return { errors: { form: warehouse.error.code === "WAREHOUSE_NOT_ALLOWED" ? warehouseStock.lost : stock.notSaved }, issues: [] };
+    }
+    // The answer of a save shows the warehouse it wrote, or every one of the person's when it wrote no stock.
+    const scope = warehouse.data ? [warehouse.data] : places.warehouses.map(({ id }) => id as WarehouseId);
+    const result = await productEditing.save({ ...toSaveInput(params.productId as ProductId, parsed.data), warehouseId: warehouse.data }, userId, scope);
+    if (!result.success) {
+      const where = refusedForStock(result.error) ? await variantStockWhere(parsed.data.deletedVariantIds, places) : undefined;
+      return saveFeedback(result.error, language, await currencyOfRefusedSalePrice(result.error, params.productId as ProductId, scope), where);
+    }
     const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: company.id as CompanyId }, catalogStorefront.describe);
-    return redirect(`${companyPath(new URL(request.url).pathname, company.country, `/products/${result.data.detail.product.id}`)}?saved=1${catalogEmptied ? "&catalogEmptied=1" : ""}`);
+    return redirect(`${companyPath(new URL(request.url).pathname, company.country, `/products/${result.data.detail.product.id}`)}?saved=1${places.enabled && parsed.data.warehouseId ? `&warehouseId=${parsed.data.warehouseId}` : ""}${catalogEmptied ? "&catalogEmptied=1" : ""}`);
   } catch (cause) {
     log.error({ event: "unable_to_update_product", err: cause }, "unable_to_update_product");
     return { errors: { inDoubt: resources[language].translation.productEditor.inDoubtSave }, issues: [] };
@@ -115,10 +154,17 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate, formAc
 
 export default function ProductDetail() {
   const loaded = useLoaderData<typeof loader>();
-  return loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} />;
+  // Every run of the loader reads the stock per warehouse again: a save can leave the figures on screen equal and change another warehouse's.
+  const [run, setRun] = useState({ loaded, count: 0 });
+  if (run.loaded !== loaded) setRun({ loaded, count: run.count + 1 });
+  const page = loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} noStock={loaded.noWarehouse} />;
+  const notice = loaded.noWarehouse && <PageContainer><NoWarehouseNotice /></PageContainer>;
+  // With the feature off nothing about warehouses shows.
+  if (!loaded.warehouses || loaded.noWarehouse) return <>{notice}{page}</>;
+  return <WarehouseStockProvider key={loaded.product.id} productId={loaded.product.id} revision={String(run.count)}>{page}</WarehouseStockProvider>;
 }
 
-function ProductEditor({ product, categories, catalog, saved, created, catalogEmptied }: Awaited<ReturnType<typeof loader>>) {
+function ProductEditor({ product, categories, catalog, saved, created, catalogEmptied, warehouses, selected }: Awaited<ReturnType<typeof loader>>) {
   const { t } = useTranslation();
   const actionData = useActionData<typeof clientAction>();
   const submit = useSubmit();
@@ -141,11 +187,11 @@ function ProductEditor({ product, categories, catalog, saved, created, catalogEm
   };
   const originalNames = Object.fromEntries(product.options.flatMap((option) => [[option.id, option.name], ...option.values.map((value) => [value.id, value.name])]));
 
-  function save({ values: next, photos, draft, hidden, categories: edited }: ProductFormSubmission) {
+  function save({ values: next, photos, draft, hidden, warehouseId, categories: edited }: ProductFormSubmission) {
     setVariantDeleted(false);
     submit({ ...buildSaveProductBody(draft, {
       structureVersion: product.structureVersion, name: next.name, description: next.description === "" ? null : next.description,
-      photos, savedPhotoIds: product.photos.map((photo) => photo.id), visibility: visibilityToSave(product.hidden, hidden),
+      photos, savedPhotoIds: product.photos.map((photo) => photo.id), visibility: visibilityToSave(product.hidden, hidden), warehouseId,
     }), ...edited === undefined ? {} : { categories: edited } }, { method: "put", encType: "application/json", action: `${catalog}/${product.id}` });
   }
 
@@ -176,7 +222,7 @@ function ProductEditor({ product, categories, catalog, saved, created, catalogEm
       action={created ? { altText: t("products.createAnother"), element: <Button asChild variant="outline" size="sm" className="justify-self-start"><Link to={`${catalog}/new`}>{t("products.createAnother")}</Link></Button> } : undefined}>
       {t("products.saved")}{catalogEmptied && <> {t("products.catalogEmptied")}</>}</SuccessToast>
     {variantDeleted && <Alert variant="success" className="mt-5"><AlertDescription>{t("variantDetail.variantDeleted")}</AlertDescription></Alert>}
-    <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${categories.map((category) => category.id).join(",")}:${reloads}`} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
+    <ProductForm key={`${product.updatedAt}:${product.structureVersion}:${categories.map((category) => category.id).join(",")}:${selected}:${reloads}`} warehouses={warehouses ? { options: warehouses, initial: selected } : undefined} currency={product.currency} cancelTo={catalog} feedback={feedback} pending={pending} values={values}
       draft={draftFromProduct(product)} hidden={product.hidden} categories={categories} categoriesHref={`${catalog}/categories?form=1`} originalNames={originalNames} variantActions={{ product, action: (variantId) => `${catalog}/${product.id}/variants/${variantId}` }} submitLabel={t("products.saveChanges")} photos={product.photos} onSave={save} onReload={reload} />
   </PageContainer>;
 }

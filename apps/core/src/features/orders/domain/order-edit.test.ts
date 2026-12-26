@@ -5,6 +5,7 @@ import type { CompanyId, ContactId, OrderId, OrderItem, OrderItemId, PositiveInt
 import { orderEdit, type DeliveryAmendment, type DeliveryEdit, type OrderLineQuantity, type OrderLineRequest, type OrderPart } from "@core/src/features/orders/domain/order-edit";
 import type { DeliveryPricing, DeliverySnapshot, OrderAggregate, PeruDeliveryDistrict, RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -23,10 +24,10 @@ const item = (n: number, name: string, attributes: Record<string, string>, quant
 const traje = (n: number, size: string) => item(n, "Traje", { Talla: size }, 1, 89);
 const deadpool = item(5, "Deadpool", { Talla: "M" }, 1, 120);
 const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
-  number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, fromCatalog: false,
+  branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, fromCatalog: false,
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
-  items: [traje(3, "S"), traje(4, "M"), deadpool], payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  items: [traje(3, "S"), traje(4, "M"), deadpool], payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), taxSubmissionLock: null, billing: null, ...overrides,
 });
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308), ...overrides });

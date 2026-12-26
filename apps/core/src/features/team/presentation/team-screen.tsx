@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
-import { memberResponseSchema, resendInvitationResponseSchema, teamResponseSchema, type TeamInvitation, type TeamMember, type TeamRole } from "@shared/contracts/team";
+import { memberResponseSchema, resendInvitationResponseSchema, teamResponseSchema, type MemberAccessInput, type TeamInvitation, type TeamMember, type TeamPlaceCatalog } from "@shared/contracts/team";
 import { InviteDialog, teamErrorCode } from "./invite-dialog";
-import { DeactivateDialog, RoleDialog } from "./member-dialogs";
+import { AccessDialog, DeactivateDialog } from "./member-dialogs";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
@@ -35,6 +35,16 @@ function failureKey(code: ReturnType<typeof teamErrorCode>) {
   }
 }
 
+const sameIds = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((id) => right.includes(id));
+
+/** The line under a person with their places; null with branches and warehouses off. */
+function placesLine(member: TeamMember, places: TeamPlaceCatalog | null, everyBranch: string): string | null {
+  if (!places) return null;
+  if (member.role === "admin") return everyBranch;
+  const [ids, all] = member.role === "seller" ? [member.branchIds, places.branches] : [member.warehouseIds, places.warehouses];
+  return all.filter((place) => ids.includes(place.id)).map((place) => place.name).join(" · ") || null;
+}
+
 const base = "/api/team";
 const teamKey = ["team"];
 const memberUrl = (id: string, what: "role" | "access") => `${base}/members/${encodeURIComponent(id)}/${what}`;
@@ -52,7 +62,7 @@ export function TeamScreen({ store }: { store: string }) {
   const list = useQuery({ queryKey: teamKey, queryFn: ({ signal }) => requestJson(base, teamResponseSchema, { signal }) });
   const resendInvitation = useMutation({ mutationFn: (id: string) => requestJson(`${base}/invitations/${id}/resend`, resendInvitationResponseSchema, jsonBody("POST", { language })) });
   const cancelInvitation = useMutation({ mutationFn: (id: string) => requestJson(`${base}/invitations/${id}`, z.null(), { method: "DELETE" }) });
-  const saveRole = useMutation({ mutationFn: ({ id, role }: { id: string; role: TeamRole }) => requestJson(memberUrl(id, "role"), memberResponseSchema, jsonBody("PUT", { role })) });
+  const saveRole = useMutation({ mutationFn: ({ id, access }: { id: string; access: MemberAccessInput }) => requestJson(memberUrl(id, "role"), memberResponseSchema, jsonBody("PUT", access)) });
   const saveAccess = useMutation({ mutationFn: ({ id, active }: { id: string; active: boolean }) => requestJson(memberUrl(id, "access"), memberResponseSchema, jsonBody("PUT", { active })) });
 
   const notify = (text: string, tone: Toast["tone"] = "success") => setToast((previous) => ({ id: (previous?.id ?? 0) + 1, text, tone }));
@@ -88,9 +98,12 @@ export function TeamScreen({ store }: { store: string }) {
   const restore = (member: Pick<TeamMember, "id">) => run(member.id, () => saveAccess.mutateAsync({ id: member.id, active: true }),
     ({ member: changed }) => notify(t("team.accessRestored", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
 
-  async function changeRole(member: TeamMember, role: TeamRole) {
-    if (role === member.role) { setOpen(null); return; }
-    await run(member.id, () => saveRole.mutateAsync({ id: member.id, role }), ({ member: changed }) => notify(t("team.roleChanged", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
+  async function changeAccess(member: TeamMember, access: MemberAccessInput, places: TeamPlaceCatalog | null) {
+    const sameRole = access.role === member.role;
+    // Without places to choose, only the role can change.
+    if (sameRole && (!places || (sameIds(access.branchIds, member.branchIds) && sameIds(access.warehouseIds, member.warehouseIds)))) { setOpen(null); return; }
+    await run(member.id, () => saveRole.mutateAsync({ id: member.id, access }), ({ member: changed }) => notify(sameRole
+      ? t("team.accessSaved", { name: changed.name }) : t("team.roleChanged", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
     setOpen(null);
   }
   async function deactivate(member: TeamMember) {
@@ -131,10 +144,11 @@ export function TeamScreen({ store }: { store: string }) {
               </div>
               <p className="break-all text-sm text-muted-foreground">{member.email}</p>
               <p className="text-sm text-muted-foreground">{t(`team.roles.${member.role}`)}</p>
+              {placesLine(member, team.places, t("team.allBranches")) && <p className="break-words text-sm text-muted-foreground">{placesLine(member, team.places, t("team.allBranches"))}</p>}
             </div>
             {!member.isSelf && <div className="flex flex-wrap gap-2">
               {member.active ? <>
-                <Button type="button" variant="outline" className="min-h-touch" disabled={busy.has(member.id)} onClick={() => setOpen({ kind: "role", member })}>{t("team.changeRole")}</Button>
+                <Button type="button" variant="outline" className="min-h-touch" disabled={busy.has(member.id)} onClick={() => setOpen({ kind: "role", member })}>{t("team.editAccess")}</Button>
                 <Button type="button" variant="outline" className="min-h-touch" disabled={busy.has(member.id)} onClick={() => setOpen({ kind: "deactivate", member })}>{t("team.deactivate")}</Button>
               </> : <Button type="button" variant="outline" className="min-h-touch" disabled={busy.has(member.id)} onClick={() => void restore(member)}>{t(busy.has(member.id) ? "team.reactivating" : "team.reactivate")}</Button>}
             </div>}
@@ -159,13 +173,13 @@ export function TeamScreen({ store }: { store: string }) {
       </Card>}
     </>}
 
-    {open?.kind === "invite" && <InviteDialog language={language} onClose={() => setOpen(null)} onReload={reread} onSent={(email, emailSent) => {
+    {open?.kind === "invite" && <InviteDialog language={language} places={team?.places ?? null} onClose={() => setOpen(null)} onReload={reread} onSent={(email, emailSent) => {
       notify(emailSent ? t("team.invited", { email }) : t("team.savedNotSent"), emailSent ? "success" : "error");
       setOpen(null);
       reread();
     }} onReactivate={(member) => { setOpen(null); void restore(member); }} />}
-    {open?.kind === "role" && <RoleDialog member={open.member} paymentReaderOffered={team?.paymentReaderOffered ?? false} busy={busy.has(open.member.id)}
-      onClose={() => setOpen(null)} onSave={(role) => void changeRole(open.member, role)} />}
+    {open?.kind === "role" && <AccessDialog member={open.member} places={team?.places ?? null} paymentReaderOffered={team?.paymentReaderOffered ?? false} busy={busy.has(open.member.id)}
+      onClose={() => setOpen(null)} onSave={(access) => void changeAccess(open.member, access, team?.places ?? null)} />}
     {open?.kind === "deactivate" && <DeactivateDialog store={store} member={open.member} paymentReaderOffered={team?.paymentReaderOffered ?? false} busy={busy.has(open.member.id)}
       onClose={() => setOpen(null)} onConfirm={() => void deactivate(open.member)} />}
     {open?.kind === "cancel" && <Dialog open onOpenChange={(next) => { if (!next && !busy.has(open.invitation.id)) setOpen(null); }}>

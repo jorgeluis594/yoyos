@@ -8,6 +8,7 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 
 async function fixture() {
   const [companyId, sellerId, productId, variantId, contactId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
@@ -18,7 +19,7 @@ async function fixture() {
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
   });
   const order = (number: number) => {
-    const built = buildPendingOrder({ number: number as OrderNumber, id: randomUUID() as OrderId, companyId: companyId as CompanyId, sellerId: sellerId as UserId,
+    const built = buildPendingOrder({ branchId: companyId as CompanyId as string as BranchId, number: number as OrderNumber, id: randomUUID() as OrderId, companyId: companyId as CompanyId, sellerId: sellerId as UserId,
       customer: { kind: "general_public" }, createdAt: new Date(), items: [{ id: randomUUID() as never, variantId: variantId as VariantId, productName: "Sample", variantAttributes: { Size: "M" }, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
     if (!built.success) throw new Error(built.error.message);
     return built.data;
@@ -31,7 +32,7 @@ async function fixture() {
       await prisma.customer.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: sellerId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

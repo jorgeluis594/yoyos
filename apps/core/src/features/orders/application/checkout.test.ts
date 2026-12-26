@@ -9,6 +9,7 @@ import type { OrderBilling } from "@shared/orders-billing";
 import { parseBuyer, parseOrderNumber, type BuyerData, type CheckoutAccess, type CheckoutOrder } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const access: CheckoutAccess = { companyId: uuid(1) as CompanyId, orderId: uuid(2) as OrderId };
@@ -215,8 +216,8 @@ test("technical failures propagate without a false success or subsequent writes"
 
 
 function deliveryFixture(customers = customersFixture()) {
-  const order = { ...base, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, buyerContact: null, createdAt: now, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null,
-    completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, cancelledAt: null, payments: [],
+  const order = { ...base, branchId: testBranchId, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, buyerContact: null, createdAt: now, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null,
+    completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null, cancelledAt: null, payments: [],
     delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal, billing: null };
   const deps: ConfirmCheckoutDeliveryDependencies = {
     transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(order),

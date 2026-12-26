@@ -1,9 +1,8 @@
 import { auth } from "@core/src/shared/infrastructure/auth";
-import { systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { createCompanyForUser } from "@core/src/features/companies/application/create-company-for-user";
 import { companyRepository } from "@core/src/features/companies/infrastructure/company-repository";
-import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
-import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { branches } from "@core/src/features/branches/composition";
 
 const email = "demo@yoyos.local";
 const password = "demo-password-123";
@@ -24,11 +23,11 @@ export async function seed() {
   });
   if (!credential) throw new Error(`Seed user ${email} has no password account`);
 
-  // No event bus in the seed: the main warehouse is inserted directly (idempotent), so a repaired or repeated seed always has it.
+  // No event bus in the seed: the main places are created directly (idempotent), so a repaired or repeated seed always has them.
   const company = await createCompanyForUser({ userId: user.id, name: "Yoyos Demo", country: "PE" }, { ...companyRepository, publishCompanyCreated: async () => ({ success: true, data: undefined }) });
   if (!company.success) throw new Error(company.error.message);
-  const warehouse = await withTenantIsolation(company.data.companyId, () => insertMainWarehouse({ id: newWarehouseId(), name: mainWarehouseName }));
-  if (!warehouse.success) throw new Error(warehouse.error.message);
+  const places = await branches.createMainPlaces(company.data.companyId);
+  if (!places.success) throw new Error(places.error.message);
   console.log(`Seed ready: ${email}`);
 }
 

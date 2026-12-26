@@ -10,7 +10,7 @@ import type { Result } from "@shared/result";
 
 const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
-const base: CreateInput = { name: " Camisa ", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 20 }] };
+const base: CreateInput = { name: " Camisa ", currency: "PEN", warehouseId: null, photoIds: [], options: [], variants: [{ values: [], salePrice: 20 }] };
 const row = (extra: Partial<CreateInput["variants"][number]> = {}) => ({ values: [], salePrice: 20, ...extra });
 
 function setup(options: Readonly<{ images?: Result<ReadonlySet<ImageId>, ImageLookupError>; known?: readonly ImageId[]; publishFails?: boolean; skuOwners?: ReadonlyMap<string, VariantId>; foreign?: ReadonlySet<string>; exists?: boolean }> = {}) {
@@ -230,13 +230,13 @@ describe("create product", () => {
   test("uses database-compatible character limits, price precision, and safe stock", async () => {
     const context = setup();
     const valid = await createProduct({
-      name: "🧵".repeat(200), description: "🧵".repeat(5000), currency: "PEN", photoIds: [], options: [],
+      name: "🧵".repeat(200), description: "🧵".repeat(5000), currency: "PEN", warehouseId: null, photoIds: [], options: [],
       variants: [{ values: [], sku: "🧵".repeat(100), salePrice: 999999999.99, purchasePrice: 0, initialStock: Number.MAX_SAFE_INTEGER }],
     }, access, context.deps);
     expect(valid.success).toBe(true);
     expect(context.stored?.variants[0].stock.quantity).toBe(Number.MAX_SAFE_INTEGER);
     const invalid = await createProduct({
-      name: "🧵".repeat(201), description: "🧵".repeat(5001), currency: "PEN", photoIds: [], options: [],
+      name: "🧵".repeat(201), description: "🧵".repeat(5001), currency: "PEN", warehouseId: null, photoIds: [], options: [],
       variants: [{ values: [], sku: "🧵".repeat(101), salePrice: 1.001, purchasePrice: -1, initialStock: Number.MAX_SAFE_INTEGER + 1 }],
     }, access, context.deps);
     expect(invalid.success).toBe(false);

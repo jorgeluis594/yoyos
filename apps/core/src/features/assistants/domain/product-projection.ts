@@ -17,10 +17,14 @@ export type ProjectableActive =
 export type ProjectableVariantLine = Readonly<{ values: readonly string[]; sku: string | null; salePrice: Money; stock: number; level: ProjectableLevel }>;
 export type ProjectableProductSummary = Readonly<{ id: string; name: string; hidden: boolean; variantCount: number; inactiveCount: number; categories: readonly string[];
   active: ProjectableActive; customerLink: string | null; matching: Readonly<{ variants: readonly ProjectableVariantLine[]; total: number }> | null }>;
+export type ProjectableWarehouseUnits = Readonly<{ warehouse: string; stock: number }>;
 export type ProjectablePhoto = Readonly<{ id: string; placement: PhotoPlacement; url: string | null }>;
 export type ProjectableProduct = Readonly<{ id: string; name: string; hidden: boolean; description: string | null; categories: readonly string[];
   options: readonly Readonly<{ name: string; values: readonly string[] }>[]; active: ProjectableActive; customerLink: string | null;
-  variants: readonly (ProjectableVariantLine & Readonly<{ purchasePrice: Money | null; isActive: boolean; searched: boolean }>)[]; photos: readonly ProjectablePhoto[] }>;
+  variants: readonly (ProjectableVariantLine & Readonly<{ purchasePrice: Money | null; isActive: boolean; searched: boolean; byWarehouse?: readonly ProjectableWarehouseUnits[] }>)[];
+  photos: readonly ProjectablePhoto[];
+  /** The store's warehouses; set only in Ver producto of a store that uses them. */
+  warehouses?: readonly string[] }>;
 export type ProjectableStorefront = Readonly<{ currency: Currency; catalog:
   Readonly<{ kind: "published"; storeLink: string }> | Readonly<{ kind: "hidden" }> | Readonly<{ kind: "hidden_without_link" }> }>;
 export type ProjectableVocabulary = readonly Readonly<{ name: string; values: readonly string[] }>[];
@@ -48,14 +52,14 @@ export type AssistantProductSummary = Readonly<{
   variantes_coincidentes?: readonly AssistantVariantMatch[]; mas_variantes?: string;
 }>;
 export type AssistantProductVariant = Readonly<{
-  combinacion: string; sku: string; precio: string; precio_compra: string; stock: number; nivel?: Level; estado: "Activa" | "Desactivada"; buscada_por_sku?: true;
+  combinacion: string; sku: string; precio: string; precio_compra: string; stock: number; stock_por_almacen?: string; nivel?: Level; estado: "Activa" | "Desactivada"; buscada_por_sku?: true;
 }>;
 /** One photo of a product: its identifier, where it sits and the address to download it from; `direccion` is null when the address could not be built. */
 export type AssistantPhoto = Readonly<{ id: string; lugar: string; direccion: string | null }>;
 export const noPhotosLine = "Sin fotos";
 export type AssistantProduct = Readonly<{
   catalogo: string; id: string; nombre: string; descripcion?: string; opciones: readonly Readonly<{ nombre: string; valores: readonly string[] }>[];
-  en_catalogo: InCatalogLine; stock?: string; categorias?: string; enlace: string; enlace_cliente?: string; variantes: readonly AssistantProductVariant[];
+  en_catalogo: InCatalogLine; stock?: string; almacenes?: readonly string[]; categorias?: string; enlace: string; enlace_cliente?: string; variantes: readonly AssistantProductVariant[];
   fotos?: readonly AssistantPhoto[]; sin_fotos?: typeof noPhotosLine;
 }>;
 
@@ -111,6 +115,11 @@ export function inCatalogLine(product: Readonly<{ hidden: boolean; active: Proje
   if (!product.hidden) return withVariants ? "En el catálogo" : "No está en el catálogo: sin variantes activas";
   return withVariants ? "No está en el catálogo: producto oculto" : "No está en el catálogo: producto oculto y sin variantes activas";
 }
+/** «Principal: 3 · Surco: 2», only the warehouses that hold units; nothing when none does. */
+const unitsByWarehouse = (units: readonly ProjectableWarehouseUnits[] | undefined) => {
+  const held = (units ?? []).filter((unit) => unit.stock !== 0).map((unit) => `${unit.warehouse}: ${unit.stock}`);
+  return held.length === 0 ? {} : { stock_por_almacen: held.join(" · ") };
+};
 const levelLabel = (level: ProjectableLevel): Level | undefined => level === "sold_out" ? "Agotado" : level === "low" ? "Stock bajo" : undefined;
 const withLevel = (level: ProjectableLevel) => { const label = levelLabel(level); return label ? { nivel: label } : {}; };
 const customerLinkField = (link: string | null) => link === null ? {} : { enlace_cliente: link };
@@ -149,11 +158,12 @@ export function toAssistantProduct(product: ProjectableProduct, storefront: Proj
     catalogo: catalogLine(storefront), id: product.id, nombre: clip(product.name, maxProductName),
     ...description === "" ? {} : { descripcion: characters.length > maxDescription ? `${characters.slice(0, maxDescription).join("")}${descriptionContinues}` : description },
     opciones: product.options.map((option) => ({ nombre: option.name, valores: [...option.values] })),
-    en_catalogo: inCatalogLine(product), ...stock === undefined ? {} : { stock }, ...categoriesField(product.categories), enlace: appLink(product.id), ...customerLinkField(product.customerLink),
+    en_catalogo: inCatalogLine(product), ...stock === undefined ? {} : { stock }, ...product.warehouses === undefined ? {} : { almacenes: [...product.warehouses] }, ...categoriesField(product.categories), enlace: appLink(product.id), ...customerLinkField(product.customerLink),
     ...product.photos.length === 0 ? { sin_fotos: noPhotosLine } : { fotos: orderPhotos(product.photos).map((photo): AssistantPhoto => ({ id: photo.id, lugar: placeLabel(photo.placement), direccion: photo.url })) },
     variantes: product.variants.map((variant): AssistantProductVariant => ({
       combinacion: combinationOf(variant.values), sku: variant.sku ?? noSku, precio: display.money(variant.salePrice),
       precio_compra: variant.purchasePrice === null ? noPurchasePrice : display.money(variant.purchasePrice), stock: variant.stock,
+      ...unitsByWarehouse(variant.byWarehouse),
       ...variant.isActive ? withLevel(variant.level) : {}, estado: variant.isActive ? "Activa" : "Desactivada", ...variant.searched ? { buscada_por_sku: true as const } : {},
     })),
   };

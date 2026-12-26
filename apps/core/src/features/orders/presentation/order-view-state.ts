@@ -832,8 +832,8 @@ export function buildEditRequest(state: OrderViewState, freeDeliveryLoss: "refus
   return parsed.success ? ok(parsed.data) : invalid("The request does not pass its schema");
 }
 
-/** The request of **Guardar venta**, for `completeOrderSchema`. */
-export function buildCreateRequest(state: OrderViewState): Result<CompleteOrderRequest, RequestError> {
+/** The request of **Guardar venta**, for `completeOrderSchema`; `branchId` is null while the business has no branches. */
+export function buildCreateRequest(state: OrderViewState, branchId: string | null = null): Result<CompleteOrderRequest, RequestError> {
   const { draft } = state;
   if (draft.items.length === 0 || invalidFields(state).length > 0) return invalid("The sale is incomplete");
   const customer = createCustomerOf(draft.customer);
@@ -854,6 +854,7 @@ export function buildCreateRequest(state: OrderViewState): Result<CompleteOrderR
     ...(draft.payments.length > 0 ? { payments: draft.payments.map((payment) => ({ paymentId: payment.paymentId, amount: { amount: Number(payment.amount), currency: draft.currency },
       ...choiceRequestFields(payment), deductStockIfPartial: payment.deductStockIfPartial })) } : {}),
     ...(delivery ? { delivery } : {}), ...(draft.deliverImmediately ? { deliverImmediately: true } : {}),
+    ...(branchId ? { branchId } : {}),
   });
   return parsed.success ? ok(parsed.data) : invalid("The request does not pass its schema");
 }
@@ -947,4 +948,9 @@ export function changedByOthers(reread: Order, draft: OrderViewDraft, base: View
 /** **Quitar descuentos**: every discount given by hand leaves the edit, without saving. Promotions stay. */
 export function removeManualDiscounts(state: OrderViewState): OrderViewState {
   return { ...state, draft: { ...state.draft, orderDiscount: null, items: state.draft.items.map((line) => line.discount ? { ...line, discount: null } : line) } };
+}
+
+/** The units of the lines in another branch; a variant the catalog no longer offers keeps its line, with its stock unknown. */
+export function withLineStock(state: OrderViewState, stock: ReadonlyMap<string, number>): OrderViewState {
+  return { ...state, draft: { ...state.draft, items: state.draft.items.map((line) => ({ ...line, stock: stock.get(line.variantId) ?? null })) } };
 }

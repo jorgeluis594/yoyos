@@ -19,7 +19,7 @@ if (!parsedHome.success) throw new Error("Invalid rated fixture");
 const home = parsedHome.data;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 function order(): OrderAggregate {
-  const result = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: context.companyId, sellerId: "creator" as UserId,
+  const result = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: context.companyId, sellerId: "creator" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId,
       variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: money(10) }] });
   if (!result.success) throw new Error("Invalid fixture");
@@ -31,7 +31,7 @@ const stockTime = new Date("2026-10-03T09:00:00Z");
 function dependencies(current: OrderAggregate | null, amount = 3) {
   const saveDelivery = vi.fn<SetDeliveryDependencies["saveDelivery"]>(async () => ok(null));
   const publishStockEvent = vi.fn<SetDeliveryDependencies["publishStockEvent"]>(async () => ok({ kind: "not_due" }));
-  const findVariantStock = vi.fn<SetDeliveryDependencies["findVariantStock"]>(async () => ok(new Map([[id(4) as VariantId, 5n]])));
+  const findVariantStock = vi.fn<SetDeliveryDependencies["findVariantStock"]>(async (due) => ok(new Map(due.map((order) => [order.id, new Map([[id(4) as VariantId, 5n]])]))));
   const resolveRatedDelivery = vi.fn<SetDeliveryDependencies["resolveRatedDelivery"]>(async (selection, access) => {
     if (selection.method !== "home") throw new Error("Expected home selection");
     const { rateId, ...details } = selection;
@@ -51,6 +51,7 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
   return { deps, saveDelivery, saveDispatchSchedule, readOptionDispatch, publishStockEvent, findVariantStock, resolveRatedDelivery, rememberOrderDetails };
 }
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
+import { testBranchId } from "@core/tests/support/test-branch";
 const input = { orderId: id(2) as OrderId, delivery: home, expectedPrice: money(3) };
 
 test("assigns and replaces the current snapshot with seller authorship and a complete aggregate", async () => {
@@ -86,7 +87,7 @@ test("rejects missing, cancelled and fulfilled orders before resolving delivery"
 test.each([12, 13, 15])("publishes the delivery change and answers the outcome with existing payment of %s", async (paid) => {
   const current = { ...order(), payments: [payment(paid)] };
   const f = dependencies(current);
-  f.publishStockEvent.mockResolvedValue(ok(paid >= 13 ? { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") } : { kind: "not_due" }));
+  f.publishStockEvent.mockResolvedValue(ok(paid >= 13 ? { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never } : { kind: "not_due" }));
   const result = await setOrderDelivery(replacementOf(input), context, f.deps);
   expect(result).toMatchObject({ success: true, data: { order: { stockDeducted: paid >= 13, payments: current.payments }, stockDue: null } });
   expect(f.publishStockEvent).toHaveBeenCalledWith({ companyId: context.companyId, orderId: id(2) });
@@ -129,7 +130,7 @@ test("rated assignments charge the validated price and publish the delivery chan
       recordedBy: { kind: 'seller', userId: context.userId } }, cost: money(0), dispatch: null,
   }));
   const rated = { orderId: input.orderId, delivery, expectedPrice: money(0) };
-  f.publishStockEvent.mockResolvedValue(ok({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") }));
+  f.publishStockEvent.mockResolvedValue(ok({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never }));
   expect(await setOrderDelivery(replacementOf(rated), context, { ...f.deps, resolveRatedDelivery })).toMatchObject({ success: true, data: { order: {
     stockDeducted: true, deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10),
   } } });
@@ -225,7 +226,7 @@ function discountedOrder(price: number, off = 0): OrderAggregate {
   const [item] = base.items;
   return { ...base, itemsTotal: money(price), total: money(price - off),
     items: [{ ...item, unitPrice: money(price), subtotal: money(price), ...off ? { discounts: { regularUnitPrice: money(price), promotion: null, manual: null, orderShare: money(off) } } : {} }],
-    ...off ? { discounts: { order: { value: { kind: "amount" as const, amount: money(off) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(off) }, freeDelivery: null } } : {} };
+    ...off ? { branchId: testBranchId, discounts: { order: { value: { kind: "amount" as const, amount: money(off) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(off) }, freeDelivery: null } } : {} };
 }
 /** An order whose home delivery, of S/ 3.00, was given under `terms`. */
 async function withFreeDelivery(terms: FreeDeliveryTerms): Promise<OrderAggregate> {

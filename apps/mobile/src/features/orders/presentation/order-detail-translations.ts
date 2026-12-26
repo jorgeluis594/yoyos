@@ -39,6 +39,7 @@ export const orderDetailTranslations = {
     stockWaitingTitle: 'Esperando stock', stockWaitingLine: '{{name}}: {{quantity}} en el pedido, hay {{available}}.',
     stockWaitingHelp: 'Se descontará solo cuando haya stock suficiente. Hasta entonces no se puede enviar ni entregar.',
     stockDeductingTitle: 'Descontando stock', stockDeductingHelp: 'Ya hay stock para este pedido; se descontará en menos de un minuto.',
+    stockWaitingTitleIn: 'Esperando stock en el almacén {{warehouse}}', stockDeductingHelpIn: 'Ya hay stock en el almacén {{warehouse}} para este pedido; se descontará en menos de un minuto.',
     stockWaiting: 'Esperando stock', stockDeducting: 'Descontando stock', listAnd: 'y',
     paymentRecorded: 'Pago registrado.', paymentRecordedWaiting: 'Pago registrado. El pedido queda esperando stock.',
     detailBuyer: 'Comprador',
@@ -75,6 +76,7 @@ export const orderDetailTranslations = {
       products: 'Productos', edit: 'Editar', quantityPrice: '{{quantity}} × {{price}}',
       payment: { title: 'Pago', subtotal_one: 'Subtotal · {{count}} unidad', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recibido', balance: 'Saldo', collect: 'Cobrar saldo', reportedOn: 'Reportado {{date}}' },
       delivery: {
+        leavesFrom: 'Sale del almacén {{warehouse}}', deductedFrom: 'Stock descontado del almacén {{warehouse}}',
         title: 'Entrega', assign: 'Asignar datos', edit: 'Editar', modality: 'Modalidad', address: 'Dirección', agency: 'Agencia', pickupPoint: 'Punto de recojo',
         needsPayment: { ship: 'Se puede enviar cuando haya un pago confirmado.', deliver: 'Se puede entregar cuando haya un pago confirmado.' },
         editLabel: 'Editar entrega', instructions: 'Indicaciones', receives: 'Recibe', internalCost: 'Costo interno', dispatch: 'Despacho', dispatchArrival: '{{day}} · llega aprox. {{arrival}}', undefined: 'Por definir',
@@ -125,6 +127,7 @@ export const orderDetailTranslations = {
     stockWaitingTitle: 'Aguardando estoque', stockWaitingLine: '{{name}}: {{quantity}} no pedido, há {{available}}.',
     stockWaitingHelp: 'Será descontado automaticamente quando houver estoque suficiente. Até lá, não é possível enviar nem entregar.',
     stockDeductingTitle: 'Descontando estoque', stockDeductingHelp: 'O estoque deste pedido já está disponível; será descontado em menos de um minuto.',
+    stockWaitingTitleIn: 'Aguardando estoque no depósito {{warehouse}}', stockDeductingHelpIn: 'Já há estoque no depósito {{warehouse}} para este pedido; ele será descontado em menos de um minuto.',
     stockWaiting: 'Aguardando estoque', stockDeducting: 'Descontando estoque', listAnd: 'e',
     paymentRecorded: 'Pagamento registrado.', paymentRecordedWaiting: 'Pagamento registrado. O pedido fica aguardando estoque.',
     detailBuyer: 'Comprador',
@@ -161,6 +164,7 @@ export const orderDetailTranslations = {
       products: 'Produtos', edit: 'Editar', quantityPrice: '{{quantity}} × {{price}}',
       payment: { title: 'Pagamento', subtotal_one: 'Subtotal · {{count}} unidade', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recebido', balance: 'Saldo', collect: 'Cobrar saldo', reportedOn: 'Informado {{date}}' },
       delivery: {
+        leavesFrom: 'Sai do depósito {{warehouse}}', deductedFrom: 'Estoque baixado do depósito {{warehouse}}',
         title: 'Entrega', assign: 'Definir dados', edit: 'Editar', modality: 'Modalidade', address: 'Endereço', agency: 'Agência', pickupPoint: 'Ponto de retirada',
         needsPayment: { ship: 'Pode ser enviado quando houver um pagamento confirmado.', deliver: 'Pode ser entregue quando houver um pagamento confirmado.' },
         editLabel: 'Editar entrega', instructions: 'Instruções', receives: 'Recebe', internalCost: 'Custo interno', dispatch: 'Despacho', dispatchArrival: '{{day}} · chega aprox. {{arrival}}', undefined: 'A definir',

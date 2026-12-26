@@ -6,6 +6,7 @@ import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/sh
 import { log } from "@core/src/shared/infrastructure/logger";
 import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { orders } from "@core/src/features/orders/composition";
+import { requestOrderPlace } from "@core/src/features/orders/presentation/order-place-json";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
@@ -37,7 +38,7 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
     if (!undone.success) return undoFailure(response, input, undone.error, readsDiscounts(request));
     const review = await deps.loadReview({ orderId: input.orderId }, access);
     if (!review.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Order review unavailable");
-    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
+    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(undone.data.order.id, response) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
     if (!body.success) {
       log.error({ event: "order_message_undo_response_invalid", errorCode: "INVALID_STORED_DATA" }, "order_message_undo_response_invalid");
       return apiError(response, 500, "INTERNAL_ERROR", "Internal error");

@@ -3,4 +3,4 @@ import { businessFeatureRepository } from "@core/src/features/business-features/
 /** For code without a person (public pages, webhooks, workers). A person's request reads `access.features`. */
 export const isFeatureOn = businessFeatureRepository.isFeatureOn;
 
-export { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
+export { branchesFeature, inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";

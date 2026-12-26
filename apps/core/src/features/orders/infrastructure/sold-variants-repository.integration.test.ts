@@ -5,9 +5,10 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, UserId } from "@core/src/features/orders/domain/order";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 type SeedItem = Readonly<{ variant: string; quantity: number; unitPrice: number }>;
-type SeedOrder = Readonly<{ createdAt: string; items: readonly SeedItem[]; currency?: "PEN" | "USD"; charge?: number; cancelled?: boolean; unconfirmedCatalog?: boolean }>;
+type SeedOrder = Readonly<{ createdAt: string; items: readonly SeedItem[]; currency?: "PEN" | "USD"; charge?: number; cancelled?: boolean; unconfirmedCatalog?: boolean; branchId?: string }>;
 type Store = Readonly<{ access: Readonly<{ companyId: CompanyId; userId: UserId }>; variants: readonly string[]; sell: (order: SeedOrder) => Promise<void> }>;
 
 // October 2026 in Lima: [2026-10-01T05:00Z, 2026-11-01T05:00Z).
@@ -27,7 +28,7 @@ async function store<T>(work: (store: Store) => Promise<T>, variantCount = 3): P
       const itemsTotal = order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
       const currency = order.currency ?? "PEN";
       const id = randomUUID();
-      await prisma.order.create({ data: { id, number: BigInt(++number), currency, total: new Prisma.Decimal(itemsTotal + (order.charge ?? 0)), itemsTotal: new Prisma.Decimal(itemsTotal),
+      await prisma.order.create({ data: { branchId: order.branchId ?? getCompanyId(), id, number: BigInt(++number), currency, total: new Prisma.Decimal(itemsTotal + (order.charge ?? 0)), itemsTotal: new Prisma.Decimal(itemsTotal),
         deliveryCharge: new Prisma.Decimal(order.charge ?? 0), deliveryCost: new Prisma.Decimal(order.charge ?? 0), createdAt, cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? createdAt : null,
         fromCatalog: order.unconfirmedCatalog ?? false, checkoutEnabledAt: order.unconfirmedCatalog ? createdAt : null, sellerId: order.unconfirmedCatalog ? null : userId } });
       for (const item of order.items) await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: item.variant, productName: "Polo", variantAttributes: {},
@@ -154,4 +155,49 @@ test("another store's items of the same variant id never give a sale date", asyn
     // Asking with the other store's variant id from this store finds no sale: the row is all-null, never the other store's date.
     expect(unwrap(await dates(mine.access, [theirs]))).toEqual([{ variantId: theirs, soldInWindow: false, lastBefore: null, firstAfter: null }]);
   });
+});
+
+/** A second branch of the tenant in context, with its own warehouse; the main branch has the company's id. */
+async function secondBranch(): Promise<string> {
+  const warehouseId = randomUUID(), branchId = randomUUID();
+  await prisma.warehouse.create({ data: { id: warehouseId, name: "Surco", nameKey: "surco" } });
+  await prisma.branch.create({ data: { id: branchId, name: "Miraflores", nameKey: "miraflores", warehouseId, isMain: false } });
+  return branchId;
+}
+
+test("asked for one branch, reports each variant's sales of that branch only, however much it sells in another", async () => {
+  await store(async ({ access, variants, sell }) => {
+    const [sold, quiet, elsewhere, never] = variants as [string, string, string, string];
+    const branchId = await secondBranch();
+    const item = (variant: string) => [{ variant, quantity: 1, unitPrice: 10 }];
+    const here = { branchId };
+    await sell(sale("2026-10-03T15:00:00", item(sold), here));
+    await sell(sale("2026-08-01T15:00:00", item(sold), here));
+    await sell(sale("2025-03-10T15:00:00", item(quiet), here));
+    await sell(sale("2025-08-14T15:00:00", item(quiet), here));
+    await sell(sale("2026-11-10T15:00:00", item(quiet), here));
+    await sell(sale("2026-12-01T15:00:00", item(quiet), here));
+    // Skipped in the branch: a cancelled order and an unconfirmed catalog order.
+    await sell(sale("2026-09-20T15:00:00", item(quiet), { ...here, cancelled: true }));
+    await sell(sale("2026-10-15T15:00:00", item(quiet), { ...here, unconfirmedCatalog: true }));
+    // The main branch's sales: in the window, and closer to it than the branch's own.
+    await sell(sale("2026-10-12T15:00:00", item(quiet)));
+    await sell(sale("2026-09-25T15:00:00", item(quiet)));
+    await sell(sale("2026-11-02T15:00:00", item(quiet)));
+    await sell(sale("2026-10-12T15:00:00", item(elsewhere)));
+    await sell(sale("2026-08-01T15:00:00", item(elsewhere)));
+
+    const ids = [sold, quiet, elsewhere, never];
+    const ofBranch = async (needFirstAfter: boolean) => {
+      const rows = unwrap(await orders.findVariantSaleDates({ window: october, variantIds: ids, needFirstAfter, branchId }, access));
+      expect(rows).toHaveLength(ids.length);
+      return ids.map((id) => rows.find((row) => row.variantId === id));
+    };
+    const none = { soldInWindow: false, lastBefore: null, firstAfter: null };
+    const soldRow = { variantId: sold, soldInWindow: true, lastBefore: null, firstAfter: null };
+    const quietRow = { variantId: quiet, soldInWindow: false, lastBefore: new Date("2025-08-14T15:00:00Z"), firstAfter: new Date("2026-11-10T15:00:00Z") };
+    const others = [{ variantId: elsewhere, ...none }, { variantId: never, ...none }];
+    expect(await ofBranch(true)).toEqual([soldRow, quietRow, ...others]);
+    expect(await ofBranch(false)).toEqual([soldRow, { ...quietRow, firstAfter: null }, ...others]);
+  }, 4);
 });

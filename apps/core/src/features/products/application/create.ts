@@ -10,12 +10,15 @@ import type { ImageId, Product, ProductId, ProductPhotos, ProductVariant, Varian
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
 import { applyCategoryPlan, planCategoryDraft, type AssignCategoriesDependencies } from "@core/src/features/products/application/assign-categories";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { CategoryDraft, CategoryId } from "@core/src/features/products/domain/category";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
 
 export type CreateVariantInput = RawVariant;
 export type CreateInput = Readonly<{
   id?: ProductId;
+  /** Where the initial stock goes; only needed when a variant has units. */
+  warehouseId: WarehouseId | null;
   name: string;
   description?: string | null;
   /** Ordered, position 0 is the primary; omitted = no photos (the HTTP contract requires the list). */
@@ -48,7 +51,7 @@ export type CreateDependencies = AssignCategoriesDependencies & Readonly<{
   /** Option and value ids that already exist in the database. */
   findForeignOptionIds: (ids: readonly string[]) => Promise<Result<ReadonlySet<string>, ProductReadError>>;
   /** Bulk insert of the whole aggregate; translates constraint violations into typed errors. */
-  insertProduct: (product: Product, actor: UserId) => Promise<Result<ProductId, CreateError>>;
+  insertProduct: (product: Product, actor: UserId, warehouseId: WarehouseId | null) => Promise<Result<ProductId, CreateError>>;
   newId: () => string;
   clock: () => Date;
   observe?: CreateObserver;
@@ -147,7 +150,7 @@ async function createInTransaction(input: CreateInput, actor: UserId, deps: Crea
     currency: value.currency, qrCode: deps.newId(), status: "active",
     hidden: input.hidden ?? false, createdAt: new Date(now), updatedAt: new Date(now), structureVersion: 1, options: value.options, variants,
   };
-  const inserted = await deps.insertProduct(product, actor);
+  const inserted = await deps.insertProduct(product, actor, input.warehouseId);
   if (!inserted.success) return inserted;
   let categoryIds: readonly CategoryId[] = [];
   let createdCategories = 0;

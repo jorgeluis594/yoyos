@@ -6,6 +6,10 @@ import i18n from '@mobile/i18n';
 
 const mockPush = jest.fn();
 const mockLoadProducts = jest.fn();
+// Branches off: every screen is the one of a business with one warehouse.
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
+  state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
+}) }));
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush }),
   useFocusEffect: (callback: () => void) => jest.requireActual('react').useEffect(callback, [callback]),

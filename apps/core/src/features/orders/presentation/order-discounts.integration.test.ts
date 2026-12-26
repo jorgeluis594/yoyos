@@ -33,7 +33,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    response.locals.auth = { permissions: permissionsOf("admin"), company: { id: companyId, country: "PE" }, user: { id: sellerId } };
+    response.locals.auth = { permissions: permissionsOf("admin"), features: [], company: { id: companyId, country: "PE" }, user: { id: sellerId } };
     void withTenantIsolation(companyId, async () => next());
   });
   app.use("/api/orders", orderRoutes);
@@ -53,7 +53,7 @@ afterAll(async () => {
     await prisma.productPromotion.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
 });
