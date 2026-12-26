@@ -351,8 +351,9 @@ test("the other phone note goes away when the message reaches this phone", async
   expect(await screen.findByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
   mockFind.mockResolvedValue(ok(message));
   mockVersion.value = 1;
-  screen.rerender(<ConversationScreen />);
-  await waitFor(() => expect(screen.queryByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeNull());
+  // The lookup and the render it causes end inside act: a `waitFor` here spends its whole second printing the note it still finds.
+  await act(async () => { screen.rerender(<ConversationScreen />); });
+  expect(screen.queryByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeNull();
 });
 
 test.each([["Preguntar", "ask", "No se pudo guardar la pregunta."], ["No agregar", "decline", "No se pudo descartar el producto."]] as const)(
