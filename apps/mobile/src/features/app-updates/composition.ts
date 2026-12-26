@@ -6,6 +6,7 @@ import { currentVersion, download, hasDownloadedUpdate, restart } from "@mobile/
 // again. Nothing counts as looked at start: the library's own look may have failed without network.
 let lastCheckedAt = new Date(0);
 let looking: Promise<void> | null = null;
+let opened = false;
 
 async function look() {
   const result = await downloadNewerVersion({ lastCheckedAt }, { clock: () => new Date(), download });
@@ -15,6 +16,8 @@ async function look() {
 
 export const appUpdates = {
   hasDownloadedUpdate,
+  openedBefore: () => opened,
+  noteOpening: () => { opened = true; },
   applyDownloadedUpdate: () => applyDownloadedUpdate({ hasDownloadedUpdate, restart }),
   /** A call during a slow download joins it instead of queueing another one. */
   downloadNewerVersion(): Promise<void> {
