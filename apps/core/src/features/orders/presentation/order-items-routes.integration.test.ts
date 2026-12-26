@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { editOrderItemsErrorSchema, editOrderItemsResponseSchema, orderItemPhotosResponseSchema } from "@shared/contracts/order-items-edit";
+import { branchesHeader } from "@shared/contracts/branches";
+import type { CompanyId, UserId } from "@shared/identity";
 import { chatPendingsHeader, orderReviewResponseSchema } from "@shared/contracts/order-review";
 import { orderAggregateSchema, pickerCatalogSchema } from "@shared/contracts/orders";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -11,7 +13,14 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
-import type { ProductId } from "@core/src/features/products/domain/product";
+import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { replaceAssignments } from "@core/src/features/branches/infrastructure/assignment-repository";
+import { branchesFeature } from "@core/src/features/business-features/domain/feature";
+import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
+import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 
 // The images module reads it at import time; no request is made to it.
 process.env.R2_PUBLIC_BASE_URL = "http://127.0.0.1:9/test-images";
@@ -227,7 +236,10 @@ test("a shipped order refuses the addition, and a hidden product is refused too"
   expect(refusedHidden.status).toBe(422);
   expect(editOrderItemsErrorSchema.parse(await refusedHidden.json())).toMatchObject({ code: "VARIANT_NOT_FOUND" });
 
-  await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: seller.orderId }, data: { deliveryStatus: "shipped", shippedAt: new Date(), stockDeducted: true, stockDeductedAt: new Date() } }); });
+  await withTenantIsolation(seller.companyId, async () => {
+    const { warehouseId } = await prisma.branch.findFirstOrThrow({ where: { isMain: true } });
+    await prisma.order.update({ where: { id: seller.orderId }, data: { deliveryStatus: "shipped", shippedAt: new Date(), stockDeducted: true, stockDeductedAt: new Date(), stockWarehouseId: warehouseId } });
+  });
   const refused = await seller.add(seller.gorraId);
   expect(refused.status).toBe(409);
   expect(editOrderItemsErrorSchema.parse(await refused.json())).toMatchObject({ code: "DELIVERY_LOCKED" });
@@ -289,6 +301,66 @@ test("the picker needs one place and accepts a new chat order", async () => {
     expect(answer.status).toBe(200);
     expect(pickerCatalogSchema.parse(await answer.json()).map((product) => product.name)).toEqual(["Polo básico"]);
   }
+});
+
+/**
+ * The order's business with the branches feature on and a second branch, «Miraflores»: each branch's warehouse holds the given units
+ * of «Polo básico», and the person sells as a `seller` in the named branches.
+ */
+async function twoBranches(stock: Readonly<{ main: number; miraflores: number }>, sellsIn: readonly ("main" | "miraflores")[]) {
+  const seller = await openOrder();
+  const { companyId, poloId } = seller;
+  const switches = createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
+  await switches.setFeature(companyId as CompanyId, branchesFeature, true);
+  const branches = await withTenantIsolation(companyId, async () => {
+    const userId = (await prisma.user.findFirstOrThrow({ where: { companyId } })).id as UserId;
+    const main = await prisma.branch.findFirstOrThrow({ where: { isMain: true } });
+    const warehouse = await prisma.warehouse.create({ data: { id: randomUUID(), name: "Miraflores", nameKey: "miraflores" } });
+    const miraflores = await prisma.branch.create({ data: { id: randomUUID(), name: "Miraflores", nameKey: "miraflores", warehouseId: warehouse.id, isMain: false } });
+    for (const [warehouseId, units] of [[main.warehouseId, stock.main], [warehouse.id, stock.miraflores]] as const) {
+      const counted = await withinTransaction(() => setVariantStock({ warehouseId: warehouseId as WarehouseId, counts: [{ variantId: poloId as VariantId, stock: units }] },
+        { companyId: companyId as CompanyId, userId }, setVariantStockDependencies));
+      expect(counted.success).toBe(true);
+    }
+    const ids = { main: main.id, miraflores: miraflores.id };
+    await replaceAssignments(companyId as CompanyId, userId, { branchIds: sellsIn.map((name) => ids[name]) as BranchId[], warehouseIds: [] });
+    await systemPrisma.user.update({ where: { id: userId }, data: { companyRole: "seller" } });
+    return ids;
+  });
+  cleanups.push(async () => {
+    await switches.setFeature(companyId as CompanyId, branchesFeature, false);
+    await withTenantIsolation(companyId, async () => { await prisma.branchAssignment.deleteMany(); });
+  });
+  const poloStock = async (place: string) => {
+    const answer = await call(`/api/orders/catalog?view=picker&search=polo&${place}`, seller.cookie);
+    expect(answer.status).toBe(200);
+    return pickerCatalogSchema.parse(await answer.json())[0]?.variants[0]?.stock;
+  };
+  return { ...seller, branches, poloStock };
+}
+
+test("shows the stock of the order's warehouse", async () => {
+  const seller = await twoBranches({ main: 10, miraflores: 6 }, ["miraflores"]);
+  await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id: seller.orderId }, data: { branchId: seller.branches.miraflores } }); });
+
+  expect(await seller.poloStock(`orderId=${seller.orderId}`)).toBe(6);
+  expect((await call(`/api/orders/catalog?view=picker&orderId=${randomUUID()}`, seller.cookie)).status).toBe(404);
+
+  // The addition from the detail answers where the order is.
+  const added = await fetch(`${base}/api/orders/${seller.orderId}/items`, { method: "POST", headers: { origin, cookie: seller.cookie, "content-type": "application/json", [branchesHeader]: "1" },
+    body: JSON.stringify({ version: 1, additionId: randomUUID(), variantId: seller.poloId, quantity: 1 }) });
+  expect(added.status).toBe(200);
+  expect(editOrderItemsResponseSchema.parse(await added.json()).order.place?.branch.id).toBe(seller.branches.miraflores);
+});
+
+test("the picker of a new chat order shows the main branch to a seller of several branches", async () => {
+  const seller = await twoBranches({ main: 6, miraflores: 10 }, ["main", "miraflores"]);
+  expect(await seller.poloStock("newChatOrder=true")).toBe(6);
+});
+
+test("the picker of a new chat order shows the main branch to a seller of another branch", async () => {
+  const seller = await twoBranches({ main: 6, miraflores: 10 }, ["miraflores"]);
+  expect(await seller.poloStock("newChatOrder=true")).toBe(6);
 });
 
 test("the item photos answer the photo of each variant that has one", async () => {

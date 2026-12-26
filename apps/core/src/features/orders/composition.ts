@@ -331,6 +331,9 @@ async function readSaleScope(branchId: BranchId | null, access: WorkplaceAccess)
   return workplaces.success ? saleStockScope(branchId, workplaces.data) : workplaces;
 }
 
+/** The warehouse a new chat order would leave from: the main branch's, wherever the person sells. */
+const readNewChatOrderStockScope = () => withMainStock(async ({ scope }) => ok(scope));
+
 /** The warehouse a saved order's lines take their stock from, whoever looks at it. */
 async function readOrderStockScope(orderId: OrderId, context: OrderAccess) {
   const order = await getOrderAggregate(orderId, context, findOrderAggregate);
@@ -1292,10 +1295,10 @@ export const orders = {
   searchProducts: (scope: StockScope, search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
     readSaleCatalog(() => searchSaleCatalog(scope, search, variantIds, filter), orderDiscountDependencies),
   /** The picker of the app: offered products only, each with its photo, its regular prices and its active promotions. */
-  searchPickerProducts: (query: PickerCatalogQuery) =>
-    readSaleCatalog(() => withMainStock(({ scope }) => products.readPickerCatalog(scope, query)), orderDiscountDependencies),
+  searchPickerProducts: (scope: StockScope, query: PickerCatalogQuery) => readSaleCatalog(() => products.readPickerCatalog(scope, query), orderDiscountDependencies),
   readSaleScope,
   readOrderStockScope,
+  readNewChatOrderStockScope,
   describePlace,
   findSalePrices: (ids: readonly VariantId[]) => readSaleVariantPrices(ids, { ...orderDiscountDependencies, findVariantPricing, findProductIdsOfVariants }),
   /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */

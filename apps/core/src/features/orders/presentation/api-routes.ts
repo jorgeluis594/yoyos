@@ -44,7 +44,7 @@ const searchSchema = z.strictObject({ search: z.string().trim().max(100).default
 const catalogQuerySchema = z.union([searchSchema, z.strictObject({ variantIds: z.string().transform(value => value.split(","))
   .pipe(z.array(z.uuid()).min(1).max(maxCatalogVariantIds).refine(values => new Set(values).size === values.length)), ...catalogPlace })])
   .refine(query => !query.branchId || !query.orderId);
-/** The picker of the app names exactly one place its stock is read from: an order, or a new chat order. Both are the main warehouse, the only one there is. */
+/** The picker of the app names exactly one place its stock is read from: an order, or a new chat order. */
 const pickerPlace = { view: z.literal("picker"), search: z.string().trim().max(100).default("") };
 const pickerQuerySchema = z.union([z.strictObject({ ...pickerPlace, orderId: z.uuid() }), z.strictObject({ ...pickerPlace, newChatOrder: z.literal("true") })]);
 
@@ -149,11 +149,13 @@ orderRoutes.get("/mixed", requireApiPermission("orders.view"), async (request, r
   } catch (error) { return unexpected(response, error); }
 });
 
-async function sendPickerCatalog(request: Request, response: Response, query: Record<string, string>) {
+async function sendPickerCatalog(request: Request, response: Response<unknown, PrivateLocals>, query: Record<string, string>) {
   const parsed = pickerQuerySchema.safeParse(query);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid search");
   try {
-    const result = await orders.searchPickerProducts({ search: parsed.data.search });
+    const scope = "orderId" in parsed.data ? await orders.readOrderStockScope(parsed.data.orderId as OrderId, orderContext(response)) : await orders.readNewChatOrderStockScope();
+    if (!scope.success) return operationError(response, scope.error);
+    const result = await orders.searchPickerProducts(scope.data, { search: parsed.data.search });
     return result.success ? response.json(pickerCatalogSchema.parse(toSaleCatalogJson(result.data, readsDiscounts(request)))) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 }
