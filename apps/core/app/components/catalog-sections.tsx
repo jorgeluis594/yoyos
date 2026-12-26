@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
+import { useEffect, useEffectEvent, useState, type ComponentProps, type ReactNode } from "react";
 import { isRouteErrorResponse, Link } from "react-router";
 import { Search } from "lucide-react";
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
@@ -101,14 +102,7 @@ export function CatalogProductCard({ item, to }: CatalogCardProps) {
 /** Without photo, or when it fails to load, a neutral block with the initial; never a broken image. `priority` loads it first (the product page primary); `onSettled` reports that it loaded or failed. */
 export function CatalogProductImage({ name, url, part, className, priority = false, onSettled }: Readonly<{ name: string; url: string | null; part: "catalog-card-photo" | "catalog-product-photo"; className?: string; priority?: boolean; onSettled?: () => void }>) {
   const [failed, setFailed] = useState(false);
-  const image = useRef<HTMLImageElement>(null);
   const settled = useEffectEvent(() => onSettled?.());
-  // The image can load or fail before React attaches its handlers during hydration.
-  useEffect(() => {
-    if (!image.current?.complete) return;
-    if (image.current.naturalWidth === 0) setFailed(true);
-    settled();
-  }, []);
   const frame = cn("aspect-square w-full overflow-hidden rounded-[var(--radius-card)] bg-muted", className);
   // Without a URL there is nothing to wait for, so the page can release what depends on it.
   useEffect(() => { if (!url) settled(); }, [url]);
@@ -116,8 +110,8 @@ export function CatalogProductImage({ name, url, part, className, priority = fal
     {name.trim().charAt(0).toUpperCase()}
   </div>;
   return <div data-store-part={part} className={frame}>
-    <img ref={image} src={url} alt="" loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} className="size-full object-cover"
-      onLoad={onSettled} onError={() => { setFailed(true); onSettled?.(); }} />
+    <ProductImage url={url} alt="" loading={priority ? "eager" : "lazy"} fetchPriority={priority ? "high" : undefined} className="size-full object-cover"
+      onSettled={onSettled} onFailed={() => setFailed(true)} />
   </div>;
 }
 

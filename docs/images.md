@@ -13,11 +13,41 @@ Code: `apps/core/src/shared/images/` (application, R2 adapter, record repository
 | The module lives in `apps/core/src/shared/`, not the root `shared/` | It is core code used by several core features; the root `shared/` is for code shared between applications. |
 | Delivery URLs are public (bucket custom domain) | Clients, including the anonymous public catalog, display the URL directly. Whoever has a URL can download the object, so this module must not store private documents without a new access contract. |
 | Uploads go through core, not directly to the provider | No temporary authorization or upload confirmation flow is needed. |
-| Original bytes are stored; no conversion, thumbnails or variants | No requirement for them. Accepted cost: a public product page with several photos downloads every original, and seller thumbnails show originals at 112 px (web) and 64 px (mobile). |
+| Original bytes are stored and nothing is generated; screens show product photos resized by Cloudflare at delivery ([Product photo sizes](#product-photo-sizes)) | A phone should not download an original of several MB to draw a thumbnail, and resizing at delivery needs no new data, process or library. |
 | Feature rules (who may change a product photo, how many images) stay in each feature | The storage port receives no entity type or id. |
 | An image imported from a link records that link in `Image.sourceUrl`; an uploaded image has none | A feature can tell that a link already refers to one of its images and repeat an edit without duplicating photos. A link refers to an image only while the image belongs to the entity that asks; the column has no index |
 | Link imports never download from a private or internal address and cannot be switched off by configuration | A link chosen by someone else must not make Yoyos read its own network |
 | The QR reader (`infrastructure/qr-code-reader.ts`) lives in this module; what a decoded QR means stays in each feature | It is generic, products (code identification) and payment settings (wallet QR) both use it, and placing it in products would create a dependency cycle between features. |
+
+## Product photo sizes
+
+Core answers product photos as addresses that ask Cloudflare for the photo at one of two sizes. The size limits the width: a tall photo keeps its proportion, nothing is cropped or enlarged, and the format (AVIF, WebP or JPEG) is chosen by Cloudflare for each client.
+
+| Size | Address | Used by |
+| --- | --- | --- |
+| Small, up to 400 px wide | `<origin>/cdn-cgi/image/width=400,fit=scale-down,format=auto,onerror=redirect/<key>` | Product list and detail, catalog cards and preview, cart, checkout, order lines, app picker, in-store sale and the product screens of the app |
+| Large, up to 1200 px wide | The same with `width=1200` | The large photo of the public product page |
+| Original | `<origin>/<key>` | Enlarged photo (lightbox and seller viewer), assistants, `POST /api/images` and `GET /api/images/:id`, logo, hero, payment QR codes and receipts, and every read of the bytes |
+
+The resize segment goes right after the origin, before any path prefix of `R2_PUBLIC_BASE_URL`. `apps/core/src/shared/images/application/photo-address.ts` is the only place that writes it and also turns it back into the original; only the storage adapter decides when the sized address is used.
+
+- **Only production resizes.** When `NODE_ENV` is not `production`, both sizes are the original address, because development and test hosts answer 404 to the resize path. There is no variable for it.
+- **Turning it on:** in the Cloudflare dashboard, **Images → Transformations**, enable transformations for the zone of the bucket's custom domain.
+- **Limit:** the free plan allows 5,000 unique transformations a month, and each photo and size pair counts once, whatever its format (about 2,500 photos seen in both sizes). Past it, the cached ones keep being served and new ones redirect to the original (`onerror=redirect`); nothing is charged. Use is read under Images → Transformations; core does not see a failure of an address a client loads. See [pricing](https://developers.cloudflare.com/images/pricing/).
+- **Keep the option on.** With it turned off, Cloudflare answers 404: the web asks once for the original and keeps working, but the installed app shows no product photos until it is on again.
+- **Fallback on the web:** a product photo whose sized address fails is asked once for its original; if that fails too, screens show the product's initial as before.
+- A photo just uploaded in a form shows the original until the product is read again.
+
+| Decision | Reason |
+| --- | --- |
+| Only two sizes, the same everywhere in Yoyos; a new one is not added for one screen | Each photo and size pair counts against the monthly limit |
+| Cloudflare resizes on request; Yoyos generates and stores no copies, and originals are never modified | It also covers the photos already uploaded and needs no new data, process or library |
+| The server builds the sized address, in the fields responses already have | The installed mobile app gets light photos without a new APK and no shared contract changes (rejected: a new field for the original, which the web derives from the sized address) |
+| Only the public product page uses the large size; the seller's product page and the app use the small one | Their biggest photos are small tiles (a 2×2 cell of a narrow grid on web, 144 dp in the app) |
+| Assistants receive original addresses, and a sized address they send back is turned into the original | A model reads the photo, and a reduced copy must not be imported as a new photo |
+| `POST /api/images` answers the original | It also serves logos, receipts and QR codes, which are not resized |
+| Only the two exact resize segments Yoyos writes are turned back into the original | A link from another site that resizes with other options stays as sent, so it keeps matching the saved source link |
+| No variable or switch enables resizing; `NODE_ENV` in the adapter is the only condition | Errors and the monthly limit are already covered by the redirect (rejected: a server switch, core probing Cloudflare, a second attempt in the app) |
 
 ## API
 

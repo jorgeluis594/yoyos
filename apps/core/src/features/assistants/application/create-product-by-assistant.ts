@@ -8,6 +8,7 @@ import type {
 } from "@core/src/features/assistants/application/product-write-ports";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import { parsePhotoLink, type PhotoLink } from "@core/src/features/assistants/domain/photo-link";
+import { originalPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import type { ProjectableProduct, ProjectableStorefront } from "@core/src/features/assistants/domain/product-projection";
 import { createdAuditChanges, type AuditableCreated } from "@core/src/features/assistants/domain/write-diff-create";
 import type { WriteIssue } from "@core/src/features/assistants/domain/write-issues";
@@ -160,7 +161,8 @@ export async function createProductByAssistant(
   const seen = new Set<string>();
   input.photoLinks.forEach((text, index) => {
     const position = index + 1;
-    const parsed = parsePhotoLink(text);
+    // A sized address copied from the store is imported and recorded as its original, so a later edit recognizes it.
+    const parsed = parsePhotoLink(originalPhotoUrl(text.trim()));
     if (!parsed.success) { problems.push({ position, link: text.trim(), reason: parsed.error.code === "NOT_HTTPS" ? "not_https" : "unreachable" }); return; }
     if (seen.has(parsed.data)) { problems.push({ position, link: parsed.data, reason: "repeated" }); return; }
     seen.add(parsed.data);

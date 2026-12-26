@@ -6,19 +6,21 @@ import type { ImageId, ProductId, VariantId } from "@core/src/features/products/
 
 /** Public read model: never carries SKU, purchase price, stock quantity or QR. */
 /** `volumePrices`: the variant's tiers sorted by minimum quantity, empty when it has none. */
-/** `photoIndex`: position of the variant's chosen photo in `CatalogProduct.photoUrls` (resolved photos only), null without one. */
+/** `photoIndex`: position of the variant's chosen photo in `CatalogProduct.photos` (resolved photos only), null without one. */
 export type CatalogVariant = Readonly<{ id: VariantId; attributes: Readonly<Record<string, string>>; price: Money; maxQuantity: number; volumePrices: readonly VolumePrice[]; photoIndex: number | null;
   /** The values of the promotions active today, without their name or dates; absent when there is none. `price` and the tiers stay regular. */
   promotions?: readonly DiscountValue[] }>;
 /** `amount` is what is charged; `regular` is the price it had before a promotion, absent when none takes anything off. */
 export type CatalogPrice = Readonly<{ kind: "single" | "from"; amount: Money; regular?: Money }>;
 export type CatalogAttribute = Readonly<{ name: string; values: readonly string[] }>;
+/** The two sizes the public page draws of one photo. */
+export type CatalogPhoto = Readonly<{ smallUrl: string; largeUrl: string }>;
 export type CatalogProduct = Readonly<{
   id: ProductId;
   name: string;
   description: string | null;
   /** Every photo in saved order, primary first; photos whose URL cannot be resolved are left out. */
-  photoUrls: readonly string[];
+  photos: readonly CatalogPhoto[];
   price: CatalogPrice;
   soldOut: boolean;
   attributes: readonly CatalogAttribute[];
@@ -60,11 +62,11 @@ function regularPrice(prices: readonly Money[]): CatalogPrice {
   return { kind: prices.every((price) => price.amount === lowest.amount) ? "single" : "from", amount: lowest };
 }
 
-/** `urls` holds the resolved photos; `photoUrls` keeps the saved order and leaves out the unresolved ones. */
-export function toCatalogProduct(product: StoredCatalogProduct, urls: ReadonlyMap<ImageId, string>): CatalogProduct {
+/** `urls` holds the resolved photos; `photos` keeps the saved order and leaves out the unresolved ones. */
+export function toCatalogProduct(product: StoredCatalogProduct, urls: ReadonlyMap<ImageId, CatalogPhoto>): CatalogProduct {
   const { currency } = product;
   const resolvedIds = product.photoIds.filter((id) => urls.has(id));
-  const photoUrls = resolvedIds.map((id) => urls.get(id)!);
+  const photos = resolvedIds.map((id) => urls.get(id)!);
   const photoIndexOf = (photoId: ImageId | null) => { const index = photoId === null ? -1 : resolvedIds.indexOf(photoId); return index < 0 ? null : index; };
   const variants = product.variants.map((variant) => ({ id: variant.id, attributes: variant.attributes,
     price: { amount: variant.salePrice, currency }, maxQuantity: Math.min(variant.stock, maxCartQuantity),
@@ -74,7 +76,7 @@ export function toCatalogProduct(product: StoredCatalogProduct, urls: ReadonlyMa
     .map(({ name, values }) => ({ name, values: values.filter((value) => product.variants.some((variant) => variant.attributes[name] === value)) }))
     .filter(({ values }) => values.length > 0);
   return {
-    id: product.id, name: product.name, description: product.description, photoUrls,
+    id: product.id, name: product.name, description: product.description, photos,
     price: regularPrice(variants.map((variant) => variant.price)),
     soldOut: variants.every((variant) => variant.maxQuantity === 0),
     attributes,

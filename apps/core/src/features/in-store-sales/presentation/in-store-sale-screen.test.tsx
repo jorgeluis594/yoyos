@@ -10,6 +10,7 @@ import resources from "@core/app/locales";
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
+import { sizedPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import { InStoreSaleScreen } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
 import { withQueries } from "@core/tests/render-with-queries";
 
@@ -740,4 +741,18 @@ test("a scan with the sale opened on a phone adds its product on top and leaves 
   await scan("XXXX1");
   await vi.waitFor(() => expect(text()).toContain("No existe un producto con el código XXXX1."));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("a sale card and a sale line whose small photo fails show the original, and the initial when it fails too", async () => {
+  const original = "https://img.test/polo";
+  const polo = { ...variant(1, "Polo", 59), imageUrl: sizedPhotoUrl(original, "small") as unknown as null };
+  await mount({ lookup: () => Promise.resolve(json({ match: { status: "sellable", variant: polo } })), search: async () => { const part = catalogOf(polo); return json({ ...part, products: part.products.map((product) => ({ ...product, imageUrl: polo.imageUrl })) }); } });
+  const photos = () => [...document.body.querySelectorAll("img")].map((image) => image.getAttribute("src"));
+  const failAll = () => act(async () => { for (const image of document.body.querySelectorAll("img")) image.dispatchEvent(new Event("error")); });
+  await scan("POLO");
+  await vi.waitFor(() => expect(photos()).toHaveLength(2));
+  await failAll();
+  expect(photos()).toEqual([original, original]);
+  await failAll();
+  expect(photos()).toEqual([]);
 });

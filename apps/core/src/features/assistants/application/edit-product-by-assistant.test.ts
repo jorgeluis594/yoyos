@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
+import { sizedPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
@@ -85,6 +86,14 @@ describe("editProductByAssistant", () => {
     const [entry] = recordWrite.mock.calls[0] as unknown as [{ photoSources: unknown }];
     expect(entry.photoSources).toEqual([{ imageId: idOf(5), link: "https://x.pe/n.jpg" }]);
     expect(result.success && result.data.photosAfter.map((photo) => photo.url)).toEqual(["https://img.yoyos.lat/1.jpg", "https://img.yoyos.lat/2.jpg", "https://img.yoyos.lat/new0.jpg"]);
+  });
+
+  test("a sized address of a photo the product has is that photo and downloads nothing", async () => {
+    const { deps, importLinks } = build();
+    const wrapped = vi.fn(deps.editProduct);
+    await run({ photos: { mode: "replace", entries: [sizedPhotoUrl("https://img.yoyos.lat/2.jpg", "small"), sizedPhotoUrl("https://img.yoyos.lat/1.jpg", "large")] } }, { ...deps, editProduct: wrapped });
+    expect(importLinks).not.toHaveBeenCalled();
+    expect(wrapped).toHaveBeenCalledWith(expect.objectContaining({ photos: { mode: "replace", entries: [{ kind: "existing", imageId: idOf(2) }, { kind: "existing", imageId: idOf(1) }] } }), "user-1");
   });
 
   test("lists input issues and refused links together and writes nothing", async () => {

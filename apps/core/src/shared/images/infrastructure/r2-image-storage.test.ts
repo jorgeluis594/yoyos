@@ -157,3 +157,26 @@ it("upload passes the abort signal to the request and does not log an aborted up
   expect(send.mock.calls[0][1]).toEqual({ abortSignal: controller.signal });
   expect(logged).not.toHaveBeenCalled();
 });
+
+const resized = (width: number) => `https://img.example.test/cdn-cgi/image/width=${width},fit=scale-down,format=auto,onerror=redirect/key`;
+
+it("in production, small and large are the exact resize addresses of the key and the original stays plain", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  const storage = createR2ImageStorage({ ...config, publicBaseUrl: "https://img.example.test" });
+  expect(await storage.getSizedUrl("key", "small")).toEqual({ success: true, data: resized(400) });
+  expect(await storage.getSizedUrl("key", "large")).toEqual({ success: true, data: resized(1200) });
+  expect(await storage.getUrl("key")).toEqual({ success: true, data: "https://img.example.test/key" });
+});
+
+it.each(["development", "test"])("outside production, small and large are the original address (%s)", async (environment) => {
+  vi.stubEnv("NODE_ENV", environment);
+  const storage = createR2ImageStorage(config);
+  for (const size of ["small", "large"] as const) expect(await storage.getSizedUrl("key", size)).toEqual({ success: true, data: "https://images.example.test/key" });
+});
+
+it("without a public base, a sized address answers the same configuration error as the original", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  vi.spyOn(log, "error").mockImplementation(() => {});
+  const storage = createR2ImageStorage({ ...config, publicBaseUrl: "" });
+  expect(await storage.getSizedUrl("key", "small")).toEqual(await storage.getUrl("key"));
+});

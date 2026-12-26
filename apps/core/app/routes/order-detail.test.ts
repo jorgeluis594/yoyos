@@ -286,7 +286,7 @@ test("loader resolves receipt urls for rejected payments with one image lookup",
   vi.spyOn(orders, "getAggregate").mockResolvedValue(ok(order));
   vi.spyOn(orders, "checkoutUrl").mockResolvedValue(ok(`https://fantasio.yoyos.lat/checkout/${id(2)}`));
   vi.spyOn(deliverySettings, "get").mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "unavailable" }));
-  vi.mocked(resolvePublicImages).mockResolvedValue(ok({ images: [{ id: id(20), url: "https://cdn.example/20.png" }, { id: id(30), url: "https://cdn.example/30.png" }], failures: [] }));
+  vi.mocked(resolvePublicImages).mockResolvedValue(ok({ images: [20, 30].map((n) => ({ id: id(n), url: `https://cdn.example/${n}.png`, smallUrl: `https://cdn.example/small/${n}.png`, largeUrl: `https://cdn.example/large/${n}.png` })), failures: [] }));
   const result = await loader({ ...args(), request: new Request(`http://localhost/es-PE/orders/${orderId}`) } as never);
   expect(resolvePublicImages).toHaveBeenCalledTimes(1);
   expect(resolvePublicImages).toHaveBeenCalledWith(expect.arrayContaining([id(20), id(21), id(30)]));

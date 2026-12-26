@@ -7,6 +7,7 @@ import type { WriteAuditEntry } from "@core/src/features/assistants/domain/write
 import type { WriteIssue } from "@core/src/features/assistants/domain/write-issues";
 import type { PhotoLink } from "@core/src/features/assistants/domain/photo-link";
 import { resolvePhotoEntries, type KnownPhoto, type PhotoEntryProblem } from "@core/src/features/assistants/domain/photo-entries";
+import { originalPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import { diffProductWrite, type AuditableProduct } from "@core/src/features/assistants/domain/write-diff-product";
 
 export const editProductToolName = "editar_producto";
@@ -125,7 +126,7 @@ export async function editProductByAssistant(input: EditProductInput, access: As
   if (read.data === null) return rejected({ code: "PRODUCT_NOT_FOUND", message: "Product does not exist" }, 0);
   const current = read.data;
 
-  const resolved = input.photos === undefined ? undefined : resolvePhotoEntries(input.photos.entries, current.photos);
+  const resolved = input.photos === undefined ? undefined : resolvePhotoEntries(input.photos.entries.map(originalPhotoUrl), current.photos);
   const newLinks = resolved?.newLinks ?? [];
   const precheckRequest: EditProductPrecheckRequest = {
     productId: input.productId, productName: current.name, currency: current.currency,

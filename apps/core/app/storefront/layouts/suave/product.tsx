@@ -10,7 +10,7 @@ export function SuaveProduct({ data, companyId, purchase }: ProductLayoutProps) 
   return <CatalogShell appearance={store.appearance} storeName={store.name} cart={<CatalogCartButton companyId={companyId} />}>
     <CatalogBackLink />
     <article className="grid gap-6 md:grid-cols-2 md:gap-10">
-      <CatalogGallery name={product.name} photoUrls={product.photoUrls} jumpTo={galleryJumpTarget(product, purchase.selection)} />
+      <CatalogGallery name={product.name} photos={product.photos} jumpTo={galleryJumpTarget(product, purchase.selection)} />
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <CatalogProductSummary product={product} purchase={purchase} />

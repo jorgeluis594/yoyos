@@ -1,6 +1,9 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Dialog } from "radix-ui";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import type { CatalogPhoto } from "@core/src/features/products/domain/catalog-product";
+import { originalPhotoUrl } from "@core/src/shared/images/application/photo-address";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import { CatalogProductImage } from "@core/app/components/catalog-sections";
 import { useCatalogText } from "@core/app/components/catalog-text";
 
@@ -22,9 +25,9 @@ function scrollToSlide(track: HTMLElement | null, index: number) {
 }
 
 /** The product page photos: the primary large (or the `jumpTo` photo while it changes) and, with two or more photos, a swipeable track and a thumbnail row. Any photo opens the lightbox on it. */
-export function CatalogGallery({ name, photoUrls, jumpTo = null }: Readonly<{ name: string; photoUrls: readonly string[]; jumpTo?: number | null }>) {
+export function CatalogGallery({ name, photos, jumpTo = null }: Readonly<{ name: string; photos: readonly CatalogPhoto[]; jumpTo?: number | null }>) {
   const text = useCatalogText();
-  const count = photoUrls.length;
+  const count = photos.length;
   const [shown, setShown] = useState(0);
   const [lightboxAt, setLightboxAt] = useState<number | null>(null);
   const [primarySettled, setPrimarySettled] = useState(false);
@@ -66,33 +69,33 @@ export function CatalogGallery({ name, photoUrls, jumpTo = null }: Readonly<{ na
       ? <div data-store-part="catalog-gallery-large">
         <button type="button" aria-label={text("catalogGallery.viewPhoto", { name })} onClick={(event) => open(0, event.currentTarget)}
           className="block w-full cursor-zoom-in rounded-[var(--radius-card)] outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
-          <CatalogProductImage name={name} url={photoUrls[0]} part="catalog-product-photo" priority />
+          <CatalogProductImage name={name} url={photos[0].largeUrl} part="catalog-product-photo" priority />
         </button>
       </div>
       : <div ref={track} data-store-part="catalog-gallery-track" className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none]"
         onScroll={(event) => { const index = shownSlide(event.currentTarget, count); if (index !== null) setShown(index); }}>
-        {photoUrls.map((url, index) => {
+        {photos.map(({ largeUrl }, index) => {
           const isShown = index === shown;
-          return <div key={url + index} data-store-part="catalog-gallery-large" className="w-full shrink-0 snap-center" aria-hidden={isShown ? undefined : true}>
+          return <div key={largeUrl + index} data-store-part="catalog-gallery-large" className="w-full shrink-0 snap-center" aria-hidden={isShown ? undefined : true}>
             <button type="button" aria-label={label(index)} tabIndex={isShown ? 0 : -1} onClick={(event) => open(index, event.currentTarget)}
               className="block w-full cursor-zoom-in rounded-[var(--radius-card)] outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
-              <CatalogProductImage name={name} url={url} part="catalog-product-photo" priority={index === 0} onSettled={index === 0 ? settle : undefined} />
+              <CatalogProductImage name={name} url={largeUrl} part="catalog-product-photo" priority={index === 0} onSettled={index === 0 ? settle : undefined} />
             </button>
           </div>;
         })}
       </div>}
     {count > 1 && <ul className="flex flex-wrap gap-2" aria-label={text("catalogGallery.photos")}>
-      {photoUrls.map((url, index) => <li key={url + index}>
+      {photos.map(({ smallUrl }, index) => <li key={smallUrl + index}>
         <button type="button" data-store-part="catalog-gallery-thumbnail" aria-label={label(index)} aria-current={index === shown ? "true" : undefined}
           onClick={(event) => open(index, event.currentTarget)}
           className="block size-16 cursor-zoom-in overflow-hidden rounded-[var(--radius-card)] border bg-muted outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring sm:size-20">
-          {/* Thumbnails share the originals' URLs, so they wait for the primary to load or fail. */}
-          <img src={primarySettled ? url : undefined} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+          {/* Thumbnails wait for the primary to load or fail, so they never compete with it. */}
+          <ProductImage url={primarySettled ? smallUrl : undefined} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
         </button>
       </li>)}
     </ul>}
     <div ref={setHost} data-store-part="catalog-lightbox-host" />
-    {lightboxAt !== null && <CatalogLightbox name={name} photoUrls={photoUrls} start={lightboxAt} container={host}
+    {lightboxAt !== null && <CatalogLightbox name={name} photoUrls={photos.map(({ largeUrl }) => originalPhotoUrl(largeUrl))} start={lightboxAt} container={host}
       onClose={close} onCloseAutoFocus={(event) => { event.preventDefault(); restoreFocus(); }} />}
   </div>;
 }

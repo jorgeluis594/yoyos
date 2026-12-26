@@ -2,12 +2,15 @@ import type { Result } from "@shared/result";
 import { imageUploadLimits } from "@shared/contracts/images";
 import { fileTypeFromBuffer } from "file-type";
 import sharp from "sharp";
+import type { PhotoSize } from "@core/src/shared/images/application/photo-address";
 
 export interface ImageStorage {
   /** An aborted `signal` cancels the request and answers `IMAGE_STORAGE_UNAVAILABLE`. An upload that completed remotely just before the abort can still leave an object no row points to. */
   upload(input: { bytes: Uint8Array; filename: string; contentType: string }, options?: Readonly<{ signal: AbortSignal }>): Promise<Result<{ key: string }>>;
   read(key: string, options?: Readonly<{ signal: AbortSignal }>): Promise<Result<{ bytes: Uint8Array; contentType: string }>>;
   getUrl(key: string): Promise<Result<string>>;
+  /** The address of the photo at one of the two sizes; the original where nothing resizes. */
+  getSizedUrl(key: string, size: PhotoSize): Promise<Result<string>>;
   delete(key: string): Promise<Result<void>>;
 }
 
@@ -89,15 +92,21 @@ export async function getImage(
     : url;
 }
 
-export type ImageUrl = Readonly<{ id: string; url: string }>;
+/** `url` is the original. */
+export type ImageUrl = Readonly<{ id: string; url: string; smallUrl: string; largeUrl: string }>;
 export type ImageUrlFailure = Readonly<{ id: string; code: string; message: string }>;
 export type ResolvedImages = Readonly<{ images: readonly ImageUrl[]; failures: readonly ImageUrlFailure[] }>;
 
-async function publicUrl(image: StoredImage, storage: ImageStorage): Promise<Result<ImageUrl, ImageUrlFailure>> {
+async function publicUrls(image: StoredImage, storage: ImageStorage): Promise<Result<ImageUrl, ImageUrlFailure>> {
+  const failed = (error: Readonly<{ code?: string; message: string }>) =>
+    ({ success: false as const, error: { id: image.id, code: error.code ?? "IMAGE_STORAGE_UNAVAILABLE", message: error.message } });
   const url = await storage.getUrl(image.storageKey);
-  return url.success
-    ? { success: true, data: { id: image.id, url: url.data } }
-    : { success: false, error: { id: image.id, code: url.error.code ?? "IMAGE_STORAGE_UNAVAILABLE", message: url.error.message } };
+  if (!url.success) return failed(url.error);
+  const small = await storage.getSizedUrl(image.storageKey, "small");
+  if (!small.success) return failed(small.error);
+  const large = await storage.getSizedUrl(image.storageKey, "large");
+  if (!large.success) return failed(large.error);
+  return { success: true, data: { id: image.id, url: url.data, smallUrl: small.data, largeUrl: large.data } };
 }
 
 /** Resolves public URLs for several images with one repository lookup; per-image failures keep their own code. */
@@ -112,7 +121,7 @@ export async function getImages(ids: readonly string[], storage: ImageStorage, r
     // A storage configuration error applies to every public image; asking again would only repeat it.
     const result = configFailure
       ? { success: false as const, error: { ...configFailure, id: image.id } }
-      : await publicUrl(image, storage);
+      : await publicUrls(image, storage);
     if (!result.success && result.error.code === "IMAGE_STORAGE_CONFIG_ERROR") configFailure = result.error;
     resolved.push(result);
   }
