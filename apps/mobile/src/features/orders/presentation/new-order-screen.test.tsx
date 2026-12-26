@@ -1408,3 +1408,60 @@ test.each([["picked in the form is dropped", false, undefined], ["noted in the r
     expect(mockCompleteOrder.mock.calls[0]![0].ratedDelivery.delivery.method).toBe("store");
     expect(mockCompleteOrder.mock.calls[0]![0].scheduledDispatchDate).toBe(sent);
   });
+
+const dayRow = () => within(screen().getByRole("button", { name: /^Despacho: / }));
+const changeBranch = async (name: string) => {
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name })); });
+};
+
+test("the branch and the delivery with its day are chosen without moving each other", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+  mockLoadCatalog.mockResolvedValue(catalogWith(5));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  await open();
+  await addAndContinue();
+  openShipping(screen());
+  selectDistrict(screen());
+  await chooseRate(screen(), /^Standard/);
+  fireEvent.changeText(screen().getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen());
+  fireEvent.press(screen().getByText("jue 31 dic"));
+  expect(screen().getByText("Sucursal: Gamarra")).toBeTruthy();
+
+  await changeBranch("Surco");
+
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(screen().getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Av. Lima 123");
+  expect(radio(screen(), /^Standard/).props.accessibilityState.checked).toBe(true);
+  expect(dayRow().getByText(/jue 31 dic/)).toBeTruthy();
+  expect(mockQuotation).toHaveBeenCalledTimes(1);
+  await save();
+  expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({ branchId: surco.id, scheduledDispatchDate: "2026-12-31",
+    ratedDelivery: expect.objectContaining({ delivery: expect.objectContaining({ method: "home" }) }) }), mockId(1));
+});
+
+test("a refused sale comes back with its branch, its delivery and its day", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  const pending = keptSale({ branchId: surco.id, scheduledDispatchDate: "2026-12-31", delivery: { expectedPrice: firstRate.price,
+    delivery: { method: "home", rateId: firstRate.id, recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } },
+      destination: { country: "PE", districtCode: "150122", address: "Original street" } } } }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  const opened = reviewOf(pending);
+  mockLoadReview.mockResolvedValue(ok({ ...opened.data, draft: { ...opened.data.draft, scheduledDispatchDate: "2026-12-31" } }));
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+  mockReviewOrder.mockResolvedValue(completed);
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  selectDistrict(screen());
+  await chooseRate(screen(), /^Standard/);
+  expect(screen().getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Original street");
+  expect(dayRow().getByText(/jue 31 dic/)).toBeTruthy();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar otra vez" })); });
+  expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ branchId: surco.id, scheduledDispatchDate: "2026-12-31",
+    ratedDelivery: expect.objectContaining({ delivery: expect.objectContaining({ method: "home" }) }) }));
+});
