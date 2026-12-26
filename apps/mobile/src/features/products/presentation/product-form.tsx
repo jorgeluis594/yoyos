@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { EditorDraft } from "@shared/product-variants";
 import type { Currency } from "@shared/money";
 import { Button } from "@mobile/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { ThemedText } from "@mobile/components/themed-text";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -18,6 +18,7 @@ import type { Product } from "@mobile/features/products/domain/product";
 import type { CategoryChip } from "@shared/product-categories";
 import { ProductCategoriesCard } from "./product-categories-card";
 import type { CategorySource } from "./use-category-source";
+import type { StockField } from "./use-stock-scope";
 import { VariantsCard } from "./variants-card";
 import { VolumePricesLink } from "./volume-prices-link";
 import { editorSummary } from "./product-editor-summary";
@@ -29,7 +30,7 @@ export type ProductFormField = Exclude<keyof ProductFormValues, "hidden"> | "for
 export { formEdges } from "./form-edges";
 
 export function ProductForm({
-  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, categories, setCategories, categorySource, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed, warehouseField, stockByWarehouse,
+  title, headerAction, notice, values, setValue, setHidden, currency, current, draft, errorCount, photos, categories, setCategories, categorySource, errors, disabled, onSave, onClose, onReviewCatalog, onReload, onEditOptions, onOpenVariants, volumeCount, onOpenVolumePrices, saving, conflict, uncertain, changed, warehouseField, stockField,
 }: {
   title: string;
   headerAction?: ReactNode;
@@ -65,10 +66,10 @@ export function ProductForm({
   uncertain?: boolean;
   /** The save was rejected because the product changed since it was opened. */
   changed?: boolean;
-  /** The «Almacén» select, next to the counts it names; only with branches. */
+  /** The warehouse selector of a product without options, above its stock; with options it is in «Variantes». */
   warehouseField?: ReactNode;
-  /** «Stock por almacén» of a product without options, under its stock. */
-  stockByWarehouse?: ReactNode;
+  /** Whose units the stock is, when the person chooses among several warehouses. */
+  stockField?: StockField | undefined;
 }) {
   const page = useRef<ScrollView>(null);
   const revealNonce = photos.focus?.reveal ? photos.focus.nonce : null;
@@ -84,6 +85,7 @@ export function ProductForm({
   }, [messageNonce]);
   const hasOptions = draft.options.length > 0;
   const summary = editorSummary(draft);
+  const stockHelp = stockField?.help(current?.variants[0]?.id ?? null);
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   // Paired fields wrap their labels under enlarged text, so they stack to keep each input aligned with its label.
@@ -136,12 +138,12 @@ export function ProductForm({
       {draft.saved && hasOptions && summary.active === 0 ? <View style={[styles.notice, { backgroundColor: theme.warningSurface }]}>
         <ThemedText type="small" style={{ color: theme.warning }}>{t('noVariantOnSale')}</ThemedText>
       </View> : null}
-      <VariantsCard draft={draft} disabled={disabled} errorCount={errorCount} formatPrice={(amount) => price.format(amount)} onEditOptions={onEditOptions} onOpenVariants={onOpenVariants} />
+      <VariantsCard draft={draft} warehouseName={stockField?.warehouseName ?? null} disabled={disabled} errorCount={errorCount} formatPrice={(amount) => price.format(amount)} onEditOptions={onEditOptions} onOpenVariants={onOpenVariants} />
       <View style={card}>
         <ThemedText type="small" accessibilityRole="header" style={styles.cardHeading}>{t('inventory')}</ThemedText>
-        {warehouseField}
+        {hasOptions ? null : warehouseField}
         {hasOptions ? <Field disabled>
-          <FieldLabel>{t('stock')}</FieldLabel>
+          <FieldLabel>{stockField?.label ?? t('stock')}</FieldLabel>
           <QuantityStepper value={String(summary.stock)} onChange={() => {}} disabled
             accessibilityLabel={t('readonlyStock', { count: summary.stock })} decreaseLabel={t('decreaseStock')} increaseLabel={t('increaseStock')} />
           <ThemedText type="small" themeColor="textSecondary">{draft.saved ? t('stockSumActive') : t('stockSum')}</ThemedText>
@@ -150,13 +152,13 @@ export function ProductForm({
             <FieldLabel>SKU</FieldLabel><Input value={values.sku} onChangeText={(value) => setValue("sku", value)} maxLength={100} placeholder={t('optional')} accessibilityLabel={t('optionalSku')} autoCapitalize="characters" />
             {errors.sku ? <FieldError>{errors.sku}</FieldError> : null}
           </Field>
-          <Field style={fieldColumn} invalid={!!errors.stock} disabled={disabled}>
-            <FieldLabel>{current ? t('stock') : t('initialStock')}</FieldLabel>
-            <QuantityStepper value={values.stock} onChange={(value) => setValue("stock", value)} disabled={disabled}
-              accessibilityLabel={current ? t('stock') : t('optionalInitialStock')} decreaseLabel={t('decreaseStock')} increaseLabel={t('increaseStock')} />
+          <Field style={fieldColumn} invalid={!!errors.stock} disabled={disabled || stockField?.readOnly === true}>
+            <FieldLabel>{stockField?.label ?? (current ? t('stock') : t('initialStock'))}</FieldLabel>
+            <QuantityStepper value={values.stock} onChange={(value) => setValue("stock", value)} disabled={disabled || stockField?.readOnly === true}
+              accessibilityLabel={stockField?.label ?? (current ? t('stock') : t('optionalInitialStock'))} decreaseLabel={t('decreaseStock')} increaseLabel={t('increaseStock')} />
             {errors.stock ? <FieldError>{errors.stock}</FieldError> : null}
+            {current && stockHelp ? <FieldDescription>{stockHelp}</FieldDescription> : null}
             {current?.variants[0] ? <StockMovementsLink variantId={current.variants[0].id} /> : null}
-            {stockByWarehouse}
           </Field>
         </FieldGroup>}
       </View>

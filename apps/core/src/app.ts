@@ -41,6 +41,7 @@ import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-
 import { orderDeliveryRoutes } from "@core/src/features/orders/presentation/order-delivery-routes";
 import { orderItemsRoutes } from "@core/src/features/orders/presentation/order-items-routes";
 import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features/notifications/presentation/push-device-routes";
+import { versionRoute } from "@core/src/shared/presentation/version-route";
 import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
@@ -62,6 +63,7 @@ const images = imageRoutes(createR2ImageStorage({
 }), imageRepository);
 // Before request logging so Coolify's container healthcheck doesn't flood the logs.
 app.get("/health", (_request, response) => { response.send("ok"); });
+app.get("/version", versionRoute);
 app.use(requestLogging);
 app.use(brandHostEdge);
 

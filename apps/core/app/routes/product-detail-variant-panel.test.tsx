@@ -236,7 +236,7 @@ async function save() {
 }
 async function chooseSurco() {
   await act(async () => field("#product-warehouse").click());
-  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent === "Surco")!.click());
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent!.startsWith("Surco"))!.click());
 }
 
 test("a save that leaves the loaded counts equal reads the stock per warehouse again", async () => {

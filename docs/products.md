@@ -25,8 +25,8 @@ A variant's stock is counted per warehouse: a `WarehouseStock` row (warehouse, v
 | Place | Stock it shows or changes |
 | --- | --- |
 | Product list | «Stock total», all warehouses; for a warehouse keeper, the total of theirs |
-| Product page (web and mobile) | «Stock por almacén»: the units of each variant in each warehouse the person sees, which is where a seller looks up other stores. While it loads, a skeleton; on failure «No pudimos cargar el stock por almacén.» with **Reintentar**, and no figure is shown as 0 |
-| Counts and initial stock | One warehouse. The administrator picks it in «Almacén» next to the stock fields, which starts in the main branch's and is disabled while there are unsaved counts. A new variant's initial stock enters that warehouse and the others start at 0 |
+| Product page (web and mobile) and mobile «Variantes» | The sum of the warehouses the person sees, or the one chosen in the [warehouse selector](#warehouse-selector), which is also where a seller looks up other stores |
+| Counts and initial stock | One warehouse, chosen in the [warehouse selector](#warehouse-selector) or in [«Nuevo ajuste»](#stock-rules). A new variant's initial stock enters that warehouse and the others start at 0 |
 | Product picker, «Con stock», scan and warnings of a sale | The warehouse of the sale's branch |
 | Saved order, ship and deliver | The [warehouse of the order](branches.md#rules), named |
 | Public catalog and WhatsApp orders | The main branch's warehouse |
@@ -35,6 +35,48 @@ A variant's stock is counted per warehouse: a `WarehouseStock` row (warehouse, v
 - **A write names one warehouse.** A request that types a count, adds initial stock or adjusts names it or, when the person has only one, uses that one; a save that touches no stock needs none.
 - **New companies.** The main warehouse and branch are created together and idempotently by the `company_created` job ([Event bus](event-bus.md#registry-and-lifecycle)). Reason: a retry or a crash after commit must never duplicate them. No stock operation creates them, because creating them silently would hide a broken registration: until the job runs, operations that need a place fail and log `main_branch_missing`; retrying afterwards works. A failed publication of `company_created` still creates the company (`201`) and logs `company_created_publish_failed`.
 - **Runbook, a company without main places.** Find them with `SELECT c.id FROM "Company" c LEFT JOIN "Branch" b ON b."companyId" = c.id AND b."isMain" WHERE b.id IS NULL;` (migration credentials). Retry the failed job with `boss.retry('create-main-warehouse', jobId)`; if the publication was lost, insert the warehouse «Principal» and its main branch with those credentials.
+
+#### Warehouse selector
+
+One control on the product screens of web and mobile, the same size with 2 warehouses or 20, chooses whose units the product shows: the sum of the person's warehouses («Todos los almacenes») or one of them. Reason: a list with a line per warehouse in every variant pushes the prices off the screen as warehouses are added.
+
+**Where it is**
+
+| Screen | Place |
+| --- | --- |
+| Web product page and new product | In «Precio y stock», above the list of variants; without options, above the stock field |
+| Web and mobile read-only product | Above the variants |
+| Mobile product with options | At the top of «Variantes». The product screen has no selector; its stock figures name the warehouse chosen in «Variantes» |
+| Mobile product without options | In «Inventario», above the stock |
+
+**What the screen shows** (80 units in all, 5 of them in Miraflores)
+
+| Chosen | Stock field | Under it | Total |
+| --- | --- | --- | --- |
+| «Todos los almacenes» | «Stock total», 80, read-only | «Elige un almacén para cambiarlo» | «Stock total» |
+| «Miraflores» | «Stock en Miraflores», 5, editable | «80 en todos los almacenes» | «Stock en Miraflores» |
+
+The open selector lists «Todos los almacenes» and each warehouse with the product's saved units, adding up the same variants as the total, over a list of fixed maximum height that scrolls, with a search «Buscar almacén» that ignores accents and capitals («Ningún almacén con ese nombre»). Reason for saved figures: they answer where the units are, not what is being typed.
+
+**Rules**
+
+| Aspect | Behavior |
+| --- | --- |
+| Start | A saved product opens in «Todos los almacenes» (the web page opens in the warehouse its address names, when it names one). Reason: the first figure read must be the product's stock. After saving, the chosen warehouse stays |
+| The sum | Read-only. Reason: a sum cannot be split back into warehouses |
+| Save from «Todos los almacenes» | Prices, names, photos and the rest are saved; no stock and no warehouse are sent |
+| Save with a warehouse chosen | The typed counts replace those of that warehouse; the others do not change |
+| Switching with unsaved counts | Asks «¿Descartar el stock sin guardar?», «El stock que escribiste para Miraflores no se guardó y se va a descartar. Lo demás que cambiaste se conserva.», **Seguir editando** / **Descartar y cambiar**. An initial stock typed for a «Nueva» variant counts as an unsaved count |
+| Switching with other unsaved changes | They stay, without asking: they do not belong to a warehouse |
+| Several variants selected | In «Todos los almacenes» stock is read-only with the same help (mobile disables **Editar stock**); with a warehouse chosen, the value applies to that warehouse |
+| «Nueva» variant on a saved product | Its initial stock enters the chosen warehouse; in «Todos los almacenes» it is 0 and read-only |
+| New product | No «Todos los almacenes» and no figures. It starts in the main branch's warehouse and the stock field names it; the initial stock enters the warehouse chosen when saving, and switching keeps the typed number. Reason: nothing is saved yet |
+| Deactivating or deleting a variant | The count shown stays that of the chosen warehouse, never the sum its answer carries |
+| Rejected or uncertain save | The typed counts and the chosen warehouse stay: a count typed for one warehouse is never sent to another |
+| Without permission to edit products | The same selector with the stock as text, without «Elige un almacén para cambiarlo» |
+| One warehouse for the person, or [branches off](branches.md#with-the-feature-off) | No selector and no warehouse names: stock reads as in a business with one warehouse, and a save that writes stock names that one |
+
+While the units per warehouse load, the total is already on screen and the selector lists the warehouses with a placeholder for each figure; none can be chosen. If they cannot be read, «No pudimos cargar el stock por almacén.» with **Reintentar** shows under the selector and inside it, no warehouse can be chosen, and the rest of the product can still be edited and saved. No unread figure is shown as 0.
 
 ## Rules
 
@@ -211,7 +253,7 @@ Every change of a variant's stock records one **movement**, and the seller recor
 | Inactive and hidden | Inactive variants and variants of hidden products can be adjusted and appear in the history with their marks. |
 | Deleting a variant | The deletion conditions do not change ([Rules](#rules)). A deleted variant's movements are deleted with it; by those conditions they hold no sale (only initial stock, adjustments or count edits that net to 0). |
 | Order rules | Deduction, restoration, all-or-nothing, oldest first and the recovery job do not change; only the movement is added. |
-| Warehouse | One adjustment touches one warehouse. «Almacén» is its first field: it comes chosen with the filtered warehouse or the person's only one, and otherwise must be chosen before adding variants; changing it keeps the rows and reads their stock again. The history filters by «Almacén» («Todos los almacenes») and shows the warehouse of each row. A warehouse keeper sees only the movements of their warehouses, with «Pedido #1042» as text. A warehouse lost while adjusting saves nothing, keeps the rows and says «Ya no tienes acceso a este almacén.»; a subtraction above what there is names the warehouse («En Miraflores quedan 3. No puedes restar 5.»). |
+| Warehouse | One adjustment touches one warehouse. «Almacén» comes before the rows: beside **Agregar variante** on web (stacked on narrow screens) and above it at full width on mobile. It comes chosen with the filtered warehouse, and otherwise must be chosen before adding variants; changing it keeps the rows and reads their stock again. With only one warehouse it comes chosen and the field is not shown. The history filters by «Almacén» («Todos los almacenes») and shows the warehouse of each row. A warehouse keeper sees only the movements of their warehouses, with «Pedido #1042» as text. A warehouse lost while adjusting saves nothing, keeps the rows and says «Ya no tienes acceso a este almacén.»; a subtraction above what there is names the warehouse («En Miraflores quedan 3. No puedes restar 5.»). |
 
 ### Stock out of scope
 

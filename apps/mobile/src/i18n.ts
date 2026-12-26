@@ -18,6 +18,7 @@ import { translations as noticeTranslations } from '@mobile/features/notificatio
 import { translations as paymentReaderTranslations } from '@mobile/features/payment-reader/presentation/translations';
 import { translations as branchTranslations } from '@mobile/features/branches/presentation/translations';
 import { translations as printTranslations } from '@mobile/features/printing/presentation/translations';
+import { translations as appUpdateTranslations } from '@mobile/features/app-updates/presentation/translations';
 
 const i18n = createInstance();
 export const languageForLocale = (locale: string) => locale.toLowerCase().startsWith('pt') ? 'pt-BR' : 'es';
@@ -41,6 +42,7 @@ const resources = {
     ...whatsappTranslations.es,
     ...noticeTranslations.es,
     ...paymentReaderTranslations.es,
+    ...appUpdateTranslations.es,
   } },
   'pt-BR': { translation: {
     ...commonTranslations['pt-BR'],
@@ -60,6 +62,7 @@ const resources = {
     ...whatsappTranslations['pt-BR'],
     ...noticeTranslations['pt-BR'],
     ...paymentReaderTranslations['pt-BR'],
+    ...appUpdateTranslations['pt-BR'],
   } },
 } as const;
 

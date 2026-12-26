@@ -13,8 +13,10 @@ import tokens from "../../../../../../docs/design-tokens.json";
 const names = (draft: EditorDraft) => draft.options.filter((option) => !option.marked);
 
 /** The «Variantes» card of the product form: how a product gets options, and where its variants are edited. */
-export function VariantsCard({ draft, disabled, errorCount, formatPrice, onEditOptions, onOpenVariants }: {
+export function VariantsCard({ draft, warehouseName, disabled, errorCount, formatPrice, onEditOptions, onOpenVariants }: {
   draft: EditorDraft;
+  /** Names the warehouse of the stock figure; `null` for the sum of all or a business with one. */
+  warehouseName: string | null;
   disabled: boolean;
   /** Rows the last rejected save marked. */
   errorCount: number;
@@ -46,7 +48,7 @@ export function VariantsCard({ draft, disabled, errorCount, formatPrice, onEditO
         <View style={styles.summaryText}>
           <ThemedText type="smallBold">{t("variantCount", { count: summary.count })}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            {summary.from === null ? t("noActiveVariants") : t("variantSummary", { stock: summary.stock, price: formatPrice(summary.from) })}
+            {summary.from === null ? t("noActiveVariants") : t(warehouseName === null ? "variantSummary" : "variantSummaryIn", { stock: summary.stock, name: warehouseName, price: formatPrice(summary.from) })}
           </ThemedText>
           {errorCount > 0 ? <ThemedText type="small" style={{ color: theme.error }}>{t("variantsWithErrors", { count: errorCount })}</ThemedText> : null}
         </View>

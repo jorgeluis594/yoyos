@@ -18,7 +18,7 @@ import {
 import { rowPhoto, showsRowPhotos, type RowPhoto } from "@shared/variant-photos";
 import { applyOptionBuffer, bufferFromOption, newOptionBuffer, optionIssues, type OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { OptionEditor } from "@core/src/features/products/presentation/option-editor";
-import { rowViews, stockTotal, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { rowViews, stockTotal, type FeedbackTargets, type RowView, type StockField, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
 import { variantFetcherKey, type VariantActionsConfig } from "@core/src/features/products/presentation/variant-actions";
 import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
@@ -42,8 +42,8 @@ type Props = Readonly<{
   tableMarks: Readonly<Record<string, TierConflict>>;
   /** Changes on each stopped save: the first marked row opens and its price takes the focus. */
   focusMarks: number;
-  /** The open panel holds text that is not applied to the draft (reported by the panel). */
-  onPanelInvalid: (invalid: boolean) => void;
+  /** The open panel holds text that is not applied to the draft, and whether the stock is among it (reported by the panel). */
+  onPanelInvalid: (invalid: boolean, stock: boolean) => void;
   /** Applies a buffer for an option that is not in the draft yet. The form syncs its own fields into the draft first. */
   commitOption: (buffer: OptionBuffer) => Edit;
   /** Back to a product without options, with the values the form had before the first one. */
@@ -53,8 +53,9 @@ type Props = Readonly<{
   /** The four fields and volume prices of a product without options. */
   simpleFields: ReactNode;
   disabled: boolean;
-  /** Names the warehouse the total is of. */
-  stockTotalLabel?: string;
+  /** With several warehouses: the selector, above the list of variants, and how the stock fields read. */
+  warehousePicker?: ReactNode;
+  stockField?: StockField;
   /** Whose counts the rows show; the panel drops what it holds of the previous one. */
   warehouseId?: string | null;
 }>;
@@ -66,7 +67,7 @@ const narrowWidth = 576;
 type FocusTarget = "title" | "invalid" | "mark";
 
 /** «Precio y stock»: the four fields of a product without options, or its options, the variant list and the panel that edits the selection. */
-export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, onPanelInvalid, commitOption, onClearOptions, onEditingChange, simpleFields, disabled, stockTotalLabel, warehouseId = null }: Props) {
+export function PriceStockCard({ draft, setDraft, currency, originalNames, photoField, onReload, actions, targets, tableMarks, focusMarks, onPanelInvalid, commitOption, onClearOptions, onEditingChange, simpleFields, disabled, warehousePicker, stockField, warehouseId = null }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<OptionBuffer | null>(null);
   const [panelInvalid, setPanelInvalid] = useState(false);
@@ -204,8 +205,8 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
     return { new: t("productEditor.tagNew"), inactive: t("productEditor.tagInactive"), removed: t("productEditor.tagRemoved"), deleted: t("productEditor.tagDeleted") }[view.tag];
   };
   const panelElement = <div ref={panel} key={key} className="@container">
-    <VariantPanel warehouseId={warehouseId} draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
-      actions={actions} disabled={locked} titleRef={title} onInvalid={(invalid) => { setPanelInvalid(invalid); onPanelInvalid(invalid); }} focusMarks={focusMarks} onRemoved={() => setSelection(allSelection)} />
+    <VariantPanel warehouseId={warehouseId} stockField={stockField} draft={draft} edit={edit} selection={tickedCount > 0 && tickedCount === selectableCount ? allSelection : current} targets={panelViews} currency={currency} photoField={photoField} cells={targets.cells} tableMarks={tableMarks}
+      actions={actions} disabled={locked} titleRef={title} onInvalid={(invalid, stock) => { setPanelInvalid(invalid); onPanelInvalid(invalid, stock); }} focusMarks={focusMarks} onRemoved={() => setSelection(allSelection)} />
   </div>;
 
   const rowItem = (view: RowView) => {
@@ -280,13 +281,14 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
           {!hasOptions && draft.saved && draft.rows[0]?.id && <ViewMovementsLink variantId={draft.rows[0].id} />}
           {hasOptions && <div className={`grid border-t border-border pt-4 ${narrow ? "gap-4" : "grid-cols-[14rem_minmax(0,1fr)]"}`}>
             <div className={`grid content-start gap-2${narrow ? "" : " pr-4"}`}>
+              {warehousePicker}
               <div className="flex min-h-11 items-center gap-2 border-b border-border px-2 pb-2">
                 <Checkbox aria-label={t("productEditor.panel.all")} disabled={listLocked || selectableCount === 0} checked={headChecked} onCheckedChange={headToggle} />
                 <span className="text-sm font-medium">{tickedCount > 0 && tickedCount < selectableCount ? t("productEditor.selected", { count: tickedCount }) : t("productEditor.panel.allCount", { count: selectableCount })}</span>
               </div>
               <ul className="grid gap-1">{views.map(rowItem)}</ul>
               <div className="flex items-center justify-between rounded-md bg-muted px-2 py-2 text-sm font-medium">
-                <span>{stockTotalLabel ?? t("productEditor.stockTotal")}</span><span>{stockTotal(draft) ?? "—"}</span>
+                <span>{stockField?.label ?? t("productEditor.stockTotal")}</span><span>{stockTotal(draft) ?? "—"}</span>
               </div>
               {uncreated > 0 && <div className="grid gap-2 px-2 text-sm">
                 {single ? <p className="flex flex-wrap items-center gap-2">{t("productEditor.uncreatedOne", { count: 1, label: single.label })}

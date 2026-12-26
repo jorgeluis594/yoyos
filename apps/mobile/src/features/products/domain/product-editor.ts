@@ -1,4 +1,4 @@
-import { draftFromProduct, type EditorDraft } from "@shared/product-variants";
+import { draftFromProduct, removalOf, type EditorDraft } from "@shared/product-variants";
 import type { Product } from "./product";
 
 /** The product as the shared editor reads it. Fields the editor never reads (visibility, product QR, timestamps) are left empty. */
@@ -23,9 +23,16 @@ export const editorDraftOf = (product: Product): EditorDraft => draftFromProduct
 export const withProductStock = (product: Product, stockOf: (variantId: string, current: number) => number): Product =>
   ({ ...product, variants: product.variants.map((variant) => ({ ...variant, stock: stockOf(variant.id, variant.stock) })) });
 
-/** The saved counts of the draft become those of another warehouse; a count the seller typed stays. */
-export const withDraftStock = (draft: EditorDraft, stockOf: (variantId: string) => number): EditorDraft => ({ ...draft, rows: draft.rows.map((row) => {
-  if (row.id === null || row.original === null) return row;
+/**
+ * The saved counts of the draft become those of another warehouse. A typed count belongs to the warehouse it was typed for, so it
+ * goes back to the saved one, or to 0 in a variant that is not saved; `keepTyped` is for counts typed while no warehouse was named.
+ */
+export const withDraftStock = (draft: EditorDraft, stockOf: (variantId: string) => number, keepTyped: boolean): EditorDraft => ({ ...draft, rows: draft.rows.map((row) => {
+  if (row.id === null || row.original === null) return keepTyped ? row : { ...row, stock: 0 };
   const stock = stockOf(row.id);
-  return { ...row, stock: row.stock === row.original.stock ? stock : row.stock, original: { ...row.original, stock } };
+  return { ...row, stock: keepTyped && row.stock !== row.original.stock ? row.stock : stock, original: { ...row.original, stock } };
 }) });
+
+/** Whether saving this product would write a count: one typed over the saved one, or units in a variant that is not saved. */
+export const hasUnsavedCounts = (draft: EditorDraft): boolean =>
+  draft.rows.some((row) => removalOf(draft, row) === null && row.stock !== (row.original?.stock ?? 0));

@@ -1,4 +1,4 @@
-import { editorDraftOf, editorProductOf, withDraftStock } from "./product-editor";
+import { editorDraftOf, editorProductOf, hasUnsavedCounts, withDraftStock } from "./product-editor";
 import type { Product, VariantId, VariantQrCode, ProductId } from "./product";
 
 const tiers = [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" as const } }, { minQuantity: 50, unitPrice: { amount: 6, currency: "PEN" as const } }];
@@ -18,9 +18,13 @@ test("the editor reads the product's categories in order", () => {
   expect(editorProductOf({ ...product, categories }).categories).toEqual(categories);
 });
 
-test("a typed count stays when the warehouse is chosen and an untouched one becomes that warehouse's", () => {
+test("another warehouse's counts replace the saved and the typed ones, which stay only when no warehouse was named", () => {
   const saved = editorDraftOf(product);
   const typed = { ...saved, rows: saved.rows.map((row) => ({ ...row, stock: 7 })) };
-  expect(withDraftStock(saved, () => 1).rows[0]).toMatchObject({ stock: 1, original: { stock: 1 } });
-  expect(withDraftStock(typed, () => 1).rows[0]).toMatchObject({ stock: 7, original: { stock: 1 } });
+  expect(withDraftStock(saved, () => 1, true).rows[0]).toMatchObject({ stock: 1, original: { stock: 1 } });
+  expect(withDraftStock(typed, () => 1, true).rows[0]).toMatchObject({ stock: 7, original: { stock: 1 } });
+  expect(withDraftStock(typed, () => 1, false).rows[0]).toMatchObject({ stock: 1, original: { stock: 1 } });
+  const unsaved = { ...typed, rows: typed.rows.map((row) => ({ ...row, id: null, original: null })) };
+  expect(withDraftStock(unsaved, () => 1, false).rows[0]).toMatchObject({ stock: 0, original: null });
+  expect([saved, typed, unsaved].map(hasUnsavedCounts)).toEqual([false, true, true]);
 });

@@ -23,8 +23,8 @@ import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget } from "./use-photo-field";
 import { useCategorySource } from "./use-category-source";
-import { useStockPlaces } from "./use-stock-places";
-import { WarehouseField } from "./warehouse-field";
+import { useStockScope } from "./use-stock-scope";
+import { WarehousePicker } from "./warehouse-picker";
 import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 
 const emptyDraft = () => createDraft(baseOf(emptyProductForm));
@@ -41,9 +41,9 @@ export default function CreateProductScreen() {
   const [uncertain, setUncertain] = useState(false);
   const productId = useRef<ProductId | null>(null);
   const editor = useProductEditor();
-  const places = useStockPlaces();
-  const [chosenWarehouse, setChosenWarehouse] = useState<string | null>(null);
-  const warehouseId = places.enabled ? chosenWarehouse ?? places.mainWarehouseId : null;
+  const scope = useStockScope();
+  const { warehouse: pinned, setWarehouse } = editor;
+  const { warehouse } = scope;
   const photos = editor.photos.general;
   const { setOnAction } = editor.photos;
   useEffect(() => { setOnAction(() => setErrors((current) => ({ ...current, form: undefined }))); return () => setOnAction(undefined); }, [setOnAction]);
@@ -58,11 +58,14 @@ export default function CreateProductScreen() {
   const discardVersionRef = useRef(discardVersion);
   useEffect(() => {
     if (!currency) return;
+    editor.setWarehouse(null);
     editor.reset(emptyDraft(), currency);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the editor session starts once, when the screen opens with its currency.
     setStarted(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currency]);
+  // The warehouse shown stays chosen even if its access is lost: the initial stock typed for it goes to another only when the person chooses it.
+  useEffect(() => { if (pinned === null && warehouse !== null) setWarehouse(warehouse); }, [pinned, warehouse, setWarehouse]);
   useEffect(() => {
     if (discardVersionRef.current === discardVersion) return;
     discardVersionRef.current = discardVersion;
@@ -72,6 +75,7 @@ export default function CreateProductScreen() {
     setErrors({});
     setConflict(false);
     productId.current = null;
+    editor.setWarehouse(null);
     if (currency) editor.reset(emptyDraft(), currency);
   }, [discardVersion, editor, currency]);
 
@@ -141,13 +145,13 @@ export default function CreateProductScreen() {
       hidden: values.hidden,
       categories: chips,
       draft: next,
-      warehouseId: warehouseId ?? undefined,
+      warehouseId: scope.warehouse?.id,
     });
     setSaving(false);
     if (!result.success) {
       const mapped = editorErrorsOf(result.error, next, currency);
       editor.setErrors(mapped);
-      if (result.error.code === "WAREHOUSE_NOT_ALLOWED" || result.error.code === "WAREHOUSE_REQUIRED") { setChosenWarehouse(null); void places.refresh(); }
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED" || result.error.code === "WAREHOUSE_REQUIRED") void scope.refresh();
       const summary = errorSummary(mapped);
       setUncertain(uncertainCodes.includes(result.error.code));
       const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
@@ -184,7 +188,8 @@ export default function CreateProductScreen() {
       onOpenVariants={() => openEditor("variants")}
       volumeCount={draft.base.volumePrices.length}
       onOpenVolumePrices={openVolumePrices}
-      warehouseField={warehouseId !== null ? <WarehouseField warehouses={places.warehouses} value={warehouseId} onChange={setChosenWarehouse} disabled={saving || conflict} /> : undefined}
+      warehouseField={scope.picker ? <WarehousePicker {...scope.picker} onChange={(next) => scope.choose(next, false)} disabled={saving || conflict} /> : undefined}
+      stockField={scope.field}
       saving={saving}
       conflict={conflict}
     />

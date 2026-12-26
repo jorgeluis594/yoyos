@@ -35,9 +35,12 @@ const mockLoadCategories = jest.fn();
 const mockStartAttempt = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 
-// Branches off: every screen is the one of a business with one warehouse.
+// Branches off unless a test turns them on: every screen is the one of a business with one warehouse.
+const branchesOff = { enabled: false, branches: [] as unknown[], warehouses: [{ id: "w1", name: "Principal" }] };
+let mockPlaces = branchesOff;
+const mockRefresh = jest.fn();
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
-  state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
+  state: { status: "ready", workplaces: mockPlaces }, refresh: mockRefresh,
 }) }));
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockOnline, isInternetReachable: mockOnline }) }));
 jest.mock("expo-router", () => ({
@@ -65,7 +68,7 @@ const fillForm = () => {
   fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "20");
 };
 
-beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([{ id: "00000000-0000-4000-8000-0000000000c2", name: "Liquidación" }])); mockUuid = 0; mockOnline = true; mockParams = {}; });
+beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([{ id: "00000000-0000-4000-8000-0000000000c2", name: "Liquidación" }])); mockUuid = 0; mockOnline = true; mockParams = {}; mockPlaces = branchesOff; });
 
 test("save waits for confirmed creation, then opens the persisted product without printing", async () => {
   let confirm!: (value: ReturnType<typeof ok<string>>) => void;
@@ -330,4 +333,56 @@ test("choosing a category makes the form dirty", async () => {
   await act(async () => {});
   fireEvent.press(screen.getByRole("button", { name: "Liquidación" }));
   expect(mockGuard).toHaveBeenLastCalledWith(true);
+});
+
+const surco = { id: "w2", name: "Surco" };
+const gamarra = { id: "w3", name: "Gamarra" };
+const mainBranch = (warehouse: { id: string; name: string }) => ({ id: "b1", name: warehouse.name, isMain: true, sellsHere: true, warehouse });
+const save = () => act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar" })));
+
+test("the initial stock starts in the main branch's warehouse and is saved in the one chosen", async () => {
+  mockPlaces = { enabled: true, branches: [mainBranch(gamarra)], warehouses: [surco, gamarra] };
+  mockCreate.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "x" }));
+  renderScreen();
+  fillForm();
+  fireEvent.changeText(await screen.findByLabelText("Stock en Gamarra"), "6");
+  await save();
+  expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ warehouseId: gamarra.id }));
+  fireEvent.press(screen.getByTestId("warehouse-picker"));
+  // Nothing is saved yet: there is no sum of all to look at.
+  expect(screen.queryByRole("button", { name: "Todos los almacenes" })).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: "Surco" }));
+  expect(screen.getByLabelText("Stock en Surco").props.value).toBe("6");
+  await save();
+  expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ warehouseId: surco.id }));
+});
+
+test("without access to the main branch's warehouse it starts in the first of the person's; with one there is no selector", async () => {
+  mockPlaces = { enabled: true, branches: [mainBranch({ id: "w9", name: "Central" })], warehouses: [surco, gamarra] };
+  const several = renderScreen();
+  expect(await screen.findByLabelText("Stock en Surco")).toBeTruthy();
+  several.unmount();
+  mockPlaces = { ...mockPlaces, warehouses: [gamarra] };
+  mockCreate.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "x" }));
+  renderScreen();
+  fillForm();
+  expect(screen.queryByTestId("warehouse-picker")).toBeNull();
+  expect(screen.getByText("Stock inicial")).toBeTruthy();
+  await save();
+  expect(mockCreate).toHaveBeenLastCalledWith(expect.objectContaining({ warehouseId: gamarra.id }));
+});
+
+test("a warehouse lost while creating stays named with its initial stock until another is chosen", async () => {
+  mockPlaces = { enabled: true, branches: [mainBranch(gamarra)], warehouses: [surco, gamarra] };
+  mockCreate.mockResolvedValue(err({ code: "WAREHOUSE_NOT_ALLOWED", message: "x" }));
+  renderScreen();
+  fillForm();
+  fireEvent.changeText(await screen.findByLabelText("Stock en Gamarra"), "6");
+  mockPlaces = { ...mockPlaces, warehouses: [surco] };
+  await save();
+  expect(screen.getByText("Ya no tienes acceso a este almacén.")).toBeTruthy();
+  expect(mockRefresh).toHaveBeenCalled();
+  expect(screen.getByLabelText("Stock en Gamarra").props.value).toBe("6");
+  await save();
+  expect(mockCreate.mock.calls.map(([input]) => input.warehouseId)).toEqual([gamarra.id, gamarra.id]);
 });

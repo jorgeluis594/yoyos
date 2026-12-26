@@ -87,7 +87,7 @@ export function useStockAdjustment({ onFinished, places, initialWarehouseId }: {
     const data = answers.flatMap((answer) => answer.success ? [answer.data] : []);
     const stockOf = (productId: string, variantId: string) => {
       const found = data.find((entry) => entry.variants.some((variant) => variant.variantId === variantId));
-      return found ? unitsIn(found, variantId, next) : 0;
+      return found ? unitsIn(found, variantId, next) ?? 0 : 0;
     };
     setRows((current) => pending.reduce(append, current).map((row) => ({ ...row, stock: stockOf(row.productId, row.variantId) })));
     setPending([]);

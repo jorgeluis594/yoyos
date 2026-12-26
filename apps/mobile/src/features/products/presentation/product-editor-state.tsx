@@ -5,6 +5,7 @@ import { adoptVariant, removeSavedVariant, type EditorDraft, type EditorTier } f
 import { editorProductOf, withDraftStock, withProductStock } from "../domain/product-editor";
 import { useFormPhotos, type FormPhotos } from "./use-photo-field";
 import type { Upload } from "./use-photo-uploads";
+import type { StockWarehouse } from "./use-stock-places";
 
 /** Rejections of one save, by the editor's own ids: rows by `ref`, options and values by id. */
 export type EditorErrors = Readonly<{
@@ -31,12 +32,12 @@ type EditorContext = Readonly<{
   /** The saved product as last read or answered by core: the saved variant detail reuses it and publishes what its actions answer. */
   detail: Product | null;
   publish: (product: Product) => void;
-  /** The warehouse whose counts the draft holds and a save replaces; `null` when none is named. */
-  warehouseId: string | null;
-  setWarehouseId: (warehouseId: string | null) => void;
-  /** Shows the saved counts of another warehouse, keeping everything else typed. */
-  recount: (stockOf: (variantId: string) => number) => void;
-  /** Grows whenever stock may have been saved or read again: what «Stock por almacén» showed is read again. */
+  /** The warehouse whose counts the draft holds and a save replaces; `null` when they are the sum of all. Its name stays readable after the access is lost. */
+  warehouse: StockWarehouse | null;
+  setWarehouse: (warehouse: StockWarehouse | null) => void;
+  /** Shows the saved counts of another warehouse, keeping everything else typed; see `withDraftStock` for the typed counts. */
+  recount: (stockOf: (variantId: string) => number, keepTyped: boolean) => void;
+  /** Grows whenever stock may have been saved or read again: the units per warehouse are read again. */
   stockRevision: number;
   /** Counts the requests of the variants screen for the product screen, underneath it, to reload the product. */
   reloadRequests: number;
@@ -69,10 +70,10 @@ export function ProductEditorProvider({ children, upload }: { children: ReactNod
     return tiers === null ? rest : { ...rest, [ref]: tiers };
   }), []);
   const [detail, publish] = useState<Product | null>(null);
-  const [warehouseId, setWarehouseId] = useState<string | null>(null);
+  const [warehouse, setWarehouse] = useState<StockWarehouse | null>(null);
   const [stockRevision, setStockRevision] = useState(0);
-  const recount = useCallback((stockOf: (variantId: string) => number) => {
-    setState((current) => ({ ...current, draft: current.draft && withDraftStock(current.draft, stockOf), baseline: current.baseline && withDraftStock(current.baseline, stockOf) }));
+  const recount = useCallback((stockOf: (variantId: string) => number, keepTyped: boolean) => {
+    setState((current) => ({ ...current, draft: current.draft && withDraftStock(current.draft, stockOf, keepTyped), baseline: current.baseline && withDraftStock(current.baseline, stockOf, keepTyped) }));
     publish((current) => current && withProductStock(current, stockOf));
   }, []);
   const [reloadRequests, setReloadRequests] = useState(0);
@@ -99,8 +100,8 @@ export function ProductEditorProvider({ children, upload }: { children: ReactNod
   const value = useMemo(() => ({
     draft: state.draft, baseline: state.baseline, currency: state.currency, photos,
     dirty: state.draft !== null && state.baseline !== null && state.draft !== state.baseline && JSON.stringify(state.draft) !== JSON.stringify(state.baseline),
-    selection, rowTiers, setRowTiers, errors, detail, publish, warehouseId, setWarehouseId, recount, stockRevision, reloadRequests, requestReload, adoptVariant: adopt, removeVariant, reset, setDraft, setSelection, setErrors,
-  }), [state, photos, selection, rowTiers, setRowTiers, errors, detail, warehouseId, recount, stockRevision, reloadRequests, requestReload, adopt, removeVariant, reset, setDraft]);
+    selection, rowTiers, setRowTiers, errors, detail, publish, warehouse, setWarehouse, recount, stockRevision, reloadRequests, requestReload, adoptVariant: adopt, removeVariant, reset, setDraft, setSelection, setErrors,
+  }), [state, photos, selection, rowTiers, setRowTiers, errors, detail, warehouse, recount, stockRevision, reloadRequests, requestReload, adopt, removeVariant, reset, setDraft]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

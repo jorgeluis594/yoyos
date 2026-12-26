@@ -7,7 +7,7 @@ import { combinationLabel, type EditorRow, type EditorTier } from "@shared/produ
 import { salePriceConflict } from "@shared/volume-prices";
 import type { Result } from "@shared/result";
 import { Button } from "@mobile/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@mobile/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
@@ -25,10 +25,9 @@ import { VariantQr } from "./variant-qr";
 import { variantIssueText } from "./variant-row-issues";
 import { checkVariantForm, sameTiers, type FieldErrors, type VariantForm } from "./variant-fields";
 import { StockMovementsLink } from "./stock-movements-link";
-import { StockByWarehouse } from "./stock-by-warehouse";
 import { heldText } from "./stock-held-text";
-import { useStockPlaces } from "./use-stock-places";
-import { useWarehouseStock } from "./use-warehouse-stock";
+import type { StockField } from "./use-stock-scope";
+import type { StockWarehouse } from "./use-stock-places";
 import { withProductStock } from "../domain/product-editor";
 import { VolumePricesLink } from "./volume-prices-link";
 import { moneyText, saleConflictText } from "./volume-price-texts";
@@ -97,6 +96,11 @@ type Props = Readonly<{
   typed: boolean;
   /** The product has edits waiting for its own Guardar. */
   pendingEdits: boolean;
+  /** The warehouse whose count the row shows and saves; `null` when it is the sum of all or none is named. */
+  warehouse: StockWarehouse | null;
+  stockField: StockField | undefined;
+  /** The warehouse was refused: the person's own are read again. */
+  onWarehouseRefused: () => void;
   onBusy: (busy: boolean) => void;
   onCancel: () => void;
   onSaved: () => void;
@@ -105,12 +109,10 @@ type Props = Readonly<{
 }>;
 
 /** The expanded saved row: its fields, and the actions that act on the server at once. Only one is mounted at a time. */
-export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTiers, typed, pendingEdits, onBusy, onCancel, onSaved, onDeleted, onReload }: Props) {
+export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTiers, typed, pendingEdits, warehouse, stockField, onWarehouseRefused, onBusy, onCancel, onSaved, onDeleted, onReload }: Props) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
-  const places = useStockPlaces();
-  const byWarehouse = useWarehouseStock(places.enabled ? product.id : null, editor.stockRevision);
   const startPrint = useStartProductPrint();
   const [busy, setBusy] = useState<Busy>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -181,7 +183,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     const code = result.error.code;
     if (code === "PRODUCT_NOT_FOUND" || code === "VARIANT_NOT_FOUND") { setGone(true); return; }
     if (code === "WAREHOUSE_NOT_ALLOWED" || code === "WAREHOUSE_REQUIRED") {
-      void places.refresh();
+      onWarehouseRefused();
       setNotice({ text: t(code === "WAREHOUSE_NOT_ALLOWED" ? "stockWarehouseLost" : "stockWarehouseChoose"), error: true });
       return;
     }
@@ -196,8 +198,10 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     if (conflict) errors.salePrice = saleConflictText(conflict, (amount) => moneyText(amount, editor.currency, i18n.language), t);
     setTiersReview(conflict !== null);
     if (Object.keys(errors).length) { setFieldErrors(errors); return; }
+    // «Todos los almacenes» is a sum: a count is written only once its warehouse is chosen.
+    if (stockField?.readOnly && patch.stock !== undefined) { setNotice({ text: t("stockWarehouseChoose"), error: true }); return; }
     setFieldErrors({});
-    void run("save", () => variants.updateVariant(product.id, variantId, { ...patch, ...(editor.warehouseId === null ? {} : { warehouseId: editor.warehouseId }) }),
+    void run("save", () => variants.updateVariant(product.id, variantId, { ...patch, ...(warehouse ? { warehouseId: warehouse.id } : {}) }),
       { offline: t("variantSaveOffline"), uncertain: t("variantSaveUncertain") },
       (error) => {
         if (!["VALIDATION_ERROR", "INVALID_INPUT", "DUPLICATE_SKU"].includes(error.code)) return false;
@@ -214,11 +218,11 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
         if (top) setNotice({ text: top.text, error: true });
         return true;
       },
-      (next) => { editor.adoptVariant(next, row.id); setFieldErrors({}); onSaved(); setNotice({ text: t("variantSaved"), error: false }); });
+      (next) => { editor.adoptVariant(patch.stock === undefined ? keepCounts(next) : next, row.id); setFieldErrors({}); onSaved(); setNotice({ text: t("variantSaved"), error: false }); });
   };
 
-  /** A status change and a deletion answer the units of every warehouse: the screen keeps the ones of its own. */
-  const keepCounts = (answered: Product) => editor.warehouseId === null ? answered
+  /** What writes no stock answers the units of every warehouse: the screen keeps the ones of the chosen one. */
+  const keepCounts = (answered: Product) => warehouse === null ? answered
     : withProductStock(answered, (id, current) => product.variants.find((variant) => variant.id === id)?.stock ?? current);
   const changeStatus = (status: "active" | "inactive") => {
     const verb = status === "inactive" ? t("deactivateVerb") : t("activateVerb");
@@ -262,7 +266,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} stockLink={<><StockMovementsLink variantId={row.id} disabled={working} />{places.enabled ? <StockByWarehouse stock={byWarehouse} variantId={row.id} /> : null}</>} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} stockField={stockField} stockHelp={stockField?.help(row.id)} stockLink={<StockMovementsLink variantId={row.id} disabled={working} />} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>
@@ -288,11 +292,15 @@ type FieldsProps = Readonly<{
   onLeave?: (field: "salePrice" | "purchasePrice") => void;
   /** Only a saved variant has movements, so «Nueva» rows pass nothing. */
   stockLink?: ReactNode;
+  stockField: StockField | undefined;
+  stockHelp: string | undefined;
 }>;
 
 /** The four fields of a variant row, the same in a saved row and a «Nueva» one. */
-function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpenTiers, tiersReview = false, onLeave, stockLink }: FieldsProps) {
+function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpenTiers, tiersReview = false, onLeave, stockLink, stockField, stockHelp }: FieldsProps) {
   const { t } = useTranslation();
+  const stockLabel = stockField?.label ?? t("stock");
+  const stockLocked = working || stockField?.readOnly === true;
   return <>
     <Field required invalid={!!errors.salePrice} disabled={working}>
       <FieldLabel>{t("salePrice")}</FieldLabel>
@@ -305,10 +313,11 @@ function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpe
       <Input value={form.purchasePrice} onChangeText={(value) => onEdit("purchasePrice", value)} onBlur={() => onLeave?.("purchasePrice")} keyboardType="decimal-pad" placeholder="0.00" accessibilityLabel={t("purchasePrice")} />
       {errors.purchasePrice ? <FieldError>{errors.purchasePrice}</FieldError> : null}
     </Field>
-    <Field invalid={!!errors.stock} disabled={working}>
-      <FieldLabel>{t("stock")}</FieldLabel>
-      <QuantityStepper value={form.stock} onChange={(value) => onEdit("stock", value)} disabled={working} accessibilityLabel={t("stock")} decreaseLabel={t("decreaseStock")} increaseLabel={t("increaseStock")} />
+    <Field invalid={!!errors.stock} disabled={stockLocked}>
+      <FieldLabel>{stockLabel}</FieldLabel>
+      <QuantityStepper value={form.stock} onChange={(value) => onEdit("stock", value)} disabled={stockLocked} accessibilityLabel={stockLabel} decreaseLabel={t("decreaseStock")} increaseLabel={t("increaseStock")} />
       {errors.stock ? <FieldError>{errors.stock}</FieldError> : null}
+      {stockHelp ? <FieldDescription>{stockHelp}</FieldDescription> : null}
       {stockLink}
     </Field>
     <Field invalid={!!errors.sku} disabled={working}>
@@ -328,10 +337,11 @@ type NewProps = Readonly<{
   onApply: (values: Readonly<{ salePrice: number; purchasePrice: number | null; stock: number; sku: string | null; volumePrices: readonly EditorTier[] }>) => void;
   onCancel: () => void;
   onRemove: () => void;
+  stockField: StockField | undefined;
 }>;
 
 /** The expanded «Nueva» row: nothing is sent; Aplicar writes the values into the pending product edits. */
-export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onApply, onCancel, onRemove }: NewProps) {
+export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onApply, onCancel, onRemove, stockField }: NewProps) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
@@ -363,7 +373,7 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
   };
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
     {rowError && !tierMark.marked ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
-    <VariantFields form={form} errors={{ ...errors, salePrice: errors.salePrice ?? tierMark.salePrice }} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} />
+    <VariantFields form={form} errors={{ ...errors, salePrice: errors.salePrice ?? tierMark.salePrice }} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} stockField={stockField} stockHelp={stockField?.help(null)} />
     <ThemedText type="small" themeColor="textSecondary">{t("qrCreatedOnSave")}</ThemedText>
     <Button onPress={apply}>{t("apply")}</Button>
     <Button variant="secondary" onPress={onCancel}>{t("cancel")}</Button>

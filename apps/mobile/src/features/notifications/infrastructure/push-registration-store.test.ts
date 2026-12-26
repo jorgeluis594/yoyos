@@ -38,3 +38,17 @@ test("treats corrupted or unreadable storage as empty", async () => {
   expect(await store.readPendingUnregister()).toBeNull();
   await expect(store.writeRegistration({ fingerprint: "f", token: "t" })).resolves.toBeUndefined();
 });
+
+test("keeps the latest 50 opened taps, two quick ones included, and ignores invalid content", async () => {
+  const storage = memoryStorage();
+  const store = createNoticeStore(storage);
+  await Promise.all(Array.from({ length: 52 }, (_, index) => store.addHandledResponse(`n${index}`)));
+  const kept = await createNoticeStore(storage).readHandledResponses();
+  expect(kept).toHaveLength(50);
+  expect([kept[0], kept[49]]).toEqual(["n2", "n51"]);
+
+  for (const raw of ["{not json", '{"id":"n1"}', "[1]"]) {
+    await storage.setItemAsync("yoyos_notice_handled", raw);
+    expect(await store.readHandledResponses()).toEqual([]);
+  }
+});
