@@ -1,7 +1,7 @@
 import type { Money } from "@shared/money";
 import type { ChatMessageOutcome, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ItemTarget, ReportOutcome, ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
-import { maxPendingCandidates, type ChatPending, type ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
+import { maxPendingCandidates, type StoredChatPending, type ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { mentionedPriceOf, type StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
 import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, resolveVariant, type AdvanceRequest, type AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
@@ -28,7 +28,7 @@ export type ReadingItem = Readonly<{
   quantity: number;
   unitPrice: Money;
 }>;
-export type ReadingPending = Readonly<{ ref: ReadingRef; pending: ChatPending }>;
+export type ReadingPending = Readonly<{ ref: ReadingRef; pending: StoredChatPending }>;
 
 export type ChatReadingContext = Readonly<{
   kind: "text" | "photo_product" | "photo_not_product";
@@ -97,14 +97,14 @@ type World = Readonly<{
   products: ReadonlyMap<ReadingRef, ReadingProduct>;
   byProductId: ReadonlyMap<ProductId, ReadingProduct>;
   items: ReadonlyMap<ReadingRef, ReadingItem>;
-  pendings: ReadonlyMap<ReadingRef, ChatPending>;
+  pendings: ReadonlyMap<ReadingRef, StoredChatPending>;
 }>;
 
 /** The pending an action advances, resolved against the pendings as they were before the message. */
 type PendingTarget =
   | Readonly<{ kind: "none" }>
-  | Readonly<{ kind: "one"; pending: ChatPending }>
-  | Readonly<{ kind: "several"; pendings: readonly ChatPending[] }>;
+  | Readonly<{ kind: "one"; pending: StoredChatPending }>
+  | Readonly<{ kind: "several"; pendings: readonly StoredChatPending[] }>;
 
 type AddedProduct =
   | Readonly<{ kind: "product"; product: ReadingProduct }>
@@ -211,7 +211,7 @@ function resolveAction(action: ReaderAction, target: PendingTarget, shared: bool
     }
     case "variant_for_pendings": {
       const named = action.pendings.map((ref) => world.pendings.get(ref));
-      const pendings = named.filter((pending): pending is ChatPending => pending !== undefined);
+      const pendings = named.filter((pending): pending is StoredChatPending => pending !== undefined);
       return [pendings.length < named.length ? invalid("unknown_reference") : report({ kind: "variant_for_several_pendings", ...describePendings(pendings) })];
     }
     case "remove": return [{ kind: "remove", target: itemTarget(action.item, world), amount: action.amount }];
@@ -327,7 +327,7 @@ function completePending(action: Extract<ReaderAction, { kind: "complete_pending
 }
 
 /** The product a pending waits for: its own, the only one left of a doubtful pending's candidates, null when deleted. */
-function ownProduct(pending: ChatPending, world: World): ReadingProduct | null | "ambiguous" {
+function ownProduct(pending: StoredChatPending, world: World): ReadingProduct | null | "ambiguous" {
   if (pending.subject.kind === "variant") return world.byProductId.get(pending.subject.productId) ?? null;
   const present = pending.subject.candidates.flatMap((productId) => world.byProductId.get(productId) ?? []);
   const [only, ...rest] = present;

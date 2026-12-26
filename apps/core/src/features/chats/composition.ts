@@ -2,6 +2,8 @@ import { chatRepository, type RecentChatMessage, type RecentChatMessagesQuery } 
 
 export type { RecentChatMessage, RecentChatMessagesQuery };
 
+/** Whether the seller wrote to the buyer in that span; see `chatRepository.hasOutgoingMessageBetween`. */
+export const hasOutgoingMessageBetween = (chatId: string, after: Date, until: Date) => chatRepository.hasOutgoingMessageBetween(chatId, after, until);
 /** The messages of a chat just before a message, for the reader's context; see `chatRepository.findRecentChatMessages`. */
 export const findRecentChatMessages = (query: RecentChatMessagesQuery) => chatRepository.findRecentChatMessages(query);
 

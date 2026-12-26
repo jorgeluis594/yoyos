@@ -12,6 +12,10 @@ import type { CompanyId, UserId } from "@mobile/features/whatsapp/domain/ids";
 import { createLocalSql, type SqlDatabase } from "@mobile/features/whatsapp/infrastructure/local-sql";
 import { createMessageApi } from "@mobile/features/whatsapp/infrastructure/message-api";
 import { createChatOrdersApi } from "@mobile/features/whatsapp/infrastructure/chat-orders-api";
+import { createChatPendingsApi } from "@mobile/features/whatsapp/infrastructure/chat-pendings-api";
+import { loadChatPendings } from "@mobile/features/whatsapp/application/load-chat-pendings";
+import { resolvePending } from "@mobile/features/whatsapp/application/resolve-pending";
+import { afterFailedWrite, repeatWhileInDoubt } from "@mobile/features/orders/in-doubt-composition";
 import { createContactNamesApi } from "@mobile/features/whatsapp/infrastructure/contact-names-api";
 import { loadChatOrders } from "@mobile/features/whatsapp/application/load-chat-orders";
 import { refreshContactNames } from "@mobile/features/whatsapp/application/refresh-contact-names";
@@ -76,11 +80,15 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   // Lives as long as the runtime: the QR is shown in Yoyos web too, so it can be scanned from a computer.
   shareLinkQrChanges({ subscribe: reception.subscribe, share: createLinkQrApi(deps.request).share });
 
+  const pendingsApi = createChatPendingsApi(deps.request);
+
   return {
     store,
     changes,
     questions: createMessageQuestionsApi(deps.request),
     loadChatOrders: loadChatOrders({ api: createChatOrdersApi(deps.request), debug: deps.debug }),
+    loadChatPendings: loadChatPendings({ api: pendingsApi, debug: deps.debug }),
+    resolvePending: resolvePending({ api: pendingsApi, repeat: repeatWhileInDoubt, afterFailure: afterFailedWrite }),
     refreshContactNames: refreshContactNames({ api: createContactNamesApi(deps.request), store, session, now: deps.now, debug: deps.debug }),
     links,
     sync,

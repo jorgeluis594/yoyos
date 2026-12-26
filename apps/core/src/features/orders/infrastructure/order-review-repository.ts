@@ -5,16 +5,15 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { pendingsSnapshotSchema, type ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { pendingsSnapshotSchema, resolutionPendingsSchema, type ChatPending, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
-import type { ChangeSeq, OrderItemChange, OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
+import type { ChangeSeq, ChangeSourceId, OrderItemChange, OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { MessageRowSource, OrderLinkActionId, PointKey } from "@core/src/features/orders/domain/order-review";
 import type { StoredReview } from "@core/src/features/orders/application/confirm-order-review";
 import type { LinkActionKind } from "@core/src/features/orders/application/record-link-action";
 import type { OrderChanges } from "@core/src/features/orders/application/load-order-review";
-import { parseChangeRow, parseDiscountsBefore } from "@core/src/features/orders/infrastructure/message-change-repository";
+import { fromLiveSource, parseChangeRow, parseDiscountsBefore } from "@core/src/features/orders/infrastructure/message-change-repository";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -29,7 +28,7 @@ const unavailable = (event: string, cause: unknown, message: string): Result<nev
   return err({ code: "PERSISTENCE_UNAVAILABLE", message });
 };
 
-const changeColumns = Prisma.sql`id, "orderId", "messageId", position, seq, kind::text AS kind, before, after, decision::text AS decision, doubt, "quoteId", "supersededById", "reviewId",
+const changeColumns = Prisma.sql`id, "orderId", COALESCE("resolutionId", "messageId") AS "messageId", position, seq, kind::text AS kind, before, after, decision::text AS decision, doubt, "quoteId", "supersededById", "reviewId",
   verdict::text AS verdict, "verdictAt", "createdAt"`;
 type ChangeRow = Parameters<typeof parseChangeRow>[0];
 
@@ -43,17 +42,20 @@ function parseChanges(rows: readonly ChangeRow[]): Result<readonly OrderItemChan
   return ok(changes);
 }
 
-const pendingsOf = (value: unknown, messageId: string): Result<readonly ChatPending[], InvalidStoredData> => {
+const pendingsOf = (value: unknown, sourceId: string, choice: boolean): Result<readonly ChatPending[], InvalidStoredData> => {
   if (value === null || value === undefined) return ok([]);
-  const parsed = pendingsSnapshotSchema.safeParse(value);
+  const parsed = (choice ? resolutionPendingsSchema : pendingsSnapshotSchema).safeParse(value);
   if (parsed.success) return ok(parsed.data);
-  log.error({ event: "invalid_stored_message_pendings", companyId: getCompanyId(), messageId }, "invalid_stored_message_pendings");
+  if (choice) log.error({ event: "invalid_stored_pending_resolution", companyId: getCompanyId(), resolutionId: sourceId }, "invalid_stored_pending_resolution");
+  else log.error({ event: "invalid_stored_message_pendings", companyId: getCompanyId(), messageId: sourceId }, "invalid_stored_message_pendings");
   return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message pendings" });
 };
 
+type SourceRow = Readonly<{ id: string; choice: boolean; createdAt: Date; undoneAt: Date | null; pendingsBefore: unknown; pendingsAfter: unknown; discountsBefore: unknown; readyBefore: boolean }>;
+
 /**
  * Everything a review reads about the order's changes. The unreviewed set comes from the partial index; the message rows are the newest five (or all)
- * `OrderMessage` of the order with change rows or a pending diff, and their JSON snapshots are read only for those.
+ * sources of the order, the messages with change rows or a pending diff and the choices that added a product, and their JSON snapshots are read only for those.
  */
 export async function findOrderChanges(orderId: OrderId, options: Readonly<{ allRows: boolean }>): Promise<Result<OrderChanges, ReadError>> {
   const companyId = getCompanyId();
@@ -62,33 +64,34 @@ export async function findOrderChanges(orderId: OrderId, options: Readonly<{ all
       WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND verdict IS NULL AND "supersededById" IS NULL AND "reviewId" IS NULL ORDER BY seq`;
     const [last] = await prisma.$queryRaw<Array<{ seq: number }>>`SELECT seq FROM "OrderItemChange" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid ORDER BY seq DESC LIMIT 1`;
     const review = await prisma.orderReview.findFirst({ where: { companyId, orderId }, select: { id: true } });
-    const hasRows = Prisma.sql`("pendingsBefore" IS NOT NULL OR "pendingsAfter" IS NOT NULL OR EXISTS (SELECT 1 FROM "OrderItemChange" c
-      WHERE c."companyId" = m."companyId" AND c."orderId" = m."orderId" AND c."messageId" = m."messageId"))`;
-    const messages = await prisma.$queryRaw<Array<{ messageId: string; createdAt: Date; undoneAt: Date | null; pendingsBefore: unknown; pendingsAfter: unknown; discountsBefore: unknown }>>`
-      SELECT "messageId", "createdAt", "undoneAt", "pendingsBefore", "pendingsAfter", "discountsBefore" FROM "OrderMessage" m
-      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND ${hasRows} ORDER BY "createdAt" DESC, "messageId" DESC ${options.allRows ? Prisma.empty : Prisma.sql`LIMIT ${reviewMessageRows}`}`;
-    const [total] = options.allRows ? [{ count: BigInt(messages.length) }] : await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT count(*) FROM "OrderMessage" m
-      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND ${hasRows}`;
-    const messageIds = messages.map((message) => message.messageId);
-    const rowChanges = messageIds.length === 0 ? [] : await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange"
-      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND "messageId" = ANY(${messageIds}::uuid[]) ORDER BY seq`;
-    const oldest = messages.at(-1);
+    const sources = Prisma.sql`SELECT m."messageId" AS id, false AS choice, m."createdAt", m."undoneAt", m."pendingsBefore", m."pendingsAfter", m."discountsBefore", false AS "readyBefore"
+      FROM "OrderMessage" m WHERE m."companyId" = ${companyId}::uuid AND m."orderId" = ${orderId}::uuid AND (m."pendingsBefore" IS NOT NULL OR m."pendingsAfter" IS NOT NULL OR EXISTS (SELECT 1 FROM "OrderItemChange" c
+        WHERE c."companyId" = m."companyId" AND c."orderId" = m."orderId" AND c."messageId" = m."messageId" AND c."resolutionId" IS NULL))
+      UNION ALL SELECT r.id, true, r."createdAt" AT TIME ZONE 'UTC', r."undoneAt", r."pendingsBefore", r."pendingsAfter", r."discountsBefore", r."readyBefore"
+      FROM "PendingResolution" r WHERE r."companyId" = ${companyId}::uuid AND r."orderId" = ${orderId}::uuid AND r.kind = 'added'`;
+    const found = await prisma.$queryRaw<SourceRow[]>`SELECT * FROM (${sources}) sources ORDER BY "createdAt" DESC, id DESC ${options.allRows ? Prisma.empty : Prisma.sql`LIMIT ${reviewMessageRows}`}`;
+    const [total] = options.allRows ? [{ count: BigInt(found.length) }] : await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT count(*) FROM (${sources}) sources`;
+    const messageIds = found.filter((source) => !source.choice).map((source) => source.id);
+    const choiceIds = found.filter((source) => source.choice).map((source) => source.id);
+    const rowChanges = found.length === 0 ? [] : await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange"
+      WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid
+        AND (("resolutionId" IS NULL AND "messageId" = ANY(${messageIds}::uuid[])) OR "resolutionId" = ANY(${choiceIds}::uuid[])) ORDER BY seq`;
+    const oldest = found.at(-1);
     const laterRows = !oldest ? [] : await prisma.$queryRaw<ChangeRow[]>`SELECT ${changeColumns} FROM "OrderItemChange" c
-      WHERE c."companyId" = ${companyId}::uuid AND c."orderId" = ${orderId}::uuid AND c."createdAt" >= ${oldest.createdAt}::timestamptz
-        AND NOT EXISTS (SELECT 1 FROM "OrderMessage" m WHERE m."companyId" = c."companyId" AND m."messageId" = c."messageId" AND m."undoneAt" IS NOT NULL) ORDER BY seq`;
+      WHERE c."companyId" = ${companyId}::uuid AND c."orderId" = ${orderId}::uuid AND c."createdAt" >= ${oldest.createdAt}::timestamptz AND ${fromLiveSource} ORDER BY seq`;
     const [unreviewed, changes, later] = [parseChanges(unreviewedRows), parseChanges(rowChanges), parseChanges(laterRows)];
     if (!unreviewed.success) return unreviewed;
     if (!changes.success) return changes;
     if (!later.success) return later;
     const rows: MessageRowSource[] = [];
-    for (const message of messages) {
-      const [before, after] = [pendingsOf(message.pendingsBefore, message.messageId), pendingsOf(message.pendingsAfter, message.messageId)];
+    for (const source of found) {
+      const [before, after] = [pendingsOf(source.pendingsBefore, source.id, source.choice), pendingsOf(source.pendingsAfter, source.id, source.choice)];
       if (!before.success) return before;
       if (!after.success) return after;
-      const discounts = parseDiscountsBefore(message.discountsBefore, message.messageId);
+      const discounts = parseDiscountsBefore(source.discountsBefore, source.id);
       if (!discounts.success) return discounts;
-      rows.push({ messageId: message.messageId as ChatMessageId, at: message.createdAt, undoneAt: message.undoneAt, changes: changes.data.filter((change) => change.messageId === message.messageId),
-        pendingsBefore: before.data, pendingsAfter: after.data, discountsBefore: discounts.data });
+      rows.push({ messageId: source.id as ChangeSourceId, at: source.createdAt, undoneAt: source.undoneAt, changes: changes.data.filter((change) => change.messageId === source.id),
+        pendingsBefore: before.data, pendingsAfter: after.data, discountsBefore: discounts.data, resolution: source.choice ? { readyBefore: source.readyBefore } : null });
     }
     return ok({ unreviewed: unreviewed.data, lastSeq: (last?.seq ?? 0) as ChangeSeq, hasPreviousReview: review !== null, rows, moreRows: Math.max(0, Number(total?.count ?? 0) - rows.length), laterChanges: later.data });
   } catch (cause) {
@@ -220,7 +223,7 @@ export async function findLinkNoticeArming(orderId: OrderId): Promise<Result<boo
   }
 }
 
-export type ReviewListFacts = Readonly<{ unreviewed: ReadonlyMap<OrderId, readonly OrderItemChange[]>; pendings: ReadonlyMap<ChatId, readonly ChatPending[]>; latestByChat: ReadonlyMap<ChatId, OrderId>;
+export type ReviewListFacts = Readonly<{ unreviewed: ReadonlyMap<OrderId, readonly OrderItemChange[]>; pendings: ReadonlyMap<ChatId, readonly StoredChatPending[]>; latestByChat: ReadonlyMap<ChatId, OrderId>;
   reviewed: ReadonlySet<OrderId> }>;
 
 /**
@@ -238,7 +241,7 @@ export async function findReviewListFacts(orderIds: readonly OrderId[], chatIds:
     const unreviewed = new Map<OrderId, OrderItemChange[]>();
     for (const change of changes.data) unreviewed.set(change.orderId, [...(unreviewed.get(change.orderId) ?? []), change]);
     const stored = chatIds.length === 0 ? [] : await prisma.chatPendings.findMany({ where: { companyId, chatId: { in: [...chatIds] } }, select: { chatId: true, pendings: true } });
-    const pendings = new Map<ChatId, readonly ChatPending[]>();
+    const pendings = new Map<ChatId, readonly StoredChatPending[]>();
     for (const row of stored) {
       const parsed = pendingsSnapshotSchema.safeParse(row.pendings);
       if (!parsed.success) {

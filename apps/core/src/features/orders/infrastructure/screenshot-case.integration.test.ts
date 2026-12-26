@@ -80,6 +80,7 @@ async function shop() {
   const cleanup = () => run(async () => {
     await prisma.screenshotCase.deleteMany();
     await prisma.orderItemChange.deleteMany();
+    await prisma.pendingResolution.deleteMany();
     await prisma.messageTraceRead.deleteMany();
     await prisma.payment.deleteMany();
     await prisma.orderItem.deleteMany();
@@ -226,5 +227,21 @@ test("trace read prints the message case and records the audit row", async () =>
     expect(exit).toBe(0);
     expect(JSON.parse(out.join("")).cases).toMatchObject([{ messageId, decision: "chosen", chosenProductId: s.products.traje }]);
     expect(await s.run(() => prisma.messageTraceRead.count({ where: { readerName: "Ana" } }))).toBe(1);
+  });
+});
+
+test("the case report ignores the changes of a seller's choice", async () => {
+  await inShop(async (s) => {
+    const messageId = await s.message();
+    const order = await s.order();
+    await s.keep(messageId, s.chosen(s.products.traje, 0.9), { orderId: order.id });
+    await s.run(async () => {
+      const resolutionId = randomUUID();
+      await prisma.pendingResolution.create({ data: { id: resolutionId, chatId: s.chatId, messageId, pendingId: randomUUID(), kind: "added", orderId: order.id,
+        createdOrder: false, item: {}, pendingsBefore: [], pendingsAfter: [], readyBefore: false, userId: s.sellerId, createdAt: new Date() } });
+      await prisma.orderItemChange.create({ data: { orderId: order.id, messageId, position: 0, seq: 1, kind: "added", itemId: order.itemId, after: {}, decision: "applied", verdict: "undone", verdictAt: new Date(), resolutionId } });
+    });
+    const report = unwrap(await reportConfiguredScreenshotCases({ ...window, companyId: s.companyId }));
+    expect(report).toMatchObject({ screenshots: 1, surePicks: { total: 1, kept: 0, corrected: 0, unlabelled: 1 } });
   });
 });

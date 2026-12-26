@@ -9,7 +9,8 @@ import type { BuiltMessageTrace } from "@core/src/features/orders/application/re
 import type { IdentifyInput, ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import { emptyTagVocabulary, type TagVocabulary } from "@core/src/features/products/domain/product-tags";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
-import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import { recognizedPendings, type AskId, type ChatPending, type ChatPendingId, type ChatPendings, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import type { LiveResolution, PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { ChatMessageOutcomes, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { MessageChanges, OrderItemChange, OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
@@ -111,6 +112,9 @@ type Options = Readonly<{
   noStages?: boolean;
   target?: ChatOrderTarget;
   pendings?: ChatPendings;
+  /** The seller's choices the chat already has, and when the seller wrote to the buyer. */
+  choices?: readonly LiveResolution[];
+  sellerWroteAt?: Date;
   memory?: ChatMemory;
   stored?: StoredChatMessageOutcome;
   readiness?: CatalogSearchReadiness;
@@ -128,7 +132,7 @@ function contextOf(message: ChatSourceMessage, target: ChatOrderTarget, pendings
   const items = target.kind === "open" ? target.order.items.map((item, index) => ({ ref: `I${index + 1}` as ItemRef, itemId: item.id, productId: target.productIds.get(item.variantId) ?? null, variantId: item.variantId,
     productName: item.productName, variantAttributes: item.variantAttributes, quantity: item.quantity })) : [];
   const pendingRefs = pendings.pendings.map((pending, index) => ({ ref: `Q${index + 1}` as PendingRef, pendingId: pending.id, productIds: [productPolo], known: pending.known, quantity: pending.quantity, doubtful: pending.doubt !== null }));
-  return { target, life: { alive: pendings.pendings, ended: [] }, contextMessageIds: new Map<ContextMessageRef, ChatMessageId>(), masks: new Map(), photoOutcome: null, cut: { contextDropped: 0, itemsOmitted: 0, pendingsOmitted: 0 },
+  return { target, life: { alive: recognizedPendings(pendings.pendings), ended: [] }, contextMessageIds: new Map<ContextMessageRef, ChatMessageId>(), masks: new Map(), photoOutcome: null, cut: { contextDropped: 0, itemsOmitted: 0, pendingsOmitted: 0 },
     input: { current: { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" }, context: [], items, pendings: pendingRefs, photoMemory: null, photo: null } };
 }
 
@@ -168,6 +172,12 @@ function harness(options: Options = {}) {
     findChatPendings: async () => called("findChatPendings", ok(store.pendings)),
     findChatPendingsForUpdate: async () => called("findChatPendingsForUpdate", ok(store.pendings)),
     findChatMemory: async () => ok(store.memory),
+    findAnsweredUnrecognizedForUpdate: async () => ok([]),
+    deleteUnrecognizedPendings: async () => ok(null),
+    markUnrecognizedAnswered: async () => ok(null),
+    hasOutgoingMessageBetween: async (_chat, after, until) => ok(options.sellerWroteAt !== undefined && options.sellerWroteAt > after && options.sellerWroteAt <= until),
+    findLiveResolutions: async () => called("findLiveResolutions", ok(options.choices ?? [])),
+    markResolutionRepeated: async () => ok(null),
     saveChatPendings: async (_chat, set, memory) => { calls.push("saveChatPendings"); pendingSaves.push({ set, memory }); store.pendings = set; store.memory = memory; return ok(null); },
     readImage: async () => called("readImage", ok({ bytes: new Uint8Array([1]), contentType: "image/jpeg" })),
     identifyProductsInImage: async (input) => { identifyInputs.push(input); return called("identifyProductsInImage", ok(options.identification ?? visual(productCap))); },
@@ -474,7 +484,7 @@ describe("applyChatMessage: the staged pipeline", () => {
     const result = await succeeded(h.run());
 
     expect(result).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false, photoMiss: "several_products" }, { kind: "questions", questions: [{ kind: "photo_which_product" }] }] });
-    expect(h.store.pendings.pendings).toHaveLength(0);
+    expect(h.store.pendings.pendings).toMatchObject([{ subject: { kind: "unrecognized", source: "photo", asked: null }, quantity: 1 }]);
   });
 
   test("a several-products miss stays silent while the catalog is not ready", async () => {
@@ -491,7 +501,8 @@ describe("applyChatMessage: the staged pipeline", () => {
     const result = await succeeded(h.run());
 
     expect(h.traces[0]!.photo).toMatchObject({ usage: { inputTokens: 300, outputTokens: 30 }, costUsd: 0.003 });
-    expect(result).toMatchObject({ photoCase: { reading, orderId: null, pendingId: null } });
+    // The screenshot case keeps the unrecognized product the photo left.
+    expect(result).toMatchObject({ photoCase: { reading, orderId: null, pendingId: h.store.pendings.pendings[0]!.id } });
   });
 
   test("keeps the screenshot case after the message commits, with the order and pending it ended with", async () => {
@@ -615,7 +626,7 @@ describe("applyChatMessage: too many requests", () => {
   });
 });
 
-const pointOf = (over: Partial<ChatPending> = {}): ChatPending => ({ id: id(700) as ChatPendingId, subject: { kind: "variant", productId: productPolo }, known: {}, quantity: 3 as PositiveInteger, price: null,
+const pointOf = (over: Partial<StoredChatPending> = {}): StoredChatPending => ({ id: id(700) as ChatPendingId, subject: { kind: "variant", productId: productPolo }, known: {}, quantity: 3 as PositiveInteger, price: null,
   order: { orderId: id(9) as OrderId, attachedAt: hourBefore }, lastChangedAt: hourBefore, sourceMessageId: id(70) as ChatMessageId, requestId: id(700) as ChatPendingId,
   doubt: { reason: { kind: "quantity_set", quantity: 3 as PositiveInteger } }, pointSince: hourBefore, acknowledgedAt: null, ...over });
 const inheritedFromQuantity = { kind: "inherited", from: { kind: "quantity_set", quantity: 3 } };
@@ -1052,5 +1063,78 @@ describe("applyChatMessage: discounts", () => {
 
     expect(h.store.orders.get(id(9))).toMatchObject({ deliveryCharge: money(10), total: order.total, items: [{ mentionedPrice: { amount: money(30) } }] });
     expect(h.store.orders.get(id(9))!.discounts).toBeUndefined();
+  });
+});
+
+describe("applyChatMessage: unrecognized products and choices of the seller", () => {
+  const unknown = (request: string, words: string, quantity: number | null = null) => extracted(request, "add",
+    { target: { kind: "named", words: current(words) }, quantity: quantity === null ? null : { value: quantity, mode: "set", quote: current(String(quantity)) } });
+  const unrecognizedOf = (store: Store) => store.pendings.pendings.filter(({ subject }) => subject.kind === "unrecognized");
+  const asked = (n: number, hoursAgo: number): ChatPending => ({ id: id(n) as ChatPendingId, subject: { kind: "unrecognized", source: "photo",
+    asked: { id: id(n + 1) as AskId, pendingId: id(n) as ChatPendingId, at: new Date(at.getTime() - hoursAgo * 3_600_000) } }, known: {}, quantity: 1 as PositiveInteger, price: null, order: null,
+    lastChangedAt: new Date(at.getTime() - hoursAgo * 3_600_000), sourceMessageId: id(900) as ChatMessageId, requestId: id(n) as ChatPendingId, doubt: null,
+    pointSince: hourBefore, acknowledgedAt: null });
+
+  test("a silent miss leaves no pending", async () => {
+    const h = harness({ identification: { kind: "not_found", reason: "several_products", reading: null }, readiness: "no_indexed_products" as CatalogSearchReadiness });
+    await succeeded(h.run());
+    expect(h.store.pendings.pendings).toEqual([]);
+  });
+
+  test("a photo with several products leaves one and a text with two unknown products leaves two", async () => {
+    const photo = harness({ identification: { kind: "not_found", reason: "several_products", reading: null } });
+    await succeeded(photo.run());
+    expect(unrecognizedOf(photo.store)).toHaveLength(1);
+
+    const h = harness({ message: textMessage("una gorra rara y 3 medias"), script: { intent: requestsOf(intent("R1", "add", "una gorra rara"), intent("R2", "add", "3 medias")),
+      extraction: [unknown("R1", "gorra rara"), unknown("R2", "medias", 3)], resolutions: [{ request: "R1" as RequestRef, kind: "none" }, { request: "R2" as RequestRef, kind: "none" }] } });
+    const applied = await succeeded(h.run());
+    expect(unrecognizedOf(h.store).map(({ quantity, subject }) => [quantity, subject.kind === "unrecognized" && subject.source])).toEqual([[1, "text"], [3, "text"]]);
+    expect(applied).toMatchObject({ outcomes: [{ kind: "not_identified" }, { kind: "not_identified" }] });
+  });
+
+  test("a message takes the place of the last asked product only after the seller wrote", async () => {
+    const order = (sellerWroteAt: Date | undefined) => harness({ pendings: pendingSet(asked(800, 3), asked(810, 2)), ...(sellerWroteAt ? { sellerWroteAt } : {}),
+      message: textMessage("gorra"), script: { intent: requestsOf(intent("R1", "add", "gorra")), extraction: [extracted("R1", "add", { target: { kind: "named", words: current("gorra") } })],
+        resolutions: [chosen("R1", productCap)] } });
+    const silent = order(undefined);
+    await succeeded(silent.run());
+    expect(unrecognizedOf(silent.store).map(({ id: pendingId }) => pendingId)).toEqual([id(800), id(810)]);
+
+    const written = order(hourBefore);
+    await succeeded(written.run());
+    expect(quantityOf(written.store, cap.variantId)).toBe(1);
+    expect(unrecognizedOf(written.store).map(({ id: pendingId }) => pendingId)).toEqual([id(800)]);
+  });
+
+  test("an unrecognized product does not hold back the ready notice", async () => {
+    const h = harness({ target: poloTarget(), pendings: pendingSet(asked(800, 2)), message: textMessage("listo"),
+      script: { intent: requestsOf(intent("R1", "ready", "listo")), extraction: [extracted("R1", "ready")] } });
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "ready" }] });
+  });
+
+  const choiceOfPoloM: LiveResolution = { id: id(850) as PendingResolutionId, orderId: id(9) as OrderId, createdAt: hourBefore, undoneAt: null, kind: "added", repeatedAt: null,
+    item: { productId: productPolo, variantId: poloM.variantId, productName: "Polo básico", variantAttributes: { Talla: "M" }, quantity: 1 as PositiveInteger } };
+
+  test("a size of a product the seller added changes nothing and notifies", async () => {
+    const h = harness({ target: poloTarget(), choices: [{ ...choiceOfPoloM }], message: textMessage("M") });
+    const applied = await succeeded(h.run());
+    expect(applied).toMatchObject({ outcomes: [{ kind: "variant_only" }], noticeDue: true });
+    expect(h.calls).not.toContain("saveItemChanges");
+  });
+
+  test("a late answer read as a request does not count as the buyer's last request", async () => {
+    const lastRequestAt = new Date(at.getTime() - 3 * 3_600_000);
+    const h = harness({ target: poloTarget(), choices: [choiceOfPoloM], message: textMessage("M"), memory: { lastIncomingPhoto: null, lastRequestAt },
+      script: { intent: requestsOf(intent("R1", "add", "M")), extraction: [extracted("R1", "add", { target: { kind: "named", words: current("M") } })], resolutions: [chosen("R1", productPolo)] } });
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "variant_only" }] });
+    expect(h.store.memory.lastRequestAt).toEqual(lastRequestAt);
+  });
+
+  test("a new product after a choice follows today's rules", async () => {
+    const h = harness({ target: poloTarget(), choices: [choiceOfPoloM], message: textMessage("una gorra"),
+      script: { intent: requestsOf(intent("R1", "add", "gorra")), extraction: [extracted("R1", "add", { target: { kind: "named", words: current("gorra") } })], resolutions: [chosen("R1", productCap)] } });
+    await succeeded(h.run());
+    expect(quantityOf(h.store, cap.variantId)).toBe(1);
   });
 });

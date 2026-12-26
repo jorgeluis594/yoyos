@@ -31,7 +31,7 @@ import type { StockWarehouse } from "./use-stock-places";
 import { withProductStock } from "../domain/product-editor";
 import { VolumePricesLink } from "./volume-prices-link";
 import { moneyText, saleConflictText } from "./volume-price-texts";
-import { isOnline } from "./is-online";
+import { isOnline } from "@mobile/shared/infrastructure/is-online";
 import { announceFocus } from "@mobile/components/announce-focus";
 import tokens from "../../../../../../docs/design-tokens.json";
 

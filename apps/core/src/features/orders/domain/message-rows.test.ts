@@ -4,7 +4,7 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { ChangeSeq, OrderItemChange, OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
-import type { ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { pendingOf } from "@core/src/features/orders/domain/chat-reading-fixtures";
 import { messageRows } from "@core/src/features/orders/domain/order-review";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
@@ -23,7 +23,7 @@ const order = { number: 1 as OrderNumber, id: id(1) as OrderId, companyId: id(2)
   checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, completedAt: null, cancelled: false, items: [line(3, 5), line(4, 2)], payments: [], deliveryStatus: "pending",
   stockDeducted: false, taxSubmissionLock: null, billing: null, delivery: null, deliveryCharge: { amount: 0, currency: "PEN" }, extraFeeCharge: { amount: 0, currency: "PEN" } } as unknown as OrderAggregate;
 
-const clock = { now: at, pendingTtlMs: 3_600_000, describePoint: (pending: ChatPending) => ({ product: pending.subject.kind === "variant" ? `Producto ${pending.id.slice(-3)}` : null }) };
+const clock = { now: at, pendingTtlMs: 3_600_000, describePoint: (pending: StoredChatPending) => ({ product: pending.subject.kind === "variant" ? `Producto ${pending.id.slice(-3)}` : null }) };
 
 test("shows each message row with its undo available, refused with a reason, or done", () => {
   const [a, b, c] = [id(201), id(202), id(203)] as ChatMessageId[];
@@ -60,7 +60,7 @@ test("lists a pending the message updated in neither list when it can be restore
   const first = change(a, 1, 3, 2, 4);
   const before = pendingOf("polo", { n: 1, lastChangedAt: at });
   const after = { ...before, quantity: 2 as PositiveInteger };
-  const rowOf = (pendingsBefore: ChatPending[]) => ({ messageId: a, at, undoneAt: null, changes: [first], pendingsBefore, pendingsAfter: [after] });
+  const rowOf = (pendingsBefore: StoredChatPending[]) => ({ messageId: a, at, undoneAt: null, changes: [first], pendingsBefore, pendingsAfter: [after] });
   const [restorable] = messageRows({ order, pendings: [after], sellable: [], laterChanges: [first], ...clock, rows: [rowOf([before])] });
   expect(restorable?.pendings).toEqual({ back: [], end: [] });
   const gone = { ...before, order: { orderId: id(77) as OrderId, attachedAt: at } };

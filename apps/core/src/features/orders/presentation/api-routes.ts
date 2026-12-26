@@ -3,7 +3,7 @@ import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logge
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { orderCustomerResponseSchema } from "@shared/contracts/customers";
-import { cancelOrderResponseSchema, createOrderSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
+import { cancelOrderResponseSchema, createOrderSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, pickerCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { operationError, unexpected } from "@core/src/features/orders/presentation/order-api-errors";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
@@ -44,6 +44,9 @@ const searchSchema = z.strictObject({ search: z.string().trim().max(100).default
 const catalogQuerySchema = z.union([searchSchema, z.strictObject({ variantIds: z.string().transform(value => value.split(","))
   .pipe(z.array(z.uuid()).min(1).max(maxCatalogVariantIds).refine(values => new Set(values).size === values.length)), ...catalogPlace })])
   .refine(query => !query.branchId || !query.orderId);
+/** The picker of the app names exactly one place its stock is read from: an order, or a new chat order. */
+const pickerPlace = { view: z.literal("picker"), search: z.string().trim().max(100).default("") };
+const pickerQuerySchema = z.union([z.strictObject({ ...pickerPlace, orderId: z.uuid() }), z.strictObject({ ...pickerPlace, newChatOrder: z.literal("true") })]);
 
 /**
  * A place the person may not use, or did not name among several. An installed app cannot name one and only reads `INVALID_INPUT`
@@ -146,9 +149,21 @@ orderRoutes.get("/mixed", requireApiPermission("orders.view"), async (request, r
   } catch (error) { return unexpected(response, error); }
 });
 
+async function sendPickerCatalog(request: Request, response: Response<unknown, PrivateLocals>, query: Record<string, string>) {
+  const parsed = pickerQuerySchema.safeParse(query);
+  if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid search");
+  try {
+    const scope = "orderId" in parsed.data ? await orders.readOrderStockScope(parsed.data.orderId as OrderId, orderContext(response)) : await orders.readNewChatOrderStockScope();
+    if (!scope.success) return operationError(response, scope.error);
+    const result = await orders.searchPickerProducts(scope.data, { search: parsed.data.search });
+    return result.success ? response.json(pickerCatalogSchema.parse(toSaleCatalogJson(result.data, readsDiscounts(request)))) : operationError(response, result.error);
+  } catch (error) { return unexpected(response, error); }
+}
+
 orderRoutes.get("/catalog", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const query = queryFrom(request, response);
   if (!query) return;
+  if (query.view !== undefined) return sendPickerCatalog(request, response, query);
   const parsed = catalogQuerySchema.safeParse(query);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid search");
   try {

@@ -10,7 +10,7 @@ import { seedMainPlaces } from "@core/tests/support/main-places";
 
 afterAll(() => systemPrisma.$disconnect());
 
-type Seed = { decision: "applied" | "doubtful"; doubt?: { kind: string }; verdict: "kept" | "quantity_changed" | "removed" | "undone" | "not_reviewed" | null };
+type Seed = { decision: "applied" | "doubtful"; doubt?: { kind: string }; verdict: "kept" | "quantity_changed" | "removed" | "undone" | "not_reviewed" | null; bySeller?: boolean };
 // A window no other test writes to, so the shared database cannot change the counts.
 const at = new Date("2041-03-10T12:00:00Z");
 
@@ -28,12 +28,16 @@ async function company(seeds: readonly Seed[]) {
       source: "contact", type: "text", text: "quiero polos secretos", uploadedByUserId: sellerId, sentAt: new Date(), receivedAt: new Date() } });
     const orderId = randomUUID();
     await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, chatId: chat.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
-    await prisma.orderItemChange.createMany({ data: seeds.map((seed, index) => ({ id: randomUUID(), orderId, messageId, position: index, seq: index + 1, kind: "added" as const,
+    const resolutionId = randomUUID();
+    if (seeds.some((seed) => seed.bySeller)) await prisma.pendingResolution.create({ data: { id: resolutionId, chatId: chat.id, messageId, pendingId: randomUUID(), kind: "added", orderId,
+      createdOrder: false, item: {}, pendingsBefore: [], pendingsAfter: [], readyBefore: false, userId: sellerId, createdAt: at } });
+    await prisma.orderItemChange.createMany({ data: seeds.map((seed, index) => ({ id: randomUUID(), resolutionId: seed.bySeller ? resolutionId : null, orderId, messageId, position: index, seq: index + 1, kind: "added" as const,
       decision: seed.decision, doubt: seed.doubt ?? undefined, verdict: seed.verdict, verdictAt: seed.verdict ? at : null, createdAt: at, after: { itemId: randomUUID() } })) });
   });
   return { companyId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.orderItemChange.deleteMany();
+      await prisma.pendingResolution.deleteMany();
       await prisma.order.deleteMany();
       await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chatMessage.deleteMany();
@@ -100,4 +104,12 @@ test("the verdict scan runs under the configured statement timeout", async () =>
 test("the aggregate itself refuses an invalid window", async () => {
   await expect(systemPrisma.$queryRaw`SELECT * FROM public.message_change_verdict_counts('2041-04-01'::timestamptz, '2041-03-01'::timestamptz)`).rejects.toThrow();
   await expect(systemPrisma.$queryRaw`SELECT * FROM public.message_change_verdict_counts('2039-01-01'::timestamptz, '2041-03-01'::timestamptz)`).rejects.toThrow();
+});
+
+test("the report functions ignore the changes of a seller's choice", async () => {
+  const seeded = await company([{ decision: "applied", verdict: "kept" }, { decision: "applied", verdict: "removed", bySeller: true }]);
+  try {
+    const counted = await countVerdicts(new Date("2041-03-09T00:00:00Z"), new Date("2041-03-11T00:00:00Z"), 5000);
+    expect(counted).toEqual({ success: true, data: [{ decision: "applied", doubtKind: null, verdict: "kept", count: 1 }] });
+  } finally { await seeded.cleanup(); }
 });

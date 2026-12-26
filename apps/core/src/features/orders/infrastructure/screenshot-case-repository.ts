@@ -66,7 +66,7 @@ export async function recordCorrectedProduct(orderId: OrderId, productId: Produc
     await prisma.$executeRaw`UPDATE "ScreenshotCase" c SET "correctedProductId" = ${productId}::uuid
       WHERE c."companyId" = ${companyId}::uuid AND c."orderId" = ${orderId}::uuid AND c."correctedProductId" IS NULL AND c."decision" = 'chosen'
         AND EXISTS (SELECT 1 FROM "OrderItemChange" ch WHERE ch."companyId" = ${companyId}::uuid AND ch."messageId" = c."messageId" AND ch."orderId" = ${orderId}::uuid
-          AND ch."kind" = 'added' AND ch."verdict" IN ('removed', 'undone'))`;
+          AND ch."resolutionId" IS NULL AND ch."kind" = 'added' AND ch."verdict" IN ('removed', 'undone'))`;
     return ok(null);
   } catch (cause) {
     return unavailable("unable_to_record_case_correction", cause, "Unable to record the case correction");

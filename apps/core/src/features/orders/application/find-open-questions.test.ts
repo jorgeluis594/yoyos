@@ -21,6 +21,8 @@ function dependencies(overrides: Partial<FindOpenQuestionsDependencies> = {}): F
     findMessageChats: vi.fn(async () => ok(new Map([[message, chat]]))),
     findChatQuestionStates: vi.fn(async () => ok(new Map([[chat, { pendingIds: [pendingId], lastRequestAt: null }]]))),
     findOrderQuestionFacts: vi.fn(async () => ok(new Map())),
+    findUnrecognizedMessageIds: vi.fn(async () => ok(new Set<ChatMessageId>())),
+    findResolvedMessageIds: vi.fn(async () => ok(new Set<ChatMessageId>())),
     ...overrides,
   };
 }

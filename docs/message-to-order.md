@@ -1,6 +1,6 @@
 # Message to order
 
-Every incoming photo or text of an individual chat updates that chat's open order the way the seller would: it adds the product named or shown, with the variant and quantity the buyer stated, removes or changes the item the buyer refers to, and finishes what an earlier message left unfinished. Each change ends in exactly one decision: applied, applied marked «Con duda», kept «Por resolver», escalated to the seller with a notice, or silent. A doubt with a single best reading becomes a mark the seller resolves in the order review ([order-review](order-review.md)); a doubt without one becomes a notice on the phone that received the message ([notifications](notifications.md)). The seller still closes the sale: they review the order and send the checkout link themselves.
+Every incoming photo or text of an individual chat updates that chat's open order the way the seller would: it adds the product named or shown, with the variant and quantity the buyer stated, removes or changes the item the buyer refers to, and finishes what an earlier message left unfinished. Each change ends in exactly one decision: applied, applied marked «Con duda», kept «Por resolver», escalated to the seller with a notice, or silent. A doubt with a single best reading becomes a mark the seller resolves in the order review ([order-review](order-review.md)); a doubt without one becomes a notice on the phone that received the message ([notifications](notifications.md)). The seller still closes the sale: they review the order and send the checkout link themselves. What a message could not add, the seller can also resolve from the chat on their phone ([Resolving from the chat](#resolving-from-the-chat)). Reason: the seller reading the chat often knows which product it is, and waiting for the buyer or going to a computer costs sales.
 
 The goal is zero silent wrong changes: a wrong change applied without a mark or a notice. Urgent notices stay at or under 10 % of the messages read in production (target 5–10 %, checked in real use); the evals gate false urgent notices instead (see «Cap»).
 
@@ -8,9 +8,10 @@ Sources of truth:
 
 - Use case: `apps/core/src/features/orders/application/apply-chat-message.ts`; handler and dead-letter handler: `chat-message-handler.ts`; queue policy: `chat-message-policy.ts`. The reading pipeline (stages, runtime, budgets, traces) is described in [message-reader](message-reader.md).
 - Reading types, checks, certainty, risk, agreement and decision (pure): `orders/domain/reader/`. Pendings and their life: `orders/domain/chat-pendings.ts`, `pending-transitions.ts`. Order transitions and outcomes (pure): `chat-order.ts`, `chat-message-outcome.ts`, `mentioned-price.ts`. Photo just sent: `photo-just-sent.ts`. Open-order rule: `message-order.ts`.
+- A seller's choice: `orders/application/load-chat-pendings.ts`, `resolve-pending.ts`, `ask-about-pending.ts`, `undo-resolution.ts`, `write-chat-order.ts` (the pricing and saving shared with messages); the late-answer rule: `orders/domain/late-answer.ts`; mobile: `apps/mobile/src/features/whatsapp/`.
 - Notice choice: `orders/domain/seller-notice.ts`; texts (es, pt-BR): `orders/presentation/seller-notice-texts.ts`; suggested questions: `orders/domain/suggested-question.ts` and `presentation/suggested-question-texts.ts`.
 - Products given to the reading: `findMentionCandidates`, `findProductsForReading` and the photo cascade in `products` ([image-product-search](image-product-search.md)).
-- Contracts: `shared/contracts/whatsapp-messages.ts`, `shared/contracts/orders.ts` (`mentionedPrice`), `shared/contracts/seller-notices.ts`, `shared/contracts/message-questions.ts`. Tables: `ChatMessageOutcome`, `ChatPendings`, `OrderMessage`, `OrderItemChange` in `apps/core/prisma/schema.prisma`.
+- Contracts: `shared/contracts/whatsapp-messages.ts`, `shared/contracts/orders.ts` (`mentionedPrice`), `shared/contracts/seller-notices.ts`, `shared/contracts/message-questions.ts`, `shared/contracts/chat-pendings.ts`. Tables: `ChatMessageOutcome`, `ChatPendings`, `UnrecognizedPending`, `PendingResolution`, `OrderMessage`, `OrderItemChange` in `apps/core/prisma/schema.prisma`.
 
 ```text
 Customer 1 ── * Contact 1 ── 1 Chat 1 ── * ChatMessage 1 ── 0..1 ChatMessageOutcome (every message read)
@@ -26,8 +27,8 @@ Customer 1 ── * Contact 1 ── 1 Chat 1 ── * ChatMessage 1 ── 0..1
 - **Reader:** the staged reading of a message (context, intent, extraction, resolution, checks, certainty, decision). It never changes anything by itself; the decision applies. Not visible to the seller.
 - **Check:** what Yoyos verifies of each request against the catalog and the order before applying it.
 - **Con duda / Com dúvida:** a change Yoyos applied with doubt; it already counts in the total. A state, not an action, and never «Por confirmar», because checkout already uses «Pendiente de confirmación» for the buyer.
-- **Por resolver / A resolver:** something the buyer asked that could not be added without their answer (a pending). Each point is titled with its notice («Falta la variante», «Producto no claro», «Variante no disponible»).
-- **Pending:** what a message identified and could not add (a product without its full variant, or a product doubtful between several), kept for the chat until a later message completes it or it ends. It is not an item: it changes no total, checkout or stock. It shows as a «Por resolver» point.
+- **Por resolver / A resolver:** something the buyer asked that could not be added without their answer or the seller's choice (a pending). Each point of the order is titled with its notice («Falta la variante», «Producto no claro», «Variante no disponible»). A «Con duda» change is different: it is in the order.
+- **Pending:** what a message identified and could not add (a product without its full variant, or a product doubtful between several), kept for the chat until a later message or the seller completes it, or it ends. A request Yoyos did not recognize at all also leaves one, seen only in the app's chat ([Unrecognized products](#unrecognized-products)). It is not an item: it changes no total, checkout or stock. A recognized one shows as a «Por resolver» point.
 - **Urgent notice:** a push notice for a message where the buyer waits for something only the seller can give.
 - **Suggested question:** text for the seller to send to the buyer, after editing it if they want. Yoyos never writes to the buyer on its own.
 - **Outcome:** what a message did or why it could not be applied, kept per message in `ChatMessageOutcome`.
@@ -204,11 +205,11 @@ Example: the open order #1023 has «Polo básico · M · ×2 · S/ 35.00». The 
 | Topic | Rule | Reason |
 | --- | --- | --- |
 | What becomes one | (a) A product identified without its full variant: a photo with no size, «quiero el polo básico», or a variant that does not exist. (b) A product doubtful between several candidates (at most 4). Each carries the attribute names and values already given (catalog values, never the buyer's words), the quantity, the mentioned price and its basis, and its doubt when it has one. | Pendings are structured data, never the raw history. |
-| What does not | A photo that matched nothing, a text naming nothing in the catalog, a doubt, a failed removal or change, an unnamed add, a quantity above 99. | They end in their notice. |
-| Owner | The chat, within the chat's company. Candidates and products come only from that company's catalog, and only messages of the same chat read or change its pendings. There is no seller action on pendings other than through the chat and the order review. | Company isolation. |
-| Storage | One `ChatPendings` row per chat with a validated JSON list (at most 10), `readyRemembered`, the photo memory and the time of the last message read with order intent. | The list is always read and written whole under the chat lock. |
+| What does not | A doubt, a failed removal or change, an unnamed add, a quantity above 99, a change to a closed order, a product no longer sold, a payment request, and a miss that is silent because the catalog cannot be searched yet. | They end in their notice, or in silence. |
+| Owner | The chat, within the chat's company. Candidates and products come only from that company's catalog, and only messages of the same chat read or change its pendings. The seller acts on them from the chat ([Resolving from the chat](#resolving-from-the-chat)); the order review only shows them. | Company isolation. |
+| Storage | One `ChatPendings` row per chat with a validated JSON list (at most 10), `readyRemembered`, the photo memory, the time of the last message read with order intent and the last question a seller saved about a named product. Unrecognized ones are rows of `UnrecognizedPending`, joined to the list on read: life, limit and transitions are the same. | The set is always read and written whole under the chat lock. |
 | Notice on creation | Once, urgent: «Falta la variante» for (a), «Producto no claro» for (b), «Variante no disponible» when the named variant does not exist. | The seller learns once that the request is unfinished. |
-| Seller view | Each alive pending of the order shows as a «Por resolver» point with what to do and the suggested question ([order-review](order-review.md)). A review acknowledges the points present then; only new points reopen it. | A link must not go out missing a requested product. |
+| Seller view | Each alive recognized pending of the order shows as a «Por resolver» point with what to do and the suggested question ([order-review](order-review.md)). A review acknowledges the points present then; only new points reopen it. | A link must not go out missing a requested product. |
 | Completing | A later message that gives what is missing adds the item with the pending's quantity and mentioned price unless the message states others. No notice: silence after the buyer's answer means Yoyos understood it. | The seller already knows the request was unfinished. |
 | Units | A message assigns units of a pending: «uno negro M y otro blanco L» on «Polo básico ×2» adds two items and ends it. Units not assigned stay as a pending with the earlier values and no second notice. A message that assigns more units than the pending had uses the message's quantity. A part split off by a partial completion counts toward the limit and keeps the remembered «listo». No unit is ever dropped. | No unit is dropped silently. |
 | Partly completing | «en M» on a pending missing Talla and Color keeps it with only Color missing, no notice. A doubtful product resolved to one that still lacks its variant becomes a variant pending, no notice. | |
@@ -220,6 +221,19 @@ Example: the open order #1023 has «Polo básico · M · ×2 · S/ 35.00». The 
 | Derived, not swept | Whether a pending is alive is derived under the message's lock from stored times (`messageOpenIntervals`, `pendingLife`); order use cases never call into pendings. | The flags that revert cannot say when an order was open. |
 | Limit | At most 10 pendings per chat (`maxChatPendings`); an 11th ends the least recently changed other one, silently. | Bounds the context. |
 | Product or variant no longer sellable | Checked when a message completes it. Product deactivated, archived, hidden or deleted → the pending ends and the message gets «Producto no disponible» (with the hidden body for a hidden product). A pending of a product that becomes hidden stays a point until a message tries to complete it; it does not come back when the product is shown again. Only the chosen variant → «Variante no disponible» and the pending stays. | — |
+
+### Unrecognized products
+
+A buyer's photo or text that asks for a product and ends as a non-silent `not_identified` also leaves a pending, besides its notice.
+
+| Aspect | Behavior | Reason |
+| --- | --- | --- |
+| What it holds | The message, whether it was a photo or a text, and the stated quantity (1 without one, at most 9999). No price and never the buyer's words. A photo leaves at most one, also with several products in it; a text asking for two unknown products leaves two. | |
+| Life | That of any pending. | An old message must not block the link forever. |
+| Where it is seen | Only in the app's chat: it is no «Por resolver» point, adds nothing to the order review or its list badge, links no message to the order, arms no «Pedido #N cambió», does not hold back «Pedido #N listo» and is not given to the reader. | There is nothing to show but the message itself, and the chat is where it is. |
+| Buyer answering after **Preguntar** | When the seller asked about it and then wrote anything in that chat, the buyer's next message that adds a **new** product or leaves a new pending takes its place. With several asked, it takes the place of the last asked. A message that only completes another pending does not. Without **Preguntar** it stays until the seller decides. | The usual exchange closes by itself; «M» for another product must not erase the photo's request. |
+| Undoing that message | The unrecognized product returns as it was, while its life lasts. The replaced row is kept until then, without counting or being shown. | Undo gives back what the message replaced. |
+| Storage | Its own table, not the `ChatPendings` JSON, the snapshots of `OrderMessage`, the outcomes or the photo memory. | A core version reading those with a strict schema (during a rolling deploy or after a rollback) would fail a message for good on a shape it does not know. |
 
 ### «Listo»
 
@@ -233,6 +247,8 @@ Example: the open order #1023 has «Polo básico · M · ×2 · S/ 35.00». The 
 | A message after the remembered «listo» adds a new item or creates a new pending | Applied as usual; the remembered «listo» is dropped, since the buyer is still ordering. | As usual; a later «listo» notifies again |
 | «listo» with no items and no pending | Nothing changes. | None (no purchase intent) |
 | The last pending ends because its product stopped being sellable (or was hidden) | The pending ends. | «Producto no disponible»; no «Pedido #N listo» follows. A problem wins over «listo». |
+
+A seller who adds or declines the last recognized pending ends the remembered «listo» without notice: they are in the chat and see **Enviar link** return. Undoing that choice restores it.
 
 The remembered «listo» ends with the chat's pendings, or when dropped as above.
 
@@ -302,7 +318,100 @@ An answer of a stage that is still invalid after one in-stage retry is `failed`;
 
 One question in the store's voice, in the buyer's language (Portuguese when the buyer writes in Portuguese, else Spanish), naming catalog products and values only. It never claims stock («Polo básico: ¿en qué talla, S, M o L?», not «Tenemos S, M y L»). With more than 3 values for an attribute it names none. Templates use no articles or gendered pronouns: the catalog name goes first. Reason: code holds no gender rules. Questions are stored in the outcome as structured data and rendered by core.
 
-The mobile chat view shows a message's question under it in a box «Pregúntale al cliente:» with **Usar pregunta**, which puts it in the chat's text box ([WhatsApp](whatsapp.md#answering); **Copiar pregunta** on a phone that cannot send), one box per point (up to 3), every time the chat shows that message, while its point is open. A point with a pending is open while the pending is alive. A point without a pending is open until a later message of the chat is read with order intent, the seller edits, undoes or reviews the order, or the order stops being open for messages. A notice without a question («No pudimos revisar un mensaje», a cancel request) shows no box. The order detail and the review show the same questions to every seller of the company. The question is text for the buyer, so it follows the buyer's language, not the interface's.
+The mobile chat view shows a message's question under it, unless the message has a product to resolve (the action asks it, [Resolving from the chat](#resolving-from-the-chat)). It shows it in a box «Pregúntale al cliente:» with **Usar pregunta**, which puts it in the chat's text box ([WhatsApp](whatsapp.md#answering); **Copiar pregunta** on a phone that cannot send), one box per point (up to 3), every time the chat shows that message, while its point is open. A point with a pending is open while the pending is alive, or an unrecognized one the same message left. A message that left only unrecognized ones also stops asking once a seller's choice leaves none of them alive; a choice never reopens a question. Reason: an app without the action must stop asking about a photo already resolved and keep asking while one of two products is not. A point without a pending is open until a later message of the chat is read with order intent, the seller edits, undoes or reviews the order, or the order stops being open for messages. A notice without a question («No pudimos revisar un mensaje», a cancel request) shows no box. The order detail and the review show the same questions to every seller of the company. The question is text for the buyer, so it follows the buyer's language, not the interface's.
+
+## Resolving from the chat
+
+The mobile chat shows, above the text box, one action that resolves a pending: a doubtful product, a missing size or color (any variant attribute) or an unrecognized product. It works on Android and iPhone, in Spanish and Portuguese; the web has no such screen. Pendings alive when a seller updates show their action. The chat shows the messages; the pendings, options, prices and stock come from core, and the buyer's words and photo from the phone.
+
+### The choice
+
+| Aspect | Behavior | Reason |
+| --- | --- | --- |
+| Adding | The same effect as a buyer message giving the missing data: the product goes to the chat's open order (a variant already in it grows its line) or creates one under the [open order](#open-order) rules. The price the buyer mentioned stays as a note. | |
+| Price | The current one when core saves, with [volume prices](volume-prices.md#rules) and [promotions](discounts.md#messages-and-undo), by the same code as messages. | |
+| Quantity | 1 to 9999. | The limit of a seller's edits, not of one buyer message. |
+| Stock | Informative and reserves nothing; a variant without stock can be added and the order waits for stock. The figure is that of the open order's warehouse, or of the main branch's without one ([Branches](branches.md)). | Orders are already saved and charged without stock. |
+| Products that can be chosen | Only offered ones (on sale and not hidden), among the options and in the search; core refuses the others. A doubtful pending left with one option shows it; with none, or when the product of a variant pending stopped being offered, the action is «Producto no disponible». | Hidden products are not an option for a buyer's request. |
+| A new order | Its seller is the person who resolved, not the one whose phone registered the message, and it belongs to the main branch. | |
+| No mark, no review | What the seller chose carries no «Con duda» and does not open the order review, even if the pending had a doubt. An earlier mark on the same line keeps asking for review. | A person already chose it. |
+| Other open questions | Choosing a product does not count as the seller acting on the order for the chat's other questions. | |
+| **No agregar** | Ends that pending only and does not touch the order. No confirmation. | It can be undone. |
+| **Preguntar** | Puts the suggested question below what is written, never twice, and sends nothing; where the app cannot send it copies it. It first saves in two cases: the seller had chosen a product other than the pending's (from then on that product is what is pending, keeping the values it offers, so «M» completes it) and an unrecognized product (that the seller is asking). Saving renews the 7 days; otherwise nothing is written. | Yoyos never writes to the buyer by itself. |
+
+An unrecognized text asks «¿Me dices el nombre del producto que buscas?»; an unrecognized photo asks what its message suggested.
+
+### Never twice
+
+| Situation | Behavior |
+| --- | --- |
+| Double tap, retry or lost answer | The product is added once: each write carries an id the app creates, a repeat succeeds without writing, and a pending holds one live choice. |
+| Another seller or a message resolved it first | Nothing is added; the chat shows how it ended. |
+| A message changed the pending while the seller chose | Nothing is added. The action shows the new data, keeps the choices that still apply and says «El cliente escribió mientras elegías. Revisa y agrega de nuevo.». |
+| A message added the chosen variant while the seller chose it for an unrecognized product | The same text, once; pressing **Agregar** again adds it, since the seller has seen it. |
+| The order stopped being open (the buyer paid) | Nothing changes: «El pedido #1048 ya no acepta productos desde el chat.». The product is added from the order detail ([Orders](orders.md#adding-a-product-from-the-mobile-order-detail)). |
+
+A choice locks what a message locks, in the same order (contact, open order, pendings), so the two are applied one after the other.
+
+### Late answers
+
+The seller who chooses without waiting for the buyer is responsible for that choice: a later answer never changes or repeats it. This holds while the order of the choice is the chat's open one (without an order, for the life of a pending) and the choice is not undone. The rule compares only the words of the text with the catalog (ignoring case and accents, with no word list of any language) and runs under the lock, apart from the reader's prompts.
+
+| The buyer writes | Result |
+| --- | --- |
+| Only sizes or colors of a product the seller added or declined, fitting one of its variants | Nothing changes. The seller gets the `variant_only` notice; none when the order already has those values of the product. While another recognized pending is alive, the value goes to it instead. |
+| The added product by name, with nothing different from what was added («polo premium negro M») | The first such text is the answer that crossed with the choice: nothing is added and there is no notice. It applies only while the added variant is still in the order and no pending of that product is alive. Part of the name is enough when the message would otherwise touch only that product. From the second on, the usual rules. |
+| Anything else: a word the catalog does not know («quiero», «otro», «cámbialo»), a quantity, a different value, a photo | The usual rules, also after **No agregar**. |
+
+Accepted: a buyer who wants a second identical unit and writes the same name once, without «otro» or a quantity, does not get it added.
+
+### Undo a choice
+
+| Aspect | Behavior |
+| --- | --- |
+| Effect | Takes out only what that choice added, and the product is to be resolved again with its earlier life and the remembered «listo». What the same message added by itself stays. |
+| When | Added: as for a message ([Undo](order-review.md#undo-what-one-message-did)): order open for messages, the product not changed later, at least one product left (so the only product of an order cannot be undone). Declined: while the pending would still be alive. |
+| Where | **Deshacer** under the message, without confirmation (the action comes back), and the choice's own row of «Cambios por mensajes» in the order, web and mobile. |
+| Not available | While the order is open the reason replaces **Deshacer**; afterwards the line stays without it. |
+
+Each choice is one `PendingResolution`: who and when, what was added or declined, and the change rows it wrote, which carry the buyer's message but count as a source of their own. It is the unit of undo and what recognizes a late answer. Choices are not verdicts on the reader and are left out of its reports.
+
+### The action in the chat
+
+- One action at a time, that of the oldest buyer message; a newer one never replaces it. Reason: the seller resolves without choosing where to start.
+- It takes its own space between the messages and the text box, covering neither, and scrolls inside when it does not fit, with **Agregar** always visible. Its message is highlighted «Producto por elegir»; when that message is not on screen it offers **Ver mensaje**, or says to resolve it from the phone that has the chat.
+- The arrow shrinks it to one line («Elegir producto», «Elegir color y talla», «Producto no reconocido»). It also shrinks when the keyboard of the text box opens and returns when it closes.
+
+| Case | Title | Controls |
+| --- | --- | --- |
+| Doubtful product | «¿Cuál de estos quiere?», up to 4 cards with photo, name and price (two side by side; more slide) | A card, **Buscar otro**, **Preguntar**, **No agregar** |
+| Missing attributes, or the product just chosen | «¿Talla?», «¿Color y talla?», «Elige las opciones» (more than two), «¿Cuántas unidades?» (none missing) | Values, quantity, **Agregar · S/ 49.00**, **Cambiar**, **Preguntar**, **No agregar** |
+| Unrecognized | «No reconocimos el producto» | **Buscar**, **Preguntar**, **No agregar** |
+| No longer offered | «Producto no disponible» and its name | **Buscar**, **Preguntar**, **No agregar** |
+
+Choosing values, here and from the order detail: what the buyer said and every attribute with a single value arrive marked, nothing else. Only the values of the last attribute show stock («6 en stock», «Sin stock»), once the others are marked, and are disabled with «No disponible» when not sold. **Agregar** shows quantity × current price and is disabled while a value is missing. **Buscar** opens [Buscar producto](orders.md#buscar-producto-mobile) with «Lucía pidió» (or «El cliente pidió») and the message's text or photo.
+
+- Under the resolved message: «Agregaste Polo premium · Negro · M» (others read «Se agregó…»), «×2» above one unit, or «No se agregó este producto.», with **Deshacer**; a choice that created the order also shows «Creó el pedido #N».
+- The order strip reads «1 producto por resolver» instead of the payment status and **Enviar link** is absent, also when the strip's order is already paid or closed. **Enviar link** also waits until it is known that nothing is pending; when that cannot be read, the strip says «No pudimos revisar si falta algo.» with **Reintentar**. **Reintentar** of a link message that was not sent keeps its usual conditions: the seller already chose to send it. Without an order there is no strip and the action shows the same. Reason: a link must not go out missing a product.
+- The pendings are read with the same triggers as the order strip. A core that answers 404 to the read (a deploy or a rollback) leaves the chat with question boxes and **Enviar link**, without the action.
+
+### When a choice fails
+
+Nothing shows as done before core confirms it. These apply to adding, declining, asking when it saves, and undoing.
+
+| Situation | What the seller sees |
+| --- | --- |
+| Not sent | «No se guardó. Revisa tu conexión e inténtalo de nuevo.», choices intact |
+| In doubt | «No sabemos si se guardó. Verificando…», the action blocked and the chat usable; if the check fails, **Comprobar de nuevo** repeats the same request with the same id |
+| The variant or product stopped being sold | «L / Azul ya no está disponible.», the rest intact |
+| Above the limit | «Máximo 9999 unidades.» |
+| **Preguntar** that saves is not sent or in doubt | As above; no question is placed until it is saved |
+
+Leaving the chat in doubt stores nothing on the phone: the state is read on return, and a pending's single live choice stops a second save.
+
+### Who can
+
+Reading and **Preguntar** need `chats.attend`; adding, declining and undoing also need `orders.sell` ([Access](access.md)). Company and person come from the session; another company's message, pending or choice answers as missing.
 
 ## Notices
 
@@ -389,11 +498,16 @@ In states 1 and 2 photo and text misses stay silent; in state 3 photo misses sta
 - A text that only names a hidden product («quiero la casaca jean en M», the jacket being in neither the order nor a pending) gets «Producto no reconocido», not the hidden-product notice, because the reader is given only offered candidates. The seller's cue is the «Oculto» mark in her product list. A hidden product the reader knows (QR label, order item, pending) does get the hidden-product notice. A deactivated variant's QR label keeps «Producto no reconocido» as well.
 - A photo of a hidden product without its QR label can match a visible look-alike at 0.8 certainty or more and add it to the order (a wrong product), or get «Producto no reconocido» while the seller sees the product in her list. The same risk exists for a deactivated product. Likewise a text naming a hidden product can be read as a visible look-alike if the reader judges it is what the buyer named.
 - Raising an item of a hidden product is refused, while raising an item of a deactivated variant still applies. The refusal compares with the item quantity of the reading snapshot and skips an item whose product did not fit the reader's product ceiling. If the seller lowers a hidden item in the order editor while a «mejor que sean 2» is being read, the set can raise it back to the buyer's stated quantity; accepted, since only the seller's own concurrent edit opens the window and the result is the quantity the buyer asked for.
-- Mobile cannot add products or change variants; those stay on the web order view.
+- Changing the variant of a line already in the order stays on the web: from the phone the seller adds the right one and removes the other.
+- Unrecognized products are listed only in the app's chat; taking the link from the order detail or the review does not warn about them.
+- An app without the action keeps the question boxes and **Enviar link** with pendings unresolved.
+- A chat remembers one saved question about a named product; a retry of an older one answers «changed», and nothing is written twice.
+- A buyer who answers a choice with words outside the catalog («la M porfa») falls to the usual rules.
 - Not handled: audio, video, documents, stickers, view-once images, reactions, edited or deleted messages, group chats, several products in one photo (a screenshot with several pointed products goes to the seller), and replying to the buyer.
 
 ## Operation
 
+- Seller choices log `chat_pending_resolved`, `chat_pending_resolution_refused`, `chat_pending_asked`, `chat_pending_resolution_undone` and, from a message, `chat_late_answer_ignored`, with IDs, kinds and codes only, never the question or search text.
 - Log events: see [message-reader](message-reader.md#observability); the queue events `orders_chat_message_applied`, `orders_chat_message_skipped`, `orders_chat_message_retry_scheduled`, `orders_chat_message_failed`, `orders_chat_message_notice_publish_failed` and `orders_chat_queue_blocked` carry company, message, event, chat and order IDs, outcome kinds and codes. The core chat ID is logged because it is the queue key and not personal data.
 - Settings (`apps/core/.env.example`): the reader's stage, budget and context variables ([message-reader](message-reader.md#configuration)), `CHAT_PENDING_TTL_DAYS` and `APPLY_CHAT_MESSAGE_CONCURRENCY`. The item quantity limit (99) and the pending limit (10) are domain constants.
 - A chat held by a `failed` job raises `orders_chat_queue_blocked`; the runbook is in [event-bus](event-bus.md#blocked-keys).

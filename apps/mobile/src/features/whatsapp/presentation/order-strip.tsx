@@ -15,12 +15,13 @@ import tokens from "../../../../../../docs/design-tokens.json";
  * The chat's order in progress, fixed under the header: number, payment state and total. Pressing opens the order.
  * `children` are the order's actions and notices, on their own rows under that line so pressing them does not open it.
  */
-export function OrderStrip({ order, onPress, children }: Readonly<{ order: OrderInProgress; onPress: () => void; children?: ReactNode }>) {
+export function OrderStrip({ order, onPress, unresolved = 0, children }: Readonly<{ order: OrderInProgress; onPress: () => void; unresolved?: number; children?: ReactNode }>) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const locale = moneyLocale(i18n.language);
   const progress = paymentProgress(order);
-  const status = progress.kind === "paid" ? t("orderListPaid")
+  // While something is to be resolved, its count takes the place of the payment status.
+  const status = unresolved > 0 ? t("pending.count", { count: unresolved }) : progress.kind === "paid" ? t("orderListPaid")
     : progress.kind === "partial" ? t("paymentPartialLeft", { amount: formatMoney(progress.balanceDue, locale) })
     : t("orderListPaymentPending");
   const total = formatMoney(order.total, locale);
@@ -30,7 +31,7 @@ export function OrderStrip({ order, onPress, children }: Readonly<{ order: Order
       style={({ pressed }) => [styles.strip, { backgroundColor: pressed ? theme.backgroundSelected : "transparent" }]}>
       <View style={styles.text}>
         <ThemedText style={styles.title}>{t("whatsappOrderStripTitle", { number: order.number })}</ThemedText>
-        <ThemedText themeColor={progress.kind === "paid" ? "success" : "textSecondary"} style={styles.status}>{status}</ThemedText>
+        <ThemedText themeColor={unresolved > 0 ? "warning" : progress.kind === "paid" ? "success" : "textSecondary"} style={styles.status}>{status}</ThemedText>
       </View>
       <ThemedText style={styles.total}>{total}</ThemedText>
       <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />

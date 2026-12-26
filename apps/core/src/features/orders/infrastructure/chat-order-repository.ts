@@ -21,15 +21,18 @@ function unavailable(stage: Stage, cause: unknown): Result<never, FindChatOrders
 
 type MarkRow = Readonly<{ messageId: string; orderId: string; number: bigint | number; created: boolean }>;
 
-/** Not-undone order messages with at least one item change; `created` when the message wrote the order's lowest `seq` (undone and superseded rows count). */
+/**
+ * Not-undone order messages with at least one item change of their own; `created` when the message wrote the order's lowest `seq` (undone and superseded
+ * rows count). The changes of a seller's choice carry the buyer's message but are not the message's: an order a choice created marks no message as creating it.
+ */
 export async function findOrderMarks(messageIds: readonly ChatMessageId[]): Promise<Result<readonly OrderMark[], FindChatOrdersError>> {
   const companyId = getCompanyId();
   try {
     const rows = await prisma.$queryRaw<MarkRow[]>`SELECT m."messageId" AS "messageId", m."orderId" AS "orderId", o.number AS number,
-        (m."messageId" = (SELECT c."messageId" FROM "OrderItemChange" c WHERE c."companyId" = m."companyId" AND c."orderId" = m."orderId" ORDER BY c.seq LIMIT 1)) AS created
+        COALESCE(m."messageId" = (SELECT CASE WHEN c."resolutionId" IS NULL THEN c."messageId" END FROM "OrderItemChange" c WHERE c."companyId" = m."companyId" AND c."orderId" = m."orderId" ORDER BY c.seq LIMIT 1), false) AS created
       FROM "OrderMessage" m JOIN "Order" o ON o."companyId" = m."companyId" AND o.id = m."orderId"
       WHERE m."companyId" = ${companyId}::uuid AND m."messageId" = ANY(${[...messageIds]}::uuid[]) AND m."undoneAt" IS NULL
-        AND EXISTS (SELECT 1 FROM "OrderItemChange" c WHERE c."companyId" = m."companyId" AND c."messageId" = m."messageId" AND c."orderId" = m."orderId")`;
+        AND EXISTS (SELECT 1 FROM "OrderItemChange" c WHERE c."companyId" = m."companyId" AND c."messageId" = m."messageId" AND c."orderId" = m."orderId" AND c."resolutionId" IS NULL)`;
     return ok(rows.map((row) => ({ messageId: row.messageId as ChatMessageId, kind: row.created ? "created" : "changed", orderId: row.orderId as OrderId, number: Number(row.number) as OrderNumber })));
   } catch (cause) {
     return unavailable("marks", cause);

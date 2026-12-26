@@ -149,6 +149,13 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     else onClose();
   };
 
+  /** «Ir al chat» closes the review without sending the link; corrections ask first. */
+  const leaveTo = (open: () => void) => {
+    const go = () => { onClose(); open(); };
+    if (corrected) showConfirmation({ title: t("orderReview.leaveTitle"), confirmLabel: t("orderReview.leaveDiscard"), cancelLabel: t("orderReview.leaveKeep"), destructive: true, onConfirm: go });
+    else go();
+  };
+
   const undoBlock = corrected ? t("orderReview.undoBlockedByCorrections") : null;
   /** Undo reverts the whole message, so it is offered only with the message's row loaded: its changes, its reason or its pendings are not known otherwise. */
   const undoControl = (messageId: string) => {
@@ -223,7 +230,7 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
             </View>;
           })}
         </View> : null}
-        <ReviewPoints points={review.points} money={money} />
+        <ReviewPoints points={review.points} money={money} place={{ kind: "review", disabled: busy !== null, leave: leaveTo }} />
         {otherItems.length > 0 || review.removedSinceLastReview.length > 0 ? <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">{t("orderReview.sectionProducts")}</ThemedText>
           {otherItems.map((item) => <View key={item.id} accessible style={[styles.card, cardStyle]}>
