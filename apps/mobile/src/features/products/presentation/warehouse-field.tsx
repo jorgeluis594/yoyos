@@ -10,7 +10,7 @@ export function WarehouseField({ warehouses, value, onChange, disabled = false, 
   const { t } = useTranslation();
   return <Field disabled={disabled}>
     <FieldLabel>{t("stockWarehouse")}</FieldLabel>
-    <OptionSelector testID="warehouse-select" allowEmpty={false} placeholder={t("stockWarehouseChoose")} value={value}
+    <OptionSelector testID="warehouse-select" fullWidth allowEmpty={false} placeholder={t("stockWarehouseChoose")} value={value}
       options={warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))} onValueChange={(next) => { if (next) onChange(next); }} />
     {help ? <FieldDescription>{help}</FieldDescription> : null}
   </Field>;
