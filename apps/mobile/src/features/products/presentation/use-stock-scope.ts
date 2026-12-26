@@ -11,6 +11,8 @@ export type StockField = Readonly<{
   label: string;
   /** «Todos los almacenes» is a sum: nothing is written to it. */
   readOnly: boolean;
+  /** The warehouse whose units the figures are; `null` for the sum of all. */
+  warehouseName: string | null;
   /** What goes under the field of a saved variant; `null` for one that is not saved. */
   help: (variantId: string | null) => string | undefined;
 }>;
@@ -39,6 +41,7 @@ export function useStockScope() {
   const field: StockField | undefined = offered ? {
     label: warehouse === null ? t("stockTotal") : t("stockIn", { name: warehouse.name }),
     readOnly,
+    warehouseName: warehouse?.name ?? null,
     help: (variantId) => {
       if (readOnly) return t("stockChooseToEdit");
       const units = variantId === null ? undefined : unitsIn(figures.data, variantId, null);

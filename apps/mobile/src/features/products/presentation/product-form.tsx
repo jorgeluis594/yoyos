@@ -138,7 +138,7 @@ export function ProductForm({
       {draft.saved && hasOptions && summary.active === 0 ? <View style={[styles.notice, { backgroundColor: theme.warningSurface }]}>
         <ThemedText type="small" style={{ color: theme.warning }}>{t('noVariantOnSale')}</ThemedText>
       </View> : null}
-      <VariantsCard draft={draft} disabled={disabled} errorCount={errorCount} formatPrice={(amount) => price.format(amount)} onEditOptions={onEditOptions} onOpenVariants={onOpenVariants} />
+      <VariantsCard draft={draft} warehouseName={stockField?.warehouseName ?? null} disabled={disabled} errorCount={errorCount} formatPrice={(amount) => price.format(amount)} onEditOptions={onEditOptions} onOpenVariants={onOpenVariants} />
       <View style={card}>
         <ThemedText type="small" accessibilityRole="header" style={styles.cardHeading}>{t('inventory')}</ThemedText>
         {hasOptions ? null : warehouseField}

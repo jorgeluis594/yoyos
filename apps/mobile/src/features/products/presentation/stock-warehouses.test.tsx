@@ -1,11 +1,11 @@
-import { Alert } from "react-native";
+import { Alert, Pressable } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { ToastProvider } from "@mobile/components/ui/toast";
 import i18n from "@mobile/i18n";
 import { adminPermissions, sellerPermissions, warehouseKeeperPermissions } from "@mobile/features/users/application/permissions.fixture";
 import type { Product } from "../domain/product";
-import { ProductEditorProvider } from "./product-editor-state";
+import { ProductEditorProvider, useProductEditor } from "./product-editor-state";
 import ProductManagementScreen from "./product-management-screen";
 import ProductReadOnlyScreen from "./product-read-only-screen";
 import StockAdjustmentScreen from "./stock-adjustment-screen";
@@ -389,4 +389,44 @@ test("a variant still being added appears when the first warehouse is chosen mea
   await answers[0]!(23);
   await answers[1]!(3);
   expect(screen.getByText("Stock actual 3")).toBeTruthy();
+});
+
+const variants = [3, 4].map((stock, index) => ({ id: `${variantId.slice(0, -1)}${index + 5}`, qrCode: `q${index}`, combination: [{ optionId: "o1", valueId: `v${index}` }], salePrice: { amount: 35, currency: "PEN" }, volumePrices: [], stock, status: "active", hasOrders: false, photoId: null }));
+const shirt = { ...product, options: [{ id: "o1", name: "Talla", values: [{ id: "v0", name: "S" }, { id: "v1", name: "M" }] }], variants } as unknown as Product;
+
+test("the summary of the variants names the chosen warehouse, not the sum of all", async () => {
+  mockStockRead.mockResolvedValue(ok({ warehouses: [principal, surco], variants: variants.map((variant) => ({ variantId: variant.id, units: [{ warehouseId: principal.id, quantity: variant.stock - 1 }, { warehouseId: surco.id, quantity: 1 }] })) }));
+  mockPermissions = adminPermissions;
+  mockLoad.mockResolvedValue(ok(shirt));
+  const Choose = () => { const editor = useProductEditor(); return <Pressable accessibilityRole="button" accessibilityLabel="elegir Surco" onPress={() => { editor.recount(() => 1, false); editor.setWarehouse(surco); }} />; };
+  await render(<ProductEditorProvider upload={jest.fn()}><ProductManagementScreen /><Choose /></ProductEditorProvider>);
+  await act(async () => {});
+  expect(screen.getByText(/^7 en stock · desde /)).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "elegir Surco" }));
+  expect(screen.getByText(/^2 en Surco · desde /)).toBeTruthy();
+});
+
+test.each([["one warehouse", true], ["branches off", false]])("with %s the summary of the variants names no warehouse", async (_name, enabled) => {
+  mockPermissions = adminPermissions;
+  mockEnabled = enabled;
+  if (enabled) mockWarehouses = [principal];
+  mockLoad.mockResolvedValue(ok(shirt));
+  await render(productScreen());
+  await act(async () => {});
+  expect(screen.getByText(/^7 en stock · desde /)).toBeTruthy();
+});
+
+test("someone who sees some warehouses is offered only those, and «Todos los almacenes» sums only them", async () => {
+  // The company also has «Callao», which this person does not see: neither the places nor the figures carry it.
+  const lima = { id: "00000000-0000-4000-8000-0000000000c3", name: "Lima" };
+  mockWarehouses = [surco, lima];
+  mockStockRead.mockResolvedValue(ok({ warehouses: [surco, lima], variants: [{ variantId, units: [{ warehouseId: surco.id, quantity: 3 }, { warehouseId: lima.id, quantity: 5 }] }] }));
+  mockPermissions = sellerPermissions;
+  mockLoad.mockResolvedValue(ok({ ...product, variants: [{ ...product.variants[0]!, stock: 8 }] }));
+  await render(<ProductReadOnlyScreen />);
+  await act(async () => {});
+  expect(screen.getByText("Stock total: 8")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("warehouse-picker"));
+  expect(screen.getAllByRole("button", { name: /: \d+$/ }).map((option) => option.props.accessibilityLabel).filter((label) => !label.startsWith("Almacén:")))
+    .toEqual(["Todos los almacenes: 8", "Surco: 3", "Lima: 5"]);
 });
