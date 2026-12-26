@@ -119,7 +119,7 @@ export function downloadNewerVersion(input: DownloadNewerVersionInput, deps: Dow
 1. Less than 15 minutes since `lastCheckedAt`: return `too_soon`.
 2. Check and download. It never restarts. A failure is not shown to the seller; the next foreground tries again.
 
-`download` answers `downloaded` in two cases: a newer update, or an order to return to the version inside the APK. `expo-updates` reports the second with `isRollBackToEmbedded: true` and `isAvailable: false` in the check, and `isNew: false` in the fetch. The adapter therefore looks at both fields, and always calls the fetch, which is what records the return and leaves it pending for the next opening.
+`download` answers `downloaded` in two cases: a newer update, or an order to return to the version inside the APK. `expo-updates` reports the second with `isRollBackToEmbedded: true` and `isAvailable: false` in the check, and `isNew: false` in the fetch. The adapter therefore looks at both fields of the check and calls the fetch only when one of them is set: the fetch records the return and leaves it pending for the next opening. With neither set it answers `none` without fetching. The check rejects an update that already crashed on this phone and the fetch does not, so fetching always would mark it as pending again and restart the app for nothing.
 
 ### `decidePublication` (publish script, new, pure)
 
@@ -164,7 +164,7 @@ With pnpm the tool does not hash the contents of the packages in `node_modules`;
 
 A seller who closes and opens the app expects the new version. With a service alive, the process and its JavaScript survive and only the root component mounts again. So the root mount is the moment of opening:
 
-1. The root component mounts. If an update is already downloaded, nothing is drawn, the app waits until it is `active` and `applyDownloadedUpdate` restarts the JavaScript. This is decided once per mount: an update that finishes downloading later waits for the next opening.
+1. The root component mounts. If an update is already downloaded, nothing is drawn, the app waits until it is `active` and `applyDownloadedUpdate` restarts the JavaScript. This is decided once per mount: an update that finishes downloading later waits for the next opening. An opening from a notice the app has not handled yet does not restart: the restart would lose the tap. It is asked just before restarting, once the app is `active`, and only an unhandled tap counts, since the library keeps the last one while the process lives. The notices feature exposes it and the root layout passes it, so `app-updates` does not import `notifications`.
 2. Otherwise the app draws as today.
 3. On each return to the foreground, `downloadNewerVersion` runs.
 
@@ -179,6 +179,7 @@ Restarting the JavaScript does not stop the WhatsApp connection, which lives in 
 | Update that crashes before drawing | The library marks it as failed and returns to the previous one |
 | Return to the version inside the APK, found on coming to the foreground | Applied on the next opening, like an update |
 | The same return, found by the check of a cold start | Applied on the next cold start. The library does not mark it as pending there, so a process kept alive needs the next foreground check, at least 15 minutes later, and then an opening |
+| App opened by tapping a notice, with an update downloaded | The current version is drawn and the notice opens its order or chat; the update is applied on a later opening |
 | Restart fails | The current version is drawn |
 | Expo web and debug builds | `expo-updates` is disabled; nothing runs and the version line shows only the build number, or nothing without one |
 
