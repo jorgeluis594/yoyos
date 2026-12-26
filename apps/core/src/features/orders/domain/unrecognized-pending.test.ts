@@ -52,6 +52,28 @@ describe("an asked product", () => {
     return applied.data;
   };
 
+  const fullWithAsked = (askedChangedAt: number): ChatPendings => ({ readyRemembered: false, pendings: [{ ...asked, lastChangedAt: new Date(askedChangedAt) },
+    ...Array.from({ length: 9 }, (_, index) => pendingOf("gorra", { n: index + 20, lastChangedAt: new Date(now.getTime() - 100_000 + index) }))] });
+  const newPending = (quantity: number): Parameters<typeof applyChatActions>[2] => [{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: productId("polera") }, known: {}, quantity,
+    price: null, problem: "variant_missing", identification: null } }];
+
+  test.each([["newest", now.getTime()], ["oldest", now.getTime() - 200_000]])("a new pending takes the place of the asked one, the %s of ten, and no other ends", (_, changedAt) => {
+    const full = fullWithAsked(changedAt);
+    const applied = apply(full, newPending(1));
+    expect(applied.pendings.pendings).toHaveLength(10);
+    expect(applied.pendings.pendings.map(({ id: pendingId }) => pendingId)).toEqual(expect.arrayContaining(full.pendings.slice(1).map(({ id: pendingId }) => pendingId)));
+    expect(applied.outcomes.map(({ kind }) => kind)).not.toContain("pending_ended");
+    expect(applied.answered).toMatchObject({ id: asked.id });
+  });
+
+  test("a pending that is not created leaves the asked one", () => {
+    const full = fullWithAsked(now.getTime());
+    const applied = apply(full, newPending(100));
+    expect(applied.outcomes).toMatchObject([{ kind: "quantity_above_limit" }]);
+    expect(applied.pendings.pendings).toEqual(full.pendings);
+    expect(applied.answered).toBeNull();
+  });
+
   test("completing another pending does not take the place of an asked product", () => {
     const waiting = pendingOf("polera");
     const request = { pendingId: waiting.id, mode: "assign" as const, product: catalog.polera, productId: productId("polera"),

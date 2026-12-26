@@ -221,14 +221,20 @@ function addNewProduct(state: State, action: Extract<ResolvedChatAction, { kind:
   return step;
 }
 
+/** The asked pending a new one of this message takes the place of, and the set without it; null when there is none to replace. */
+function withoutAsked(state: State): Readonly<{ asked: ChatPending; set: ChatPendings }> | null {
+  const replaceable = state.unrecognized.replaceable;
+  if (!replaceable || state.answered) return null;
+  const asked = state.pendings.pendings.find((pending) => pending.id === replaceable.id);
+  return asked ? { asked, set: { ...state.pendings, pendings: state.pendings.pendings.filter((pending) => pending.id !== asked.id) } } : null;
+}
+
 /** The asked pending leaves the set at once, so it no longer counts for the limit of what the message creates. */
 function replaceAsked(state: State): void {
-  const asked = state.unrecognized.replaceable;
-  if (!asked || state.answered) return;
-  const current = state.pendings.pendings.find((pending) => pending.id === asked.id);
-  if (!current) return;
-  state.answered = current;
-  state.pendings = { ...state.pendings, pendings: state.pendings.pendings.filter((pending) => pending.id !== asked.id) };
+  const replaced = withoutAsked(state);
+  if (!replaced) return;
+  state.answered = replaced.asked;
+  state.pendings = replaced.set;
 }
 
 function leaveUnrecognized(state: State, source: "photo" | "text", quantity: number | null, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): void {
@@ -286,11 +292,16 @@ function takeStep(state: State, step: PendingStep): void {
 }
 
 function draft(state: State, pendingDraft: PendingDraft, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
-  const step = draftPending(state.pendings, pendingDraft, transitionEnv(state, ids, now, limits, seed));
-  const created = step.outcomes.some((outcome) => outcome.kind === "pending_created");
-  if (created) state.newRequest = true;
+  const replaced = withoutAsked(state);
+  // Drafted without the asked one, so it does not count for the limit; it stays when nothing is created.
+  const step = draftPending(replaced?.set ?? state.pendings, pendingDraft, transitionEnv(state, ids, now, limits, seed));
+  if (!step.outcomes.some((outcome) => outcome.kind === "pending_created")) {
+    state.outcomes.push(...step.outcomes);
+    return done;
+  }
+  state.newRequest = true;
+  if (replaced) state.answered = replaced.asked;
   takeStep(state, step);
-  if (created) replaceAsked(state);
   return done;
 }
 
