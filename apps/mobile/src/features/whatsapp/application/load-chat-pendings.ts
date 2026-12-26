@@ -41,7 +41,9 @@ export function loadChatPendings(deps: LoadChatPendingsDeps) {
         if (!answer.success) { deps.debug?.("chat_pendings_refresh_failed", { errorCode: answer.error.code }); continue; }
         found = answer.data.resolutions;
       }
-      older.set(key, found);
+      // For the messages it shares with the newest batch, the block remembers what was just read, so a choice undone meanwhile does not come back once they leave it.
+      const inBatch = new Set(batch);
+      older.set(key, [...found.filter((resolution) => !newestIds.has(resolution.messageId)), ...newest.data.resolutions.filter((resolution) => inBatch.has(resolution.messageId))]);
     }
     const resolutions = new Map([...[...older.values()].flat().filter((resolution) => !newestIds.has(resolution.messageId)), ...newest.data.resolutions].map((resolution) => [resolution.id, resolution]));
     return ok({ pendings: { pendings: newest.data.pendings, current: newest.data.current, resolutions: [...resolutions.values()] }, older });

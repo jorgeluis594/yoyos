@@ -48,3 +48,32 @@ test("the first revision after the seller's own write is not the buyer writing, 
   const next = refreshChoice(touched, { ...first, revision: "2026-12-26T10:01:00.000Z" }, initialValues, chooseValues);
   expect(next).toMatchObject({ conflict: false, own: false, revision: "2026-12-26T10:01:00.000Z" });
 });
+
+test("the buyer writing before the seller's own write is read is still told", () => {
+  const first = currentPending({ kind: "variant", options: [polo], known: { Color: "negro" } });
+  const asked = ownChange(editChoice(startChoice(first, initialValues), { values: { Color: "Negro", Talla: "M" } }));
+  const later = { ...first, revision: "2026-12-26T10:01:00.000Z" };
+  // The seller's own write can respell what was said.
+  expect(refreshChoice(asked, { ...later, known: { Color: "Negro" } }, initialValues, chooseValues).conflict).toBe(false);
+  expect(refreshChoice(asked, { ...later, quantity: 3 }, initialValues, chooseValues)).toMatchObject({ conflict: true, quantity: "3" });
+  expect(refreshChoice(asked, { ...later, known: { Color: "Blanco" } }, initialValues, chooseValues)).toMatchObject({ conflict: true, values: { Color: "Blanco" } });
+});
+
+test("the seller's own write respelling a name or a value as core compares them is not the buyer writing", () => {
+  const first = currentPending({ kind: "variant", options: [polo], known: { Color: "Café", "Tamaño": "Grande" } });
+  const asked = ownChange(editChoice(startChoice(first, initialValues), { values: { Color: "Negro", Talla: "M" } }));
+  const later = { ...first, revision: "2026-12-26T10:01:00.000Z" };
+  const respelled: Record<string, string>[] = [{ Color: "Cafe", "Tamaño": "Grande" }, { color: "Café", "Tamaño": "Grande" }, { Color: "Café", Tamano: "Grande" }];
+  for (const known of respelled) {
+    expect(refreshChoice(asked, { ...later, known }, initialValues, chooseValues)).toMatchObject({ conflict: false, values: { Color: "Negro", Talla: "M" } });
+  }
+  expect(refreshChoice(asked, { ...later, known: { Color: "Blanco", "Tamaño": "Grande" } }, initialValues, chooseValues).conflict).toBe(true);
+});
+
+test("spaces tell two sizes apart, as core compares them", () => {
+  const sized = { ...polo, variants: ["11/2", "1 1/2"].map((size, index) => ({ ...polo.variants[0]!, id: `size-${index}`, attributes: { Talla: size } })) };
+  const first = currentPending({ kind: "variant", options: [sized], known: { Talla: "1 1/2" } });
+  expect(startChoice(first, initialValues).values).toEqual({ Talla: "1 1/2" });
+  const asked = ownChange(editChoice(startChoice(first, initialValues), {}));
+  expect(refreshChoice(asked, { ...first, revision: "2026-12-26T10:01:00.000Z", known: { Talla: "11/2" } }, initialValues, chooseValues).conflict).toBe(true);
+});

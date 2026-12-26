@@ -48,3 +48,9 @@ test("an empty quantity counts as the 1 it shows", () => {
   fireEvent.changeText(screen.getByLabelText("Cantidad de Polo básico"), "");
   expect(screen.getByRole("button", { name: "Agregar · S/ 30" }).props.accessibilityState.disabled).toBe(false);
 });
+
+test("a save in course is told in words on the button", () => {
+  const screen = render(<VariantChoice product={polo} values={initialValues(polo, { color: "Azul", talla: "S" })} quantity="1" onChange={jest.fn()} unavailable={new Set()} blocked={false} saving
+    format={(value) => `S/ ${value.amount}`} onAdd={jest.fn()} />);
+  expect(screen.getByRole("button", { name: "Agregando…" }).props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+});

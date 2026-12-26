@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
@@ -16,6 +16,9 @@ type Undo = Readonly<{ kind: "idle" } | { kind: "saving" } | { kind: "verifying"
 export function ResolutionLine({ resolution, send, onChanged }: Readonly<{ resolution: PendingResolution; send: PendingSender; onChanged: () => void }>) {
   const { t } = useTranslation();
   const theme = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Under the text of the line, past its icon, which on Android grows with the text.
+  const indent = { marginLeft: (tokens.sizing.iconInline + 2) * (Platform.OS === "android" ? fontScale : 1) + tokens.spacing["2"] };
   const [undo, setUndo] = useState<Undo>({ kind: "idle" });
   const busy = useRef(false);
   const { added } = resolution;
@@ -47,9 +50,9 @@ export function ResolutionLine({ resolution, send, onChanged }: Readonly<{ resol
           size={tokens.sizing.iconInline + 2} tintColor={added ? theme.success : theme.textSecondary} />
         <ThemedText type="small" themeColor="textSecondary" style={styles.flex}>{text}</ThemedText>
       </View>
-      {message ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite">{message}</ThemedText> : null}
-      {resolution.undo.kind === "refused" ? <ThemedText type="small" themeColor="textSecondary">{t(`orderReview.undoRefused.${resolution.undo.reason}`)}</ThemedText> : null}
-      {resolution.undo.kind === "available" ? <View style={styles.action}>
+      {message ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={indent}>{message}</ThemedText> : null}
+      {resolution.undo.kind === "refused" ? <ThemedText type="small" themeColor="textSecondary" style={indent}>{t(`orderReview.undoRefused.${resolution.undo.reason}`)}</ThemedText> : null}
+      {resolution.undo.kind === "available" ? <View style={[styles.action, indent]}>
         {undo.kind === "doubt" ? <Button variant="link" onPress={() => void run(true)}>{t("pending.checkAgain")}</Button>
           : <Button variant="link" loading={undo.kind === "saving" || undo.kind === "verifying"} accessibilityLabel={t("pending.undoSpoken", { line: text })}
             onPress={() => void run(false)}>{t("orderReview.undo")}</Button>}

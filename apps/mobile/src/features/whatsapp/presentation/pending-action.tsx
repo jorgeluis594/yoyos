@@ -70,10 +70,12 @@ type Props = Readonly<{
   onQuestion: (question: string) => void;
   /** Set when the message of the shown pending is not on screen. */
   onShowMessage: (() => void) | undefined;
+  /** The action is expanded over a keyboard, so the screen around it has to give it room. */
+  onOverKeyboard: (over: boolean) => void;
 }>;
 
 /** The action above the text box: it resolves one product, that of the oldest buyer message. */
-export function PendingAction({ runtime, companyId, current, unread, writing, buyer, onResolved, onChanged, onQuestion, onShowMessage }: Props) {
+export function PendingAction({ runtime, companyId, current, unread, writing, buyer, onResolved, onChanged, onQuestion, onShowMessage, onOverKeyboard }: Props) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const { height, fontScale } = useWindowDimensions();
@@ -116,6 +118,22 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingId]);
 
+  const overKeyboard = keyboard && !shrunk && choice !== null && !(unread && write === null);
+  useEffect(() => {
+    onOverKeyboard(overKeyboard);
+    return () => onOverKeyboard(false);
+  }, [overKeyboard, onOverKeyboard]);
+
+  // The messages are the first of what scrolls: a new one brings the scroll back to them.
+  const scroll = useRef<ScrollView>(null);
+  const news = [write?.phase === "saving" ? "" : write?.phase, choice?.conflict && write === null && !action.held ? "conflict" : "", failure?.kind].filter(Boolean).join(" ");
+  const shown = useRef("");
+  useEffect(() => {
+    const before = shown.current.split(" ");
+    shown.current = news;
+    if (news.split(" ").some((key) => key !== "" && !before.includes(key))) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [news]);
+
   const closed = action.closedOrder === null ? null
     : <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.closed}>{t("pending.closedOrder", { number: action.closedOrder })}</ThemedText>;
   if (!choice || (unread && write === null)) return closed;
@@ -155,6 +173,14 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   // With the keyboard open there is room only for the title, the messages and the row that adds; the rest scrolls with the values.
   const showMessage = onShowMessage ? <View style={styles.showMessage}><Button variant="link" onPress={onShowMessage}>{t("pending.showMessage")}</Button></View> : null;
 
+  // With the keyboard open on a short screen the action is barely taller than a button, so the title scrolls with the rest.
+  const header = <View style={styles.header}>
+    <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("pending.shrink")} onPress={toggle} style={styles.arrow}>
+      <ScaledSymbol name={{ ios: "chevron.down", android: "keyboard_arrow_down" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
+    </Pressable>
+  </View>;
+
   let body: ReactNode;
   if (choice.product !== null) {
     const product = choice.product;
@@ -167,12 +193,13 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
       blocked={blocked} saving={saving === "add"} format={format} onAdd={(variant, quantity) => action.add(variant.id, quantity, variantLabel(product, variant))}
       headerAction={<Button variant="link" disabled={blocked} onPress={change}>{t("pending.change")}</Button>}
       layout={({ values, quantity, button }) => <>
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={scroll} style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {messages}
+          {keyboard ? header : null}
           {keyboard ? showMessage : null}
           {values}
           {keyboard ? linkRow : null}
         </ScrollView>
-        {messages}
         <View style={styles.addRow}>
           <View style={styles.stepper}>{quantity}</View>
           <View style={[styles.cell, styles.add]}>{button}</View>
@@ -182,18 +209,19 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   } else {
     const unmatched = choice.pending.kind === "unrecognized" || choice.pending.kind === "unavailable";
     const controls = <View style={styles.row}>
-      <View style={cell}><Button variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={action.openSearch}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
-      <View style={cell}><Button variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
-      <View style={cell}><Button variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
+      <View style={cell}><Button compact variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={action.openSearch}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
+      <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
+      <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
     </View>;
     body = <>
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroll} style={[styles.scroll, styles.bleed]} contentContainerStyle={[styles.content, styles.bled]} keyboardShouldPersistTaps="handled">
+        {messages}
+        {keyboard ? header : null}
         {keyboard ? showMessage : null}
         {choice.pending.name ? <ThemedText>{choice.pending.name}</ThemedText> : null}
         {choice.pending.kind === "product" ? <PendingOptions products={choice.pending.options} disabled={blocked} format={format} onSelect={action.pick} /> : null}
         {keyboard ? controls : null}
       </ScrollView>
-      {messages}
       {keyboard ? null : controls}
     </>;
   }
@@ -202,12 +230,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   return <>
     {closed}
     {shrunk ? line : <View testID="pending-action" style={[styles.action, { maxHeight: height * maxHeightShare, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-      <View style={styles.header}>
-        <ThemedText type="smallBold" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("pending.shrink")} onPress={toggle} style={styles.arrow}>
-          <ScaledSymbol name={{ ios: "chevron.down", android: "keyboard_arrow_down" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
-        </Pressable>
-      </View>
+      {keyboard ? null : header}
       {keyboard ? null : showMessage}
       {body}
     </View>}
@@ -228,6 +251,9 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", minHeight: tokens.sizing.touchTargetMinSize, paddingHorizontal: tokens.spacing["4"], borderTopWidth: tokens.sizing.borderWidth },
   scroll: { flexGrow: 0, flexShrink: 1 },
   content: { gap: tokens.spacing["2"] },
+  // The options slide up to the edges of the action.
+  bleed: { marginHorizontal: -tokens.spacing["4"] },
+  bled: { paddingHorizontal: tokens.spacing["4"] },
   row: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing["2"] },
   addRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: tokens.spacing["2"] },
   cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },

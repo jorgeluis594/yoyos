@@ -1,3 +1,4 @@
+import { foldedText } from "@shared/comparable-text";
 import { priceLine } from "@shared/discounts";
 import { multiply, type Money } from "@shared/money";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
@@ -18,7 +19,7 @@ export const attributeNames = (product: PickerProduct): readonly string[] => [..
 export const attributeValues = (product: PickerProduct, name: string): readonly string[] =>
   [...new Set(product.variants.flatMap((variant) => variant.attributes[name] !== undefined ? [variant.attributes[name]] : []))];
 
-const sameText = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
+const sameText = (a: string, b: string) => foldedText(a) === foldedText(b);
 const fits = (variant: PickerVariant, values: ChosenValues) => Object.entries(values).every(([name, value]) => variant.attributes[name] === value);
 
 /** What arrives marked: what the buyer said and every attribute with a single value. Nothing else. */

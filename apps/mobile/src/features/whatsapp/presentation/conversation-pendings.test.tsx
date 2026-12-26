@@ -1,16 +1,17 @@
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
-import { DeviceEventEmitter } from "react-native";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+import { DeviceEventEmitter, FlatList, ScrollView, StyleSheet } from "react-native";
 import { err, ok } from "@shared/functional";
 import { afterFailedWrite, repeatWhileInDoubt } from "@mobile/features/orders/in-doubt-composition";
 import { loadChatPendings } from "@mobile/features/whatsapp/application/load-chat-pendings";
 import { resolvePending } from "@mobile/features/whatsapp/application/resolve-pending";
+import { ownChangeHoldMs } from "@mobile/features/whatsapp/presentation/use-pending-action";
 import type { ChatPendings } from "@mobile/features/whatsapp/domain/chat-pendings";
 import ConversationScreen from "@mobile/features/whatsapp/presentation/conversation-screen";
 import { basic, currentPending, messageId, polo, polos, uuid } from "@mobile/features/whatsapp/testing/pending-fixtures";
 import i18n from "@mobile/i18n";
 
 const order = { id: uuid(50), number: 1048, total: { amount: 25, currency: "PEN" }, paymentStatus: "pending", balanceDue: { amount: 25, currency: "PEN" } };
-const message = { id: "local-1", accountId: "1@lid", arrivalSeq: 1, direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "Quiero este también" },
+const message = { id: "local-1", accountId: "1@lid", chatId: "123456@lid", arrivalSeq: 1, direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "Quiero este también" },
   sync: { state: "synced", coreMessageId: messageId, syncedAt: new Date(1_700_000_000_000) }, send: { kind: "sent" } };
 const other = uuid(3);
 
@@ -20,6 +21,7 @@ const mockRelease = jest.fn(async (_id: string) => ok(undefined));
 const mockPicker = jest.fn();
 const mockOnline = jest.fn(async () => true);
 const mockSupported = { value: true };
+const mockVersion = { value: 0 };
 const mockDraftTexts = new Map<string, string>();
 const mockListeners = new Set<() => void>();
 const drafts = {
@@ -52,7 +54,7 @@ jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
-jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 }, refresh: jest.fn(), messagesVersion: 0 }) }));
+jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 }, refresh: jest.fn(), messagesVersion: mockVersion.value }) }));
 
 /** What core holds: each read answers the pendings as they are now. */
 let core: ChatPendings;
@@ -63,7 +65,7 @@ const variantPending = () => currentPending({ kind: "variant", options: [polo], 
 const lost = err({ code: "NETWORK_ERROR", message: "lost" });
 
 beforeEach(async () => {
-  jest.clearAllMocks(); mockDraftTexts.clear(); mockSupported.value = true; mockOnline.mockResolvedValue(true);
+  jest.clearAllMocks(); mockDraftTexts.clear(); mockSupported.value = true; mockVersion.value = 0; mockOnline.mockResolvedValue(true);
   core = resolving();
   mockFind.mockResolvedValue(ok(message));
   mockPicker.mockResolvedValue({ success: true, data: [basic] });
@@ -304,7 +306,7 @@ test("a search open for one pending closes when another takes its place", async 
 test("holds the action until a saved question is read back, and blames nobody for it", async () => {
   let release: () => void = () => undefined;
   mockApi.ask.mockImplementation(async () => {
-    const saved = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z" });
+    const saved = resolving({ ...variantPending(), known: {}, revision: "2026-12-26T10:05:00.000Z" });
     mockApi.read.mockImplementation(() => new Promise((resolve) => { release = () => resolve(ok(saved)); }));
     return ok({ question: "¿Qué talla?" });
   });
@@ -312,6 +314,7 @@ test("holds the action until a saved question is read back, and blames nobody fo
   core = resolving(currentPending({ options: polos }));
   const screen = render(<ConversationScreen />);
   fireEvent.press(await screen.findByRole("button", { name: /^Polo premium/ }));
+  fireEvent.press(screen.getByRole("radio", { name: /^Negro/ }));
   fireEvent.press(screen.getByRole("radio", { name: /^M/ }));
   fireEvent.press(screen.getByRole("button", { name: "Preguntar" }));
   await waitFor(() => expect(drafts.get("123456@lid")).toBe("¿Qué talla?"));
@@ -338,6 +341,19 @@ test("Ver mensaje says when the message is on another phone", async () => {
   const screen = render(<ConversationScreen />);
   fireEvent.press(await screen.findByRole("button", { name: "Ver mensaje" }));
   expect(await screen.findByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+});
+
+test("the other phone note goes away when the message reaches this phone", async () => {
+  core = resolving(currentPending({ messageId: uuid(77) as never }));
+  mockFind.mockResolvedValue(ok(null));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Ver mensaje" }));
+  expect(await screen.findByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+  mockFind.mockResolvedValue(ok(message));
+  mockVersion.value = 1;
+  // The lookup and the render it causes end inside act: a `waitFor` here spends its whole second printing the note it still finds.
+  await act(async () => { screen.rerender(<ConversationScreen />); });
+  expect(screen.queryByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeNull();
 });
 
 test.each([["Preguntar", "ask", "No se pudo guardar la pregunta."], ["No agregar", "decline", "No se pudo descartar el producto."]] as const)(
@@ -376,4 +392,164 @@ test("an undo in doubt does not say it is still checking", async () => {
   const screen = render(<ConversationScreen />);
   fireEvent.press(await screen.findByRole("button", { name: /^Deshacer/ }));
   expect(await screen.findByText("No sabemos si se deshizo.")).toBeTruthy();
+});
+
+const askThenFailTheRead = () => {
+  mockApi.ask.mockImplementation(async () => {
+    mockApi.read.mockResolvedValue(err({ code: "SERVER_ERROR", message: "x" }));
+    return ok({ question: "¿Qué talla?" });
+  });
+};
+
+test("a refusal while the saved question is still unread does not blame the connection", async () => {
+  jest.useFakeTimers();
+  core = resolving(currentPending({ options: polos }));
+  askThenFailTheRead();
+  mockApi.add.mockResolvedValue(err({ code: "PENDING_CHANGED", message: "x" }));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: /^Polo premium/ }));
+  fireEvent.press(screen.getByRole("radio", { name: /^Negro/ }));
+  fireEvent.press(screen.getByRole("radio", { name: /^M/ }));
+  fireEvent.press(screen.getByRole("button", { name: "Preguntar" }));
+  await waitFor(() => expect(drafts.get("123456@lid")).toBe("¿Qué talla?"));
+  // The action is held for a while, then offered again with the revision the question replaced.
+  await act(async () => { jest.advanceTimersByTime(ownChangeHoldMs); });
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText("No se pudo agregar el producto.")).toBeTruthy();
+  expect(screen.queryByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.")).toBeNull();
+  jest.useRealTimers();
+});
+
+test("what the buyer wrote is no longer said once the seller presses again", async () => {
+  core = resolving(variantPending());
+  mockApi.add.mockImplementationOnce(async () => {
+    core = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z", quantity: 3 });
+    return err({ code: "PENDING_CHANGED", message: "x" });
+  }).mockResolvedValueOnce(err({ code: "VARIANT_NOT_FOUND", message: "x" }));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText("Cantidad de Polo premium").props.value).toBe("3"));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText(/ya no está disponible/)).toBeTruthy();
+  expect(screen.queryByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeNull();
+});
+
+test("while the seller writes, the messages give their room to the text box", async () => {
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  const minHeight = () => StyleSheet.flatten(screen.UNSAFE_getByType(FlatList).props.style).minHeight;
+  expect(minHeight()).toBeGreaterThan(0);
+  fireEvent(screen.getByLabelText("Escribe un mensaje"), "focus");
+  expect(minHeight()).toBe(0);
+});
+
+test("with the keyboard open the title of the expanded action scrolls with its content", async () => {
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  const scrolls = () => screen.UNSAFE_getAllByType(ScrollView).some((scroll) => within(scroll).queryByRole("header", { name: "¿Cuál de estos quiere?" }) !== null);
+  expect(scrolls()).toBe(false);
+  act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
+  expect(scrolls()).toBe(true);
+});
+
+test("the other phone note stays when the message is under another chat", async () => {
+  core = resolving(currentPending({ messageId: uuid(77) as never }));
+  mockFind.mockResolvedValue(ok(null));
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Ver mensaje" }));
+  expect(await screen.findByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+  mockFind.mockResolvedValue(ok({ ...message, chatId: "999@lid" }));
+  mockVersion.value = 1;
+  screen.rerender(<ConversationScreen />);
+  await act(async () => undefined);
+  expect(screen.getByText("Resuélvelo desde el teléfono que tiene este chat.")).toBeTruthy();
+});
+
+test("a press that sends nothing keeps what the buyer wrote", async () => {
+  core = resolving(variantPending());
+  mockApi.add.mockImplementationOnce(async () => {
+    core = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z", quantity: 3 });
+    return err({ code: "PENDING_CHANGED", message: "x" });
+  });
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText("Cantidad de Polo premium").props.value).toBe("3"));
+  mockOnline.mockResolvedValue(false);
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  expect(await screen.findByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.")).toBeTruthy();
+  expect(screen.getByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeTruthy();
+});
+
+test("with the keyboard open a message scrolls with the values and Agregar stays outside", async () => {
+  core = resolving(variantPending());
+  mockOnline.mockResolvedValue(false);
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.");
+  const scrolled = () => screen.UNSAFE_getAllByType(ScrollView).map((scroll) => within(scroll));
+  expect(scrolled().some((scroll) => scroll.queryByText("No se guardó. Revisa tu conexión e inténtalo de nuevo.") !== null)).toBe(true);
+  expect(scrolled().some((scroll) => scroll.queryByRole("button", { name: /^Agregar/ }) !== null)).toBe(false);
+});
+
+test("over the quantity keyboard the messages give up their room and a draft takes one line", async () => {
+  drafts.set("123456@lid", "una pregunta larga");
+  core = resolving(variantPending());
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  const minHeight = () => StyleSheet.flatten(screen.UNSAFE_getByType(FlatList).props.style).minHeight;
+  const boxHeight = () => StyleSheet.flatten(screen.getByLabelText("Escribe un mensaje").props.style).maxHeight;
+  const grown = boxHeight();
+  expect(minHeight()).toBeGreaterThan(0);
+  act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
+  expect(minHeight()).toBe(0);
+  expect(boxHeight()).toBeLessThan(grown);
+  act(() => { DeviceEventEmitter.emit("keyboardDidHide", {}); });
+  expect(minHeight()).toBeGreaterThan(0);
+  expect(boxHeight()).toBe(grown);
+});
+
+const conflictText = "El cliente escribió mientras elegías. Revisa y agrega de nuevo.";
+const notSentText = "No se guardó. Revisa tu conexión e inténtalo de nuevo.";
+/** Picks a size, adds it and meets what the buyer wrote in the meantime. */
+const addIntoConflict = async () => {
+  core = resolving(variantPending());
+  mockApi.add.mockImplementationOnce(async () => {
+    core = resolving({ ...variantPending(), revision: "2026-12-26T10:05:00.000Z", quantity: 3 });
+    return err({ code: "PENDING_CHANGED", message: "x" });
+  });
+  const screen = render(<ConversationScreen />);
+  fireEvent.press(await screen.findByRole("radio", { name: /^L/ }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText(conflictText);
+  await waitFor(() => expect(screen.getByLabelText("Cantidad de Polo premium").props.value).toBe("3"));
+  return screen;
+};
+
+test("the action scrolls to the top for a message that appears, not for one that goes away", async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: () => void }, "scrollTo");
+  const screen = await addIntoConflict();
+  mockOnline.mockResolvedValue(false);
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText(notSentText);
+  expect(scrollTo).toHaveBeenCalled();
+  scrollTo.mockClear();
+  fireEvent.press(screen.getByRole("radio", { name: /^M/ }));
+  expect(screen.queryByText(notSentText)).toBeNull();
+  expect(screen.getByText(conflictText)).toBeTruthy();
+  expect(scrollTo).not.toHaveBeenCalled();
+  scrollTo.mockRestore();
+});
+
+test("a write that never reached core keeps what the buyer wrote", async () => {
+  const screen = await addIntoConflict();
+  mockApi.add.mockResolvedValueOnce(err({ code: "RATE_LIMITED", message: "x" }));
+  fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
+  await screen.findByText(notSentText);
+  expect(screen.getByText(conflictText)).toBeTruthy();
 });

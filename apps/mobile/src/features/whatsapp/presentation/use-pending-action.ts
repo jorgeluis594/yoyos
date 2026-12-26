@@ -74,9 +74,14 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
         setState((previous) => ({ ...previous, failure: { kind: "not_sent" } }));
         return;
       }
+      const conflict = state.choice?.conflict === true;
+      // Sending again means the seller has seen what the buyer wrote; core says so again if there is more.
+      setState((previous) => ({ ...previous, choice: previous.choice && { ...previous.choice, conflict: false } }));
       const outcome = await handlers.send(request, wasInDoubt, () => setWrite({ request, phase: "verifying" }));
       if (outcome.kind === "in_doubt") { setWrite({ request, phase: "doubt" }); return; }
       setWrite(null);
+      // Nothing reached core, so what the buyer wrote is still unanswered.
+      if (outcome.kind === "not_sent" && conflict) setState((previous) => ({ ...previous, choice: previous.choice && { ...previous.choice, conflict } }));
       settle(request, outcome);
     } finally { busy.current = false; }
   }
@@ -97,8 +102,8 @@ export function usePendingAction(current: CurrentPending | null, unread: boolean
     }
     const { code, orderNumber } = outcome.error;
     if (code === "PENDING_CHANGED") {
-      // With a change of the seller's own still unread, nobody else wrote: it only has to be read and pressed again.
-      if (state.choice?.own) setState((previous) => ({ ...previous, failure: { kind: "not_sent" } }));
+      // With a change of the seller's own still unread, the revision sent was the old one: it is read before saying anything about the buyer.
+      if (state.choice?.own) { const action = request.kind; setState((previous) => ({ ...previous, failure: { kind: "refused", action } })); }
       else setState((previous) => ({ ...previous, refused: true, choice: previous.choice && { ...previous.choice, conflict: true } }));
       void handlers.onChanged();
     } else if (code === "PENDING_RESOLVED" || code === "ORDER_CLOSED" || code === "NOT_FOUND") {

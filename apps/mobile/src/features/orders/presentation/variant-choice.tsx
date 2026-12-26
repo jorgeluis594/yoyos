@@ -50,7 +50,7 @@ export function VariantChoice({ product, values, quantity, onChange, unavailable
   </View>;
   const groups = attributeNames(product).map(name => <View key={name} style={styles.group}>
     <ThemedText type="small" themeColor="textSecondary">{name}</ThemedText>
-    <ChipGroup accessibilityLabel={name} disabled={blocked} value={values[name] ?? null}
+    <ChipGroup variant="tiles" accessibilityLabel={name} disabled={blocked} value={values[name] ?? null}
       onValueChange={value => onChange({ values: chooseValue(product, values, name, value), quantity })}
       options={valueOptions(product, values, name, unavailable).map(option => ({ value: option.value, label: option.value, disabled: !option.sold,
         description: !option.sold ? t("productSearch.notSold") : option.stock === null ? undefined : option.stock > 0 ? t("productSearch.inStock", { count: option.stock }) : t("productSearch.outOfStock") }))} />
@@ -60,8 +60,8 @@ export function VariantChoice({ product, values, quantity, onChange, unavailable
       accessibilityLabel={t("productSearch.quantityOf", { name: product.name })} decreaseLabel={t("productSearch.decrease", { name: product.name })} increaseLabel={t("productSearch.increase", { name: product.name })} />
     {typed.aboveLimit ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("productSearch.aboveLimit", { max: maxOrderLineQuantity })}</ThemedText> : null}
   </>;
-  const button = <Button loading={saving} disabled={blocked || !variant || typed.quantity === null} onPress={() => { if (variant && typed.quantity !== null) onAdd(variant, typed.quantity); }}
-    accessibilityLabel={saving ? t("productSearch.adding") : undefined}>
+  // Saving is told in words, so the button does not take the spinner that hides its label.
+  const button = <Button busy={saving} disabled={blocked || saving || !variant || typed.quantity === null} onPress={() => { if (variant && typed.quantity !== null) onAdd(variant, typed.quantity); }}>
     {saving ? t("productSearch.adding") : variant && typed.quantity !== null ? t("productSearch.addAmount", { amount: format(variantAmount(product, variant, typed.quantity)) }) : t("productSearch.add")}
   </Button>;
   if (layout) return <>{layout({ values: <View style={styles.values}>{header}{groups}</View>, quantity: stepper, button })}</>;

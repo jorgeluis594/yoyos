@@ -35,3 +35,17 @@ test("a resolution undone elsewhere does not survive in a cached older block", a
   // m60 is one of the newest hundred, so the cached copy is ignored.
   expect(second.success && second.data.pendings.resolutions).toEqual([]);
 });
+
+test("a resolution undone while its message was among the newest does not come back when many messages arrive", async () => {
+  const resolution = { id: "r", messageId: "m60" as never, byMe: true, added: null, undo: { kind: "none" as const } };
+  let core: readonly (typeof resolution)[] = [resolution];
+  const load = loadChatPendings({ api: { read: async (batch) => ok({ pendings: [], current: null, resolutions: core.filter((each) => batch.includes(each.messageId)) }) } });
+  const first = await load(ids(150));
+  if (!first.success) throw new Error("failed");
+  core = [];
+  const second = await load(ids(150), first.data.older);
+  if (!second.success) throw new Error("failed");
+  // A hundred more messages: m60 is now read only from the cached block.
+  const third = await load(ids(250), second.data.older);
+  expect(third.success && third.data.pendings.resolutions).toEqual([]);
+});

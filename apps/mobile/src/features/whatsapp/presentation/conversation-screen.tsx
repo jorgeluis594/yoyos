@@ -281,12 +281,24 @@ export default function ConversationScreen() {
     setScrollTarget(located.data.target.id);
   };
 
+  // The note about another phone goes as soon as the message reaches this one.
+  const missingMessage = current !== null && missingFor === current.id ? current.messageId : null;
+  useEffect(() => {
+    if (!runtime || !companyId || missingMessage === null) return;
+    let cancelled = false;
+    void runtime.store.findByCoreMessageId(companyId as CompanyId, missingMessage).then((found) => {
+      if (!cancelled && found.success && found.data?.chatId === chatId) setMissingFor(null);
+    });
+    return () => { cancelled = true; };
+  }, [runtime, companyId, chatId, missingMessage, messagesVersion, messages]);
+
   const pendingsChanged = () => {
     void orders.reload();
     setNoticeArrivals((value) => value + 1);
     return pendings.reload();
   };
   const [writing, setWriting] = useState(false);
+  const [actionOverKeyboard, setActionOverKeyboard] = useState(false);
   // Where the app cannot send, the question is copied, and the note names the pending it was copied for.
   const [copiedFor, setCopiedFor] = useState<string | null>(null);
   const askBuyer = (question: string) => {
@@ -391,8 +403,8 @@ export default function ConversationScreen() {
           data={messages}
           extraData={listState}
           onViewableItemsChanged={onViewableItemsChanged}
-          // The action shrinks before the messages disappear.
-          style={styles.list}
+          // The action shrinks before the messages disappear. On a short screen they give up their minimum while the seller writes, for the text box, or the action is over a keyboard.
+          style={[styles.list, (writing || actionOverKeyboard) && styles.listYields]}
           // With the keyboard open, a tap on Reintentar or Usar pregunta acts at once.
           keyboardShouldPersistTaps="handled"
           keyExtractor={(item) => item.id}
@@ -483,11 +495,11 @@ export default function ConversationScreen() {
         {current !== null && copiedFor === current.id ? <ThemedText type="small" accessibilityLiveRegion="polite" style={styles.gone}>{t("whatsappQuestionCopied")}</ThemedText> : null}
         {current !== null && missingFor === current.id ? <ThemedText type="small" accessibilityRole="alert" style={styles.gone}>{t("orderReview.points.otherPhone")}</ThemedText> : null}
         {runtime && companyId && chatId !== null ? <PendingAction runtime={runtime} companyId={companyId as CompanyId} current={pendings.current} unread={pendings.status !== "known"}
-          writing={writing} buyer={contact?.customerName?.trim().split(/\s+/)[0] ?? null} onResolved={pendings.markResolved} onChanged={pendingsChanged} onQuestion={askBuyer}
+          writing={writing} onOverKeyboard={setActionOverKeyboard} buyer={contact?.customerName?.trim().split(/\s+/)[0] ?? null} onResolved={pendings.markResolved} onChanged={pendingsChanged} onQuestion={askBuyer}
           onShowMessage={current && (shownMessage === null || offScreen) ? () => void showMessage() : undefined} /> : null}
         {availability.band !== null ? <ConnectionBand band={availability.band} onReconnect={() => void runtime?.reception.connect()} onLink={() => router.push("/whatsapp")} /> : null}
         {supported && runtime && chatId !== null ? <MessageComposer inputRef={input} drafts={runtime.drafts} chatId={chatId} onSend={() => void send()} saving={saving}
-          blockedReason={blockedReason} saveFailed={saveFailed} onWritingChange={setWriting} /> : null}
+          blockedReason={blockedReason} saveFailed={saveFailed} onWritingChange={setWriting} oneLine={actionOverKeyboard} /> : null}
         {link.review ? <OrderReviewModal origin="link" order={link.review.order} review={link.review.review} format={link.review.format}
           onClose={link.review.close} onConfirmed={link.review.confirmed} onReload={link.review.reload} onUndo={link.review.undo} /> : null}
   </>);
@@ -496,6 +508,7 @@ export default function ConversationScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   list: { flex: 1, minHeight: tokens.sizing.touchTargetMinSize },
+  listYields: { minHeight: 0 },
   content: { paddingVertical: 12 },
   searching: { alignItems: "center", gap: 8, padding: 16 },
   gone: { paddingHorizontal: 16, paddingVertical: 8 },
