@@ -79,7 +79,7 @@ import { readVerdictReportTimeoutMs } from "@core/src/features/orders/infrastruc
 import { deleteExpiredMessageTraces as deleteCompanyExpiredMessageTraces, findTraceQuotes, saveMessageTrace, listCompaniesWithExpiredMessageTraces, readAuditedMessageTraces, type TraceReadAudit } from "@core/src/features/orders/infrastructure/message-trace-repository";
 import { deleteExpiredCatalogOrders, type DeleteExpiredCatalogOrdersDependencies, type DeleteExpiredCatalogOrdersInput } from "@core/src/features/orders/application/delete-expired-catalog-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
-import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForSaleDocument as findSaleDocumentOrder, lockOrderTaxSubmissionLock as lockTaxSubmissionLock, setTaxSubmissionLock as saveTaxSubmissionLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, findOrderAddition, saveOrderAddition, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForSaleDocument as findSaleDocumentOrder, lockOrderTaxSubmissionLock as lockTaxSubmissionLock, setTaxSubmissionLock as saveTaxSubmissionLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { moveContactToCustomer } from "@core/src/features/contacts/composition";
@@ -112,6 +112,8 @@ import { findLiveResolutions, markResolutionRepeated } from "@core/src/features/
 import { recordFailedChatMessage } from "@core/src/features/orders/application/record-failed-chat-message";
 import { confirmOrderReview, type ConfirmOrderReviewInput } from "@core/src/features/orders/application/confirm-order-review";
 import { loadOrderReview, type LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
+import { readOrderItemPhotos } from "@core/src/features/orders/application/read-order-item-photos";
+import type { PickerCatalogQuery } from "@core/src/features/products";
 import { recordLinkAction, type RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
 import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/features/orders/application/load-order-link-message";
 import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -820,6 +822,9 @@ export async function editConfiguredOrder(input: EditOrderInput, access: Selling
       return found;
     },
     findSellableVariants: (ids) => { observed.stage = "resolve_variants"; return findSellableVariants(ids); },
+    findOfferedVariants: (ids) => { observed.stage = "resolve_variants"; return products.findOfferedVariants(ids); },
+    findAddition: (id, companyId, additionId) => { observed.stage = "find_addition"; return findOrderAddition(id, companyId, additionId); },
+    saveAddition: (id, companyId, itemId, additionId) => { observed.stage = "save_items"; return saveOrderAddition(id, companyId, itemId, additionId); },
     findVariantPricing: (ids) => { observed.stage = "resolve_variants"; return findVariantPricing(ids); },
     findProductIdsOfVariants: (ids) => { observed.stage = "resolve_variants"; return findProductIdsOfVariants(ids); },
     resolveRatedDelivery: async (selection, context, currency, expectedPrice) => {
@@ -871,6 +876,9 @@ export async function editConfiguredOrder(input: EditOrderInput, access: Selling
       stockOutcome: outcome?.kind ?? null, stockDeducted: result.data.order.stockDeducted, totalChanged: before?.total.amount !== result.data.order.total.amount,
       lockWaitMs: observed.lockWaitMs, stageMs: { lock_order: observed.lockWaitMs, save_items: observed.saveItemsMs, deduct_stock: observed.deductStockMs },
       durationMs, transactionOutcome: "committed" }, "Order edit saved"));
+    const addition = input.items && "add" in input.items ? input.items.add : null;
+    if (addition) afterTransactionCommit(() => log.info({ event: "order_item_added", companyId: access.companyId, userId: access.userId, orderId: input.orderId,
+      variantId: addition.variantId, quantity: addition.quantity, repeated: result.data.applied.length === 0 }, "order_item_added"));
     logCustomerEvents(access.companyId, result.data.order, result.data.customerEvents);
     return result;
   }
@@ -928,6 +936,13 @@ function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAcc
     findSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
 }
 
+/** The photos of an order's lines, a seller read as the detail's. */
+function readConfiguredOrderItemPhotos(input: Readonly<{ orderId: OrderId }>, access: OrderAccess) {
+  return readOrderItemPhotos(input, access, {
+    findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); },
+    findVariantPhotos: products.findVariantPhotos });
+}
+
 /** A seller read, as the detail's: an unconfirmed catalog order does not exist for it. */
 function loadConfiguredOrderLinkMessage(input: LoadOrderLinkMessageInput, access: OrderAccess) {
   return loadOrderLinkMessage(input, access, {
@@ -963,7 +978,7 @@ async function findOrdersToReview(items: readonly OrderAggregate[]): Promise<Rea
   return new Set(chats.filter((order) => {
     const points = pointsOfOrder(facts.data.pendings.get(order.chatId!) ?? [], order, facts.data.latestByChat.get(order.chatId!) ?? null, now, chatMessageDependencies.limits.pendingTtlMs);
     return reviewStatus({ order, unreviewed: facts.data.unreviewed.get(order.id) ?? [], hasPreviousReview: facts.data.reviewed.has(order.id),
-      points: points.map((pending) => ({ key: { pendingId: pending.id, since: pending.pointSince }, kind: "variant_missing", product: null, quantity: pending.quantity, missing: [], doubt: pending.doubt?.reason ?? null,
+      points: points.map((pending) => ({ key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: "variant_missing", product: null, quantity: pending.quantity, missing: [], doubt: pending.doubt?.reason ?? null,
         acknowledged: (pending.acknowledgedAt?.getTime() ?? -1) >= pending.pointSince.getTime(), question: { language: "es", kind: "photo_product_name" } })) }).toReview;
   }).map((order) => order.id));
 }
@@ -1048,6 +1063,7 @@ export const orders = {
   edit: (input: EditOrderInput, access: SellingAccess) => editConfiguredOrder(input, access),
   undoMessage: (input: UndoMessageInput, access: OrderAccess) => undoConfiguredMessage(input, access),
   loadOrderReview: loadConfiguredOrderReview,
+  readItemPhotos: readConfiguredOrderItemPhotos,
   loadOrderLinkMessage: loadConfiguredOrderLinkMessage,
   confirmOrderReview: confirmConfiguredOrderReview,
   recordLinkAction: async (input: RecordLinkActionInput, access: OrderAccess) => {
@@ -1213,6 +1229,8 @@ export const orders = {
   /** The sale catalog with regular prices and the active promotions of each product. */
   searchProducts: (search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
     readSaleCatalog(() => searchSaleCatalog(search, variantIds, filter), orderDiscountDependencies),
+  /** The picker of the app: offered products only, each with its photo, its regular prices and its active promotions. */
+  searchPickerProducts: (query: PickerCatalogQuery) => readSaleCatalog(() => products.readPickerCatalog(query), orderDiscountDependencies),
   findSalePrices: (ids: readonly VariantId[]) => readSaleVariantPrices(ids, { ...orderDiscountDependencies, findVariantPricing, findProductIdsOfVariants }),
   /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */
   findVariantPricing,

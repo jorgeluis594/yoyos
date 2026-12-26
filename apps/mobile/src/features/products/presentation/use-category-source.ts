@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { Result } from "@shared/result";
 import type { ProductCategory } from "../domain/product";
 import type { ListCategoriesError } from "../infrastructure/product-api";
-import { isOnline } from "./is-online";
+import { isOnline } from "@mobile/shared/infrastructure/is-online";
 
 /** The company's categories as the sheet sees them: loaded once per form, never while typing. */
 export type CategorySource = Readonly<{

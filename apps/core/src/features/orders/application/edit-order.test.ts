@@ -106,7 +106,8 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     findCustomerForOrder: async ({ customerId }) => ok(store.rows.get(customerId) ?? null),
     settleTypedCustomer: (input) => settleTypedWith(input, store.repository),
     correctCustomer: (input) => correctWith(input, store.repository), setFavoritePaymentMethod: store.setFavoritePaymentMethod };
-  const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => { calls.push("findOrderForUpdate"); return ok(stored.current); },
+  const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOfferedVariants: findSellableVariants, findAddition: async () => ok(false), saveAddition: async () => ok(null),
+    findOrderForUpdate: async () => { calls.push("findOrderForUpdate"); return ok(stored.current); },
     ...customerDependencies,
     findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery,
     findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null),

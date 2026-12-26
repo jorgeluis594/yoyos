@@ -22,6 +22,7 @@ import type { LoadOrderLinkMessageError, LoadOrderLinkMessageInput, OrderLinkSta
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 import { orderSendMessage } from "@core/src/features/orders/presentation/order-send-message-texts";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
+import { readsChatPendings } from "@core/src/shared/presentation/reads-chat-pendings";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { changeJson, toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
@@ -49,7 +50,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     if (!id.success || !query.success) return apiError(response, 400, "INVALID_INPUT", "Invalid review request");
     const loaded = await deps.load({ orderId: id.data as OrderId, allRows: query.data.rows === "all" }, accessOf(response));
     if (!loaded.success) return loaded.error.code === "ORDER_NOT_FOUND" ? apiError(response, 404, "ORDER_NOT_FOUND", "Order not found") : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
-    return response.set("Cache-Control", "no-store").json(toOrderReviewJson(loaded.data, { discounts: readsDiscounts(request) }));
+    return response.set("Cache-Control", "no-store").json(toOrderReviewJson(loaded.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }));
   });
 
   router.post("/:orderId/reviews", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {

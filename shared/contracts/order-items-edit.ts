@@ -16,6 +16,16 @@ export const editOrderItemsRequestSchema = z.strictObject({ version: z.literal(1
   orderDiscount: orderDiscountRequestSchema.optional(), freeDeliveryLoss: freeDeliveryLossSchema.optional() });
 export type EditOrderItemsRequest = z.infer<typeof editOrderItemsRequestSchema>;
 
+/** `POST /api/orders/:orderId/items`: adds one product from the order detail. It answers as the `PATCH`, without `ORDER_CHANGED`: it carries no revision. */
+export const addOrderItemRequestSchema = z.strictObject({ version: z.literal(1),
+  /** The client's idempotency key, one per opening of the sheet. */
+  additionId: z.uuid(), variantId: z.uuid(), quantity: z.number().int().min(1).max(maxOrderLineQuantity) });
+export type AddOrderItemRequest = z.infer<typeof addOrderItemRequestSchema>;
+
+/** `GET /api/orders/:orderId/item-photos`: the photo of each variant of the order; a variant without one is absent. */
+export const orderItemPhotosResponseSchema = z.strictObject({ version: z.literal(1), photos: z.array(z.strictObject({ variantId: z.uuid(), url: z.url() })) });
+export type OrderItemPhotosResponse = z.infer<typeof orderItemPhotosResponseSchema>;
+
 export const editOrderItemsResponseSchema = z.strictObject({
   order: orderAggregateSchema, revisions: orderRevisionsSchema, applied: z.array(z.literal("items")), stockDue: orderStockDueSchema.nullable(),
 });

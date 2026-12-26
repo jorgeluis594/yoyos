@@ -23,7 +23,7 @@ import type { ListImageDependencies, ListImageFailure } from "@core/src/features
 import { z } from "zod";
 import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
-import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantPricing, searchSaleVariants } from "@core/src/features/products/infrastructure/order-stock";
+import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantPricing, searchPickerCatalog, searchSaleVariants, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { brightenDimPhoto } from "@core/src/features/products/infrastructure/product-matching/dim-photo";
@@ -90,6 +90,14 @@ export const listImages: ListImageDependencies = { resolve: resolveListImages, r
 /** The ids of these images that exist for the company (RLS), in one query. */
 export async function findImages(imageIds: readonly ImageId[]) {
   return map(await imageRepository.findMany(imageIds), (images) => new Set(images.map((image) => image.id as ImageId)) as ReadonlySet<ImageId>);
+}
+
+/** A photo is decorative: an image that does not resolve leaves the product without one and is reported with the others. */
+async function readPickerCatalog(query: PickerCatalogQuery) {
+  const found = await searchPickerCatalog(query);
+  if (!found.success) return found;
+  const resolved = await resolveImages(found.data.flatMap(({ imageId }) => imageId ? [imageId as ImageId] : []), listImages);
+  return ok(found.data.map(({ product, imageId }) => ({ ...product, photoUrl: (imageId && resolved.get(imageId as ImageId)) || null })));
 }
 
 export async function publishProductPhotosAdded(productId: ProductId) {
@@ -309,6 +317,8 @@ export const products = {
   catalogSearchReadiness: () => catalogSearchReadiness(readinessDependencies),
   /** Active variants of offered products (active and not hidden) with their stock: the buyer's cart and **Continuar**. */
   findOfferedVariants,
+  /** The picker view of the sale catalog (offered products only), by search or by product ids, each with the URL of its first photo. */
+  readPickerCatalog: (query: PickerCatalogQuery) => readPickerCatalog(query),
   /** Sale price and tiers of any variant of the company, active or not, in one statement; absent variants are simply missing. */
   findVariantPricing,
   /** The in-store sale's search by name or SKU, one row per sellable variant. */
