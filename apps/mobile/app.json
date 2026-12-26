@@ -7,6 +7,8 @@
     "icon": "./assets/images/icon.png",
     "scheme": "mobile",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": { "policy": "fingerprint" },
+    "extra": { "eas": { "projectId": "PENDING-EXPO-PROJECT-ID" } },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#F7F4EF",
