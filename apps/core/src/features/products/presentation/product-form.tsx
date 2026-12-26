@@ -240,7 +240,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const field = (key: keyof ProductFormValues) => {
     const error = fieldError(key);
     const stockHelp = key === "initialStock" && saved ? stockField?.help(draft.rows[0]?.id ?? null) : undefined;
-    const shared = { id: key, name: key, "aria-invalid": Boolean(error) || undefined, "aria-describedby": error ? `${key}-error` : undefined, value: values[key], onChange: (event: { target: { value: string } }) => setValues({ ...values, [key]: event.target.value }) };
+    const shared = { id: key, name: key, "aria-invalid": Boolean(error) || undefined, "aria-describedby": [error && `${key}-error`, stockHelp && `${key}-help`].filter(Boolean).join(" ") || undefined, value: values[key], onChange: (event: { target: { value: string } }) => setValues({ ...values, [key]: event.target.value }) };
     const numeric = key === "salePrice" || key === "purchasePrice" || key === "initialStock";
     return <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={key}>{labels[key]}{key === "name" || key === "salePrice" ? " *" : ""}</FieldLabel>
@@ -248,7 +248,7 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         : <Input ref={key === "salePrice" ? salePriceField : undefined} {...shared} disabled={key === "initialStock" && stockField?.readOnly} type={numeric ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : numeric ? "decimal" : undefined}
           step={key === "initialStock" ? "1" : numeric ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : numeric ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
       {error && <FieldError id={`${key}-error`}>{error}</FieldError>}
-      {stockHelp && <FieldDescription>{stockHelp}</FieldDescription>}
+      {stockHelp && <FieldDescription id={`${key}-help`}>{stockHelp}</FieldDescription>}
       {key === "salePrice" && <VolumePricesField tiers={tiers} salePrice={salePrice} currency={currency} review={mark?.count} onChange={setTiers} />}
     </Field>;
   };

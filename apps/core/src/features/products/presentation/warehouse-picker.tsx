@@ -35,11 +35,12 @@ export function WarehousePicker({ id, options, value, onChange, countedIds, disa
   const failed = countedIds !== undefined && stock?.failed === true;
   const failure = <><p>{t("warehouseStock.loadError")}</p>
     <Button type="button" variant="outline" size="sm" onClick={stock?.retry}>{t("warehouseStock.retry")}</Button></>;
-  return <div className="grid gap-2">
+  // The column does not grow with the name: a long one is cut with an ellipsis.
+  return <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
     <Combobox<Choice> items={choices} value={chosen} disabled={disabled} autoHighlight filter={matches}
       itemToStringLabel={nameOf} itemToStringValue={keyOf} isItemEqualToValue={sameChoice}
       onValueChange={(choice) => { if (choice && choice.id !== value) onChange(choice.id); }}>
-      <ComboboxTrigger id={id} aria-label={`${t("warehouseStock.warehouse")}: ${chosen?.name ?? t("warehouseStock.choose")}`} aria-describedby={failed ? errorId : undefined}>
+      <ComboboxTrigger id={id} className="gap-1 pr-2" aria-label={`${t("warehouseStock.warehouse")}: ${chosen?.name ?? t("warehouseStock.choose")}`} aria-describedby={failed ? errorId : undefined}>
         {chosen?.name ?? t("warehouseStock.choose")}</ComboboxTrigger>
       <ComboboxContent align="start" className="w-max max-w-[min(20rem,var(--available-width))] min-w-(--anchor-width) overflow-hidden">
         <ComboboxSearch aria-label={t("warehouseStock.search")} placeholder={t("warehouseStock.search")} />

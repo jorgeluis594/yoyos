@@ -66,6 +66,7 @@ function type(input: HTMLInputElement, value: string) {
 const press = (element: Element, key: string) => act(() => { element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
 const rowButton = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("li button[aria-label]")].find((candidate) => candidate.getAttribute("aria-label")!.startsWith(`Editar ${label},`))!;
 const openRow = (label: string) => click(rowButton(label));
+const descriptionOf = (field: HTMLElement) => (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
 const panelField = (key: string) => container.querySelector<HTMLInputElement>(`#panel-${key}`)!;
 const fieldOf = (input: HTMLInputElement) => input.closest("[data-slot=field]")!;
 const stockTotalText = () => [...container.querySelectorAll("div")].find((element) => element.firstElementChild?.textContent === "Stock total")?.lastElementChild?.textContent;
@@ -765,6 +766,7 @@ test("«Todos los almacenes» shows each sum read-only and says how to change it
   expect(panelField("stock").value).toBe("8");
   expect(panelField("stock").disabled).toBe(true);
   expect(container.textContent).toContain("Elige un almacén para cambiarlo");
+  expect(descriptionOf(panelField("stock"))).toBe("Elige un almacén para cambiarlo");
 });
 
 test("saving from «Todos los almacenes» writes no count and names no warehouse", async () => {

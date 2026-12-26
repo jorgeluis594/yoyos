@@ -96,6 +96,19 @@ export function VariantPanel(props: PanelProps) {
   return <SeveralPanel {...props} all={selection.kind === "all"} />;
 }
 
+/** The help under the stock takes the width of both columns, below stock and SKU: the dense grid still puts SKU beside the stock. */
+const fieldsGrid = "grid grid-flow-row-dense gap-4 gap-x-3 @[19rem]:grid-cols-2";
+const stockHelpId = "panel-stock-help";
+function StockHelp({ text, children }: Readonly<{ text: string; children?: ReactNode }>) {
+  return <div className="-mt-2 grid justify-items-start gap-2 @[19rem]:col-span-2">
+    <FieldDescription id={stockHelpId}>{text}</FieldDescription>
+    {children}
+  </div>;
+}
+
+/** The ids of what a screen reader adds to a field. */
+const describedBy = (...ids: readonly (string | false | undefined)[]) => ids.filter(Boolean).join(" ") || undefined;
+
 function PanelField({ id, label, error, help, children }: Readonly<{ id: string; label: string; error?: string; help?: ReactNode; children: ReactNode }>) {
   return <Field data-invalid={Boolean(error) || undefined}>
     <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -129,15 +142,16 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
   const errorOf = (key: Key) => (left.has(key) || stoppedSave) && !parse(key, texts[key]).ok ? invalidText(t, key)
     : cells[row.ref]?.[key] ?? (key === "salePrice" && mark ? salePriceBelowTierText(t, i18n.language, currency, mark) : undefined);
   const skuError = cells[row.ref]?.sku;
+  const stockHelp = stockField?.help(row.id);
   const field = (key: Key, text: string, extra?: ReactNode) => {
     const id = `panel-${key}`;
     const error = errorOf(key);
     return <PanelField id={id} label={text} error={error} help={extra}>
       <Input id={id} value={texts[key]} disabled={disabled || (key === "stock" && stockField?.readOnly)} onChange={(event) => change(key, event.target.value)} onBlur={() => setLeft(new Set([...left, key]))}
-        aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} data-tier-mark={key === "salePrice" && mark ? "" : undefined} {...inputProps[key]} />
+        aria-invalid={Boolean(error) || undefined} aria-describedby={describedBy(error && `${id}-error`, key === "stock" && stockHelp && stockHelpId)} data-tier-mark={key === "salePrice" && mark ? "" : undefined} {...inputProps[key]} />
     </PanelField>;
   };
-  const stockHelp = stockField?.help(row.id);
+  const movements = row.id !== null && <ViewMovementsLink variantId={row.id} />;
   function quitar() {
     edit((current) => { const next = removeRow(current, row.ref); return next.success ? next.data : current; });
     onRemoved();
@@ -149,13 +163,12 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
       {inactive && <p className="text-sm text-muted-foreground">{t("productEditor.panel.inactive")}</p>}
     </div>
     <PanelPhoto targets={[view]} field={photoField} editable={!inactive && !disabled} onApply={(photoId) => set({ photoId })} />
-    <div className="grid gap-4 gap-x-3 @[19rem]:grid-cols-2">
+    <div className={fieldsGrid}>
       {field("salePrice", `${t("productEditor.salePrice")} (${currency}) *`,
         <VolumePricesField tiers={row.volumePrices} salePrice={salePrice} currency={currency} subtitle={label} review={mark && salePrice !== null ? tiersAtOrAbove(salePrice, row.volumePrices) : undefined} onChange={(volumePrices) => set({ volumePrices })} />)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
-      {field("stock", stockField?.label ?? t("productEditor.stock"), <>
-        {stockHelp && <FieldDescription>{stockHelp}</FieldDescription>}
-        {row.id !== null && <ViewMovementsLink variantId={row.id} />}</>)}
+      {field("stock", stockField?.label ?? t("productEditor.stock"), !stockHelp && movements)}
+      {stockHelp && <StockHelp text={stockHelp}>{movements}</StockHelp>}
       <PanelField id="panel-sku" label={t("productEditor.sku")} error={skuError}>
         <Input id="panel-sku" value={sku} maxLength={100} disabled={disabled} aria-invalid={Boolean(skuError) || undefined} aria-describedby={skuError ? "panel-sku-error" : undefined} onChange={(event) => { setSku(event.target.value); set({ sku: event.target.value.trim() === "" ? null : event.target.value }); }} />
       </PanelField>
@@ -203,6 +216,7 @@ function SeveralPanel({ draft, targets, edit, currency, photoField, tableMarks, 
     setBefore({ ...before, [key]: undefined });
     inputs.current[key]?.focus();
   }
+  const stockHelp = stockField?.help(null);
   const field = (key: Key, text: string) => {
     const id = `panel-${key}`;
     const groups = groupValues(targets, (row: EditorRow) => row[key]);
@@ -218,11 +232,10 @@ function SeveralPanel({ draft, targets, edit, currency, photoField, tableMarks, 
       ? <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground"><span>{replacesText(t, i18n.language, previousGroups, format(key))}</span>
         <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => undo(key)}>{t("productEditor.undo")}</Button></p>
       : mixed && entry === undefined ? <FieldDescription>{valuesText(t, groups, format(key))}</FieldDescription> : null;
-    const stockHelp = key === "stock" ? stockField?.help(null) : undefined;
-    return <PanelField id={id} label={text} error={error} help={stockHelp ? <>{help}<FieldDescription>{stockHelp}</FieldDescription></> : help}>
+    return <PanelField id={id} label={text} error={error} help={help}>
       <Input ref={(element) => { inputs.current[key] = element; }} id={id} value={shown} placeholder={mixed ? t("productEditor.panel.several") : undefined} disabled={disabled || (key === "stock" && stockField?.readOnly)}
         onChange={(event) => change(key, event.target.value)} onBlur={() => setLeft(new Set([...left, key]))}
-        aria-invalid={Boolean(error) || undefined} aria-describedby={error ? `${id}-error` : undefined} data-tier-mark={key === "salePrice" && marked ? "" : undefined} {...inputProps[key]} />
+        aria-invalid={Boolean(error) || undefined} aria-describedby={describedBy(error && `${id}-error`, key === "stock" && stockHelp && stockHelpId)} data-tier-mark={key === "salePrice" && marked ? "" : undefined} {...inputProps[key]} />
     </PanelField>;
   };
   return <div className="grid gap-4">
@@ -232,10 +245,11 @@ function SeveralPanel({ draft, targets, edit, currency, photoField, tableMarks, 
       <p aria-live="polite" className="sr-only">{all ? t("productEditor.panel.editingAll") : t("productEditor.panel.editingMany", { count: targets.length })}</p>
     </div>
     <PanelPhoto targets={targets} field={photoField} editable={!disabled} onApply={(photoId) => edit((current) => applyBulk(current, refs, { photoId }).draft)} />
-    <div className="grid gap-4 gap-x-3 @[19rem]:grid-cols-2">
+    <div className={fieldsGrid}>
       {field("salePrice", `${t("productEditor.salePrice")} (${currency})`)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
       {field("stock", stockField?.label ?? t("productEditor.stock"))}
+      {stockHelp && <StockHelp text={stockHelp} />}
       <PanelField id="panel-sku" label={t("productEditor.sku")}>
         <Input id="panel-sku" value="" disabled placeholder={t("productEditor.panel.skuPerVariant")} />
       </PanelField>
