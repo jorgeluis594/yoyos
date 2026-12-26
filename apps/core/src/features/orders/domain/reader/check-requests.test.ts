@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { catalog, doubtfulPendingOf, pendingOf, productId, variantOf, type ProductKey } from "@core/src/features/orders/domain/chat-reading-fixtures";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
-import type { ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { checkRequests, checkShownPhoto, type CheckItem, type CheckSnapshot, type CheckedAction } from "@core/src/features/orders/domain/reader/check-requests";
 import { agreementOf, decideChange, riskOfChecked } from "@core/src/features/orders/domain/reader/decide";
 import type { ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, Quote, RequestRef } from "@core/src/features/orders/domain/reader/readings";
@@ -21,7 +21,7 @@ const quantity = (value: number, mode: "add" | "set" | "decrease") => ({ value, 
 const value = (text: string) => ({ attributeWords: null, valueWords: say(text) });
 const chosen = (key: ProductKey, values: { attribute: string; value: string }[] = []): ProductResolution =>
   ({ request: "R1" as RequestRef, kind: "chosen", productId: productId(key), values: values.map((entry) => ({ ...entry, quote: say(entry.value) })) });
-const pendingRef = (n: number, pending: ChatPending) => ({ ref: `Q${n}` as PendingRef, pending });
+const pendingRef = (n: number, pending: StoredChatPending) => ({ ref: `Q${n}` as PendingRef, pending });
 const only = (checked: readonly CheckedAction[]): CheckedAction => {
   expect(checked).toHaveLength(1);
   return checked[0]!;

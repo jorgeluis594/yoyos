@@ -1,4 +1,5 @@
 import type { OrderBilling } from "@shared/orders-billing";
+import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { err, ok } from "@shared/functional";
 import type { Currency, Money } from "@shared/money";
 import type { AppError, Result } from "@shared/result";
@@ -8,7 +9,7 @@ import type { TransactionEndingError } from "@core/src/shared/application/contai
 import type { BuyerData, OrderBuyer } from "@core/src/features/orders/domain/checkout";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId } from "@core/src/features/orders/domain/order";
-import { orderEdit, type CustomerRequired, type DeliveryEdit, type EditCustomerTarget, type OrderItemChanges, type OrderLineRequest, type OrderPart, type VariantNotFound } from "@core/src/features/orders/domain/order-edit";
+import { orderEdit, type CustomerRequired, type DeliveryEdit, type EditCustomerTarget, type OrderItemChanges, type OrderLineQuantity, type OrderLineRequest, type OrderPart, type VariantNotFound } from "@core/src/features/orders/domain/order-edit";
 import type { Customer, CustomerDelivery, CustomerId, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import { isEmptyContactCustomer, typedIdentityOf } from "@core/src/features/orders/domain/order-customer";
 import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
@@ -36,9 +37,15 @@ import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { describeOrderStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
 import { planItemsEdit, settleEditStock, writeItemsEdit, type EditVerdicts, type ItemsEditRecords, type PlannedItemsEdit } from "@core/src/features/orders/application/apply-items-edit";
 
+/** The id the client gives one addition from the order detail: a repeat of it adds nothing. */
+export type AdditionId = string & { readonly __brand: "AdditionId" };
+/** One product added from the order detail. It is turned into final lines under the order lock, so it carries no revision. */
+export type ItemAddition = Readonly<{ additionId: AdditionId; variantId: VariantId; quantity: OrderLineQuantity }>;
+type FinalItems = Readonly<{ base: OrderRevision; lines: readonly [OrderLineRequest, ...OrderLineRequest[]]; orderDiscount?: DiscountRequest }>;
+
 export type EditOrderInput = Readonly<{
   orderId: OrderId;
-  items?: Readonly<{ base: OrderRevision; lines: readonly [OrderLineRequest, ...OrderLineRequest[]]; orderDiscount?: DiscountRequest }>;
+  items?: FinalItems | Readonly<{ add: ItemAddition }>;
   /** `refuse` saves nothing when the edit loses the free delivery; absent or `accept` charges it. */
   freeDeliveryLoss?: "refuse" | "accept";
   /** `billing` absent leaves the stored billing data as it is; `favoritePaymentMethodId` absent leaves the customer's «Pago favorito» as it is, `null` removes it. */
@@ -72,6 +79,12 @@ export type EditOrderDependencies = Readonly<{
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, EditOrderError>>;
   /** Products capability: active variants only, one batched lookup. */
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], EditOrderError>>;
+  /** Products capability: sellable and not hidden. Only an addition reads it: a hidden product cannot be added from the order detail. */
+  findOfferedVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], EditOrderError>>;
+  /** Whether a line of the locked order already carries this addition. */
+  findAddition: (orderId: OrderId, companyId: CompanyId, additionId: AdditionId) => Promise<Result<boolean, EditOrderError>>;
+  /** Writes the addition on the line it created or raised. */
+  saveAddition: (orderId: OrderId, companyId: CompanyId, itemId: OrderItemId, additionId: AdditionId) => Promise<Result<null, EditOrderError>>;
   /** Products capability: sale price and tiers of any variant, read only for kept lines whose quantity is lowered. */
   findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, EditOrderError>>;
   resolveRatedDelivery: (selection: RatedDeliverySelection, access: OrderAccess, currency: Currency, expectedPrice: Money | null) => Promise<Result<ResolvedDelivery, EditOrderError>>;
@@ -249,8 +262,38 @@ export async function settleEditFreeDelivery(before: OrderAggregate, after: Orde
 }
 
 /** The parts that differ from the stored state, in the fixed order items, customer, delivery. */
-function pendingParts(order: OrderAggregate, input: EditOrderInput): OrderPart[] {
+function pendingParts(order: OrderAggregate, input: ResolvedEditInput): OrderPart[] {
   return (["items", "customer", "delivery"] as const).filter((part) => input[part] !== undefined && !orderEdit.isApplied(order, input, part));
+}
+
+type ResolvedEditInput = Omit<EditOrderInput, "items"> & Readonly<{ items?: FinalItems }>;
+type ResolvedAddition = Readonly<{ kind: "repeated" }> | Readonly<{ kind: "lines"; items: FinalItems }>;
+
+/**
+ * The final lines an addition asks for: the stored ones plus the new or increased one. A repeat of the addition is answered before anything else is
+ * looked at, so it succeeds also on an order that was locked meanwhile.
+ */
+async function resolveAddition(order: OrderAggregate, add: ItemAddition, deps: EditOrderDependencies): Promise<Result<ResolvedAddition, EditOrderError>> {
+  const applied = await deps.findAddition(order.id, order.companyId, add.additionId);
+  if (!applied.success) return applied;
+  if (applied.data) return ok({ kind: "repeated" });
+  const locked = orderEdit.checkLocks(order, new Set<OrderPart>(["items"]));
+  if (!locked.success) return locked;
+  const offered = await deps.findOfferedVariants([add.variantId]);
+  if (!offered.success) return offered;
+  if (!offered.data.some((variant) => variant.variantId === add.variantId)) return err({ code: "VARIANT_NOT_FOUND", message: "Variant is not available", variantId: add.variantId });
+  const stored: OrderLineRequest[] = order.items.map((item) => ({ variantId: item.variantId, quantity: item.quantity as number as OrderLineQuantity }));
+  const lines = stored.some((line) => line.variantId === add.variantId)
+    ? stored.map((line) => line.variantId === add.variantId ? { ...line, quantity: Math.min(line.quantity + add.quantity, maxOrderLineQuantity) as OrderLineQuantity } : line)
+    : [...stored, { variantId: add.variantId, quantity: add.quantity }];
+  const [first, ...rest] = lines;
+  return first ? ok({ kind: "lines", items: { base: orderRevisions(order).items, lines: [first, ...rest] } }) : err({ code: "INVALID_INPUT", message: "The order has no lines" });
+}
+
+/** The answer of a request that writes nothing on the order. */
+async function unchanged(order: OrderAggregate, deps: EditOrderDependencies): Promise<Result<EditedOrder, EditOrderError>> {
+  const described = await describeOrderStockDue([order], { readStock: deps.findVariantStock, inSnapshot: (read) => read() });
+  return described.success ? ok({ order, stockDue: described.data.get(order.id) ?? null, outcome: null, applied: [], repricedLines: 0, customerEvents: [] }) : described;
 }
 
 const itemsRecords = (deps: EditOrderDependencies): ItemsEditRecords<EditOrderError> => ({
@@ -287,7 +330,18 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     const order = found.data;
     if (!order) return err({ code: "ORDER_NOT_FOUND", message: "Order is not available" });
 
-    const parts = pendingParts(order, input);
+    const { items: requested, ...rest } = input;
+    const addition = requested && "add" in requested ? requested.add : null;
+    let items = requested && !("add" in requested) ? requested : undefined;
+    if (addition) {
+      const resolved = await resolveAddition(order, addition, deps);
+      if (!resolved.success) return resolved;
+      if (resolved.data.kind === "repeated") return unchanged(order, deps);
+      items = resolved.data.items;
+    }
+    const edit: ResolvedEditInput = { ...rest, ...items ? { items } : {} };
+
+    const parts = pendingParts(order, edit);
     if (parts.length === 0) {
       // Only the «Pago favorito» may differ: it goes on the order's customer and counts as a saved customer part.
       const favorite = await applyFavorite(order.customerId ?? null, input.customer, deps);
@@ -298,18 +352,18 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     }
     const locked = orderEdit.checkLocks(order, new Set(parts));
     if (!locked.success) return locked;
-    const required = parts.includes("customer") ? orderEdit.checkCustomerRequired(order, input) : ok(null);
+    const required = parts.includes("customer") ? orderEdit.checkCustomerRequired(order, edit) : ok(null);
     if (!required.success) return required;
 
     const revisions = orderRevisions(order);
-    const changedElsewhere = parts.filter((part) => input[part]?.base !== revisions[part]);
+    const changedElsewhere = parts.filter((part) => edit[part]?.base !== revisions[part]);
     const [firstChanged, ...otherChanged] = changedElsewhere;
     if (firstChanged) return err({ code: "ORDER_CHANGED", message: "The order changed since it was loaded", parts: [firstChanged, ...otherChanged] });
 
     let next = order;
     let planned: PlannedItemsEdit | null = null;
-    if (parts.includes("items") && input.items) {
-      const plan = await planItemsEdit(order, input.items.lines, deps, { author: { userId: access.userId, name: access.userName }, orderDiscount: input.items.orderDiscount });
+    if (parts.includes("items") && edit.items) {
+      const plan = await planItemsEdit(order, edit.items.lines, deps, { author: { userId: access.userId, name: access.userName }, orderDiscount: edit.items.orderDiscount });
       if (!plan.success) return refusedDiscount(order, access, plan.error, deps);
       const capped = await checkEditCap(order, plan.data.order, access, deps);
       if (!capped.success) return refusedDiscount(order, access, capped.error, deps);
@@ -368,6 +422,11 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       // With a delivery part the items are written as planned, under the stored delivery, and the delivery step writes what both settled.
       const saved = await writeItemsEdit(order, change ? planned : { ...planned, order: next }, itemsRecords(deps));
       if (!saved.success) return saved;
+      const line = addition && planned.order.items.find((item) => item.variantId === addition.variantId);
+      if (addition && line) {
+        const marked = await deps.saveAddition(order.id, order.companyId, line.id, addition.additionId);
+        if (!marked.success) return marked;
+      }
     }
     if (parts.includes("customer")) {
       const saved = await deps.saveOrderCustomer(order.id, order.companyId, next.buyer);

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ChatPending, ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending, ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { DoubtReason } from "@core/src/features/orders/domain/reader/decision";
@@ -10,7 +10,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const earlier = new Date("2026-10-31T10:00:00Z");
 const later = new Date("2026-10-31T10:05:00Z");
 const quantitySet: DoubtReason = { kind: "quantity_set", quantity: 3 as PositiveInteger };
-const pending = (over: Partial<ChatPending> = {}): ChatPending => ({ id: id(30) as ChatPendingId, subject: { kind: "variant", productId: id(21) as ProductId }, known: {},
+const pending = (over: Partial<StoredChatPending> = {}): StoredChatPending => ({ id: id(30) as ChatPendingId, subject: { kind: "variant", productId: id(21) as ProductId }, known: {},
   quantity: 3 as PositiveInteger, price: null, order: null, lastChangedAt: earlier, sourceMessageId: id(70) as ChatMessageId, requestId: id(30) as ChatPendingId,
   doubt: null, pointSince: earlier, acknowledgedAt: null, ...over });
 const doubted = pending({ doubt: { reason: quantitySet } });

@@ -1,7 +1,7 @@
 import type { Currency } from "@shared/money";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatMessageOutcome, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
-import { maxChatPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type PendingSubject } from "@core/src/features/orders/domain/chat-pendings";
+import { isRecognized, maxChatPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type RecognizedSubject, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { mentionedPriceOf, statedMoney, type MentionedPrice, type StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { CatalogItem } from "@core/src/features/products/domain/image-identification";
@@ -57,7 +57,7 @@ export type PendingAdd = Readonly<{ item: CatalogItem; quantity: PositiveInteger
 export type PendingStep = Readonly<{ set: ChatPendings; outcomes: readonly ChatMessageOutcome[]; adds: readonly PendingAdd[] }>;
 
 export type PendingDraft = Readonly<{
-  subject: PendingSubject;
+  subject: RecognizedSubject;
   known: KnownValues;
   quantity: number;
   price: PendingPrice | null;
@@ -119,13 +119,26 @@ export function draftPending(set: ChatPendings, draft: PendingDraft, env: Transi
     return stepOf(set, [{ kind: "quantity_above_limit", productId, identification: draft.identification }]);
   }
   const id = env.newPendingId();
-  const created: ChatPending = { id, subject: draft.subject, known: draft.known, quantity: draft.quantity as PositiveInteger, price: draft.price, order: null,
+  const created: StoredChatPending = { id, subject: draft.subject, known: draft.known, quantity: draft.quantity as PositiveInteger, price: draft.price, order: null,
     lastChangedAt: env.now, sourceMessageId: env.sourceMessageId, requestId: id,
     doubt: null, pointSince: env.now, acknowledgedAt: null };
   const problem: ChatMessageOutcome = draft.subject.kind === "product" ? { kind: "not_clear", productIds: draft.subject.candidates, silent: false }
     : { kind: draft.problem === "variant_not_available" ? "variant_not_available" : "variant_missing", productId: draft.subject.productId, identification: draft.identification };
   const limited = enforceLimit({ ...set, pendings: [...set.pendings, created] }, [id]);
   return stepOf(limited.set, [{ kind: "pending_created", pendingId: id }, problem, ...limited.outcomes]);
+}
+
+/** The quantity an unrecognized request keeps: what the buyer stated, 1 without one, never above this. */
+export const maxUnrecognizedQuantity = 9999;
+
+/** A photo or text that names a product core does not recognize: no product, no price and none of the buyer's words. An 11th ends the least recently changed one. */
+export function draftUnrecognized(set: ChatPendings, draft: Readonly<{ source: "photo" | "text"; quantity: number | null }>, env: TransitionEnv): PendingStep & Readonly<{ pendingId: ChatPendingId }> {
+  const id = env.newPendingId();
+  const stated = draft.quantity !== null && Number.isInteger(draft.quantity) && draft.quantity >= 1 ? draft.quantity : 1;
+  const created: ChatPending = { id, subject: { kind: "unrecognized", source: draft.source, asked: null }, known: {}, quantity: Math.min(stated, maxUnrecognizedQuantity) as PositiveInteger,
+    price: null, order: null, lastChangedAt: env.now, sourceMessageId: env.sourceMessageId, requestId: id, doubt: null, pointSince: env.now, acknowledgedAt: null };
+  const limited = enforceLimit({ ...set, pendings: [...set.pendings, created] }, [id]);
+  return { ...stepOf(limited.set, limited.outcomes), pendingId: id };
 }
 
 /** Keeps at most `maxChatPendings`: the least recently changed other pending ends silently. */
@@ -146,7 +159,7 @@ function enforceLimit(set: ChatPendings, keep: readonly ChatPendingId[]): Readon
  * or stay as a pending, and the units the answer does not cover stay as the remainder.
  */
 export function advancePending(set: ChatPendings, request: AdvanceRequest, env: TransitionEnv): PendingStep {
-  const pending = set.pendings.find((candidate) => candidate.id === request.pendingId);
+  const pending = set.pendings.filter(isRecognized).find((candidate) => candidate.id === request.pendingId);
   if (!pending) return stepOf(set);
   const { product } = request;
   if (!product?.sellable) {
@@ -160,7 +173,7 @@ export function advancePending(set: ChatPendings, request: AdvanceRequest, env: 
   const stated = request.price ? pendingPriceOf(request.price, covered, product) : null;
   const price = stated ?? pending.price;
   if (resolution.kind === "resolved") return completePending(set, pending, request, resolution.item, covered, partial, price, env);
-  const subject: PendingSubject = { kind: "variant", productId: request.productId };
+  const subject: RecognizedSubject = { kind: "variant", productId: request.productId };
   const changed: ChatPending = { ...pending, subject, known: resolution.known, quantity: covered as PositiveInteger, price, lastChangedAt: env.now };
   const notOffered: ChatMessageOutcome[] = resolution.kind === "not_offered" ? [{ kind: "variant_not_available", productId: request.productId, identification: request.identification }] : [];
   if (!partial) return stepOf({ ...set, pendings: replace(set, changed) }, [{ kind: "pending_updated", pendingId: pending.id }, ...notOffered]);
@@ -195,7 +208,7 @@ export type PendingQuantityChange = Readonly<{ pendingId: ChatPendingId; mode: "
  * below 0 or above the item limit changes nothing and reports why. No notice on success.
  */
 export function changePendingQuantity(set: ChatPendings, change: PendingQuantityChange, env: TransitionEnv): PendingStep {
-  const pending = set.pendings.find((candidate) => candidate.id === change.pendingId);
+  const pending = set.pendings.filter(isRecognized).find((candidate) => candidate.id === change.pendingId);
   if (!pending) return stepOf(set);
   const quantity = change.mode === "set" ? change.quantity : change.mode === "increase" ? pending.quantity + change.quantity : pending.quantity - change.quantity;
   if (quantity < 0) return stepOf(set, [{ kind: "invalid_action", orderId: null, reason: "quantity_below_zero" }]);

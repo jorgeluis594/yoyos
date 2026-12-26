@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import { maxChatPendings, type ChatPending, type ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
+import { maxChatPendings, type StoredChatPending, type ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { diffMessageChanges, isMarked, lineSnapshotSchema, nextVerdict, undoability, undoPlan, type ChangeSeq, type LineSnapshot, type OrderItemChange, type OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId, OrderItem, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -41,7 +41,7 @@ const orderOf = (items: readonly OrderItem[], overrides: Partial<OrderAggregate>
     itemsTotal: money(total), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(total), ...overrides } as OrderAggregate;
 };
 
-const pendingOf = (n: number, lastChangedMinutes: number, overrides: Partial<ChatPending> = {}): ChatPending => ({ id: id(300 + n) as ChatPendingId,
+const pendingOf = (n: number, lastChangedMinutes: number, overrides: Partial<StoredChatPending> = {}): StoredChatPending => ({ id: id(300 + n) as ChatPendingId,
   subject: { kind: "variant", productId: id(400 + n) as ProductId }, known: {}, quantity: 1 as PositiveInteger, price: null, order: null, lastChangedAt: minutes(lastChangedMinutes),
   sourceMessageId: id(500 + n) as ChatMessageId, requestId: id(300 + n) as ChatPendingId, doubt: null, pointSince: minutes(lastChangedMinutes), acknowledgedAt: null, ...overrides });
 
@@ -118,9 +118,9 @@ describe("isMarked", () => {
 
 describe("undoability and undoPlan", () => {
   const limits = { pendingTtlMs: 24 * 3600_000 };
-  const message = (changes: readonly OrderItemChange[], pendingsBefore: readonly ChatPending[] = [], pendingsAfter: readonly ChatPending[] = []) =>
+  const message = (changes: readonly OrderItemChange[], pendingsBefore: readonly StoredChatPending[] = [], pendingsAfter: readonly StoredChatPending[] = []) =>
     ({ messageId: messageA, changes, pendingsBefore, pendingsAfter });
-  const check = (input: { order: OrderAggregate; changes: readonly OrderItemChange[]; pendings?: readonly ChatPending[]; before?: readonly ChatPending[]; after?: readonly ChatPending[];
+  const check = (input: { order: OrderAggregate; changes: readonly OrderItemChange[]; pendings?: readonly StoredChatPending[]; before?: readonly StoredChatPending[]; after?: readonly StoredChatPending[];
     later?: readonly OrderItemChange[]; sellableItems?: readonly OrderItem[] }) =>
     undoability({ order: input.order, message: message(input.changes, input.before, input.after), pendings: input.pendings ?? [], laterChanges: input.later ?? [],
       sellable: (input.sellableItems ?? []).map(sellable) });

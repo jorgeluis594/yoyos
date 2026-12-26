@@ -42,6 +42,9 @@ import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastruc
 import { branches } from "@core/src/features/branches/composition";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, noChatMemory, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
+import { deleteUnrecognizedPendings, findAnsweredUnrecognizedForUpdate, markUnrecognizedAnswered } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
+import { findLiveResolutions, markResolutionRepeated } from "@core/src/features/orders/infrastructure/pending-resolution-repository";
+import { hasOutgoingMessageBetween } from "@core/src/features/chats/composition";
 import { createChatReaderFromEnv } from "@core/src/features/orders/infrastructure/chat-reader-from-env";
 import { readChatMessageLimits } from "@core/src/features/orders/infrastructure/chat-message-limits-env";
 import type { ChatPending, ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
@@ -212,6 +215,12 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     findChatPendings,
     findChatPendingsForUpdate,
     findChatMemory,
+    findAnsweredUnrecognizedForUpdate,
+    deleteUnrecognizedPendings,
+    markUnrecognizedAnswered,
+    hasOutgoingMessageBetween,
+    findLiveResolutions,
+    markResolutionRepeated,
     saveChatPendings,
     findRecentPhotoProducts: async () => ok([]),
     recordCaseResolution: async () => ok(null),

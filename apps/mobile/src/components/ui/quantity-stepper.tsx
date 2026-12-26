@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { Platform, Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
 import { Input } from "@mobile/components/ui/input";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../docs/design-tokens.json";
 
@@ -39,7 +39,7 @@ export function QuantityStepper({ value, onChange, disabled, min = 0, max = Numb
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !enabled }} disabled={!enabled}
       onPress={() => onChange(next())}
       style={({ pressed }) => [styles.step, { backgroundColor: pressed ? theme.accent : theme.secondary, opacity: enabled ? 1 : 0.5 }]}>
-      <SymbolView name={icon} size={tokens.sizing.iconAction} tintColor={theme.secondaryForeground} />
+      <ScaledSymbol name={icon} size={tokens.sizing.iconAction} tintColor={theme.secondaryForeground} />
     </Pressable>;
   return <View style={styles.row}>
     {step(decreaseLabel, canDecrease, () => String((current ?? blank) - 1), { ios: "minus", android: "remove" })}

@@ -20,6 +20,8 @@ async function fixture() {
   return { companyId, chatId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.chatPendings.deleteMany();
+      await prisma.unrecognizedPending.deleteMany();
+      await prisma.chatMessage.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
@@ -125,6 +127,31 @@ test("rejects a stored photo memory that fails its schema as invalid stored data
     await withTenantIsolation(f.companyId, async () => {
       await prisma.chatPendings.create({ data: { chatId: f.chatId, pendings: [], readyRemembered: false, lastIncomingPhoto: { left: { kind: "other" } }, updatedAt: new Date() } });
       expect(await findChatMemory(f.chatId)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("saving or deleting the pendings row keeps the unrecognized ones", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const messageId = randomUUID() as ChatMessageId;
+      await prisma.chatMessage.create({ data: { id: messageId, chatId: f.chatId, externalId: messageId, whatsappMessageId: messageId, direction: "incoming", source: "contact", type: "text", text: "x",
+        uploadedByUserId: (await systemPrisma.user.findFirstOrThrow({ where: { companyId: f.companyId } })).id, sentAt: new Date(), receivedAt: new Date() } });
+      const id = randomUUID() as ChatPendingId;
+      const unrecognized: ChatPending = { ...variantPending, id, requestId: id, subject: { kind: "unrecognized", source: "photo", asked: null }, known: {}, price: null, sourceMessageId: messageId };
+      const set: ChatPendings = { pendings: [variantPending, unrecognized], readyRemembered: false };
+      expect(await withinTransaction(() => saveChatPendings(f.chatId, set))).toMatchObject({ success: true });
+      expect(await findChatPendings(f.chatId)).toEqual({ success: true, data: set });
+      expect((await prisma.chatPendings.findFirstOrThrow()).pendings).toHaveLength(1);
+      // Only the unrecognized one is left: the row goes away and the product stays.
+      expect(await withinTransaction(() => saveChatPendings(f.chatId, { pendings: [unrecognized], readyRemembered: false }))).toMatchObject({ success: true });
+      expect(await prisma.chatPendings.count()).toBe(0);
+      expect(await findChatPendings(f.chatId)).toEqual({ success: true, data: { pendings: [unrecognized], readyRemembered: false } });
+      // The previous version deletes the row without knowing the other table.
+      await withinTransaction(() => saveChatPendings(f.chatId, set));
+      await prisma.chatPendings.deleteMany();
+      expect(await findChatPendings(f.chatId)).toEqual({ success: true, data: { pendings: [unrecognized], readyRemembered: false } });
     });
   } finally { await f.cleanup(); }
 });

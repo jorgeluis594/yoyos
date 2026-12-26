@@ -57,7 +57,7 @@ describe("pointsOfOrder", () => {
 
 describe("reviewStatus", () => {
   const status = (order: OrderAggregate, changes: OrderItemChange[], points: ChatPending[] = [], hasPreviousReview = false) =>
-    reviewStatus({ order, unreviewed: changes, points: points.map((pending) => ({ ...describePoint(), key: { pendingId: pending.id, since: pending.pointSince }, kind: "variant_missing", quantity: pending.quantity,
+    reviewStatus({ order, unreviewed: changes, points: points.map((pending) => ({ ...describePoint(), key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: "variant_missing", quantity: pending.quantity,
       doubt: pending.doubt?.reason ?? null, acknowledged: (pending.acknowledgedAt?.getTime() ?? -1) >= pending.pointSince.getTime() })), hasPreviousReview });
   const polo = itemOf(3, "Polo", 2);
 

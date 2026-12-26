@@ -145,7 +145,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     if (!savedReview.success) return savedReview;
     const marked = await deps.markChangesReviewed(order.id, input.reviewId, input.loaded.changeIds, now);
     if (!marked.success) return marked;
-    const acknowledged = stored.data.pendings.map((pending) => (points.includes(pending) && input.loaded.points.some((key) => samePoint(pending, key)) ? { ...pending, acknowledgedAt: now } : pending));
+    const acknowledged = stored.data.pendings.map((pending) => ((points as readonly ChatPending[]).includes(pending) && input.loaded.points.some((key) => samePoint(pending, key)) ? { ...pending, acknowledgedAt: now } : pending));
     if (acknowledged.some((pending, index) => pending !== stored.data.pendings[index])) {
       const savedPendings = await deps.saveChatPendings(order.chatId, { ...stored.data, pendings: acknowledged });
       if (!savedPendings.success) return savedPendings;

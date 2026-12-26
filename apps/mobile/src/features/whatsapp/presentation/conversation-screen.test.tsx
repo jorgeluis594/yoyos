@@ -42,6 +42,8 @@ let mockCompany = "c1";
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mockPush, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; } }));
 jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => mockCanConfigure }));
+// The action over a chat is tested in pending-action.test.tsx; this core has no products to resolve.
+jest.mock("@mobile/features/orders/composition", () => ({ orders: {} }));
 // The review itself is tested with the order detail; here it only confirms or closes.
 jest.mock("@mobile/features/orders/ui-composition", () => {
   const { Text } = jest.requireActual("react-native");

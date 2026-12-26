@@ -52,6 +52,14 @@ export function findMessageChats(messageIds: readonly ChatMessageId[]): Promise<
   });
 }
 
+/** When the buyer or the seller sent each message: the time the phone gave it, else the time it arrived. */
+export function findMessageTimes(messageIds: readonly ChatMessageId[]): Promise<Result<ReadonlyMap<ChatMessageId, Date>, PersistenceError>> {
+  return read("unable_to_find_message_times", async () => {
+    const rows = await prisma.chatMessage.findMany({ where: { companyId: getCompanyId(), id: { in: [...messageIds] } }, select: { id: true, sentAt: true, receivedAt: true } });
+    return ok(new Map(rows.map((row) => [row.id as ChatMessageId, row.sentAt ?? row.receivedAt])));
+  }) as Promise<Result<ReadonlyMap<ChatMessageId, Date>, PersistenceError>>;
+}
+
 export function findChatQuestionStates(chatIds: readonly ChatId[]): Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>> {
   return read("unable_to_find_chat_question_states", async () => {
     const rows = await prisma.chatPendings.findMany({ where: { companyId: getCompanyId(), chatId: { in: [...chatIds] } }, select: { chatId: true, pendings: true, readyRemembered: true, lastRequestAt: true } });

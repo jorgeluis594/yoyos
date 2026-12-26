@@ -9,7 +9,8 @@ const lineJson = ({ itemId, variantId, productName, variantAttributes, sku, quan
   ({ itemId, variantId, productName, variantAttributes, sku, quantity, unitPrice, mentionedPrice: mentionedPrice ?? null, position });
 
 /** `discounts` says that the client reads them (`x-order-discounts`); without it only what an installed app parses is answered. */
-export type ReviewJsonOptions = Readonly<{ discounts: boolean }>;
+/** `chatPendings` says that the client reads the message of each point (`x-chat-pendings`). */
+export type ReviewJsonOptions = Readonly<{ discounts: boolean; chatPendings?: boolean }>;
 
 /** For an installed app the removed discounts are told as what happened to the line that says so. */
 function installedReason(change: OrderItemChange): DoubtReason {
@@ -44,7 +45,7 @@ export function toOrderReviewJson(projection: OrderReviewProjection, options: Re
     status: projection.status,
     doubtful: projection.doubtful.map(({ change, quote }) => ({ change: changeJson(change, options), quote })),
     points: projection.points.map((point) => ({ pendingId: point.key.pendingId, since: point.key.since.toISOString(), kind: point.kind, product: point.product, quantity: point.quantity,
-      missing: point.missing, doubt: point.doubt, acknowledged: point.acknowledged, question: suggestedQuestionText(point.question) })),
+      missing: point.missing, doubt: point.doubt, acknowledged: point.acknowledged, question: suggestedQuestionText(point.question), ...options.chatPendings ? { messageId: point.messageId } : {} })),
     products: projection.products,
     removedSinceLastReview: projection.removedSinceLastReview.map(lineJson),
     messageRows: projection.messageRows.map((row) => ({ messageId: row.messageId, at: row.at.toISOString(), changes: changes(row.changes),

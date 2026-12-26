@@ -17,7 +17,7 @@ import { baseOf, emptyProductForm, isVolumeRefusal, productErrors, rowErrors, un
 import { editorErrorsOf, errorSummary, rowErrorCount } from "./product-editor-messages";
 import { editorSummary } from "./product-editor-summary";
 import { noEditorErrors, useProductEditor } from "./product-editor-state";
-import { isOnline } from "./is-online";
+import { isOnline } from "@mobile/shared/infrastructure/is-online";
 import { productPath, volumePricesHref } from "./product-routes";
 import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";

@@ -277,12 +277,16 @@ export const listOrdersSchema = z.strictObject({
 export type ListOrdersRequest = z.infer<typeof listOrdersSchema>;
 export const orderSummarySchema = orderSchema.pick({ number: true, id: true, completedAt: true, buyer: true, source: true, sellerId: true, currency: true, total: true });
 export const listOrdersResponseSchema = z.strictObject({ items: z.array(orderSummarySchema), page: z.number().int().positive(), pageSize: z.literal(20), total: z.number().int().nonnegative() });
-export const orderCatalogSchema = z.array(z.strictObject({ id: z.uuid(), name: z.string(), currency: z.enum(currencies),
+export const orderCatalogProductSchema = z.strictObject({ id: z.uuid(), name: z.string(), currency: z.enum(currencies),
   variants: z.array(z.strictObject({ id: z.uuid(), attributes: z.record(z.string(), z.string()), sku: z.string().nullable(), price: z.number().positive(), stock: z.number().int().nonnegative().safe(),
     // Bare numbers in the product's currency, as `price`; sorted by minQuantity, empty when the variant has no tiers.
     volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: z.number().positive() })) })),
   /** The product's active promotions, sent only to a client that reads discounts; the prices above are then the regular ones. */
-  promotions: z.array(promotionSchema).optional() }));
+  promotions: z.array(promotionSchema).optional() });
+export const orderCatalogSchema = z.array(orderCatalogProductSchema);
+/** A product of the picker of the app (`view=picker`): the catalog product with its photo. */
+export const pickerProductSchema = orderCatalogProductSchema.extend({ photoUrl: z.url().nullable() });
+export const pickerCatalogSchema = z.array(pickerProductSchema);
 /** `GET /api/orders/variant-prices?variantIds=a,b`: 1 to maxOrderLines distinct UUIDs, comma separated. */
 export const variantPricesQuerySchema = z.strictObject({ variantIds: z.string().transform((value) => value.split(","))
   .pipe(z.array(z.uuid()).min(1).max(maxOrderLines).refine((values) => new Set(values).size === values.length)) });

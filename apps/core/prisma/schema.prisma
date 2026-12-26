@@ -41,6 +41,8 @@ model User {
   warehouseAssignments WarehouseAssignment[]
   accountSignup        AccountSignup?
 
+  pendingResolutions PendingResolution[]
+
   @@unique([companyId, id])
   @@map("user")
 }
@@ -239,6 +241,8 @@ model Company {
   documentSeries             DocumentSeries[]
   taxSubmissions             TaxSubmission[]
   taxSubmissionXmls          TaxSubmissionXml[]
+  unrecognizedPendings       UnrecognizedPending[]
+  pendingResolutions         PendingResolution[]
 }
 
 model DeliveryZone {
@@ -931,6 +935,9 @@ model Chat {
   orders          Order[]
   pendings        ChatPendings?
 
+  unrecognizedPendings UnrecognizedPending[]
+  pendingResolutions   PendingResolution[]
+
   @@unique([companyId, id])
   @@unique([companyId, contactId])
   @@index([companyId, firstIncomingAt])
@@ -965,6 +972,9 @@ model ChatMessage {
   trace                 MessageTrace?
   screenshotCase        ScreenshotCase?
   maskedText            MessageMaskedText?
+
+  unrecognizedPendings UnrecognizedPending[]
+  pendingResolutions   PendingResolution[]
 
   @@unique([companyId, id])
   @@unique([companyId, chatId, whatsappMessageId])
@@ -1037,6 +1047,9 @@ model Order {
   billing               Json?
   saleDocuments         SaleDocument[]
 
+  unrecognizedPendings UnrecognizedPending[]
+  pendingResolutions   PendingResolution[]
+
   @@unique([companyId, id])
   @@unique([companyId, number])
   @@unique([companyId, createdAt, id])
@@ -1102,6 +1115,8 @@ model OrderItem {
   orderCreatedAt        DateTime
   /// Units of this line already taken out of the variant's stock; the cancellation returns exactly this. It is at most `quantity` once an edit settles, but there is no CHECK (deducted <= quantity): while an edit runs `quantity` is lowered before the stock listener returns the difference, so the row is briefly above it.
   stockDeductedQuantity BigInt         @default(0)
+  /// The `additionId` of the last addition from the order detail that created or raised the line.
+  lastAdditionId        String?        @db.Uuid
 
   @@unique([companyId, orderId, variantId])
   @@index([companyId, variantId, orderCreatedAt, orderId])
@@ -1131,6 +1146,8 @@ model ChatPendings {
   lastIncomingPhoto Json?
   /// The last message read with intent `requests`.
   lastRequestAt     DateTime? @db.Timestamptz(3)
+  /// The last «Preguntar» that saved (a `PendingAsk`); one per chat.
+  lastAsk           Json?
   updatedAt         DateTime  @db.Timestamptz(3)
 
   @@id([companyId, chatId])
@@ -1450,6 +1467,9 @@ model OrderItemChange {
   order          Order                   @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
   messageId      String                  @db.Uuid
   message        ChatMessage             @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// The seller's choice that made the change; `messageId` stays the buyer's source message.
+  resolutionId   String?                 @db.Uuid
+  resolution     PendingResolution?      @relation(fields: [companyId, resolutionId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
   position       Int
   /// Per order, assigned under the order lock as the previous highest plus one.
   seq            Int
@@ -1472,6 +1492,8 @@ model OrderItemChange {
   @@unique([companyId, orderId, seq])
   @@index([companyId, orderId, createdAt])
   @@index([companyId, reviewId])
+  // Built in SQL as (companyId, resolutionId) WHERE resolutionId IS NOT NULL; Prisma cannot declare the WHERE, so it is a plain index here.
+  @@index([companyId, resolutionId])
 }
 
 model OrderReview {
@@ -1906,4 +1928,75 @@ model AccountSignup {
 model AccountSignupDay {
   day      DateTime @id @db.Date
   requests Int
+}
+
+enum UnrecognizedSource {
+  photo
+  text
+}
+
+enum PendingResolutionKind {
+  added
+  declined
+}
+
+/// A photo or text that asks for a product core does not recognize, as a pending of its chat. A row with `answeredByMessageId` is no longer to be resolved; it is kept so that undoing that message can return it.
+model UnrecognizedPending {
+  companyId           String             @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company             Company            @relation(fields: [companyId], references: [id])
+  id                  String             @db.Uuid
+  chatId              String             @db.Uuid
+  chat                Chat               @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  messageId           String             @db.Uuid
+  message             ChatMessage        @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  source              UnrecognizedSource
+  quantity            Int
+  orderId             String?            @db.Uuid
+  order               Order?             @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  attachedAt          DateTime?          @db.Timestamptz(3)
+  lastChangedAt       DateTime           @db.Timestamptz(3)
+  createdAt           DateTime           @db.Timestamptz(3)
+  askId               String?            @db.Uuid
+  askedAt             DateTime?          @db.Timestamptz(3)
+  answeredByMessageId String?            @db.Uuid
+
+  @@id([companyId, id])
+  @@index([companyId, chatId])
+}
+
+/// One product a person added or declined from the chat.
+model PendingResolution {
+  companyId       String                @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company               @relation(fields: [companyId], references: [id])
+  id              String                @db.Uuid
+  chatId          String                @db.Uuid
+  chat            Chat                  @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  messageId       String                @db.Uuid
+  message         ChatMessage           @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// No foreign key: pendings live in JSON.
+  pendingId       String                @db.Uuid
+  kind            PendingResolutionKind
+  orderId         String?               @db.Uuid
+  order           Order?                @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  createdOrder    Boolean               @default(false)
+  /// The added product (`resolvedItemSchema`).
+  item            Json?
+  /// The products of a declined pending, so a buyer message does not read the snapshots.
+  productIds      String[]              @default([]) @db.Uuid
+  pendingsBefore  Json
+  pendingsAfter   Json
+  readyBefore     Boolean
+  discountsBefore Json?
+  userId          String
+  user            User                  @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  createdAt       DateTime              @db.Timestamptz(3)
+  repeatedAt      DateTime?             @db.Timestamptz(3)
+  undoneAt        DateTime?             @db.Timestamptz(3)
+  itemChanges     OrderItemChange[]
+
+  @@id([companyId, id])
+  // A partial unique index on (companyId, pendingId) WHERE undoneAt IS NULL lives in the SQL migration.
+  @@index([companyId, chatId, createdAt])
+  @@index([companyId, messageId])
+  @@index([companyId, orderId])
 }

@@ -1,5 +1,5 @@
 import type { ChatReadingContext, ReadingProduct } from "@core/src/features/orders/domain/chat-reading";
-import type { ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import type { ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -10,7 +10,7 @@ export type ShownProduct = Readonly<{ productId: ProductId; preselectedVariantId
 
 export type ProductSelectionInput = Readonly<{
   shown: readonly ShownProduct[];
-  pendings: readonly ChatPending[];
+  pendings: readonly StoredChatPending[];
   /** Products of the listed items, in item order. */
   itemProductIds: readonly ProductId[];
   /** Products whose name matches the text, best first. */
@@ -39,7 +39,7 @@ export type ReadingContextInput = Readonly<{
   kind: ChatReadingContext["kind"];
   text: string | null;
   target: ChatOrderTarget;
-  pendings: readonly ChatPending[];
+  pendings: readonly StoredChatPending[];
   shown: readonly ShownProduct[];
   /** The ids asked for, in priority order; the refs follow this order. */
   productIds: readonly ProductId[];
