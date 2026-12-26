@@ -30,7 +30,7 @@ export const inStoreSaleTextsEs = {
   },
   charge: {
     title: "Cobrar {{total}}", payment: "Pago", method: "Medio de cobro", amount: "Monto", received: "Recibido",
-    change: "Vuelto", exact: "Exacto", back: "Volver a la venta", addRow: "Agregar otro medio", removeRow: "Quitar este pago", missing: "Faltan {{amount}}", over: "Sobran {{amount}}",
+    change: "Vuelto", exact: "Exacto", back: "Volver a la venta", addRow: "Agregar otro medio", removeRow: "Quitar este pago", missing: "Faltan {{amount}}", over: "Sobran {{amount}}", emptyAmount: "Escribe el monto de cada pago.",
     confirm: "Confirmar cobro", charging: "Cobrando…", issuing: "Emitiendo comprobante…",
     invalidAmount: "Escribe un importe mayor a 0 con hasta 2 decimales.", shortReceived: "Lo recibido no cubre {{amount}}.",
     loadingMethods: "Cargando medios de cobro…", methodsFailed: "No pudimos cargar los medios de cobro.", retryMethods: "Reintentar",
@@ -104,7 +104,7 @@ export const inStoreSaleTextsPt: typeof inStoreSaleTextsEs = {
   },
   charge: {
     title: "Cobrar {{total}}", payment: "Pagamento", method: "Meio de cobrança", amount: "Valor", received: "Recebido",
-    change: "Troco", exact: "Exato", back: "Voltar para a venda", addRow: "Adicionar outro meio", removeRow: "Remover este pagamento", missing: "Faltam {{amount}}", over: "Sobram {{amount}}",
+    change: "Troco", exact: "Exato", back: "Voltar para a venda", addRow: "Adicionar outro meio", removeRow: "Remover este pagamento", missing: "Faltam {{amount}}", over: "Sobram {{amount}}", emptyAmount: "Digite o valor de cada pagamento.",
     confirm: "Confirmar cobrança", charging: "Cobrando…", issuing: "Emitindo comprovante…",
     invalidAmount: "Digite um valor maior que 0 com até 2 casas decimais.", shortReceived: "O valor recebido não cobre {{amount}}.",
     loadingMethods: "Carregando meios de cobrança…", methodsFailed: "Não foi possível carregar os meios de cobrança.", retryMethods: "Tentar novamente",

@@ -74,7 +74,7 @@ export function SaleCatalog({ text: typed, branchId, units, openProductId, onPro
           <ProductCard product={product} count={units.get(product.productId) ?? 0} open={product.productId === openProductId} onProduct={choose} /></li>)}
       </ul> : catalog.isError ? <div role="alert" className="flex flex-col items-start gap-3">
         <p>{t("inStoreSale.catalog.failed")}</p>
-        <Button type="button" variant="outline" onClick={() => void catalog.refetch()}>{t("inStoreSale.catalog.retry")}</Button>
+        <Button type="button" variant="outline" className="min-h-touch" onClick={() => void catalog.refetch()}>{t("inStoreSale.catalog.retry")}</Button>
       </div> : <div role="status" aria-label={t("inStoreSale.catalog.loading")} className={cards}>
         {Array.from({ length: 10 }, (_, index) => <Skeleton key={index} className="h-58" />)}
       </div>}
@@ -82,7 +82,7 @@ export function SaleCatalog({ text: typed, branchId, units, openProductId, onPro
         {text ? t("inStoreSale.catalog.notFound", { query: text }) : t("inStoreSale.catalog.empty")}</p>}
       {isFetchNextPageError && <div role="alert" className="flex flex-wrap items-center gap-3 py-4">
         <span>{t("inStoreSale.catalog.failed")}</span>
-        <Button type="button" variant="outline" onClick={() => void fetchNextPage()}>{t("inStoreSale.catalog.retry")}</Button>
+        <Button type="button" variant="outline" className="min-h-touch" onClick={() => void fetchNextPage()}>{t("inStoreSale.catalog.retry")}</Button>
       </div>}
       <div ref={end} />
     </div>

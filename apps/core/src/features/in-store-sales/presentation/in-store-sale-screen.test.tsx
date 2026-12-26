@@ -685,3 +685,59 @@ test("Nueva venta goes back to the catalog", async () => {
   expect(text()).not.toContain("Venta #1042 cobrada");
   await vi.waitFor(() => expect(card(1)).not.toBeNull());
 });
+
+test("a second payment left empty by the first says what is missing to confirm", async () => {
+  await mount();
+  await openCharge();
+  await click(button("Agregar otro medio"));
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+  expect(text()).toContain("Escribe el monto de cada pago.");
+  await type("amount", "20");
+  expect(text()).not.toContain("Escribe el monto de cada pago.");
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+});
+
+test("in Portuguese the amounts are written with a comma, and a typed comma counts", async () => {
+  await mount();
+  await openCharge();
+  await act(async () => { await i18n.changeLanguage("pt"); });
+  try {
+    expect(field("received").placeholder).toBe("59,00");
+    await type("received", "100,50");
+    expect(text()).toContain("Troco PEN 41,50");
+    await click(button("PEN 100"));
+    expect(field("received").value).toBe("100,00");
+    await click(button("Adicionar outro meio"));
+    await type("amount", "20,5");
+    expect([...document.body.querySelectorAll<HTMLInputElement>('input[name="amount"]')].map((input) => input.value)).toEqual(["20,5", "38,50"]);
+  } finally { await act(async () => { await i18n.changeLanguage("es"); }); }
+});
+
+const lineIds = () => [...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant);
+
+test("a scan with the options box open adds its product and closes the box", async () => {
+  const size = (n: number, Talla: string) => ({ ...variant(n, "Polo", 59), productId: uuid(101), variantAttributes: { Talla } });
+  await mount({ search: async () => json({ next: null, categories: [], products: [{ productId: uuid(101), name: "Polo", imageUrl: null,
+    options: [{ name: "Talla", values: ["S", "M"] }], variants: [size(1, "S"), size(4, "M")] }] }) });
+  await vi.waitFor(() => expect(card(1)).not.toBeNull());
+  await click(card(1));
+  await vi.waitFor(() => expect(document.querySelector("[data-variant-cell]")).not.toBeNull());
+  await scan("GORRA");
+  await vi.waitFor(() => expect(lineIds()).toEqual([uuid(2)]));
+  expect(document.querySelector("[data-variant-cell]")).toBeNull();
+});
+
+test("a scan with the sale opened on a phone adds its product on top and leaves the sale open", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: !query.includes("min-width"), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  await mount();
+  await scan("POLO");
+  await vi.waitFor(() => expect(text()).toContain("1 producto"));
+  await click(button("1 producto"));
+  await vi.waitFor(() => expect(lineIds()).toEqual([uuid(1)]));
+  await scan("GORRA");
+  await vi.waitFor(() => expect(lineIds()).toEqual([uuid(2), uuid(1)]));
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await scan("XXXX1");
+  await vi.waitFor(() => expect(text()).toContain("No existe un producto con el código XXXX1."));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

@@ -51,7 +51,7 @@ export function SaleTopBar({ home, back, search, branch, children }: Readonly<{
       {search}
     </div>
     {children}
-    {branch && <div className="w-full pb-1 max-md:px-2 xl:order-first xl:w-auto xl:pb-0 empty:hidden">{branch}</div>}
+    {branch && <div className="flex w-full pb-1 max-md:px-2 md:justify-end xl:w-auto xl:pb-0 empty:hidden">{branch}</div>}
   </header>;
 }
 

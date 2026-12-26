@@ -436,12 +436,13 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       amount: formatCurrency(details.openingAmount.amount, details.openingAmount.currency, i18n.language) }));
     void reloadRegister();
   };
-  const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
+  // The form is the one of «Caja»; only here its controls measure 44 px at every width.
+  const openForm = <div className="[&_[data-slot=button]]:min-h-touch [&_[data-slot=input]]:min-h-touch">{openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
     onInDoubt: reloadRegister, onBranchRefused: () => {
       setLostBranch(saleBranch.branch?.name ?? null);
       // The options read again bring the branches the person has now.
       reloadOptions();
-    } });
+    } })}</div>;
 
   /** A product with one variant goes in with the tap; the others open their combinations, or close them with a second tap. */
   const tapProduct = (tapped: CatalogProductJson, card: HTMLElement) => {
@@ -465,12 +466,12 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const noCash = methods.kind === "ready" && !noMethods && !methods.methods.some((method) => method.kind === "cash");
   const methodsNotice = noMethods || noCash ? <Alert><AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
     <span>{t(noMethods ? "inStoreSale.methods.empty" : "inStoreSale.methods.noCash")}</span>
-    {canConfigure ? <TextLink href={links.paymentSettings} target="_blank" rel="noopener noreferrer">{t("inStoreSale.methods.configure")}</TextLink>
+    {canConfigure ? <TextLink className="inline-flex min-h-touch items-center" href={links.paymentSettings} target="_blank" rel="noopener noreferrer">{t("inStoreSale.methods.configure")}</TextLink>
       : <span>{t("inStoreSale.methods.askAdmin")}</span>}
   </AlertDescription></Alert> : null;
 
   const registerSaid = t(register.kind === "unavailable" && register.reason ? accessRefusalKeys[register.reason] : "inStoreSale.register.unavailable");
-  const retryRegister = <Button type="button" variant="outline" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
+  const retryRegister = <Button type="button" variant="outline" className="min-h-touch" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
   const selling = placed && hasSale && hasSearch;
   const busy = inDoubt || charge.step === "issuing";
   /** Typing after a sale looks for the next one's first product. */
@@ -497,7 +498,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       <SaleTopBar home={links.home} back={rows !== null ? { onBack: dismissCharge, disabled: busy } : null}
         search={selling && rows === null && <SaleSearch phone={phone} inputRef={searchRef} text={text} onText={setText} onCode={enqueue}
           onDown={() => document.querySelector<HTMLElement>("[data-product]:not(:disabled)")?.focus()} />}
-        branch={placed && saleBranch.choice.kind !== "off" && <SaleBranch choice={saleBranch.choice} branch={saleBranch.branch} onChoose={saleBranch.choose} disabled={busy || rows !== null} />}>
+        branch={placed && saleBranch.choice.kind !== "off" && <SaleBranch touch choice={saleBranch.choice} branch={saleBranch.branch} onChoose={saleBranch.choose} disabled={busy || rows !== null} />}>
         {!phone && <div className="flex min-w-0 items-center gap-1 max-md:hidden">{registerAndSeller}</div>}
       </SaleTopBar>
       <div className="flex min-h-0 flex-1">
@@ -512,7 +513,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
             {scanSaid.length > 0 && <Alert><AlertDescription>{scanSaid.map((said, index) => <p key={index}>{said}</p>)}</AlertDescription></Alert>}
             {blockedScan && !customerOpen && !formOverSale && <Alert><AlertDescription>{t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
           </div>
-          {!placed && <div className="p-4"><SaleBranch choice={saleBranch.choice} branch={null} onChoose={saleBranch.choose} /></div>}
+          {!placed && <div className="p-4"><SaleBranch touch choice={saleBranch.choice} branch={null} onChoose={saleBranch.choose} /></div>}
           {placed && !hasSale && <div className="p-4"><ErrorState title={registerSaid} action={retryRegister} /></div>}
           {placed && hasSale && !hasSearch && !lostBranch && <div className="mx-auto w-full max-w-sm overflow-y-auto p-4 md:py-10">{openForm}</div>}
           {/* It stays under the charge, so coming back finds the same products in the same place. */}
@@ -563,8 +564,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
           <DialogDescription>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtDescription" : "inStoreSale.leave.description")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2 sm:flex-row-reverse">
-          <Button type="button" variant="destructive" onClick={guard.mode === "doubt" ? guard.leave : discard}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtLeave" : "inStoreSale.leave.discard")}</Button>
-          <Button type="button" variant="outline" onClick={guard.stay}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtStay" : "inStoreSale.leave.stay")}</Button>
+          <Button type="button" variant="destructive" className="min-h-touch" onClick={guard.mode === "doubt" ? guard.leave : discard}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtLeave" : "inStoreSale.leave.discard")}</Button>
+          <Button type="button" variant="outline" className="min-h-touch" onClick={guard.stay}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtStay" : "inStoreSale.leave.stay")}</Button>
         </div>
       </DialogContent>
     </Dialog>}

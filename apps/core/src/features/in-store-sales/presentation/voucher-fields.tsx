@@ -37,7 +37,7 @@ export function VoucherFields({ options, kind, consumer, business, issues, disab
   const { t } = useTranslation();
   if (options === null) return <div className="grid justify-items-start gap-2">
     <p role="alert">{t("inStoreSale.voucher.failed")}</p>
-    <Button type="button" variant="outline" onClick={onRetry}>{t("inStoreSale.voucher.retry")}</Button>
+    <Button type="button" variant="outline" className="min-h-touch" onClick={onRetry}>{t("inStoreSale.voucher.retry")}</Button>
   </div>;
   if (options === "unavailable") return null;
 
@@ -58,7 +58,7 @@ export function VoucherFields({ options, kind, consumer, business, issues, disab
     </Field>;
   };
   const text = (name: Exclude<BuyerIssue["field"], "documentType">, label: string, value: string, change: (value: string) => void) =>
-    field(name, label, ({ id, invalid }) => <Input id={id} name={name} autoComplete="off" value={value} disabled={disabled} aria-invalid={invalid || undefined}
+    field(name, label, ({ id, invalid }) => <Input id={id} name={name} className="min-h-touch" autoComplete="off" value={value} disabled={disabled} aria-invalid={invalid || undefined}
       onChange={(event) => change(event.target.value)} />);
   const kinds = offeredKinds(options).map((value) => ({ value, label: t(`inStoreSale.voucher.kinds.${value}`) }));
   const types = documentTypes.map((value) => ({ value, label: t(`inStoreSale.voucher.documentTypes.${value}`) }));
@@ -73,15 +73,15 @@ export function VoucherFields({ options, kind, consumer, business, issues, disab
     </div>
     {options === "sales_note_only" && <Alert><AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span>{t("inStoreSale.voucher.incomplete")}</span>
-      {canConfigure ? <TextLink href={invoicingHref} target="_blank" rel="noopener noreferrer">{t("inStoreSale.voucher.configure")}</TextLink>
+      {canConfigure ? <TextLink className="inline-flex min-h-touch items-center" href={invoicingHref} target="_blank" rel="noopener noreferrer">{t("inStoreSale.voucher.configure")}</TextLink>
         : <span>{t("inStoreSale.methods.askAdmin")}</span>}
     </AlertDescription></Alert>}
     {kind === "consumer" && <>
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-2">
         {field("documentType", t("inStoreSale.voucher.documentType"), ({ id }) =>
           <Select items={types} value={consumer.documentType} disabled={disabled} onValueChange={(value) => { if (value) onConsumer({ ...consumer, documentType: String(value) }); }}>
-            <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>{types.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            <SelectTrigger id={id} className="min-h-touch w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>{types.map((item) => <SelectItem key={item.value} value={item.value} className="min-h-touch">{item.label}</SelectItem>)}</SelectContent>
           </Select>)}
         {text("documentNumber", t("inStoreSale.voucher.documentNumber"), consumer.documentNumber, (documentNumber) => onConsumer({ ...consumer, documentNumber }))}
       </div>

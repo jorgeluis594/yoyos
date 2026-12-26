@@ -345,3 +345,51 @@ test.for(widths)("sales follow one another with the scanner on %s", async ([name
   await browserExpect(charged(page)).toBeHidden();
   await browserExpect(card(page, "Polo")).toContainText("1 en la venta");
 });
+
+test("the usual sizes fit whole on a narrow phone, and more of them show that there are more", async ({ page }) => {
+  const companyId = await prepareStore(page, counterMethods);
+  const sized = (name: string, code: string, sizes: readonly string[]) => seedProduct({ name, options: [{ name: "Talla", values: [...sizes] }, { name: "Color", values: ["Negro", "Blanco"] }],
+    variants: ["Negro", "Blanco"].flatMap((Color) => sizes.map((Talla, index) => ({ attributes: { Talla, Color }, sku: `${code}-${Talla}-${Color}`, salePrice: 119.9 + index * 10, stock: 3 }))) });
+  await withTenantIsolation(companyId, async () => {
+    await sized("Casaca", "CAS", ["S", "M", "L", "XL", "XXL"]);
+    await sized("Jean", "JEAN", ["26", "28", "30", "32", "34", "36", "38", "40"]);
+  });
+  await openRegister(page);
+  await page.setViewportSize({ width: 360, height: 740 });
+
+  await card(page, "Casaca").click();
+  const box = page.getByRole("dialog");
+  const cells = box.locator("[data-variant-cell]");
+  await browserExpect(cells).toHaveCount(10);
+  await browserExpect(box.locator("[data-more]")).toHaveAttribute("data-more", "false");
+  for (const cell of await cells.all()) {
+    const area = (await cell.boundingBox())!;
+    expect(area.width).toBeGreaterThanOrEqual(44);
+    expect(area.height).toBeGreaterThanOrEqual(44);
+    expect(area.x + area.width).toBeLessThanOrEqual(360);
+  }
+  await page.keyboard.press("Escape");
+
+  await card(page, "Jean").click();
+  await browserExpect(cells).toHaveCount(16);
+  await browserExpect(box.locator("[data-more]")).toHaveAttribute("data-more", "true");
+  await box.getByRole("button", { name: /40.*Blanco|Blanco.*40/ }).click();
+  await browserExpect(page.getByRole("button", { name: "Cobrar S/ 189.90" })).toBeVisible();
+});
+
+test.for(widths)("a scan with the options box or the sale open adds its product in sight on %s", async ([name, viewport], { page }) => {
+  await prepareFullSale(page);
+  await openRegister(page);
+  await page.setViewportSize(viewport);
+  await card(page, "Casaca").click();
+  await browserExpect(page.getByRole("dialog", { name: "Casaca" })).toBeVisible();
+  await scan(page, "7501234567890");
+  await browserExpect(page.getByRole("dialog")).toBeHidden();
+  await browserExpect(card(page, "Polo")).toContainText("1 en la venta");
+  if (name === "a phone") {
+    await page.getByRole("button", { name: /Ver venta/ }).click();
+    await scan(page, "CASACA-S-N");
+    await browserExpect(page.getByRole("dialog").locator("li[data-variant]")).toHaveCount(2);
+    await browserExpect(page.getByRole("dialog").locator("li[data-variant]").first()).toContainText("Casaca");
+  } else await browserExpect(page.getByRole("complementary").locator("li[data-variant]")).toHaveCount(1);
+});
