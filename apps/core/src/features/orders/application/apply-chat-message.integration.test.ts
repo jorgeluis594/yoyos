@@ -1688,6 +1688,19 @@ test("a declined product returns only while it would be alive", async () => {
   } finally { await f.cleanup(); }
 });
 
+test("declining the last recognized product ends the remembered ready, and undoing it brings it back", async () => {
+  const f = await fixture();
+  try {
+    const { shown } = await capAndPendingPolo(f);
+    await inTenant(f, () => prisma.chatPendings.updateMany({ where: { chatId: f.chatId }, data: { readyRemembered: true } }));
+    const resolutionId = randomUUID();
+    expect(await choose(f, await currentOf(f, shown), "decline", { resolutionId })).toMatchObject({ success: true });
+    expect(await storedPendings(f)).toMatchObject({ pendings: [], readyRemembered: false });
+    expect(await undoChoice(f, resolutionId)).toMatchObject({ success: true });
+    expect(await storedPendings(f)).toMatchObject({ readyRemembered: true });
+  } finally { await f.cleanup(); }
+});
+
 test("an earlier doubt on the same line keeps asking for review", async () => {
   const f = await fixture();
   try {

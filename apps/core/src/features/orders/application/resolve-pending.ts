@@ -4,7 +4,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import type { OfferedVariant } from "@core/src/features/orders/domain/catalog-order";
 import { applyChatActions, needsNewChatOrder, type ChatOrderBuyerCopy, type ChatOrderTarget, type NewChatOrderSeed, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
-import type { ChatPending, ChatPendingId, ChatPendings, PendingSubject } from "@core/src/features/orders/domain/chat-pendings";
+import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingSubject } from "@core/src/features/orders/domain/chat-pendings";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { diffMessageChanges, type ChangeSeq, type OrderItemChange, type OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
@@ -111,7 +111,9 @@ const resolutionOf = ({ input, access, message, locked, pending }: Choice, resul
 async function decline(choice: Choice, deps: ResolvePendingDependencies): Promise<Result<ResolvedPending, ResolvePendingError>> {
   const { locked, message, pending, input } = choice;
   const step = declinePending({ ...locked.stored, pendings: locked.life.alive }, pending.id);
-  const saved = await deps.saveChatPendings(message.chatId, step.set, locked.memory);
+  // The remembered «listo» ends without outcome or notice with the last recognized pending; the resolution keeps its previous value for the undo.
+  const readyRemembered = step.set.readyRemembered && recognizedPendings(step.set.pendings).length > 0;
+  const saved = await deps.saveChatPendings(message.chatId, { ...step.set, readyRemembered }, locked.memory);
   if (!saved.success) return saved;
   const orderId = openOrderOf(locked.target)?.id ?? null;
   const inserted = await deps.insertResolution(resolutionOf(choice, { kind: "declined", orderId, productIds: productsOf(pending) }));
