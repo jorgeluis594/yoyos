@@ -129,7 +129,8 @@ export default function StockAdjustmentScreen() {
         </View> : null}
         {places.status === "loading" ? <ThemedText type="small" themeColor="textSecondary">{t("stockWarehousesLoading")}</ThemedText> : null}
         {places.noWarehouse ? <InlineNotice tone="warning">{[t("stockWarehouseNone"), t("stockWarehouseAsk")]}</InlineNotice> : null}
-        {places.enabled && !places.noWarehouse ? <WarehouseField warehouses={form.warehouses} value={form.warehouseId} disabled={form.locked}
+        {/* The only warehouse is named nowhere: it comes chosen. */}
+        {places.enabled && !places.noWarehouse && (places.warehouses.length > 1 || form.unchosen) ? <WarehouseField warehouses={form.warehouses} value={form.warehouseId} disabled={form.locked}
           onChange={(next) => void form.chooseWarehouse(next)} help={form.unchosen ? t("stockWarehouseChooseFirst") : undefined} /> : null}
         {form.reading === "failed" && warehouseId ? <View style={styles.note}>
           <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("stockWarehouseReadError")}</ThemedText>

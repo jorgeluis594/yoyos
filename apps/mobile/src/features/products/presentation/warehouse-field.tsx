@@ -3,7 +3,7 @@ import { Field, FieldDescription, FieldLabel } from "@mobile/components/ui/field
 import { OptionSelector } from "@mobile/components/ui/option-selector";
 import type { StockWarehouse } from "./use-stock-places";
 
-/** The «Almacén» select of the product form and of the adjustment. */
+/** The «Almacén» select of the adjustment. */
 export function WarehouseField({ warehouses, value, onChange, disabled = false, help }: {
   warehouses: readonly StockWarehouse[]; value: string | null; onChange: (warehouseId: string) => void; disabled?: boolean; help?: string | undefined;
 }) {
