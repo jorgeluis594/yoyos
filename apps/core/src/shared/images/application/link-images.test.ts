@@ -15,6 +15,7 @@ function setup(overrides: Partial<ImportLinkImageDependencies> = {}) {
     upload: vi.fn(async () => ({ success: true as const, data: { key: "stored" } })),
     read: vi.fn(),
     getUrl: vi.fn(async () => ({ success: true as const, data: "https://cdn.test/stored" })),
+    getSizedUrl: vi.fn(async () => ({ success: true as const, data: "https://cdn.test/sized" })),
     delete: vi.fn(async () => ({ success: true as const, data: undefined })),
   };
   const repository: ImageRepository = { create, find: vi.fn(), findMany: vi.fn() };

@@ -9,6 +9,7 @@ function setup() {
     upload: vi.fn(async () => ({ success: true as const, data: { key: "remote" } })),
     read: vi.fn(async () => ({ success: true as const, data: { bytes: new Uint8Array([1, 2]), contentType: "image/jpeg" } })),
     getUrl: vi.fn(async () => ({ success: true as const, data: "https://example.test/image" })),
+    getSizedUrl: vi.fn(async (key: string, size: string) => ({ success: true as const, data: `https://example.test/${size}/${key}` })),
     delete: vi.fn(async () => ({ success: true as const, data: undefined })),
   };
   const repository: ImageRepository = {
@@ -92,7 +93,7 @@ describe("images use cases", () => {
       ? { success: false as const, error: { code: "IMAGE_STORAGE_CONFIG_ERROR", message: "Image storage is not configured" } }
       : { success: true as const, data: `https://example.test/${key}` });
     expect(await getImages([shown, shown, broken, missing], storage, repository)).toEqual({ success: true, data: {
-      images: [{ id: shown, url: "https://example.test/shown" }],
+      images: [{ id: shown, url: "https://example.test/shown", smallUrl: "https://example.test/small/shown", largeUrl: "https://example.test/large/shown" }],
       failures: [
         { id: broken, code: "IMAGE_STORAGE_CONFIG_ERROR", message: "Image storage is not configured" },
       ],
@@ -100,6 +101,16 @@ describe("images use cases", () => {
     expect(repository.findMany).toHaveBeenCalledOnce();
     expect(repository.findMany).toHaveBeenCalledWith([shown, broken, missing]);
     expect(repository.find).not.toHaveBeenCalled();
+  });
+
+  it("several images resolve their three addresses with one lookup", async () => {
+    const { storage, repository } = setup();
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    repository.findMany = vi.fn(async () => ({ success: true as const, data: ids.map((imageId, index) => ({ id: imageId, storageKey: `k${index}` })) }));
+    storage.getUrl = vi.fn(async (key: string) => ({ success: true as const, data: `https://example.test/${key}` }));
+    expect(await getImages(ids, storage, repository)).toEqual({ success: true, data: { failures: [], images: ids.map((imageId, index) => ({
+      id: imageId, url: `https://example.test/k${index}`, smallUrl: `https://example.test/small/k${index}`, largeUrl: `https://example.test/large/k${index}` })) } });
+    expect(repository.findMany).toHaveBeenCalledOnce();
   });
 
   it("skips the lookup for no images and propagates batch lookup failures", async () => {

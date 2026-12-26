@@ -13,7 +13,7 @@ import { anyActivePerson, apiError, loadApiAccess, requireApiCompany, type Authe
 import type { Response } from "express";
 import { imageRoutes } from "@core/src/shared/images/presentation/routes";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
-import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
+import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastructure/r2-image-storage";
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { registerMobileMessage } from "@core/src/features/chats";
 import { createProductRoutes } from "@core/src/features/products/presentation/api-routes";
@@ -54,13 +54,7 @@ import { accountActivationRouter, createAccountSignupRouter } from "@core/src/co
 export const app = express();
 // Coolify's proxy terminates HTTPS; without this React Router sees http and rejects actions as CSRF.
 app.set("trust proxy", "loopback, uniquelocal");
-const images = imageRoutes(createR2ImageStorage({
-  endpoint: process.env.R2_ENDPOINT ?? "",
-  bucket: process.env.R2_BUCKET ?? "",
-  accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "",
-  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
-  publicBaseUrl: process.env.R2_PUBLIC_BASE_URL ?? "",
-}), imageRepository);
+const images = imageRoutes(r2ImageStorageFromEnvironment(), imageRepository);
 // Before request logging so Coolify's container healthcheck doesn't flood the logs.
 app.get("/health", (_request, response) => { response.send("ok"); });
 app.get("/version", versionRoute);

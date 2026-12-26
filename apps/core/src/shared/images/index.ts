@@ -2,9 +2,9 @@ import { getImage, getImages, readImageBytes as readBytes, uploadImage, validate
 import { importLinkImage, type ImportLinkImageDependencies } from "@core/src/shared/images/application/link-images";
 import { createPublicLinkDownload } from "@core/src/shared/images/infrastructure/public-link-download";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
-import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
+import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastructure/r2-image-storage";
 
-const storage = createR2ImageStorage({ endpoint: process.env.R2_ENDPOINT ?? "", bucket: process.env.R2_BUCKET ?? "", accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "", secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "", publicBaseUrl: process.env.R2_PUBLIC_BASE_URL ?? "" });
+const storage = r2ImageStorageFromEnvironment();
 
 export async function findAvailablePublicImage(id: string) {
   const found = await imageRepository.find(id);
