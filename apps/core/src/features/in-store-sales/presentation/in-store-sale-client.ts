@@ -1,10 +1,10 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
 import { localizedPath } from "@core/app/locale";
 import { refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
 import { saleDocumentPreviewQuery, salesNotePreviewQuery, type issueSaleDocumentMutation, type issueSalesNoteMutation } from "@core/src/features/invoicing/client-composition";
 import type { VoucherApi } from "@core/src/features/in-store-sales/presentation/issue-voucher";
-import { chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema, stockResponseSchema, type ChargeErrorJson, type ChargeRequest, type VoucherRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import { catalogResponseSchema, chargeErrorSchema, codeResponseSchema, saleResponseSchema, stockResponseSchema, type ChargeErrorJson, type ChargeRequest, type VoucherRequest } from "@core/src/features/in-store-sales/presentation/schemas";
 
 /** Initial values, adjustable: how a charge without an answer is looked for. */
 export const verifyEveryMs = 2_000;
@@ -43,9 +43,16 @@ export const saleVerificationQuery = (orderId: string, sentAt: number) => ({
 /** The variants route for the warehouse of the branch of the sale; `null` while the business has no branches. */
 const variantsPath = (query: Readonly<Record<string, string>>, branchId: string | null) =>
   localized(`/in-store-sale/variants?${new URLSearchParams({ ...query, ...branchId ? { branch: branchId } : {} })}`);
-export const variantSearchQuery = (text: string, branchId: string | null = null) => ({
-  queryKey: ["in-store-sale", "variants", branchId, text],
-  queryFn: ({ signal }: Signal) => requestJson(variantsPath({ text }, branchId), searchResponseSchema, { signal }),
+const catalogKey = ["in-store-sale", "catalog"] as const;
+/** The units on the cards after a sale or a refusal: they are read again. */
+export const staleCatalog = { queryKey: catalogKey };
+/** The catalog in parts: each one says where the next starts. */
+export const catalogQuery = ({ text, categoryId, branchId }: Readonly<{ text: string; categoryId: string | null; branchId: string | null }>) => infiniteQueryOptions({
+  queryKey: [...catalogKey, branchId, categoryId, text],
+  queryFn: ({ signal, pageParam }) => requestJson(variantsPath({ text, ...categoryId ? { category: categoryId } : {}, ...pageParam ? { after: pageParam } : {} }, branchId),
+    catalogResponseSchema, { signal }),
+  initialPageParam: null as string | null,
+  getNextPageParam: (last) => last.next,
 });
 export const codeQuery = (code: string, branchId: string | null = null) => ({
   queryKey: ["in-store-sale", "code", branchId, code],

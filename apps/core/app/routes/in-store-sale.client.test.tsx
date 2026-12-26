@@ -27,7 +27,7 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remov
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" });
-const polo = { variantId: uuid(1), productName: "Polo", variantAttributes: {}, sku: "POLO", unitPrice: money(59), available: 20, volumePrices: [] };
+const polo = { variantId: uuid(1), productId: uuid(2), productName: "Polo", imageUrl: null, variantAttributes: {}, sku: "POLO", unitPrice: money(59), available: 20, volumePrices: [] };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const openAnswer = (shiftId: string) => json({ status: "open", shift: { id: shiftId, openingAmount: money(50), openedAt: "2026-12-23T13:00:00.000Z", openedByName: "Ana" },
   summary: { salesCount: 0, soldAmount: money(0), byMethod: [], bySeller: [], expenses: [], cash: { opening: money(50), received: money(0), expenses: money(0), expected: money(50) } } });
@@ -49,13 +49,13 @@ async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOpt
     // The page's first load and each read of the options take the next of `optionReads`.
     voucherOptions = optionReads.length > 0 ? optionReads.shift()!() : voucherOptions;
     return { saleBranch: branches(), register: loaderRegisters.shift() ?? { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
-      currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" } };
+      currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders", home: "/dashboard", cashRegister: "/cash-register" } };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.startsWith("/es-PE/cash-register/data") && !init?.method) return (rereads.shift() ?? lost)();
     if (url.startsWith("/api/company/payment-methods")) return json({ methods: [{ id: uuid(10), kind: "cash", name: "Efectivo", version: 1 }], limit: 20 });
-    if (url.startsWith("/es-PE/in-store-sale/variants")) return json({ match: { status: "sellable", variant: polo } });
+    if (url.startsWith("/es-PE/in-store-sale/variants")) return json(new URL(url, "http://test").searchParams.has("text") ? { products: [], next: null, categories: [] } : { match: { status: "sellable", variant: polo } });
     if (url === "/es-PE/in-store-sale/charge") return charges++ === 0 ? json({ error: { code: refusal } }, 409)
       : json({ sale: { orderId: uuid(30), number: 1042, total: money(59) } }, 201);
     return lost();
@@ -79,8 +79,8 @@ const lines = () => document.body.querySelectorAll("li[data-variant]");
 async function chargeOnClosedRegister() {
   await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
   await act(async () => { for (const key of ["P", "O", "L", "O", "Enter"]) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
-  await vi.waitFor(() => expect(button("Cobrar S/")).toBeDefined());
-  await click("Cobrar S/");
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  await click("Cobrar");
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
   await click("Confirmar cobro");
 }
@@ -109,11 +109,11 @@ test("Reintentar reads the register again and the same sale can be charged", asy
   await loseTheOpening();
   await vi.waitFor(() => expectTheSaleUnread());
   await click("Reintentar");
-  await vi.waitFor(() => expect(button("Cobrar S/")?.disabled).toBe(false));
-  await click("Cobrar S/");
+  await vi.waitFor(() => expect(button("Cobrar")?.disabled).toBe(false));
+  await click("Cobrar");
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
   await click("Confirmar cobro");
-  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
 });
 
 test("a lost opening read as closed says nothing was saved", async () => {
@@ -145,21 +145,20 @@ const answers = (...next: (() => VoucherOptions | null)[]) => {
 async function openChargeOfAPolo() {
   await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
   await act(async () => { for (const key of ["P", "O", "L", "O", "Enter"]) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
-  await vi.waitFor(() => expect(button("Cobrar S/")).toBeDefined());
-  await click("Cobrar S/");
+  await vi.waitFor(() => expect(lines()).toHaveLength(1));
+  await click("Cobrar");
 }
-const voucherSelect = () => document.body.querySelector<HTMLElement>('[aria-label="Comprobante"]')!;
+const chosenVoucher = () => document.body.querySelector<HTMLElement>('[aria-label="Comprobante"] [data-state="on"]')!;
 
 test("a failed re-read keeps the voucher options and the chosen voucher", async () => {
   const { read, reads } = answers(() => "sales_note_only", () => "all", lost, () => null);
   await mount([], reads);
   await openChargeOfAPolo();
   await refocus(read);
-  await act(async () => voucherSelect().click());
-  await act(async () => [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent === "Boleta")!.click());
+  await click("Boleta");
   for (let failed = 0; failed < 2; failed++) {
     await refocus(read);
-    expect(voucherSelect().textContent).toContain("Boleta");
+    expect(chosenVoucher().textContent).toContain("Boleta");
     expect(document.body.querySelector('input[name="documentNumber"]')).not.toBeNull();
     expect(lines()).toHaveLength(1);
   }
@@ -239,7 +238,7 @@ test.each([
   await chargeOnClosedRegister();
   await loseTheOpening();
   await vi.waitFor(() => expect(text()).toContain(said));
-  expect(button("Cobrar S/")!.disabled).toBe(true);
+  expect(button("Cobrar")!.disabled).toBe(true);
   expect(button("Abrir caja")).toBeUndefined();
   expect(text()).not.toContain("ROOT_BOUNDARY");
   expect(lines()).toHaveLength(1);

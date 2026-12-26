@@ -5,9 +5,10 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { branches, saleStockScope } from "@core/src/features/branches/composition";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { findSellableVariantStock } from "@core/src/features/products";
-import type { VariantId } from "@core/src/features/products/domain/product";
+import type { CategoryId } from "@core/src/features/products/domain/category";
+import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { privateUserContext } from "@core/app/private-user-context";
-import { codeResponseSchema, searchResponseSchema, stockResponseSchema, type SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import { codeResponseSchema, catalogResponseSchema, stockResponseSchema, type SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { resourceRefusal } from "@core/app/page-access";
 import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 
@@ -17,10 +18,19 @@ const noStore = { "Cache-Control": "no-store" };
 /** Initial limit, adjustable: the longest code or text worth looking up. */
 const maxTextLength = 100;
 const maxStockIds = 200;
+const catalogFilterSchema = z.object({ text: z.string().max(maxTextLength), category: z.uuid().nullable(), after: z.uuid().nullable() });
 
-type SaleVariant = Extract<Awaited<ReturnType<typeof products.searchSaleVariants>>, { success: true }>["data"]["variants"][number];
-const toJson = ({ variantId, productName, variantAttributes, sku, unitPrice, available, volumePrices }: SaleVariant): SaleVariantJson =>
-  ({ variantId, productName, variantAttributes: { ...variantAttributes }, sku, unitPrice, available, volumePrices: [...volumePrices] });
+type SaleVariant = Extract<Awaited<ReturnType<typeof products.readSaleCatalog>>, { success: true }>["data"]["products"][number]["variants"][number];
+type Photo = Readonly<{ imageId: string | null }>;
+/** The photo addresses in one lookup; a photo that cannot be read is left out and the screen shows the initial. */
+async function photosOf(items: readonly Photo[]) {
+  const urls = await products.resolveListImages([...new Set(items.flatMap(({ imageId }) => imageId ? [imageId as ImageId] : []))]);
+  return ({ imageId }: Photo) => imageId ? urls.get(imageId as ImageId) ?? null : null;
+}
+const toJson = (variant: SaleVariant, imageUrl: string | null): SaleVariantJson => {
+  const { variantId, productId, productName, variantAttributes, sku, unitPrice, available, volumePrices } = variant;
+  return { variantId, productId, productName, variantAttributes: { ...variantAttributes }, sku, unitPrice, available, volumePrices: [...volumePrices], imageUrl };
+};
 const refusal = (code: "INVALID_REQUEST" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA" | "BRANCH_NOT_ALLOWED", status: number) => Response.json({ error: { code } }, { status, headers: noStore });
 const failure = (code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA") => refusal(code, code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500);
 
@@ -29,7 +39,6 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   if (forbidden) return forbidden;
   const query = new URL(request.url).searchParams;
   const code = query.get("code");
-  const text = query.get("text");
   const branch = z.uuid().nullable().safeParse(query.get("branch"));
   const ids = query.get("ids");
   if (!branch.success) return refusal("INVALID_REQUEST", 400);
@@ -50,11 +59,19 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   if (code !== null && code.trim() !== "" && code.length <= maxTextLength) {
     const found = await products.findVariantByCode(scope.data, code);
     if (!found.success) return failure(found.error.code);
-    const match = found.data?.status === "sellable" ? { status: found.data.status, variant: toJson(found.data.variant) } : found.data;
+    const match = found.data?.status === "sellable"
+      ? { status: found.data.status, variant: toJson(found.data.variant, (await photosOf([found.data.variant]))(found.data.variant)) } : found.data;
     return Response.json(codeResponseSchema.parse({ match }), { headers: noStore });
   }
-  if (text === null || text.length > maxTextLength) return refusal("INVALID_REQUEST", 400);
-  const found = await products.searchSaleVariants(scope.data, text);
-  if (!found.success) return failure(found.error.code);
-  return Response.json(searchResponseSchema.parse({ variants: found.data.variants.map(toJson), hasMore: found.data.hasMore }), { headers: noStore });
+  const filter = catalogFilterSchema.safeParse({ text: query.get("text"), category: query.get("category"), after: query.get("after") });
+  if (!filter.success) return refusal("INVALID_REQUEST", 400);
+  const { text, category, after } = filter.data;
+  const page = await products.readSaleCatalog(scope.data, { text, categoryId: category as CategoryId | null, after: after as ProductId | null });
+  if (!page.success) return failure(page.error.code);
+  const categories = after ? null : await products.listSaleCategories();
+  if (categories && !categories.success) return failure(categories.error.code);
+  const photoOf = await photosOf(page.data.products.flatMap((product) => [product, ...product.variants]));
+  return Response.json(catalogResponseSchema.parse({ next: page.data.next, categories: categories?.data ?? null,
+    products: page.data.products.map(({ productId, name, imageId, options, variants }) =>
+      ({ productId, name, imageUrl: photoOf({ imageId }), options, variants: variants.map((variant) => toJson(variant, photoOf(variant))) })) }), { headers: noStore });
 }

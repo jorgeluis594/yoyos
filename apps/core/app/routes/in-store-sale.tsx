@@ -22,6 +22,7 @@ import { InStoreSaleScreen, type OpeningHandlers, type RegisterState } from "@co
 
 const noStore = { "Cache-Control": "no-store" };
 export const headers = () => noStore;
+export const handle = { fullScreen: true };
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   requirePagePermission(context, "orders.sell");
@@ -45,7 +46,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const link = (to: string) => companyPath(path, company.country, to);
   return { register, saleBranch, person: { id: user.id, name: user.name }, people: people?.success ? people.data : [],
     voucherOptions: voucherOptions.success ? voucherOptions.data : null, currency: countryCurrencies[company.country as Country],
-    canConfigure: permissions.includes("settings.manage"), links: { paymentSettings: link("/settings/payments"), invoicingSettings: link("/settings/invoicing"), orders: link("/orders") } };
+    canConfigure: permissions.includes("settings.manage"), links: { paymentSettings: link("/settings/payments"), invoicingSettings: link("/settings/invoicing"), orders: link("/orders"),
+      home: link("/dashboard"), cashRegister: link("/cash-register") } };
 }
 
 /** A redirect of the access guards is the login or the deactivated page; a role or a feature refusal is an error answer. */

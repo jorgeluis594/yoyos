@@ -222,42 +222,12 @@ export async function findVariantPricing(ids: readonly VariantId[]): Promise<Res
   }
 }
 
-/** At most this many results of the sale screen's search (initial value, adjustable). */
-export const saleSearchLimit = 20;
-
-export type SaleSearch = Readonly<{ variants: readonly SaleVariant[]; hasMore: boolean }>;
 export type ScannedVariant = Readonly<{ status: "sellable"; variant: SaleVariant }> | Readonly<{ status: "deactivated"; name: string }>;
 
-function unreadableCatalog(cause: unknown, event: string) {
+export function unreadableCatalog(cause: unknown, event: string) {
   if (!knownFailure(cause)) throw cause;
   log.error({ event, err: cause }, event);
   return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
-}
-
-/**
- * The sellable variants whose product name or SKU contains the text, hidden products included, one row per variant: the first
- * `saleSearchLimit` by product name, and whether there are more.
- */
-export async function searchSaleVariants(scope: StockScope, text: string) {
-  const query = text.trim();
-  if (!query) return ok<SaleSearch>({ variants: [], hasMore: false });
-  const contains = { contains: query.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const };
-  try {
-    const { ids, bySavedOrder, productOf } = await withinReadSnapshot(async () => {
-      const rows = await prisma.productVariant.findMany({ where: { companyId: getCompanyId() ?? "", status: "active", product: { status: "active" },
-        OR: [{ product: { name: contains } }, { sku: contains }] }, select: { id: true, productId: true },
-        orderBy: [{ product: { name: "asc" } }, { productId: "asc" }, { id: "asc" }], take: saleSearchLimit + 1 });
-      return { ids: rows.map((row) => row.id), productOf: new Map(rows.map((row) => [row.id, row.productId])),
-        bySavedOrder: await savedVariantOrder([...new Set(rows.map((row) => row.productId))]) };
-    });
-    const found = await findSellableVariants(scope, ids.slice(0, saleSearchLimit));
-    if (!found.success) return found;
-    const byId = new Map(found.data.map((variant) => [variant.variantId as string, variant]));
-    // The query's product order, with the variants of each product in their saved order.
-    const products = [...new Set(ids.map((id) => productOf.get(id)))];
-    const ordered = products.flatMap((productId) => ids.slice(0, saleSearchLimit).filter((id) => productOf.get(id) === productId).sort((a, b) => bySavedOrder({ id: a }, { id: b })));
-    return ok<SaleSearch>({ variants: ordered.flatMap((id) => byId.get(id) ?? []), hasMore: ids.length > saleSearchLimit });
-  } catch (cause) { return unreadableCatalog(cause, "unable_to_search_sale_variants"); }
 }
 
 /** The variant whose SKU is exactly the code, ignoring case and surrounding spaces; never a partial match. `null` when no variant has it. */

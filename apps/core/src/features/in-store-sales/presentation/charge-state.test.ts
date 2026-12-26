@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chargeReducer, checkRows, initialCharge, newAttempt, withRemainder, type ChargeState, type PaymentRow, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { chargeReducer, checkRows, initialCharge, newAttempt, withoutRow, withRemainder, type ChargeState, type PaymentRow, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
 
 let ids = 0;
 const attempt = () => newAttempt(() => `id-${++ids}`);
@@ -52,4 +52,11 @@ test("a sale with a voucher is issuing until the voucher ends", () => {
   expect(issuing).toMatchObject({ step: "issuing", attempt, sale });
   expect(chargeReducer(issuing, { type: "new_sale_started" })).toBe(issuing);
   expect(chargeReducer(issuing, { type: "voucher_done", outcome: "failed" })).toMatchObject({ step: "charged", voucher: { kind: "sales_note", outcome: "failed" } });
+});
+
+test("removing payments leaves the last one with the whole total again", () => {
+  const row = (amount: string, typed: boolean): PaymentRow => ({ paymentMethodId: "cash", amount, received: "", typed });
+  const left = withoutRow([row("20", true), row("69.00", false)], 1, total);
+  expect(left).toEqual([row("89.00", false)]);
+  expect(checkRows(left, total, () => true).valid).toBe(true);
 });

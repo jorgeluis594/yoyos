@@ -1,6 +1,6 @@
 # In-store sale and cash register
 
-Whoever stands at the counter scans or searches, charges and hands over the ticket on one screen. The cash register of each [branch](branches.md) records the opening money and the expenses, and closing it says how much cash is missing or left over. Both are web only and also work in the phone's browser.
+Whoever stands at the counter taps, scans or searches the products, charges and hands over the ticket on one full screen. The cash register of each [branch](branches.md) records the opening money and the expenses, and closing it says how much cash is missing or left over. Both are web only and also work in the phone's browser.
 
 They are one business feature, `in_store_sales` («Venta en tienda»), off by default ([Access](access.md#business-features)). Reason: neither is useful alone. Every text is in Spanish and Portuguese.
 
@@ -39,14 +39,18 @@ An unfinished sale is not kept: leaving with products asks «¿Descartar esta ve
 ### Sale screen
 
 - **Menu:** «Venta en tienda» and «Caja», after «Ventas», for administrators and sellers while the feature is on.
-- **Layout:** search on one side; customer, seller, lines, total and **Cobrar S/ 89.00** on the other. On a narrow window, one column with the total and **Cobrar** fixed at the bottom.
-- **Search** («Escanea o busca por nombre o código»): one result per variant whose product name or SKU contains the text, hidden products included, with combination, SKU, price and stock («Stock: 99 o más» from 99). The first 20, with a notice to type more when there are more. It is focused on opening and after each product, dialog and sale, but not on a touch screen, where the keyboard would cover the total.
-- **Lines:** quantity typed or with **−** and **+**, with the limits of any order; a line above the known stock says «Solo hay 3 disponibles.».
+- **Full screen:** without the menu or the header of Yoyos, because at the counter every centimeter goes to the products and the sale. The top bar has **Salir**, the search, the state of the register («Caja abierta»), which leads to «Caja», and the seller, plus the branch when [branches are on](branches.md#choosing-the-branch-of-a-sale).
+- **Layout:** the catalog on the left and the sale always visible on the right, with its total and **Cobrar** fixed at the bottom; only the list of products scrolls. On a phone, the catalog takes the screen and a bar at the bottom has the number of products, **Ver venta**, which opens the sale from below, and **Cobrar S/ 89.00**. It is used by touch, with the keyboard and with a reader.
+- **Catalog:** a card per product with photo (its initial without one), name, price («Desde S/ 45.00» when its variants differ) and stock («14 en stock», «99+ en stock» from 99), by name and in parts as it scrolls. It holds every product that can be sold, hidden ones included. A sold-out one stays, dimmed as «Agotado», and cannot be added by touch. A product in the sale shows its number of units.
+- **Categories:** «Todos» and the business's [categories](products.md#categories) that have something to sell; without any, the row is absent.
+- **Search** («Escanea o busca por nombre o código»): filters the catalog to the products whose name or SKU contains the text, within the chosen category. It is focused on opening and after each product, dialog and sale, but not on a touch screen, where the keyboard would cover the products.
+- **Size and color:** a product with one variant is added with one tap. One with several opens a box beside its card, from below on a phone, with the units of each combination; one tap adds one and closes it. One option is a row of buttons and two are a table; with more, the first ones are chosen above the table of the last two. A sold-out combination is dimmed with its 0, and one that does not exist is a dash without a button, so they are never confused.
+- **Lines:** the last product added goes on top and is highlighted for a moment, because it is the one being checked. Quantity typed or with **−** and **+**, with the limits of any order; with one unit, **−** becomes the remove button. A line above the known stock says «Solo hay 3 disponibles.».
 - **Customer:** «Público general» and **Agregar cliente**, with the [customer search and Nuevo cliente](customers.md#customer-search-and-nuevo-cliente).
 - **Seller and customer** return to the person charging and «Público general» after each sale.
 - **Register closed:** «La caja está cerrada» with the opening form in place of the sale; with a sale already on screen, the same form opens over it and the sale is kept. A register that cannot be read shows «No pudimos revisar la caja.» with **Reintentar**, never as closed.
-- **Payment methods missing:** a notice above the search, before anything is scanned: with an empty list «Agrega tus medios de cobro para vender en tienda.» (**Cobrar** is disabled), without a cash method «Para cobrar en efectivo, agrega Efectivo en Medios de cobro.». An administrator has **Configurar medios de cobro**, in another tab so the sale is not lost; a seller reads «Pídeselo a quien administra la tienda.». The list is read again on returning.
-- **After a sale:** «Venta #1042 cobrada. Vuelto: S/ 11.00» with **Imprimir ticket** and **Ver pedido**, until the first product of the next sale.
+- **No payment methods:** a notice before anything is scanned, «Agrega tus medios de cobro para vender en tienda.», and **Cobrar** is disabled. An administrator has **Configurar medios de cobro**, in another tab so the sale is not lost; a seller reads «Pídeselo a quien administra la tienda.». The list is read again on returning.
+- **After a sale:** in place of the sale, «Venta #1042 cobrada», the change in large figures, **Imprimir ticket**, **Nueva venta** and **Ver pedido**. **Nueva venta** or scanning the next product starts another sale.
 
 ### Scanning
 
@@ -56,16 +60,20 @@ A reader types like a keyboard. A burst of 3 or more characters less than 50 ms 
 | --- | --- |
 | A code | Adds one unit of the variant whose SKU is exactly that, ignoring case and surrounding spaces. A partial match never adds, because a wrong product charged in silence is worse than a notice |
 | Focus elsewhere | The scan still adds its product and the focused field keeps what it had. A scan never writes in a quantity or an amount, which would charge a wrong figure in silence |
-| **Cobrar** or another dialog open | Adds nothing, changes no field and says to close it. Enter never confirms a charge |
+| Charging, or with a dialog open | Adds nothing, changes no field and says to go back to the sale or close the dialog. Enter never confirms a charge |
 | Several scans in a row | Each counts, in order. **Cobrar** waits until all are resolved, and does not open if one added nothing |
 | Unknown code, deactivated variant, failed lookup, order limit reached | Nothing is added and the screen says which. A hidden product can be sold |
-| Enter typed by hand in the search, with no result highlighted | Looks the text up as a code, which covers slow readers and codes shorter than a burst |
+| Enter typed by hand in the search | Looks the text up as a code, which covers slow readers and codes shorter than a burst |
 
 The scanner reads the SKU. A variant without SKU is found only by name, and the QR of the labels Yoyos prints is not the SKU, so it is not read.
 
 ### Charging
 
-The **Cobrar** dialog asks for the voucher and the payments, and always opens with one row for the whole total: the first cash method, or the first of the list without cash. **Agregar otro medio** adds a row with what is left. A cash row adds «Recibido» and shows «Vuelto». While the rows do not add up, it says «Faltan …» or «Sobran …» and **Confirmar cobro** is disabled.
+**Cobrar** puts the voucher and the payments in place of the catalog; the sale stays on the right and cannot be changed (on a phone, it opens with **Ver venta**). **Volver a la venta** returns to it with nothing lost.
+
+- It always opens with one payment for the whole total: the first cash method, or the first of the list without cash. Each method is a button. **Agregar otro medio** adds a payment with what is left. While they do not add up, it says «Faltan …» or «Sobran …» and **Confirmar cobro** is disabled.
+- A cash payment adds «Recibido», typed or with one tap, and shows «Vuelto» in large figures. The buttons are **Exacto** and up to three amounts above it that a customer would hand over, from the bills of the business's currency.
+- Without a cash method, a notice beside the methods says «Para cobrar en efectivo, agrega Efectivo en Medios de cobro.», with the same way to configure them as when there are none. It appears here and not in the sale, because a store that does not take cash would see it all day.
 
 «Comprobante» depends on what the business can issue ([Electronic invoicing](electronic-invoicing.md)):
 
@@ -85,14 +93,14 @@ The **Cobrar** dialog asks for the voucher and the payments, and always opens wi
 
 | Situation | What happens |
 | --- | --- |
-| Not enough stock | The dialog closes and the short lines are marked; nothing recorded |
+| Not enough stock | It goes back to the sale with the short lines marked; nothing recorded |
 | Product no longer sold | The line is marked as no longer available |
 | Total changed | «El total cambió a S/ 95.00. Revisa y cobra de nuevo.», with the new prices |
 | Invalid buyer data | The fields are marked; nothing recorded |
 | Register closed meanwhile | The opening form appears over the intact sale |
 | Payment method deleted meanwhile | «Ese medio de cobro ya no existe. Elige otro.» |
 | Chosen seller lost access | Nothing recorded; the person is told and chooses another |
-| Not sent, or refused by role or feature | The sale and the dialog stay, so it can be charged again without risk |
+| Not sent, or refused by role or feature | The sale and its payments stay, so it can be charged again without risk |
 | No answer | «No sabemos si la venta se registró. Verificando…»: the sale is read by its order id until 10 s after the charge was sent (initial value, adjustable). Recorded, it ends as a normal sale; not recorded, «La venta no se registró. Cobra de nuevo.». If it cannot be verified, **Verificar de nuevo**, and no other sale starts until it is known |
 
 The order id is created in the browser and kept until a sale is recorded or discarded, so a repeated charge can never create a second sale. If an earlier attempt was recorded after all, what counts is that sale: the screen shows its number, and no change when its total differs.
