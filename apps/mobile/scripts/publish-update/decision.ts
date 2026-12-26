@@ -32,3 +32,39 @@ export function serverCoversCommit(served: string | null, commit: string, isAnce
   if (served === null) return false;
   return served === commit || (isAncestor(commit, served) && isAncestor(served, "origin/main"));
 }
+
+export type Waiting = Readonly<{
+  runtime: string;
+  installedApkRuntime: string | null;
+  /** Brings `origin/main` up to date; it throws when the remote does not answer. */
+  refreshMain: () => void;
+  newerAppChangeOnMain: () => boolean;
+  serverCoversCommit: () => Promise<boolean>;
+  timedOut: () => boolean;
+  pause: () => Promise<void>;
+}>;
+
+/** Looks until there is something to say. A failed refresh is «not yet», not the end of the publication. */
+export async function waitForPublication(waiting: Waiting): Promise<Exclude<Publication, "wait_for_server"> | "server_timeout"> {
+  let matches = 0;
+  for (;;) {
+    let refreshed = true;
+    try {
+      waiting.refreshMain();
+    } catch {
+      refreshed = false;
+    }
+    matches = refreshed && (await waiting.serverCoversCommit()) ? matches + 1 : 0;
+    if (refreshed) {
+      const publication = decidePublication({
+        newerAppChangeOnMain: waiting.newerAppChangeOnMain(),
+        runtime: waiting.runtime,
+        installedApkRuntime: waiting.installedApkRuntime,
+        serverHasCommit: matches >= matchingAnswersNeeded,
+      });
+      if (publication !== "wait_for_server") return publication;
+    }
+    if (waiting.timedOut()) return "server_timeout";
+    await waiting.pause();
+  }
+}

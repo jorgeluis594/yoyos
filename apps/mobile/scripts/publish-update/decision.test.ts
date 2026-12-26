@@ -1,4 +1,4 @@
-import { decidePublication, matchingAnswersNeeded, readServedCommit, serverCoversCommit, type IsAncestor, type PublicationFacts } from "./decision";
+import { decidePublication, matchingAnswersNeeded, readServedCommit, serverCoversCommit, waitForPublication, type IsAncestor, type PublicationFacts, type Waiting } from "./decision";
 
 const commit = "b".repeat(40);
 const older = "a".repeat(40);
@@ -37,4 +37,23 @@ test("accepts a server that already runs a later commit", () => {
 
 test("skips a commit when main has a newer app change", () => {
   expect(decidePublication({ ...compatible, newerAppChangeOnMain: true, runtime: "r2", serverHasCommit: false })).toBe("superseded");
+});
+
+const waiting = (overrides: Partial<Waiting>): Waiting => ({
+  runtime: "r1", installedApkRuntime: "r1", refreshMain: () => {}, newerAppChangeOnMain: () => false,
+  serverCoversCommit: async () => true, timedOut: () => false, pause: async () => {}, ...overrides,
+});
+
+test("keeps waiting after a failed git fetch and counts the server's answers again", async () => {
+  const refreshMain = jest.fn().mockImplementationOnce(() => {}).mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw new Error("no network"); });
+  const server = jest.fn(async () => true);
+  expect(await waitForPublication(waiting({ refreshMain, serverCoversCommit: server }))).toBe("publish");
+  expect(refreshMain).toHaveBeenCalledTimes(6);
+  expect(server).toHaveBeenCalledTimes(5);
+});
+
+test("gives up at the deadline when git fetch never answers", async () => {
+  let looks = 0;
+  const refreshMain = () => { throw new Error("no network"); };
+  expect(await waitForPublication(waiting({ refreshMain, timedOut: () => ++looks === 3 }))).toBe("server_timeout");
 });

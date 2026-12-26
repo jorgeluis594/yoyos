@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { decidePublication, matchingAnswersNeeded, readServedCommit, serverCoversCommit, type Publication } from "./decision.ts";
+import { readServedCommit, serverCoversCommit, waitForPublication, type Publication } from "./decision.ts";
 
 const appDir = join(import.meta.dirname, "../..");
 // The same paths that start the workflow.
@@ -71,25 +71,20 @@ async function main(): Promise<number> {
   const details = { Commit: commit, Runtime: runtime, "Runtime del APK instalado": installedApkRuntime ?? "(sin registrar)" };
 
   const deadline = Date.now() + minutesWaitingForServer * 60_000;
-  let matches = 0;
-  let publication: Publication;
-  for (;;) {
-    git("fetch", "--quiet", "origin", "main");
-    matches = serverCoversCommit(await servedCommit(coreUrl), commit, isAncestor) ? matches + 1 : 0;
-    publication = decidePublication({
-      newerAppChangeOnMain: git("log", "--format=%H", `${commit}..origin/main`, "--", ...appPaths.map((path) => `:(top)${path}`)) !== "",
-      runtime,
-      installedApkRuntime,
-      serverHasCommit: matches >= matchingAnswersNeeded,
-    });
-    if (publication !== "wait_for_server") break;
-    if (Date.now() >= deadline) {
-      report("server_timeout", `El servidor no llegó a este commit en ${minutesWaitingForServer} minutos: no se publicó nada`, details);
-      return 1;
-    }
-    await new Promise((resolve) => setTimeout(resolve, secondsBetweenLooks * 1000));
-  }
+  const publication = await waitForPublication({
+    runtime,
+    installedApkRuntime,
+    refreshMain: () => { git("fetch", "--quiet", "origin", "main"); },
+    newerAppChangeOnMain: () => git("log", "--format=%H", `${commit}..origin/main`, "--", ...appPaths.map((path) => `:(top)${path}`)) !== "",
+    serverCoversCommit: async () => serverCoversCommit(await servedCommit(coreUrl), commit, isAncestor),
+    timedOut: () => Date.now() >= deadline,
+    pause: () => new Promise((resolve) => setTimeout(resolve, secondsBetweenLooks * 1000)),
+  });
 
+  if (publication === "server_timeout") {
+    report(publication, `El servidor no llegó a este commit en ${minutesWaitingForServer} minutos: no se publicó nada`, details);
+    return 1;
+  }
   if (publication === "superseded") {
     report(publication, "Hay un cambio de la app más nuevo en main: lo publica su propia ejecución", details);
     return 0;
