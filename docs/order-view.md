@@ -243,4 +243,4 @@ The new sale shows the saved order's «Entrega» card: «Entrega por definir» w
 ## Not offered
 
 - Product photos, categories, searching by variant value, search by name in «Cliente», operation number and payer on payment rows, returning a saved delivery to «Por definir», and repricing a kept line are not offered.
-- Editing products on mobile is not offered.
+- Changing the variant of a line on mobile is not offered; mobile editing and adding are in [Orders](orders.md#mobile-order-detail).
