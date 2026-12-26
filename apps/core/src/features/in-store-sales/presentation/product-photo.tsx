@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import { cn } from "@core/app/lib/utils";
 
 type ProductPhotoProps = Readonly<{ name: string; url: string | null; className?: string }>;
@@ -11,12 +12,9 @@ export function ProductPhoto({ name, url, className }: ProductPhotoProps) {
 
 function Photo({ name, url, className }: ProductPhotoProps) {
   const [failed, setFailed] = useState(false);
-  const image = useRef<HTMLImageElement>(null);
-  // The image can fail before React attaches `onError`.
-  useEffect(() => { if (image.current?.complete && image.current.naturalWidth === 0) setFailed(true); }, []);
   return <span className={cn("grid shrink-0 place-items-center overflow-hidden bg-muted text-muted-foreground", className)}>
     {url !== null && !failed
-      ? <img ref={image} src={url} alt="" loading="lazy" decoding="async" className="size-full object-cover" onError={() => setFailed(true)} />
+      ? <ProductImage url={url} alt="" loading="lazy" decoding="async" className="size-full object-cover" onFailed={() => setFailed(true)} />
       : <span aria-hidden="true" className="text-xl font-semibold">{name.trim().charAt(0).toUpperCase()}</span>}
   </span>;
 }

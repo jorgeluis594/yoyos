@@ -5,6 +5,7 @@ import { catalogAddress } from "@core/src/features/catalog/presentation/browse-s
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
 import { useCatalogText } from "@core/app/components/catalog-text";
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import { CatalogGrid, CatalogProductImage, catalogPage, CatalogPriceText, headingFont, type CatalogCardProps } from "@core/app/components/catalog-sections";
 import { CatalogFloatingChat, CatalogHero, useStoreChatHref } from "@core/app/components/catalog-storefront-blocks";
 import { cn } from "@core/app/lib/utils";
@@ -161,7 +162,7 @@ export function RosaHero({ hero, items }: Readonly<{ hero: StorefrontContentData
   const places = ["-top-4 -left-7 -rotate-12", "-bottom-5 -left-5 rotate-6", "-top-4 -right-7 rotate-12", "-right-5 -bottom-5 -rotate-6"];
   return <section data-store-part="rosa-hero" aria-labelledby="rosa-hero-title"
     className="relative isolate overflow-hidden rounded-[var(--radius-card)] bg-gradient-to-br from-primary to-[var(--accent-strong)] px-16 py-12 text-center text-primary-foreground shadow-md sm:px-48 sm:py-16">
-    {photos.map((url, index) => <img key={url} src={url} alt="" aria-hidden="true" loading="eager"
+    {photos.map((url, index) => <ProductImage key={url} url={url} alt="" aria-hidden="true" loading="eager"
       className={cn("absolute -z-10 size-[5.25rem] rounded-xl border-[3px] border-white/85 object-cover shadow-lg sm:size-40 sm:rounded-2xl sm:border-4", places[index])} />)}
     <Sparkles aria-hidden="true" className="absolute top-4 left-[34%] -z-10 size-4 text-white/70" />
     <Sparkles aria-hidden="true" className="absolute right-[32%] bottom-4 -z-10 size-5 text-white/70" />
@@ -183,7 +184,7 @@ export function RosaCategoryTiles({ sections }: Readonly<{ sections: HomeSection
         return <li key={category.id}>
           <Link data-store-part="rosa-category-tile" to={categoryPath(category.id)} aria-label={text("rosaStorefront.categoryLabel", { name: category.name })}
             className="group relative flex aspect-[4/3] flex-col justify-end overflow-hidden rounded-[var(--radius-card)] bg-muted p-3 shadow-sm outline-offset-4">
-            {photo && <img src={photo} alt="" loading="lazy" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105" />}
+            {photo && <ProductImage url={photo} alt="" loading="lazy" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105" />}
             <span aria-hidden="true" className={cn("absolute inset-0", photo ? "bg-gradient-to-t from-black/65 via-black/15 via-45% to-transparent" : "bg-primary/80")} />
             <span className="relative text-base leading-tight font-bold text-white [overflow-wrap:anywhere] [text-shadow:0_1px_3px_rgb(0_0_0/0.5)] sm:text-lg">{category.name}</span>
             <span className="relative text-xs font-medium text-white/90 [text-shadow:0_1px_2px_rgb(0_0_0/0.5)]">{text("rosaStorefront.productCount", { count: category.count })}</span>

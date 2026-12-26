@@ -14,7 +14,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const companyId = "00000000-0000-4000-8000-000000000001";
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const product = {
-  id: "00000000-0000-4000-8000-0000000000a1", name: "Polo básico", description: null, photoUrls: [], price: { kind: "single", amount: pen(45) }, soldOut: false, categories: [],
+  id: "00000000-0000-4000-8000-0000000000a1", name: "Polo básico", description: null, photos: [], price: { kind: "single", amount: pen(45) }, soldOut: false, categories: [],
   attributes: [{ name: "Talla", values: ["M", "L"] }],
   variants: [{ id: "00000000-0000-4000-8000-0000000000b1", attributes: { Talla: "M" }, price: pen(45), maxQuantity: 3, volumePrices: [{ minQuantity: 2, unitPrice: pen(40) }] }, { id: "00000000-0000-4000-8000-0000000000b2", attributes: { Talla: "L" }, price: pen(49), maxQuantity: 5, volumePrices: [] }],
 } as unknown as CatalogProduct;
@@ -25,8 +25,8 @@ let container: HTMLDivElement;
 let purchase: ProductPurchase;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); localStorage.clear(); });
 
-async function mount() {
-  function Probe() { purchase = useProductPurchase(companyId, product); return null; }
+async function mount(shown: CatalogProduct = product) {
+  function Probe() { purchase = useProductPurchase(companyId, shown); return null; }
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><Probe /></I18nextProvider>));
@@ -79,4 +79,12 @@ test("useProductPurchase clears the notice when an option is selected", async ()
   act(() => purchase.select("Talla", "L"));
   expect(purchase.notice.text).toBe("");
   expect(purchase.notice.id).toBeGreaterThan(before);
+});
+
+test("adding to the cart saves the small photo of the chosen variant", async () => {
+  const photo = (name: string) => ({ smallUrl: `https://img.test/${name}-small.jpg`, largeUrl: `https://img.test/${name}-large.jpg` });
+  await mount({ ...product, photos: [photo("first"), photo("second")], variants: product.variants.map((variant, index) => ({ ...variant, photoIndex: 1 - index })) });
+  act(() => purchase.select("Talla", "M"));
+  act(() => purchase.add());
+  expect(readCart(companyId).lines[0]?.imageUrl).toBe("https://img.test/second-small.jpg");
 });

@@ -1,7 +1,7 @@
 import { ok } from "@shared/functional";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
-import type { ListImageDependencies } from "@core/src/features/products/application/list";
+import type { ListImage, ListImageDependencies, ListImageFailure } from "@core/src/features/products/application/list";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import { toCatalogCard, toCatalogProduct, type CatalogProduct, type ListedCatalogCard, type StoredCatalogCard, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { CategoryId } from "@core/src/features/products/domain/category";
@@ -25,13 +25,24 @@ export type CatalogProductRepository = Readonly<{
 }>;
 export type CatalogProductDependencies = Readonly<{ repository: CatalogProductRepository; images: ListImageDependencies }>;
 
+type PhotoDependencies<Photo extends ListImage> = Readonly<{
+  resolve: (imageIds: readonly ImageId[]) => Promise<Result<Readonly<{ images: readonly Photo[]; failures: readonly ListImageFailure[] }>, ProductReadError>>;
+  report: ListImageDependencies["report"];
+}>;
+/** The product page also needs each photo large; `url` stays the small one, so `ListImage` carries nothing extra to the app. */
+export type CatalogPhotoDependencies = PhotoDependencies<ListImage & Readonly<{ largeUrl: string }>>;
+
 // Photos are decorative: an unavailable one shows the placeholder instead of hiding the product.
-export async function resolveImages(imageIds: readonly ImageId[], images: ListImageDependencies): Promise<ReadonlyMap<ImageId, string>> {
+async function resolvePhotos<Photo extends ListImage>(imageIds: readonly ImageId[], images: PhotoDependencies<Photo>): Promise<ReadonlyMap<ImageId, Photo>> {
   const ids = [...new Set(imageIds)];
   const resolved = ids.length ? await images.resolve(ids) : ok({ images: [], failures: [] });
   const failures = resolved.success ? resolved.data.failures : ids.map((imageId) => ({ imageId, code: resolved.error.code, message: resolved.error.message }));
   if (failures.length) images.report(failures);
-  return new Map<ImageId, string>(resolved.success ? resolved.data.images.map((image) => [image.id, image.url]) : []);
+  return new Map<ImageId, Photo>(resolved.success ? resolved.data.images.map((image) => [image.id, image]) : []);
+}
+
+export async function resolveImages(imageIds: readonly ImageId[], images: ListImageDependencies): Promise<ReadonlyMap<ImageId, string>> {
+  return new Map([...await resolvePhotos(imageIds, images)].map(([id, image]) => [id, image.url]));
 }
 
 export async function listCatalogProducts(criteria: CatalogCriteria, deps: CatalogProductDependencies): Promise<Result<CatalogPage, ProductReadError>> {
@@ -61,11 +72,11 @@ export function listCatalogCategories(input: CatalogCategoriesInput, deps: Catal
   return deps.repository.listCategories(input);
 }
 
-export async function findCatalogProduct(id: ProductId, currency: Currency, deps: CatalogProductDependencies): Promise<Result<CatalogProduct | null, ProductReadError>> {
+export async function findCatalogProduct(id: ProductId, currency: Currency, deps: Readonly<{ repository: CatalogProductRepository; images: CatalogPhotoDependencies }>): Promise<Result<CatalogProduct | null, ProductReadError>> {
   const found = await deps.repository.find(id, currency);
   if (!found.success) return found;
   if (!found.data) return ok(null);
-  const urls = await resolveImages(found.data.photoIds, deps.images);
+  const resolved = await resolvePhotos(found.data.photoIds, deps.images);
   // A photo that does not resolve is dropped and was already reported; the rest keep the saved order.
-  return ok(toCatalogProduct(found.data, urls));
+  return ok(toCatalogProduct(found.data, new Map([...resolved].map(([photoId, image]) => [photoId, { smallUrl: image.url, largeUrl: image.largeUrl }]))));
 }

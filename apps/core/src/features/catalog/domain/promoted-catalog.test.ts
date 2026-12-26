@@ -10,7 +10,7 @@ const twenty = [{ kind: "percent" as const, percent: 20 }];
 
 test("with 20 % a card and its product show the lowest reduced price and strike through that variant's price", () => {
   expect(promoteCard(card(60, 50), twenty)).toEqual({ id: "p1", name: "Polo", imageUrl: null, soldOut: false, price: { kind: "from", amount: pen(40), regular: pen(50) } });
-  const product: CatalogProduct = { id: "p1" as ProductId, name: "Polo", description: null, photoUrls: [], price: { kind: "single", amount: pen(50) }, soldOut: false,
+  const product: CatalogProduct = { id: "p1" as ProductId, name: "Polo", description: null, photos: [], price: { kind: "single", amount: pen(50) }, soldOut: false,
     attributes: [], categories: [], variants: [{ id: "v1" as VariantId, attributes: {}, price: pen(50), maxQuantity: 2, volumePrices: [], photoIndex: null }] };
   const promoted = promoteProduct(product, twenty);
   expect(promoted.price).toEqual({ kind: "single", amount: pen(40), regular: pen(50) });

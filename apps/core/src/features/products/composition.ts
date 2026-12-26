@@ -7,9 +7,9 @@ import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
-import { getImages, readImageBytes } from "@core/src/shared/images/application/images";
+import { getImages, readImageBytes, type ImageUrl } from "@core/src/shared/images/application/images";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
-import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
+import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastructure/r2-image-storage";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import { indexProductPhotos, indexProductPhotosPolicy, type EmbedImage, type PhotoIndexFailure } from "@core/src/features/products/application/index-product-photos";
 import type { EmbeddingModel } from "@core/src/features/products/domain/image-identification";
@@ -63,18 +63,19 @@ import { describeVariantsForAssistant, type DescribeVariantsInput } from "@core/
 import { listStockedForAssistant, type ListStockedInput } from "@core/src/features/products/application/list-stocked-for-assistant";
 import { readDescribedVariants, readStockedProducts } from "@core/src/features/products/infrastructure/product-sales-repository";
 
-const imageStorage = createR2ImageStorage({
-  endpoint: process.env.R2_ENDPOINT ?? "", bucket: process.env.R2_BUCKET ?? "",
-  accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "", secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
-  publicBaseUrl: process.env.R2_PUBLIC_BASE_URL ?? "",
-});
+const imageStorage = r2ImageStorageFromEnvironment();
 
-async function resolveListImages(imageIds: readonly ImageId[]) {
+async function resolvePhotos<Photo>(imageIds: readonly ImageId[], toPhoto: (image: ImageUrl) => Photo) {
   return map(await getImages(imageIds, imageStorage, imageRepository), ({ images, failures }) => ({
-    images: images.map((image) => ({ id: image.id as ImageId, url: image.url })),
+    images: images.map(toPhoto),
     failures: failures.map(({ id, code, message }) => ({ imageId: id as ImageId, code, message })),
   }));
 }
+
+/** Thumbnails of lists, orders, cart, checkout, picker, in-store sale and product detail: the small address. */
+const resolveListImages = (imageIds: readonly ImageId[]) => resolvePhotos(imageIds, (image) => ({ id: image.id as ImageId, url: image.smallUrl }));
+/** The public product page draws each photo in two sizes. */
+const resolveCatalogPhotos = (imageIds: readonly ImageId[]) => resolvePhotos(imageIds, (image) => ({ id: image.id as ImageId, url: image.smallUrl, largeUrl: image.largeUrl }));
 
 function countByCode(failures: readonly ListImageFailure[]) {
   return failures.reduce<Record<string, number>>((counts, { code }) => ({ ...counts, [code]: (counts[code] ?? 0) + 1 }), {});
@@ -321,5 +322,5 @@ export const products = {
   listNewestPerCategory: (criteria: Parameters<typeof listNewestPerCategory>[0], scope: StockScope) =>
     listNewestPerCategory(criteria, { repository: catalogProductRepositoryIn(scope), images: listImages }),
   findForCatalog: (id: Parameters<typeof findCatalogProduct>[0], currency: Parameters<typeof findCatalogProduct>[1], scope: StockScope) =>
-    findCatalogProduct(id, currency, { repository: catalogProductRepositoryIn(scope), images: listImages }),
+    findCatalogProduct(id, currency, { repository: catalogProductRepositoryIn(scope), images: { resolve: resolveCatalogPhotos, report: reportListImageFailures } }),
 };

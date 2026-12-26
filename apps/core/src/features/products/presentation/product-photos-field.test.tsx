@@ -9,6 +9,7 @@ import resources from "@core/app/locales";
 import { draftFromProduct } from "@shared/product-variants";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { err, ok } from "@shared/functional";
+import { sizedPhotoUrl } from "@core/src/shared/images/application/photo-address";
 import { ProductForm, type ProductFormProps } from "@core/src/features/products/presentation/product-form";
 import { withQueries } from "@core/tests/render-with-queries";
 
@@ -625,6 +626,12 @@ test("clicking a saved photo opens it large in a modal and closing returns to th
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(document.activeElement).toBe(button("Ver la foto 2 de 3"));
   expect(names()).toEqual(["Foto 1 de 3, principal", "Foto 2 de 3", "Foto 3 de 3"]);
+});
+
+test("the seller's photo viewer opens the original", async () => {
+  mount({ photos: [{ id: id(200), url: sizedPhotoUrl("https://img.test/key", "small") }] });
+  await click(button("Ver la foto 1 de 1"));
+  expect(viewerImage()).toBe("https://img.test/key");
 });
 
 test("next and previous step through the photos and wrap around at the ends", async () => {

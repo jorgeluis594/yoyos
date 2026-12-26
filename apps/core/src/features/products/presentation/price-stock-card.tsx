@@ -24,6 +24,7 @@ import { variantFetcherKey, type VariantActionsConfig } from "@core/src/features
 import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
 import { VariantPanel } from "@core/src/features/products/presentation/variant-panel";
 import { allSelection, currentSelection, isSelectable, panelTargets, selectionKey, toggleTick, type Selection } from "@core/src/features/products/presentation/variant-panel-model";
+import { ProductImage } from "@core/src/shared/images/presentation/product-image";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 
 type Props = Readonly<{
@@ -328,7 +329,7 @@ function RowThumb({ photo, struck }: Readonly<{ photo: RowPhoto; struck: boolean
   const strike = struck && <span aria-hidden="true" className="absolute inset-0 m-auto h-px w-full rotate-45 bg-foreground" />;
   if (photo.kind === "none") return <span aria-hidden="true" data-row-photo="none" data-struck={struck || undefined} className={`relative size-8 shrink-0 overflow-hidden rounded border border-dashed border-muted-foreground/50${struck ? " opacity-40" : ""}`}>{strike}</span>;
   return <span aria-hidden="true" data-row-photo="photo" data-struck={struck || undefined} className="relative size-8 shrink-0 overflow-hidden rounded border border-border bg-muted">
-    {!failed && <img src={photo.url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} className={`size-8 object-cover${photo.marked || struck ? " opacity-40" : ""}`} />}
+    {!failed && <ProductImage url={photo.url} alt="" loading="lazy" decoding="async" onFailed={() => setFailed(true)} className={`size-8 object-cover${photo.marked || struck ? " opacity-40" : ""}`} />}
     {strike}
   </span>;
 }
