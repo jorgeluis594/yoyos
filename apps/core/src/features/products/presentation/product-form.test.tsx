@@ -800,8 +800,9 @@ test("a warehouse whose units could not be read is not shown as 0 and cannot be 
   expect(container.textContent).toContain("No pudimos cargar el stock por almacén.");
   await openWarehouses();
   expect(warehouseOptions().map((option) => option.textContent)).toEqual(["Todos los almacenes", "Principal", "Surco"]);
-  expect(warehouseOptions()[2]!.getAttribute("aria-disabled")).toBe("true");
-  await act(async () => warehouseOptions()[0]!.click());
+  expect(warehouseOptions().map((option) => option.getAttribute("aria-disabled"))).toEqual(["true", "true", "true"]);
+  await openWarehouses();
+  expect(warehouseOptions()).toEqual([]);
   server.failing = false;
   await act(async () => { button("Reintentar").click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
   await choose("Surco");

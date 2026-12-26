@@ -47,8 +47,8 @@ export function WarehousePicker({ id, options, value, onChange, countedIds, disa
         <ComboboxEmpty>{t("warehouseStock.noMatch")}</ComboboxEmpty>
         <ComboboxList aria-label={t("warehouseStock.warehouse")}>{(choice: Choice) => {
           const units = countedIds && unitsOf(stock?.data, countedIds, choice.id);
-          // Without its figure a warehouse cannot be shown, so it cannot be chosen: a 0 would look like a count.
-          return <ComboboxItem key={keyOf(choice)} value={choice} disabled={countedIds !== undefined && choice.id !== null && units === undefined} className="justify-between gap-4">
+          // Without their figure one warehouse or all of them cannot be shown, so they cannot be chosen: a 0 would look like a count.
+          return <ComboboxItem key={keyOf(choice)} value={choice} disabled={countedIds !== undefined && units === undefined} className="justify-between gap-4">
             <span className="min-w-0 break-words">{choice.name}</span>
             {units !== undefined ? <span className="text-muted-foreground tabular-nums">{units}</span> : countedIds && !failed && <Skeleton className="h-4 w-8" />}
           </ComboboxItem>;

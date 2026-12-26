@@ -81,7 +81,7 @@ test("an administrator reads the stock of every warehouse and changes only the c
       await seedProduct({ name: "Polo básico", variants: [{ stock: 8, salePrice: 45 }] });
     });
     const stored = () => withTenantIsolation(companyId, async () =>
-      Object.fromEntries((await prisma.warehouseStock.findMany()).map((held) => [held.warehouseId === surco ? "Surco" : "main", held.quantity])));
+      Object.fromEntries((await prisma.warehouseStock.findMany()).map((held) => [held.warehouseId === surco ? "Surco" : "main", Number(held.quantity)])));
     const picker = page.getByRole("combobox", { name: /^Almacén:/ });
     const choose = async (name: string) => {
       await picker.click();
@@ -107,14 +107,14 @@ test("an administrator reads the stock of every warehouse and changes only the c
     await browserExpect(page.getByText("¿Descartar el stock sin guardar?")).toBeVisible();
     await page.getByRole("button", { name: "Seguir editando" }).click();
     await browserExpect(page.getByLabel("Stock en Surco")).toHaveValue("5");
-    await page.getByRole("button", { name: "Guardar producto" }).click();
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page.getByText("13 en todos los almacenes")).toBeVisible();
     expect(await stored()).toEqual({ main: 8, Surco: 5 });
 
     await choose("Todos los almacenes");
     await browserExpect(page.getByLabel("Stock total")).toHaveValue("13");
     await page.getByLabel("Nombre *").fill("Polo de algodón");
-    await page.getByRole("button", { name: "Guardar producto" }).click();
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page.getByRole("heading", { level: 1 })).toContainText("Polo de algodón");
     expect(await stored()).toEqual({ main: 8, Surco: 5 });
   } finally {
