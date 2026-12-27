@@ -34,6 +34,12 @@ test("a refused preview returns its own refusal when no document has that id", a
   expect(used.preview).toHaveBeenCalledTimes(1);
 });
 
+test("a refused preview answers the persistence error when the stored document cannot be read", async () => {
+  const unavailable = err({ code: "PERSISTENCE_UNAVAILABLE", message: "Database unavailable" } as VoucherIssueError);
+  const used = deps({ preview: vi.fn(async () => refused("ORDER_HAS_SALES_NOTE")), issue: vi.fn(async () => unavailable) });
+  expect(await issueInStoreVoucher(input, access, used)).toEqual(unavailable);
+});
+
 test("an order that is not an in-store sale has no voucher here", async () => {
   const used = deps({ readSale: vi.fn(async () => ok(null)) });
   const result = await issueInStoreVoucher(input, access, used);

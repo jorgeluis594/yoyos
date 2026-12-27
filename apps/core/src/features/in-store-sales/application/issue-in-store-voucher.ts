@@ -28,7 +28,8 @@ async function previewAndIssue(input: IssueInStoreVoucherInput, access: VoucherA
   if (previewed.error.code === "PERSISTENCE_UNAVAILABLE") return previewed;
   // An empty digest never equals a real one: this can only answer the document already stored with this id, or a refusal.
   const stored = await deps.issue({ ...input, expectedDigest: "" }, access);
-  return stored.success ? stored : previewed;
+  // Unread, the document may be there: a refusal would look final, so the app must repeat the request with its id.
+  return stored.success || stored.error.code === "PERSISTENCE_UNAVAILABLE" ? stored : previewed;
 }
 
 /** The voucher of a recorded in-store sale in one request, which answers the same document when it is repeated. */

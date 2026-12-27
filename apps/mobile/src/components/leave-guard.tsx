@@ -21,8 +21,6 @@ const Context = createContext<Readonly<{
 export function LeaveGuardProvider({ children }: { children: ReactNode }) {
   const registered = useRef<GuardRef[]>([]);
   const pending = useRef<Promise<boolean> | null>(null);
-  // The guard already answered `leave`: the navigation it allowed does not ask it again.
-  const left = useRef<LeaveGuard | null>(null);
   const [leaving, setLeaving] = useState(false);
 
   const register = useCallback((guard: GuardRef) => {
@@ -33,7 +31,7 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
   const confirmLeave = useCallback((asked?: GuardRef) => {
     if (pending.current) return pending.current;
     const guard = asked ? asked.current : registered.current.findLast((ref) => ref.current !== null)?.current;
-    if (!guard || guard === left.current) return Promise.resolve(true);
+    if (!guard) return Promise.resolve(true);
     const answer = new Promise<boolean>((resolve) => {
       showConfirmation({
         title: guard.title, description: guard.description, confirmLabel: guard.confirmLabel,
@@ -43,7 +41,7 @@ export function LeaveGuardProvider({ children }: { children: ReactNode }) {
           setLeaving(true);
           void new Promise<"leave" | "stay">((settle) => settle(guard.onLeave()))
             .then((result) => result === "leave", () => false)
-            .then((agreed) => { if (agreed) left.current = guard; setLeaving(false); resolve(agreed); });
+            .then((agreed) => { setLeaving(false); resolve(agreed); });
         },
       });
     }).finally(() => { pending.current = null; });
@@ -73,6 +71,7 @@ export function useLeaveGuard(guard: LeaveGuard | null): void {
   useLayoutEffect(() => { current.current = guard; });
   useLayoutEffect(() => register(current), [register]);
   usePreventRemove(guard !== null, ({ data }) => {
+    // Dispatching the held action itself does not ask again: the router marks the screens that already saw it.
     void confirmLeave(current).then((agreed) => { if (agreed) navigation.dispatch(data.action); });
   });
 }
