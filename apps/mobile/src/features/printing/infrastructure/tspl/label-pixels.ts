@@ -17,13 +17,17 @@ export function packRows(rgba: Uint8Array | Float32Array, widthPx: number, top: 
 
 /** Reads the label image as a printer bitmap; null when it cannot be read or has another size. */
 export async function readLabelPixels(uri: string, { widthPx, heightPx }: Readonly<{ widthPx: number; heightPx: number }>): Promise<LabelBitmap | null> {
+  let release = () => {};
   try {
     // Loaded on use: every screen that can print imports this adapter, and only sending needs Skia.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { AlphaType, ColorType, Skia } = require("@shopify/react-native-skia") as typeof import("@shopify/react-native-skia");
     const data = await Skia.Data.fromURI(uri);
+    release = () => data.dispose();
     const image = Skia.Image.MakeImageFromEncoded(data);
-    if (!image || image.width() !== widthPx || image.height() !== heightPx) return null;
+    if (!image) return null;
+    release = () => { image.dispose(); data.dispose(); };
+    if (image.width() !== widthPx || image.height() !== heightPx) return null;
     const bytes = new Uint8Array(Math.ceil(widthPx / 8) * heightPx).fill(0xff);
     for (let top = 0; top < heightPx; top += bandRows) {
       const rows = Math.min(bandRows, heightPx - top);
@@ -33,10 +37,10 @@ export async function readLabelPixels(uri: string, { widthPx, heightPx }: Readon
       // Lets the screen breathe between bands.
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
-    image.dispose();
-    data.dispose();
     return { widthPx, heightPx, bytes };
   } catch {
     return null;
+  } finally {
+    release();
   }
 }

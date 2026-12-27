@@ -185,6 +185,23 @@ test("a chosen network printer that does not answer is kept without a model", as
   expect(mockNative.exchange).toHaveBeenCalledTimes(1);
 });
 
+test("opening, status and model of a chosen network printer share 2 s", async () => {
+  const selection = await networkPrinter();
+  let now = 1_000;
+  jest.spyOn(Date, "now").mockImplementation(() => now);
+  const after = (ms: number, value: unknown) => async () => { now += ms; return value; };
+  mockNative.open.mockImplementationOnce(after(1_200, done));
+  mockNative.exchange.mockImplementationOnce(after(500, ready())).mockImplementationOnce(after(0, reply("XP-420B")));
+  await tsplAdapter.prepare(selection);
+  expect(mockNative.open).toHaveBeenLastCalledWith(expect.any(String), expect.anything(), 2_000);
+  expect(mockNative.exchange.mock.calls.map((call) => call[2])).toEqual([800, 300]);
+
+  mockNative.exchange.mockClear();
+  mockNative.open.mockImplementationOnce(after(2_000, done));
+  expect(await tsplAdapter.prepare(selection)).toEqual(ok(selection));
+  expect(mockNative.exchange).not.toHaveBeenCalled();
+});
+
 test("choosing over Bluetooth waits for pairing, and a rejected one is an error", async () => {
   const selection = await bluetoothPrinter(null);
   mockNative.open.mockResolvedValueOnce(error("CONNECT_FAILED"));
@@ -215,13 +232,24 @@ test("a printer that is off is not-sent and nothing is written", async () => {
   expect(mockNative.write).not.toHaveBeenCalled();
 });
 
-test("a connection lost before the label, or an unreadable image, is not-sent", async () => {
-  const selection = await networkPrinter();
+test("a connection lost before the label says the printer could not be reached, over either connection", async () => {
+  const network = await networkPrinter();
+  const bluetooth = await bluetoothPrinter();
   mockNative.exchange.mockResolvedValue(error("CONNECTION_LOST"));
-  expect(await send(selection)).toMatchObject(failure("CONNECTION_LOST", "not-sent"));
-  mockPixels.mockResolvedValue(null);
-  expect(await send(selection)).toMatchObject(failure("DEVICE_ERROR", "not-sent"));
+  expect(await send(network)).toMatchObject(failure("PRINTER_NOT_RESPONDING", "not-sent"));
+  expect(await send(bluetooth)).toMatchObject(failure("BLUETOOTH_CONNECTION_FAILED", "not-sent"));
   expect(mockNative.write).not.toHaveBeenCalled();
+  mockNative.exchange.mockResolvedValue(ready());
+  mockNative.write.mockResolvedValue(error("CONNECTION_LOST", false));
+  expect(await send(network)).toMatchObject(failure("PRINTER_NOT_RESPONDING", "not-sent"));
+  expect(await send(bluetooth)).toMatchObject(failure("BLUETOOTH_CONNECTION_FAILED", "not-sent"));
+});
+
+test("an unreadable image is not-sent and nothing is written", async () => {
+  const selection = await networkPrinter();
+  mockPixels.mockResolvedValue(null);
+  expect(await send(selection)).toMatchObject(failure("LABEL_IMAGE_UNREADABLE", "not-sent"));
+  expect(mockNative.open).not.toHaveBeenCalled();
 });
 
 test.each([[0x01, "COVER_OPEN"], [0x05, "COVER_OPEN"], [0x04, "PAPER_EMPTY"]])("status %s is %s, not-sent and nothing is written", async (status, code) => {
@@ -235,8 +263,6 @@ test("a connection lost after the write started is uncertain", async () => {
   const selection = await networkPrinter();
   mockNative.write.mockResolvedValueOnce(error("CONNECTION_LOST", true));
   expect(await send(selection)).toMatchObject(failure("CONNECTION_LOST", "unknown"));
-  mockNative.write.mockResolvedValueOnce(error("CONNECTION_LOST", false));
-  expect(await send(selection)).toMatchObject(failure("CONNECTION_LOST", "not-sent"));
   mockNative.write.mockResolvedValueOnce({ status: "queued" });
   expect(await send(selection)).toMatchObject(failure("CONNECTION_LOST", "unknown"));
   mockNative.exchange.mockResolvedValueOnce(ready()).mockResolvedValueOnce(error("CONNECTION_LOST"));

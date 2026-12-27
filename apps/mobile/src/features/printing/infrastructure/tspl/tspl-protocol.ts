@@ -42,6 +42,8 @@ function withoutImmediateCommands(bitmap: Uint8Array): Uint8Array {
 export function encodeLabelJob(pixels: LabelBitmap, { format }: LabelPaper, copies = 1): Uint8Array {
   const rowBytes = Math.ceil(pixels.widthPx / 8);
   const head = ascii([
+    // Ends the line of the status query, for a printer that does not know it and would join it to SIZE.
+    "",
     `SIZE ${format.widthMm} mm,${format.heightMm} mm`,
     `GAP ${gapMm} mm,0 mm`,
     "DIRECTION 1",

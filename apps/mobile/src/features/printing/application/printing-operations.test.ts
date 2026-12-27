@@ -384,3 +384,14 @@ test("diagnostics carry only codes, outcome, adapter, connection kind and durati
     { event: "print_document_cleanup_failed", code: "CLEANUP_FAILED" },
   ]);
 });
+
+test("the discovery diagnostic names the adapter whose problem is reported", async () => {
+  const { deps } = setup();
+  const reportDiagnostic = jest.fn();
+  const [brother] = deps.adapters;
+  const failing = (id: string, ...codes: ("DISCOVERY_FAILED" | "NO_LOCAL_NETWORK")[]) => ({ ...brother, id: id as AdapterId,
+    discover: async () => ({ printers: [], problems: codes.map((code) => ({ code, message: code })) }) });
+  const operations = createPrintingOperations({ ...deps, reportDiagnostic, adapters: [failing("brother", "DISCOVERY_FAILED"), failing("tspl", "DISCOVERY_FAILED", "NO_LOCAL_NETWORK")] });
+  await operations.discoverPrinters();
+  expect(reportDiagnostic.mock.calls.map(([{ code, adapterId }]) => [code, adapterId])).toEqual([["DISCOVERY_FAILED", "tspl"], ["NO_LOCAL_NETWORK", "tspl"]]);
+});

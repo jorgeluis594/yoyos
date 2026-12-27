@@ -82,8 +82,10 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
       }
     }));
     const discovery = merged();
-    for (const { code } of discovery.problems) {
-      const source = results.find((result) => result.discovery.problems.some((problem) => problem.code === code));
+    for (const problem of discovery.problems) {
+      const { code } = problem;
+      // The merge keeps the problem of one adapter: that same object tells which one failed.
+      const source = results.find((result) => result.discovery.problems.includes(problem));
       if (source && !permissionProblems.includes(code)) diagnostic({ event: "printer_discovery_failed", code, adapterId: source.adapter.id });
     }
     return discovery;

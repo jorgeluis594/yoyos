@@ -18,7 +18,7 @@ export type SelectPrinterError = ResolveError | PrepareError | CodedError<"PRINT
 export type RenderError = CodedError<"LABEL_CONTENT_OVERFLOW" | "RENDER_FAILED" | "UNSUPPORTED_FORMAT">;
 export type SendError = CodedError<
   | "INVALID_COPIES" | "PAPER_EMPTY" | "PAPER_MISMATCH" | "COVER_OPEN" | "PRINTER_REJECTED" | "DEVICE_ERROR" | "CONNECTION_FAILED" | "COMMUNICATION_FAILED" | "INVALID_NATIVE_RESPONSE"
-  | "PRINTER_NOT_RESPONDING" | "BLUETOOTH_CONNECTION_FAILED" | "BLUETOOTH_PERMISSION_DENIED" | "CONNECTION_LOST" | "DELIVERY_UNCONFIRMED"
+  | "PRINTER_NOT_RESPONDING" | "BLUETOOTH_CONNECTION_FAILED" | "BLUETOOTH_PERMISSION_DENIED" | "CONNECTION_LOST" | "DELIVERY_UNCONFIRMED" | "LABEL_IMAGE_UNREADABLE"
 > & Readonly<{ outcome: "not-sent" | "unknown" }>;
 export type PrintFailure = (PreferenceReadError | ResolveError | RenderError | CodedError<"INVALID_COPIES" | "OPERATION_CANCELLED" | "PRINTER_BUSY" | "LABEL_NOT_SUPPORTED_BY_PRINTER">) & Readonly<{ outcome: "not-sent" }> | SendError;
 export type PrinterPreferenceStore = Readonly<{

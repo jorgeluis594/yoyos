@@ -20,6 +20,7 @@ const timeouts = {
   open: { network: 5_000, bluetooth: 10_000 },
   // Choosing over Bluetooth leaves time to answer the pairing dialog.
   pairing: 40_000,
+  // Opening, status and model of a chosen network printer share it.
   checkFound: 2_000,
   query: 2_000,
   statusBefore: { network: 400, bluetooth: 2_000 },
@@ -76,36 +77,52 @@ async function connected<T>(connection: Connection, timeoutMs: number, run: (id:
 }
 
 /** The model is asked only after the status was answered: a device that does not speak TSPL could print the query. */
-async function askModel(id: string, replyTimeoutMs: number): Promise<TsplModel | null> {
-  const status = await exchange(id, statusQuery, replyTimeoutMs);
+async function askModel(id: string, replyTimeoutMs: () => number): Promise<TsplModel | null> {
+  const limit = replyTimeoutMs();
+  if (limit <= 0) return null;
+  const status = await exchange(id, statusQuery, limit);
   if (!status.success || !parseStatus(status.data)) return null;
-  const reply = await exchange(id, modelQuery, replyTimeoutMs);
+  const remaining = replyTimeoutMs();
+  if (remaining <= 0) return null;
+  const reply = await exchange(id, modelQuery, remaining);
   return reply.success ? parseModel(reply.data) : null;
 }
 
+const queryLimit = () => timeouts.query;
+/** What is left of one limit shared by several steps. */
+const deadline = (limitMs: number) => {
+  const end = Date.now() + limitMs;
+  return () => Math.max(0, end - Date.now());
+};
+
 const failed = (code: SendError["code"], message: string, outcome: SendError["outcome"]) => err<SendError>({ code, message, outcome });
-const lost = (outcome: SendError["outcome"]) => failed("CONNECTION_LOST", "The connection with the printer was lost", outcome);
+// Only once the label started to leave, so it is always uncertain.
+const lost = () => failed("CONNECTION_LOST", "The connection with the printer was lost", "unknown");
 const unconfirmed = () => failed("DELIVERY_UNCONFIRMED", "The printer did not confirm that it received the label", "unknown");
 const delivered = ok<PrintReceipt>({ confirmation: "delivered" });
 
 /** Sends one label over an open connection and looks for a sign that the printer received it. */
+/** No byte of the label left: the same reason as a printer that could not be reached. */
+const unreached = (kind: Connection["kind"], message: string) =>
+  failed(kind === "network" ? "PRINTER_NOT_RESPONDING" : "BLUETOOTH_CONNECTION_FAILED", message, "not-sent");
+
 async function deliver(id: string, kind: Connection["kind"], job: Uint8Array): Promise<Result<PrintReceipt, SendError>> {
   const before = await exchange(id, statusQuery, timeouts.statusBefore[kind]);
-  if (!before.success) return lost("not-sent");
+  if (!before.success) return unreached(kind, before.error.message);
   const status = parseStatus(before.data);
   if (status?.coverOpen) return failed("COVER_OPEN", "The printer cover is open", "not-sent");
   if (status?.noLabels) return failed("PAPER_EMPTY", "The printer has no labels", "not-sent");
   const written = await write(id, job, timeouts.write);
-  if (!written.success) return lost(written.error.started ? "unknown" : "not-sent");
+  if (!written.success) return written.error.started ? lost() : unreached(kind, written.error.message);
   if (status) {
     // The connection keeps the order, so this reply comes after the last byte of the label.
     const after = await exchange(id, statusQuery, timeouts.statusAfter[kind]);
-    if (!after.success) return lost("unknown");
+    if (!after.success) return lost();
     return parseStatus(after.data) ? delivered : unconfirmed();
   }
   // A silent printer: whatever arrives now may be the late reply to the first question.
   const finished = await finish(id, timeouts.finish);
-  if (!finished.success) return lost("unknown");
+  if (!finished.success) return lost();
   // Over Bluetooth the end of the write only proves that the phone accepted the bytes.
   return kind === "network" && finished.data.delivered ? delivered : unconfirmed();
 }
@@ -185,7 +202,7 @@ export const tsplAdapter: PrinterAdapter = {
   },
   async locate(address: LocalPrinterAddress) {
     const connection: Connection = { kind: "network", address };
-    const asked = await connected(connection, timeouts.open.network, (id) => askModel(id, timeouts.query));
+    const asked = await connected(connection, timeouts.open.network, (id) => askModel(id, queryLimit));
     return asked.success ? ok(selectionFor(connection, asked.data)) : err({ code: "PRINTER_NOT_RESPONDING", message: "No printer responds at that address" });
   },
   async prepare(selection) {
@@ -194,14 +211,15 @@ export const tsplAdapter: PrinterAdapter = {
     const { connection, model } = locator;
     const withModel = (answered: TsplModel | null) => ok(answered ? selectionFor(connection, answered) : selection);
     if (connection.kind === "network") {
-      const asked = await connected(connection, timeouts.checkFound, (id) => askModel(id, timeouts.query));
+      const remaining = deadline(timeouts.checkFound);
+      const asked = await connected(connection, timeouts.checkFound, (id) => askModel(id, remaining));
       // It was found or answered a moment ago: a failure here does not reject it.
       return withModel(asked.success ? asked.data : null);
     }
     const denied = () => err({ code: "BLUETOOTH_PERMISSION_DENIED" as const, message: "Bluetooth permission was denied" });
     if (!(await canConnectBluetooth())) return denied();
     // Opening makes Android show its pairing dialog.
-    const asked = await connected(connection, timeouts.pairing, async (id) => model ? null : askModel(id, timeouts.query));
+    const asked = await connected(connection, timeouts.pairing, async (id) => model ? null : askModel(id, queryLimit));
     if (asked.success) return withModel(asked.data);
     return asked.error.code === "PERMISSION_DENIED" ? denied() : err({ code: "BLUETOOTH_CONNECTION_FAILED", message: asked.error.message });
   },
@@ -218,11 +236,10 @@ export const tsplAdapter: PrinterAdapter = {
     const bluetoothDenied = () => failed("BLUETOOTH_PERMISSION_DENIED", "Bluetooth permission was denied", "not-sent");
     if (connection.kind === "bluetooth" && !(await canConnectBluetooth())) return bluetoothDenied();
     const pixels = await readLabelPixels(document.uri, document);
-    if (!pixels) return failed("DEVICE_ERROR", "Could not read the label image", "not-sent");
+    if (!pixels) return failed("LABEL_IMAGE_UNREADABLE", "Could not read the label image", "not-sent");
     const job = encodeLabelJob(pixels, paper, copies);
     const sent = await connected(connection, timeouts.open[connection.kind], (id) => deliver(id, connection.kind, job));
     if (sent.success) return sent.data;
-    if (connection.kind === "network") return failed("PRINTER_NOT_RESPONDING", sent.error.message, "not-sent");
-    return sent.error.code === "PERMISSION_DENIED" ? bluetoothDenied() : failed("BLUETOOTH_CONNECTION_FAILED", sent.error.message, "not-sent");
+    return connection.kind === "bluetooth" && sent.error.code === "PERMISSION_DENIED" ? bluetoothDenied() : unreached(connection.kind, sent.error.message);
   },
 };

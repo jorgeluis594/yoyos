@@ -30,3 +30,12 @@ test("removes the dispatch images that earlier versions left on the phone", asyn
   await temporaryDocuments.removeOrphans();
   expect(mockRemoved).toEqual(["file:///cache/yoyos-dispatch-label-123.png"]);
 });
+
+test("a file that cannot be deleted does not stop the cleanup of the others", async () => {
+  const locked = new MockFile("file:///cache/yoyos-label-1.png");
+  locked.delete = () => { throw new Error("locked"); };
+  mockFiles.set("locked", locked);
+  mockFiles.set("leftover", new MockFile("file:///cache/yoyos-dispatch-label-2.png"));
+  expect(await temporaryDocuments.removeOrphans()).toMatchObject({ success: false, error: { code: "CLEANUP_FAILED" } });
+  expect(mockRemoved).toEqual(["file:///cache/yoyos-dispatch-label-2.png"]);
+});

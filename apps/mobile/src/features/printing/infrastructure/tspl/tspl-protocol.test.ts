@@ -1,14 +1,14 @@
 import { packRows, readLabelPixels, type LabelBitmap } from "@mobile/features/printing/infrastructure/tspl/label-pixels";
 import { encodeLabelJob, modelIn, parseModel, parseStatus } from "@mobile/features/printing/infrastructure/tspl/tspl-protocol";
 
-const mockImage = { width: () => 16, height: () => 101, readPixels: jest.fn(), dispose: () => {} };
+const mockImage = { width: () => 16, height: () => 101, readPixels: jest.fn(), dispose: jest.fn() };
 jest.mock("@shopify/react-native-skia", () => ({ AlphaType: {}, ColorType: {}, Skia: {
   Data: { fromURI: async () => ({ dispose: () => {} }) }, Image: { MakeImageFromEncoded: () => mockImage },
 } }));
 
 const paper = { format: { widthMm: 100, heightMm: 150 }, profile: { widthPx: 800, heightPx: 1200, dpiX: 203.2, dpiY: 203.2 } } as const;
 const text = (bytes: Uint8Array) => String.fromCharCode(...bytes);
-const header = "SIZE 100 mm,150 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION 1\r\nREFERENCE 0,0\r\nCLS\r\nBITMAP 0,0,100,1200,0,";
+const header = "\r\nSIZE 100 mm,150 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION 1\r\nREFERENCE 0,0\r\nCLS\r\nBITMAP 0,0,100,1200,0,";
 const bitmapOf = (bytes: Uint8Array): LabelBitmap => ({ widthPx: 800, heightPx: 1200, bytes });
 
 test("encodes a 100 x 150 mm label as an 800 x 1200 bitmap with black as zero bits", () => {
@@ -64,4 +64,7 @@ test("reads the image in bands and refuses one of another size", async () => {
   expect(pixels?.bytes).toEqual(new Uint8Array(2 * 101));
   expect(mockImage.readPixels.mock.calls.map(([, top, info]) => [top, info.height])).toEqual([[0, 100], [100, 1]]);
   expect(await readLabelPixels("file:///cache/yoyos-label-1.png", { widthPx: 800, heightPx: 1200 })).toBeNull();
+  mockImage.readPixels.mockReturnValue(null);
+  expect(await readLabelPixels("file:///cache/yoyos-label-1.png", { widthPx: 16, heightPx: 101 })).toBeNull();
+  expect(mockImage.dispose).toHaveBeenCalledTimes(3);
 });

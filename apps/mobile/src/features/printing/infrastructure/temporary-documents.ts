@@ -16,7 +16,15 @@ export const temporaryDocuments = {
     catch { return err({ code: "CLEANUP_FAILED" as const, message: "Could not remove temporary print document" }); }
   },
   async removeOrphans() {
-    try { for (const entry of Paths.cache.list()) if (entry instanceof File && (belongsToPrinting(entry) || isCachedImage(entry, leftoverPrefix))) entry.delete(); return ok(undefined); }
-    catch { return err({ code: "CLEANUP_FAILED" as const, message: "Could not remove old print documents" }); }
+    const failed = () => err({ code: "CLEANUP_FAILED" as const, message: "Could not remove old print documents" });
+    try {
+      let complete = true;
+      for (const entry of Paths.cache.list()) {
+        if (!(entry instanceof File) || !(belongsToPrinting(entry) || isCachedImage(entry, leftoverPrefix))) continue;
+        // One file that cannot be deleted does not keep the others on the phone.
+        try { entry.delete(); } catch { complete = false; }
+      }
+      return complete ? ok(undefined) : failed();
+    } catch { return failed(); }
   },
 };
