@@ -1,8 +1,9 @@
 import { requireOptionalNativeModule } from "expo";
 import * as Updates from "expo-updates";
-import { download, restart } from "./updates-gateway";
+import { currentVersion, download, restart } from "./updates-gateway";
 
-jest.mock("expo-updates", () => ({ isEnabled: true, checkForUpdateAsync: jest.fn(), fetchUpdateAsync: jest.fn() }));
+jest.mock("expo-application", () => ({ nativeApplicationVersion: "1.0.0", nativeBuildVersion: "11" }));
+jest.mock("expo-updates", () => ({ isEnabled: true, isEmbeddedLaunch: false, createdAt: new Date("2026-12-26T19:32:00Z"), checkForUpdateAsync: jest.fn(), fetchUpdateAsync: jest.fn() }));
 jest.mock("expo", () => ({ requireOptionalNativeModule: jest.fn() }));
 const nativeModule = jest.mocked(requireOptionalNativeModule);
 const check = jest.mocked(Updates.checkForUpdateAsync);
@@ -42,4 +43,8 @@ test("reports the restart as unavailable when the module is missing or rejects",
   expect(await restart()).toMatchObject(failure);
   nativeModule.mockReturnValue({ restart: async () => { throw new Error("no activity"); } });
   expect(await restart()).toMatchObject(failure);
+});
+
+test("an update keeps the number of the installed APK and adds its own date", () => {
+  expect(currentVersion()).toEqual({ kind: "updated", version: "1.0.0", publishedAt: new Date("2026-12-26T19:32:00Z") });
 });

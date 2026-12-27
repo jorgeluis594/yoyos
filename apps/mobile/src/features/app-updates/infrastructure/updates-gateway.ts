@@ -37,10 +37,13 @@ export async function download(): Promise<Result<"downloaded" | "none", AppUpdat
   }
 }
 
-/** Null where there is no APK, as on the web. */
+/**
+ * Null where there is no APK, as on the web. The number comes from the APK, never from the configuration
+ * in the JavaScript: an update carries the newer number to phones with an older APK.
+ */
 export function currentVersion(): AppVersion | null {
-  const build = Application.nativeBuildVersion;
-  if (!build) return null;
-  if (!enabled() || Updates.isEmbeddedLaunch || !Updates.updateId || !Updates.createdAt) return { kind: "installed", build };
-  return { kind: "updated", build, updateId: Updates.updateId, publishedAt: Updates.createdAt };
+  const version = Application.nativeApplicationVersion;
+  if (!version) return null;
+  if (!enabled() || Updates.isEmbeddedLaunch || !Updates.createdAt) return { kind: "installed", version };
+  return { kind: "updated", version, publishedAt: Updates.createdAt };
 }

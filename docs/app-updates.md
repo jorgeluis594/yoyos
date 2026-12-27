@@ -14,7 +14,7 @@ are Android only.
   APK with the same runtime, without depending on someone remembering to change a number.
 - **The fingerprint adds the Go sources, the WhatsApp patches and the Go build script.** The library
   they produce is not in Git and the default fingerprint does not see the Go code.
-- **It ignores the version code, app name, application id, Expo project id, Google services file,
+- **It ignores the version, version code, app name, application id, Expo project id, Google services file,
   package scripts, `.gitignore` and native tests.** They differ between machines without changing
   what the JavaScript can call. The exact rule is `apps/mobile/fingerprint.config.js`.
 - **The installed APK's runtime is the repository variable `MOBILE_APK_RUNTIME`, not a file.** A
@@ -60,8 +60,24 @@ no error; a later look tries again. An update that crashes while loading costs o
 the splash screen. The library marks it as failed, the next opening runs the previous version and the
 app does not download it again.
 
-The last line of Settings shows the version in use: the APK's version code alone for the version
-inside the APK, and also the update's short id and date for an update.
+## The app version
+
+The app is versioned as `major.minor`. The number names an APK, not the code it runs:
+
+- **Minor goes up with every new APK delivered**: 1.1, 1.2, …, 1.10.
+- **Major goes up only when the founder decides it**, and minor returns to 0.
+- **An update never changes the number.** It is recognized by its date.
+- **Android's version code goes up by one with every APK**, because Android rejects an APK whose code
+  is lower than the installed one. Sellers do not see it.
+
+Both are typed by hand in `apps/mobile/app.json`, their only place: `expo.version` and
+`expo.android.versionCode`. Version 1.1 is version code 12. The APKs before it all say 1.0.0.
+
+The last line of Settings shows «Versión 1.1» for the code inside the APK and «Versión 1.1 ·
+actualizada el 26 dic» for an update, with the date it was published. The number is read from the
+installed APK and never from `app.json`, which travels inside every update: a phone with an older APK
+would otherwise show a version it does not have. The update's short id is not shown; two updates of
+the same day look the same there, and `update:list` tells them apart by time.
 
 ## How a change is published
 
@@ -105,6 +121,10 @@ It errs on the safe side: a change of a build package can ask for an APK that wa
 needed.
 
 ## Installing an APK
+
+First raise `expo.version` and `expo.android.versionCode` in `apps/mobile/app.json`, as
+[the app version](#the-app-version) says, and merge that change to `main`. Raise them only once per APK
+delivered, not per build attempt. Neither changes the runtime, so that merge alone asks for no APK.
 
 Build from `origin/main` as usual, but from a clean directory or with
 `./gradlew :app:createReleaseUpdatesResources --rerun assembleRelease`: an incremental build keeps the
