@@ -61,10 +61,17 @@ test("an uncertain result blocks continuing until the user decides, never resend
   expect(first.entries[0].state.status).toBe("unknown");
   expect((await run(first.entries)).end).toBe("needs-review");
   expect(send).toHaveBeenCalledTimes(1);
-  const printed = resolveUnknown(first.entries, "a", true);
-  expect(printed[0].state.status).toBe("confirmed-by-user");
-  expect((await run(printed)).entries.map((entry) => entry.state.status)).toEqual(["confirmed-by-user", "confirmed"]);
-  expect(resolveUnknown(first.entries, "a", false)[0].state.status).toBe("pending");
+  const printed = resolveUnknown(first.entries, "a", true, first.end);
+  expect(printed).toMatchObject({ end: "failed", entries: [{ state: { status: "confirmed-by-user" } }, { state: { status: "pending" } }] });
+  expect((await run(printed.entries)).entries.map((entry) => entry.state.status)).toEqual(["confirmed-by-user", "confirmed"]);
+  expect(resolveUnknown(first.entries, "a", false, first.end)).toMatchObject({ end: "failed", entries: [{ state: { status: "pending" } }, {}] });
+});
+
+test("resolving the last label as out ends the batch as completed", async () => {
+  const { run } = setup([async () => err(failure("unknown"))]);
+  const only = await run(entries("a"));
+  expect(resolveUnknown(only.entries, "a", true, only.end).end).toBe("completed");
+  expect(resolveUnknown(only.entries, "a", false, only.end).end).toBe("failed");
 });
 
 test("without a selected printer the batch stops for selection and keeps the label pending", async () => {

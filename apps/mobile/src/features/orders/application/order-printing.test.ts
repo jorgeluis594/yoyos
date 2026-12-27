@@ -1,6 +1,6 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
-import { prepareDispatchLabels } from "@mobile/features/orders/application/order-printing";
+import { applyDispatchFit, prepareDispatchLabels } from "@mobile/features/orders/application/order-printing";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const district = { country: "PE" as const, districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" };
@@ -16,8 +16,8 @@ const agency = { method: "agency" as const, recipient, destination: district, pr
 const store = { method: "store" as const, recipient, pickupPoint: {}, settingsVersion: 1, recordedBy };
 
 const order = (patch: Record<string, unknown>) => ({ id, number: 1042, status: "active", cancelled: false, deliveryStatus: "pending", scheduledDispatchDate: "2026-10-20", delivery: home, ...patch }) as unknown as OrderAggregateResponse;
-const prepare = (orders: Record<string, OrderAggregateResponse | "fail">, fits = () => true) => prepareDispatchLabels(Object.keys(orders), {
-  sender: { name: "Yoyos", phone: "977000111" }, fits,
+const prepare = (orders: Record<string, OrderAggregateResponse | "fail">) => prepareDispatchLabels(Object.keys(orders), {
+  sender: { name: "Yoyos", phone: "977000111" },
   readOrder: async (orderId) => orders[orderId] === "fail" ? err({ message: "network" }) : ok(orders[orderId] as OrderAggregateResponse),
 });
 
@@ -44,8 +44,16 @@ test("names the missing fields of incomplete home and agency data", async () => 
   expect(agencyResult).toMatchObject({ status: "excluded", exclusion: { code: "MISSING_DATA", fields: ["recipientDocument", "courier"] } });
 });
 
-test("excludes a label whose content does not fit", async () => {
-  expect(await prepare({ a: order({}) }, () => false)).toEqual([{ status: "excluded", orderId: "a", exclusion: { code: "LABEL_CONTENT_OVERFLOW" } }]);
+test("excludes a label whose content does not fit the paper and keeps the other reasons", async () => {
+  const prepared = await prepare({ a: order({}), b: order({ delivery: store }), c: "fail" });
+  const fitted = applyDispatchFit(prepared, () => false);
+  expect(fitted.ready).toEqual([]);
+  expect(fitted.excluded).toEqual([{ status: "excluded", orderId: "a", exclusion: { code: "LABEL_CONTENT_OVERFLOW" } }, prepared[1], prepared[2]]);
+});
+
+test("without a printer no order is excluded for space", async () => {
+  const prepared = await prepare({ a: order({}), b: order({ delivery: store }) });
+  expect(applyDispatchFit(prepared, null)).toEqual({ ready: [prepared[0]], excluded: [prepared[1]] });
 });
 
 test("a failed read is a read error and does not stop the rest of a mixed selection", async () => {
@@ -57,7 +65,7 @@ test("a failed read is a read error and does not stop the rest of a mixed select
 test("reads with bounded concurrency", async () => {
   let active = 0, peak = 0;
   const ids = Array.from({ length: 12 }, (_, index) => `o${index}`);
-  await prepareDispatchLabels(ids, { sender: { name: "Yoyos", phone: null }, fits: () => true, readOrder: async () => {
+  await prepareDispatchLabels(ids, { sender: { name: "Yoyos", phone: null }, readOrder: async () => {
     peak = Math.max(peak, ++active); await new Promise((resolve) => setTimeout(resolve, 1)); active--; return ok(order({}));
   } });
   expect(peak).toBeLessThanOrEqual(4);

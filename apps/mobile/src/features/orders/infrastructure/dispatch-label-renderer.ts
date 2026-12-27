@@ -32,9 +32,20 @@ async function typefaces(): Promise<Record<DispatchLabelWeight, NonNullable<Retu
 
 const geometryOf = (profile: RenderProfile, format: LabelFormat): DispatchLabelGeometry => ({ ...profile, paddingMm: styleFor(format).paddingMm });
 
+/** One `Skia.Font` per size and weight: fitting one label measures and draws with the same few fonts many times. */
+function fontsFor(faces: Awaited<ReturnType<typeof typefaces>>, dpiY: number) {
+  const fonts = new Map<string, ReturnType<typeof Skia.Font>>();
+  return (sizePt: number, weight: DispatchLabelWeight) => {
+    const key = `${weight}:${sizePt}`;
+    let font = fonts.get(key);
+    if (!font) fonts.set(key, (font = Skia.Font(faces[weight], sizePt * dpiY / 72)));
+    return font;
+  };
+}
+
 async function measurer(profile: RenderProfile): Promise<MeasureText> {
-  const faces = await typefaces();
-  return (text, sizePt, weight) => Skia.Font(faces[weight], sizePt * profile.dpiY / 72).getTextWidth(text);
+  const font = fontsFor(await typefaces(), profile.dpiY);
+  return (text, sizePt, weight) => font(sizePt, weight).getTextWidth(text);
 }
 
 /** Preflight: tells whether the label fits before anything is sent to the printer. */
@@ -59,8 +70,7 @@ export async function renderDispatchLabel(label: DispatchLabel, profile: RenderP
   }
   let file: File | null = null;
   try {
-    const faces = await typefaces();
-    const font = (sizePt: number, weight: DispatchLabelWeight) => Skia.Font(faces[weight], sizePt * dpiY / 72);
+    const font = fontsFor(await typefaces(), dpiY);
     const layout = layoutDispatchLabel(label, geometryOf(profile, format), (text, sizePt, weight) => font(sizePt, weight).getTextWidth(text), styleFor(format).typography);
     if (!layout.success) return layout;
     const surface = Skia.Surface.MakeOffscreen(widthPx, heightPx);

@@ -270,8 +270,10 @@ test("Android prints labels for the selected orders", async () => {
   expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })]);
 });
 
-test("iOS offers no label printing", async () => {
-  expect((await selectedOn("ios")).queryByRole("button", { name: "Imprimir rótulos" })).toBeNull();
+test("iPhone offers label printing for the selected orders", async () => {
+  const screen = await selectedOn("ios");
+  fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
+  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })]);
 });
 
 describe("WhatsApp orders", () => {
