@@ -169,9 +169,11 @@ export type FrameState = Readonly<{ seen: readonly Readonly<{ code: string; firs
 export type FrameEvent = Readonly<{ type: "seen"; code: string; at: number }> | Readonly<{ type: "tick"; at: number }>;
 export function frameStep(state: FrameState, event: FrameEvent): Readonly<{ state: FrameState; read: string | null }>;
 
+/** in-store-sales/domain/settled-charge.ts — the refusals of the sale, plus those that any request of the app can get. */
+export type RefusedCharge = ChargeRefusal | Readonly<{ code: "UNAUTHENTICATED" | "ACCESS_DEACTIVATED" | "PERMISSION_DENIED" | "FEATURE_OFF" | "RATE_LIMITED" }>;
 export type SettledCharge =
   | Readonly<{ kind: "recorded"; sale: ChargedSale; voucher: VoucherOutcome | "none" }>
-  | Readonly<{ kind: "not_recorded" }> | Readonly<{ kind: "refused"; error: ChargeRefusal }>
+  | Readonly<{ kind: "not_recorded" }> | Readonly<{ kind: "refused"; error: RefusedCharge }>
   | Readonly<{ kind: "not_sent" | "cannot_keep" }> | Readonly<{ kind: "unverified"; reason: "no_answer" | "no_access" }>;
 ```
 
@@ -283,7 +285,7 @@ Each request has a timeout of 15 s, as on the web. An answer without a code, a 5
 2. Note whether a charge was already kept: a refusal deletes it, so one still there means that an earlier sending of these ids had no answer.
 3. `keep` the charge. If it fails: `CANNOT_KEEP`, nothing is sent.
 4. `send`, with a timeout of 15 s, as the web's.
-5. Settle: recorded, refused with its code, or in doubt. A 5xx, a network failure, the timeout and an answer without a code are in doubt. `ORDER_ALREADY_EXISTS` is settled by reading the sale.
+5. Settle: recorded, refused or in doubt. **Refused** is only an answer of Yoyos: the client's error carries `http`, with a status under 500 and a code of `RefusedCharge`, access refusals and too many requests included. **In doubt** is everything else: a 5xx, a network failure, the timeout, an unreadable answer or an unknown code, and any error the phone produces itself, without `http`, such as `OPERATION_CANCELLED` when the session changes after sending. `ORDER_ALREADY_EXISTS` is settled by reading the sale.
 6. In doubt, verify: `readSale` at once and every 2 s **until 10 s after the sending ended**, or after returning to the app. Found, it is recorded. Only the code `ORDER_NOT_FOUND` in the last read means not recorded; any other failure there is «unverified». Each read has a timeout of 5 s.
 7. Refused, and step 2 found nothing kept: `forget`. Refused, and step 2 found an earlier charge: `readSale` first. Found, it is recorded; not found, `forget`; unreadable, «unverified» and it stays kept.
 8. Recorded with a voucher: `requestVoucher` with the kept `documentId`. A lost answer is repeated once; lost again, it is `unknown`. A refusal is `failed`.
@@ -301,6 +303,15 @@ Each request has a timeout of 15 s, as on the web. An answer without a code, a 5
 
 Leaving with every product removed runs it too, without asking.
 
+**How a kept charge reaches the recorded state.** The shared reducer ignores `recorded` while the sale is in `selling`, and it does not change, because the web uses it. The provider sends the events it already has, together and without any request, with the attempt and the `sent` of the **kept** charge, not of what is on screen:
+
+| Case | Events |
+| --- | --- |
+| `resumeCharge`, on a state just created | `open`, `confirm`, `lost`, and the verification goes on from `verifying` |
+| `discardCharge` found the sale, or a refusal was followed by a read that found it | `confirm` when the state is `selling` with its attempt, then `recorded` |
+
+So the change shown is that of the charge that was recorded, also when the seller edited the sale afterwards.
+
 | Situation | Decision |
 | --- | --- |
 | Refused by Yoyos | Nothing stays kept. Lines, rows and ids stay on screen while the app is open; closing it loses the sale |
@@ -309,6 +320,7 @@ Leaving with every product removed runs it too, without asking.
 | Not recorded, but core finishes it later | Confirming again gets `ORDER_ALREADY_EXISTS`, or a refusal followed by its read; discarding reads it first. The three show that sale |
 | The seller leaves while in doubt | The request is abandoned and the charge stays kept |
 | Opening «Venta en tienda» with a kept charge | `resumeCharge` runs steps 6, 8 and 9 before the catalog appears, with the whole 10 s. Not recorded: the charge screen returns with everything it had |
+| Too many requests | A refusal: nothing was recorded. The sale stays and shows the app's general error, to confirm again |
 | Access lost | A refusal for the session, role or feature is settled as in step 7. With an earlier charge kept, its read is refused too: «unverified», and it stays kept |
 | `forget` fails | The sale is shown as charged. The next opening verifies it again: same sale, same document |
 
@@ -339,7 +351,26 @@ Inicio shows «Tienes un cobro por revisar.» from a small store that says wheth
 
 ### 10.6 Leaving without losing
 
-One `LeaveGuardProvider` in `src/components/leave-guard.tsx`, created in task 1 because «Caja» and the sale use it in parallel. A screen registers `{ title, description, confirmLabel, cancelLabel, onLeave }` while it has something to lose. `usePreventRemove` uses it for the back button and gesture, and `notice-opener.tsx` asks it after its two current drafts. The sale registers the discard question or, with a charge in doubt, the one of an unconfirmed charge; **Registrar gasto** and **Cerrar caja** register «¿Descartar cambios?». The product and order guards do not change.
+One `LeaveGuardProvider` in `src/components/leave-guard.tsx`, created in task 1 because «Caja» and the sale use it in parallel. A screen registers a guard while it has something to lose:
+
+```ts
+export type LeaveGuard = Readonly<{
+  title: string; description: string; confirmLabel: string; cancelLabel: string;
+  /** Runs once the person agreed to leave. It may take time, and `stay` calls the leaving off. */
+  onLeave: () => Promise<"leave" | "stay">;
+}>;
+/** Registers the guard of the open screen; `null` when there is nothing to lose. */
+export function useLeaveGuard(guard: LeaveGuard | null): void;
+/** Asks the registered guard. `true`: go on. `false`: the person stayed or `onLeave` answered `stay`. Without a guard, `true`. */
+export function useConfirmLeave(): () => Promise<boolean>;
+```
+
+- `usePreventRemove` uses it for the back button and gesture: the held navigation continues only with `leave`.
+- While `onLeave` runs, the screen accepts no other action, and a second request to leave gets the same promise. An `onLeave` that throws counts as `stay`.
+- `notice-opener.tsx` awaits it inside `confirmDiscard`, so a notice opens only after `leave`; with `stay` it is dropped, as today when the person keeps editing. The two current drafts are asked first, but discarded only once the guard also answered `leave`, so staying loses nothing.
+- The sale answers `stay` when `discardCharge` finds the sale recorded, and `leave` in its other two results. «Caja» always answers `leave`.
+
+The sale registers the discard question or, with a charge in doubt, the one of an unconfirmed charge; **Registrar gasto** and **Cerrar caja** register «¿Descartar cambios?». The product and order guards do not change.
 
 ## 11. Transactions and concurrency
 
@@ -421,6 +452,9 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 - `test("a refusal after a lost answer reads the sale before deleting it")`
 - `test("discarding after a lost answer shows the sale when it was recorded")`
 - `test("discarding without connection leaves the charge kept")`
+- `test("an access refusal or too many requests is a refusal")`
+- `test("a request cancelled by the phone after sending is a charge in doubt")`
+- `test("a sale found on discard shows the change of the charge that was sent")`
 - `test("a sale not recorded keeps its ids and is overwritten on confirming again")`
 - `test("a resumed charge requests its voucher with the kept document id")`
 - `test("a hundred lines are kept in parts and read back equal")`
@@ -456,6 +490,7 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 - `test("home shows the row of the register with the feature and the permission")`
 - `test("home shows the row of the sale with the feature and the permission")`
 - `test("a notice asks the guard of the open screen")`
+- `test("a notice waits for the guard and is dropped when it stays")`
 
 **Manual, on an Android phone or emulator with the new APK:** criteria 13, 15, 20–24, 26, 37–39 and 43; reading an EAN-13, a UPC-A, a Code 128 and a Yoyos label; whether the share sheet offers printing; light and dark; Portuguese. The camera and a real printer need a physical phone. iPhone behavior of the camera, print and share is not checked, because the app is delivered only as an Android APK today.
 
@@ -578,11 +613,21 @@ Six tasks in three waves.
 
 On the integration branch with the APK of all tasks: criteria 45 and 46 on every screen; `scripts/ci.sh` against `main`; the manual checks of section 14; one sale built with the camera, charged with a boleta, its ticket shared, and the register closed on the web with the same figures; the app closed right after **Confirmar cobro**; version 1.1 against the new core. Then the permanent documents of section 15 are updated and the drafts deleted. The pull request says that a new APK is needed.
 
-## 17. Open items and questions
+## 17. Decisions of the review gate
 
-**Questions:** none. The product definition closed the three that changed the behavior, and what remained is technical and reversible.
+No question remains open. The founder confirms these in the pull request.
 
-**Decided unless objected**
+### Questions decided by the review gate
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| How the camera treats two labels in view | `expo-camera` as published, with the product rule of «What is read» | Design reviewer | The published Android code reports one code per image. Every read is shown and can be removed, so no product enters in silence | A permanent patch compiled from source and checked on every upgrade; `react-native-vision-camera`, with four native packages |
+| What happens to a kept charge that Yoyos refuses | It is deleted, and the sale stays on screen with its payments and ids while the app is open | Design reviewer | The answer is known, and the restored sale would be the one sent, not the one corrected afterwards | Keeping it until it is charged or discarded |
+| What discarding does after a lost answer | It reads the sale once more before deleting what was kept | Design reviewer | One read prevents discarding a sale that was recorded | Deleting without reading |
+
+### Decided unless objected
+
+The review gate had no objection.
 
 1. The camera uses `expo-camera` as published, without a patch. With two labels in view the phone may read one of them, and the card shows it.
 2. A new APK is needed, as version 1.2 (13).
@@ -593,4 +638,12 @@ On the integration branch with the APK of all tasks: criteria 45 and 46 on every
 7. A cancelled in-store sale keeps its ticket button, as on the web.
 8. Discarding a sale whose charge had no answer reads it once more. If it was recorded it is shown as charged; if it cannot be read, it stays to be reviewed.
 
-**Deferred with risk, already accepted in the product definition:** a failed or unknown voucher is resolved only on the web; a sale not charged is lost if the phone closes the app; a kept charge stays unverified while the person has no access.
+### Deferred with real risk
+
+None has a Todoist task; they are created only if the founder asks.
+
+- A failed or unknown voucher is resolved only on the web.
+- A sale not charged is lost if the phone closes the app.
+- A kept charge stays unverified while the person has no access.
+- A sale that core records after every read of the phone is seen only in «Pedidos» (section 15).
+- The web gives up a charge at 15 s and stops verifying 10 s after sending it, so a request cut by its timeout gets one read before «La venta no se registró». It exists today and is outside this delivery.

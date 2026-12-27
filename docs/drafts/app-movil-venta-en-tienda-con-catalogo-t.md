@@ -1,6 +1,6 @@
 # In-store sale and register on the mobile app: product definition
 
-**Status:** definition ready to implement, 2026-12-26. The product review gate approved it and answered three questions, and the design review gate two more; the founder confirms them in the pull request. Todoist task `6jGGQwvQFCw37cm3`, with the scope the founder decided that day. The web already has «Venta en tienda» (PR #732) and «Caja». This document complements [In-store sale and cash register](../cash-register.md), which stays the source of every rule of the register, stock, prices, payments, vouchers, permissions and unconfirmed sales. Only what the app does differently, or what its platform adds, is written here: what this document does not mention works as that one says.
+**Status:** definition ready to implement, 2026-12-26. The product review gate approved it and answered three questions, and the design review gate three more; the founder confirms them in the pull request. Todoist task `6jGGQwvQFCw37cm3`, with the scope the founder decided that day. The web already has «Venta en tienda» (PR #732) and «Caja». This document complements [In-store sale and cash register](../cash-register.md), which stays the source of every rule of the register, stock, prices, payments, vouchers, permissions and unconfirmed sales. Only what the app does differently, or what its platform adds, is written here: what this document does not mention works as that one says.
 
 ## Problem and situation
 
@@ -201,6 +201,7 @@ Every refusal of [When a charge fails](../cash-register.md#when-a-charge-fails) 
 | The register cannot be read | «No pudimos revisar la caja.» in the sale, «No pudimos cargar la caja.» in «Caja» | **Reintentar** |
 | Charge without an answer | «No sabemos si la venta se registró. Verificando…», up to 10 s. Recorded, it ends as a normal sale. Not recorded: «La venta no se registró. Cobra de nuevo.» | Wait; if it cannot be verified, **Verificar de nuevo** |
 | Leaving while it is unknown | «No sabemos si la venta se registró», «La revisaremos cuando vuelvas a Venta en tienda.», **Salir** and **Quedarme** | On returning, it is verified before another sale starts |
+| Discarding a sale whose charge had no answer | Yoyos looks for it once more. Not recorded: it is discarded. Recorded: «Venta #1042 cobrada», with its change. It cannot be known: it leaves the screen and Inicio says «Tienes un cobro por revisar.» | Continue with the charged sale, or open «Venta en tienda» to review it |
 | App in the background during a charge | On returning, the result, or the verification, which starts its 10 s again | The same |
 | App closed during a charge | Inicio says «Tienes un cobro por revisar.»; «Venta en tienda» opens verifying it | Recorded: its voucher is requested if the app was closed before that request ended, and «Venta #1042 cobrada» appears with its change. Not recorded: the charge comes back as it was, to confirm again or discard |
 | The phone cannot keep the sale before charging | «No pudimos preparar el cobro en este teléfono. Inténtalo de nuevo.» Nothing is sent | Try again |
@@ -240,7 +241,8 @@ The table [Who can do what](../cash-register.md#who-can-do-what) applies unchang
 ## Information that is kept
 
 - **On the phone, only until a charge ends:** what is needed to verify it and show it again, that is, products, customer, seller, payments, amount received and voucher data. It is kept protected, for that person in that business; another account on the same phone does not see it. The app never charges it by itself.
-- **When that charge ends, and what was kept is deleted:** the sale is recorded and the request of its voucher ended, whether issued, failed or unknown; or the sale was recorded without voucher; or Yoyos refuses the charge; or the seller discards a sale that was not recorded. After a refusal the sale stays on screen with its payments and the same identity while the app is open. A charge without an answer, or found not recorded after a lost answer, stays kept. From then on Inicio says nothing, the next sale can start and the voucher is never requested again: a failed or unknown one is resolved on the web. It is the same with the app open or after closing it.
+- **When that charge ends, and what was kept is deleted:** the sale is recorded and the request of its voucher ended, whether issued, failed or unknown; or the sale was recorded without voucher; or Yoyos refuses the charge; or the seller discards a sale that was not recorded. From then on Inicio says nothing, the next sale can start and the voucher is never requested again: a failed or unknown one is resolved on the web. It is the same with the app open or after closing it. After a refusal the sale stays on screen with its payments and the same identity while the app is open.
+- **What stays kept:** a charge without an answer, or found not recorded after a lost answer, until it ends in one of those ways. Discarding that sale looks for it once more: if it was recorded, «Venta #1042 cobrada» appears instead of discarding it; if it cannot be known, the sale leaves the screen and Inicio says «Tienes un cobro por revisar.».
 - **The voucher is requested once per sale,** always with the identity created before charging. It is repeated only when its answer was lost or the app was closed before it ended, and with that identity Yoyos answers the same voucher instead of issuing a second one.
 - **On the phone, as a preference:** the branch and the last voucher used.
 - **On the phone, for a moment:** the ticket's file, private to the app and deleted when it is no longer needed. It is not saved to the gallery. The copy printed or sent belongs to whoever received it.
@@ -388,6 +390,7 @@ The founder confirms them in the pull request. No question remains open.
 | The camera and the QR of Yoyos labels | It reads it, only in the app | Product reviewer | It is the only code on those labels and names one exact variant, so it adds no ambiguity | Only codes equal to the SKU |
 | Two labels in view of the camera | It adds the code it reads, always shown on the card with **−**. Read at the same moment, two different codes add neither | Design reviewer | On Android the camera component reports one code per image. Every read is seen and can be removed, so no product enters in silence | Adding nothing whenever two labels are in view, which needs a permanent patch of that component, compiled from source and checked on every upgrade |
 | A charge refused by Yoyos | It ends: what was kept is deleted, and the sale stays on screen with its payments and the same identity while the app is open | Design reviewer | The answer is known and nothing was recorded, so there is nothing to review. The sale that came back would be the one sent, not the one corrected afterwards | Keeping it until it is charged or discarded |
+| Discarding a sale whose charge had no answer | It looks for the sale once more. Recorded, it shows «Venta #1042 cobrada»; if it cannot be known, the charge stays to be reviewed | Design reviewer | One more look prevents discarding a sale that was recorded, with its stock and its cash | Discarding it at once |
 
 ## Decided unless objected
 
@@ -408,4 +411,5 @@ The founder confirms them in the pull request. No question remains open.
 - What is configured on the web (payment methods, fiscal data) is explained in a sentence, without a button.
 - Cards are offered in «Venta en tienda» only; «Nueva venta» in the app keeps its list.
 - Tapping a notice with a sale in progress asks before leaving it.
+- Discarding a sale whose charge had no answer looks for it once more: it can end in «Venta #1042 cobrada», or leave the charge to be reviewed.
 - A phone with an older app shows nothing new, and sale, camera, «Caja» and ticket arrive together.
