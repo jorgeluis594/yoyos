@@ -213,6 +213,22 @@ export const taxDocumentProblemTextsEs = {
     category: "Facturación electrónica", subject: "{{document}} {{state}} · {{company}}", command: "Para ver los documentos con problemas de esta empresa:",
     states: { unconfirmed: "sin confirmar", rejected: "rechazada", checks_stopped: "con comprobaciones detenidas", send_stopped: "con envío detenido" },
   },
+  commands: {
+    labels: { detail: "Detalle", lastCheck: "Última comprobación", nextCheck: "Próxima comprobación", check: "Comprobar" },
+    none: "No hay boletas ni facturas con problemas.", noneFiltered: "Ninguna con estos filtros.", listFailed: "No se pudo leer la lista. Inténtalo de nuevo.",
+    unreadable_one: "{{count}} documento no se pudo leer; revisa los registros.", unreadable_other: "{{count}} documentos no se pudieron leer; revisa los registros.",
+    tokenRequired: "Escribe tu token de lectura en la entrada estándar.", tokenUnknown: "Token de lectura desconocido.",
+    reportUsage: "Uso: tax-documents:report [--company <uuid>] [--problem <unconfirmed|rejected|checks-stopped|send-stopped>] [--since <AAAA-MM-DD>]; el token se lee de la entrada estándar.",
+    checkUsage: "Uso: tax-documents:check --company <uuid> --document <SERIE-NÚMERO>; el token se lee de la entrada estándar.",
+    issued: "{{document}}: emitida.", rejected: "{{document}}: rechazada. {{reason}}.",
+    requeued: "Factpro no tiene la {{kind}} {{number}}. Yoyos la enviará de nuevo con el mismo número.", unchanged: "Sigue igual: Factpro no dio una respuesta definitiva.",
+    errors: {
+      DOCUMENT_NOT_FOUND: "No existe ese documento en esa empresa.", SEND_STOPPED: "Yoyos ya no envía este documento. Resuélvelo en Factpro.",
+      NOT_CHECKABLE: "Este documento no se puede comprobar.", CHECK_IN_PROGRESS: "Se está comprobando ahora. Inténtalo en unos minutos.",
+      INVOICING_UNAVAILABLE: "La facturación electrónica no está disponible para esta empresa.", INVOICING_MISCONFIGURED: "La facturación electrónica no está configurada en este servidor.",
+      INVALID_STORED_DATA: "Hay datos guardados que no se pueden leer. Revisa los registros.", PERSISTENCE_UNAVAILABLE: "No se pudo comprobar. Inténtalo de nuevo.",
+    },
+  },
 } as const;
 
 export const taxDocumentProblemTextsPt = {
@@ -235,5 +251,21 @@ export const taxDocumentProblemTextsPt = {
   email: {
     category: "Faturamento eletrônico", subject: "{{document}} {{state}} · {{company}}", command: "Para ver os documentos com problemas desta empresa:",
     states: { unconfirmed: "sem confirmação", rejected: "rejeitada", checks_stopped: "com verificações interrompidas", send_stopped: "com envio interrompido" },
+  },
+  commands: {
+    labels: { detail: "Detalhe", lastCheck: "Última verificação", nextCheck: "Próxima verificação", check: "Verificar" },
+    none: "Não há boletas nem faturas com problemas.", noneFiltered: "Nenhuma com estes filtros.", listFailed: "Não foi possível ler a lista. Tente de novo.",
+    unreadable_one: "{{count}} documento não pôde ser lido; revise os registros.", unreadable_other: "{{count}} documentos não puderam ser lidos; revise os registros.",
+    tokenRequired: "Escreva seu token de leitura na entrada padrão.", tokenUnknown: "Token de leitura desconhecido.",
+    reportUsage: "Uso: tax-documents:report [--company <uuid>] [--problem <unconfirmed|rejected|checks-stopped|send-stopped>] [--since <AAAA-MM-DD>]; o token é lido da entrada padrão.",
+    checkUsage: "Uso: tax-documents:check --company <uuid> --document <SÉRIE-NÚMERO>; o token é lido da entrada padrão.",
+    issued: "{{document}}: emitida.", rejected: "{{document}}: rejeitada. {{reason}}.",
+    requeued: "A Factpro não tem a {{kind}} {{number}}. O Yoyos vai enviá-la de novo com o mesmo número.", unchanged: "Continua igual: a Factpro não deu uma resposta definitiva.",
+    errors: {
+      DOCUMENT_NOT_FOUND: "Esse documento não existe nessa empresa.", SEND_STOPPED: "O Yoyos não envia mais este documento. Resolva na Factpro.",
+      NOT_CHECKABLE: "Este documento não pode ser verificado.", CHECK_IN_PROGRESS: "Está sendo verificado agora. Tente em alguns minutos.",
+      INVOICING_UNAVAILABLE: "O faturamento eletrônico não está disponível para esta empresa.", INVOICING_MISCONFIGURED: "O faturamento eletrônico não está configurado neste servidor.",
+      INVALID_STORED_DATA: "Há dados salvos que não podem ser lidos. Revise os registros.", PERSISTENCE_UNAVAILABLE: "Não foi possível verificar. Tente de novo.",
+    },
   },
 } as const;

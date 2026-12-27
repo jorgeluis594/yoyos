@@ -11,3 +11,11 @@ export function readTaxSubmissionAlertsEnv(env: Record<string, string | undefine
   const attempts = z.coerce.number().int().positive().safeParse(env.INVOICING_ALERT_ATTEMPTS);
   return { recipient: recipient.success ? recipient.data : null, maxAttempts: attempts.success ? attempts.data : defaultAttempts };
 }
+
+/** Initial value, adjustable with `INVOICING_REJECTED_LISTED_DAYS`: for how long the list shows a rejected document. */
+const defaultRejectedListedDays = 30;
+
+export function readRejectedListedDays(env: Record<string, string | undefined>): number {
+  const days = z.coerce.number().int().positive().safeParse(env.INVOICING_REJECTED_LISTED_DAYS);
+  return days.success ? days.data : defaultRejectedListedDays;
+}
