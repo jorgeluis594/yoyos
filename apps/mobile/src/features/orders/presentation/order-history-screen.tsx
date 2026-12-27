@@ -181,9 +181,9 @@ export default function OrderHistoryScreen() {
     {selection.count ? <View style={styles.selectionBar}>
         <ThemedText type="small" accessibilityRole="summary">{t('orderListSelected', { count: selection.count, total: money(selection.total.amount, selection.total.currency, locale) })}</ThemedText>
         <Button variant="ghost" onPress={selection.clear}>{t('orderListClearSelection')}</Button>
-        {Platform.OS === "android" ? <Button disabled={dispatchPrint.active} onPress={() => dispatchPrint.open([...selection.orders.values()])}>{t('orderListPrintLabels')}</Button> : null}
+        <Button disabled={dispatchPrint.active} onPress={() => dispatchPrint.open([...selection.orders.values()])}>{t('orderListPrintLabels')}</Button>
     </View> : null}
-    {Platform.OS === "android" && dispatchPrint.active ? <Button variant="secondary" onPress={dispatchPrint.show}>{t('dispatchViewBatch')}</Button> : null}
+    {dispatchPrint.active ? <Button variant="secondary" onPress={dispatchPrint.show}>{t('dispatchViewBatch')}</Button> : null}
     {waiting ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t('salesSending', { count: waiting })}</ThemedText> : null}
     {rejectedCount || (pending && !pending.success) ? <View style={[styles.notice, { backgroundColor: theme.backgroundElement }]}>
       <ThemedText type="smallBold">{pending && !pending.success ? t('pendingReadError') : t('rejectedSalesHint', { count: rejectedCount })}</ThemedText>

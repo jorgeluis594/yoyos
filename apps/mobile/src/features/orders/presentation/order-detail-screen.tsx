@@ -685,7 +685,7 @@ function OrderDetail() {
   const counts = reviewShown ? countsText(reviewShown.status, t) : null;
   const reasonContext = { t, money: (amount: number) => money(amount, order.total.currency, locale) };
   // The label goes first when it can be printed (a batch in progress included); the link otherwise.
-  const canPrint = Platform.OS === "android" && !order.cancelled && order.delivery !== null && order.delivery.method !== "store";
+  const canPrint = !order.cancelled && order.delivery !== null && order.delivery.method !== "store";
   const linkReady = !order.cancelled && checkoutLink.kind === "ready";
   const canSend = checkoutLink.kind === "ready" && checkoutLink.sendUrl !== null && !!order.buyerContact?.phone;
   const shown = order.cancelled ? (canPrint ? ["print" as const] : []) : linkButtons(canPrint, canSend);

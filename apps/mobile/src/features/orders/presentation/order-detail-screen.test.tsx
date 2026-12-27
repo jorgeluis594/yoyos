@@ -1718,8 +1718,8 @@ describe("the ⋮ menu and the two buttons", () => {
     expect(linkNames(screen)).toEqual(["Compartir enlace", "Abrir enlace", "Detalles internos", "Cancelar pedido", "Enviar enlace por WhatsApp a +51 987 654 321", "Copiar enlace"]);
   });
 
-  test("on Android a home delivery prints the label first and Copiar moves to the menu", async () => {
-    Platform.OS = "android";
+  test.each(["android", "ios"] as const)("on %s a home delivery prints the label first and Copiar moves to the menu", async (os) => {
+    Platform.OS = os;
     mockOrder = { ...active, delivery: labelled };
     const screen = render(<OrderDetailScreen />);
     fireEvent.press(await screen.findByRole("button", { name: "Imprimir rótulo" }));
