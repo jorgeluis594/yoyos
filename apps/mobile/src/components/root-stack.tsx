@@ -5,5 +5,7 @@ export default function RootStack() {
   return <Stack screenOptions={{ headerShown: false }}>
     <Stack.Screen name="(tabs)" />
     <Stack.Screen name="products" />
+    <Stack.Screen name="in-store-sale" />
+    <Stack.Screen name="cash-register" />
   </Stack>;
 }

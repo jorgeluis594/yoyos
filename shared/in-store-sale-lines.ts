@@ -1,13 +1,13 @@
 import { add, multiply, type Money } from "@shared/money";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import { resolveUnitPrice } from "@shared/volume-prices";
-import type { ChargeErrorJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargeRefusal, SaleVariant } from "@shared/in-store-sale";
 
 /** The availability the catalog caps at: 99 means «99 or more». */
 const cappedAt = 99;
 
 export type SaleLine = Readonly<{
-  variant: SaleVariantJson;
+  variant: SaleVariant;
   quantity: number;
   /** The real figure the server refused with; `null` while only the capped one of the catalog is known. */
   short: number | null;
@@ -15,12 +15,12 @@ export type SaleLine = Readonly<{
 }>;
 
 export type SaleAction =
-  | Readonly<{ type: "add"; variant: SaleVariantJson }>
+  | Readonly<{ type: "add"; variant: SaleVariant }>
   | Readonly<{ type: "quantity"; variantId: string; quantity: number }>
   | Readonly<{ type: "remove"; variantId: string }>
-  | Readonly<{ type: "short"; lines: Extract<ChargeErrorJson, { code: "INSUFFICIENT_STOCK" }>["lines"] }>
+  | Readonly<{ type: "short"; lines: Extract<ChargeRefusal, { code: "INSUFFICIENT_STOCK" }>["lines"] }>
   | Readonly<{ type: "unavailable"; variantId: string }>
-  | Readonly<{ type: "repriced"; lines: Extract<ChargeErrorJson, { code: "TOTAL_CHANGED" }>["lines"] }>
+  | Readonly<{ type: "repriced"; lines: Extract<ChargeRefusal, { code: "TOTAL_CHANGED" }>["lines"] }>
   | Readonly<{ type: "clear" }>;
 
 export const unitPriceOf = ({ variant, quantity }: SaleLine): Money => resolveUnitPrice({ salePrice: variant.unitPrice, volumePrices: variant.volumePrices }, quantity);
@@ -83,4 +83,15 @@ export function saleReducer(lines: readonly SaleLine[], action: SaleAction): rea
     });
     case "clear": return [];
   }
+}
+
+export const unitsText = (units: number): string => units >= cappedAt ? `${cappedAt}+` : String(units);
+
+export const unitsInStock = (variants: readonly SaleVariant[]): number => variants.reduce((units, { available }) => units + Math.max(0, available), 0);
+
+/** The lowest price of the variants, and whether they all have it. */
+export function priceRange(variants: readonly SaleVariant[]): Readonly<{ from: Money; same: boolean }> {
+  const [first, ...rest] = variants.map(({ unitPrice }) => unitPrice);
+  const from = rest.reduce((lowest, price) => price.amount < lowest.amount ? price : lowest, first!);
+  return { from, same: rest.every((price) => price.amount === first!.amount) };
 }

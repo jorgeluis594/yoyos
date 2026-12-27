@@ -8,7 +8,7 @@ import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { openRegisterMutation, registerRefusal, type RegisterRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, money, timeOf } from "@core/src/features/cash-register/presentation/register-format";
-import type { OpenShiftJson, ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { OpenShiftJson, ShiftAlreadyOpenJson } from "@shared/contracts/cash-register";
 
 type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unverified" | "shift_closed" }> | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
   | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;

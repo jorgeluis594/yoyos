@@ -4,6 +4,7 @@ import { useRootNavigationState, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { err, ok } from "@shared/functional";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
+import { useConfirmLeave } from "@mobile/components/leave-guard";
 import { useOrderDraft } from "@mobile/features/orders/presentation/order-draft-guard";
 import { useProductDraft } from "@mobile/features/products/presentation/draft-guard";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
@@ -25,10 +26,11 @@ export function NoticeOpener({ inbox, resolveOrder }: OpenerProps) {
   const { runtime } = useWhatsApp();
   const productDraft = useProductDraft();
   const orderDraft = useOrderDraft();
+  const confirmLeave = useConfirmLeave();
   const companyId = state.status === "ready" ? state.company.id : null;
 
-  const latest = useRef({ companyId, runtime, navigatorReady, router, t, productDraft, orderDraft });
-  useLayoutEffect(() => { latest.current = { companyId, runtime, navigatorReady, router, t, productDraft, orderDraft }; });
+  const latest = useRef({ companyId, runtime, navigatorReady, router, t, productDraft, orderDraft, confirmLeave });
+  useLayoutEffect(() => { latest.current = { companyId, runtime, navigatorReady, router, t, productDraft, orderDraft, confirmLeave }; });
   const opening = useRef(false);
   // `settle` runs again when an opening ends, in case another notice was tapped meanwhile.
   const settleAgain = useRef<() => void>(() => undefined);
@@ -53,19 +55,24 @@ export function NoticeOpener({ inbox, resolveOrder }: OpenerProps) {
         return found.success ? ok(found.data?.chatId ?? null) : found;
       },
       resolveOrder,
-      confirmDiscard: () => new Promise<boolean>((resolve) => {
+      // The drafts are asked first and discarded only once the guard also agreed, so staying loses nothing.
+      confirmDiscard: async () => {
         const { productDraft: product, orderDraft: order, t: translate } = latest.current;
-        if (!product.dirty && !order.dirty) { resolve(true); return; }
-        showConfirmation({
+        const dirty = product.dirty || order.dirty;
+        const agreed = !dirty || await new Promise<boolean>((resolve) => showConfirmation({
           title: translate("discardChanges"),
           description: translate("discardDescription"),
           confirmLabel: translate("discard"),
           cancelLabel: translate("keepEditing"),
           destructive: true,
-          onConfirm: () => { if (product.dirty) product.discard(); if (order.dirty) order.discard(); resolve(true); },
+          onConfirm: () => resolve(true),
           onCancel: () => resolve(false),
-        });
-      }),
+        }));
+        if (!agreed || !(await latest.current.confirmLeave())) return false;
+        if (product.dirty) product.discard();
+        if (order.dirty) order.discard();
+        return true;
+      },
       go: {
         chat: (chatId, noticeMessageId) => latest.current.router.navigate({ pathname: "/whatsapp/chats/[chatId]", params: { chatId, noticeMessageId } }),
         chatsList: () => latest.current.router.navigate({ pathname: "/whatsapp/chats", params: { noticeChatMissing: "1" } }),

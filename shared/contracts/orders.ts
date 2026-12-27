@@ -183,6 +183,8 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   paymentStatus: z.enum(["pending", "paid"]), paidAmount: moneySchema, balanceDue: moneySchema, overpaidAmount: moneySchema,
   cancelled: z.boolean(), delivery: deliverySnapshotSchema.nullable(), deliveryStatus: z.enum(["pending", "shipped", "delivered"]),
   stockDeducted: z.boolean(), stockDue: orderStockDueSchema.nullable(),
+  /** Only for a client that sends `orderInStoreHeader`, on an order sold in store. */
+  inStore: z.literal(true).optional(),
   /** Sent only to a client that knows branches, in a business with the feature on. */
   place: orderPlaceSchema.optional(), items: z.array(z.strictObject({ id: z.uuid(), variantId: z.uuid(), productName: z.string(),
     variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), quantity: z.number().int().positive().safe(),

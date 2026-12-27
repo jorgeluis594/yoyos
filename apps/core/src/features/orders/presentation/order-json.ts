@@ -84,10 +84,10 @@ function productsCharged(order: OrderAggregate) {
   return charged.data;
 }
 
-/** `discounts` and `dispatch` say that the client reads them (`x-order-discounts`, `x-delivery-dispatch`); without them the shape is exactly the one installed apps parse.
+/** `discounts`, `dispatch` and `inStore` say that the client reads them (`x-order-discounts`, `x-delivery-dispatch`, `x-order-in-store`); without them the shape is exactly the one installed apps parse.
  * `place` is sent when the caller read it for a client that knows branches.
  * `stockDue` is described by the caller: inside the producer's transaction or in a read snapshot. Summaries and lists pass null and never expose it. */
-export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean; dispatch: boolean; place?: OrderPlace }>) {
+export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean; dispatch: boolean; inStore: boolean; place?: OrderPlace }>) {
   const lifecycle = orderStateMachine.getLifecycle(order);
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
@@ -95,7 +95,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
   const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "discounts", "deliveryZoneId", "deliveryTransitDays", "inStore", "branchId", "stockWarehouseId"].includes(key)));
   return orderAggregateSchema.parse({ ...fields, ...client.place ? { place: client.place } : {}, items: order.items.map((item) => ({ ...omitInternal(item), mentionedPrice: item.mentionedPrice ?? null })),
     ...client.discounts ? { discounts: discountsJson(order) } : { itemsTotal: productsCharged(order) },
-    ...client.dispatch ? { deliveryTransitDays: order.deliveryTransitDays ?? null } : {}, source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
+    ...client.dispatch ? { deliveryTransitDays: order.deliveryTransitDays ?? null } : {}, ...client.inStore && order.inStore ? { inStore: true as const } : {}, source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
     paymentStatus: payment.data.status, paidAmount: payment.data.paidAmount,
     balanceDue: payment.data.balanceDue, overpaidAmount: payment.data.overpaidAmount,
@@ -106,7 +106,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
 export function toOrderAggregateListJson(page: AggregatePage & Readonly<{ toReview?: ReadonlySet<string> }>) {
   const { toReview = new Set<string>(), ...rest } = page;
   return listOrderAggregatesResponseSchema.parse({ ...rest, items: page.items.map((item) => {
-    const { number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue, delivery } = toOrderAggregateJson(item, null, { discounts: false, dispatch: false });
+    const { number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue, delivery } = toOrderAggregateJson(item, null, { discounts: false, dispatch: false, inStore: false });
     return orderAggregateSummarySchema.parse({ number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue,
       courier: delivery?.method === "agency" ? delivery.courier : null, toReview: toReview.has(id) });
   }) });

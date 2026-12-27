@@ -4,7 +4,8 @@ import { createRoot } from "react-dom/client";
 import { createElement, useState } from "react";
 import { expect, test, vi } from "vitest";
 import { emptyScan, scanStep, type ScanKey } from "@core/src/features/in-store-sales/presentation/scan-detector";
-import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
+import { useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
+import { createScanQueue } from "@shared/scan-queue";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

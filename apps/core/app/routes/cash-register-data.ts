@@ -6,42 +6,20 @@ import { privateUserContext } from "@core/app/private-user-context";
 import { resourceRefusal } from "@core/app/page-access";
 import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { cashRegister } from "@core/src/features/cash-register/composition";
-import type { CloseRegisterError } from "@core/src/features/cash-register/application/close-register";
-import type { RecordExpenseError, VoidExpenseError } from "@core/src/features/cash-register/application/expenses";
-import type { OpenRegisterError } from "@core/src/features/cash-register/application/open-register";
-import type { ReadShiftError } from "@core/src/features/cash-register/application/read-shifts";
-import type { BranchRefusal } from "@core/src/features/branches/domain/workplaces";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { isPlaceRefusal, reportPlaceRefused } from "@core/src/features/branches/presentation/place-refused";
 import type { ExpenseId } from "@core/src/features/cash-register/domain/expense";
 import type { RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
-import { closedShiftJson } from "@core/src/features/cash-register/presentation/register-json";
-import { cashRegisterActionSchema, cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema, registerStateSchema } from "@core/src/features/cash-register/presentation/schemas";
+import { closedShiftJson, refusalDetails, registerStateJson, registerStatuses, type RegisterRefusal } from "@core/src/features/cash-register/presentation/register-json";
+import { cashRegisterActionSchema, cashRegisterErrorSchema } from "@core/src/features/cash-register/presentation/schemas";
+import { closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema } from "@shared/contracts/cash-register";
 
 export { middleware } from "@core/app/private-access";
 
 const noStore = { "Cache-Control": "no-store" };
 export const headers = () => noStore;
 
-const statuses = {
-  INVALID_REQUEST: 400, INVALID_AMOUNT: 400, INVALID_EXPENSE: 400,
-  SHIFT_NOT_FOUND: 404, EXPENSE_NOT_FOUND: 404,
-  SHIFT_ALREADY_OPEN: 409, SHIFT_ALREADY_CLOSED: 409, SHIFT_CLOSED: 409, EXPECTED_CASH_CHANGED: 409, EXPENSE_ID_CONFLICT: 409,
-  PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 500,
-  BRANCH_NOT_ALLOWED: 409, BRANCH_REQUIRED: 400,
-} as const;
-
-type Refusal = BranchRefusal | OpenRegisterError | RecordExpenseError | VoidExpenseError | CloseRegisterError | ReadShiftError | Readonly<{ code: "INVALID_REQUEST" }>;
-
-function errorBody(error: Refusal) {
-  switch (error.code) {
-    case "SHIFT_ALREADY_OPEN": return { code: error.code, openedByName: error.openedByName, openedAt: error.openedAt.toISOString(), openingAmount: error.openingAmount };
-    case "EXPECTED_CASH_CHANGED": return { code: error.code, expectedCash: error.expectedCash };
-    case "SHIFT_ALREADY_CLOSED": return { code: error.code, ...("closedByName" in error ? { closedByName: error.closedByName } : {}) };
-    default: return { code: error.code };
-  }
-}
-const refusal = (error: Refusal): Response => Response.json(cashRegisterErrorSchema.parse({ error: errorBody(error) }), { status: statuses[error.code], headers: noStore });
+const refusal = (error: RegisterRefusal): Response => Response.json(cashRegisterErrorSchema.parse({ error: refusalDetails(error) }), { status: registerStatuses[error.code], headers: noStore });
 const answer = (body: unknown) => Response.json(body, { headers: noStore });
 
 function accessOf(context: ActionFunctionArgs["context"]) {
@@ -50,7 +28,7 @@ function accessOf(context: ActionFunctionArgs["context"]) {
   return isCountry(country) ? { companyId: company.id as CompanyId, userId: user.id as UserId, currency: countryCurrencies[country], permissions, features } : null;
 }
 /** A refusal for the branch is logged with who was held back. */
-function refused(error: Refusal, access: Readonly<{ companyId: CompanyId; userId: UserId }>, operation: string): Response {
+function refused(error: RegisterRefusal, access: Readonly<{ companyId: CompanyId; userId: UserId }>, operation: string): Response {
   if (isPlaceRefusal(error.code)) reportPlaceRefused({ companyId: access.companyId, userId: access.userId, operation, code: error.code, readsBranches: true });
   return refusal(error);
 }
@@ -73,9 +51,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   if (!branch.success) return refusal({ code: "INVALID_REQUEST" });
   const state = await cashRegister.readRegister(branch.data as BranchId | null, access);
   if (!state.success) return refused(state.error, access, "read_register");
-  if (state.data.status === "closed") return answer(registerStateSchema.parse(state.data));
-  const { shift: { id, openingAmount, openedAt, openedByName }, summary } = state.data;
-  return answer(registerStateSchema.parse(JSON.parse(JSON.stringify({ status: "open", shift: { id, openingAmount, openedAt, openedByName }, summary }))));
+  return answer(registerStateJson(state.data));
 }
 
 export async function action({ context, request }: ActionFunctionArgs) {

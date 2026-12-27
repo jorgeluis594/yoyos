@@ -13,7 +13,7 @@ import { saleDocuments } from "@core/src/features/invoicing/sale-document-compos
 import type { SaleDocumentId } from "@core/src/features/invoicing/domain/sale-document";
 import { drawTicketPdf } from "@core/src/features/in-store-sales/infrastructure/ticket-pdf";
 import type { TicketContent } from "@core/src/features/in-store-sales/application/ticket-content";
-import type { ChargeRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargeRequest } from "@shared/contracts/in-store-sales";
 
 import { permissionsOf } from "@core/src/features/users";
 

@@ -8,16 +8,16 @@ import { ToggleGroup, ToggleGroupItem } from "@core/app/components/ui/toggle-gro
 import { formatCurrency } from "@core/app/format-currency";
 import { attributesLabel } from "@core/app/lib/variant-attributes-label";
 import { cn } from "@core/app/lib/utils";
-import { optionTable } from "@core/src/features/in-store-sales/presentation/option-table";
-import { priceRange, unitsText } from "@core/src/features/in-store-sales/presentation/catalog-product";
+import { optionTable } from "@shared/in-store-option-table";
+import { priceRange, unitsText } from "@shared/in-store-sale-lines";
 import { choiceClass } from "@core/src/features/in-store-sales/presentation/choice-class";
-import type { CatalogProductJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { SaleProduct, SaleVariant } from "@shared/in-store-sale";
 
-export type OpenProduct = Readonly<{ product: CatalogProductJson; card: HTMLElement }>;
+export type OpenProduct = Readonly<{ product: SaleProduct; card: HTMLElement }>;
 
 /** The combinations of a product with their units: one tap adds. Beside its card, or from the bottom on a phone. */
 export function ProductOptions({ open, phone, onAdd, onClose }: Readonly<{
-  open: OpenProduct; phone: boolean; onAdd: (variant: SaleVariantJson) => void; onClose: () => void;
+  open: OpenProduct; phone: boolean; onAdd: (variant: SaleVariant) => void; onClose: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const added = useRef(false);
@@ -25,7 +25,7 @@ export function ProductOptions({ open, phone, onAdd, onClose }: Readonly<{
   const { from, same } = priceRange(product.variants);
   const price = formatCurrency(from.amount, from.currency, i18n.language);
   const priced = same ? price : t("inStoreSale.catalog.from", { price });
-  const add = (variant: SaleVariantJson) => { added.current = true; onAdd(variant); };
+  const add = (variant: SaleVariant) => { added.current = true; onAdd(variant); };
   const focusFirst = (event: Event) => {
     event.preventDefault();
     const content = event.target as HTMLElement;
@@ -55,19 +55,19 @@ export function ProductOptions({ open, phone, onAdd, onClose }: Readonly<{
   </Popover>;
 }
 
-function OptionCells({ product, phone, samePrice, onAdd }: Readonly<{ product: CatalogProductJson; phone: boolean; samePrice: boolean; onAdd: (variant: SaleVariantJson) => void }>) {
+function OptionCells({ product, phone, samePrice, onAdd }: Readonly<{ product: SaleProduct; phone: boolean; samePrice: boolean; onAdd: (variant: SaleVariant) => void }>) {
   const { t, i18n } = useTranslation();
   const [chosen, setChosen] = useState<Readonly<Record<string, string>>>({});
   const table = optionTable(product, chosen);
   if (!table) return null;
   const { steps, columns, rows, variantAt } = table;
   // Five sizes fit across a phone with «119.90» or «45»; the currency is in the title.
-  const priceOf = ({ unitPrice }: SaleVariantJson) => {
+  const priceOf = ({ unitPrice }: SaleVariant) => {
     const price = formatCurrency(unitPrice.amount, unitPrice.currency, i18n.language);
     return phone ? price.replace(/^\D+/, "").replace(/[.,]00$/, "") : price;
   };
   const surface = phone ? "bg-background" : "bg-popover";
-  const cell = (variant: SaleVariantJson | null, label: string | null) => {
+  const cell = (variant: SaleVariant | null, label: string | null) => {
     if (!variant) return <span className="grid h-15 min-w-11 md:min-w-19 place-items-center text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">{t("inStoreSale.options.missing")}</span></span>;
     const soldOut = variant.available <= 0;
     return <Button type="button" variant="outline" data-variant-cell="" disabled={soldOut}

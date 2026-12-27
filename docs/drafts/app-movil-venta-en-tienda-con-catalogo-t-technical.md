@@ -89,7 +89,7 @@ export type IssueInStoreVoucherDependencies = Readonly<{
 
 1. `readSale`; without a sale, `ORDER_NOT_FOUND`.
 2. `preview`. When it answers, `issue` with its digest.
-3. When the preview refuses for any reason other than `PERSISTENCE_UNAVAILABLE`, `issue` with an empty digest. An empty digest never equals a real one, so this can only answer the document already stored with that id, or a refusal. The refusal returned is the preview's.
+3. When the preview refuses for any reason other than `PERSISTENCE_UNAVAILABLE`, `issue` with an empty digest. An empty digest never equals a real one, so this can only answer the document already stored with that id, or a refusal. The refusal returned is the preview's, unless that second call fails with `PERSISTENCE_UNAVAILABLE`: then that error is returned, so the app repeats the request with the same id.
 4. `ORDER_CHANGED` from step 2 previews and issues once more; a second one is returned.
 
 The composition maps `preview` and `issue` to `saleDocuments.previewSalesNote`/`issueSalesNote` or `previewSaleDocument`/`issueSaleDocument` by `voucher.kind`. Numbering, locks and replay stay in invoicing. `VoucherIssueError` is the union of their errors.
