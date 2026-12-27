@@ -44,9 +44,10 @@ export function ScanCamera({ onRead, onFail }: Readonly<{ onRead: (scanned: Scan
     if (read !== null) latest.current.onRead({ code: read, type: types.current.get(read)! });
   }, [stop]);
 
-  const scanned = useCallback(({ data, raw, type, bounds }: BarcodeScanningResult & Readonly<{ data: string; raw?: string; type: string }>) => {
+  const scanned = useCallback(({ data, raw, type, bounds }: Omit<BarcodeScanningResult, "bounds"> & Readonly<{ data: string; raw?: string; type: string; bounds?: Box }>) => {
     const { frame: shown } = latest.current;
-    if (!shown || !insideFrame(bounds, shown)) return;
+    // iPhone reports Code 39 without its place: it counts wherever it is, or it could never be read there.
+    if (!shown || (bounds && !insideFrame(bounds, shown))) return;
     const code = codeOf({ data, raw });
     types.current.set(code, type);
     step({ type: "seen", code, at: Date.now() });

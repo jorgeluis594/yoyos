@@ -11,7 +11,7 @@ import { useMoney } from "@mobile/features/in-store-sales/presentation/money";
 import { ProductPhoto } from "@mobile/features/in-store-sales/presentation/product-photo";
 import tokens from "../../../../../../docs/design-tokens.json";
 
-const quantityOf = (text: string): number | null => /^\d{1,4}$/.test(text) && Number(text) >= 1 && Number(text) <= maxOrderLineQuantity ? Number(text) : null;
+export const quantityOf = (text: string): number | null => /^\d{1,4}$/.test(text) && Number(text) >= 1 && Number(text) <= maxOrderLineQuantity ? Number(text) : null;
 
 function Line({ line, dispatch }: Readonly<{ line: SaleLine; dispatch: (action: SaleAction) => void }>) {
   const { t } = useTranslation();

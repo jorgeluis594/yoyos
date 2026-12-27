@@ -1,8 +1,9 @@
 import { AppState, Linking, type AppStateStatus } from "react-native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
-import { bag, soldOutBag } from "../testing/sale-fixtures";
+import { bag, poloBlackM, soldOutBag } from "../testing/sale-fixtures";
 import { InStoreSaleProvider, useInStoreSale, type InStoreSale } from "./sale-provider";
+import { ScanButton } from "./scan-button";
 import { ScanScreen } from "./scan-screen";
 import "@mobile/i18n";
 
@@ -12,7 +13,7 @@ const mockRequestPermission = jest.fn();
 const mockReadPermission = jest.fn();
 let mockPermission: { status: string; granted: boolean; canAskAgain: boolean };
 let mockCamera: { onBarcodeScanned: (result: unknown) => void; onMountError: () => void } | null = null;
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn() }), useIsFocused: () => true }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }), useIsFocused: () => true }));
 jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [mockPermission, mockRequestPermission, mockReadPermission],
   CameraView: (props: typeof mockCamera) => {
@@ -55,7 +56,7 @@ function Probe({ onSale }: Readonly<{ onSale: (value: InStoreSale) => void }>) {
   return null;
 }
 const sale = () => heldRef.current!;
-const tree = (camera: boolean) => <InStoreSaleProvider><Probe onSale={hold} />{camera ? <ScanScreen /> : null}</InStoreSaleProvider>;
+const tree = (camera: boolean) => <InStoreSaleProvider><Probe onSale={hold} />{camera ? <ScanScreen /> : <ScanButton />}</InStoreSaleProvider>;
 
 async function openCamera() {
   const view = render(tree(true));
@@ -135,6 +136,57 @@ test("a read that adds nothing after the camera was closed cancels the waiting c
   await act(async () => answer(ok(null)));
   expect(sale().charge).toBe("idle");
   expect(sale().notices).toEqual(["No existe un producto con el código ABC-10."]);
+});
+
+test("the camera does not open again while a read is pending, so its outcome is seen on the sale", async () => {
+  let answer: (value: unknown) => void = () => {};
+  mockLookUp.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const view = await openCamera();
+  await scan("ABC-10");
+  view.rerender(tree(false));
+  expect(view.getByRole("button", { name: "Escanear código" })).toBeDisabled();
+  await act(async () => answer(ok(null)));
+  expect(sale().notices).toEqual(["No existe un producto con el código ABC-10."]);
+  expect(view.getByRole("button", { name: "Escanear código" })).toBeEnabled();
+});
+
+test("the quantity of the card can be cleared and written again", async () => {
+  mockLookUp.mockResolvedValue(ok({ status: "sellable", variant: bag }));
+  const view = await openCamera();
+  await scan("SKU-1");
+  const field = () => view.getByLabelText("Cantidad de Bolso tote");
+  fireEvent.changeText(field(), "");
+  expect(field().props.value).toBe("");
+  fireEvent.changeText(field(), "0");
+  expect(sale().lines[0]?.quantity).toBe(1);
+  fireEvent.changeText(field(), "5");
+  expect(sale().lines[0]?.quantity).toBe(5);
+});
+
+test("a cleared quantity does not pass to the next product", async () => {
+  mockLookUp.mockResolvedValueOnce(ok({ status: "sellable", variant: bag })).mockResolvedValueOnce(ok({ status: "sellable", variant: poloBlackM }));
+  const view = await openCamera();
+  await scan("SKU-1");
+  fireEvent.changeText(view.getByLabelText("Cantidad de Bolso tote"), "");
+  await scan("SKU-3");
+  expect(view.getByLabelText("Cantidad de Polo oversize · Negro · M").props.value).toBe("1");
+});
+
+test("a code reported without its place, as iPhone does with Code 39, is read", async () => {
+  mockLookUp.mockResolvedValue(ok({ status: "sellable", variant: bag }));
+  await openCamera();
+  await act(async () => {
+    mockCamera!.onBarcodeScanned({ data: "SKU-1", type: "code39" });
+    jest.advanceTimersByTime(500);
+  });
+  expect(sale().lines).toHaveLength(1);
+});
+
+test("a very long code does not fill the screen", async () => {
+  mockLookUp.mockResolvedValue(ok(null));
+  const view = await openCamera();
+  await scan("x".repeat(2_000));
+  expect(view.getByText(/^No existe un producto con el código x/).props.numberOfLines).toBe(5);
 });
 
 test("the camera is off in the background and comes back with the app", async () => {
