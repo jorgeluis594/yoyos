@@ -475,6 +475,7 @@ Six tasks in three waves.
 - **Expected size:** about 1,400 lines.
 - **Review:** final.
 - **Depends on:** 1.
+- **Implementation notes:** on returning to the app, read the units again in one `GET /stock` with the distinct variants of the lines and of the products visible on screen, not of every part loaded, and split only above 200 ids. Draw the catalog in a virtualized two-column list, ask for the next part once at a time, and wait 250 ms after typing before searching, as the web does, aborting the previous search.
 
 ### Task 5. The seller charges, and no charge is lost or repeated
 
@@ -486,6 +487,7 @@ Six tasks in three waves.
 - **Expected size:** about 1,500 lines.
 - **Review:** own — money, idempotency and data kept on the phone.
 - **Depends on:** 2, 3 and 4.
+- **Implementation notes:** `GET /register` builds the whole summary of the shift. The sale reads it on opening, on returning from «Caja» or from the background and after `REGISTER_CLOSED`, not each time it regains focus from the charge, the camera or a sheet. Read the parts of the kept charge in parallel.
 
 ### Task 6. The seller scans products with the camera
 
@@ -497,6 +499,7 @@ Six tasks in three waves.
 - **Expected size:** about 800 lines.
 - **Review:** own — native integration with a patched library, and a wrong read charges another product.
 - **Depends on:** 4.
+- **Implementation notes:** the camera reports a code on almost every frame, and a tick runs every 100 ms. Keep `FrameState` in a ref and render only when a code is read or the «Apunta a un solo código.» state changes; stop the tick when no code is in view.
 
 ### Final verification
 
