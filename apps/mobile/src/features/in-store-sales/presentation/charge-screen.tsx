@@ -94,7 +94,7 @@ export function ChargeScreen() {
         {checkout.said ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={checkout.said.error ? { color: theme.error } : undefined}>{checkout.said.text}</ThemedText> : null}
         {reason ? <ThemedText type="small" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{reason}</ThemedText> : null}
         {step === "unverified" ? <Button onPress={() => void checkout.checkAgain()}>{t("inStoreSale.charge.checkAgain")}</Button>
-          : <Button disabled={blocked} busy={step === "charging" || step === "issuing"} onPress={() => void checkout.confirm()}>
+          : <Button disabled={blocked} busy={step === "charging" || step === "issuing"} loading={checkout.holdingLeave} onPress={() => void checkout.confirm()}>
             {t(step === "charging" ? "inStoreSale.charge.charging" : step === "issuing" ? "inStoreSale.charge.issuing" : "inStoreSale.charge.confirm")}</Button>}
       </View>
     </KeyboardAvoidingView>

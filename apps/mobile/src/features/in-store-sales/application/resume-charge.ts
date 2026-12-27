@@ -6,7 +6,7 @@ export type ResumedCharge = Readonly<{ kept: KeptRead; settled: SettledCharge }>
 
 /** On opening the sale: the kept charge is looked for before anything else is sold. `null` when there is none. */
 export async function resumeCharge(access: ChargeAccess, deps: ChargeDependencies,
-  progress: ChargeProgress & Readonly<{ onKept?: (kept: KeptRead) => void }> = {}): Promise<ResumedCharge | null> {
+  progress: ChargeProgress = {}): Promise<ResumedCharge | null> {
   // A phone that cannot be read opens the sale: charging reads it again before anything is sent.
   const stored = await deps.readKept(access);
   if (!stored.success || !stored.data) return null;

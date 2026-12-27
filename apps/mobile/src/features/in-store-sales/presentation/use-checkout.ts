@@ -107,6 +107,10 @@ export function useCheckout(sale: CheckoutSale) {
   /** The charge on its way, to verify it again also when the phone no longer has it. */
   const held = useRef<KeptRead | null>(null);
 
+  /** Set while a confirmed charge is not on the phone yet; leaving waits for it. */
+  const keeping = useRef<Promise<void> | null>(null);
+  const [holdingLeave, setHoldingLeave] = useState(false);
+
   /** Brings the state to the recorded sale, also when what was on screen was not being charged. */
   const record = (recorded: ChargedSale, kept: KeptRead) => {
     if (current.current.step === "issuing" || current.current.step === "charged") return;
@@ -248,8 +252,16 @@ export function useCheckout(sale: CheckoutSale) {
     const kept: KeptRead = { orderId: attempt.orderId, voucher: buyer.kind, charge };
     held.current = kept;
     const controller = running.current;
-    const settled = await chargeSale(charge, at.access, deps(), progress(() => kept));
-    if (!controller.signal.aborted) settle(settled, kept);
+    let release = () => {};
+    keeping.current = new Promise<void>((resolve) => { release = resolve; });
+    const onKept = () => { keeping.current = null; release(); };
+    try {
+      const settled = await chargeSale(charge, at.access, deps(), { ...progress(() => kept), onKept });
+      if (!controller.signal.aborted) settle(settled, kept);
+    } finally {
+      // It ended without being kept: whoever waits finds how.
+      onKept();
+    }
   };
 
   /** **Verificar de nuevo** */
@@ -341,7 +353,12 @@ export function useCheckout(sale: CheckoutSale) {
    * The person agreed to leave a charge in doubt. `stay`: the answer arrived while they were asked, so nothing is given up and
    * they see what it was.
    */
-  const abandon = (leaveSale: boolean): "leave" | "stay" => {
+  const abandon = async (leaveSale: boolean): Promise<"leave" | "stay"> => {
+    if (keeping.current) {
+      setHoldingLeave(true);
+      await keeping.current;
+      setHoldingLeave(false);
+    }
     if (!inDoubtSteps.includes(current.current.step)) return "stay";
     running.current.abort();
     if (leaveSale) setExited(true);
@@ -368,7 +385,7 @@ export function useCheckout(sale: CheckoutSale) {
     setBusiness: (next: typeof business) => { setIssues((all) => stillWrong(all, business, next)); setVoucher({ ...voucher, business: next }); },
     /** Another customer brings other billing data. */
     resetBuyer: () => setVoucher((before) => ({ ...before, consumer: null, business: null })),
-    open, confirm, checkAgain, discard, abandon,
+    open, confirm, checkAgain, discard, abandon, holdingLeave,
     newSale: () => dispatch({ type: "new_sale" }),
   };
 }

@@ -371,6 +371,7 @@ export function useConfirmLeave(): () => Promise<boolean>;
 - `notice-opener.tsx` awaits it inside `confirmDiscard`, so a notice opens only after `leave`; with `stay` it is dropped, as today when the person keeps editing. The two current drafts are asked first, but discarded only once the guard also answered `leave`, so staying loses nothing.
 - The sale answers `stay` when `discardCharge` finds the sale recorded, and `leave` in its other two results. «Caja» always answers `leave`.
 - With a charge in doubt, the answer may arrive while the question is open. Accepting then answers `stay` and abandons nothing: the person stays on the sale and sees what became of it.
+- A confirmed charge that is not on the phone yet, because an older kept charge is being settled first, holds the leaving until it is kept or ends, and **Confirmar cobro** shows that it is working. Not sent, the answer is `stay` and the sale is intact.
 - A charge screen left from a notice goes to Inicio when it is seen again.
 
 The sale registers the discard question or, with a charge in doubt, the one of an unconfirmed charge; **Registrar gasto** and **Cerrar caja** register «¿Descartar cambios?». The product and order guards do not change.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppState, type AppStateStatus } from "react-native";
+import { ActivityIndicator, AppState, type AppStateStatus } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { LeaveGuardProvider, useConfirmLeave } from "@mobile/components/leave-guard";
@@ -430,4 +430,50 @@ test("going back while an emptied sale is read leaves the charge to review", asy
   view.unmount();
   await act(async () => answer({ kind: "found", sale: saleOf(server.send.mock.calls[0][0]) }));
   expect(await keptIn(keptCharges, { companyId: "company", personId: "seller" })).not.toBeNull();
+});
+
+/** A sale thrown away while it could not be read, and the next one confirmed while the old one is read again. */
+async function confirmOverAnUnreadSale() {
+  server.send.mockResolvedValueOnce({ kind: "lost" }).mockReturnValue(new Promise(() => {}));
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  await waitFor(() => expect(view.getByText("La venta no se registró. Cobra de nuevo.")).toBeOnTheScreen());
+  server.readSale.mockResolvedValue({ kind: "unreadable", reason: "no_answer" });
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
+
+  let answer: (value: unknown) => void = () => {};
+  server.readSale.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await openCharge(view);
+  await confirm(view);
+  expect(view.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(0);
+  let left: Promise<boolean> | undefined;
+  act(() => { left = askNotice(); });
+  await act(async () => mockConfirm.mock.calls[0][0].onConfirm());
+  // Nothing is left to review yet: leaving waits, and the screen says so.
+  expect(view.getByTestId("leaving-overlay")).toBeOnTheScreen();
+  expect(view.UNSAFE_queryAllByType(ActivityIndicator)).toHaveLength(1);
+  const older = server.send.mock.calls[0][0].attempt.orderId as string;
+  return { view, left: left!, older, answer: (value: unknown) => act(async () => answer(value)) };
+}
+
+test("leaving before the new charge is kept waits for it", async () => {
+  const { left, older, answer } = await confirmOverAnUnreadSale();
+  await answer({ kind: "found", sale: { orderId: older, number: 1041, total: { amount: 49, currency: "PEN" } } });
+  await expect(left).resolves.toBe(true);
+  expect(server.send).toHaveBeenCalledTimes(2);
+  const kept = await keptIn(keptCharges, { companyId: "company", personId: "seller" });
+  expect(kept?.orderId).toBe(server.send.mock.calls[1][0].attempt.orderId);
+});
+
+test("leaving while the older sale cannot be read keeps the person on the new one", async () => {
+  const { view, left, older, answer } = await confirmOverAnUnreadSale();
+  await answer({ kind: "unreadable", reason: "no_answer" });
+  await expect(left).resolves.toBe(false);
+  expect(view.getAllByText("No se pudo cobrar. Revisa tu conexión e inténtalo de nuevo.").length).toBeGreaterThan(0);
+  expect(view.getByText("1 producto")).toBeOnTheScreen();
+  expect((await keptIn(keptCharges, { companyId: "company", personId: "seller" }))?.orderId).toBe(older);
+  expect(server.send).toHaveBeenCalledTimes(1);
 });

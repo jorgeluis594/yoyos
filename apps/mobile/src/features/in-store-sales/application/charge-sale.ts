@@ -26,6 +26,8 @@ export type ChargeDependencies = Readonly<{
 }>;
 
 export type ChargeProgress = Readonly<{
+  /** The charge is on the phone: from here on there is something to verify. */
+  onKept?: (kept: KeptRead) => void;
   /** The answer was lost: the sale is being looked for. */
   onVerifying?: () => void;
   /** The sale is recorded and its voucher is about to be requested. */
@@ -102,10 +104,11 @@ export async function chargeSale(input: KeptCharge, access: ChargeAccess, deps: 
   const unanswered = earlier?.orderId === input.attempt.orderId;
   if (progress.signal?.aborted) return abandoned;
   if (!await deps.keep(access, input)) return { kind: "cannot_keep" };
+  const kept = keptOf(input);
+  progress.onKept?.(kept);
   if (progress.signal?.aborted) return abandoned;
   const sending = await deps.send(input);
   if (progress.signal?.aborted) return abandoned;
-  const kept = keptOf(input);
   if (sending.kind === "recorded") return finishCharge(deps, access, sending.sale, kept, progress);
   if (sending.kind === "refused") {
     if (unanswered) {
