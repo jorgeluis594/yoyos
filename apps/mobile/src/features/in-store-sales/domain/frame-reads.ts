@@ -2,7 +2,10 @@
 
 /** Adjustable: how long a code must be the only one seen before it counts. */
 export const confirmAfterMs = 250;
-/** Adjustable: how long without being seen before a code is out of the frame, and counts again. The detector can skip a motionless label for about 2 s. */
+/**
+ * Adjustable: how long without being seen before a code is out of the frame, and counts again. The detector can skip a motionless
+ * label: gaps of up to 4.4 s were seen on an emulator, longer than this (docs/cash-register.md, «Scanning with the camera»).
+ */
 export const outOfFrameMs = 2_500;
 
 type SeenCode = Readonly<{ code: string; /** `Infinity` until it is reported again after being seen with another one. */ firstAt: number; lastAt: number; counted: boolean }>;
