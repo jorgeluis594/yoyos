@@ -12,7 +12,8 @@ export type ChargeDependencies = Readonly<{
   readKept: (access: ChargeAccess) => Promise<KeptRead | null>;
   /** `false`: the phone could not keep it, so nothing may be sent. */
   keep: (access: ChargeAccess, charge: KeptCharge) => Promise<boolean>;
-  forget: (access: ChargeAccess) => Promise<void>;
+  /** Deletes the kept charge only while it is still the one of `orderId`. */
+  forget: (access: ChargeAccess, orderId: string) => Promise<void>;
   send: (charge: KeptCharge) => Promise<Sending>;
   readSale: (orderId: string) => Promise<SaleRead>;
   requestVoucher: (orderId: string, documentId: string, voucher: Exclude<SaleVoucher, { kind: "none" }>, customerName: string) => Promise<VoucherRequested | "lost">;
@@ -52,7 +53,7 @@ export async function finishCharge(deps: ChargeDependencies, access: ChargeAcces
     // Without its parts the voucher cannot be asked again: nobody knows how it ended.
     voucher = kept.charge ? await issue(deps, sale.orderId, kept.charge) : "unknown";
   }
-  await deps.forget(access);
+  await deps.forget(access, kept.orderId);
   return { kind: "recorded", sale, voucher };
 }
 
@@ -98,7 +99,7 @@ export async function chargeSale(input: KeptCharge, access: ChargeAccess, deps: 
       if (read.kind === "found") return finishCharge(deps, access, read.sale, kept, progress);
       if (read.kind === "unreadable") return { kind: "unverified", reason: read.reason };
     }
-    await deps.forget(access);
+    await deps.forget(access, kept.orderId);
     return { kind: "refused", error: sending.error };
   }
   progress.onVerifying?.();

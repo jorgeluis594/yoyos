@@ -255,7 +255,7 @@ export function useCheckout(sale: CheckoutSale) {
     const controller = running.current;
     const settled = await verifyCharge(deps(), live.current.access, kept, progress(() => kept));
     if (controller.signal.aborted) return;
-    if (settled.kind === "not_recorded" && !kept.charge) await keptCharges.forget(live.current.access);
+    if (settled.kind === "not_recorded" && !kept.charge) await keptCharges.forget(live.current.access, kept.orderId);
     settle(settled, kept);
   };
 

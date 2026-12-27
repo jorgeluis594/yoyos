@@ -178,3 +178,14 @@ test("a sale not recorded keeps its ids and is overwritten on confirming again",
   expect(await chargeSale(corrected, access, deps)).toMatchObject({ kind: "recorded" });
   expect(deps.requestVoucher).toHaveBeenCalledTimes(1);
 });
+
+test("an older charge that ends late does not delete the one kept after it", async () => {
+  const { deps, store } = setup();
+  const next = keptChargeOf(1);
+  deps.send.mockImplementation(async () => {
+    await store.keep(access, next);
+    return { kind: "recorded", sale: saleOf(charge) };
+  });
+  await chargeSale(charge, access, deps);
+  expect((await store.read(access))?.charge).toEqual(next);
+});

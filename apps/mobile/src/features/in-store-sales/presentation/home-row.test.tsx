@@ -28,6 +28,6 @@ test("home says there is a charge to review while the phone keeps one of this ac
   await keptCharges.keep(access, keptChargeOf());
   const view = render(<InStoreSaleHomeRow />);
   expect(await view.findByText("Tienes un cobro por revisar.")).toBeOnTheScreen();
-  await act(async () => { await keptCharges.forget(access); });
+  await act(async () => { await keptCharges.forget(access, keptChargeOf().attempt.orderId); });
   expect(view.queryByText("Tienes un cobro por revisar.")).toBeNull();
 });

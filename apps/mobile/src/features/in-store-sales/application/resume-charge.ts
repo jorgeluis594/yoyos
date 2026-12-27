@@ -12,7 +12,7 @@ export async function resumeCharge(access: ChargeAccess, deps: ChargeDependencie
   progress.onKept?.(kept);
   const settled = await verifyCharge(deps, access, kept, progress);
   // A sale whose parts cannot be read and was not recorded has nothing left to show.
-  if (settled.kind === "not_recorded" && !kept.charge) await deps.forget(access);
+  if (settled.kind === "not_recorded" && !kept.charge) await deps.forget(access, kept.orderId);
   return { kept, settled };
 }
 
@@ -31,7 +31,7 @@ export async function discardCharge(access: ChargeAccess, deps: ChargeDependenci
   const read = await deps.readSale(kept.orderId);
   if (read.kind === "unreadable") return { kind: "kept" };
   if (read.kind === "missing") {
-    await deps.forget(access);
+    await deps.forget(access, kept.orderId);
     return { kind: "discarded" };
   }
   const settled = await finishCharge(deps, access, read.sale, kept, progress);

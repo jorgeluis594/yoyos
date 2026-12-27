@@ -15,7 +15,7 @@ test("a hundred lines are kept in parts and read back equal", async () => {
   expect(storage.values.size).toBeGreaterThan(10);
   for (const value of storage.values.values()) expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(partBytes);
   expect(await store.read(access)).toEqual({ orderId: charge.attempt.orderId, voucher: "sales_note", charge });
-  await store.forget(access);
+  await store.forget(access, charge.attempt.orderId);
   expect(storage.values.size).toBe(0);
 });
 
@@ -53,4 +53,23 @@ test("what a cut deletion left is emptied when the sale opens", async () => {
   storage.values.delete(head);
   await store.read(access);
   expect(storage.values.size).toBe(0);
+});
+
+test("forgetting a charge that is no longer the kept one leaves the kept one", async () => {
+  const store = createKeptChargeStore(memoryStorage());
+  const current = keptChargeOf(1);
+  await store.keep(access, current);
+  await store.forget(access, keptChargeOf().attempt.orderId);
+  expect((await store.read(access))?.charge).toEqual(current);
+  expect(store.has(access)).toBe(true);
+});
+
+test("an older charge forgotten while the next one is being kept does not take it along", async () => {
+  const storage = memoryStorage();
+  const store = createKeptChargeStore(storage);
+  const older = keptChargeOf(0, { lines });
+  const next = keptChargeOf(1, { lines });
+  await store.keep(access, older);
+  await Promise.all([store.forget(access, older.attempt.orderId), store.keep(access, next)]);
+  expect((await store.read(access))?.charge).toEqual(next);
 });

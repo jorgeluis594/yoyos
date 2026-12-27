@@ -84,6 +84,14 @@ export function createKeptChargeStore(storage: Storage) {
     listeners.forEach((listener) => listener());
   };
 
+  /** Reads and writes run one at a time: none of them sees another one half done. */
+  let busy: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
+    const mine = busy.then(run);
+    busy = mine.catch(() => undefined);
+    return mine;
+  };
+
   const readHead = async (access: ChargeAccess) => {
     const raw = await storage.getItemAsync(headKey(access));
     if (raw === null) return null;
@@ -122,9 +130,9 @@ export function createKeptChargeStore(storage: Storage) {
   }
 
   return {
-    read,
+    read: (access: ChargeAccess) => inTurn(() => read(access)),
     /** The parts go to the slot the head does not name, then the head: a write cut in the middle keeps the previous charge. */
-    keep: async (access: ChargeAccess, charge: KeptCharge): Promise<boolean> => {
+    keep: (access: ChargeAccess, charge: KeptCharge): Promise<boolean> => inTurn(async () => {
       try {
         const previous = await readHead(access);
         const slot: Slot = previous?.slot === "a" ? "b" : "a";
@@ -136,15 +144,19 @@ export function createKeptChargeStore(storage: Storage) {
         if (previous) await empty(access, previous.slot).catch(() => undefined);
         return true;
       } catch { return false; }
-    },
-    /** The head first: without it nothing is kept, whatever else a cut leaves. A failure leaves it to be verified again. */
-    forget: async (access: ChargeAccess): Promise<void> => {
+    }),
+    /**
+     * Only the charge of `orderId`: an older one that ends late does not take the next one along. The head first: without it
+     * nothing is kept, whatever else a cut leaves. A failure leaves it to be verified again.
+     */
+    forget: (access: ChargeAccess, orderId: string): Promise<void> => inTurn(async () => {
       try {
+        if ((await readHead(access))?.orderId !== orderId) return;
         await storage.deleteItemAsync(headKey(access));
         note(access, false);
         for (const slot of slots) await empty(access, slot);
       } catch { /* The next opening verifies it again: same sale, same document. */ }
-    },
+    }),
     /** Whether this account has a charge to review; `false` until it was looked for. */
     has: (access: ChargeAccess): boolean => held.get(headKey(access)) ?? false,
     refresh: async (access: ChargeAccess): Promise<void> => {
