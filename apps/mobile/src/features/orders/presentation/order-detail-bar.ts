@@ -47,13 +47,18 @@ export function detailBarAction(order: Order): DetailBarAction | null {
   return null;
 }
 
-/** The buttons under the header: the label when it can be printed, the link otherwise. */
-export type LinkButton = "print" | "send" | "copy" | "share";
+/** The buttons under the header: the order's document when there is one, the link otherwise. `print` is the label. */
+export type LinkButton = "print" | "ticket" | "send" | "copy" | "share";
+export type OrderDocument = "ticket" | "label" | null;
 
-/** Two buttons: Imprimir rótulo + Enviar enlace (or Copiar without a sendable contact); else Enviar + Copiar (or Copiar + Compartir). */
-export function linkButtons(canPrint: boolean, canSend: boolean): readonly [LinkButton, LinkButton] {
-  if (canPrint) return ["print", canSend ? "send" : "copy"];
+/** Two buttons: the document + Enviar enlace (or Copiar without a sendable contact); else Enviar + Copiar (or Copiar + Compartir). */
+export function linkButtons(document: OrderDocument, canSend: boolean): readonly [LinkButton, LinkButton] {
+  if (document) return [documentButton(document), canSend ? "send" : "copy"];
   return canSend ? ["send", "copy"] : ["copy", "share"];
+}
+
+export function documentButton(document: Exclude<OrderDocument, null>): LinkButton {
+  return document === "ticket" ? "ticket" : "print";
 }
 
 /** The link actions the ⋮ menu adds: the ones not already on screen, then **Abrir enlace**. */

@@ -13,6 +13,7 @@ const mockAdd = jest.fn();
 const mockClear = jest.fn();
 let mockOrder: OrderAggregateResponse;
 const mockStored = new Map<string, string>();
+jest.mock("@mobile/features/tickets/composition", () => ({ tickets: { prepare: jest.fn(), print: jest.fn(), share: jest.fn() } }));
 jest.mock("expo-secure-store", () => ({ getItemAsync: async (key: string) => mockStored.get(key) ?? null,
   setItemAsync: async (key: string, value: string) => { mockStored.set(key, value); }, deleteItemAsync: async (key: string) => { mockStored.delete(key); } }));
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true, isInternetReachable: true }) }));
