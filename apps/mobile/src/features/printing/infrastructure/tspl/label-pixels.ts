@@ -19,6 +19,7 @@ export function packRows(rgba: Uint8Array | Float32Array, widthPx: number, top: 
 export async function readLabelPixels(uri: string, { widthPx, heightPx }: Readonly<{ widthPx: number; heightPx: number }>): Promise<LabelBitmap | null> {
   try {
     // Loaded on use: every screen that can print imports this adapter, and only sending needs Skia.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { AlphaType, ColorType, Skia } = require("@shopify/react-native-skia") as typeof import("@shopify/react-native-skia");
     const data = await Skia.Data.fromURI(uri);
     const image = Skia.Image.MakeImageFromEncoded(data);
