@@ -185,7 +185,7 @@ A new chat is a contact writing for the first time (one chat per contact forever
 
 **First WhatsApp message reached Yoyos** is `MIN(Chat.createdAt)` of the company: a chat is created in the same transaction as its first stored message, so its earliest creation is the earliest stored message, read as top-1 through the index `(companyId, createdAt)`. A store whose only stored messages are outgoing already has a first message. `Chat.createdAt` is when Yoyos stored the chat, not when the customer wrote, which is why new chats do not use it.
 
-History before the link: the phone keeps live messages and history only when dated at or after the link cutoff, and drops history with an unknown date, so a returning customer counts as new the first time she writes after linking. Reason: the founder decided that messages from before the link are never imported. The Chats nuevos definition explains it.
+History before the link: only a business with the feature `whatsapp_history` sends it, and at most the 30 days before the link ([WhatsApp history](whatsapp.md#history)). It counts on the day it was sent, never on the day it arrived, so a buyer who wrote within those days is not new when writing again; the weeks up to the link week are still not shown. Anyone who last wrote before that, and every returning customer of a business without the feature, counts as new the first time they write after linking. The Chats nuevos definition explains it.
 
 ### States
 
@@ -216,7 +216,7 @@ None of these gets a mechanism; the first two are visible on screen.
 
 | Limitation | Effect |
 | --- | --- |
-| Messages sent before the link are never brought in. | In the first weeks after linking, returning customers count as new: Chats nuevos high, Ventas por chat low (Chats nuevos definition). |
+| Messages sent before the link are brought in only with `whatsapp_history`, and at most 30 days of them. | In the first weeks after linking, returning customers count as new: Chats nuevos high, Ventas por chat low (Chats nuevos definition). |
 | Only imported TikTok videos count. | Lives, statuses and other networks do not appear (Publicaciones definition). |
 | Chats come only from WhatsApp. | Direct messages on other networks are not counted (Chats nuevos definition). |
 | A contact is recognized per linked WhatsApp number. | Linking another number makes returning customers new again. |

@@ -38,14 +38,14 @@ func reach() (order []protoreflect.MessageDescriptor, paths map[protoreflect.Ful
 	return
 }
 
-// bomb builds a batch whose target field occurs enough times to reach `cost` estimated bytes, nested
-// at the end of the shortest path from the root. It reports false for fields it cannot build.
 // dated is the field of a message record that gives it a date.
 func dated() []byte {
 	web := protowire.AppendVarint(protowire.AppendTag(nil, historyFields.timestamp, protowire.VarintType), 1700000000)
 	return protowire.AppendBytes(protowire.AppendTag(nil, historyFields.web, protowire.BytesType), web)
 }
 
+// bomb builds a batch whose target field occurs enough times to reach `cost` estimated bytes, nested
+// at the end of the shortest path from the root. It reports false for fields it cannot build.
 func bomb(t *testing.T, path []protoreflect.FieldDescriptor, target protoreflect.FieldDescriptor, cost int) ([]byte, bool) {
 	var entries []byte
 	align := 1

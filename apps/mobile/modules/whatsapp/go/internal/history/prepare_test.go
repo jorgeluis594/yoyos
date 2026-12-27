@@ -176,7 +176,6 @@ func TestPrepareDeduplicatesAndKeepsChronologicalOrder(t *testing.T) {
 	}
 }
 
-// idsOf lists the WhatsApp IDs of the prepared inserts in order, with whether each carries a timestamp key.
 func profiled(chat, lidJID, username string) *waHistorySync.Conversation {
 	c := conversation(chat)
 	if lidJID != "" {

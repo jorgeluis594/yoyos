@@ -21,5 +21,6 @@ A session is exactly `{protocolSchemaVersion:1,records:[...]}`. Each record has 
 | `nct-salt` | `[]` | `data` (salt bytes) |
 | `lid-mapping` | non-device PN JID | non-device `lid` JID; one-to-one inverse checked across records |
 | `retry-hash` | 32-byte ciphertext hash | `insertTimeMs`, `serverTimeSeconds` only |
+| `history-link` | `[]` | `linkedAtSeconds` (Unix seconds, positive) |
 
 `retry-hash` is a metadata marker, not a consumer confirmation or plaintext cache. Recoverable plaintext belongs in native pending, coupled atomically with protocol changes by `protocolstore`. This codec rejects a `plaintext` field. Outgoing retry events have no record type in v1; `protocolstore` enforces the receive-only policy explicitly and fails any unexpected outgoing store operation.
