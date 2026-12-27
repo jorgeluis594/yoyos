@@ -1,5 +1,5 @@
 import { createKeptChargeStore } from "../infrastructure/kept-charge-store";
-import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
+import { keptChargeOf, keptIn, saleOf } from "../testing/charge-fixtures";
 import { memoryStorage } from "../testing/memory-storage";
 import type { SaleRead, Sending } from "../domain/settled-charge";
 import { chargeSale, type ChargeDependencies } from "./charge-sale";
@@ -43,13 +43,13 @@ test("a charge that cannot be kept is not sent", async () => {
 test("a lost answer ends as recorded when the sale is found", async () => {
   const { deps, store } = setup({ reads: [found] });
   expect(await chargeSale(charge, access, deps)).toEqual({ kind: "recorded", sale: saleOf(charge), voucher: "issued" });
-  expect(await store.read(access)).toBeNull();
+  expect(await keptIn(store, access)).toBeNull();
 });
 
 test("only not found in the last read means not recorded", async () => {
   const lastMissing = setup({ reads: [unreadable, unreadable, missing] });
   expect(await chargeSale(charge, access, lastMissing.deps)).toEqual({ kind: "not_recorded" });
-  expect(await lastMissing.store.read(access)).not.toBeNull();
+  expect(await keptIn(lastMissing.store, access)).not.toBeNull();
 
   const lastUnreadable = setup({ reads: [missing, missing, missing, missing, missing, unreadable] });
   expect(await chargeSale(charge, access, lastUnreadable.deps)).toEqual({ kind: "unverified", reason: "no_answer" });
@@ -74,14 +74,14 @@ test("the kept charge is deleted after its voucher ends, whatever the outcome", 
     const settled = await chargeSale(charge, access, deps);
     expect(settled).toMatchObject({ voucher: answers[0] === "lost" ? "unknown" : answers[0] });
     expect(deps.requestVoucher).toHaveBeenCalledTimes(answers.length);
-    expect(await store.read(access)).toBeNull();
+    expect(await keptIn(store, access)).toBeNull();
   }
 });
 
 test("a refused charge is deleted from the phone", async () => {
   const { deps, store } = setup({ send: { kind: "refused", error: { code: "REGISTER_CLOSED" } } });
   expect(await chargeSale(charge, access, deps)).toEqual({ kind: "refused", error: { code: "REGISTER_CLOSED" } });
-  expect(await store.read(access)).toBeNull();
+  expect(await keptIn(store, access)).toBeNull();
   expect(deps.readSale).not.toHaveBeenCalled();
 });
 
@@ -91,7 +91,7 @@ test("a refusal after a lost answer reads the sale before deleting it", async ()
     const { deps, store } = setup({ send: refused, reads: [read] });
     await store.keep(access, charge);
     expect(await chargeSale(charge, access, deps)).toMatchObject({ kind: expected });
-    expect(await store.read(access) !== null).toBe(kept);
+    expect(await keptIn(store, access) !== null).toBe(kept);
   }
 });
 
@@ -104,14 +104,14 @@ test("discarding after a lost answer shows the sale when it was recorded", async
   const { deps, store } = setup({ reads: [found] });
   await store.keep(access, charge);
   expect(await discardCharge(access, deps)).toMatchObject({ kind: "recorded", charge: { sent: { change: { amount: 51 } } }, settled: { sale: { number: 1042 } } });
-  expect(await store.read(access)).toBeNull();
+  expect(await keptIn(store, access)).toBeNull();
 });
 
 test("discarding deletes a sale that does not exist", async () => {
   const { deps, store } = setup();
   await store.keep(access, charge);
   expect(await discardCharge(access, deps)).toEqual({ kind: "discarded" });
-  expect(await store.read(access)).toBeNull();
+  expect(await keptIn(store, access)).toBeNull();
 });
 
 test("discarding without connection leaves the charge kept", async () => {
@@ -119,7 +119,7 @@ test("discarding without connection leaves the charge kept", async () => {
     const { deps, store } = setup(options);
     await store.keep(access, charge);
     expect(await discardCharge(access, deps)).toEqual({ kind: "kept" });
-    expect(await store.read(access)).not.toBeNull();
+    expect(await keptIn(store, access)).not.toBeNull();
   }
 });
 
@@ -128,7 +128,7 @@ test("a sale discarded unread is settled before another one takes its place", as
   const unread = setup({ reads: [unreadable] });
   await unread.store.keep(access, charge);
   expect(await chargeSale(other, access, unread.deps)).toEqual({ kind: "not_sent" });
-  expect((await unread.store.read(access))?.orderId).toBe(charge.attempt.orderId);
+  expect((await keptIn(unread.store, access))?.orderId).toBe(charge.attempt.orderId);
 
   const recorded = setup({ send: { kind: "recorded", sale: saleOf(other) }, reads: [found] });
   await recorded.store.keep(access, charge);
@@ -154,7 +154,7 @@ test("unreadable parts still verify the sale by its id", async () => {
   await lost.store.keep(access, charge);
   lost.storage.values.delete("yoyos_store_charge_company_seller_a_0");
   expect(await resumeCharge(access, lost.deps)).toMatchObject({ settled: { kind: "not_recorded" } });
-  expect(await lost.store.read(access)).toBeNull();
+  expect(await keptIn(lost.store, access)).toBeNull();
 });
 
 test("leaving while the sale is looked for stops asking and deletes nothing", async () => {
@@ -163,7 +163,7 @@ test("leaving while the sale is looked for stops asking and deletes nothing", as
   deps.wait.mockImplementation(async () => { controller.abort(); });
   await chargeSale(charge, access, deps, { signal: controller.signal });
   expect(deps.readSale).toHaveBeenCalledTimes(1);
-  expect(await store.read(access)).not.toBeNull();
+  expect(await keptIn(store, access)).not.toBeNull();
 });
 
 test("a sale not recorded keeps its ids and is overwritten on confirming again", async () => {
@@ -172,7 +172,7 @@ test("a sale not recorded keeps its ids and is overwritten on confirming again",
   const corrected = { ...charge, sent: { ...charge.sent, change: null } };
   deps.send.mockResolvedValue({ kind: "recorded", sale: saleOf(charge) });
   deps.requestVoucher.mockImplementation(async () => {
-    expect((await store.read(access))?.charge).toEqual(corrected);
+    expect((await keptIn(store, access))?.charge).toEqual(corrected);
     return "issued";
   });
   expect(await chargeSale(corrected, access, deps)).toMatchObject({ kind: "recorded" });
@@ -187,7 +187,7 @@ test("an older charge that ends late does not delete the one kept after it", asy
     return { kind: "recorded", sale: saleOf(charge) };
   });
   await chargeSale(charge, access, deps);
-  expect((await store.read(access))?.charge).toEqual(next);
+  expect((await keptIn(store, access))?.charge).toEqual(next);
 });
 
 test("leaving while a refusal is checked keeps the charge", async () => {
@@ -196,7 +196,7 @@ test("leaving while a refusal is checked keeps the charge", async () => {
   const controller = new AbortController();
   deps.readSale.mockImplementation(async () => { controller.abort(); return missing; });
   expect(await chargeSale(charge, access, deps, { signal: controller.signal })).toEqual({ kind: "unverified", reason: "no_answer" });
-  expect(await store.read(access)).not.toBeNull();
+  expect(await keptIn(store, access)).not.toBeNull();
 });
 
 test("an older sale found recorded is told without moving the progress of the new one", async () => {

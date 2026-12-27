@@ -1,6 +1,7 @@
 import { newAttempt } from "@shared/in-store-charge";
 import { untouchedVoucher } from "@shared/in-store-voucher";
-import type { KeptCharge } from "../domain/kept-charge";
+import type { ChargeAccess, KeptCharge } from "../domain/kept-charge";
+import type { KeptChargeStore } from "../infrastructure/kept-charge-store";
 import { bag, mockId } from "./sale-fixtures";
 
 const soles = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -17,3 +18,10 @@ export function keptChargeOf(seed = 0, overrides: Partial<KeptCharge> = {}): Kep
   };
 }
 export const saleOf = (charge: KeptCharge, number = 1042) => ({ orderId: charge.attempt.orderId, number, total: charge.sent.total });
+
+/** What the store has kept; a phone that cannot be read fails the test. */
+export async function keptIn(store: Pick<KeptChargeStore, "read">, access: ChargeAccess) {
+  const read = await store.read(access);
+  if (!read.success) throw new Error(read.error.message);
+  return read.data;
+}

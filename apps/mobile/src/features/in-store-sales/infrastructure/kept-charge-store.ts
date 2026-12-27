@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { err, ok } from "@shared/functional";
 import { customerDocumentTypes } from "@shared/customer-identity";
 import { maxInStorePayments } from "@shared/in-store-charge";
 import { currencies } from "@shared/money";
 import { orderBillingSchema } from "@shared/orders-billing";
+import type { Result } from "@shared/result";
 import type { ChargeAccess, KeptCharge, KeptRead } from "@mobile/features/in-store-sales/domain/kept-charge";
 
 /** SecureStore takes values of up to 2,048 bytes and a sale of 100 lines passes it, so the charge is kept in parts. */
@@ -108,14 +110,17 @@ export function createKeptChargeStore(storage: Storage) {
     for (let index = count - 1; index >= 0; index -= 1) await storage.deleteItemAsync(partKey(access, slot, index));
   }
 
-  /** Throws when the phone cannot be read, which is not the same as nothing being kept. */
-  async function read(access: ChargeAccess): Promise<KeptRead | null> {
-    const head = await readHead(access);
+  /** A phone that cannot be read is a failure, which is not the same as nothing being kept. */
+  async function read(access: ChargeAccess): Promise<Result<KeptRead | null>> {
+    let head: Awaited<ReturnType<typeof readHead>>;
+    try { head = await readHead(access); } catch {
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The kept charge could not be read" });
+    }
     note(access, head !== null);
     if (!head) {
       // SecureStore cannot list its keys: what a cut deletion left is emptied here.
       try { for (const slot of slots) await empty(access, slot); } catch { /* The next read empties it. */ }
-      return null;
+      return ok(null);
     }
     let charge: KeptCharge | null = null;
     try {
@@ -125,7 +130,7 @@ export function createKeptChargeStore(storage: Storage) {
         if (parsed.success && parsed.data.attempt.orderId === head.orderId) charge = parsed.data;
       }
     } catch { /* The head alone still says which sale to verify. */ }
-    return { orderId: head.orderId, voucher: head.voucher, charge };
+    return ok({ orderId: head.orderId, voucher: head.voucher, charge });
   }
 
   return {

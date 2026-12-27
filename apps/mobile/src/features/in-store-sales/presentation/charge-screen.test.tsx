@@ -6,7 +6,7 @@ import { LeaveGuardProvider, useConfirmLeave } from "@mobile/components/leave-gu
 import { ToastProvider } from "@mobile/components/ui/toast";
 import { branchOf, gamarra, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
 import { keptCharges, resetCharges, server } from "../testing/composition-mock";
-import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
+import { keptChargeOf, keptIn, saleOf } from "../testing/charge-fixtures";
 import { bagProduct, mockId } from "../testing/sale-fixtures";
 import { ChargeScreen } from "./charge-screen";
 import { InStoreSaleProvider, useInStoreSale, type InStoreSale } from "./sale-provider";
@@ -108,7 +108,7 @@ test("a sale paid with S/ 100 shows its change and one charge is sent", async ()
   expect(view.getByText("Nota de venta emitida.")).toBeOnTheScreen();
   expect(server.send).toHaveBeenCalledTimes(1);
   expect(server.send.mock.calls[0][0]).toMatchObject({ shiftId: mockId(2), sent: { total: { amount: 49 } } });
-  expect(await keptCharges.read({ companyId: "company", personId: "seller" })).toBeNull();
+  expect(await keptIn(keptCharges, { companyId: "company", personId: "seller" })).toBeNull();
 
   await act(async () => { fireEvent.press(view.getByRole("button", { name: "Nueva venta" })); });
   expect(view.getByText("0 productos")).toBeOnTheScreen();
@@ -167,7 +167,7 @@ test("a notice during an unanswered charge asks the question of the charge", asy
   await act(async () => answer({ kind: "lost" }));
   // Leaving abandons the request and keeps the charge.
   expect(server.readSale).not.toHaveBeenCalled();
-  expect(await keptCharges.read({ companyId: "company", personId: "seller" })).not.toBeNull();
+  expect(await keptIn(keptCharges, { companyId: "company", personId: "seller" })).not.toBeNull();
 });
 
 test("a kept charge is verified before the catalog and comes back when it was not recorded", async () => {
@@ -225,7 +225,7 @@ test("a refused charge is deleted from the phone and keeps its ids on screen", a
   const view = renderSale();
   await openCharge(view);
   await confirm(view);
-  expect(await keptCharges.read({ companyId: "company", personId: "seller" })).toBeNull();
+  expect(await keptIn(keptCharges, { companyId: "company", personId: "seller" })).toBeNull();
   await confirm(view);
   expect(server.send.mock.calls[1][0].attempt).toEqual(server.send.mock.calls[0][0].attempt);
 });
@@ -306,7 +306,7 @@ test("emptying after a lost answer holds the sale until the kept charge is settl
   await confirm(view);
   const [first, next] = server.send.mock.calls.map(([charge]) => charge.attempt.orderId);
   expect(next).not.toBe(first);
-  expect((await keptCharges.read({ companyId: "company", personId: "seller" }))?.orderId).toBe(next);
+  expect((await keptIn(keptCharges, { companyId: "company", personId: "seller" }))?.orderId).toBe(next);
 });
 
 test("an older sale that turns out recorded is told while the new one is charged", async () => {
