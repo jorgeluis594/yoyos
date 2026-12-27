@@ -6,7 +6,8 @@ import { emailColors as c, emailDarkCss, emailFont, emailRadius } from "@core/sr
 type EmailLayoutProps = Readonly<{
   preview: string;
   category: string;
-  fallbackUrl: string;
+  /** Without it the email has no button to fall back from and was not asked for by its reader: no link band and no «ignore it» notice. */
+  fallbackUrl?: string;
   children: ReactNode;
 }>;
 
@@ -47,14 +48,14 @@ export function EmailLayout({ preview, category, fallbackUrl, children }: EmailL
                 </tr></tbody></table>
               </td></tr>
               <tr><td className="email-divider" style={{ ...cell, ...divider, paddingTop: 32, paddingBottom: 36 }}>{children}</td></tr>
-              <tr><td className="email-divider" style={{ ...cell, ...divider, paddingTop: 20, paddingBottom: 20 }}>
+              {fallbackUrl && <tr><td className="email-divider" style={{ ...cell, ...divider, paddingTop: 20, paddingBottom: 20 }}>
                 <p className="email-muted" style={{ color: c.muted, fontSize: 13, lineHeight: "20px", margin: 0 }}>{t("emails.fallback")}</p>
                 <p style={{ fontSize: 13, lineHeight: "20px", margin: 0, wordBreak: "break-all" }}><a href={fallbackUrl} className="email-link" style={{ color: c.link }}>{fallbackUrl}</a></p>
-              </td></tr>
+              </td></tr>}
             </tbody></table>
           </td></tr>
           <tr><td style={{ ...cell, paddingTop: 20 }}>
-            <p className="email-muted" style={{ color: c.muted, fontSize: 12, lineHeight: "18px", margin: 0 }}>{t("emails.ignore")}</p>
+            {fallbackUrl && <p className="email-muted" style={{ color: c.muted, fontSize: 12, lineHeight: "18px", margin: 0 }}>{t("emails.ignore")}</p>}
             <p className="email-muted" style={{ color: c.muted, fontSize: 12, lineHeight: "18px", margin: "8px 0 0" }}>Yoyos</p>
           </td></tr>
         </tbody></table>

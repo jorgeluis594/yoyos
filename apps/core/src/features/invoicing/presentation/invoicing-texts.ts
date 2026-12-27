@@ -190,3 +190,50 @@ export const saleDocumentTextsPt = {
     inDoubt: "Não sabemos se a {{type}} foi criada. Verificando…", unverified: "Não sabemos se a {{type}} foi criada.", verify: "Verificar novamente",
   },
 } as const;
+
+/** The alert the founder receives when a boleta or factura fails. */
+export const taxDocumentProblemTextsEs = {
+  kinds: { consumer: "Boleta", business: "Factura" },
+  labels: { company: "Empresa", order: "Pedido", document: "Documento", problem: "Problema", reason: "Motivo", since: "Desde", action: "Qué hacer" },
+  problems: { unconfirmed: "Sin confirmar", rejected: "Rechazada", checks_stopped: "Comprobaciones detenidas", send_stopped: "Envío detenido" },
+  reasons: {
+    no_response: "Factpro no respondió a tiempo", error_response: "Factpro respondió con un error", other_number: "Factpro respondió con otro número",
+    number_taken: "Factpro dice que el número ya existe", access_refused: "Factpro no aceptó el acceso de la empresa", access_unreadable: "No se pudo leer el acceso de la empresa",
+    no_connection: "No hubo conexión con Factpro", not_recorded: "No se registró el motivo", provider_rejected: "La rechazó Factpro", duplicate_number: "Factpro ya tenía ese número",
+    tax_authority_rejected: "La rechazó SUNAT", tax_authority_rejected_after_issue: "La rechazó SUNAT después de emitida",
+    tax_authority_silent: "SUNAT no la confirmó en 3 días", xml_missing: "Falta el XML", tax_authority_silent_and_xml_missing: "SUNAT no la confirmó en 3 días y falta el XML",
+  },
+  actions: {
+    unconfirmed: "No hagas nada todavía: Yoyos lo comprueba cada 5 minutos el primer día y luego cada hora. Si mañana sigue en la lista, búscalo en Factpro.",
+    rejected: "Mira el detalle con el comando, escribe a la empresa y emite el reemplazo en Factpro.",
+    checks_stopped: "Compruébala de nuevo con el comando. Si sigue igual, revísala en Factpro.",
+    send_stopped: "Corrige la causa y emítela en Factpro.",
+  },
+  email: {
+    category: "Facturación electrónica", subject: "{{document}} {{state}} · {{company}}", command: "Para ver los documentos con problemas de esta empresa:",
+    states: { unconfirmed: "sin confirmar", rejected: "rechazada", checks_stopped: "con comprobaciones detenidas", send_stopped: "con envío detenido" },
+  },
+} as const;
+
+export const taxDocumentProblemTextsPt = {
+  kinds: { consumer: "Boleta", business: "Fatura" },
+  labels: { company: "Empresa", order: "Pedido", document: "Documento", problem: "Problema", reason: "Motivo", since: "Desde", action: "O que fazer" },
+  problems: { unconfirmed: "Sem confirmação", rejected: "Rejeitada", checks_stopped: "Verificações interrompidas", send_stopped: "Envio interrompido" },
+  reasons: {
+    no_response: "A Factpro não respondeu a tempo", error_response: "A Factpro respondeu com um erro", other_number: "A Factpro respondeu com outro número",
+    number_taken: "A Factpro diz que o número já existe", access_refused: "A Factpro não aceitou o acesso da empresa", access_unreadable: "Não foi possível ler o acesso da empresa",
+    no_connection: "Não houve conexão com a Factpro", not_recorded: "O motivo não foi registrado", provider_rejected: "A Factpro rejeitou", duplicate_number: "A Factpro já tinha esse número",
+    tax_authority_rejected: "A SUNAT rejeitou", tax_authority_rejected_after_issue: "A SUNAT rejeitou depois de emitida",
+    tax_authority_silent: "A SUNAT não confirmou em 3 dias", xml_missing: "Falta o XML", tax_authority_silent_and_xml_missing: "A SUNAT não confirmou em 3 dias e falta o XML",
+  },
+  actions: {
+    unconfirmed: "Não faça nada ainda: o Yoyos verifica a cada 5 minutos no primeiro dia e depois a cada hora. Se amanhã continuar na lista, procure na Factpro.",
+    rejected: "Veja o detalhe com o comando, escreva para a empresa e emita a substituição na Factpro.",
+    checks_stopped: "Verifique de novo com o comando. Se continuar igual, revise na Factpro.",
+    send_stopped: "Corrija a causa e emita na Factpro.",
+  },
+  email: {
+    category: "Faturamento eletrônico", subject: "{{document}} {{state}} · {{company}}", command: "Para ver os documentos com problemas desta empresa:",
+    states: { unconfirmed: "sem confirmação", rejected: "rejeitada", checks_stopped: "com verificações interrompidas", send_stopped: "com envio interrompido" },
+  },
+} as const;

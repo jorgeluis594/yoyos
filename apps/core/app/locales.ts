@@ -5,7 +5,7 @@ import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/featur
 import { cashRegisterTextsEs, cashRegisterTextsPt } from "@core/src/features/cash-register/presentation/cash-register-texts";
 import { inStoreSaleTextsEs, inStoreSaleTextsPt } from "@core/src/features/in-store-sales/presentation/in-store-sale-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
-import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmissionLockTextsPt, saleDocumentTextsEs, saleDocumentTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
+import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmissionLockTextsPt, saleDocumentTextsEs, saleDocumentTextsPt, taxDocumentProblemTextsEs, taxDocumentProblemTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 import { discountTextsEs, discountTextsPt } from "@core/src/features/discounts/presentation/discount-texts";
 import { orderDiscountTextsEs, orderDiscountTextsPt } from "@core/src/features/orders/presentation/order-discount-texts";
 import { messageDiscountTextsEs, messageDiscountTextsPt } from "@core/src/features/orders/presentation/message-discount-texts";
@@ -204,6 +204,7 @@ const es = {
     device: "Dispositivo", phone: "Celular", desktop: "Escritorio", state: "Estado", review: "Revisión", payment: "Pago" },
   ...storefrontTextsEs,
   invoicingSettings: invoicingTextsEs,
+  taxDocumentProblems: taxDocumentProblemTextsEs,
   taxSubmissionLock: taxSubmissionLockTextsEs,
   saleDocument: saleDocumentTextsEs,
   orderSaved: orderSavedTextsEs,
@@ -1116,6 +1117,7 @@ const pt = {
     device: "Dispositivo", phone: "Celular", desktop: "Computador", state: "Estado", review: "Revisão", payment: "Pagamento" },
   ...storefrontTextsPt,
   invoicingSettings: invoicingTextsPt,
+  taxDocumentProblems: taxDocumentProblemTextsPt,
   taxSubmissionLock: taxSubmissionLockTextsPt,
   saleDocument: saleDocumentTextsPt,
   orderSaved: orderSavedTextsPt,

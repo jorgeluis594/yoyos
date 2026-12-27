@@ -6,6 +6,7 @@ import { deleteConfiguredExpiredWalletPayments, expiredWalletPaymentCutoff } fro
 import { STOCK_DEDUCTION_RECOVERY_CRON } from "@core/src/features/orders/application/recover-due-stock-deductions";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { checkTaxSubmissionsJob } from "@core/src/features/invoicing/sale-document-composition";
+import { sendTaxSubmissionAlertsJob } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
@@ -140,6 +141,9 @@ export const stockDeductionRecoveryPolicy: ScheduledJobPolicy = { retryLimit: 0,
 /** Checks of the submissions in doubt, of SUNAT and of the missing XML: once a minute, no retry (the next minute is the retry), expiry below the slot, standard queue. A run stops starting checks at 45 s. */
 export const taxSubmissionChecksPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
 
+/** The alerts of failed boletas and facturas: once a minute, no retry, expiry below the slot, standard queue. Its own job, so a slow email takes no time from the checks. */
+export const taxSubmissionAlertsPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
+
 /** Once a minute, no retry (the next minute is the retry), expiry below the slot, standard queue: the pattern of the stock recovery. */
 export const walletPaymentCleanupPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
 
@@ -154,6 +158,7 @@ export function scheduledJobs(
   socialImportCron: string = socialAccountEnv.import.cron,
   deleteWalletPayments: ScheduledJobHandler = deleteExpiredWalletPaymentsJob(),
   deleteScreenshotCases: ScheduledJobHandler = deleteExpiredScreenshotCasesJob(),
+  sendTaxSubmissionAlerts: ScheduledJobHandler = sendTaxSubmissionAlertsJob,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: "America/Lima",
@@ -168,8 +173,9 @@ export function scheduledJobs(
   ];
   // The daily TikTok import run is requested by the worker only, at the configured time in Lima.
   const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: "America/Lima", handler: requestSocialImports }];
-  // With invoicing off (INVOICING_ENABLED) there is nothing to check, so the job is not registered at all.
-  return invoicing ? [...withImports, { name: "check-tax-submissions", cron: "* * * * *", tz: "America/Lima", handler: checkTaxSubmissions, policy: taxSubmissionChecksPolicy }] : withImports;
+  // With invoicing off (INVOICING_ENABLED) there is nothing to check or to alert about, so neither job is registered.
+  return invoicing ? [...withImports, { name: "check-tax-submissions", cron: "* * * * *", tz: "America/Lima", handler: checkTaxSubmissions, policy: taxSubmissionChecksPolicy },
+    { name: "send-tax-submission-alerts", cron: "* * * * *", tz: "America/Lima", handler: sendTaxSubmissionAlerts, policy: taxSubmissionAlertsPolicy }] : withImports;
 }
 
 /** Worker only; the web process never schedules. Registered jobs are released when a later one fails. */

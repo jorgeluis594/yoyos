@@ -1149,6 +1149,7 @@ export const orders = {
   /** Read-only: what the confirmed payments of a register shift's orders add up to, per order, method and seller. Runs inside the company's tenant context. */
   readShiftSales: (shiftId: RegisterShiftId) => readShiftSales(shiftId, getCompanyId() as CompanyId),
   // Capabilities of invoicing (section 5.9): they run inside the company's tenant context and use its active transaction when there is one.
+  findOrderNumbers: (ids: readonly OrderId[]) => findOrderNumbers(ids),
   findOrderForSaleDocument: (orderId: OrderId) => findSaleDocumentOrder(orderId, getCompanyId() as CompanyId),
   lockOrderTaxSubmissionLock: (orderId: OrderId, options: Readonly<{ skipLocked: boolean }>) => lockTaxSubmissionLock(orderId, getCompanyId() as CompanyId, options),
   setTaxSubmissionLock: (orderId: OrderId, lock: TaxSubmissionLock | null) => saveTaxSubmissionLock(orderId, getCompanyId() as CompanyId, lock),
