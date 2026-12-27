@@ -83,6 +83,16 @@ const code = (result: Result<unknown, { code: string; message: string }>) => res
 const events = (world: World) => world.logs.map((entry) => entry.event);
 
 describe("checkTaxSubmission", () => {
+  test("a check of a given-up send releases the claim and never schedules it again", async () => {
+    for (const trigger of ["manual", "scheduled"] as const) {
+      const world = createWorld({ submission: queued({ nextCheckAt: null }) });
+      expect(code(await run(world, trigger === "manual" ? manual(world) : scheduled(world.state.submission)))).toBe("NOTHING_TO_CHECK");
+      expect(world.calls).not.toContain("defer");
+      expect(world.calls).not.toContain("lookup");
+      expect(world.state).toMatchObject({ claimed: false, nextCheckAt: null });
+    }
+  });
+
   test("manual check of a queued submission answers nothing to check and keeps it due at the delivery cadence", async () => {
     const world = createWorld({ submission: queued(), now: new Date(t0.getTime() + 20_000) });
     expect(code(await run(world))).toBe("NOTHING_TO_CHECK");

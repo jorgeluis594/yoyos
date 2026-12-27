@@ -1,6 +1,6 @@
 import { userInfo } from "node:os";
 import { reportConfiguredScreenshotCases } from "@core/src/features/orders/composition";
-import { parseTraceReaders, readTokenFromInput, readTokenFromTerminal } from "@core/src/features/orders/presentation/trace-reader-token";
+import { parseTraceReaders, readTokenFromInput, readTokenFromTerminal } from "@core/src/shared/infrastructure/reader-token";
 import { runCasesReport } from "@core/src/features/orders/presentation/cases-command";
 
 process.exitCode = await runCasesReport({

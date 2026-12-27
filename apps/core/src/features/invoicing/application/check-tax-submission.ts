@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
-import { applyTaxAuthorityAnswer, changesLock, issue, lockFor, nextCheckAt, noteOverdue, reject, requeue, rescheduleCheck, type Cadence, type IssuedTaxSubmission, type SubmissionFailureReason, type TaxSubmission, type TaxSubmissionTransition } from "@core/src/features/invoicing/domain/tax-submission";
+import { applyTaxAuthorityAnswer, changesLock, isSendGivenUp, issue, lockFor, nextCheckAt, noteOverdue, reject, requeue, rescheduleCheck, type Cadence, type IssuedTaxSubmission, type SubmissionFailureReason, type TaxSubmission, type TaxSubmissionTransition } from "@core/src/features/invoicing/domain/tax-submission";
 import { type SaleDocumentId } from "@core/src/features/invoicing/domain/sale-document";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
@@ -90,10 +90,12 @@ export async function checkTaxSubmission(input: CheckTaxSubmissionInput, signal:
 
   // Decide what is needed, without I/O.
   // A `queued` document is sent by the background send, never looked up: its check answers NOTHING_TO_CHECK and only moves the next due time.
+  // One whose sends were given up gets no due time: scheduling it again would send it.
   const needsLookup = submission.status === "unconfirmed" || (submission.status === "issued" && submission.taxAuthority.kind === "pending");
   const needsXml = submission.status === "issued" && submission.xmlStoredAt === null;
   if (!needsLookup && !needsXml) {
-    await deps.deferCheck(submission.saleDocumentId, nextCheckAt(submission, started, deps.cadence));
+    if (isSendGivenUp(submission)) await deps.releaseClaim(submission.saleDocumentId);
+    else await deps.deferCheck(submission.saleDocumentId, nextCheckAt(submission, started, deps.cadence));
     return err({ code: "NOTHING_TO_CHECK", message: "The submission needs no check" });
   }
 

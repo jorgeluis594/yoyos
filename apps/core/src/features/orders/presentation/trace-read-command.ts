@@ -4,7 +4,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { StoredMessageTraceRead, TraceReadAudit } from "@core/src/features/orders/infrastructure/message-trace-repository";
-import { readerNameOf, type TraceReader } from "@core/src/features/orders/presentation/trace-reader-token";
+import { readerNameOf, type TraceReader } from "@core/src/shared/infrastructure/reader-token";
 
 const expiredText = "texto vencido";
 const maxMessages = 50;

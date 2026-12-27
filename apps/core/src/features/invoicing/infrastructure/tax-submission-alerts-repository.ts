@@ -29,6 +29,9 @@ export const problemStates = Prisma.sql`(s.status = 'rejected'
 /** Between its lookup and its XML step an issued submission looks stopped while the check still runs: its claim says so. */
 export const checkNotRunning = (now: Date) => Prisma.sql`NOT (s.status = 'issued' AND s."checkClaimedUntil" IS NOT NULL AND s."checkClaimedUntil" > ${now}::timestamptz)`;
 
+/** The problem a stored problem state has, by its status: the key of its alert row. */
+export const problemOfStatus = Prisma.sql`CASE s.status WHEN 'rejected' THEN 'rejected' WHEN 'unconfirmed' THEN 'unconfirmed' WHEN 'queued' THEN 'send_stopped' ELSE 'checks_stopped' END`;
+
 /** Definer function: only company ids leave it, so each company is read under its RLS. */
 export async function listCompaniesWithDueAlerts(now: Date): Promise<Result<readonly CompanyId[], PersistenceUnavailable>> {
   try {
@@ -45,7 +48,7 @@ export async function findUnrecordedProblems(companyId: CompanyId, now: Date): P
       JOIN "SaleDocument" d ON d."companyId" = s."companyId" AND d.id = s."saleDocumentId"
       WHERE s."companyId" = ${companyId}::uuid AND ${problemStates} AND ${checkNotRunning(now)}
         AND NOT EXISTS (SELECT 1 FROM "TaxSubmissionAlert" a WHERE a."companyId" = s."companyId" AND a."saleDocumentId" = s."saleDocumentId"
-          AND a.problem = CASE s.status WHEN 'rejected' THEN 'rejected' WHEN 'unconfirmed' THEN 'unconfirmed' WHEN 'queued' THEN 'send_stopped' ELSE 'checks_stopped' END)`);
+          AND a.problem = ${problemOfStatus})`);
     const submissions: TaxSubmission[] = [];
     for (const row of rows) {
       const submission = taxSubmissionFromRow(row);

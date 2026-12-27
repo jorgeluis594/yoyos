@@ -12,7 +12,7 @@ import type { ImageIdentification } from "@core/src/features/products/applicatio
 import { deleteConfiguredExpiredScreenshotCases, orders, readMessageTraces, reportConfiguredScreenshotCases } from "@core/src/features/orders/composition";
 import { saveScreenshotCase } from "@core/src/features/orders/application/save-screenshot-case";
 import { findScreenshotCases, insertScreenshotCase, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
-import { hashToken, parseTraceReaders } from "@core/src/features/orders/presentation/trace-reader-token";
+import { hashToken, parseTraceReaders } from "@core/src/shared/infrastructure/reader-token";
 import { runTraceRead } from "@core/src/features/orders/presentation/trace-read-command";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, createTestCompany, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
