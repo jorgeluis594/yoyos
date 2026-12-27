@@ -282,3 +282,26 @@ test("a charge screen left from a notice goes to Inicio when it is seen again", 
   await act(async () => { mockFocus.forEach((focus) => focus()); });
   expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
 });
+
+test("emptying after a lost answer holds the sale until the kept charge is settled", async () => {
+  server.send.mockResolvedValue({ kind: "lost" });
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  await waitFor(() => expect(view.getByText("La venta no se registró. Cobra de nuevo.")).toBeOnTheScreen());
+
+  let answer: (value: unknown) => void = () => {};
+  server.readSale.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
+  expect(view.queryByRole("button", { name: /^Bolso tote,/ })).toBeNull();
+  await act(async () => answer({ kind: "missing" }));
+
+  server.send.mockReturnValue(new Promise(() => {}));
+  await openCharge(view);
+  await confirm(view);
+  const [first, next] = server.send.mock.calls.map(([charge]) => charge.attempt.orderId);
+  expect(next).not.toBe(first);
+  expect((await keptCharges.read({ companyId: "company", personId: "seller" }))?.orderId).toBe(next);
+});

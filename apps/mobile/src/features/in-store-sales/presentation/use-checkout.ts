@@ -286,21 +286,46 @@ export function useCheckout(sale: CheckoutSale) {
   const latestResume = useRef(resume);
   useEffect(() => { void latestResume.current(); }, []);
 
+  /** Nothing of this charge goes on: the next one takes new ids. */
+  const dropCharge = () => {
+    dispatch({ type: "new_sale" });
+    clearPayments();
+    setSaid(null);
+  };
+
+  /** An emptied sale is being settled: emptying again meanwhile adds nothing. */
+  const settlingEmptied = useRef(false);
+
   /**
    * **Descartar venta**, or every product removed (`emptied`): a charge that may have been recorded is looked for once more.
    * `stay`: it was, and it is shown as charged.
    */
   const discard = async (emptied = false): Promise<"leave" | "stay"> => {
-    const found = await discardCharge(live.current.access, deps(), { signal: running.current.signal });
-    if (found.kind === "recorded") {
-      finished(found.settled, found.kept, emptied);
-      return "stay";
+    if (emptied) {
+      if (settlingEmptied.current) return "leave";
+      if (!keptCharges.has(live.current.access)) {
+        dropCharge();
+        return "leave";
+      }
+      // Nothing is sold before the kept charge is read, or the answer would fall on the next sale.
+      settlingEmptied.current = true;
+      setResuming(true);
     }
-    dispatch({ type: "new_sale" });
-    clearPayments();
-    setSaid(null);
-    if (!emptied) live.current.emptySale();
-    return "leave";
+    try {
+      const found = await discardCharge(live.current.access, deps(), { signal: running.current.signal });
+      if (found.kind === "recorded") {
+        finished(found.settled, found.kept, emptied);
+        return "stay";
+      }
+      dropCharge();
+      if (!emptied) live.current.emptySale();
+      return "leave";
+    } finally {
+      if (emptied) {
+        settlingEmptied.current = false;
+        setResuming(false);
+      }
+    }
   };
 
   /** A new attempt once the charge screen first opens; the same ids from then until the sale ends. */
