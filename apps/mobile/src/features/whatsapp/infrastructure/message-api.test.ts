@@ -7,7 +7,7 @@ import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-me
 const identity = Buffer.from(JSON.stringify(["1@lid", "2@lid", "ABC"])).toString("base64url");
 const text: InboundMessage = {
   id: `wa-message:v1:${identity}` as NativeMessageId, accountId: "1@lid" as never, chatId: "2@lid" as never, whatsappMessageId: "ABC" as never,
-  direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "hello" },
+  direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "hello" }, history: false,
 };
 const coreImageId = "00000000-0000-4000-8000-000000000009";
 const textMessage = { ...text, coreImageId: null };

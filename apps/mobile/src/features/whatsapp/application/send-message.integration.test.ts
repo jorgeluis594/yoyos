@@ -91,7 +91,7 @@ async function setup(options: { link?: CompanyId | null } = {}) {
   if (!link.success) throw new Error("not linked");
   const incoming = (chatId: WhatsAppChatId, n: number) => ({
     id: `wa-message:v1:in${n}` as NativeMessageId, accountId: "1@lid" as never, chatId, whatsappMessageId: `IN${n}` as never,
-    direction: "incoming" as const, sentAt: at("09:00"), content: { type: "text" as const, text: "hola" },
+    direction: "incoming" as const, sentAt: at("09:00"), content: { type: "text" as const, text: "hola" }, history: false,
   });
   // Written through a store of its own, already synced, so only what the test sends can reach core.
   await createSqliteMessageStore(createLocalSql(database), () => "11111111-0000-4000-8000-000000000000").saveInboxBatch(
@@ -357,7 +357,7 @@ test("a message of a previous number is not retried and the chat keeps its curre
     {
       messages: [{
         id: "wa-message:v1:other-number" as NativeMessageId, accountId: "9@lid" as never, chatId: chat, whatsappMessageId: "IN9" as never,
-        direction: "incoming", sentAt: at("10:05"), content: { type: "text", text: "hola" },
+        direction: "incoming", sentAt: at("10:05"), content: { type: "text", text: "hola" }, history: false,
       }],
       unresolved: [], mappings: [], profiles: [], deliveries: [],
     },

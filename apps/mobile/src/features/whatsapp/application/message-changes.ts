@@ -27,12 +27,12 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
     // One notification per batch that stored at least one message: the screens refresh once per batch, not per message.
     async saveInboxBatch(batch, placements, now) {
       const result = await store.saveInboxBatch(batch, placements, now);
-      if (result.success && result.data.stored + result.data.settled > 0) changes.notify();
+      if (result.success && result.data.stored + result.data.settled + result.data.promoted > 0) changes.notify();
       return result;
     },
     async saveResolved(resolved, dropped, placements, now) {
       const result = await store.saveResolved(resolved, dropped, placements, now);
-      if (result.success && result.data.stored > 0) changes.notify();
+      if (result.success && result.data.stored + result.data.promoted > 0) changes.notify();
       return result;
     },
     async insertOutgoing(message, now, link) {

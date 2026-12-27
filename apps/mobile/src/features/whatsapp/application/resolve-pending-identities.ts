@@ -49,7 +49,7 @@ export function resolvePendingIdentities(deps: ResolveIdentitiesDependencies): (
       const rejected: PendingIdentityKey[] = [];
       page.data.forEach((item, at) => {
         const answer = completed.data[at];
-        const message = answer ? fromReceivedMessage(answer) : null;
+        const message = answer ? fromReceivedMessage(answer, item.history) : null;
         if (message?.success) stored.push({ key: item.key, message: message.data });
         else rejected.push(item.key); // Go rejected the draft or the result is not a valid message
       });
@@ -62,7 +62,7 @@ export function resolvePendingIdentities(deps: ResolveIdentitiesDependencies): (
       resolved += stored.length;
       dropped += rejected.length;
       // Right after each commit: a later failing page must not leave these messages waiting for another wake.
-      if (saved.data.pendingSync > 0) deps.wakeSync();
+      if (saved.data.pendingSync + saved.data.promoted > 0) deps.wakeSync();
       if (page.data.length < RESOLVE_PAGE_SIZE) break;
     }
     const left = await remaining();

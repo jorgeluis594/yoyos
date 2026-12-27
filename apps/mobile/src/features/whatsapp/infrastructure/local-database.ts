@@ -163,6 +163,15 @@ const upgradeToV9 = `
   PRAGMA user_version = 9;
 `;
 
+/** `history` marks what WhatsApp delivered on linking. The outbox index finds the next new message without walking the waiting history. */
+const upgradeToV10 = `
+  ALTER TABLE whatsapp_messages ADD COLUMN history INTEGER NOT NULL DEFAULT 0 CHECK (history IN (0, 1));
+  ALTER TABLE whatsapp_pending_identities ADD COLUMN history INTEGER NOT NULL DEFAULT 0 CHECK (history IN (0, 1));
+  DROP INDEX whatsapp_messages_outbox;
+  CREATE INDEX whatsapp_messages_outbox ON whatsapp_messages (company_id, history, arrival_seq) WHERE sync_state = 'pending';
+  PRAGMA user_version = 10;
+`;
+
 /** Runs one upgrade atomically: a failure rolls back and leaves `user_version` untouched. */
 async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: string): Promise<void> {
   await database.execAsync("BEGIN IMMEDIATE");
@@ -175,10 +184,10 @@ async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: str
   }
 }
 
-/** Brings the schema to v9 one version at a time, each step in its own transaction. */
+/** Brings the schema to v10 one version at a time, each step in its own transaction. */
 export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execAsync" | "getFirstAsync">): Promise<void> {
   const version = await database.getFirstAsync<{ user_version: number }>("PRAGMA user_version", []);
-  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
+  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
   // v1 was designed for another stack and never written, so its tables are dropped rather than migrated.
   if (version.user_version < 2) await upgrade(database, `${dropSchemaV1}${schemaV2}PRAGMA user_version = 2;`);
   if (version.user_version < 3) await upgrade(database, upgradeToV3);
@@ -188,4 +197,5 @@ export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execA
   if (version.user_version < 7) await upgrade(database, upgradeToV7);
   if (version.user_version < 8) await upgrade(database, upgradeToV8);
   if (version.user_version < 9) await upgrade(database, upgradeToV9);
+  if (version.user_version < 10) await upgrade(database, upgradeToV10);
 }

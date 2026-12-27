@@ -5,12 +5,12 @@ import type { CompanyId, LinkId, UserId } from "@mobile/features/whatsapp/domain
 import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 
 const link = (accountId: string | null, ended = false): WhatsAppLink => ({ id: "l1" as LinkId, companyId: "c1" as CompanyId, linkedByUserId: "u1" as UserId, accountId: accountId as never, startedAt: new Date(0), endedAt: ended ? new Date(1) : null });
-const item = (n: number): ResolvableIdentity => ({ key: { accountId: "1@lid", phoneId: "51999@s.whatsapp.net", whatsappMessageId: `P${n}` } as never, draft: `wa-draft:v1:d${n}` as never, chatId: "7@lid" as never });
+const item = (n: number): ResolvableIdentity => ({ key: { accountId: "1@lid", phoneId: "51999@s.whatsapp.net", whatsappMessageId: `P${n}` } as never, draft: `wa-draft:v1:d${n}` as never, chatId: "7@lid" as never, history: false });
 const received = (n: number) => ({ id: `wa-message:v1:m${n}`, accountId: "1@lid", whatsappMessageId: `P${n}`, chatId: "7@lid", direction: "incoming" as const, timestamp: 1000, text: `late ${n}` });
 
 function setup(pages: ResolvableIdentity[][], links: WhatsAppLink[] = [link("1@lid")]) {
   const queue = [...pages];
-  const saveResolved = jest.fn(async (_resolved: unknown, _dropped: unknown, _placements: unknown, _now: Date) => ok({ stored: 1, duplicates: 0, settled: 0, pendingSync: 1 }));
+  const saveResolved = jest.fn(async (_resolved: unknown, _dropped: unknown, _placements: unknown, _now: Date) => ok({ stored: 1, duplicates: 0, settled: 0, pendingSync: 1, promoted: 0 }));
   const deps = {
     store: {
       nextResolvable: jest.fn(async (_lookups: unknown, _limit: number) => ok(queue.shift() ?? [])),
@@ -86,7 +86,7 @@ test("sync is woken after each committed page, even when a later page fails", as
   const full = Array.from({ length: 100 }, (_, i) => item(i + 1));
   const { deps, saveResolved } = setup([full, [item(101)]]);
   deps.whatsapp.completeMessages.mockImplementation(async (items: readonly unknown[]) => ok(items.map((_, i) => received(i + 1))) as never);
-  saveResolved.mockResolvedValueOnce(ok({ stored: 100, duplicates: 0, settled: 0, pendingSync: 100 }));
+  saveResolved.mockResolvedValueOnce(ok({ stored: 100, duplicates: 0, settled: 0, pendingSync: 100, promoted: 0 }));
   saveResolved.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x" }) as never);
   expect(await resolvePendingIdentities(deps)(null)).toMatchObject({ success: false });
   expect(deps.wakeSync).toHaveBeenCalledTimes(1);

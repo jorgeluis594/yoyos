@@ -27,6 +27,7 @@ type MessageRow = Readonly<{
   core_image_id: string | null; sync_error_code: string | null; synced_at: number | null; rejected_at: number | null;
   send_state: SendColumn | null; send_may_have_arrived: number; send_delivered: number;
   /** Only `nextPending` selects these two. */
+  history: number;
   contact_phone_id?: string | null; contact_username?: string | null;
 }>;
 
@@ -77,6 +78,7 @@ function toStored(row: MessageRow): StoredMessage {
     direction: row.direction,
     sentAt: row.sent_at === null ? null : new Date(row.sent_at),
     content: toContent(row),
+    history: row.history === 1,
     linkId: row.link_id === null ? null : unwrap(parseLinkId(row.link_id)),
     companyId: row.company_id === null ? null : unwrap(parseCompanyId(row.company_id)),
     coreImageId: row.core_image_id,
@@ -106,7 +108,7 @@ const sortAt = (column: string) => `COALESCE(${column}, ${undatedSortAt})`;
 const reachedWhatsApp = (table = "") => `(${table}send_state IS NULL OR ${table}send_state = 'sent')`;
 
 // SQLite's default bound-parameter limit is 999; every chunk stays well below it.
-const messageColumns = 17;
+const messageColumns = 18;
 const messagesPerInsert = 50;
 const idsPerLookup = 500;
 const mappingsPerInsert = 200;
@@ -154,24 +156,54 @@ async function effectivePlacements(
   return effective;
 }
 
-/** Inserts the messages whose id is not stored yet, with a fixed number of statements per batch. */
+/** Two copies of one message in a batch are one message, and new wins over history. */
+function mergeCopies(messages: readonly InboundMessage[]): Map<NativeMessageId, InboundMessage> {
+  const byId = new Map<NativeMessageId, InboundMessage>();
+  for (const message of messages) {
+    const earlier = byId.get(message.id);
+    if (earlier === undefined || (earlier.history && !message.history)) byId.set(message.id, message);
+  }
+  return byId;
+}
+
+/**
+ * A history message arrived as new: it waits to be sent again, from the start. One without a link stays orphaned. It keeps
+ * its uploaded image, its place and its arrival number, and takes the image reference of the new delivery.
+ */
+async function promote(tx: SqlTransaction, message: InboundMessage, now: Date): Promise<void> {
+  await tx.run(
+    `UPDATE whatsapp_messages SET history = 0, sync_attempts = 0, sync_error_code = NULL, rejected_at = NULL,
+       sync_state = CASE sync_state WHEN 'orphaned' THEN 'orphaned' ELSE 'pending' END,
+       next_attempt_at = CASE sync_state WHEN 'orphaned' THEN NULL ELSE ? END,
+       image_reference = CASE content_type WHEN 'image' THEN COALESCE(?, image_reference) END
+     WHERE id = ? AND history = 1`,
+    now.getTime(), message.content.type === "image" ? message.content.reference : null, message.id,
+  );
+}
+
+/** Inserts the messages whose id is not stored yet, with a fixed number of statements per batch, and promotes the history that arrives as new. */
 async function insertNewMessages(
   tx: SqlTransaction, messages: readonly InboundMessage[], placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date,
 ): Promise<SaveBatchOutcome> {
-  if (messages.length === 0) return { stored: 0, duplicates: 0, pendingSync: 0, settled: 0 };
-  const known = new Set<string>();
-  for (const ids of chunks(messages.map((message) => message.id), idsPerLookup)) {
-    const rows = await tx.all<{ id: string }>(`SELECT id FROM whatsapp_messages WHERE id IN (${placeholders(ids.length, 1).replace(/[()]/g, "")})`, ...ids);
-    for (const row of rows) known.add(row.id);
+  if (messages.length === 0) return { stored: 0, duplicates: 0, pendingSync: 0, settled: 0, promoted: 0 };
+  const incoming = mergeCopies(messages);
+  const known = new Map<string, boolean>();
+  for (const ids of chunks([...incoming.keys()], idsPerLookup)) {
+    const rows = await tx.all<{ id: string; history: number }>(`SELECT id, history FROM whatsapp_messages WHERE id IN (${placeholders(ids.length, 1).replace(/[()]/g, "")})`, ...ids);
+    for (const row of rows) known.set(row.id, row.history === 1);
   }
   const fresh: InboundMessage[] = [];
-  for (const message of messages) {
-    if (known.has(message.id)) continue;
-    known.add(message.id); // the same id twice in one batch is stored once
-    fresh.push(message);
+  let promoted = 0;
+  for (const message of incoming.values()) {
+    const storedAsHistory = known.get(message.id);
+    if (storedAsHistory === undefined) fresh.push(message);
+    else if (storedAsHistory && !message.history) {
+      await promote(tx, message, now);
+      promoted += 1;
+    }
   }
   const duplicates = messages.length - fresh.length;
-  if (fresh.length === 0) return { stored: 0, duplicates, pendingSync: 0, settled: 0 };
+  if (fresh.length === 0) return { stored: 0, duplicates, pendingSync: 0, settled: 0, promoted };
   const freshAccounts = [...new Set(fresh.map((message) => message.accountId))];
   const effective = await effectivePlacements(tx, freshAccounts, withClaimForFreshAccount(freshAccounts, placements));
   const top = await tx.first<{ last: number }>("SELECT COALESCE(MAX(arrival_seq), 0) AS last FROM whatsapp_messages");
@@ -189,18 +221,18 @@ async function insertNewMessages(
       message.whatsappMessageId, message.direction, message.sentAt?.getTime() ?? null, seq, now.getTime(),
       content.type, content.type === "text" ? content.text : content.caption,
       content.type === "image" ? content.mimeType : null, content.type === "image" ? content.size : null,
-      content.type === "image" ? content.reference : null, linked ? "pending" : "orphaned", linked ? now.getTime() : null,
+      content.type === "image" ? content.reference : null, linked ? "pending" : "orphaned", linked ? now.getTime() : null, message.history ? 1 : 0,
     ];
   });
   for (const rows of chunks(values, messagesPerInsert)) {
     await tx.run(
       `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, sent_at, arrival_seq, stored_at,
-         content_type, text, image_mime_type, image_size, image_reference, sync_state, next_attempt_at)
+         content_type, text, image_mime_type, image_size, image_reference, sync_state, next_attempt_at, history)
        VALUES ${placeholders(rows.length, messageColumns)}`,
       ...rows.flat(),
     );
   }
-  return { stored: fresh.length, duplicates, pendingSync, settled: 0 };
+  return { stored: fresh.length, duplicates, pendingSync, settled: 0, promoted };
 }
 
 /** Queues a new taken action for the link of the message; `from` limits it to a link in that state. A message without link changes nothing. */
@@ -252,7 +284,7 @@ async function chatEnd(tx: SqlTransaction, companyId: string, chatId: string, no
 }
 
 const pendingRow = z.object({
-  account_id: z.string(), phone_id: z.string(), whatsapp_message_id: z.string(), draft: z.string(), chat_id: z.string(),
+  account_id: z.string(), phone_id: z.string(), whatsapp_message_id: z.string(), draft: z.string(), chat_id: z.string(), history: z.number(),
 });
 
 function toResolvable(row: unknown): ResolvableIdentity {
@@ -262,11 +294,11 @@ function toResolvable(row: unknown): ResolvableIdentity {
       accountId: unwrap(parseAccountId(parsed.account_id)), phoneId: unwrap(parsePhoneId(parsed.phone_id)),
       whatsappMessageId: unwrap(parseProtocolMessageId(parsed.whatsapp_message_id)),
     },
-    draft: unwrap(parseMessageDraft(parsed.draft)), chatId: unwrap(parseChatId(parsed.chat_id)),
+    draft: unwrap(parseMessageDraft(parsed.draft)), chatId: unwrap(parseChatId(parsed.chat_id)), history: parsed.history === 1,
   };
 }
 
-const resolvableSelect = `SELECT p.account_id, p.phone_id, p.whatsapp_message_id, p.draft, m.chat_id
+const resolvableSelect = `SELECT p.account_id, p.phone_id, p.whatsapp_message_id, p.draft, p.history, m.chat_id
   FROM whatsapp_pending_identities p
   JOIN whatsapp_identity_mappings m ON m.account_id = p.account_id AND m.phone_id = p.phone_id`;
 
@@ -301,8 +333,11 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
       const settled = await settleDelivered(tx, batch.deliveries, newId);
       for (const rows of chunks(batch.unresolved, pendingPerInsert)) {
         await tx.run(
-          `INSERT OR IGNORE INTO whatsapp_pending_identities (account_id, phone_id, whatsapp_message_id, draft, received_at) VALUES ${placeholders(rows.length, 5)}`,
-          ...rows.flatMap((message) => [message.accountId, message.phoneId, message.whatsappMessageId, message.draft, now.getTime()]),
+          // The same precedence as for stored messages: a new delivery replaces a history one, never the other way.
+          `INSERT INTO whatsapp_pending_identities (account_id, phone_id, whatsapp_message_id, draft, received_at, history) VALUES ${placeholders(rows.length, 6)}
+           ON CONFLICT (account_id, phone_id, whatsapp_message_id) DO UPDATE SET draft = excluded.draft, history = 0
+           WHERE whatsapp_pending_identities.history = 1 AND excluded.history = 0`,
+          ...rows.flatMap((message) => [message.accountId, message.phoneId, message.whatsappMessageId, message.draft, now.getTime(), message.history ? 1 : 0]),
         );
       }
       return { ...outcome, settled };
@@ -329,7 +364,7 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
     })),
 
     countPendingIdentities: (accountId) => guarded(async () => {
-      const row = await sql.first<{ total: number }>("SELECT COUNT(*) AS total FROM whatsapp_pending_identities WHERE account_id = ?", accountId);
+      const row = await sql.first<{ total: number }>("SELECT COUNT(*) AS total FROM whatsapp_pending_identities WHERE account_id = ? AND history = 0", accountId);
       return row?.total ?? 0;
     }),
 
@@ -393,7 +428,7 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
            p.username AS contact_username, n.name AS customer_name,
            (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = l.account_id AND x.chat_id = l.chat_id
             ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
-         FROM (SELECT g.chat_id, MAX(g.arrival_seq) AS last_seq, COUNT(*) AS message_count, SUM(g.sync_state = 'pending' AND ${reachedWhatsApp("g.")}) AS unsynced,
+         FROM (SELECT g.chat_id, MAX(g.arrival_seq) AS last_seq, COUNT(*) AS message_count, SUM(g.sync_state = 'pending' AND g.history = 0 AND ${reachedWhatsApp("g.")}) AS unsynced,
                       COALESCE((SELECT d.arrival_seq FROM whatsapp_messages d
                                 WHERE d.company_id = ? AND d.chat_id = g.chat_id AND ${sortAt("d.sent_at")} < ${undatedSortAt}
                                 ORDER BY ${sortAt("d.sent_at")} DESC, d.arrival_seq DESC LIMIT 1), MAX(g.arrival_seq)) AS shown_seq

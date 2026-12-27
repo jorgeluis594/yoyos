@@ -12,7 +12,7 @@ const session = (generation = 1): Session => ({ companyId: "c1" as CompanyId, us
 function message(n: number, companyId = "c1", attempts = 0): StoredMessage {
   return {
     id: `wa-message:v1:m${n}` as NativeMessageId, accountId: "1@lid" as never, chatId: "2@lid" as never, whatsappMessageId: `W${n}` as never,
-    direction: "incoming", sentAt: new Date(n), content: { type: "text", text: "t" }, linkId: "l" as LinkId, companyId: companyId as CompanyId,
+    direction: "incoming", sentAt: new Date(n), content: { type: "text", text: "t" }, history: false, linkId: "l" as LinkId, companyId: companyId as CompanyId,
     coreImageId: null, contact: { phone: null, username: null }, arrivalSeq: n, storedAt: now, sync: { state: "pending", attempts, nextAttemptAt: now }, send: { kind: "sent" }, sentByUserId: null,
   };
 }

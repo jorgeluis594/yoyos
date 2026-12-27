@@ -46,18 +46,20 @@ export type LinkMessageRecord = Readonly<{ orderId: string; orderNumber: number;
 /** A link the seller took that core does not know about yet. `actionId` is the client's idempotency key. */
 export type TakenLink = Readonly<{ messageId: NativeMessageId; orderId: string; actionId: string; attempts: number }>;
 
-/** `stored` counts new messages; `pendingSync` those of them placed under a link (they wait for sync). */
+/** `stored` counts the messages not stored before; `pendingSync` those of them placed under a link (they wait for sync). */
 export type SaveBatchOutcome = Readonly<{
   stored: number; duplicates: number; pendingSync: number;
   /** Messages in doubt that a delivery signal settled as sent. */
   settled: number;
+  /** Stored history messages that arrived again as new. */
+  promoted: number;
 }>;
 
 /** An unresolved message is identified by its account, phone and protocol message id. */
 export type PendingIdentityKey = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId; whatsappMessageId: ProtocolMessageId }>;
 /** The (account, phone) pairs a batch touched; `nextResolvable` looks only at these. */
 export type IdentityLookup = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId }>;
-export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId }>;
+export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId; history: boolean }>;
 export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: InboundMessage }>;
 
 export type ContactNameUpdate = Readonly<{ accountId: WhatsAppAccountId; chatId: WhatsAppChatId; customerName: string | null }>;
@@ -65,6 +67,7 @@ export type ContactNameUpdate = Readonly<{ accountId: WhatsAppAccountId; chatId:
 export type MessageStore = Readonly<{
   /**
    * One local transaction: mappings, contact profiles, messages (once by id), pending identities and delivery signals.
+   * A history message that arrives as new loses its mark and waits to be sent again; a new one never becomes history.
    * A signal settles a message in doubt as sent and is remembered by one that is being sent.
    */
   saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
@@ -72,6 +75,7 @@ export type MessageStore = Readonly<{
   nextResolvable(lookups: readonly IdentityLookup[] | null, limit: number): Promise<Result<readonly ResolvableIdentity[], StoreError>>;
   /** One transaction: stores each resolved message once and deletes the resolved and dropped pending rows. */
   saveResolved(resolved: readonly ResolvedIdentity[], dropped: readonly PendingIdentityKey[], placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
+  /** New messages only: history never shows the notice about an unidentified message. */
   countPendingIdentities(accountId: WhatsAppAccountId): Promise<Result<number, StoreError>>;
   nextPending(companyId: CompanyId, now: Date, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** Earliest `next_attempt_at` among the company pending messages, or null when none is pending. */
