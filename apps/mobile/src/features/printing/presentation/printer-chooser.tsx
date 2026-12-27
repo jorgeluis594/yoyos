@@ -1,23 +1,14 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Linking, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Button } from "@mobile/components/ui/button";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ListRow } from "@mobile/components/ui/list-row";
-import { printing, type PrinterDiscovery, type PrinterSelection, type SelectPrinterError } from "@mobile/features/printing/composition";
+import { printing, type PrinterDiscovery, type PrinterSelection } from "@mobile/features/printing/composition";
 import { discoveryProblemText, printerConnectionText, printerName, printerSummary, selectionFailureText, type PrinterFailureText } from "@mobile/features/printing/presentation/printer-text";
 import { confirmUnidentified, PrinterAddressForm } from "@mobile/features/printing/presentation/printer-address-form";
+import { ChooserSessionContext } from "@mobile/features/printing/presentation/chooser-session";
 import type { PrinterId } from "@mobile/features/printing/domain/printing";
-import type { Result } from "@shared/result";
-
-/** What the chooser needs from the print session; `PrintProvider` supplies it. */
-export type ChooserSession = Readonly<{
-  selection: PrinterSelection | null;
-  preferenceWarning: string | null;
-  /** Makes the printer the chosen one of the session; `isCurrent` turns false when the chooser closes. */
-  choose: (candidate: PrinterSelection, isCurrent: () => boolean) => Promise<Result<PrinterSelection, SelectPrinterError>>;
-}>;
-export const ChooserSessionContext = createContext<ChooserSession | null>(null);
 
 const empty: PrinterDiscovery = { printers: [], problems: [] };
 

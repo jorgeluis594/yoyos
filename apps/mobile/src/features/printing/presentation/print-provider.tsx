@@ -7,7 +7,8 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { cleanOldPrintDocuments, printing, type LabelPaper, type LabelPurpose, type PrintExecution, type PrinterDescription, type PrintStage, type PrinterSelection } from "@mobile/features/printing/composition";
-import { ChooserSessionContext, PrinterChooser, type ChooserSession } from "@mobile/features/printing/presentation/printer-chooser";
+import { ChooserSessionContext, type ChooserSession } from "@mobile/features/printing/presentation/chooser-session";
+import { PrinterChooser } from "@mobile/features/printing/presentation/printer-chooser";
 import translations from '@mobile/i18n';
 
 type AttemptResult =

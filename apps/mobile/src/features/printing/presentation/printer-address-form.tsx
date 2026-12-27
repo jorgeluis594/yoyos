@@ -9,7 +9,7 @@ import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { printing, type PrinterSelection } from "@mobile/features/printing/composition";
 import { parseLocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import { selectionFailureText, type PrinterFailureText } from "@mobile/features/printing/presentation/printer-text";
-import type { ChooserSession } from "@mobile/features/printing/presentation/printer-chooser";
+import type { ChooserSession } from "@mobile/features/printing/presentation/chooser-session";
 import translations from "@mobile/i18n";
 
 /** True for a printer that reported its model, or once the seller accepts that it is one of the supported ones. */
