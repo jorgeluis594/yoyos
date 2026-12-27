@@ -1,0 +1,242 @@
+import { useEffect, useState } from "react";
+import { AppState, type AppStateStatus } from "react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { err, ok } from "@shared/functional";
+import { LeaveGuardProvider, useConfirmLeave } from "@mobile/components/leave-guard";
+import { resetPlaces } from "@mobile/features/branches/testing/places-mock";
+import { keptCharges, resetCharges, server } from "../testing/composition-mock";
+import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
+import { bagProduct, mockId } from "../testing/sale-fixtures";
+import { ChargeScreen } from "./charge-screen";
+import { InStoreSaleProvider } from "./sale-provider";
+import { SaleScreen } from "./sale-screen";
+import "@mobile/i18n";
+
+const mockRegister = jest.fn();
+const mockMethods = jest.fn();
+const mockConfirm = jest.fn();
+/** The focus effects, to run them again as coming back to the screen does. */
+const mockFocus = new Set<() => void>();
+const mockRouter = { push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() };
+jest.mock("expo-secure-store", () => ({}));
+jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/features/branches/testing/places-mock").branchesComposition);
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
+jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
+  status: "ready", permissions: ["orders.sell"], features: ["in_store_sales"], company: { id: "company", country: "PE" }, user: { id: "seller", name: "Rosa" } } }) }));
+jest.mock("@mobile/features/cash-register/ui-composition", () => ({
+  readRegister: () => mockRegister(),
+  // Keeps what is typed, as the real form does.
+  OpenRegisterForm: ({ onOpened }: { onOpened: () => void }) => {
+    const { useState } = jest.requireActual("react");
+    const { Button, TextInput, View } = jest.requireActual("react-native");
+    const [typed, setTyped] = useState("");
+    return <View><TextInput accessibilityLabel="Monto inicial" value={typed} onChangeText={setTyped} /><Button title="Abrir caja" onPress={onOpened} /></View>;
+  },
+}));
+jest.mock("@mobile/features/tickets/ui-composition", () => ({ TicketAction: () => null }));
+jest.mock("../composition", () => ({ ...jest.requireActual("../testing/composition-mock"), saleApi: {
+  catalog: async () => jest.requireActual("../testing/sale-fixtures").catalogPart([jest.requireActual("../testing/sale-fixtures").bagProduct]),
+  stock: async () => ({ success: true, data: [] }),
+  methods: () => mockMethods(),
+  options: async () => ({ success: true, data: { people: [], voucherOptions: "all" } }),
+} }));
+jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
+jest.mock("expo-router", () => ({
+  useRouter: () => mockRouter, useNavigation: () => ({ dispatch: jest.fn() }),
+  useFocusEffect: (effect: () => void) => { const { useEffect } = jest.requireActual("react"); useEffect(effect, [effect]); mockFocus.add(effect); },
+}));
+jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: () => {} }));
+jest.mock("@mobile/components/ui/show-confirmation", () => ({ showConfirmation: (...args: unknown[]) => mockConfirm(...args) }));
+jest.mock("@expo/ui/community/menu", () => ({ MenuView: ({ children }: { children: React.ReactNode }) => children }));
+
+const appListeners: ((state: AppStateStatus) => void)[] = [];
+jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+  appListeners.push(listener as (state: AppStateStatus) => void);
+  return { remove: () => {} } as ReturnType<typeof AppState.addEventListener>;
+});
+const returnToApp = () => act(async () => { appListeners.forEach((listener) => listener("active")); });
+
+const open = () => ok({ status: "open", shift: { id: mockId(2) } });
+const closed = () => ok({ status: "closed" });
+const cash = { id: mockId(60), name: "Efectivo", kind: "cash" as const };
+
+beforeEach(() => {
+  resetPlaces();
+  resetCharges();
+  appListeners.length = 0;
+  mockFocus.clear();
+  for (const mock of [mockRegister, mockMethods, mockConfirm, ...Object.values(mockRouter)]) mock.mockReset();
+  mockRegister.mockResolvedValue(open());
+  mockMethods.mockResolvedValue(ok([cash]));
+  server.requestVoucher.mockResolvedValue("issued");
+});
+
+/** The sale with the charge over it, as the stack draws them. */
+let askNotice: () => Promise<boolean>;
+function Screens() {
+  const [charging, setCharging] = useState(false);
+  const confirmLeave = useConfirmLeave();
+  useEffect(() => { askNotice = confirmLeave; });
+  mockRouter.push.mockImplementation((to: unknown) => { if (to === "/in-store-sale/charge") setCharging(true); });
+  mockRouter.back.mockImplementation(() => setCharging(false));
+  return <><SaleScreen />{charging ? <ChargeScreen /> : null}</>;
+}
+const renderSale = () => render(<LeaveGuardProvider><InStoreSaleProvider><Screens /></InStoreSaleProvider></LeaveGuardProvider>);
+type View = ReturnType<typeof renderSale>;
+
+async function addBag(view: View) {
+  fireEvent.press(await view.findByRole("button", { name: /^Bolso tote,/ }));
+}
+async function openCharge(view: View) {
+  await addBag(view);
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: /^Cobrar S/ })); });
+}
+const confirm = (view: View) => act(async () => { fireEvent.press(view.getByRole("button", { name: "Confirmar cobro" })); });
+
+test("a sale paid with S/ 100 shows its change and one charge is sent", async () => {
+  server.send.mockImplementation(async (charge) => ({ kind: "recorded", sale: saleOf(charge) }));
+  const view = renderSale();
+  await openCharge(view);
+  fireEvent.changeText(view.getByLabelText("Recibido"), "100");
+  await confirm(view);
+
+  expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
+  expect(view.getByText(/51\.00/)).toBeOnTheScreen();
+  expect(view.getByText("Nota de venta emitida.")).toBeOnTheScreen();
+  expect(server.send).toHaveBeenCalledTimes(1);
+  expect(server.send.mock.calls[0][0]).toMatchObject({ shiftId: mockId(2), sent: { total: { amount: 49 } } });
+  expect(await keptCharges.read({ companyId: "company", personId: "seller" })).toBeNull();
+
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Nueva venta" })); });
+  expect(view.getByText("0 productos")).toBeOnTheScreen();
+});
+
+test("a closed register shows its form over the same sale", async () => {
+  server.send.mockResolvedValue({ kind: "refused", error: { code: "REGISTER_CLOSED" } });
+  const view = renderSale();
+  await openCharge(view);
+  mockRegister.mockResolvedValue(closed());
+  await confirm(view);
+
+  expect(view.getByText("La caja se cerró. Ábrela para cobrar esta venta.")).toBeOnTheScreen();
+  expect(view.getByText("1 producto")).toBeOnTheScreen();
+  expect(view.getByRole("button", { name: /^Cobrar S/ })).toBeDisabled();
+
+  // A register that cannot be read hides the form without losing what was typed.
+  fireEvent.changeText(view.getByLabelText("Monto inicial"), "100");
+  mockRegister.mockResolvedValue(err({ kind: "lost", message: "lost" }));
+  await returnToApp();
+  expect(view.getByText("No pudimos revisar la caja.")).toBeOnTheScreen();
+  expect(view.queryByLabelText("Monto inicial")).toBeNull();
+  mockRegister.mockResolvedValue(closed());
+  await returnToApp();
+  expect(view.getByLabelText("Monto inicial").props.value).toBe("100");
+
+  mockRegister.mockResolvedValue(open());
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Abrir caja" })); });
+  expect(view.queryByLabelText("Monto inicial")).toBeNull();
+  expect(view.getByRole("button", { name: /^Cobrar S/ })).toBeEnabled();
+});
+
+test("short stock returns to the sale and marks the line", async () => {
+  server.send.mockResolvedValue({ kind: "refused", error: { code: "INSUFFICIENT_STOCK", lines: [{ variantId: bagProduct.variants[0]!.variantId, available: 0 }] } });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+
+  expect(view.queryByRole("button", { name: "Confirmar cobro" })).toBeNull();
+  expect(view.getByText("Solo hay 0 disponibles.")).toBeOnTheScreen();
+});
+
+test("a notice during an unanswered charge asks the question of the charge", async () => {
+  let answer: (value: unknown) => void = () => {};
+  server.send.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+
+  let left: Promise<boolean> | undefined;
+  act(() => { left = askNotice(); });
+  expect(mockConfirm.mock.calls[0][0]).toMatchObject({ title: "No sabemos si la venta se registró",
+    description: "La revisaremos cuando vuelvas a Venta en tienda.", confirmLabel: "Salir", cancelLabel: "Quedarme" });
+  await act(async () => mockConfirm.mock.calls[0][0].onConfirm());
+  await expect(left).resolves.toBe(true);
+  await act(async () => answer({ kind: "lost" }));
+  // Leaving abandons the request and keeps the charge.
+  expect(server.readSale).not.toHaveBeenCalled();
+  expect(await keptCharges.read({ companyId: "company", personId: "seller" })).not.toBeNull();
+});
+
+test("a kept charge is verified before the catalog and comes back when it was not recorded", async () => {
+  await keptCharges.keep({ companyId: "company", personId: "seller" }, keptChargeOf());
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+
+  expect((await view.findAllByText("La venta no se registró. Cobra de nuevo.")).length).toBeGreaterThan(0);
+  expect(view.getByLabelText("Recibido").props.value).toBe("100");
+  server.send.mockImplementation(async (charge) => ({ kind: "recorded", sale: saleOf(charge) }));
+  await confirm(view);
+  expect(server.send.mock.calls[0][0].attempt).toEqual(keptChargeOf().attempt);
+  expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
+});
+
+test("a kept charge that was recorded is shown as charged with its change", async () => {
+  await keptCharges.keep({ companyId: "company", personId: "seller" }, keptChargeOf());
+  server.readSale.mockResolvedValue({ kind: "found", sale: saleOf(keptChargeOf()) });
+  const view = renderSale();
+
+  expect(await view.findByText("Venta #1042 cobrada")).toBeOnTheScreen();
+  expect(view.getByText(/51\.00/)).toBeOnTheScreen();
+  expect(server.send).not.toHaveBeenCalled();
+});
+
+test("discarding after a lost answer shows the recorded sale instead", async () => {
+  server.send.mockResolvedValue({ kind: "lost" });
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  await waitFor(() => expect(view.getByText("La venta no se registró. Cobra de nuevo.")).toBeOnTheScreen());
+
+  server.readSale.mockImplementation(async (orderId) => ({ kind: "found", sale: { orderId, number: 1042, total: { amount: 49, currency: "PEN" } } }));
+  // Removing every product discards without asking.
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
+  expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
+});
+
+test("methods that only answer through a slow good read never block the charge", async () => {
+  let answerFirst: (value: unknown) => void = () => {};
+  mockMethods.mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve; })).mockResolvedValue(err({ code: "UNAVAILABLE", message: "No network" }));
+  server.send.mockImplementation(async (charge) => ({ kind: "recorded", sale: saleOf(charge) }));
+  const view = renderSale();
+  await addBag(view);
+  await returnToApp();
+  await act(async () => answerFirst(ok([cash])));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: /^Cobrar S/ })); });
+  expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeEnabled();
+});
+
+test("a refused charge is deleted from the phone and keeps its ids on screen", async () => {
+  server.send.mockResolvedValue({ kind: "refused", error: { code: "RATE_LIMITED" } });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  expect(await keptCharges.read({ companyId: "company", personId: "seller" })).toBeNull();
+  await confirm(view);
+  expect(server.send.mock.calls[1][0].attempt).toEqual(server.send.mock.calls[0][0].attempt);
+});
+
+test("coming back to a sale whose verification was given up looks for it again", async () => {
+  await keptCharges.keep({ companyId: "company", personId: "seller" }, keptChargeOf());
+  let answer: (value: unknown) => void = () => {};
+  server.readSale.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })).mockResolvedValue({ kind: "found", sale: saleOf(keptChargeOf()) });
+  const view = renderSale();
+  await view.findByText("No sabemos si la venta se registró. Verificando…");
+
+  act(() => { void askNotice(); });
+  await act(async () => mockConfirm.mock.calls[0][0].onConfirm());
+  await act(async () => answer({ kind: "missing" }));
+  await act(async () => { mockFocus.forEach((focus) => focus()); });
+  expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
+});

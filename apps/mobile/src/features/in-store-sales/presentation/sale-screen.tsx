@@ -1,14 +1,13 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import type { SaleProduct } from "@shared/in-store-sale";
 import { unitsOf } from "@shared/in-store-sale-lines";
-import { useLeaveGuard } from "@mobile/components/leave-guard";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
@@ -17,12 +16,15 @@ import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { SaleBranchLine } from "@mobile/features/branches/sale-ui-composition";
 import { useCan } from "@mobile/features/users/ui-composition";
+import { OpenRegisterForm } from "@mobile/features/cash-register/ui-composition";
+import { ChargedView } from "@mobile/features/in-store-sales/presentation/charged-view";
 import { useMoney } from "@mobile/features/in-store-sales/presentation/money";
 import { OptionsSheet } from "@mobile/features/in-store-sales/presentation/options-sheet";
 import { ProductGrid } from "@mobile/features/in-store-sales/presentation/product-grid";
 import { useInStoreSale } from "@mobile/features/in-store-sales/presentation/sale-provider";
 import { SaleSheet } from "@mobile/features/in-store-sales/presentation/sale-sheet";
 import { ScanButton } from "@mobile/features/in-store-sales/presentation/scan-button";
+import { useSaleGuard } from "@mobile/features/in-store-sales/presentation/use-sale-guard";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 /** «Venta en tienda»: the catalog and, at the bottom, what the sale adds up to. */
@@ -33,7 +35,8 @@ export function SaleScreen() {
   const money = useMoney();
   const canConfigure = useCan("settings.manage");
   const sale = useInStoreSale();
-  const { lines, total, text, setText, saleBranch, methods, notices, charge, pending, requestCharge, closeCharge, emptySale } = sale;
+  const { lines, total, text, setText, saleBranch, methods, notices, charge, pending, requestCharge, register, readRegister, branchId, checkout } = sale;
+  const { step } = checkout.checkout;
   /** The product whose sizes are open. It is read from the catalog each time, so its units are those of now. */
   const [openId, setOpenId] = useState<string | null>(null);
   const product = sale.catalog.products.find((item) => item.productId === openId) ?? null;
@@ -41,20 +44,58 @@ export function SaleScreen() {
   if (openId !== null && !product) setOpenId(null);
   const [saleOpen, setSaleOpen] = useState(false);
 
-  useLeaveGuard(lines.length === 0 ? null : {
+  useSaleGuard({ discard: lines.length === 0 || step !== "selling" ? null : {
     title: t("inStoreSale.leave.title"), description: t("inStoreSale.leave.description"),
     confirmLabel: t("inStoreSale.leave.discard"), cancelLabel: t("inStoreSale.leave.stay"),
-    onLeave: async () => {
+    onLeave: () => {
       // A sheet would stay over the screen the person is going to.
       setOpenId(null);
       setSaleOpen(false);
-      emptySale();
-      return "leave";
+      return checkout.discard();
     },
-  });
+  } });
 
-  // Nothing is charged yet: a granted request opens nothing.
-  useEffect(() => { if (charge === "open") closeCharge(); }, [charge, closeCharge]);
+  // A granted **Cobrar** opens the charge over the sale.
+  const [granted, setGranted] = useState(charge);
+  if (granted !== charge) {
+    setGranted(charge);
+    // No sheet stays over the charge.
+    if (charge === "open") {
+      setOpenId(null);
+      setSaleOpen(false);
+    }
+  }
+  useEffect(() => { if (charge === "open") router.push("/in-store-sale/charge"); }, [charge, router]);
+  // The person left from the charge: the sale leaves too.
+  useFocusEffect(useCallback(() => { if (checkout.exited) router.dismissTo("/"); }, [checkout.exited, router]));
+  const takeUp = useRef(checkout.takeUp);
+  useEffect(() => { takeUp.current = checkout.takeUp; });
+  useFocusEffect(useCallback(() => { takeUp.current(); }, []));
+  // «Caja» can have closed or opened the register while it was over the sale.
+  const fromRegister = useRef(false);
+  const latestRead = useRef(readRegister);
+  useEffect(() => { latestRead.current = readRegister; });
+  useFocusEffect(useCallback(() => {
+    if (!fromRegister.current) return;
+    fromRegister.current = false;
+    void latestRead.current();
+  }, []));
+  const openRegisterScreen = () => {
+    fromRegister.current = true;
+    setSaleOpen(false);
+    router.push({ pathname: "/cash-register", params: branchId ? { branchId } : {} });
+  };
+  // The opening form stays mounted while the register cannot be read, so what was typed and its shift id are not lost.
+  const [formKept, setFormKept] = useState(false);
+  if (register.status === "closed" && !formKept) setFormKept(true);
+  if (register.status === "open" && formKept) setFormKept(false);
+  const closed = register.status === "closed";
+  // The lines that explain a refusal are in the sale.
+  const [shownLines, setShownLines] = useState(checkout.showLines);
+  if (shownLines !== checkout.showLines) {
+    setShownLines(checkout.showLines);
+    setSaleOpen(true);
+  }
   // What a read that added nothing has to say is on this screen, under the sheet.
   const said = notices.length;
   const [seen, setSeen] = useState(said);
@@ -74,14 +115,27 @@ export function SaleScreen() {
   }, []);
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;
-  const canCharge = lines.length > 0 && !noMethods && saleBranch.ready;
+  const canCharge = lines.length > 0 && !noMethods && saleBranch.ready && register.status === "open";
+
+  const newSale = () => checkout.newSale();
+  const back = <Pressable accessibilityRole="button" accessibilityLabel={t("back")} onPress={() => router.back()}
+    style={({ pressed }) => [styles.iconAction, { backgroundColor: pressed ? theme.accent : "transparent" }]}>
+    <SymbolView name={{ ios: "chevron.left", android: "arrow_back" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
+  </Pressable>;
+  const settling = checkout.resuming || checkout.doubt || step === "issuing";
+  if (checkout.checkout.step === "charged" || (settling && charge !== "open")) return <ThemedView style={styles.page}>
+    <SafeAreaView style={styles.page} edges={["top", "left", "right", "bottom"]}>
+      <View style={[styles.bar, { borderBottomColor: theme.border }]}>{back}</View>
+      {checkout.checkout.step === "charged" ? <ChargedView charge={checkout.checkout} onNewSale={newSale} />
+        : step === "unverified" ? <ScreenState status="error" title={t("inStoreSale.charge.unverified")}
+          action={<Button onPress={() => void checkout.checkAgain()}>{t("inStoreSale.charge.checkAgain")}</Button>} />
+        : <ScreenState status="loading" title={t(step === "issuing" ? "inStoreSale.charge.issuing" : step === "verifying" ? "inStoreSale.charge.verifying" : "inStoreSale.charge.loading")} />}
+    </SafeAreaView>
+  </ThemedView>;
 
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right", "bottom"]}>
     <View style={[styles.bar, { borderBottomColor: theme.border }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={t("back")} onPress={() => router.back()}
-        style={({ pressed }) => [styles.iconAction, { backgroundColor: pressed ? theme.accent : "transparent" }]}>
-        <SymbolView name={{ ios: "chevron.left", android: "arrow_back" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
-      </Pressable>
+      {back}
       <Input value={text} onChangeText={setText} accessibilityLabel={t("inStoreSale.search")} placeholder={t("inStoreSale.search")}
         returnKeyType="search" autoCorrect={false} autoCapitalize="none" style={styles.flex} />
       <ScanButton />
@@ -92,12 +146,30 @@ export function SaleScreen() {
         <ThemedText type="small">{t("inStoreSale.methods.empty")}</ThemedText>
         <ThemedText type="small">{t(canConfigure ? "inStoreSale.methods.configure" : "inStoreSale.methods.askAdmin")}</ThemedText>
       </View> : null}
+      {register.status === "unavailable" ? <View accessibilityRole="alert" style={[styles.notice, { backgroundColor: theme.warningSurface }]}>
+        <ThemedText type="small">{t("inStoreSale.register.unavailable")}</ThemedText>
+        <Button variant="link" onPress={() => void readRegister()}>{t("retry")}</Button>
+      </View> : null}
+      {checkout.said ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.notice, { backgroundColor: theme.warningSurface }]}>
+        <ThemedText type="small">{checkout.said.text}</ThemedText>
+      </View> : null}
       {notices.length > 0 ? <View accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.notice, { backgroundColor: theme.warningSurface }]}>
         {notices.map((notice, index) => <ThemedText key={index} type="small">{notice}</ThemedText>)}
       </View> : null}
     </View>
-    {saleBranch.ready ? <ProductGrid onProduct={tap} />
-      : <View style={styles.page}>{saleBranch.kind === "loading" ? <ScreenState status="loading" title={t("inStoreSale.catalog.loading")} /> : null}</View>}
+    <View style={styles.page}>
+      <View style={styles.page} accessibilityElementsHidden={closed} importantForAccessibility={closed ? "no-hide-descendants" : "auto"}>
+        {saleBranch.ready ? <ProductGrid onProduct={tap} />
+          : saleBranch.kind === "loading" ? <ScreenState status="loading" title={t("inStoreSale.catalog.loading")} /> : null}
+      </View>
+      {formKept && saleBranch.ready ? <ThemedView style={[StyleSheet.absoluteFill, closed ? null : styles.hidden]}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
+          <OpenRegisterForm key={branchId ?? "main"} branch={branchId ? { id: branchId, name: saleBranch.branch?.name ?? null } : null}
+            onOpened={() => { checkout.setSaid(null); void readRegister(); }}
+            onAlreadyOpen={(said) => { checkout.setSaid({ text: said, error: false }); void readRegister(); }} onBranchRefused={saleBranch.refuse} />
+        </ScrollView>
+      </ThemedView> : null}
+    </View>
     <View style={[styles.footer, { borderTopColor: theme.border, backgroundColor: theme.backgroundElement }]}>
       <View style={styles.flex}>
         <ThemedText type="smallBold">{t("inStoreSale.lines.products", { count: unitsOf(lines) })}</ThemedText>
@@ -110,7 +182,7 @@ export function SaleScreen() {
     </View>
     {product ? <OptionsSheet key={product.productId} product={product} onClose={() => setOpenId(null)}
       onAdd={(variant) => { setOpenId(null); pick(variant); }} /> : null}
-    {saleOpen ? <SaleSheet canCharge={canCharge} onClose={() => setSaleOpen(false)} /> : null}
+    {saleOpen ? <SaleSheet canCharge={canCharge} onRegister={openRegisterScreen} onClose={() => setSaleOpen(false)} /> : null}
   </SafeAreaView></ThemedView>;
 }
 
@@ -123,4 +195,6 @@ const styles = StyleSheet.create({
   notice: { padding: tokens.spacing["3"], borderRadius: tokens.radius.control, gap: tokens.spacing["1"] },
   footer: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], padding: tokens.spacing["3"], borderTopWidth: tokens.sizing.borderWidth },
   action: { flex: 1.5 },
+  form: { padding: tokens.spacing["4"], width: "100%", maxWidth: 480, alignSelf: "center" },
+  hidden: { display: "none" },
 });

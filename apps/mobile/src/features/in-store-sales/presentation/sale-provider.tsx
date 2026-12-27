@@ -11,7 +11,9 @@ import { useAccess } from "@mobile/features/users/ui-composition";
 import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
 import { saleApi } from "@mobile/features/in-store-sales/composition";
 import type { SaleOptions } from "@mobile/features/in-store-sales/domain/sale-reads";
+import { useCheckout } from "@mobile/features/in-store-sales/presentation/use-checkout";
 import { useSaleCatalog } from "@mobile/features/in-store-sales/presentation/use-sale-catalog";
+import { useSaleRegister } from "@mobile/features/in-store-sales/presentation/use-sale-register";
 
 export type ChargeRequestState = "idle" | "waiting" | "open";
 /** What became of a product that was read: only `added` changed the sale. */
@@ -56,14 +58,20 @@ function useSale() {
 
   const [methods, setMethods] = useState<SaleMethodsState>({ kind: "loading" });
   const readMethods = useRef(0);
+  const shownMethods = useRef(0);
   const loadMethods = useCallback(async function load(): Promise<void> {
     const turn = ++readMethods.current;
     const result = await saleApi.methods();
-    // An older answer that arrives late does not replace a newer one.
-    if (turn !== readMethods.current) return;
+    if (result.success) {
+      // An older answer does not replace a newer list, but it does when the newer reads only failed.
+      if (turn < shownMethods.current) return;
+      shownMethods.current = turn;
+      setMethods({ kind: "ready", methods: result.data });
+      return;
+    }
     // A read that fails keeps what was there.
-    setMethods((before) => result.success ? { kind: "ready", methods: result.data }
-      : before.kind === "ready" ? before : { kind: "unavailable", retry: () => { setMethods({ kind: "loading" }); void load(); } });
+    if (turn !== readMethods.current) return;
+    setMethods((before) => before.kind === "ready" ? before : { kind: "unavailable", retry: () => { setMethods({ kind: "loading" }); void load(); } });
   }, []);
   useEffect(() => { void loadMethods(); }, [loadMethods]);
 
@@ -76,12 +84,15 @@ function useSale() {
     setOptions((before) => ({ people: result.data.people, voucherOptions: result.data.voucherOptions ?? before.voucherOptions }));
   }, []);
   useEffect(() => { if (saleBranch.ready) void loadOptions(branchId); }, [saleBranch.ready, branchId, loadOptions]);
+  const { register, readRegister } = useSaleRegister(branchId, saleBranch.ready, saleBranch.refuse);
+  /** Set once the charge is built, so that emptying the sale can settle what was kept of it. */
+  const emptied = useRef<() => void>(() => {});
 
   const dispatch = useCallback((action: SaleAction) => {
     if (liveCharge.current === "open") return;
     setLines(saleReducer(liveLines.current, action));
     // With no products left there is nothing to charge: a **Cobrar** still waiting is forgotten.
-    if (liveLines.current.length === 0) setCharge("idle");
+    if (liveLines.current.length === 0) { setCharge("idle"); emptied.current(); }
   }, [liveCharge, liveLines, setLines, setCharge]);
 
   // Another branch has other units: the lines stay and the ones it is short of are marked.
@@ -100,6 +111,18 @@ function useSale() {
       if (readFor.current === branchId && result.success) setLines(saleReducer(liveLines.current, { type: "short", lines: result.data }));
     });
   }, [branchId, liveLines, setLines, setNotices]);
+
+  /** The branch and seller of a kept sale, taken once the places are read. */
+  const [restored, setRestored] = useState<Readonly<{ branchId: string; seller: Person | null }> | null>(null);
+  useEffect(() => {
+    if (!restored || saleBranch.kind === "loading" || saleBranch.kind === "unavailable") return;
+    if (saleBranch.kind === "branches") {
+      readFor.current = restored.branchId;
+      saleBranch.review(restored.branchId, false);
+      setChosenSeller(restored.seller);
+    }
+    setRestored(null);
+  }, [restored, saleBranch]);
 
   const reread = async () => {
     void loadMethods();
@@ -183,10 +206,28 @@ function useSale() {
     return count;
   }, [lines]);
 
+  const chosen = useRef<Person | null>(null);
+  const checkout = useCheckout({
+    access: { companyId: ready?.company.id ?? "", personId: person.id },
+    lines: () => liveLines.current, setLines, closeCharge, openChargeRequest: () => setCharge("open"),
+    total: totalOf(lines, currency), methods, reloadMethods: () => { void loadMethods(); },
+    voucherOptions: options.voucherOptions, reloadOptions: () => { void loadOptions(branchId); },
+    register, readRegister: () => { void readRegister(); },
+    customer, setCustomer, seller, chooseSeller: (next) => { chosen.current = next; setChosenSeller(next); },
+    branch: saleBranch.branch, refuseBranch: saleBranch.refuse,
+    restoreBranch: (id) => setRestored({ branchId: id, seller: chosen.current }),
+    refreshCatalog: catalog.refresh, emptySale,
+  });
+  useEffect(() => {
+    emptied.current = () => {
+      if (checkout.checkout.step === "selling" && checkout.checkout.attempt) void checkout.discard(true);
+    };
+  });
+
   return {
-    currency, lines, units, total: totalOf(lines, currency), dispatch, pick,
-    customer, setCustomer, seller, sellers, chooseSeller: (id: string) => setChosenSeller(sellers.find((item) => item.id === id) ?? null),
-    voucherOptions: options.voucherOptions, methods, saleBranch, branchId,
+    register, readRegister, checkout, currency, lines, units, total: totalOf(lines, currency), dispatch, pick,
+    customer, setCustomer: (next: DraftCustomer | null) => { setCustomer(next); checkout.resetBuyer(); }, seller, sellers, chooseSeller: (id: string) => setChosenSeller(sellers.find((item) => item.id === id) ?? null),
+    voucherOptions: options.voucherOptions, reloadOptions: () => { void loadOptions(branchId); }, methods, saleBranch, branchId,
     catalog, text, setText, category, setCategory, setVisible,
     notices, pending, beginRead, addRead, endRead, charge, requestCharge, closeCharge, emptySale,
   };
