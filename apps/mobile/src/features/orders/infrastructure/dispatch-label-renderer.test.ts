@@ -10,7 +10,9 @@ let mockSkia: typeof Skia;
 let mockPng: Uint8Array | null = null;
 const mockDeleted: string[] = [];
 jest.mock("@shopify/react-native-skia", () => ({ get Skia() { return mockSkia; } }));
-jest.mock("expo-asset", () => ({ Asset: { fromModule: (module: unknown) => ({ downloadAsync: async () => ({ localUri: String(module).includes("Bold") ? "bold" : "regular" }) }) } }));
+// Jest gives every asset the same module; name the bold one so both weights load their own file.
+jest.mock("../../../../assets/fonts/Inter-Bold.ttf", () => "bold");
+jest.mock("expo-asset", () => ({ Asset: { fromModule: (module: unknown) => ({ downloadAsync: async () => ({ localUri: module === "bold" ? "bold" : "regular" }) }) } }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
 jest.mock("expo-file-system", () => {
   class MockFile {
