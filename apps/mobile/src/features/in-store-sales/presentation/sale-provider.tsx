@@ -1,0 +1,203 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AppState } from "react-native";
+import { useTranslation } from "react-i18next";
+import { countryCurrencies, isCountry } from "@shared/country";
+import type { SaleVariant } from "@shared/in-store-sale";
+import { limitReached, saleReducer, totalOf, type SaleAction, type SaleLine } from "@shared/in-store-sale-lines";
+import type { SaleMethodsState } from "@shared/in-store-payment-rows";
+import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
+import { useSaleBranch } from "@mobile/features/branches/sale-ui-composition";
+import { useAccess } from "@mobile/features/users/ui-composition";
+import type { DraftCustomer } from "@mobile/features/orders/domain/order-draft";
+import { saleApi } from "@mobile/features/in-store-sales/composition";
+import type { SaleOptions } from "@mobile/features/in-store-sales/domain/sale-reads";
+import { useSaleCatalog } from "@mobile/features/in-store-sales/presentation/use-sale-catalog";
+
+export type ChargeRequestState = "idle" | "waiting" | "open";
+/** What became of a product that was read: only `added` changed the sale. */
+export type ReadOutcome = "added" | "sold_out" | "max_lines" | "max_quantity" | "charging";
+
+type Person = Readonly<{ id: string; name: string }>;
+
+/** A state that is also read at once, before the screen draws again. */
+function useLive<T>(initial: T) {
+  const [value, setValue] = useState(initial);
+  const live = useRef(value);
+  const update = useCallback((next: T) => { live.current = next; setValue(next); }, []);
+  return [value, live, update] as const;
+}
+
+/** The sale in progress. It lives in the layout, so it stays while other screens are over the sale screen. */
+function useSale() {
+  const { t } = useTranslation();
+  const { state: access } = useAccess();
+  const ready = access.status === "ready" ? access : null;
+  const currency = ready && isCountry(ready.company.country) ? countryCurrencies[ready.company.country] : "PEN";
+  const person: Person = { id: ready?.user.id ?? "", name: ready?.user.name ?? "" };
+
+  const [lines, liveLines, setLines] = useLive<readonly SaleLine[]>([]);
+  const [charge, liveCharge, setCharge] = useLive<ChargeRequestState>("idle");
+  const [pending, livePending, setPending] = useLive(0);
+  /** What the reads and taps that added nothing have to say; one does not replace another. */
+  const [notices, liveNotices, setNotices] = useLive<readonly string[]>([]);
+  const [customer, setCustomer] = useState<DraftCustomer | null>(null);
+  /** The chosen seller, with the name they had when chosen; `null` is the person charging. */
+  const [chosenSeller, setChosenSeller] = useState<Person | null>(null);
+  const [text, setText] = useState("");
+  const [category, setCategory] = useState<string | null>(null);
+
+  const saleBranch = useSaleBranch(lines.length > 0);
+  const branchId = saleBranch.branch?.id ?? null;
+  const catalog = useSaleCatalog({ branchId, ready: saleBranch.ready, text, category, onBranchRefused: saleBranch.refuse });
+  const { restock } = catalog;
+  /** The products on screen, whose units are read again with those of the lines. */
+  const visible = useRef<readonly string[]>([]);
+  const setVisible = useCallback((productIds: readonly string[]) => { visible.current = productIds; }, []);
+
+  const [methods, setMethods] = useState<SaleMethodsState>({ kind: "loading" });
+  const loadMethods = useCallback(async function load(): Promise<void> {
+    const result = await saleApi.methods();
+    // A read that fails keeps what was there.
+    setMethods((before) => result.success ? { kind: "ready", methods: result.data }
+      : before.kind === "ready" ? before : { kind: "unavailable", retry: () => { setMethods({ kind: "loading" }); void load(); } });
+  }, []);
+  useEffect(() => { void loadMethods(); }, [loadMethods]);
+
+  const [options, setOptions] = useState<SaleOptions>({ people: [], voucherOptions: null });
+  const readOptions = useRef(0);
+  const loadOptions = useCallback(async (branch: string | null) => {
+    const turn = ++readOptions.current;
+    const result = await saleApi.options(branch);
+    if (turn !== readOptions.current || !result.success) return;
+    setOptions((before) => ({ people: result.data.people, voucherOptions: result.data.voucherOptions ?? before.voucherOptions }));
+  }, []);
+  useEffect(() => { if (saleBranch.ready) void loadOptions(branchId); }, [saleBranch.ready, branchId, loadOptions]);
+
+  const dispatch = useCallback((action: SaleAction) => {
+    if (liveCharge.current === "open") return;
+    setLines(saleReducer(liveLines.current, action));
+    // With no products left there is nothing to charge: a **Cobrar** still waiting is forgotten.
+    if (liveLines.current.length === 0) setCharge("idle");
+  }, [liveCharge, liveLines, setLines, setCharge]);
+
+  // Another branch has other units: the lines stay and the ones it is short of are marked.
+  const readFor = useRef(branchId);
+  useEffect(() => {
+    if (branchId === null || readFor.current === branchId) return;
+    const first = readFor.current === null && liveLines.current.length === 0;
+    readFor.current = branchId;
+    if (first) return;
+    setChosenSeller(null);
+    setNotices([]);
+    const ids = liveLines.current.map((line) => line.variant.variantId);
+    if (ids.length === 0) return;
+    void saleApi.stock(branchId, ids).then((result) => {
+      // The charge reads the stock again, so an unread figure never lets a short sale through.
+      if (readFor.current === branchId && result.success) setLines(saleReducer(liveLines.current, { type: "short", lines: result.data }));
+    });
+  }, [branchId, liveLines, setLines, setNotices]);
+
+  const reread = async () => {
+    void loadMethods();
+    if (!saleBranch.ready) return;
+    void loadOptions(branchId);
+    const ids = new Set(liveLines.current.map((line) => line.variant.variantId));
+    for (const product of catalog.products) if (visible.current.includes(product.productId)) for (const variant of product.variants) ids.add(variant.variantId);
+    if (ids.size === 0) return;
+    const result = await saleApi.stock(branchId, [...ids]);
+    if (!result.success || readFor.current !== branchId) return;
+    restock(result.data);
+    if (liveLines.current.length > 0) setLines(saleReducer(liveLines.current, { type: "short", lines: result.data }));
+  };
+  const latestReread = useRef(reread);
+  useEffect(() => { latestReread.current = reread; });
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next) => { if (next === "active") void latestReread.current(); });
+    return () => subscription.remove();
+  }, []);
+
+  /** A product that did not get in: a **Cobrar** waiting for it does not open, so it cannot leave uncharged unseen. */
+  const addedNothing = (said: string) => {
+    setNotices([...liveNotices.current, said]);
+    if (liveCharge.current === "waiting") setCharge("idle");
+  };
+  // A new read or tap clears what was said, unless an earlier read is still being looked up.
+  const clearNotices = () => { if (livePending.current === 0) setNotices([]); };
+
+  const addRead = (variant: SaleVariant): ReadOutcome => {
+    // The total already shown in the charge never changes.
+    if (liveCharge.current === "open") return "charging";
+    if (variant.available <= 0) return "sold_out";
+    const limit = limitReached(liveLines.current, variant.variantId);
+    if (limit) return limit === "lines" ? "max_lines" : "max_quantity";
+    dispatch({ type: "add", variant });
+    return "added";
+  };
+  const beginRead = () => {
+    clearNotices();
+    setPending(livePending.current + 1);
+  };
+  /** `said` is why the read added nothing, when the sale has to say it: the camera is no longer open. */
+  const endRead = (said?: string) => {
+    if (said !== undefined) addedNothing(said);
+    setPending(Math.max(0, livePending.current - 1));
+    if (livePending.current === 0 && liveCharge.current === "waiting") setCharge("open");
+  };
+  /** A tap on a product or on one of its combinations. */
+  const pick = (variant: SaleVariant) => {
+    clearNotices();
+    const outcome = addRead(variant);
+    if (outcome === "max_lines") addedNothing(t("inStoreSale.limits.lines", { name: variant.productName, max: maxOrderLines }));
+    if (outcome === "max_quantity") addedNothing(t("inStoreSale.limits.quantity", { name: variant.productName, max: maxOrderLineQuantity }));
+  };
+  /** **Cobrar**: it waits for the reads still being looked up. */
+  const requestCharge = () => {
+    if (liveLines.current.length === 0 || liveCharge.current !== "idle") return;
+    setCharge(livePending.current === 0 ? "open" : "waiting");
+  };
+  const closeCharge = useCallback(() => setCharge("idle"), [setCharge]);
+
+  /** The next sale starts empty, for «Público general», the person charging and the remembered branch. */
+  const emptySale = () => {
+    setCharge("idle");
+    setLines([]);
+    setNotices([]);
+    setCustomer(null);
+    setChosenSeller(null);
+    setText("");
+    setCategory(null);
+    saleBranch.reset();
+  };
+
+  const seller = chosenSeller ?? person;
+  const team = options.people.some((item) => item.id === person.id) ? options.people : [person, ...options.people];
+  // A later read can lack the chosen one: they stay until the charge refuses them.
+  const sellers = team.some((item) => item.id === seller.id) ? team : [...team, seller];
+  const units = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const { variant, quantity } of lines) count.set(variant.productId, (count.get(variant.productId) ?? 0) + quantity);
+    return count;
+  }, [lines]);
+
+  return {
+    currency, lines, units, total: totalOf(lines, currency), dispatch, pick,
+    customer, setCustomer, seller, sellers, chooseSeller: (id: string) => setChosenSeller(sellers.find((item) => item.id === id) ?? null),
+    voucherOptions: options.voucherOptions, methods, saleBranch, branchId,
+    catalog, text, setText, category, setCategory, setVisible,
+    notices, pending, beginRead, addRead, endRead, charge, requestCharge, closeCharge, emptySale,
+  };
+}
+
+export type InStoreSale = ReturnType<typeof useSale>;
+
+const Context = createContext<InStoreSale | null>(null);
+
+export function InStoreSaleProvider({ children }: { children: ReactNode }) {
+  return <Context.Provider value={useSale()}>{children}</Context.Provider>;
+}
+
+export function useInStoreSale(): InStoreSale {
+  const sale = useContext(Context);
+  if (!sale) throw new Error("InStoreSaleProvider is required");
+  return sale;
+}
