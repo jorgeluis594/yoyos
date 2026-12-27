@@ -143,9 +143,10 @@ describe("IT-BLD-07 an update never reaches an APK with another native part", ()
     expect(runtimeWith("modules/whatsapp/expo-module.config.json", (content) => JSON.stringify({ ...JSON.parse(content), coreFeatures: ["changed"] }))).not.toBe(baseline.runtimeVersion);
   }, 120_000);
 
-  test("the runtime ignores the version code, the Google services file, the project id and the generated Go library", () => {
+  test("the runtime ignores the version, the version code, the Google services file, the project id and the generated Go library", () => {
     const same = baseline.runtimeVersion;
-    expect(runtimeWith("app.json", appJson((expo) => { expo.android.versionCode = 11; }))).toBe(same);
+    expect(runtimeWith("app.json", appJson((expo) => { expo.android.versionCode = 1000; }))).toBe(same);
+    expect(runtimeWith("app.json", appJson((expo) => { expo.version = "99.0"; }))).toBe(same);
     expect(runtimeWith("app.json", appJson((expo) => { expo.extra.eas.projectId = "0f8fad5b-d9cb-469f-a165-70867728950e"; }))).toBe(same);
     expect(runtimeWith("google-services.json", () => "{}", { GOOGLE_SERVICES_JSON: "./google-services.json" })).toBe(same);
     expect(runtimeWith("modules/whatsapp/android/libs/WhatsAppGo.aar", () => "generated")).toBe(same);
