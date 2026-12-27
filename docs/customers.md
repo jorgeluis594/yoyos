@@ -89,6 +89,7 @@ One rule for the customer's name, phone and document: a save writes only the buy
   - «Necesito factura» checked: that RUC with the razón social and fiscal address on screen, or, with the fiscal address empty, the customer's last fiscal address for that same RUC (never shown to the buyer).
   - Unchecked with a personal document: that document with the buyer's name and no fiscal address.
   - Unchecked with the document empty: the order keeps the seller's billing data, except a seller's RUC, which is removed because the buyer unchecked the factura.
+  - In a [private design](checkout.md#private-design) that does not ask for the factura: a seller's RUC stays as it is; without one, the rules above apply.
   - In every case the customer is resolved by the personal document, or by phone without one.
 - The confirmed order's «Datos del comprador» keeps its [label/value list](checkout.md#what-buyers-see) (name, phone, delivery); the document is not shown in the payment step. The buyer copy of the order keeps `{ name, phone, contactId }`, without the document.
 - The no-JavaScript form accepts the optional document and invoice fields; the lookup is a JavaScript-only enhancement. Fields missing in the body (a page opened before the feature) are read as no document and no invoice.
