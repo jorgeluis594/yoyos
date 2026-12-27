@@ -6,7 +6,7 @@ export type TaxDocumentProblemKind = (typeof taxDocumentProblemKinds)[number];
 export const rejectedProblemReasons = ["provider_rejected", "duplicate_number", "tax_authority_rejected", "tax_authority_rejected_after_issue"] as const;
 export const stoppedChecksReasons = ["tax_authority_silent", "xml_missing", "tax_authority_silent_and_xml_missing"] as const;
 
-/** A problem of one boleta or factura that somebody has to look at. `startedAt` is null when the state does not store the moment. */
+/** A problem of one tax document that somebody has to look at. `startedAt` is null when the state does not store the moment. */
 export type TaxDocumentProblem =
   | Readonly<{ kind: "unconfirmed"; reason: SubmissionFailureReason; startedAt: Date }>
   | Readonly<{ kind: "rejected"; reason: (typeof rejectedProblemReasons)[number]; startedAt: Date }>

@@ -14,7 +14,7 @@ export type ProblemRow = Readonly<{ label: string; value: string }>;
 /** The command that lists a company's documents with problems, run from `apps/core`. */
 export const reportCommand = (companyId: string): string => `pnpm tax-documents:report --company ${companyId}`;
 
-/** «Boleta B001-124». */
+/** The translated kind followed by the series and number: «<kind> B001-124». */
 export const taxDocumentName = (document: Pick<DescribedTaxDocumentProblem, "kind" | "series" | "number">, t: ProblemTranslate): string =>
   `${t(`taxDocumentProblems.kinds.${document.kind}`)} ${document.series}-${document.number}`;
 
