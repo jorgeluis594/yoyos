@@ -33,7 +33,8 @@ export async function discardCharge(access: ChargeAccess, deps: ChargeDependenci
   if (!kept) return { kind: "discarded" };
   if (!await deps.isOnline()) return { kind: "kept" };
   const read = await deps.readSale(kept.orderId);
-  if (read.kind === "unreadable") return { kind: "kept" };
+  // Left while it was read: whatever the answer, nobody would see it.
+  if (progress.signal?.aborted || read.kind === "unreadable") return { kind: "kept" };
   if (read.kind === "missing") {
     await deps.forget(access, kept.orderId);
     return { kind: "discarded" };

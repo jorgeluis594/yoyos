@@ -414,3 +414,20 @@ test("the vouchers are not said to have failed while they are being read", async
   expect(view.queryByText(failed)).toBeNull();
   expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeEnabled();
 });
+
+test("going back while an emptied sale is read leaves the charge to review", async () => {
+  server.send.mockResolvedValue({ kind: "lost" });
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  await waitFor(() => expect(view.getByText("La venta no se registró. Cobra de nuevo.")).toBeOnTheScreen());
+
+  let answer: (value: unknown) => void = () => {};
+  server.readSale.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
+  view.unmount();
+  await act(async () => answer({ kind: "found", sale: saleOf(server.send.mock.calls[0][0]) }));
+  expect(await keptIn(keptCharges, { companyId: "company", personId: "seller" })).not.toBeNull();
+});

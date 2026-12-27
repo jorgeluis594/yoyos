@@ -301,7 +301,7 @@ Each request has a timeout of 15 s, as on the web. An answer without a code, a 5
 | Found | Steps 8 and 9: «Venta #1042 cobrada» instead of discarding it |
 | Unreadable or without connection | The sale leaves the screen and the charge stays kept, as when leaving in doubt. Inicio says it, and the next opening verifies it |
 
-Leaving with every product removed runs it too, without asking.
+Leaving with every product removed runs it too, without asking. A person who leaves while the sale or its voucher is being settled abandons it: the charge stays kept, whatever the answer, and the next opening verifies it and asks for the same document with the same id.
 
 **How a kept charge reaches the recorded state.** The shared reducer ignores `recorded` while the sale is in `selling`, and it does not change, because the web uses it. The provider sends the events it already has, together and without any request, with the attempt and the `sent` of the **kept** charge, not of what is on screen:
 

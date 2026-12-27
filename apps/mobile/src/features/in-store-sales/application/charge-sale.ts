@@ -57,6 +57,8 @@ export async function finishCharge(deps: ChargeDependencies, access: ChargeAcces
     // Without its parts the voucher cannot be asked again: nobody knows how it ended.
     voucher = kept.charge ? await issue(deps, sale.orderId, kept.charge) : "unknown";
   }
+  // Left meanwhile, nobody saw how it ended: it stays to be reviewed.
+  if (progress.signal?.aborted) return abandoned;
   await deps.forget(access, kept.orderId);
   return { kind: "recorded", sale, voucher };
 }

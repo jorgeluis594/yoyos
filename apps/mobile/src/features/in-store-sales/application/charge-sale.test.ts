@@ -238,3 +238,19 @@ test("a charge the person left before it went out is not sent", async () => {
   expect(await chargeSale(charge, access, during.deps, { signal: leaving.signal })).toEqual({ kind: "unverified", reason: "no_answer" });
   expect(during.deps.send).not.toHaveBeenCalled();
 });
+
+test("leaving while an emptied sale or its voucher is settled leaves the charge kept", async () => {
+  for (const answer of [found, missing]) {
+    const { deps, store } = setup();
+    await store.keep(access, charge);
+    const controller = new AbortController();
+    deps.readSale.mockImplementation(async () => { controller.abort(); return answer; });
+    expect(await discardCharge(access, deps, { signal: controller.signal })).toEqual({ kind: "kept" });
+    expect(await keptIn(store, access)).not.toBeNull();
+  }
+  const { deps, store } = setup({ send: { kind: "recorded", sale: saleOf(charge) } });
+  const controller = new AbortController();
+  deps.requestVoucher.mockImplementation(async () => { controller.abort(); return "issued"; });
+  expect(await chargeSale(charge, access, deps, { signal: controller.signal })).toEqual({ kind: "unverified", reason: "no_answer" });
+  expect(await keptIn(store, access)).not.toBeNull();
+});
