@@ -1,6 +1,6 @@
 import { userInfo } from "node:os";
 import { readMessageTraces } from "@core/src/features/orders/composition";
-import { parseTraceReaders, readTokenFromInput, readTokenFromTerminal } from "@core/src/features/orders/presentation/trace-reader-token";
+import { parseTraceReaders, readTokenFromInput, readTokenFromTerminal } from "@core/src/shared/infrastructure/reader-token";
 import { runTraceRead } from "@core/src/features/orders/presentation/trace-read-command";
 
 process.exitCode = await runTraceRead({
