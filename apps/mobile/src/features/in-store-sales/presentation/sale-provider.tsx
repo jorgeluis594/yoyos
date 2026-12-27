@@ -137,9 +137,14 @@ function useSale() {
     dispatch({ type: "add", variant });
     return "added";
   };
+  /** A sale emptied with reads in flight leaves them behind. */
+  const saleNumber = useRef(0);
+  /** Answers whether the sale the read began in is still this one; when it is not, the read says nothing more. */
   const beginRead = () => {
     clearNotices();
     setPending(livePending.current + 1);
+    const mine = saleNumber.current;
+    return () => mine === saleNumber.current;
   };
   /** `said` is why the read added nothing, when the sale has to say it: the camera is no longer open. */
   const endRead = (said?: string) => {
@@ -163,7 +168,9 @@ function useSale() {
 
   /** The next sale starts empty, for «Público general», the person charging and the remembered branch. */
   const emptySale = () => {
+    saleNumber.current += 1;
     setCharge("idle");
+    setPending(0);
     setLines([]);
     setNotices([]);
     setCustomer(null);
