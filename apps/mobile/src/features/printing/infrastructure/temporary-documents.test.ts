@@ -23,3 +23,10 @@ test("only removes owned print files, including orphans", async () => {
   expect(mockRemoved).toEqual(["file:///cache/yoyos-label-123.png"]);
   expect(await temporaryDocuments.remove({ uri: "file:///other/yoyos-label-456.png", widthPx: 1, heightPx: 1 })).toMatchObject({ success: false, error: { code: "CLEANUP_FAILED" } });
 });
+
+test("removes the dispatch images that earlier versions left on the phone", async () => {
+  mockFiles.set("leftover", new MockFile("file:///cache/yoyos-dispatch-label-123.png"));
+  mockFiles.set("other", new MockFile("file:///cache/yoyos-dispatch-label-123.pdf"));
+  await temporaryDocuments.removeOrphans();
+  expect(mockRemoved).toEqual(["file:///cache/yoyos-dispatch-label-123.png"]);
+});
