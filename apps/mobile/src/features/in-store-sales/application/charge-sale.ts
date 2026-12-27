@@ -96,7 +96,9 @@ export async function chargeSale(input: KeptCharge, access: ChargeAccess, deps: 
   }
   // A charge of these ids still kept means that an earlier sending of them had no answer: a refusal would have deleted it.
   const unanswered = earlier?.orderId === input.attempt.orderId;
+  if (progress.signal?.aborted) return abandoned;
   if (!await deps.keep(access, input)) return { kind: "cannot_keep" };
+  if (progress.signal?.aborted) return abandoned;
   const sending = await deps.send(input);
   if (progress.signal?.aborted) return abandoned;
   const kept = keptOf(input);

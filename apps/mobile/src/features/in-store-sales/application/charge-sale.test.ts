@@ -223,3 +223,18 @@ test("a kept charge that cannot be read is not «nothing kept»: nothing new is 
   // The same sale goes through once the phone can be read.
   expect(await chargeSale(charge, access, deps)).not.toEqual({ kind: "cannot_keep" });
 });
+
+test("a charge the person left before it went out is not sent", async () => {
+  const gone = new AbortController();
+  gone.abort();
+  const before = setup();
+  await chargeSale(charge, access, before.deps, { signal: gone.signal });
+  expect(before.deps.send).not.toHaveBeenCalled();
+  expect(before.storage.values.size).toBe(0);
+
+  const during = setup();
+  const leaving = new AbortController();
+  during.deps.keep.mockImplementation(async (...args) => { leaving.abort(); return during.store.keep(...args); });
+  expect(await chargeSale(charge, access, during.deps, { signal: leaving.signal })).toEqual({ kind: "unverified", reason: "no_answer" });
+  expect(during.deps.send).not.toHaveBeenCalled();
+});
