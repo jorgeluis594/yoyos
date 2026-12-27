@@ -23,7 +23,7 @@ const timeouts = {
   // Opening, status and model of a chosen network printer share it.
   checkFound: 2_000,
   query: 2_000,
-  statusBefore: { network: 400, bluetooth: 2_000 },
+  statusBefore: { network: 1_500, bluetooth: 2_000 },
   write: 60_000,
   // The last bytes may still be queued when the write returns.
   statusAfter: { network: 10_000, bluetooth: 20_000 },
@@ -179,15 +179,20 @@ export const tsplAdapter: PrinterAdapter = {
       if (!access.scan) return;
       // A Bluetooth search slows an open connection.
       const pairedOnly = access.pairedOnly || current?.connection.kind === "bluetooth";
-      const result = await scanBluetooth({ durationMs: pairedOnly ? 0 : timeouts.bluetoothSearch });
-      if (result.success) {
-        for (const device of result.data) {
+      const list = (devices: readonly BluetoothDevice[]) => {
+        for (const device of devices) {
           const selection = bluetoothSelection(device);
           if (selection) add(selection);
         }
-        return;
-      }
+      };
+      const result = await scanBluetooth({ durationMs: pairedOnly ? 0 : timeouts.bluetoothSearch });
+      if (result.success) return list(result.data);
       const { code, message } = result.error;
+      // A search that failed still leaves the paired printers to list.
+      if (code === "SCAN_FAILED" && !pairedOnly) {
+        const paired = await scanBluetooth({ durationMs: 0 });
+        if (paired.success) list(paired.data);
+      }
       // A phone without Bluetooth has nothing to report.
       if (code === "UNAVAILABLE") return;
       problems.push({ code: code === "BLUETOOTH_OFF" ? "BLUETOOTH_OFF" : code === "PERMISSION_DENIED" ? "BLUETOOTH_PERMISSION_DENIED" : "DISCOVERY_FAILED", message });

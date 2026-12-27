@@ -118,6 +118,12 @@ test("lists Bluetooth printers and unknown named devices, and hides headphones",
   expect(printers.map(({ printer }) => [printer.id.slice(-2), printer.model])).toEqual([["03", "unknown"], ["04", "unknown"], ["05", "XP-420B"], ["06", "unknown"]]);
 });
 
+test("a failed Bluetooth search still lists the paired printers and reports the problem", async () => {
+  mockNative.scanBluetooth.mockResolvedValueOnce(error("SCAN_FAILED")).mockResolvedValueOnce(data([device("XP-420B", "printer", "01")]));
+  expect(await search()).toMatchObject({ printers: [{ printer: { model: "XP-420B" } }], problems: [{ code: "DISCOVERY_FAILED" }] });
+  expect(mockNative.scanBluetooth.mock.calls).toEqual([[{ durationMs: 8000 }], [{ durationMs: 0 }]]);
+});
+
 test("reads the model from a Bluetooth name with a suffix", async () => {
   const selection = await bluetoothPrinter("TD402S-1A2B");
   expect(selection.printer).toMatchObject({ model: "TD402S", displayName: "TPL TD402S" });
@@ -215,7 +221,7 @@ test("an answering network printer is sent the label and asked again, with its l
   const selection = await networkPrinter();
   expect(await send(selection)).toEqual(sent);
   expect(mockNative.open).toHaveBeenCalledWith("link-1", { kind: "network", host: "192.168.1.50", port: 9100 }, 5_000);
-  expect(mockNative.exchange.mock.calls.map((call) => call[2])).toEqual([400, 10_000]);
+  expect(mockNative.exchange.mock.calls.map((call) => call[2])).toEqual([1_500, 10_000]);
   expect(mockNative.write).toHaveBeenCalledWith("link-1", expect.any(Uint8Array), 60_000);
   expect(mockNative.finish).not.toHaveBeenCalled();
   expect(mockNative.close).toHaveBeenCalledWith("link-1");

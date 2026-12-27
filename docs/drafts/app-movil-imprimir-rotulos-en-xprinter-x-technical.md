@@ -256,7 +256,7 @@ Source: [TSPL/TSPL2 programming manual](https://fs.tscprinters.com/system/files/
 | Step | Limit (initial values) | Who applies it |
 | --- | --- | --- |
 | Open | 5 s network, 10 s Bluetooth | Native module |
-| Status before the job | 400 ms network, 2 s Bluetooth | Native module |
+| Status before the job | 1.5 s network, 2 s Bluetooth | Native module |
 | Write of the whole job | 60 s | Native module: it closes the connection, which also releases a blocked write |
 | Status after the job | 10 s network, 20 s Bluetooth, because the last bytes may still be queued | Native module |
 | Closing evidence, network only | 6 s, with 5 s for unacknowledged data | Native module |
@@ -315,7 +315,7 @@ close(id: string): Promise<void>
 - **A late reply is never evidence.** After an `exchange` that returned no bytes, the facade answers every later `exchange` on that connection with no bytes and without sending. The adapter cannot take the late reply to the first question as the reply to the one after the label.
 - `scanNetwork` opens and closes connections and sends nothing.
 - `write` ends within `timeoutMs`; at the limit it closes the connection and returns `CONNECTION_LOST`.
-- `finish` applies the closing evidence of §6 on the network: half close, end of connection and undelivered data. Over Bluetooth it closes and returns `delivered: false`.
+- `finish` applies the closing evidence of §6 on the network: half close, end of connection and undelivered data. Over Bluetooth it waits up to 1 s, within `timeoutMs`, for the last bytes to leave the phone, closes and returns `delivered: false`.
 
 | Platform | Notes |
 | --- | --- |
