@@ -5,7 +5,7 @@ import type { OptionId, OptionValueId, Product, VariantId, VariantQrCode } from 
 
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/products/composition", () => ({ productPrinting: {} }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ showPrinterPicker: jest.fn(), printerName: "Brother" }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ showPrinterPicker: jest.fn(), printer: { model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" } }) }));
 
 const talla = "talla" as OptionId;
 const sizes = { S: "s" as OptionValueId, L: "l" as OptionValueId };

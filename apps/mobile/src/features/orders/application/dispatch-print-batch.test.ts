@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
 import type { PrinterAdapter, SendError } from "@mobile/features/printing/application/contracts";
-import { productLabelFormat, type AdapterId, type CopyCount, type PrinterId, type PrinterLocator, type PrinterSelection } from "@mobile/features/printing/domain/printing";
+import { type AdapterId, type CopyCount, type PrinterId, type PrinterLocator, type PrinterSelection } from "@mobile/features/printing/domain/printing";
 import { resolveUnknown, runDispatchBatch, type DispatchPrintEntry } from "@mobile/features/orders/application/dispatch-print-batch";
 import type { DispatchLabel } from "@shared/dispatch-label/types";
 
@@ -10,12 +10,15 @@ const profile = { widthPx: 696, heightPx: 1109, dpiX: 300, dpiY: 300 };
 const label: DispatchLabel = { sender: { name: "Yoyos", phone: null }, orderNumber: 1001, scheduledDate: null, method: "home", courier: null, recipient: { name: "Ana", phone: "999", document: null },
   destination: { address: "Calle 1", location: { department: "Lima", province: "Lima", district: "Miraflores" }, reference: null } };
 const entries = (...ids: string[]): DispatchPrintEntry[] => ids.map((orderId) => ({ orderId, label, state: { status: "pending" } }));
+const paper = { format: { widthMm: 62, heightMm: 100 }, profile } as const;
+const shared = { id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), paperFor: () => paper,
+  describe: () => ({ model: "Brother QL-810W", connection: { kind: "wifi" as const, address: "192.168.1.40" }, completion: "printed" as const }), prepare: async (value: PrinterSelection) => ok(value) } as const;
 const execution = { isSessionCurrent: () => true, onStage: () => undefined };
 const failure = (outcome: SendError["outcome"]): SendError => ({ code: "DEVICE_ERROR", message: "boom", outcome });
 
 function setup(sends: (() => Promise<unknown>)[] = []) {
   const send = jest.fn(async () => (sends.shift()?.() ?? ok({ confirmation: "sdk" as const })) as ReturnType<PrinterAdapter["send"]>);
-  const adapter: PrinterAdapter = { id: "brother" as AdapterId, maxCopies: 99, validateSelection: () => ok(undefined), discover: async () => ok([chosen]),
+  const adapter: PrinterAdapter = { ...shared, discover: async () => ({ printers: [chosen], problems: [] }),
     resolve: async () => ok({ selection: chosen, profile }), send };
   const operations = createPrintingOperations({ adapters: [adapter], preferences: { read: async () => ok(chosen), write: async () => ok(undefined) },
     temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn() });
@@ -66,7 +69,7 @@ test("an uncertain result blocks continuing until the user decides, never resend
 
 test("without a selected printer the batch stops for selection and keeps the label pending", async () => {
   const { render } = setup();
-  const adapter: PrinterAdapter = { id: "brother" as AdapterId, maxCopies: 99, validateSelection: () => ok(undefined), discover: async () => ok([]), resolve: async () => ok({ selection: chosen, profile }), send: jest.fn() };
+  const adapter: PrinterAdapter = { ...shared, discover: async () => ({ printers: [], problems: [] }), resolve: async () => ok({ selection: chosen, profile }), send: jest.fn() };
   const unselected = createPrintingOperations({ adapters: [adapter], preferences: { read: async () => ok(null), write: async () => ok(undefined) }, temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn() });
   const result = await runDispatchBatch({ entries: entries("a"), reserve: unselected.withPrinter, render, execution, shouldStop: () => false, onChange: jest.fn() });
   expect(result).toMatchObject({ end: "selection-required", entries: [{ state: { status: "pending" } }] });
@@ -78,7 +81,7 @@ test("a QR print is refused as busy while the batch holds the printer, and the p
   const { operations, run } = setup([async () => { await gate; return ok({ confirmation: "sdk" }); }]);
   const batch = run(entries("a"));
   await new Promise((resolve) => setTimeout(resolve));
-  const qr = await operations.withPrinter((session) => session.printDocument({ format: productLabelFormat, copies: 1 as CopyCount, render: async () => err({ code: "RENDER_FAILED", message: "x" }) }, execution));
+  const qr = await operations.withPrinter((session) => session.printDocument({ purpose: "product", copies: 1 as CopyCount, render: async () => err({ code: "RENDER_FAILED", message: "x" }) }, execution));
   expect(qr).toMatchObject({ success: false, error: { code: "PRINTER_BUSY" } });
   release();
   await batch;

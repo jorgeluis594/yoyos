@@ -1,9 +1,8 @@
 import { File, Paths } from "expo-file-system";
 import { err, ok } from "@shared/functional";
-import type { RenderedDocument } from "@mobile/features/printing/domain/printing";
+import { labelImagePrefix, type RenderedDocument } from "@mobile/features/printing/domain/printing";
 
-const prefix = "yoyos-label-";
-const belongsToPrinting = (file: File) => file.uri.startsWith(Paths.cache.uri) && file.name.startsWith(prefix) && file.name.endsWith(".png");
+const belongsToPrinting = (file: File) => file.uri.startsWith(Paths.cache.uri) && file.name.startsWith(labelImagePrefix) && file.name.endsWith(".png");
 
 export const temporaryDocuments = {
   async remove(document: RenderedDocument) {

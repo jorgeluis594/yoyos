@@ -1,17 +1,23 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { parseLocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import { makeCopyCount } from "@mobile/features/printing/domain/printing";
-import type { PrinterSelection } from "@mobile/features/printing/domain/printing";
-import type { DiscoveryError, PrintExecution, PrintFailure, PrintOutcome, PrinterSession, PrintRequest, PrinterAdapter, PrintingDependencies, PreferenceReadError, ResolveError, SelectionResult } from "@mobile/features/printing/application/contracts";
+import type { LabelPaper, LabelPurpose, PrinterDescription, PrinterSelection } from "@mobile/features/printing/domain/printing";
+import type { FindPrinterError, PrintExecution, PrintFailure, PrintOutcome, PrinterDiscovery, PrinterSession, PrintRequest, PrinterAdapter, PrintingDependencies, PreferenceReadError, SelectPrinterError, SelectionResult } from "@mobile/features/printing/application/contracts";
+import { mergeDiscoveries, type AdapterDiscovery } from "@mobile/features/printing/application/discovery";
 
 const cancelled: PrintFailure = { code: "OPERATION_CANCELLED", message: "Printing session ended", outcome: "not-sent" };
+const busyMessage = "Printer is busy with another print operation";
+
+/** The single printer reservation; a print keeps in it the printer it started with. */
+type Reservation = { printer: PrinterSelection | null };
 
 export function createPrintingOperations({ adapters, preferences, temporaryDocuments, reportDiagnostic }: PrintingDependencies) {
   if (new Set(adapters.map((adapter) => adapter.id)).size !== adapters.length) throw new Error("Duplicate printer adapter ID");
   let selection: PrinterSelection | null = null;
   let loaded = false;
   let revision = 0;
-  let reserved = false;
+  let reservation: Reservation | null = null;
   let writeTail: Promise<void> = Promise.resolve();
   const writePreference = (value: PrinterSelection) => {
     const result = writeTail.then(() => preferences.write(value));
@@ -21,6 +27,17 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
   const adapterFor = (value: PrinterSelection): PrinterAdapter | undefined => adapters.find((adapter) => adapter.id === value.printer.adapterId);
   const diagnostic = (error: Readonly<{ code: string; message: string }>) => {
     try { reportDiagnostic(error); } catch { /* Diagnostics cannot change a print outcome. */ }
+  };
+  // One reservation covers a whole operation; a second caller is refused, never queued.
+  const reserve = async <T>(run: (held: Reservation) => Promise<T>): Promise<Readonly<{ busy: true }> | Readonly<{ busy: false; value: T }>> => {
+    if (reservation) return { busy: true };
+    const held: Reservation = { printer: null };
+    reservation = held;
+    try {
+      return { busy: false, value: await run(held) };
+    } finally {
+      reservation = null;
+    }
   };
   const stage = (execution: PrintExecution, value: "resolving" | "rendering" | "sending") => {
     try { execution.onStage(value); } catch (cause) { diagnostic({ code: "PROGRESS_OBSERVER_FAILED", message: String(cause) }); }
@@ -36,30 +53,72 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return result;
   };
 
-  const discoverPrinters = async (): Promise<Result<readonly PrinterSelection[], DiscoveryError>> => {
-    if (!adapters.length) return err({ code: "PRINTING_UNAVAILABLE", message: "Printing is unavailable on this platform" });
-    const found: PrinterSelection[] = [];
-    for (const adapter of adapters) {
-      const result = await adapter.discover();
-      if (!result.success) return result;
-      found.push(...result.data);
-    }
-    return ok(found);
+  const describe = (value: PrinterSelection): PrinterDescription | null => adapterFor(value)?.describe(value) ?? null;
+  const paperFor = (value: PrinterSelection, purpose: LabelPurpose): LabelPaper | null => adapterFor(value)?.paperFor(purpose) ?? null;
+  const savedPrinter = async () => {
+    if (!loaded) await loadPrinterPreference();
+    return selection;
   };
 
-  const selectPrinter = async (value: PrinterSelection): Promise<Result<SelectionResult, ResolveError>> => {
+  const discoverPrinters = async (onUpdate: (discovery: PrinterDiscovery) => void = () => undefined): Promise<PrinterDiscovery> => {
+    if (!adapters.length) return { printers: [], problems: [{ code: "PRINTING_UNAVAILABLE", message: "Printing is unavailable on this platform" }] };
+    const saved = await savedPrinter();
+    const results: AdapterDiscovery[] = adapters.map((adapter) => ({ adapter, discovery: { printers: [], problems: [] } }));
+    const merged = () => {
+      const description = saved && describe(saved);
+      return mergeDiscoveries(results, saved && description ? { selection: saved, description } : null);
+    };
+    const update = (index: number, discovery: PrinterDiscovery) => {
+      results[index] = { adapter: adapters[index], discovery };
+      try { onUpdate(merged()); } catch (cause) { diagnostic({ code: "PROGRESS_OBSERVER_FAILED", message: String(cause) }); }
+    };
+    await Promise.all(adapters.map(async (adapter, index) => {
+      try {
+        update(index, await adapter.discover({ inUse: reservation?.printer ?? null, onUpdate: (partial) => update(index, partial) }));
+      } catch {
+        update(index, { printers: results[index].discovery.printers, problems: [{ code: "DISCOVERY_FAILED", message: "Could not search for printers" }] });
+      }
+    }));
+    return merged();
+  };
+
+  const findPrinterAt = async ({ address, found }: Readonly<{ address: string; found: readonly PrinterSelection[] }>): Promise<Result<PrinterSelection, FindPrinterError>> => {
+    const parsed = parseLocalPrinterAddress(address);
+    if (!parsed.success) return parsed;
+    const saved = await savedPrinter();
+    const taken = [...found, ...(saved ? [saved] : [])].some((candidate) => {
+      const connection = describe(candidate)?.connection;
+      return connection?.kind === "wifi" && connection.address === parsed.data;
+    });
+    if (taken) return err({ code: "OTHER_PRINTER_ADDRESS", message: "The address belongs to another printer" });
+    const locate = adapters.find((adapter) => adapter.locate)?.locate;
+    if (!locate) return err({ code: "PRINTING_UNAVAILABLE", message: "No printer can be reached by address" });
+    const located = await reserve(() => locate(parsed.data));
+    return located.busy ? err({ code: "PRINTER_BUSY", message: busyMessage }) : located.value;
+  };
+
+  const selectPrinter = async (value: PrinterSelection, isCurrent: () => boolean): Promise<Result<SelectionResult, SelectPrinterError>> => {
     const adapter = adapterFor(value);
     if (!adapter) return err({ code: "PRINTING_UNAVAILABLE", message: "Printer adapter is unavailable" });
     const validated = adapter.validateSelection(value);
     if (!validated.success) return validated;
-    selection = value;
+    let prepared: Awaited<ReturnType<PrinterAdapter["prepare"]>>;
+    if (adapter.reservesToPrepare) {
+      const held = await reserve(() => adapter.prepare(value));
+      if (held.busy) return err({ code: "PRINTER_BUSY", message: busyMessage });
+      prepared = held.value;
+    } else prepared = await adapter.prepare(value);
+    if (!prepared.success) return prepared;
+    if (!isCurrent()) return err({ code: "OPERATION_CANCELLED", message: "The choice was abandoned" });
+    const chosen = prepared.data;
+    selection = chosen;
     loaded = true;
     revision++;
-    const saved = await writePreference(value);
-    return ok({ selection: value, persistence: saved.success ? { status: "saved" } : { status: "session-only", error: saved.error } });
+    const saved = await writePreference(chosen);
+    return ok({ selection: chosen, persistence: saved.success ? { status: "saved" } : { status: "session-only", error: saved.error } });
   };
 
-  const printDocument = async (request: PrintRequest, execution: PrintExecution): Promise<Result<PrintOutcome, PrintFailure>> => {
+  const printDocument = async (held: Reservation, request: PrintRequest, execution: PrintExecution): Promise<Result<PrintOutcome, PrintFailure>> => {
     if (!execution.isSessionCurrent()) return err(cancelled);
     if (!adapters.length) return err({ code: "PRINTING_UNAVAILABLE", message: "Printing is unavailable on this platform", outcome: "not-sent" });
     const copies = makeCopyCount(request.copies);
@@ -69,29 +128,35 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
       if (!stored.success && !loaded) return err({ ...stored.error, outcome: "not-sent" });
     }
     if (!execution.isSessionCurrent()) return err(cancelled);
-    const chosen = selection;
+    const chosen = held.printer ?? selection;
     if (!chosen) return ok({ status: "selection-required" });
+    held.printer = chosen;
     const adapter = adapterFor(chosen);
     if (!adapter) return err({ code: "PRINTING_UNAVAILABLE", message: "Printer adapter is unavailable", outcome: "not-sent" });
     if (copies.data > adapter.maxCopies) return err({ code: "INVALID_COPIES", message: `Printer supports at most ${adapter.maxCopies} copies`, outcome: "not-sent" });
-    const startingRevision = revision;
+    const paper = adapter.paperFor(request.purpose);
+    if (!paper) return err({ code: "LABEL_NOT_SUPPORTED_BY_PRINTER", message: "The chosen printer cannot print this label", outcome: "not-sent" });
     stage(execution, "resolving");
-    const resolved = await adapter.resolve(chosen, request.format);
+    const resolved = await adapter.resolve(chosen, request.purpose);
     if (!resolved.success) return err({ ...resolved.error, outcome: "not-sent" });
     const { profile } = resolved.data;
     if (![profile.widthPx, profile.heightPx].every((value) => Number.isSafeInteger(value) && value > 0) ||
       ![profile.dpiX, profile.dpiY].every((value) => Number.isFinite(value) && value > 0)) {
       return err({ code: "INVALID_NATIVE_RESPONSE", message: "Printer returned an invalid render profile", outcome: "not-sent" });
     }
-    if (revision === startingRevision && resolved.data.selection.locator !== chosen.locator) {
-      selection = resolved.data.selection;
-      revision++;
-      const saved = await writePreference(selection);
-      if (!saved.success) diagnostic(saved.error);
+    if (resolved.data.selection.locator !== chosen.locator) {
+      held.printer = resolved.data.selection;
+      // The refreshed address replaces the choice only if the seller has not chosen another printer meanwhile.
+      if (selection?.printer.id === chosen.printer.id && selection.locator === chosen.locator) {
+        selection = resolved.data.selection;
+        revision++;
+        const saved = await writePreference(selection);
+        if (!saved.success) diagnostic(saved.error);
+      }
     }
     if (!execution.isSessionCurrent()) return err(cancelled);
     stage(execution, "rendering");
-    const rendered = await request.render(profile);
+    const rendered = await request.render(profile, paper.format);
     if (!rendered.success) return err({ ...rendered.error, outcome: "not-sent" });
     const document = rendered.data;
     try {
@@ -100,7 +165,7 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
       }
       if (!execution.isSessionCurrent()) return err(cancelled);
       stage(execution, "sending");
-      const sent = await adapter.send({ printer: resolved.data, format: request.format, document, copies: copies.data });
+      const sent = await adapter.send({ printer: resolved.data, purpose: request.purpose, document, copies: copies.data });
       return sent.success ? ok({ status: "completed", printer: resolved.data.selection.printer, receipt: sent.data }) : sent;
     } finally {
       try {
@@ -112,16 +177,10 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     }
   };
 
-  // One printer reservation covers a whole operation (one QR or a batch); a second caller is refused, never queued.
   const withPrinter = async <T>(run: (session: PrinterSession) => Promise<T>): Promise<Result<T, PrintFailure>> => {
-    if (reserved) return err({ code: "PRINTER_BUSY", message: "Printer is busy with another print operation", outcome: "not-sent" });
-    reserved = true;
-    try {
-      return ok(await run({ printDocument }));
-    } finally {
-      reserved = false;
-    }
+    const held = await reserve((current) => run({ printDocument: (request, execution) => printDocument(current, request, execution) }));
+    return held.busy ? err({ code: "PRINTER_BUSY", message: busyMessage, outcome: "not-sent" }) : ok(held.value);
   };
 
-  return { loadPrinterPreference, discoverPrinters, selectPrinter, withPrinter };
+  return { loadPrinterPreference, discoverPrinters, findPrinterAt, selectPrinter, withPrinter, describe, paperFor };
 }

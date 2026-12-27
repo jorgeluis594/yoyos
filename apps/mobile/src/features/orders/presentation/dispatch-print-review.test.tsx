@@ -19,7 +19,7 @@ jest.mock("@mobile/features/orders/composition-dispatch-printing", () => ({ disp
     printDocument: async ({ render: draw }: { render: (profile: unknown) => Promise<unknown> }) => { await draw({}); return { success: true, data: { status: "printed", receipt: {} } }; } }) }),
   render: async (label: DispatchLabel) => { mockRendered.push(label); return { success: true, data: {} }; },
 } }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ showPrinterPicker: jest.fn(), printerName: "Brother" }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ showPrinterPicker: jest.fn(), printer: { model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" } }) }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
   status: "ready", user: { id: "u1" }, company: { id: "c1", name: "Mi tienda", country: "PE" } } }) }));
 

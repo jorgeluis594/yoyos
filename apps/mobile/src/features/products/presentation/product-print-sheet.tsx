@@ -14,6 +14,7 @@ import { makeCopyCount, type CopyCount } from "@mobile/features/printing/composi
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import type { Product, VariantId } from "@mobile/features/products/domain/product";
+import { printerSummary } from "@mobile/features/printing/ui-composition";
 import { productPrintWork } from "@mobile/features/products/presentation/product-print-work";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -41,7 +42,8 @@ export function ProductPrintSheet({ visible, product, initialVariantId, unsavedC
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const { showPrinterPicker, printerName } = usePrint();
+  const { showPrinterPicker, printer } = usePrint();
+  const printerName = printer ? printerSummary(printer) : null;
   const single = product.variants.length === 1 ? product.variants[0] : undefined;
   const [variantId, setVariantId] = useState<VariantId | null>(single?.id ?? initialVariantId ?? null);
   const [copies, setCopies] = useState("1");

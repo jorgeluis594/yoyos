@@ -1,10 +1,14 @@
 import { productPrinting } from "@mobile/features/products/composition";
 import type { ProductLabelRetry, ProductLabelSource } from "@mobile/features/products/application/product-printing";
 import type { CopyCount } from "@mobile/features/printing/domain/printing";
-import type { PrintWork } from "@mobile/features/printing/presentation/print-provider";
+import type { PrintAttempt, PrintWork } from "@mobile/features/printing/presentation/print-provider";
 import i18n from '@mobile/i18n';
 
-export function productPrintWork(source: ProductLabelSource, copies: CopyCount): PrintWork {
+export function productPrintWork(source: ProductLabelSource, copies: CopyCount): PrintAttempt {
+  return { purpose: "product", run: productRun(source, copies) };
+}
+
+function productRun(source: ProductLabelSource, copies: CopyCount): PrintWork {
   let retry: ProductLabelRetry | null = null;
   return async (execution) => {
     const result = retry
