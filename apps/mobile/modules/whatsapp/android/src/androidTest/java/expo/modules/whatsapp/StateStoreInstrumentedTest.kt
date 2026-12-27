@@ -642,6 +642,32 @@ class StateStoreInstrumentedTest {
     assertEquals(1L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM history_capture"))
   }
 
+  private fun historyLinkChange(value: String) = org.json.JSONObject().put("operation", "put").put("recordType", "history-link")
+    .put("recordKey", "W10").put("valueBase64", android.util.Base64.encodeToString(value.toByteArray(), android.util.Base64.NO_WRAP))
+
+  // history-link is stored and read back
+  @Test fun historyLinkIsStoredAndReadBack() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    val change = historyLinkChange("{\"version\":1,\"linkedAtSeconds\":1700000000}")
+    StateStoreTestSupport.succeeded(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest("1", changes = listOf(change))))
+    val records = StateStoreTestSupport.succeeded(makeStore(root).readProtocolState("{\"contractVersion\":2}")).getJSONObject("data")
+      .getJSONObject("session").getJSONArray("records").toString()
+    assertTrue(records, records.contains("history-link") && records.contains(change.getString("valueBase64").replace("/", "\\/")))
+  }
+
+  // history-link with an extra field or a non-positive time is refused
+  @Test fun historyLinkWithAnExtraFieldOrANonPositiveTimeIsRefused() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    for (value in listOf("{\"version\":1,\"linkedAtSeconds\":1700000000,\"extra\":1}", "{\"version\":1,\"linkedAtSeconds\":0}",
+      "{\"version\":1,\"linkedAtSeconds\":-1}", "{\"version\":1}")) {
+      val request = StateStoreTestSupport.applyRequest("1", changes = listOf(historyLinkChange(value)))
+      assertFalse(value, org.json.JSONObject(writer.applyProtocolChanges(request)).getBoolean("success"))
+    }
+    assertEquals("1", makeStore(root).open().getJSONObject("session").getString("sessionRevision"))
+  }
+
   @Test fun historyCapturesAreStoredReadInOrderAndDeletedInTheSameCommitThatAdmitsTheirBatch() {
     val root = freshRoot
     val writer = protocolWriter(root)

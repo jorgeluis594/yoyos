@@ -54,6 +54,8 @@ export const registerWhatsAppMessageRequestSchema = z.strictObject({
     contact: contactReportSchema.optional(),
     // Who sent the message from the app, who may not be the person who registers it. Absent when it was not sent from the app.
     sentFromApp: z.strictObject({ userId: limitedText(128) }).optional(),
+    // Delivered by WhatsApp as history on linking. Absent for a new message.
+    history: z.literal(true).optional(),
     content: z.discriminatedUnion("type", [
       z.strictObject({ type: z.literal("text"), text: messageTextSchema }),
       z.strictObject({ type: z.literal("image"), imageId: z.uuid(), caption: messageTextSchema.optional() }),
@@ -62,6 +64,9 @@ export const registerWhatsAppMessageRequestSchema = z.strictObject({
     // The app sends text only, so only an outgoing text can carry a sender.
     if (message.sentFromApp !== undefined && (message.direction !== "outgoing" || message.content.type !== "text"))
       context.addIssue({ code: "custom", path: ["sentFromApp"], message: "NOT_ALLOWED" });
+    // History is what WhatsApp dated, and nothing from the app is history.
+    if (message.history && message.timestamp === undefined) context.addIssue({ code: "custom", path: ["timestamp"], message: "REQUIRED" });
+    if (message.history && message.sentFromApp !== undefined) context.addIssue({ code: "custom", path: ["history"], message: "NOT_ALLOWED" });
   }),
 });
 

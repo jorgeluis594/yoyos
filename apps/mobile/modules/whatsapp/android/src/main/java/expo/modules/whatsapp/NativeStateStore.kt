@@ -541,7 +541,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     val kind = change.getString("recordType")
     if (kind == "device" && !put) throw StateFailure("INVALID_REQUEST")
     val arity = when (kind) {
-      "device", "prekey-state", "nct-salt" -> 0
+      "device", "prekey-state", "nct-salt", "history-link" -> 0
       "identity", "signal-session", "prekey", "app-state-key", "app-state-version", "contact", "chat-setting", "privacy-token", "lid-mapping", "retry-hash" -> 1
       "sender-key", "app-state-mac" -> 2
       "message-secret" -> 3
@@ -621,6 +621,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       "chat-setting" -> { exact(value, "version", "mutedUntil", "pinned", "archived", "wasaRootSecretId"); if (value.get("mutedUntil") !is String || value.get("pinned") !is Boolean || value.get("archived") !is Boolean || value.get("wasaRootSecretId") !is String) throw StateFailure("INVALID_REQUEST") }
       "privacy-token" -> { exact(value, "version", "token", "timestamp", "senderTimestamp"); bytes("token", 1, SESSION_LIMIT); number("timestamp", Long.MAX_VALUE); if (value.get("senderTimestamp") != JSONObject.NULL) number("senderTimestamp", Long.MAX_VALUE) }
       "lid-mapping" -> { exact(value, "version", "lid"); if (value.get("lid") !is String || !ACCOUNT.matches(value.getString("lid"))) throw StateFailure("INVALID_REQUEST") }
+      "history-link" -> { exact(value, "version", "linkedAtSeconds"); number("linkedAtSeconds", Long.MAX_VALUE, false) }
       "retry-hash" -> { exact(value, "version", "insertTimeMs", "serverTimeSeconds"); number("insertTimeMs", Long.MAX_VALUE); number("serverTimeSeconds", Long.MAX_VALUE) }
     }
   }

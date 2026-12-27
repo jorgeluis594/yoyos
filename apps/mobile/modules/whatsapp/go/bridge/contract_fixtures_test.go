@@ -39,7 +39,7 @@ func fixtureInfo(chat types.JID, id string, at time.Time) *types.MessageInfo {
 	return &types.MessageInfo{MessageSource: types.MessageSource{Chat: chat, Sender: chat}, ID: id, Timestamp: at}
 }
 
-func fixturePayload(t *testing.T, info *types.MessageInfo, body *waE2E.Message) string {
+func fixturePayload(t *testing.T, history bool, info *types.MessageInfo, body *waE2E.Message) string {
 	t.Helper()
 	plaintext, err := proto.Marshal(body)
 	if err != nil {
@@ -50,7 +50,7 @@ func fixturePayload(t *testing.T, info *types.MessageInfo, body *waE2E.Message) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	payload, err := protocolstore.MessagePayload(state == identity.Resolved, message)
+	payload, err := protocolstore.MessagePayload(state == identity.Resolved, history, message)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,10 +65,11 @@ func fixtureFiles(t *testing.T) map[string]string {
 	image := &waE2E.ImageMessage{Caption: proto.String("Talla M"), Mimetype: proto.String("image/jpeg"), FileLength: proto.Uint64(2048), DirectPath: proto.String("/v/t62/fixture"), MediaKey: bytes.Repeat([]byte{1}, 32), FileSHA256: bytes.Repeat([]byte{2}, 32), FileEncSHA256: bytes.Repeat([]byte{3}, 32)}
 
 	files := map[string]string{
-		"message-text.json":         fixturePayload(t, fixtureInfo(lid, "FIXTURE-TEXT", at), &waE2E.Message{Conversation: proto.String("Hola, ¿tienen talla M?")}),
-		"message-image.json":        fixturePayload(t, fixtureInfo(lid, "FIXTURE-IMAGE", at), &waE2E.Message{ImageMessage: image}),
-		"message-unknown-date.json": fixturePayload(t, fixtureInfo(lid, "FIXTURE-NODATE", time.Time{}), &waE2E.Message{Conversation: proto.String("Sin fecha")}),
-		"unresolved-message.json":   fixturePayload(t, fixtureInfo(phone, "FIXTURE-UNRESOLVED", at), &waE2E.Message{Conversation: proto.String("Escribo desde mi número")}),
+		"message-text.json":         fixturePayload(t, false, fixtureInfo(lid, "FIXTURE-TEXT", at), &waE2E.Message{Conversation: proto.String("Hola, ¿tienen talla M?")}),
+		"message-image.json":        fixturePayload(t, false, fixtureInfo(lid, "FIXTURE-IMAGE", at), &waE2E.Message{ImageMessage: image}),
+		"message-history.json":      fixturePayload(t, true, fixtureInfo(lid, "FIXTURE-HISTORY", at), &waE2E.Message{Conversation: proto.String("Quiero el polo negro en M")}),
+		"message-unknown-date.json": fixturePayload(t, false, fixtureInfo(lid, "FIXTURE-NODATE", time.Time{}), &waE2E.Message{Conversation: proto.String("Sin fecha")}),
+		"unresolved-message.json":   fixturePayload(t, false, fixtureInfo(phone, "FIXTURE-UNRESOLVED", at), &waE2E.Message{Conversation: proto.String("Escribo desde mi número")}),
 	}
 	pairs := []protocolstore.MappingPair{{PhoneID: fixturePhone, LID: fixtureChat}, {PhoneID: "51912345678@s.whatsapp.net", LID: "9007199254740997@lid"}}
 	mappings, err := protocolstore.MappingPayloads(fixtureAccount, pairs)

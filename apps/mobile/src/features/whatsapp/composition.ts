@@ -62,11 +62,12 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   const store = withChangeNotifications(createSqliteMessageStore(sql, deps.newId), changes);
   const links = createSqliteLinkStore(sql, deps.newId);
   let identity: SessionIdentity | null = null;
+  let historyAllowed = false;
   const session = (): Session | null => identity === null ? null : {
     companyId: identity.companyId as CompanyId, userId: identity.userId as UserId, generation: deps.generation(),
   };
 
-  const sync = createSyncWorker({ store, api: createMessageApi(deps.request), orderLinks: deps.orders, images: deps.gateway, uploadImage: (uri, mimeType) => uploadImage(deps.request, uri, mimeType), session, now: deps.now, random: deps.random, schedule: deps.schedule, debug: deps.debug });
+  const sync = createSyncWorker({ store, api: createMessageApi(deps.request), orderLinks: deps.orders, images: deps.gateway, uploadImage: (uri, mimeType) => uploadImage(deps.request, uri, mimeType), session, historyAllowed: () => historyAllowed && identity !== null, now: deps.now, random: deps.random, schedule: deps.schedule, debug: deps.debug });
   const sender = createMessageSender({ store, links, orderLinks: deps.orders, whatsapp: deps.gateway, session, now: deps.now, wakeSync: sync.wake, debug: deps.debug });
   // Queued here, ahead of any send, and again after every stretch in the background.
   void sender.recoverInterrupted();
@@ -96,7 +97,16 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     session,
     setIdentity(next: SessionIdentity | null) {
       identity = next;
-      if (next === null) drafts.clear();
+      if (next === null) {
+        drafts.clear();
+        historyAllowed = false;
+      }
+    },
+    /** Whether the company's access lists the history feature. Allowing it wakes the sync, without touching reception. */
+    setHistoryAllowed(allowed: boolean) {
+      const wasAllowed = historyAllowed;
+      historyAllowed = allowed;
+      if (allowed && !wasAllowed) sync.wake();
     },
     drafts: {
       get: (chatId: string) => drafts.get(chatId) ?? "",

@@ -218,6 +218,7 @@ The list of features is closed and declared in code (`business-features/domain/f
 | --- | --- |
 | `in_store_sales` («Venta en tienda») | The [in-store sale and cash register](cash-register.md): their screens and actions, the «Venta en tienda» origin filter and adding a «Tarjeta» payment method |
 | `branches_and_warehouses` («Sucursales y almacenes») | [Branches and warehouses](branches.md): «Sucursales», assignments in «Equipo», the «Almacenero» role, a register per branch and stock per warehouse |
+| `whatsapp_history` («Historial de WhatsApp») | Uploading the last 30 days of WhatsApp [history](whatsapp.md#history) from the seller's phone to Yoyos. No screen; [what to do before switching it on](whatsapp.md#switching-it-on-for-a-business) |
 
 The application database role can only read the features table. The command writes it with the administrator connection `MIGRATION_DATABASE_URL`, never `DATABASE_URL`, and without it changes nothing.
 

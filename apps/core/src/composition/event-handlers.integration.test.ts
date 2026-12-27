@@ -30,6 +30,9 @@ import { applyChatMessage, sendChatMessageNotice } from "@core/src/composition/e
 import { createSendChatMessageNoticeHandler } from "@core/src/features/notifications/composition";
 import type { PushDevice } from "@core/src/features/notifications/domain/push-device";
 import { applyChatMessageHandler, orders } from "@core/src/features/orders/composition";
+import { parseMobileMessage } from "@core/src/features/chats/presentation/mobile-message-schemas";
+import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
+import type { RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 async function fixture() {
@@ -46,13 +49,26 @@ async function fixture() {
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
     await prisma.chat.create({ data: { id: chatId, contactId } });
   });
-  async function photo(codes: Array<{ error: "QR_READER_UNAVAILABLE" } | { codes: string[] }>, imageState?: "missing", inChat = chatId) {
-    const messageId = randomUUID();
+  async function image(codes: Array<{ error: "QR_READER_UNAVAILABLE" } | { codes: string[] }>) {
     const imageId = randomUUID();
     scans.set(imageId, codes);
+    await withTenantIsolation(companyId, async () => await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } }));
+    return imageId;
+  }
+  /** Registers a photo of the fixture chat as the phone would, with or without the history mark. */
+  async function register(protocolId: string, imageId: string, sentAt: Date, history?: true) {
+    const id = `wa-message:v1:${Buffer.from(JSON.stringify(["111@lid", "222@lid", protocolId])).toString("base64url")}`;
+    const input = parseMobileMessage({ version: 1, message: { id, accountId: "111@lid", chatId: "222@lid", whatsappMessageId: protocolId, direction: "incoming",
+      timestamp: sentAt.getTime(), content: { type: "image", imageId }, ...(history ? { history } : {}) } });
+    const registered = await registerMobileMessage(input!, { companyId: companyId as RegistrationContext["companyId"], uploadedByUserId: sellerId, registeredBySessionId: "session-1" });
+    if (!registered.success) throw new Error(registered.error.code);
+    return registered.data;
+  }
+  async function photo(codes: Array<{ error: "QR_READER_UNAVAILABLE" } | { codes: string[] }>, imageState?: "missing", inChat = chatId) {
+    const messageId = randomUUID();
+    const imageId = await image(codes);
     if (imageState) images.set(imageId, imageState);
     await withTenantIsolation(companyId, async () => {
-      await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
       await prisma.chatMessage.create({ data: { id: messageId, chatId: inChat, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
         source: "contact", type: "image", imageId, uploadedByUserId: sellerId, registeredBySessionId: "session-1", sentAt: new Date(), receivedAt: new Date() } });
     });
@@ -66,7 +82,7 @@ async function fixture() {
     });
     return id;
   }
-  return { companyId, chatId, sellerId, variantId, photo, otherChat, async cleanup() {
+  return { companyId, chatId, sellerId, variantId, image, register, photo, otherChat, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       for (const table of ["chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
@@ -140,6 +156,58 @@ describe("message_created handler on the event bus", () => {
       await withTenantIsolation(randomUUID(), async () => expect(await prisma.order.count()).toBe(0));
       expect(publishNotice).not.toHaveBeenCalled();
     } finally { await f.cleanup(); }
+  }, 60_000);
+
+  it("history creates no order, notice or photo reading, and creates one order when it arrives as new", async () => {
+    const f = await fixture();
+    const definition = subscription();
+    const handler = vi.fn(definition.handler);
+    const sentAt = new Date(Date.now() - 20 * 86_400_000);
+    try {
+      await withBus({ ...definition, handler }, async (bus) => {
+        publishNotice.mockReset().mockImplementation((name: string, payload: { companyId: string; messageId: string }) =>
+          name === "message_created" ? bus.publish(payload.companyId, payload.messageId) : ok(undefined));
+        const imageId = await f.image([{ codes: [f.variantId] }]);
+        // Registration awaits publication, so no publish call once it returns means no event.
+        const history = await f.register("history", imageId, sentAt, true);
+        expect(publishNotice).not.toHaveBeenCalled();
+        expect(handler).not.toHaveBeenCalled();
+        expect(scans.get(imageId)).toHaveLength(1);
+        await withTenantIsolation(f.companyId, async () => {
+          expect(await Promise.all([prisma.order.count(), prisma.chatPendings.count(), prisma.customer.count(), prisma.chatMessageOutcome.count()])).toEqual([0, 0, 0, 0]);
+        });
+
+        expect(await f.register("history", imageId, sentAt)).toMatchObject({ status: "duplicate", messageId: history.messageId });
+        await vi.waitFor(async () => expect(await bus.job(history.messageId)).toMatchObject({ state: "completed" }), { timeout: 20_000, interval: 100 });
+        expect(await f.register("history", imageId, sentAt)).toMatchObject({ status: "duplicate", messageId: history.messageId });
+        // Only the event of the message: no notice, and nothing for the repeat.
+        expect(publishNotice.mock.calls.map(([name]) => name)).toEqual(["message_created"]);
+      });
+      expect(handler).toHaveBeenCalledTimes(1);
+      await withTenantIsolation(f.companyId, async () => {
+        expect(await prisma.order.findMany({ include: { items: true } })).toMatchObject([{ chatId: f.chatId, items: [{ variantId: f.variantId, quantity: 1n }] }]);
+      });
+    } finally { publishNotice.mockReset(); await f.cleanup(); }
+  }, 60_000);
+
+  it("an unmarked message with an old date creates its order, as today", async () => {
+    const f = await fixture();
+    const sentAt = new Date("2025-01-01T00:00:00.000Z");
+    try {
+      await withBus(subscription(), async (bus) => {
+        publishNotice.mockReset().mockImplementation((name: string, payload: { companyId: string; messageId: string }) =>
+          name === "message_created" ? bus.publish(payload.companyId, payload.messageId) : ok(undefined));
+        const imageId = await f.image([{ codes: [f.variantId] }]);
+        const registered = await f.register("old", imageId, sentAt);
+        await vi.waitFor(async () => expect(await bus.job(registered.messageId)).toMatchObject({ state: "completed" }), { timeout: 20_000, interval: 100 });
+        expect(await f.register("old", imageId, sentAt, true)).toMatchObject({ status: "duplicate", messageId: registered.messageId });
+        expect(publishNotice.mock.calls.map(([name]) => name)).toEqual(["message_created"]);
+      });
+      await withTenantIsolation(f.companyId, async () => {
+        expect(await prisma.order.findMany({ include: { items: true } })).toMatchObject([{ chatId: f.chatId, items: [{ variantId: f.variantId, quantity: 1n }] }]);
+        expect(await prisma.chatMessage.findMany()).toMatchObject([{ fromHistory: false }]);
+      });
+    } finally { publishNotice.mockReset(); await f.cleanup(); }
   }, 60_000);
 
   it("a retryable failure is retried and the order changes once", async () => {

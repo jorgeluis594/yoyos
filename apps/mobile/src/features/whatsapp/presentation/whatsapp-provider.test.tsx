@@ -5,7 +5,7 @@ import { createReceptionLifecycle } from "@mobile/features/whatsapp/application/
 import { useWhatsApp, WhatsAppProvider } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
 import type { WhatsAppRuntime } from "@mobile/features/whatsapp/composition";
 
-let mockAccess: unknown = { status: "ready", user: { id: "u1" }, company: { id: "c1" } };
+let mockAccess: unknown = { status: "ready", user: { id: "u1" }, company: { id: "c1" }, features: [] };
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: mockAccess }) }));
 
 function fakeRuntime() {
@@ -13,6 +13,7 @@ function fakeRuntime() {
   const changeListeners: (() => void)[] = [];
   const runtime = {
     setIdentity: jest.fn(),
+    setHistoryAllowed: jest.fn(),
     links: { active: jest.fn(async () => ok({ companyId: "c1" })) },
     store: { listConversations: jest.fn(async () => ok([{ unsynced: 2 }, { unsynced: 1 }])) },
     changes: { subscribe: jest.fn((listener: () => void) => { changeListeners.push(listener); return () => undefined; }) },
@@ -31,7 +32,7 @@ function Probe() {
   return <Text>{`${status.link}:${status.connection}:${status.unsynced}`}</Text>;
 }
 
-beforeEach(() => { mockAccess = { status: "ready", user: { id: "u1" }, company: { id: "c1" } }; });
+beforeEach(() => { mockAccess = { status: "ready", user: { id: "u1" }, company: { id: "c1" }, features: [] }; });
 
 test("sign-in starts reception for the session company and publishes the status", async () => {
   const runtime = fakeRuntime();
@@ -98,4 +99,18 @@ test("a burst of message changes refreshes the status once", async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+test("a feature change does not restart reception", async () => {
+  const runtime = fakeRuntime();
+  const tree = () => <WhatsAppProvider getRuntime={getRuntime}><Probe /></WhatsAppProvider>;
+  const getRuntime = async () => runtime;
+  const screen = render(tree());
+  await waitFor(() => expect(screen.getByText("linked:connected:3")).toBeTruthy());
+  expect(runtime.setHistoryAllowed).toHaveBeenLastCalledWith(false);
+  mockAccess = { status: "ready", user: { id: "u1" }, company: { id: "c1" }, features: ["whatsapp_history"] };
+  screen.rerender(tree());
+  await waitFor(() => expect(runtime.setHistoryAllowed).toHaveBeenLastCalledWith(true));
+  expect(runtime.reception.signedIn).toHaveBeenCalledTimes(1);
+  expect(runtime.reception.signedOut).not.toHaveBeenCalled();
 });

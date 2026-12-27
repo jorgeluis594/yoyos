@@ -12,5 +12,8 @@ export const inStoreSalesFeature = defineFeature("in_store_sales");
 /** «Sucursales y almacenes»: several places to sell from and to keep the goods in. */
 export const branchesFeature = defineFeature("branches_and_warehouses");
 
+/** «Historial de WhatsApp»: the last month of conversations, stored without being processed. */
+export const whatsappHistoryFeature = defineFeature("whatsapp_history");
+
 /** The closed list of features. */
-export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature, branchesFeature];
+export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature, branchesFeature, whatsappHistoryFeature];

@@ -91,3 +91,7 @@ test("retries with backoff on network errors and 5xx during upload", () => {
   expect(failure("SERVER_ERROR", 500)).toEqual({ action: "retry", stopBatch: false });
   expect(failure("IMAGE_STORAGE_UNAVAILABLE", 502)).toEqual({ action: "retry", stopBatch: false });
 });
+
+test("a refused history message stops history without touching the message", () => {
+  expect(classifyFailure({ code: "HISTORY_REFUSED", httpStatus: null })).toEqual({ action: "stop_history" });
+});

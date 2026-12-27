@@ -26,13 +26,15 @@ export type MobileMessageInput = Readonly<{
   content: MobileMessageContent;
   /** Who sent it from the app; absent or null when it was not sent from the app. */
   sentFromAppByUserId?: string | null;
+  /** Delivered by WhatsApp as history: stored, and processed only if it later arrives as new. */
+  history: boolean;
 }>;
 
 export type RegistrationContext = Readonly<{ companyId: CompanyId; uploadedByUserId: string; registeredBySessionId: string }>;
 export type NewMobileMessage = MobileMessageInput & RegistrationContext & Readonly<{ id: ChatMessageId; receivedAt: Date }>;
 /** Rows stored before the session was recorded have none. */
-export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId" | "contact"> & Readonly<{ registeredBySessionId: string | null; chatId: string; eventDispatchedAt: Date | null }>;
-export type StoreOutcome = Readonly<{ created: boolean; message: MobileMessage }>;
+export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId" | "contact" | "history"> & Readonly<{ fromHistory: boolean; registeredBySessionId: string | null; chatId: string; eventDispatchedAt: Date | null }>;
+export type StoreOutcome = Readonly<{ created: boolean; becameNew: boolean; message: MobileMessage }>;
 export type RegisterOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: ChatMessageId; eventId: ChatMessageId; receivedAt: Date }>;
 export type RegisterMobileMessageError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "EVENT_BUS_UNAVAILABLE" | "INVALID_STORED_DATA" | "INVALID_EVENT" | "IMAGE_NOT_FOUND"; message: string }>;
 

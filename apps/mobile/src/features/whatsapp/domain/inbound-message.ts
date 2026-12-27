@@ -30,6 +30,8 @@ export type InboundMessage = Readonly<{
   /** null = unknown date; never the reception time. */
   sentAt: Date | null;
   content: InboundContent;
+  /** WhatsApp delivered it as history on linking. A message that also arrives as new stops being history. */
+  history: boolean;
 }>;
 
 export type InboundMessageError = Readonly<{ code: "EMPTY_MESSAGE" | "INVALID_ID"; message: string }>;
@@ -54,7 +56,7 @@ function parseContent(message: ReceivedMessageData): Result<InboundContent, Inbo
   return ok({ type: "text", text: message.text });
 }
 
-export function fromReceivedMessage(message: ReceivedMessageData): Result<InboundMessage, InboundMessageError> {
+export function fromReceivedMessage(message: ReceivedMessageData, history = false): Result<InboundMessage, InboundMessageError> {
   const id = parseNativeMessageId(message.id);
   if (!id.success) return err(idError(id.error));
   const accountId = parseAccountId(message.accountId);
@@ -73,6 +75,7 @@ export function fromReceivedMessage(message: ReceivedMessageData): Result<Inboun
     direction: message.direction,
     sentAt: message.timestamp === undefined ? null : new Date(message.timestamp),
     content: content.data,
+    history,
   });
 }
 
@@ -85,9 +88,10 @@ export type UnresolvedInboundMessage = Readonly<{
   phoneId: PhoneId;
   whatsappMessageId: ProtocolMessageId;
   draft: MessageDraft;
+  history: boolean;
 }>;
 
-export function fromUnresolvedMessage(message: UnresolvedMessageData): Result<UnresolvedInboundMessage, InboundMessageError> {
+export function fromUnresolvedMessage(message: UnresolvedMessageData, history = false): Result<UnresolvedInboundMessage, InboundMessageError> {
   const accountId = parseAccountId(message.accountId);
   if (!accountId.success) return err(idError(accountId.error));
   const phoneId = parsePhoneId(message.phoneId);
@@ -96,5 +100,5 @@ export function fromUnresolvedMessage(message: UnresolvedMessageData): Result<Un
   if (!whatsappMessageId.success) return err(idError(whatsappMessageId.error));
   const draft = parseMessageDraft(message.draft);
   if (!draft.success) return err(idError(draft.error));
-  return ok({ accountId: accountId.data, phoneId: phoneId.data, whatsappMessageId: whatsappMessageId.data, draft: draft.data });
+  return ok({ accountId: accountId.data, phoneId: phoneId.data, whatsappMessageId: whatsappMessageId.data, draft: draft.data, history });
 }

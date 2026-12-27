@@ -19,7 +19,8 @@ export type SnapshotInput = Readonly<{
   target: ChatOrderTarget;
   alive: readonly StoredChatPending[];
   memory: LastIncomingPhoto | null;
-  photo: Readonly<{ ref: ContextMessageRef; outcome: StoredChatMessageOutcome }> | null;
+  /** A null outcome is a history photo nobody read. */
+  photo: Readonly<{ ref: ContextMessageRef; outcome: StoredChatMessageOutcome | null }> | null;
 }>;
 
 const identifiedBy = (outcome: ChatMessageOutcome): ProductId | null =>
@@ -28,6 +29,7 @@ const identifiedBy = (outcome: ChatMessageOutcome): ProductId | null =>
 /** What the latest incoming photo of the window did: the product it showed and whether it was added, or that it identified nothing. */
 function lastPhotoOf(photo: SnapshotInput["photo"]): LastPhoto {
   if (!photo) return { kind: "none" };
+  if (!photo.outcome) return { kind: "not_identified" };
   const { outcomes } = photo.outcome;
   const added = outcomes.find((outcome) => outcome.kind === "added");
   if (added?.kind === "added") return { kind: "product", productId: added.identification.productId, added: true };
@@ -53,7 +55,7 @@ export function buildCheckSnapshot(input: SnapshotInput): CheckSnapshot {
   // A pending the stages never saw (created since) has no ref the model could have used; it still counts for the checks.
   let extra = input.reading.pendings.length + (input.reading.endedPendings?.length ?? 0);
   const pendings = input.alive.map((pending) => ({ ref: (refOf.get(pending.id) ?? `Q${(extra += 1)}`) as PendingRef, pending }));
-  const photoProductIds = input.photo?.outcome.outcomes.map(identifiedBy).filter((id): id is ProductId => id !== null) ?? [];
+  const photoProductIds = input.photo?.outcome?.outcomes.map(identifiedBy).filter((id): id is ProductId => id !== null) ?? [];
   const contextProducts = new Map<ContextMessageRef, readonly ProductId[]>(input.photo && photoProductIds.length ? [[input.photo.ref, photoProductIds]] : []);
   const endedPendings = (input.reading.endedPendings ?? []).map(({ ref }) => ref);
   return { messageKind: input.kind, language: input.language, products, items, pendings, ...(endedPendings.length ? { endedPendings } : {}),

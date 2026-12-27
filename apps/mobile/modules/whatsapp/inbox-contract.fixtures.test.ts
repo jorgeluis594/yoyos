@@ -14,6 +14,7 @@ describe("every golden fixture of the inbox contract parses to its declared kind
     ["message-text.json", "message"],
     ["message-image.json", "message"],
     ["message-unknown-date.json", "message"],
+    ["message-history.json", "message"],
     ["unresolved-message.json", "unresolvedMessage"],
     ["identity-mappings.json", "identityMappings"],
     ["contact-profiles.json", "contactProfiles"],
@@ -27,6 +28,18 @@ describe("every golden fixture of the inbox contract parses to its declared kind
     expect(parseInboxEntry(2, fixture("message-image.json"))).toMatchObject({ message: { text: "Talla M", image: { mimeType: "image/jpeg", size: 2048 } } });
     const unknownDate = parseInboxEntry(3, fixture("message-unknown-date.json"));
     expect(unknownDate.kind === "message" && unknownDate.message.timestamp).toBeUndefined();
+  });
+
+  test("only the history entry carries the mark, identified or not", () => {
+    expect(parseInboxEntry(1, fixture("message-history.json"))).toHaveProperty("history", true);
+    expect(parseInboxEntry(2, fixture("message-text.json"))).not.toHaveProperty("history");
+    const unresolved = JSON.stringify({ ...JSON.parse(fixture("unresolved-message.json")), history: true });
+    expect(parseInboxEntry(3, unresolved)).toMatchObject({ kind: "unresolvedMessage", history: true });
+  });
+
+  test("a mark other than true is not the contract", () => {
+    const entry = JSON.stringify({ ...JSON.parse(fixture("message-text.json")), history: false });
+    expect(parseInboxEntry(1, entry).kind).toBe("unreadable");
   });
 
   test("the mappings fixture carries its two pairs", () => {

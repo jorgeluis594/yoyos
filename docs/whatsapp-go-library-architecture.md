@@ -154,7 +154,7 @@ Important behaviours:
 
 Files: `codec.go`, `values.go`, `device.go`. See its [`README.md`](../apps/mobile/modules/whatsapp/go/internal/protocolstate/README.md).
 
-A pure, versioned codec for the session snapshot: `{protocolSchemaVersion: 1, records: [{recordType, recordKey, valueBase64}]}`. It defines every record type (`device`, `identity`, `signal-session`, `prekey`, `sender-key`, `app-state-*`, `contact`, `chat-setting`, `message-secret`, `privacy-token`, `lid-mapping`, `retry-hash`, …), canonical keys, strict value validation, size limits (16 MiB envelope, 2048-byte keys, JSON depth 64) and the conversion between `store.Device` and its record. It rejects any `plaintext` field: recoverable content belongs to inbox entries and captures, not to the session.
+A pure, versioned codec for the session snapshot: `{protocolSchemaVersion: 1, records: [{recordType, recordKey, valueBase64}]}`. It defines every record type (`device`, `identity`, `signal-session`, `prekey`, `sender-key`, `app-state-*`, `contact`, `chat-setting`, `message-secret`, `privacy-token`, `lid-mapping`, `retry-hash`, `history-link`, …), canonical keys, strict value validation, size limits (16 MiB envelope, 2048-byte keys, JSON depth 64) and the conversion between `store.Device` and its record. It rejects any `plaintext` field: recoverable content belongs to inbox entries and captures, not to the session.
 
 ### `internal/receive` — live receive path
 
@@ -205,7 +205,7 @@ A history sync arrives as an encrypted notification. The live path captures it d
 flowchart LR
   A[Capture notification<br/>durable] --> B[ACK notification]
   B --> C[Fetch: download ≤16 MiB<br/>inflate ≤32 MiB]
-  C --> D[Decode: wire walk<br/>counts, depth, heap estimate]
+  C --> D[Decode: wire walk<br/>drop old and undated,<br/>counts, depth, heap estimate]
   D --> E[Prepare: mappings first,<br/>normalize messages]
   E --> F[Admit: one native commit<br/>protocol + entries + marker<br/>+ capture deleted]
   F --> G[hist_sync receipt]
@@ -214,7 +214,9 @@ flowchart LR
 
 - `bounded.go` cuts input while it is received and inflation while it is produced.
 - `decode.go` and `cost.go` walk the protobuf on the wire, estimating parser heap (bound: 160 MiB) and checking counts and depth before `Unmarshal`; fields that admission never reads are dropped before parsing.
-- `prepare.go` processes PN→LID mappings first and normalizes each message with the same rules as live content; it writes nothing.
+- `Decode` also skips every message record without a valid date or older than 30 days before the link moment, so the message count, the heap estimate and the inbox budget see only what is kept. `scan`, `walk` and `compact` share one predicate that reads the date on the wire. A batch whose messages were all dropped is still admitted for its mappings, profiles and secrets.
+- The link moment is the `history-link` record of the session: the server time of the first history notification, staged in the transaction that captures it. A batch counts from the earlier of that and its own capture's server time. Why the cut exists and what history does afterwards: [WhatsApp history](whatsapp.md#history).
+- `prepare.go` processes PN→LID mappings first and normalizes each message with the same rules as live content, marking it `history: true`; it writes nothing.
 - If the batch does not fit the free inbox bytes yet, it waits on `AwaitCapacity` holding no lock and is admitted after `InboxBytesChanged`; if it can never fit, it is rejected.
 - A batch marker makes retries skip admission, so nothing is published twice. The receipt and the remote delete that follow the commit are retried from memory at the next drain; after a crash the redelivered notification only deletes its capture and sends the receipt.
 - Rejections (`HISTORY_LIMIT_REACHED`, `RECOVERY_BUFFER_FULL`, `NATIVE_CALL_FAILED`) are reported as informational events and never stop live reception.

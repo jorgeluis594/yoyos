@@ -37,8 +37,9 @@ export type SendOutcome =
   | Readonly<{ kind: "refused"; code: number }>
   | Readonly<{ kind: "unconfirmed" }>;
 export type InboxEntry =
-  | { sequence: number; kind: "message"; message: ReceivedMessage }
-  | { sequence: number; kind: "unresolvedMessage"; message: UnresolvedMessage }
+  // `history`: WhatsApp delivered it as history on linking; absent means new.
+  | { sequence: number; kind: "message"; message: ReceivedMessage; history?: true }
+  | { sequence: number; kind: "unresolvedMessage"; message: UnresolvedMessage; history?: true }
   | { sequence: number; kind: "identityMappings"; accountId: string; mappings: readonly IdentityMappingPair[] }
   | { sequence: number; kind: "contactProfiles"; accountId: string; profiles: readonly ContactProfilePair[] }
   | { sequence: number; kind: "messageDelivery"; accountId: string; chatId: string; whatsappMessageIds: readonly string[] }

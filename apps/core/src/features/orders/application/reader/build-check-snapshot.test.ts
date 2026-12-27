@@ -49,4 +49,11 @@ describe("buildCheckSnapshot", () => {
     expect(buildCheckSnapshot(input({ photo: photo([{ kind: "not_identified", source: "photo", identification: null, silent: false }]) })).lastPhoto).toEqual({ kind: "not_identified" });
     expect(buildCheckSnapshot(input()).lastPhoto).toEqual({ kind: "none" });
   });
+
+  test("an unread history photo is reported as not identified", () => {
+    const snapshot = buildCheckSnapshot(input({ photo: { ref: "M1" as ContextMessageRef, outcome: null } }));
+
+    expect(snapshot.lastPhoto).toEqual({ kind: "not_identified" });
+    expect(snapshot.contextProducts.size).toBe(0);
+  });
 });

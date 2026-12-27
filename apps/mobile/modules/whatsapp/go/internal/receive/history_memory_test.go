@@ -125,7 +125,7 @@ func TestITHIS09MeasuresTheRealPeakOfHistoryProcessing(t *testing.T) {
 				t.Fatalf("inflate: %d %v", len(inflated), err)
 			}
 			var parsed *waHistorySync.HistorySync
-			decode := peakHeap(func() { parsed, err = history.Decode(inflated, limits) })
+			decode := peakHeap(func() { parsed, err = history.Decode(inflated, limits, 0) })
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -20,6 +20,7 @@ export function registerMobileMessage(input: MobileMessageInput, context: Regist
       return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to look up sender" });
     },
     reportUnknownSender: (companyId, messageId) => log.warn({ event: "mobile_message_sender_unknown", companyId, messageId }, "mobile_message_sender_unknown"),
+    reportBecameNew: (companyId, messageId) => log.info({ event: "history_message_became_new", companyId, messageId }, "history_message_became_new"),
     storeOnce, markEventDispatched, dispatchMessageRecorded,
     newMessageId: () => randomUUID() as ChatMessageId,
     now: () => new Date(),

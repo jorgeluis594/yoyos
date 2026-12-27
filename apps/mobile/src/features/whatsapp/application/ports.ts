@@ -46,25 +46,33 @@ export type LinkMessageRecord = Readonly<{ orderId: string; orderNumber: number;
 /** A link the seller took that core does not know about yet. `actionId` is the client's idempotency key. */
 export type TakenLink = Readonly<{ messageId: NativeMessageId; orderId: string; actionId: string; attempts: number }>;
 
-/** `stored` counts new messages; `pendingSync` those of them placed under a link (they wait for sync). */
+/** `stored` counts the messages not stored before; `pendingSync` those of them placed under a link (they wait for sync). */
 export type SaveBatchOutcome = Readonly<{
   stored: number; duplicates: number; pendingSync: number;
   /** Messages in doubt that a delivery signal settled as sent. */
   settled: number;
+  /** Stored history messages that arrived again as new. */
+  promoted: number;
 }>;
 
 /** An unresolved message is identified by its account, phone and protocol message id. */
 export type PendingIdentityKey = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId; whatsappMessageId: ProtocolMessageId }>;
 /** The (account, phone) pairs a batch touched; `nextResolvable` looks only at these. */
 export type IdentityLookup = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId }>;
-export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId }>;
+export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId; history: boolean }>;
 export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: InboundMessage }>;
 
 export type ContactNameUpdate = Readonly<{ accountId: WhatsAppAccountId; chatId: WhatsAppChatId; customerName: string | null }>;
 
+/** The two upload queues: new messages go first, and history one at a time. */
+export type MessageKind = "new" | "history";
+/** The copy an upload sent. Its result is dropped when the message stopped being history meanwhile. */
+export type SentCopy = Pick<StoredMessage, "id" | "history">;
+
 export type MessageStore = Readonly<{
   /**
    * One local transaction: mappings, contact profiles, messages (once by id), pending identities and delivery signals.
+   * A history message that arrives as new loses its mark and waits to be sent again; a new one never becomes history.
    * A signal settles a message in doubt as sent and is remembered by one that is being sent.
    */
   saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
@@ -72,15 +80,16 @@ export type MessageStore = Readonly<{
   nextResolvable(lookups: readonly IdentityLookup[] | null, limit: number): Promise<Result<readonly ResolvableIdentity[], StoreError>>;
   /** One transaction: stores each resolved message once and deletes the resolved and dropped pending rows. */
   saveResolved(resolved: readonly ResolvedIdentity[], dropped: readonly PendingIdentityKey[], placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
+  /** New messages only: history never shows the notice about an unidentified message. */
   countPendingIdentities(accountId: WhatsAppAccountId): Promise<Result<number, StoreError>>;
-  nextPending(companyId: CompanyId, now: Date, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
-  /** Earliest `next_attempt_at` among the company pending messages, or null when none is pending. */
-  nextRetryAt(companyId: CompanyId): Promise<Result<Date | null, StoreError>>;
-  markSynced(id: NativeMessageId, coreMessageId: CoreMessageId, at: Date): Promise<Result<void, StoreError>>;
-  markRetry(id: NativeMessageId, attempts: number, nextAttemptAt: Date): Promise<Result<void, StoreError>>;
+  nextPending(companyId: CompanyId, now: Date, limit: number, kind: MessageKind): Promise<Result<readonly StoredMessage[], StoreError>>;
+  /** Earliest `next_attempt_at` among the company pending messages of that kind, or null when none is pending. */
+  nextRetryAt(companyId: CompanyId, kind: MessageKind): Promise<Result<Date | null, StoreError>>;
+  markSynced(sent: SentCopy, coreMessageId: CoreMessageId, at: Date): Promise<Result<void, StoreError>>;
+  markRetry(sent: SentCopy, attempts: number, nextAttemptAt: Date): Promise<Result<void, StoreError>>;
   saveCoreImageId(id: NativeMessageId, imageId: string): Promise<Result<void, StoreError>>;
   clearCoreImageId(id: NativeMessageId): Promise<Result<void, StoreError>>;
-  markRejected(id: NativeMessageId, code: RejectCode, at: Date): Promise<Result<void, StoreError>>;
+  markRejected(sent: SentCopy, code: RejectCode, at: Date): Promise<Result<void, StoreError>>;
   listConversations(companyId: CompanyId): Promise<Result<readonly ConversationSummary[], StoreError>>;
   listMessages(companyId: CompanyId, chatId: WhatsAppChatId, page: Page): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** The synced message core knows by this id, or null when the phone no longer has it. */
@@ -149,8 +158,11 @@ export type GatewayConfigurationError = Readonly<{ code: "INVALID_WHATSAPP_RECOV
 export type Session = Readonly<{ companyId: CompanyId; userId: UserId; generation: number }>;
 
 export type RegistrationOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: CoreMessageId }>;
-/** INVALID_MESSAGE: the local message does not satisfy the core contract, so no request was made. */
-export type MessageApiError = TransportError | Readonly<{ code: "INVALID_MESSAGE"; message: string }>;
+/**
+ * INVALID_MESSAGE: the local message does not satisfy the core contract, so no request was made.
+ * HISTORY_REFUSED: core has the feature off or does not know the history mark.
+ */
+export type MessageApiError = TransportError | Readonly<{ code: "INVALID_MESSAGE" | "HISTORY_REFUSED"; message: string }>;
 export type MessageApi = Readonly<{
   register(message: InboundMessage & Pick<StoredMessage, "coreImageId"> & Partial<Pick<StoredMessage, "contact" | "sentByUserId">>): Promise<Result<RegistrationOutcome, MessageApiError>>;
 }>;

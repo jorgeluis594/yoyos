@@ -96,3 +96,20 @@ func TestFirstLinkPublishesDeviceAtomicallyAndRecoversLostReply(t *testing.T) {
 		t.Fatal("linked save failed", err)
 	}
 }
+
+func TestANewQRLinkStartsWithoutALinkMoment(t *testing.T) {
+	n := &freshStorage{}
+	fresh, err := NewFirstLinkDevice(n, "gen", 10<<20, 10<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired := validDevice()
+	paired.Container = fresh.Container
+	if err = paired.Container.PutDevice(context.Background(), paired); err != nil {
+		t.Fatal(err)
+	}
+	linked := fresh.Container.(interface{ LinkedStore() *Store }).LinkedStore()
+	if _, found, err := linked.LinkedAt(context.Background()); err != nil || found {
+		t.Fatalf("a fresh session has no link moment: %v %v", found, err)
+	}
+}

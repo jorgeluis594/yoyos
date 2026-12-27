@@ -24,7 +24,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const message = (over: Partial<ReadingMessage> = {}): ReadingMessage => ({ id: id(900) as ChatMessageId, companyId: id(1) as CompanyId, chatId, contactId: id(4) as ContactId,
   direction: "incoming", uploadedByUserId: "uploader" as UserId, imageId: null, text: "quiero dos", caption: null, sentAt: ago(1), receivedAt: ago(0.9), ...over });
 const recent = (n: number, over: Partial<RecentChatMessage> = {}): RecentChatMessage => ({ id: id(100 + n) as ChatMessageId, direction: n % 2 ? "incoming" : "outgoing", type: "text",
-  text: `mensaje ${n}`, caption: null, sentAt: ago(40 - n), imageId: null, ...over });
+  text: `mensaje ${n}`, caption: null, sentAt: ago(40 - n), imageId: null, fromHistory: false, ...over });
 const noTarget: ChatOrderTarget = { kind: "none" };
 const noPendings = { pendings: [], readyRemembered: false };
 
@@ -93,6 +93,18 @@ describe("loadReadingContext", () => {
     const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
     expect(calls.outcomes).toEqual([id(105)]);
     expect(loaded.success && loaded.data.photoOutcome).toEqual({ ref: "M4", messageId: id(105), outcome });
+  });
+
+  test("an unread history photo is reported as not identified", async () => {
+    const { deps } = fakes({ messages: [recent(2), recent(1, { type: "image", text: null, imageId: id(5), fromHistory: true })] });
+    const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
+    expect(loaded.success && loaded.data.photoOutcome).toEqual({ ref: "M1", messageId: id(101), outcome: null });
+  });
+
+  test("a new photo without an outcome still counts as none", async () => {
+    const { deps } = fakes({ messages: [recent(2), recent(1, { type: "image", text: null, imageId: id(5) })] });
+    const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
+    expect(loaded.success && loaded.data.photoOutcome).toBeNull();
   });
 
   test("makes no outcome read when the window holds no incoming photo", async () => {
