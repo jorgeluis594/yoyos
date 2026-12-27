@@ -83,6 +83,7 @@ function BranchRegister({ branch, fromSaleBranchId }: { branch: ReturnType<typeo
       setSheet({ shiftId, expenseId: prepared.expenseId });
       return;
     }
+    if (prepared.status === "branch_lost") { refuse(); return; }
     // Not read again: a read that fails would take away the button that checks once more.
     if (prepared.status === "unverified") { say(t("cashRegister.expense.earlierUnverified")); return; }
     say(t(prepared.status === "stored_earlier" ? "cashRegister.expense.storedEarlier" : "cashRegister.expense.maybeInClosedShift"));
