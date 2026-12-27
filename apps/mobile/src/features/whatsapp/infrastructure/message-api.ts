@@ -51,6 +51,7 @@ export function toRegisterRequest(
       ...(message.sentAt === null ? {} : { timestamp: message.sentAt.getTime() }),
       ...(contactOf(message.contact) === undefined ? {} : { contact: contactOf(message.contact) }),
       ...(sentFromApp === undefined ? {} : { sentFromApp }),
+      ...(message.history ? { history: true as const } : {}),
       content: content.type === "text"
         ? { type: "text", text: content.text }
         : {
@@ -74,6 +75,10 @@ export function createMessageApi(request: Request): MessageApi {
         body: JSON.stringify(validated.data),
       });
       if (!response.success) {
+        // The history waits for a core that takes it, without spending an attempt.
+        if (validated.data.message.history && (response.error.code === "FEATURE_OFF" || isUnknownField(response.error))) {
+          return err({ code: "HISTORY_REFUSED", message: "Core does not take history now" });
+        }
         // A core older than the sender field, after a wrong deploy order or a rollback: the message waits for it instead of being rejected.
         if (validated.data.message.sentFromApp !== undefined && isUnknownField(response.error)) {
           return err({ code: "SERVICE_UNAVAILABLE", message: "Core does not know the sender field yet" });

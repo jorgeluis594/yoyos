@@ -19,7 +19,8 @@ export function createMessageChanges(): MessageChanges {
 
 /**
  * Notifies after the writes that change what a list shows: a stored batch, a send and a sync outcome.
- * markRetry only reschedules, so it does not change the list or the unsynced counter.
+ * markRetry only reschedules, so it does not change the list or the unsynced counter. The upload result of a history
+ * message changes nothing on screen, and thousands of them would reload the list without pause.
  */
 export function withChangeNotifications(store: MessageStore, changes: MessageChanges): MessageStore {
   return {
@@ -27,12 +28,12 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
     // One notification per batch that stored at least one message: the screens refresh once per batch, not per message.
     async saveInboxBatch(batch, placements, now) {
       const result = await store.saveInboxBatch(batch, placements, now);
-      if (result.success && result.data.stored + result.data.settled > 0) changes.notify();
+      if (result.success && result.data.stored + result.data.settled + result.data.promoted > 0) changes.notify();
       return result;
     },
     async saveResolved(resolved, dropped, placements, now) {
       const result = await store.saveResolved(resolved, dropped, placements, now);
-      if (result.success && result.data.stored > 0) changes.notify();
+      if (result.success && result.data.stored + result.data.promoted > 0) changes.notify();
       return result;
     },
     async insertOutgoing(message, now, link) {
@@ -55,9 +56,9 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
       if (result.success && result.data > 0) changes.notify();
       return result;
     },
-    async markSynced(id, coreMessageId, at) {
-      const result = await store.markSynced(id, coreMessageId, at);
-      if (result.success) changes.notify();
+    async markSynced(sent, coreMessageId, at) {
+      const result = await store.markSynced(sent, coreMessageId, at);
+      if (result.success && !sent.history) changes.notify();
       return result;
     },
     // The list and the chat header read the names, so they reload only when core's answer really changed one.
@@ -66,9 +67,9 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
       if (result.success && result.data) changes.notify();
       return result;
     },
-    async markRejected(id, code, at) {
-      const result = await store.markRejected(id, code, at);
-      if (result.success) changes.notify();
+    async markRejected(sent, code, at) {
+      const result = await store.markRejected(sent, code, at);
+      if (result.success && !sent.history) changes.notify();
       return result;
     },
   };

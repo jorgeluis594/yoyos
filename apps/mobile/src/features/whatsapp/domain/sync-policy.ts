@@ -14,6 +14,8 @@ export type SyncDecision =
   | Readonly<{ action: "cancel" }>
   /** Core does not know the uploaded image: forget its id so the next attempt uploads it again. */
   | Readonly<{ action: "reupload" }>
+  /** Core does not take history now: the message stays pending without an attempt, and new messages continue. */
+  | Readonly<{ action: "stop_history" }>
   | Readonly<{ action: "retry"; stopBatch: boolean }>;
 
 const blockingCodes = ["UNAUTHENTICATED", "COMPANY_REQUIRED", "INVALID_COMPANY", "SECURE_STORAGE_ERROR"];
@@ -21,6 +23,7 @@ const batchStoppingCodes = ["NETWORK_ERROR", "RATE_LIMITED"];
 
 export function classifyFailure(failure: SyncFailure): SyncDecision {
   if (failure.code === "OPERATION_CANCELLED") return { action: "cancel" };
+  if (failure.code === "HISTORY_REFUSED") return { action: "stop_history" };
   if (failure.code === "INVALID_MESSAGE") return { action: "reject", code: "INVALID_INPUT" };
   if (failure.code === "IMAGE_UNAVAILABLE") return { action: "reject", code: "IMAGE_UNAVAILABLE" };
   if (failure.code === "INVALID_IMAGE") return { action: "reject", code: "INVALID_INPUT" };

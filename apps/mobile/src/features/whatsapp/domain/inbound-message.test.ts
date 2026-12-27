@@ -14,7 +14,7 @@ const image = { mimeType: "image/jpeg", size: 10, reference: { messageId: "m", d
 test("maps a text message to text content with branded ids and direction", () => {
   expect(fromReceivedMessage(base)).toEqual({
     success: true,
-    data: { id: base.id, accountId: "1@lid", chatId: "2@lid", whatsappMessageId: "ABC", direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "hello" } },
+    data: { id: base.id, accountId: "1@lid", chatId: "2@lid", whatsappMessageId: "ABC", direction: "incoming", sentAt: new Date(1_700_000_000_000), content: { type: "text", text: "hello" }, history: false },
   });
 });
 
@@ -50,7 +50,7 @@ test("returns INVALID_ID when accountId or chatId is not a LID", () => {
 
 test("maps an unresolved message to branded ids and keeps the draft opaque", () => {
   const unresolved = { accountId: "1@lid", phoneId: "51999@s.whatsapp.net", whatsappMessageId: "ABC", draft: "wa-draft:v1:YWJj" };
-  expect(fromUnresolvedMessage(unresolved)).toEqual({ success: true, data: unresolved });
+  expect(fromUnresolvedMessage(unresolved)).toEqual({ success: true, data: { ...unresolved, history: false } });
   expect(fromUnresolvedMessage({ ...unresolved, phoneId: "2@lid" })).toMatchObject({ success: false, error: { code: "INVALID_ID" } });
   expect(fromUnresolvedMessage({ ...unresolved, draft: "nope" })).toMatchObject({ success: false, error: { code: "INVALID_ID" } });
   expect(fromUnresolvedMessage({ ...unresolved, whatsappMessageId: "" })).toMatchObject({ success: false, error: { code: "INVALID_ID" } });

@@ -56,10 +56,10 @@ function mapEntries(entries: readonly InboxEntry[]): Mapped {
   let skipped = 0;
   for (const entry of entries) {
     if (entry.kind === "message") {
-      const parsed = fromReceivedMessage(entry.message);
+      const parsed = fromReceivedMessage(entry.message, entry.history === true);
       if (parsed.success) messages.push(parsed.data); else skipped += 1;
     } else if (entry.kind === "unresolvedMessage") {
-      const parsed = fromUnresolvedMessage(entry.message);
+      const parsed = fromUnresolvedMessage(entry.message, entry.history === true);
       if (parsed.success) unresolved.push(parsed.data); else skipped += 1;
     } else if (entry.kind === "identityMappings") {
       const parsed = fromIdentityMappings(entry.accountId, entry.mappings);
@@ -99,7 +99,7 @@ export async function drainInbox(deps: DrainInboxDependencies): Promise<Result<D
   const saved = await deps.store.saveInboxBatch(batch, placements, deps.now());
   if (!saved.success) return failed("store", saved.error);
   // Right after the commit: a failed delete or resolution must not leave these messages waiting for another wake.
-  if (saved.data.pendingSync + saved.data.settled > 0) deps.wakeSync();
+  if (saved.data.pendingSync + saved.data.settled + saved.data.promoted > 0) deps.wakeSync();
 
   const deleted = await deps.inbox.deleteInboxEntries(entries.map((entry) => entry.sequence));
   if (!deleted.success) return failed("delete", deleted.error);

@@ -33,7 +33,7 @@ async function setup(respond: MessageApi["register"] = async () => ok({ status: 
   let sequence = 0;
   const worker = createSyncWorker({
     store, api, orderLinks: fakeOrders().orders, images: { downloadImage: async () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }), deleteDownloadedImage: async () => ok(undefined) },
-    uploadImage: async () => ok({ id: "00000000-0000-4000-8000-0000000000aa" }), session: () => current, now: () => new Date(clock), random: () => 0.5, schedule: () => () => undefined,
+    uploadImage: async () => ok({ id: "00000000-0000-4000-8000-0000000000aa" }), session: () => current, historyAllowed: () => true, now: () => new Date(clock), random: () => 0.5, schedule: () => () => undefined,
   });
   // One inbox entry drained on its own, like an `inboxChanged` after a live message.
   const receive = (received: { message: unknown }) => {
@@ -67,21 +67,21 @@ test("a message received offline is synced once the API recovers", async () => {
   let online = false;
   const ctx = await setup(async () => online ? ok({ status: "stored", messageId: "core-1" as CoreMessageId }) : err<TransportError>({ code: "NETWORK_ERROR", message: "offline" }));
   await ctx.receive(event());
-  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0 } });
+  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0, historySynced: 0, historyStopped: false } });
   expect(ctx.deleted).toHaveLength(1);
   const [offline] = await ctx.messages();
   expect(offline?.sync).toMatchObject({ state: "pending", attempts: 1 });
   online = true;
-  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 0 } });
+  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   ctx.advance(60_000);
-  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0 } });
+  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   ctx.database.close();
 });
 
 test("a message rejected by core is not retried", async () => {
   const ctx = await setup(async () => err<TransportError>({ code: "API_ERROR", message: "bad", http: { status: 400, body: {} } }));
   await ctx.receive(event());
-  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 1 } });
+  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 1, historySynced: 0, historyStopped: false } });
   ctx.advance(10 * 60_000);
   await ctx.worker.runOnce();
   expect(ctx.sent).toHaveLength(1);
@@ -191,7 +191,7 @@ test("an image with an empty caption is drained, rejected as invalid input and n
   expect(ctx.fake.deleted).toEqual([1]);
   expect(ctx.request.mock.calls.map(([path]) => path)).not.toContain("/api/messages");
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "rejected", code: "INVALID_INPUT" });
-  const pending = await ctx.runtime.store.nextPending(company, new Date(10 * 60_000 + 10_000), 20);
+  const pending = await ctx.runtime.store.nextPending(company, new Date(10 * 60_000 + 10_000), 20, "new");
   expect(pending).toEqual({ success: true, data: [] });
   ctx.database.close();
 });
@@ -204,7 +204,7 @@ test("a text over 64 KiB is stored, deleted and rejected without a request", asy
   expect(ctx.fake.deleted).toHaveLength(1);
   expect(ctx.request).not.toHaveBeenCalled();
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "rejected", code: "INVALID_INPUT" });
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   ctx.database.close();
 });
 
@@ -231,7 +231,7 @@ test("a retry survives a restart: a new worker schedules the remaining time and 
   ctx.receive(nativeMessage(1, { text: "hi" }), deliveryId("a"));
   await settle();
   ctx.runtime.setIdentity({ companyId: "c1", userId: "u1" });
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0, historySynced: 0, historyStopped: false } });
   ctx.advance(500);
 
   const restarted = ctx.create();
@@ -256,7 +256,7 @@ test("without network only one request is made per run and the timer keeps the b
   await settle();
   ctx.runtime.setIdentity({ companyId: "c1", userId: "u1" });
   ctx.timers.length = 0;
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0, historySynced: 0, historyStopped: false } });
   expect(ctx.request).toHaveBeenCalledTimes(1);
   expect(ctx.timers.at(-1)?.ms).toBe(2000);
   ctx.database.close();
@@ -308,7 +308,7 @@ beforeEach(() => {
 test("a received image is downloaded, uploaded and registered with its imageId", async () => {
   const ctx = await runtimeSetup(null, { handler: (path) => path === "/api/images" ? uploadedImage : undefined });
   await receiveImageOffline(ctx);
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   expect(paths(ctx)).toEqual(["/api/images", "/api/messages"]);
   expect(JSON.parse(String(ctx.request.mock.calls[1]?.[1]?.body)).message.content).toEqual({ type: "image", imageId: coreImageId });
   expect((await ctx.messages())[0]).toMatchObject({ coreImageId, sync: { state: "synced" } });
@@ -319,10 +319,10 @@ test("an image uploaded before a restart is registered without uploading again",
   let registrations = 0;
   const ctx = await runtimeSetup(null, { handler: (path) => path === "/api/images" ? uploadedImage : path === "/api/messages" && registrations++ === 0 ? offline() : undefined });
   await receiveImageOffline(ctx);
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0, historySynced: 0, historyStopped: false } });
   const restarted = ctx.create();
   ctx.advance(60_000);
-  expect(await restarted.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0 } });
+  expect(await restarted.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   expect(paths(ctx)).toEqual(["/api/images", "/api/messages", "/api/messages"]);
   ctx.database.close();
 });
@@ -332,10 +332,10 @@ test("a 404 on registration uploads the image again and then syncs", async () =>
   const notFound = () => err<TransportError>({ code: "API_ERROR", message: "missing", http: { status: 404, body: {} } });
   const ctx = await runtimeSetup(null, { handler: (path) => path === "/api/images" ? uploadedImage : path === "/api/messages" && registrations++ === 0 ? notFound() : undefined });
   await receiveImageOffline(ctx);
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0, historySynced: 0, historyStopped: false } });
   expect((await ctx.messages())[0]?.coreImageId).toBeNull();
   ctx.advance(60_000);
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   expect(paths(ctx)).toEqual(["/api/images", "/api/messages", "/api/images", "/api/messages"]);
   ctx.database.close();
 });
@@ -343,7 +343,7 @@ test("a 404 on registration uploads the image again and then syncs", async () =>
 test("an expired WhatsApp image is rejected and never registered", async () => {
   const ctx = await runtimeSetup(null, { download: () => err({ code: "IMAGE_UNAVAILABLE", message: "expired" }) });
   await receiveImageOffline(ctx);
-  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 1 } });
+  expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 1, historySynced: 0, historyStopped: false } });
   expect(ctx.request).not.toHaveBeenCalled();
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "rejected", code: "IMAGE_UNAVAILABLE" });
   ctx.database.close();
