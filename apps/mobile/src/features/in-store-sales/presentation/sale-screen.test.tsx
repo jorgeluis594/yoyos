@@ -13,6 +13,7 @@ const mockCatalog = jest.fn();
 const mockStock = jest.fn();
 const mockMethods = jest.fn();
 const mockConfirm = jest.fn();
+const mockRegister = jest.fn();
 const mockDispatch = jest.fn();
 let mockPermissions: readonly string[] = ["orders.sell"];
 let mockPreventing = false;
@@ -22,7 +23,7 @@ jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.re
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
   status: "ready", permissions: mockPermissions, features: ["in_store_sales"], company: { id: "company", country: "PE" }, user: { id: "seller", name: "Rosa" } } }) }));
 jest.mock("@mobile/features/cash-register/ui-composition", () => ({
-  readRegister: async () => ({ success: true, data: { status: "open", shift: { id: "shift" } } }), OpenRegisterForm: () => null }));
+  readRegister: (branchId: string | null) => mockRegister(branchId), OpenRegisterForm: () => null }));
 jest.mock("@mobile/features/tickets/ui-composition", () => ({ TicketAction: () => null }));
 jest.mock("../composition", () => ({ ...jest.requireActual("../testing/composition-mock"), saleApi: {
   catalog: (...args: unknown[]) => mockCatalog(...args),
@@ -47,7 +48,8 @@ beforeEach(() => {
   resetPlaces();
   appListeners.length = 0;
   mockPermissions = ["orders.sell"];
-  for (const mock of [mockCatalog, mockStock, mockMethods, mockConfirm, mockDispatch]) mock.mockReset();
+  for (const mock of [mockCatalog, mockStock, mockMethods, mockConfirm, mockDispatch, mockRegister]) mock.mockReset();
+  mockRegister.mockResolvedValue(ok({ status: "open", shift: { id: "shift" } }));
   mockCatalog.mockResolvedValue(catalogPart([bagProduct, poloProduct, soldOutProduct]));
   mockMethods.mockResolvedValue(ok([{ id: mockId(60), name: "Efectivo", kind: "cash" }]));
   mockStock.mockResolvedValue(ok([]));
@@ -117,15 +119,20 @@ test("leaving a sale with products asks first", async () => {
   expect(mockPreventing).toBe(false);
 });
 
-test("changing the branch reads its units and keeps the lines", async () => {
+test("changing the branch reads its register and units and keeps the lines", async () => {
   setPlaces([gamarra, surco]);
   mockPermissions = ["orders.sell", "branches.manage"];
   mockStock.mockResolvedValue(ok([{ variantId: bag.variantId, available: 0 }]));
+  // Each branch has its own register: the one of Surco is closed.
+  mockRegister.mockImplementation(async (branchId: string) => ok(branchId === surco.id ? { status: "closed" } : { status: "open", shift: { id: "shift" } }));
   const view = renderScreen();
   await addBag(view);
+  expect(chargeButton(view)).toBeEnabled();
   fireEvent.press(view.getByRole("button", { name: "Cambiar" }));
   await act(async () => { fireEvent.press(view.getByRole("button", { name: "Surco" })); });
 
+  expect(mockRegister).toHaveBeenLastCalledWith(surco.id);
+  expect(chargeButton(view)).toBeDisabled();
   expect(mockStock).toHaveBeenCalledWith(surco.id, [bag.variantId]);
   await waitFor(() => expect(mockCatalog).toHaveBeenLastCalledWith(expect.objectContaining({ branchId: surco.id }), expect.anything()));
   expect(view.getByText("1 producto")).toBeOnTheScreen();

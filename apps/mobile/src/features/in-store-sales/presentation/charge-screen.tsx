@@ -76,7 +76,7 @@ export function ChargeScreen() {
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View>
-          <ThemedText type="subtitle" accessibilityRole="header">{branch ? t("saleBranch.chargeIn", { branch }) : t("inStoreSale.charge.title", { total: money(total) })}</ThemedText>
+          <ThemedText type="subtitle" accessibilityRole="header">{branch ? t("inStoreSale.charge.titleIn", { branch }) : t("inStoreSale.charge.title", { total: money(total) })}</ThemedText>
           {branch ? <ThemedText type="title" style={styles.figures}>{money(total)}</ThemedText> : null}
           {customer ? <ThemedText type="small" themeColor="textSecondary">{customer.name}</ThemedText> : null}
         </View>

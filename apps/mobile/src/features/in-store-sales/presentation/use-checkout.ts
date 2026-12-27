@@ -183,7 +183,7 @@ export function useCheckout(sale: CheckoutSale) {
         return close(null);
       case "SELLER_NOT_IN_BRANCH":
         at.reloadOptions();
-        return close(t("saleBranch.sellerRefused", { name: at.seller.name }));
+        return close(t("inStoreSale.refused.sellerBranch", { name: at.seller.name }));
       case "SELLER_NOT_ACTIVE":
         at.chooseSeller(null);
         at.reloadOptions();

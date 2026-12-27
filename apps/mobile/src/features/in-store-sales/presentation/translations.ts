@@ -22,7 +22,7 @@ const es = {
       state: { open: "Caja abierta", closed: "Caja cerrada", unknown: "Caja" } },
     review: "Tienes un cobro por revisar.",
     charge: {
-      title: "Cobrar {{total}}", method: "Medio de cobro", amount: "Monto", received: "Recibido", change: "Vuelto", exact: "Exacto", back: "Volver a la venta",
+      title: "Cobrar {{total}}", titleIn: "Cobrar en {{branch}}", method: "Medio de cobro", amount: "Monto", received: "Recibido", change: "Vuelto", exact: "Exacto", back: "Volver a la venta",
       addRow: "Agregar otro medio", removeRow: "Quitar este pago", missing: "Faltan {{amount}}", over: "Sobran {{amount}}", emptyAmount: "Escribe el monto de cada pago.",
       confirm: "Confirmar cobro", charging: "Cobrando…", issuing: "Emitiendo comprobante…", loading: "Cargando…",
       invalidAmount: "Escribe un importe mayor a 0 con hasta 2 decimales.", shortReceived: "Lo recibido no cubre {{amount}}.",
@@ -34,7 +34,7 @@ const es = {
     refused: {
       notRecorded: "La venta no se registró. Cobra de nuevo.", totalChanged: "El total cambió a {{total}}. Revisa y cobra de nuevo.",
       stock: "No hay stock suficiente. Revisa la venta y cobra de nuevo.", variant: "Un producto ya no está disponible. Revisa la venta.",
-      method: "Ese medio de cobro ya no existe. Elige otro.", seller: "{{name}} ya no está activo. Elige otro vendedor.", invalid: "No se pudo cobrar. Revisa los datos de la venta.",
+      method: "Ese medio de cobro ya no existe. Elige otro.", seller: "{{name}} ya no está activo. Elige otro vendedor.", sellerBranch: "{{name}} no vende en esta sucursal. Elige otro vendedor.", invalid: "No se pudo cobrar. Revisa los datos de la venta.",
     },
     voucher: {
       label: "Comprobante", kinds: { sales_note: "Nota de venta", consumer: "Boleta", business: "Factura", none: "Sin comprobante" },
@@ -95,7 +95,7 @@ const ptBR: typeof es = {
       state: { open: "Caixa aberto", closed: "Caixa fechado", unknown: "Caixa" } },
     review: "Você tem uma cobrança para revisar.",
     charge: {
-      title: "Cobrar {{total}}", method: "Meio de cobrança", amount: "Valor", received: "Recebido", change: "Troco", exact: "Exato", back: "Voltar para a venda",
+      title: "Cobrar {{total}}", titleIn: "Cobrar em {{branch}}", method: "Meio de cobrança", amount: "Valor", received: "Recebido", change: "Troco", exact: "Exato", back: "Voltar para a venda",
       addRow: "Adicionar outro meio", removeRow: "Remover este pagamento", missing: "Faltam {{amount}}", over: "Sobram {{amount}}", emptyAmount: "Digite o valor de cada pagamento.",
       confirm: "Confirmar cobrança", charging: "Cobrando…", issuing: "Emitindo comprovante…", loading: "Carregando…",
       invalidAmount: "Digite um valor maior que 0 com até 2 casas decimais.", shortReceived: "O valor recebido não cobre {{amount}}.",
@@ -107,7 +107,7 @@ const ptBR: typeof es = {
     refused: {
       notRecorded: "A venda não foi registrada. Cobre novamente.", totalChanged: "O total mudou para {{total}}. Revise e cobre novamente.",
       stock: "Não há estoque suficiente. Revise a venda e cobre novamente.", variant: "Um produto não está mais disponível. Revise a venda.",
-      method: "Esse meio de cobrança não existe mais. Escolha outro.", seller: "{{name}} não está mais ativo. Escolha outro vendedor.", invalid: "Não foi possível cobrar. Revise os dados da venda.",
+      method: "Esse meio de cobrança não existe mais. Escolha outro.", seller: "{{name}} não está mais ativo. Escolha outro vendedor.", sellerBranch: "{{name}} não vende nesta filial. Escolha outro vendedor.", invalid: "Não foi possível cobrar. Revise os dados da venda.",
     },
     voucher: {
       label: "Comprovante", kinds: { sales_note: "Nota de venda", consumer: "Boleta", business: "Fatura", none: "Sem comprovante" },

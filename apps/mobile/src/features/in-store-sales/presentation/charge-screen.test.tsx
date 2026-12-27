@@ -4,7 +4,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { LeaveGuardProvider, useConfirmLeave } from "@mobile/components/leave-guard";
 import { ToastProvider } from "@mobile/components/ui/toast";
-import { resetPlaces } from "@mobile/features/branches/testing/places-mock";
+import { gamarra, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
 import { keptCharges, resetCharges, server } from "../testing/composition-mock";
 import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
 import { bagProduct, mockId } from "../testing/sale-fixtures";
@@ -336,4 +336,44 @@ test("the camera cannot be opened with the register closed", async () => {
   mockRegister.mockResolvedValue(open());
   await act(async () => { fireEvent.press(view.getByRole("button", { name: "Abrir caja" })); });
   expect(scan()).toBeEnabled();
+});
+
+test("a sale found on discard shows the change of the charge that was sent", async () => {
+  server.send.mockResolvedValue({ kind: "lost" });
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+  await openCharge(view);
+  fireEvent.changeText(view.getByLabelText("Recibido"), "100");
+  await confirm(view);
+  await waitFor(() => expect(view.getByText("La venta no se registró. Cobra de nuevo.")).toBeOnTheScreen());
+  // What is edited afterwards was never charged.
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: /^Cobrar S/ })); });
+  fireEvent.changeText(view.getByLabelText("Recibido"), "200");
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Volver a la venta" })); });
+
+  server.readSale.mockImplementation(async (orderId) => ({ kind: "found", sale: { orderId, number: 1042, total: { amount: 49, currency: "PEN" } } }));
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
+  expect(view.getByText(/51\.00/)).toBeOnTheScreen();
+  expect(view.queryByText(/151\.00/)).toBeNull();
+});
+
+test("a restored charge takes its branch again", async () => {
+  setPlaces([gamarra, surco]);
+  await keptCharges.keep({ companyId: "company", personId: "seller" }, keptChargeOf(0, { branch: { id: surco.id, name: surco.name } }));
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  server.send.mockImplementation(async (charge) => ({ kind: "recorded", sale: saleOf(charge) }));
+  const view = renderSale();
+  await view.findByLabelText("Recibido");
+  expect(await view.findByText("Cobrar en Surco")).toBeOnTheScreen();
+  await confirm(view);
+  expect(server.send.mock.calls[0][0].branch).toEqual({ id: surco.id, name: surco.name });
+});
+
+test("a seller refused by the branch is told by name", async () => {
+  server.send.mockResolvedValue({ kind: "refused", error: { code: "SELLER_NOT_IN_BRANCH" } });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  expect(view.getByText("Rosa no vende en esta sucursal. Elige otro vendedor.")).toBeOnTheScreen();
 });
