@@ -117,6 +117,13 @@ func (l linkedStore) GetManyLIDsForPNs(ctx context.Context, pns []types.JID) (ma
 	}
 	return s.GetManyLIDsForPNs(ctx, pns)
 }
+func (l linkedStore) LinkedAt(ctx context.Context) (int64, bool, error) {
+	s, err := l.current()
+	if err != nil {
+		return 0, false, err
+	}
+	return s.LinkedAt(ctx)
+}
 func (l linkedStore) CheckLIDMappings(ctx context.Context, mappings []store.LIDMapping) error {
 	s, err := l.current()
 	if err != nil {

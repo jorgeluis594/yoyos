@@ -7,10 +7,13 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
 	"yoyos-whatsapp/internal/history"
+	"yoyos-whatsapp/internal/protocolstore"
 )
 
 // historyReceiving is a receive path that also wants history.
@@ -82,5 +85,21 @@ func TestPermanentDownloadFailuresAreSeparatedFromNetworkFaults(t *testing.T) {
 		if permanent(err) {
 			t.Errorf("%v must stay transient", err)
 		}
+	}
+}
+
+func TestPairingAsksFor30Days(t *testing.T) {
+	device, err := protocolstore.NewFirstLinkDevice(reviewStorage{}, "gen", 1<<20, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := device.GetClientPayload()
+	var props waCompanionReg.DeviceProps
+	if err := proto.Unmarshal(payload.GetDevicePairingData().GetDeviceProps(), &props); err != nil {
+		t.Fatal(err)
+	}
+	config := props.GetHistorySyncConfig()
+	if config.GetRecentSyncDaysLimit() != 30 || config.GetFullSyncDaysLimit() != 30 {
+		t.Fatalf("days asked: %d %d", config.GetRecentSyncDaysLimit(), config.GetFullSyncDaysLimit())
 	}
 }

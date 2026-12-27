@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -13,6 +14,7 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
+	"yoyos-whatsapp/internal/normalization"
 	"yoyos-whatsapp/internal/protocolstore"
 )
 
@@ -35,6 +37,8 @@ type Store interface {
 	AdmitHistoryBatch(context.Context, protocolstore.HistoryBatch) error
 	HistoryAdmitted([32]byte) (bool, error)
 	GetManyLIDsForPNs(context.Context, []types.JID) (map[types.JID]types.JID, error)
+	// LinkedAt is the server second the session was linked at, when one is recorded.
+	LinkedAt(context.Context) (int64, bool, error)
 	CheckLIDMappings(context.Context, []store.LIDMapping) error
 	RecoveryBudget() int64
 	ReadHistoryCaptures(limit int) ([]protocolstore.Capture, error)
@@ -165,7 +169,7 @@ func (p *Processor) fail(err error) {
 }
 
 func (p *Processor) process(ctx context.Context, capture protocolstore.Capture) error {
-	notification, id, err := decodeCapture(capture)
+	notification, id, sentAt, err := decodeCapture(capture)
 	if err != nil {
 		return p.reject(capture, CodeInvalid)
 	}
@@ -182,7 +186,7 @@ func (p *Processor) process(ctx context.Context, capture protocolstore.Capture) 
 			return err
 		}
 	} else {
-		rejected, err := p.admit(ctx, capture, notification, marker)
+		rejected, err := p.admit(ctx, capture, sentAt, notification, marker)
 		if err != nil || rejected {
 			return err
 		}
@@ -214,8 +218,8 @@ func (p *Processor) settleOwed(ctx context.Context) error {
 
 // admit publishes the batch of a notification. rejected means the batch was refused for good
 // and its capture retired; a non-nil error means it stays captured for a later attempt.
-func (p *Processor) admit(ctx context.Context, capture protocolstore.Capture, notification *waE2E.HistorySyncNotification, marker [32]byte) (rejected bool, err error) {
-	history, prepared, err := p.build(ctx, notification)
+func (p *Processor) admit(ctx context.Context, capture protocolstore.Capture, sentAt int64, notification *waE2E.HistorySyncNotification, marker [32]byte) (rejected bool, err error) {
+	history, prepared, err := p.build(ctx, sentAt, notification)
 	if err != nil {
 		if code, refused := classify(err); refused {
 			return true, p.reject(capture, code)
@@ -264,13 +268,37 @@ func (p *Processor) admit(ctx context.Context, capture protocolstore.Capture, no
 	}
 }
 
+// historyWindowSeconds is how far before the link moment the history reaches: 30 days, inclusive.
+const historyWindowSeconds = 30 * 86_400
+
+// oldestAdmitted is the first second a message of the batch may have been sent in. It counts from
+// the link moment of the session; a capture made before that was recorded, whose own server time is
+// therefore earlier, counts from its own.
+func (p *Processor) oldestAdmitted(ctx context.Context, sentAt int64) (int64, error) {
+	linkedAt, found, err := p.store.LinkedAt(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if normalization.ValidTimestamp(time.Unix(sentAt, 0)) && (!found || sentAt < linkedAt) {
+		linkedAt, found = sentAt, true
+	}
+	if !found {
+		return 0, errors.Join(ErrInvalid, errors.New("batch without a link moment"))
+	}
+	return linkedAt - historyWindowSeconds, nil
+}
+
 // build downloads, parses and prepares one batch; the raw bytes are released before it returns.
-func (p *Processor) build(ctx context.Context, notification *waE2E.HistorySyncNotification) (*waHistorySync.HistorySync, Prepared, error) {
+func (p *Processor) build(ctx context.Context, sentAt int64, notification *waE2E.HistorySyncNotification) (*waHistorySync.HistorySync, Prepared, error) {
+	oldest, err := p.oldestAdmitted(ctx, sentAt)
+	if err != nil {
+		return nil, Prepared{}, err
+	}
 	raw, err := p.remote.Fetch(ctx, notification)
 	if err != nil {
 		return nil, Prepared{}, err
 	}
-	history, err := Decode(raw, p.limits)
+	history, err := Decode(raw, p.limits, oldest)
 	raw = nil
 	if err != nil {
 		return nil, Prepared{}, err
@@ -336,27 +364,29 @@ func isNetwork(err error) bool {
 	return !errors.As(err, &typed) && !errors.Is(err, store.ErrLocalStorage)
 }
 
-// decodeCapture reads the notification and the message ID back from a captured notification.
-func decodeCapture(capture protocolstore.Capture) (*waE2E.HistorySyncNotification, types.MessageID, error) {
+// decodeCapture reads the notification, the message ID and the server time back from a captured
+// notification.
+func decodeCapture(capture protocolstore.Capture) (*waE2E.HistorySyncNotification, types.MessageID, int64, error) {
 	infoJSON, plaintext, err := protocolstore.DecodeCapture(capture)
 	if err != nil {
-		return nil, "", ErrInvalid
+		return nil, "", 0, ErrInvalid
 	}
 	var head struct {
-		ID string `json:"id"`
+		ID               string `json:"id"`
+		TimestampSeconds int64  `json:"timestampSeconds"`
 	}
 	if json.Unmarshal([]byte(infoJSON), &head) != nil || head.ID == "" {
-		return nil, "", ErrInvalid
+		return nil, "", 0, ErrInvalid
 	}
 	var message waE2E.Message
 	if proto.Unmarshal(plaintext, &message) != nil {
-		return nil, "", ErrInvalid
+		return nil, "", 0, ErrInvalid
 	}
 	notification := message.GetProtocolMessage().GetHistorySyncNotification()
 	if notification == nil {
-		return nil, "", ErrInvalid
+		return nil, "", 0, ErrInvalid
 	}
-	return notification, types.MessageID(head.ID), nil
+	return notification, types.MessageID(head.ID), head.TimestampSeconds, nil
 }
 
 // markerOf identifies the batch a notification points at, independent of the message that

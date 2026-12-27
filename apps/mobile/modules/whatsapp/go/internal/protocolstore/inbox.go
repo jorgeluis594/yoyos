@@ -43,6 +43,8 @@ type messageEnvelope struct {
 	ContractVersion int             `json:"contractVersion"`
 	Kind            string          `json:"kind"`
 	Message         json.RawMessage `json:"message"`
+	// History marks a message WhatsApp delivered as history on linking; absent means new.
+	History bool `json:"history,omitempty"`
 }
 type mappingsEnvelope struct {
 	ContractVersion int           `json:"contractVersion"`
@@ -81,8 +83,8 @@ func DeliveryPayloads(accountID, chatID string, ids []string) ([]string, error) 
 }
 
 // MessagePayload wraps the JSON the identity classifier produced: a public message when the chat
-// LID is known, an unresolved message otherwise.
-func MessagePayload(resolved bool, message json.RawMessage) (string, error) {
+// LID is known, an unresolved message otherwise. history marks the messages of a history batch.
+func MessagePayload(resolved, history bool, message json.RawMessage) (string, error) {
 	kind := "unresolvedMessage"
 	if resolved {
 		kind = "message"
@@ -90,7 +92,7 @@ func MessagePayload(resolved bool, message json.RawMessage) (string, error) {
 	if len(message) == 0 || !json.Valid(message) {
 		return "", malformed("inbox message missing")
 	}
-	raw, err := json.Marshal(messageEnvelope{InboxContractVersion, kind, message})
+	raw, err := json.Marshal(messageEnvelope{InboxContractVersion, kind, message, history})
 	if err != nil {
 		return "", malformed("inbox message cannot be encoded")
 	}
