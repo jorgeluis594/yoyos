@@ -10,7 +10,7 @@ test("a code is looked up in the branch of the sale", async () => {
 });
 
 test("a refused or invalid answer is a failed lookup, never an unknown code", async () => {
-  const refused = jest.fn(async () => err({ message: "No", http: { status: 403, body: { code: "BRANCH_NOT_ALLOWED" } } }));
+  const refused = jest.fn(async () => err({ code: "API_ERROR" as const, message: "No", http: { status: 403, body: { code: "BRANCH_NOT_ALLOWED" } } }));
   expect(await createCodeApi(refused).find("a", null)).toMatchObject({ success: false, error: { code: "BRANCH_NOT_ALLOWED" } });
   const invalid = jest.fn(async () => ok({}));
   expect(await createCodeApi(invalid).find("a", null)).toMatchObject({ success: false, error: { code: "UNAVAILABLE" } });
