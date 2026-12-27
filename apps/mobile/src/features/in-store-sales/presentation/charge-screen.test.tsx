@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { LeaveGuardProvider, useConfirmLeave } from "@mobile/components/leave-guard";
+import { ToastProvider } from "@mobile/components/ui/toast";
 import { resetPlaces } from "@mobile/features/branches/testing/places-mock";
 import { keptCharges, resetCharges, server } from "../testing/composition-mock";
 import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
@@ -81,7 +82,7 @@ function Screens() {
   mockRouter.back.mockImplementation(() => setCharging(false));
   return <><SaleScreen />{charging ? <ChargeScreen /> : null}</>;
 }
-const renderSale = () => render(<LeaveGuardProvider><InStoreSaleProvider><Screens /></InStoreSaleProvider></LeaveGuardProvider>);
+const renderSale = () => render(<ToastProvider><LeaveGuardProvider><InStoreSaleProvider><Screens /></InStoreSaleProvider></LeaveGuardProvider></ToastProvider>);
 type View = ReturnType<typeof renderSale>;
 
 async function addBag(view: View) {
@@ -304,4 +305,24 @@ test("emptying after a lost answer holds the sale until the kept charge is settl
   const [first, next] = server.send.mock.calls.map(([charge]) => charge.attempt.orderId);
   expect(next).not.toBe(first);
   expect((await keptCharges.read({ companyId: "company", personId: "seller" }))?.orderId).toBe(next);
+});
+
+test("an older sale that turns out recorded is told while the new one is charged", async () => {
+  server.send.mockResolvedValueOnce({ kind: "lost" });
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+  await waitFor(() => expect(view.getByText("La venta no se registró. Cobra de nuevo.")).toBeOnTheScreen());
+  // Thrown away while it cannot be read: the charge stays on the phone.
+  server.readSale.mockResolvedValue({ kind: "unreadable", reason: "no_answer" });
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
+
+  server.readSale.mockImplementation(async (orderId) => ({ kind: "found", sale: { orderId, number: 1041, total: { amount: 49, currency: "PEN" } } }));
+  server.send.mockImplementation(async (charge) => ({ kind: "recorded", sale: saleOf(charge) }));
+  await openCharge(view);
+  await confirm(view);
+  expect(view.getByText("La venta anterior sí se registró: #1041.")).toBeOnTheScreen();
+  expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
 });

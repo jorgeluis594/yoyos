@@ -198,3 +198,13 @@ test("leaving while a refusal is checked keeps the charge", async () => {
   expect(await chargeSale(charge, access, deps, { signal: controller.signal })).toEqual({ kind: "unverified", reason: "no_answer" });
   expect(await store.read(access)).not.toBeNull();
 });
+
+test("an older sale found recorded is told without moving the progress of the new one", async () => {
+  const older = keptChargeOf(1);
+  const { deps, store } = setup({ send: { kind: "refused", error: { code: "RATE_LIMITED" } }, reads: [{ kind: "found", sale: saleOf(older, 1041) }] });
+  await store.keep(access, older);
+  const progress = { onIssuing: jest.fn(), onEarlierRecorded: jest.fn() };
+  await chargeSale(charge, access, deps, progress);
+  expect(progress.onEarlierRecorded).toHaveBeenCalledWith(saleOf(older, 1041));
+  expect(progress.onIssuing).not.toHaveBeenCalled();
+});

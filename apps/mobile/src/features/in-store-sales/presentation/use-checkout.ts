@@ -7,6 +7,7 @@ import { saleReducer, type SaleLine } from "@shared/in-store-sale-lines";
 import type { ChargedSale, SaleVoucher, VoucherIssue, VoucherOptions } from "@shared/in-store-sale";
 import { prefilled, untouchedVoucher, voucherKindOf, voucherRequestOf, type VoucherCustomer, type VoucherInput, type VoucherKind } from "@shared/in-store-voucher";
 import type { Money } from "@shared/money";
+import { useToast } from "@mobile/components/ui/toast";
 import { useMoney } from "@mobile/features/in-store-sales/presentation/money";
 import { chargeSale, verifyCharge, type ChargeDependencies, type ChargeProgress } from "@mobile/features/in-store-sales/application/charge-sale";
 import { discardCharge, resumeCharge } from "@mobile/features/in-store-sales/application/resume-charge";
@@ -53,6 +54,7 @@ const inDoubtSteps: readonly ChargeState["step"][] = ["charging", "verifying", "
 export function useCheckout(sale: CheckoutSale) {
   const { t } = useTranslation();
   const money = useMoney();
+  const toast = useToast();
   const live = useRef(sale);
   useEffect(() => { live.current = sale; });
 
@@ -227,6 +229,7 @@ export function useCheckout(sale: CheckoutSale) {
     signal: running.current.signal,
     onVerifying: () => dispatch({ type: "lost" }),
     onIssuing: (recorded) => record(recorded, kept()),
+    onEarlierRecorded: ({ number }) => toast({ message: t("inStoreSale.charge.earlierRecorded", { number }) }),
   });
 
   const confirm = async () => {

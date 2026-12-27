@@ -28,6 +28,8 @@ export type ChargeProgress = Readonly<{
   onVerifying?: () => void;
   /** The sale is recorded and its voucher is about to be requested. */
   onIssuing?: (sale: ChargedSale) => void;
+  /** A charge kept from before, thought not to be a sale, turns out recorded: it is not the one being charged. */
+  onEarlierRecorded?: (sale: ChargedSale) => void;
   /** The person left: nothing more is asked and what is kept stays. */
   signal?: AbortSignal | undefined;
 }>;
@@ -84,7 +86,11 @@ export async function chargeSale(input: KeptCharge, access: ChargeAccess, deps: 
   if (earlier && earlier.orderId !== input.attempt.orderId) {
     const old = await deps.readSale(earlier.orderId);
     if (old.kind === "unreadable") return { kind: "not_sent" };
-    if (old.kind === "found") await finishCharge(deps, access, old.sale, earlier);
+    if (old.kind === "found") {
+      progress.onEarlierRecorded?.(old.sale);
+      // Without `progress`: its voucher and its end do not touch the sale on screen.
+      await finishCharge(deps, access, old.sale, earlier);
+    }
   }
   // A charge of these ids still kept means that an earlier sending of them had no answer: a refusal would have deleted it.
   const unanswered = earlier?.orderId === input.attempt.orderId;

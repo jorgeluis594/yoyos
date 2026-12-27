@@ -314,6 +314,7 @@ So the change shown is that of the charge that was recorded, also when the selle
 
 | Situation | Decision |
 | --- | --- |
+| Charging another sale while an older charge is kept | It is read first. Found, its voucher and `forget` as in steps 8 and 9, and a toast says «La venta anterior sí se registró: #1041.»; the new sale goes on. Unreadable: «not sent», and it stays kept |
 | Refused by Yoyos | Nothing stays kept. Lines, rows and ids stay on screen while the app is open; closing it loses the sale |
 | Verified as not recorded | Lines, rows and ids stay, and the charge stays kept. Confirming again uses the same ids and overwrites it |
 | The register changed meanwhile | The new request carries the open `shiftId` of now, with the same ids |

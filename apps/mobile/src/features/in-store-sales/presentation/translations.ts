@@ -29,6 +29,7 @@ const es = {
       loadingMethods: "Cargando medios de cobro…", methodsFailed: "No pudimos cargar los medios de cobro.",
       verifying: "No sabemos si la venta se registró. Verificando…", unverified: "No sabemos si la venta se registró.", checkAgain: "Verificar de nuevo",
       notSent: "No se pudo cobrar. Revisa tu conexión e inténtalo de nuevo.", cannotKeep: "No pudimos preparar el cobro en este teléfono. Inténtalo de nuevo.",
+      earlierRecorded: "La venta anterior sí se registró: #{{number}}.",
     },
     refused: {
       notRecorded: "La venta no se registró. Cobra de nuevo.", totalChanged: "El total cambió a {{total}}. Revisa y cobra de nuevo.",
@@ -101,6 +102,7 @@ const ptBR: typeof es = {
       loadingMethods: "Carregando meios de cobrança…", methodsFailed: "Não foi possível carregar os meios de cobrança.",
       verifying: "Não sabemos se a venda foi registrada. Verificando…", unverified: "Não sabemos se a venda foi registrada.", checkAgain: "Verificar novamente",
       notSent: "Não foi possível cobrar. Verifique sua conexão e tente novamente.", cannotKeep: "Não foi possível preparar a cobrança neste telefone. Tente novamente.",
+      earlierRecorded: "A venda anterior foi registrada: #{{number}}.",
     },
     refused: {
       notRecorded: "A venda não foi registrada. Cobre novamente.", totalChanged: "O total mudou para {{total}}. Revise e cobre novamente.",
