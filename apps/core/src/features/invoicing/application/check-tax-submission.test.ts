@@ -14,7 +14,7 @@ const t0 = new Date("2026-12-01T15:00:00Z");
 const minute = 60_000;
 const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
 const saleDocumentId = "00000000-0000-4000-8000-000000000001" as SaleDocumentId;
-const base = { saleDocumentId, companyId: "company-1" as never, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null,
+const base = { saleDocumentId, companyId: "company-1" as never, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null, failureReason: null,
   document: { id: saleDocumentId, orderId: "order-1" as OrderId, kind: "consumer" as const, series: "B001" as Series, number: 125 as DocumentNumber, requestedAt: t0, totals, pdfSource: "own" as const } };
 const queued = (overrides: Partial<QueuedTaxSubmission> = {}): QueuedTaxSubmission => ({ ...(startTaxSubmission(base, t0).submission as QueuedTaxSubmission), ...overrides });
 const unconfirmedAt = (now: Date): UnconfirmedTaxSubmission => ({ ...queued(), status: "unconfirmed", lastSentAt: t0, unconfirmedAt: now, nextCheckAt: now });

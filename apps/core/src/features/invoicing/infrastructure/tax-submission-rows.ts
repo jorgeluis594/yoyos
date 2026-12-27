@@ -4,7 +4,7 @@ import { err, ok } from "@shared/functional";
 import { isCurrency } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
-import type { ProviderRecord, SubmittedDocument, TaxAuthorityAnswer, TaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
+import { submissionFailureReasons, type ProviderRecord, type SubmittedDocument, type TaxAuthorityAnswer, type TaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
 import { pdfSources, taxDocumentKinds, type DocumentNumber, type SaleDocumentId, type Series } from "@core/src/features/invoicing/domain/sale-document";
 import type { InvalidStoredData } from "@core/src/features/invoicing/application/seller-access";
 import { totalsOf } from "@core/src/features/invoicing/infrastructure/sale-document-rows";
@@ -29,13 +29,13 @@ export function taxAuthorityOf(status: string | null, code: string | null, descr
 export type TaxSubmissionColumns = Readonly<{
   saleDocumentId: string; companyId: string; status: string; issuedAt: Date | null; unconfirmedAt: Date | null; rejectedAt: Date | null; amountsCheck: string | null; nextCheckAt: Date | null;
   xmlStoredAt: Date | null; lastSentAt: Date | null; overdueLoggedAt: Date | null; provider: unknown; taxAuthorityStatus: string | null; taxAuthorityCode: string | null;
-  taxAuthorityDescription: string | null; rejectionReason: string | null; providerMessage: string | null;
+  taxAuthorityDescription: string | null; rejectionReason: string | null; providerMessage: string | null; failureReason: string | null;
   orderId: string; kind: string; series: string; number: bigint | number; requestedAt: Date; pdfSource: string; taxableAmount: unknown; taxAmount: unknown; totalAmount: unknown; currency: string;
 }>;
 
 /** The submission's columns and the document's columns a send or a check needs; never the document snapshot. Aliases `s` (submission) and `d` (document). */
 export const joinedColumns = Prisma.sql`s."saleDocumentId", s."companyId", s.status, s."issuedAt", s."unconfirmedAt", s."rejectedAt", s."amountsCheck", s."nextCheckAt", s."xmlStoredAt", s."lastSentAt",
-  s."overdueLoggedAt", s.provider, s."taxAuthorityStatus", s."taxAuthorityCode", s."taxAuthorityDescription", s."rejectionReason", s."providerMessage",
+  s."overdueLoggedAt", s.provider, s."taxAuthorityStatus", s."taxAuthorityCode", s."taxAuthorityDescription", s."rejectionReason", s."providerMessage", s."failureReason",
   d."orderId", d.kind, d.series, d.number, d."requestedAt", d."pdfSource", d."taxableAmount", d."taxAmount", d."totalAmount", d.currency`;
 
 export const rejectionReasons = ["provider_rejected", "duplicate_number", "tax_authority_rejected", "not_registered"] as const;
@@ -48,10 +48,11 @@ export function taxSubmissionFromRow(row: TaxSubmissionColumns): Result<TaxSubmi
   const amountsCheck = row.amountsCheck === null ? null : checks.find((check) => check === row.amountsCheck) ?? "invalid";
   const pdfSource = pdfSources.find((candidate) => candidate === row.pdfSource);
   const totals = currency ? totalsOf(row, currency) : null;
-  if (!kind || !currency || !totals || amountsCheck === "invalid" || !pdfSource) return invalid("Invalid stored tax submission");
+  const failureReason = row.failureReason === null ? null : submissionFailureReasons.find((reason) => reason === row.failureReason) ?? "invalid";
+  if (!kind || !currency || !totals || amountsCheck === "invalid" || !pdfSource || failureReason === "invalid") return invalid("Invalid stored tax submission");
   const document: SubmittedDocument = { id: row.saleDocumentId as SaleDocumentId, orderId: row.orderId as OrderId, kind, series: row.series as Series, number: Number(row.number) as DocumentNumber,
     requestedAt: row.requestedAt, totals, pdfSource };
-  const base = { saleDocumentId: row.saleDocumentId as SaleDocumentId, companyId: row.companyId as CompanyId, document, amountsCheck, nextCheckAt: row.nextCheckAt, lastSentAt: row.lastSentAt, overdueLoggedAt: row.overdueLoggedAt };
+  const base = { saleDocumentId: row.saleDocumentId as SaleDocumentId, companyId: row.companyId as CompanyId, document, amountsCheck, nextCheckAt: row.nextCheckAt, lastSentAt: row.lastSentAt, overdueLoggedAt: row.overdueLoggedAt, failureReason };
   switch (row.status) {
     case "queued": return ok({ ...base, status: "queued" });
     case "unconfirmed": return row.unconfirmedAt ? ok({ ...base, status: "unconfirmed", unconfirmedAt: row.unconfirmedAt }) : invalid("Invalid stored tax submission");
@@ -74,7 +75,7 @@ export function taxSubmissionFromRow(row: TaxSubmissionColumns): Result<TaxSubmi
 export function outcomeColumns(submission: TaxSubmission) {
   const taxAuthority = submission.status === "issued" ? { taxAuthorityStatus: submission.taxAuthority.kind, taxAuthorityCode: submission.taxAuthority.code, taxAuthorityDescription: submission.taxAuthority.description } : {};
   return {
-    status: submission.status, nextCheckAt: submission.nextCheckAt, checkClaimedUntil: null, lastSentAt: submission.lastSentAt, overdueLoggedAt: submission.overdueLoggedAt, amountsCheck: submission.amountsCheck,
+    status: submission.status, nextCheckAt: submission.nextCheckAt, checkClaimedUntil: null, lastSentAt: submission.lastSentAt, overdueLoggedAt: submission.overdueLoggedAt, amountsCheck: submission.amountsCheck, failureReason: submission.failureReason,
     ...submission.status === "issued" ? { issuedAt: submission.issuedAt, provider: providerJson(submission.provider), xmlStoredAt: submission.xmlStoredAt } : {},
     ...submission.status === "unconfirmed" ? { unconfirmedAt: submission.unconfirmedAt } : {},
     ...submission.status === "rejected" ? { rejectedAt: submission.rejectedAt, rejectionReason: submission.reason, providerMessage: submission.providerMessage, provider: providerJson(submission.provider) } : {},

@@ -1716,9 +1716,27 @@ model TaxSubmission {
   lastSentAt              DateTime?         @db.Timestamptz(3)
   /// Set once when the 24-hour error log was written, so it is not repeated.
   overdueLoggedAt         DateTime?         @db.Timestamptz(3)
+  /// Why the last send or lookup gave no verdict; null while a send runs and once there is a verdict.
+  failureReason           String?
   xml                     TaxSubmissionXml?
+  alerts                  TaxSubmissionAlert[]
 
   @@unique([companyId, saleDocumentId])
+}
+
+/// One email to the founder per document and problem. The partial indexes, the CHECKs, the RLS policy and the function
+/// `invoicing_companies_with_due_alerts` exist only in the migration SQL.
+model TaxSubmissionAlert {
+  companyId      String        @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  saleDocumentId String        @db.Uuid
+  problem        String
+  reason         String
+  startedAt      DateTime      @db.Timestamptz(3)
+  status         String
+  attempts       Int           @default(0)
+  taxSubmission  TaxSubmission @relation(fields: [companyId, saleDocumentId], references: [companyId, saleDocumentId], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([companyId, saleDocumentId, problem])
 }
 
 /// Inserted once and never updated or deleted: it is a fiscal record.

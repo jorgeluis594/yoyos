@@ -14,8 +14,16 @@ export type RejectionReason = "provider_rejected" | "duplicate_number" | "tax_au
 
 /** What a submission needs from its document: read with it in the same statement, never written by a transition. */
 export type SubmittedDocument = Readonly<{ id: SaleDocumentId; orderId: OrderId; kind: TaxDocumentKind; series: Series; number: DocumentNumber; requestedAt: Date; totals: TaxTotals; pdfSource: PdfSource }>;
+/** Why the last send or lookup gave no verdict. Null while a send runs and once there is a verdict. */
+export const submissionFailureReasons = [
+  "no_response", "error_response", "other_number", "number_taken",   // unconfirmed
+  "access_refused", "access_unreadable", "no_connection",            // queued
+  "not_recorded",                                                     // from before this was stored
+] as const;
+export type SubmissionFailureReason = (typeof submissionFailureReasons)[number];
+
 type TaxSubmissionBase = Readonly<{ saleDocumentId: SaleDocumentId; companyId: CompanyId; document: SubmittedDocument; amountsCheck: AmountsCheck | null;
-  nextCheckAt: Date | null; lastSentAt: Date | null; overdueLoggedAt: Date | null }>;
+  nextCheckAt: Date | null; lastSentAt: Date | null; overdueLoggedAt: Date | null; failureReason: SubmissionFailureReason | null }>;
 /** Stored in Yoyos and not yet at the provider (or certainly not received by it). The row is the outbox of the background send. */
 export type QueuedTaxSubmission = TaxSubmissionBase & Readonly<{ status: "queued" }>;
 export type UnconfirmedTaxSubmission = TaxSubmissionBase & Readonly<{ status: "unconfirmed"; unconfirmedAt: Date }>;
@@ -109,7 +117,7 @@ export type NewTaxSubmission = Readonly<{ companyId: CompanyId; document: Omit<S
 /** A new document is stored queued, due at once (the row is the outbox), never sent, and prints Yoyos's own PDF. */
 export function startTaxSubmission(input: NewTaxSubmission, requestedAt: Date): TaxSubmissionTransition {
   const submission: QueuedTaxSubmission = { saleDocumentId: input.document.id, companyId: input.companyId, document: { ...input.document, requestedAt, pdfSource: "own" },
-    status: "queued", amountsCheck: null, nextCheckAt: requestedAt, lastSentAt: null, overdueLoggedAt: null };
+    status: "queued", amountsCheck: null, nextCheckAt: requestedAt, lastSentAt: null, overdueLoggedAt: null, failureReason: null };
   return { submission, lock: lockFor(submission) };
 }
 
@@ -124,7 +132,8 @@ function transition(submission: TaxSubmission): Result<TaxSubmissionTransition, 
 /** The fields every status shares, so a transition never carries the previous status's fields along. */
 function baseOf(submission: TaxSubmission): TaxSubmissionBase {
   const { saleDocumentId, companyId, document, amountsCheck, lastSentAt, overdueLoggedAt } = submission;
-  return { saleDocumentId, companyId, document, amountsCheck, nextCheckAt: null, lastSentAt, overdueLoggedAt };
+  // The reason is not carried along: only a transition that ends without a verdict sets one.
+  return { saleDocumentId, companyId, document, amountsCheck, nextCheckAt: null, lastSentAt, overdueLoggedAt, failureReason: null };
 }
 
 function withNextCheck<R extends TaxSubmission>(submission: R, now: Date, cadence: Cadence): R {

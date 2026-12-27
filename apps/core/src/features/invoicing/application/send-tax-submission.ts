@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
-import { applySendOutcome, changesLock, lockFor, noteOverdue, startSending, type Cadence, type IssuedTaxSubmission, type QueuedTaxSubmission, type TaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
+import { applySendOutcome, changesLock, lockFor, noteOverdue, startSending, type Cadence, type IssuedTaxSubmission, type QueuedTaxSubmission, type SubmissionFailureReason, type TaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
 import { storeXml, type CheckTaxSubmissionDeps, type CheckSummary } from "@core/src/features/invoicing/application/check-tax-submission";
 import type { InvoicingLog, NotSentStage, SendOutcome, UnconfirmedStage } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
@@ -75,7 +75,7 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
     await deps.deferCheck(submission.saleDocumentId, new Date(decided.getTime() + deps.limits.lockedDeferMs));
     return ok({ submission: sending, kind: "deferred" });
   }
-  const overdue = noteOverdue(moved.data.submission, decided, deps.limits.overdueAfterMs);
+  const overdue = noteOverdue(withFailureReason(moved.data.submission, lastStage(outcome, previousSentAt)), decided, deps.limits.overdueAfterMs);
   const next = overdue.submission;
 
   const needsOrder = changesLock(sending, next);
@@ -115,6 +115,17 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
 function skipped(submission: QueuedTaxSubmission, identity: Identity, trigger: SendTrigger, deps: SendTaxSubmissionDeps): Result<CheckSummary, never> {
   deps.log.info({ event: "tax_submission_send_skipped", companyId: identity.companyId, saleDocumentId: identity.saleDocumentId, trigger, reason: "not_queued" }, "tax_submission_send_skipped");
   return ok({ submission, kind: "unchanged" });
+}
+
+/** What is stored for each stage of a send that gave no verdict. */
+const failureReasons: Readonly<Record<UnconfirmedStage | NotSentStage, SubmissionFailureReason>> = {
+  deadline: "no_response", connection_cut: "no_response", token_unreadable: "access_unreadable", http_status: "error_response", unreadable_body: "error_response",
+  number_mismatch: "other_number", duplicate_on_resend: "number_taken", token_refused: "access_refused", unreadable_token: "access_unreadable", connection: "no_connection",
+};
+
+/** A send that left the document queued or unconfirmed keeps why; a verdict keeps none. */
+function withFailureReason(submission: TaxSubmission, stage: UnconfirmedStage | NotSentStage | null): TaxSubmission {
+  return (submission.status === "queued" || submission.status === "unconfirmed") && stage ? { ...submission, failureReason: failureReasons[stage] } : submission;
 }
 
 /** The stage the log names for a send that left the document queued or unconfirmed. */
