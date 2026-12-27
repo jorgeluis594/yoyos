@@ -193,14 +193,22 @@ func TestABatchWhoseLast30DaysDoNotFitIsRefusedWithRecoveryBufferFull(t *testing
 }
 
 func TestAnUnreadableOldMessageDoesNotFailTheBatch(t *testing.T) {
+	unreadableAt := func(at int64) *waHistorySync.HistorySync {
+		broken := textMessage("broken", "501@lid", uint64(at), "x")
+		broken.Message.Key.FromMe = proto.Bool(true)
+		broken.Message.OriginalSelfAuthorUserJIDString = proto.String("a:b:c@s.whatsapp.net")
+		return batchOf(conversationOf("501@lid", broken, textMessage("fine", "501@lid", capturedAt, "hi")))
+	}
 	h, n := startHistoryLife(t, bigBuffer)
-	unreadable := textMessage("broken", "501@lid", capturedAt-61*day, "x")
-	unreadable.Message.Key.RemoteJID = proto.String("a:b:c@s.whatsapp.net")
-	unreadable.Message.Key.Participant = proto.String("a:b:c@s.whatsapp.net")
-	unreadable.Message.Key.ID = nil
-	h.admit(t, "batch", capturedAt, batchOf(conversationOf("501@lid", unreadable, textMessage("fine", "501@lid", capturedAt, "hi"))))
+	h.admit(t, "old", capturedAt, unreadableAt(capturedAt-61*day))
 	if got := idsOf(t, n); got != "fine" {
 		t.Fatalf("kept %q", got)
+	}
+	// the same message inside the cut refuses its batch
+	inside, stored := startHistoryLife(t, bigBuffer)
+	inside.admit(t, "recent", capturedAt, unreadableAt(capturedAt))
+	if messages, _ := stored.historyEntries(); messages != 0 || len(inside.rejected) != 1 {
+		t.Fatalf("%d entries, %d rejections", messages, len(inside.rejected))
 	}
 }
 
