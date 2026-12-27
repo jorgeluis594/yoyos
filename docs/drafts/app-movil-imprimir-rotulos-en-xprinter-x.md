@@ -1,6 +1,6 @@
 # Dispatch labels on Xprinter XP-420B and TPL TD402S on mobile: product definition
 
-**Status:** draft with one open question, 26/12/2026. The mobile app already prints dispatch labels on the Brother QL-810W from Android. This draft complements [dispatch-preparation.md](../dispatch-preparation.md) and touches the printing notes of [products.md](../products.md). Todoist task: [6jGMcjfGc7Mm6H9V](https://app.todoist.com/app/task/6jGMcjfGc7Mm6H9V).
+**Status:** draft without open questions, pending round 2 of the product gate, 26/12/2026. The mobile app already prints dispatch labels on the Brother QL-810W from Android. This draft complements [dispatch-preparation.md](../dispatch-preparation.md) and touches the printing notes of [products.md](../products.md). Todoist task: [6jGMcjfGc7Mm6H9V](https://app.todoist.com/app/task/6jGMcjfGc7Mm6H9V).
 
 ## Problem and situation
 
@@ -18,7 +18,7 @@ Hypothesis: sellers who own one of these printers stop opening the web panel to 
 | --- | --- | --- |
 | Seller preparing packages with an Android phone | Print on the cheap printer over Bluetooth or the home network | Android app |
 | Seller preparing packages with an iPhone | Print on the cheap printer over the home network | iPhone app |
-| Seller who already uses the Brother QL-810W | Notice no change | Android app |
+| Seller who already uses the Brother QL-810W | Keep printing the same way, without setting it up again | Android app |
 
 ## First-version scope
 
@@ -55,9 +55,10 @@ Usual path, printer already chosen:
 
 First time:
 
-1. In the review, the seller taps **Elegir impresora**. Only then does the phone ask for the permissions the search needs.
+1. In the review, the seller taps **Elegir impresora**, or **Imprimir 12 rótulos**, which without a printer opens the same chooser and sends nothing. Only then does the phone ask for the permissions the search needs.
 2. The list shows the printers found, each with its name and connection.
-3. The seller taps one. It is remembered on this phone and the review stays open with the same orders.
+3. The seller taps one. If it is a Bluetooth printer, the app connects to it now and, if Android asks to pair it, the seller accepts. The printer is remembered on this phone.
+4. The review is back with the same orders, now checked against that printer's paper and with its paper notice. Nothing has been sent; the seller taps **Imprimir**.
 
 Alternative paths:
 
@@ -67,7 +68,7 @@ Alternative paths:
 
 ## Screens
 
-**Impresora de etiquetas (printer chooser):** opens from the review, the product print sheet, a failed print and the printer icon in Productos, now also on iPhone.
+**Impresora de etiquetas (printer chooser):** opens from the review, a stopped batch and, on Android, also from the product print sheet, a failed product label and the printer icon in Productos.
 
 - One list with every printer found. Each row has the name and, below it, the connection:
 
@@ -81,25 +82,38 @@ Alternative paths:
 - A printer reachable by both Bluetooth and network appears once per connection. The seller chooses the connection by choosing the row.
 - The current printer is shown above the list with its connection.
 - Two printers of the same model over Bluetooth also show the last characters of their Bluetooth address, so that they can be told apart.
-- Choosing «Impresora sin identificar» asks once: «¿Es una Xprinter XP-420B o una TPL TD402S? En otra impresora el rótulo saldrá mal.» with **Usar esta impresora** and **Elegir otra**.
+- Choosing «Impresora sin identificar» asks once: «¿Es una Xprinter XP-420B o una TPL TD402S? En otra impresora el rótulo saldrá mal.» with **Usar esta impresora** and **Elegir otra**. Once accepted, its name everywhere is «Impresora de etiquetas», with the same connection line.
 - **Buscar de nuevo** repeats the search. **Escribir dirección IP** is always visible, also while searching.
 - Printers found by one search stay visible when another search fails: a denied Bluetooth permission does not hide the network printers or the Brother.
+- If Bluetooth and network both have a problem, both messages show, Bluetooth first.
+- The current messages for a saved printer that cannot be read, a Brother that does not report its identity and a denied local network permission stay. They no longer hide the printers found.
+- Each printer is a row of the existing list component. A screen reader announces its name, connection and whether it is the current one, and announces the search result and errors when they appear.
+
+**Connecting to a chosen Bluetooth printer (Android):** choosing the row connects to the printer without printing anything. The row shows «Conectando…» and the others are disabled. If Android asks to pair the printer, its own dialog appears at this moment, not on the first label.
+
+| Outcome | What happens |
+| --- | --- |
+| Connected, with or without pairing | The printer becomes the chosen one and is saved |
+| Pairing rejected or failed, wrong code, or no response | «No se pudo conectar con la impresora. Revisa que esté encendida y cerca, y acepta la vinculación si el teléfono la pide.» The printer is not saved, the previous one stays chosen, and the chooser remains open to try again |
+| The seller closes the chooser while connecting | The printer is not saved |
+
+If the pairing is later removed in the phone's settings, the next label is «No enviado» with that same message.
 
 | State | Text |
 | --- | --- |
 | Searching | «Buscando impresoras…» |
-| None found | «No se encontraron impresoras. Revisa que esté encendida y en la misma red Wi-Fi que este teléfono.» On Android it adds «o cerca, si usas Bluetooth» |
-| None found on iPhone | The same text plus «Revisa también que Yoyos tenga permiso de red local.» with **Abrir ajustes** |
+| None found | iPhone: «No se encontraron impresoras. Revisa que esté encendida y en la misma red que este teléfono.» Android: «No se encontraron impresoras. Revisa que esté encendida, y cerca o en la misma red que este teléfono.» |
+| None found on iPhone, addition | After its text, «Revisa también que Yoyos tenga permiso de red local.» with **Abrir ajustes** |
 | Bluetooth permission denied | «Permite el Bluetooth para encontrar impresoras cercanas.» with **Abrir ajustes** |
 | Bluetooth off | «Activa el Bluetooth para encontrar impresoras cercanas.» |
-| Phone without Wi-Fi | «Conéctate al Wi-Fi de la impresora para buscarla en la red.» |
+| Phone without Wi-Fi | «Conecta este teléfono al Wi-Fi de tu casa o local para buscar impresoras en la red.» |
 | Search failed | «No se pudieron buscar impresoras.» with **Buscar de nuevo** |
 
 The iPhone does not always tell the app that the local network permission was denied. For that reason the text asks the seller to check it and does not state that it was denied.
 
 On Android versions that require the location permission to search for Bluetooth devices, the denied text is «Android pide el permiso de ubicación para encontrar impresoras Bluetooth. Yoyos no guarda tu ubicación.» with **Abrir ajustes**.
 
-**Escribir dirección IP:** one field, «Dirección IP de la impresora», with a numeric keyboard, and **Usar esta impresora**. It is for the new printers only.
+**Escribir dirección IP:** one field, «Dirección IP de la impresora», and **Usar esta impresora**. The keyboard shows digits and always allows typing a dot; a typed comma counts as a dot. It is for the new printers only.
 
 | Case | What the seller sees |
 | --- | --- |
@@ -112,19 +126,20 @@ On Android versions that require the location permission to search for Bluetooth
 **Rótulos de despacho (review):** same as today, on Android and iPhone. What depends on the printer:
 
 - The roll notice follows the chosen printer. New printers: «Coloca etiquetas de 100 × 150 mm antes de imprimir. La app no detecta el tamaño.» Brother: the current text. Without a printer there is no notice.
-- «El contenido no cabe en el rótulo» is evaluated for the paper of the chosen printer. Changing the printer recalculates the list. Without a printer, no order is excluded for this reason until one is chosen.
+- «El contenido no cabe en el rótulo» is evaluated for the paper of the chosen printer. Changing the printer recalculates the list. The printer row stays visible even if no order fits, so that the seller can change back. Without a printer, no order is excluded for this reason until one is chosen.
+- **Imprimir** without a printer opens the chooser. Choosing one returns to the review, which recalculates the ready orders and shows the paper notice before anything can be sent. Closing the chooser returns to the review unchanged. This applies to every printer, so a first-time Brother user also chooses before the batch and not inside it.
 
-**Batch:** same controls as today (**Detener tanda**, **Continuar**, **Ya salió**, **Reenviar**, **Descartar tanda**). On the new printers its texts claim sending, not printing:
+**Batch:** same controls as today (**Detener tanda**, **Continuar**, **Ya salió**, **Reenviar**, **Descartar tanda**), plus **Elegir impresora** whenever the batch stopped because of a failure. After changing the printer there, the batch shows the paper notice of the new one, and nothing is sent until **Continuar**. On the new printers its texts claim sending, not printing:
 
 | Moment | Text on the new printers |
 | --- | --- |
-| Progress | «5 de 12 rótulos enviados» |
+| Progress | «5 de 12 rótulos enviados»; with one label, «1 de 1 rótulo enviado» |
 | Each label sent | «Enviado» |
-| End | «Tanda terminada. Revisa que hayan salido los 12 rótulos.» |
+| End | «Tanda terminada. Revisa que hayan salido los 12 rótulos.»; with one label, «Tanda terminada. Revisa que haya salido el rótulo.» |
 
 The Brother keeps its current texts.
 
-**iPhone entry points:** **Imprimir rótulos** in the Sales selection, **Ver tanda de rótulos**, **Imprimir rótulo** in the order detail, «Rótulo · Imprimir» in the new sale review, and the printer icon in Productos. They follow the same visibility rules as on Android.
+**iPhone entry points:** **Imprimir rótulos** in the Sales selection, **Ver tanda de rótulos**, **Imprimir rótulo** in the order detail and «Rótulo · Imprimir» in the new sale review. They follow the same visibility rules as on Android. As a result, in the order detail of a printable order **Imprimir rótulo** and **Enviar enlace** are the two buttons, and **Copiar enlace** leaves that row, as already happens on Android. The printer icon in Productos stays Android only, because an iPhone prints nothing from there.
 
 **Product print sheet:** product labels still need the Brother.
 
@@ -134,18 +149,26 @@ The Brother keeps its current texts.
 | Android, Brother chosen or no printer | No change |
 | iPhone | «Esta etiqueta necesita la Brother QL-810W y un teléfono Android.»; **Imprimir** is disabled and no printer is offered |
 
+**A new printer chosen while a product label waits (Android):** it happens on first use, when **Imprimir** opens the chooser, or when choosing a printer from a failed print notice.
+
+- The new printer is saved as the chosen one, because the seller chose it. The product label is not sent to it.
+- The print notice says «Esta etiqueta necesita la Brother QL-810W.» with **Elegir impresora** and **Cerrar**, without **Reintentar**.
+- The label waits with its content and copies. Choosing the Brother prints it, as today; **Cerrar** discards it.
+- If the previous result was uncertain, the notice keeps the warning that labels may have come out, and choosing the Brother still asks to confirm the repetition.
+
 ## Rules
 
 | Aspect | Behavior |
 | --- | --- |
 | Label content | The same data, sections and order as today. It is black only, with fixed text in Spanish. |
-| 100 × 150 mm label | The label is laid out for the full size with larger text; it is not the 62 × 100 mm label enlarged or placed in a corner. Text starts at 18 pt and shrinks to 9 pt at most, with a 4 mm inner margin (initial values, adjustable after the physical test). |
+| 100 × 150 mm label | The label is laid out for the full size with larger text; it is not the 62 × 100 mm label enlarged or placed in a corner. Text starts at 18 pt and never shrinks below 9 pt, with a 4 mm inner margin (initial values, adjustable after the physical test). |
 | Overflow | Text is never truncated. An order that does not fit is excluded with the reason. An order may fit at 100 × 150 mm and not at 62 × 100 mm. |
 | Orders that can be printed | No change: home and agency orders with complete data, whatever their payment status. |
 | Effect on the order | None. Printing does not change status or dates and is not recorded on the order. |
-| Copies | One label per order per print; another one is obtained by printing the order again. Subject to question 1. |
+| Copies | One label per order per print; another copy is obtained by printing the order again. |
 | One print at a time | No change: while a batch runs, another print is refused as busy, not queued. |
 | Chosen printer | One per phone. Choosing a new printer replaces the Brother, and the reverse. It survives closing the app and signing out. |
+| Paper check | Before anything is sent, a printer is chosen, the fit is evaluated for its paper and its paper notice is visible. |
 | Connection | The one chosen. The app does not switch between Bluetooth and network by itself. |
 | Address that changed | The app does not look for another address and send there by itself, unless the printer reports an identity that matches the remembered one. Otherwise the seller searches again. |
 | Meaning of «Enviado» | The phone delivered the complete label to the printer. It does not mean that the paper came out. |
@@ -159,8 +182,9 @@ Example of the address limit: the printer was at 192.168.1.50 and the router lat
 | Situation | What the seller sees | What they can do |
 | --- | --- | --- |
 | Complete label delivered | «Enviado» | Check the paper |
-| Printer off, out of range or at another address | Label «No enviado»: «La impresora no responde. Puede estar apagada o haber cambiado de dirección.» | **Continuar** to retry, or **Elegir impresora** to search again |
-| Permission revoked after choosing the printer | «No enviado» with the permission text | **Abrir ajustes**, then **Continuar** |
+| Network printer off or at another address | Label «No enviado»: «La impresora no responde. Puede estar apagada o haber cambiado de dirección.» On iPhone it adds «Revisa también que Yoyos tenga permiso de red local.» with **Abrir ajustes** | **Continuar** to retry, or **Elegir impresora** to search again |
+| Bluetooth printer off, out of range or no longer paired | «No enviado»: «No se pudo conectar con la impresora. Revisa que esté encendida y cerca, y acepta la vinculación si el teléfono la pide.» | **Continuar** to retry, or **Elegir impresora** |
+| Bluetooth permission revoked after choosing the printer | «No enviado» with the permission text | **Abrir ajustes**, then **Continuar** |
 | Printer reports no labels | «No enviado»: «La impresora no tiene etiquetas.» | Load labels and **Continuar** |
 | Printer reports the cover open | «No enviado»: «Cierra la tapa de la impresora.» | Close it and **Continuar** |
 | Connection lost after sending started | «Resultado incierto»: «Se perdió la conexión mientras se enviaba. El rótulo pudo salir.» | Look at the printer and choose **Ya salió** or **Reenviar** |
@@ -194,7 +218,7 @@ The label carries the buyer's name, phone, document and address:
 
 ## Vocabulary
 
-- **New printers:** Xprinter XP-420B and TPL TD402S. The interface always shows the model.
+- **New printers:** Xprinter XP-420B and TPL TD402S. The interface shows the model when the printer reports it, and «Impresora de etiquetas» otherwise.
 - **«Red»:** connection through the home network, by Wi-Fi or cable. The app does not distinguish which one the new printers use.
 - **«Enviado»:** the printer received the complete label. It is not a synonym of printed.
 - **«Resultado incierto»:** sending started and the app does not know whether the label came out.
@@ -203,13 +227,14 @@ The label carries the buyer's name, phone, document and address:
 
 | Decision | Why |
 | --- | --- |
+| One label per order and per print, without a quantity. The task's «varias copias, como hoy» means today's behavior: another copy is obtained by printing the order again | It keeps the current rule and adds no control to every print |
 | Both new printers behave the same in the app | Both declare the same printer language, TSPL |
 | iPhone prints over the network only | Bluetooth from iPhone is not confirmed on these printers |
 | The IP address can be typed | The search may not find a printer that is on the network |
 | Product labels stay on the Brother | They use a different label size |
 | Uncertain results are never resent automatically | A duplicate label can end up on the wrong package |
 | No confirmation before each print | It would repeat on every daily operation |
-| The Brother does not change | It already works for its users |
+| A saved Brother does not change its labels, sizes, texts or saved choice | It already works for its users |
 
 ## Acceptance criteria
 
@@ -229,25 +254,43 @@ The label carries the buyer's name, phone, document and address:
 14. With a Brother saved before the update, dispatch and product labels print with the same size, content and texts as before, without choosing the printer again.
 15. After a successful print, a rejected one and an uncertain one, no label image remains on the phone and no log contains the buyer's data.
 16. An iPhone seller can start printing from the Sales selection, the order detail and the new sale review.
+17. No printer is chosen and 12 orders are ready. **Imprimir 12 rótulos** opens the chooser and sends nothing. After choosing the Brother, one order no longer fits: the review shows 11 ready, the excluded one with its reason and the 62 × 100 mm notice, and nothing is sent until **Imprimir** is tapped.
+18. No printer is chosen and the seller prints 3 copies of a product label, then chooses an XP-420B. Nothing is sent and the notice says that the label needs the Brother. Choosing the Brother prints the 3 copies.
+19. The seller chooses a Bluetooth printer and rejects the pairing: the message appears, the printer is not saved and the previous one remains chosen. On accepting at the second try, it is saved and no label has been printed.
+20. Over Bluetooth, a batch of 2 orders ends with both «Enviado». In another one the connection drops during label 2, which becomes «Resultado incierto» and is not resent.
+21. The seller chooses «Impresora sin identificar» and then **Elegir otra**: nothing changes. With **Usar esta impresora**, the review shows «Impresora de etiquetas» with its address.
+22. A printer that reports an open cover receives nothing; the label is «No enviado» with «Cierra la tapa de la impresora.»
+23. An iPhone search finds nothing: the message asks to check the local network permission and offers **Abrir ajustes**, without stating that it was denied.
+24. With the app in Portuguese, the chooser, the review, the batch and the failure reasons are in Portuguese, and the label's fixed text remains in Spanish.
 
-## Open items and questions
+## Documents that change on merge
 
-### Not confirmed without a physical printer
+| Document | Statement that stops being true |
+| --- | --- |
+| [dispatch-preparation.md](../dispatch-preparation.md) | "Printer: Brother QL-810W over Wi-Fi, Android only" and its formats; "iOS printing" under "Not supported" |
+| [orders.md](../orders.md) | "Two buttons": the label button is limited to Android |
+| [products.md](../products.md) | "Printing": it must say that product labels need the Brother when another printer is chosen, and what iPhone shows |
+
+## Not confirmed without a physical printer
 
 - Assumption: both models print the same label correctly at 100 × 150 mm, including its position and darkness.
 - Assumption: the XP-420B with USB + Wi-Fi and the one with USB + network + Bluetooth accept the same data over the network. Store listings do not detail it.
+- Unknown: whether these models need Bluetooth pairing, and whether they ask for a code and which one. The design works in every case.
+- Unknown: how the seller finds the printer's IP address. If the test shows a simple way, the address screen can say it.
 - Unknown: which printers report their model, identity, missing labels or open cover. The design works if they report none of it.
 - Deferred with real risk: a label sent to another device that took the printer's address, described in [Rules](#rules). It is closed only if the physical test shows that the printers report a stable identity.
 
-The pull request states what was not tested on a real printer and includes a short list of steps for that test.
+The pull request states what was not tested on a real printer and includes a short list of steps for that test, with these points.
 
-### Questions (answer with the option number)
+## Questions decided by the review gate
 
-1. The task asks for "several copies, as today", but today a dispatch label has no copies: each order prints one, and only product labels have a quantity. How are dispatch label copies handled?
-   - (1) One label per order, as today; another copy is obtained by printing the order again. Recommended: it keeps the current rule and the Brother unchanged, and adds no control to the review.
-   - (2) One quantity in the review, from 1, applied to every order in the print. It changes the rule "one label per order, no copies", adds a control for all printers, and an uncertain result covers all the copies of an order.
+| Question | Answer | Who and why | Discarded |
+| --- | --- | --- | --- |
+| The task asks for "varias copias, como hoy", but today a dispatch label has no copies. How are they handled? | One label per order, as today; another copy is obtained by printing the order again. | Product reviewer, confirmed by the coordinator: the current rule is one label per order, "como hoy" describes that behavior, and the Brother review stays the same. | One quantity in the review for every order: it adds a control to every print and makes an uncertain result ambiguous about how many copies came out. |
 
-### Decided unless objected
+The founder confirms this answer in the final pull request.
+
+## Decided unless objected
 
 - A network printer that does not report its model is listed as «Impresora sin identificar» and asks for one confirmation when chosen.
 - A single printer is remembered per phone; a seller with a Brother and a new printer changes it by hand.
@@ -255,5 +298,6 @@ The pull request states what was not tested on a real printer and includes a sho
 - Typed IP addresses are only for the new printers, must be local and must respond before being saved.
 - The batch continues after each complete send, without waiting for confirmation that the paper came out; the texts say «enviados», not «impresos».
 - Whether an order fits is calculated with the paper of the chosen printer and recalculated when it changes.
+- Without a printer, **Imprimir** opens the chooser and returns to the review; the seller taps **Imprimir** again.
 - Text at 100 × 150 mm goes from 18 pt down to 9 pt, with a 4 mm margin (initial values).
-- On iPhone, dispatch printing appears in the same places as on Android; product labels show that they need the Brother and an Android phone.
+- On iPhone, dispatch printing appears in the order screens as on Android; the printer icon in Productos does not, and product labels show that they need the Brother and an Android phone.
