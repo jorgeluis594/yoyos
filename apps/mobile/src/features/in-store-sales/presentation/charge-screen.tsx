@@ -8,6 +8,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
+import { SaleBranchLine } from "@mobile/features/branches/sale-ui-composition";
 import { useMoney } from "@mobile/features/in-store-sales/presentation/money";
 import { PaymentRows } from "@mobile/features/in-store-sales/presentation/payment-rows";
 import { useInStoreSale } from "@mobile/features/in-store-sales/presentation/sale-provider";
@@ -19,9 +20,11 @@ import tokens from "../../../../../../docs/design-tokens.json";
 function useBlockedReason(): string | null {
   const { t } = useTranslation();
   const money = useMoney();
-  const { total, methods, voucherOptions, register, checkout } = useInStoreSale();
+  const { total, methods, voucherOptions, register, saleBranch, checkout } = useInStoreSale();
   const { rows, check } = checkout;
   if (checkout.checkout.step !== "selling") return null;
+  // Only a restored charge gets here without a branch: the one it was made in is no longer the person's.
+  if (saleBranch.kind === "branches" && !saleBranch.branch) return t("saleBranch.noLongerThere");
   if (register.status !== "open") return register.status === "unavailable" ? t("inStoreSale.register.unavailable") : null;
   if (methods.kind !== "ready") return t(methods.kind === "loading" ? "inStoreSale.charge.loadingMethods" : "inStoreSale.charge.methodsFailed");
   if (voucherOptions === null) return t("inStoreSale.voucher.failed");
@@ -80,6 +83,7 @@ export function ChargeScreen() {
           {branch ? <ThemedText type="title" style={styles.figures}>{money(total)}</ThemedText> : null}
           {customer ? <ThemedText type="small" themeColor="textSecondary">{customer.name}</ThemedText> : null}
         </View>
+        {saleBranch.kind === "branches" && !saleBranch.branch ? <SaleBranchLine sale={saleBranch} disabled={busy} /> : null}
         {step === "verifying" || step === "unverified" ? <ThemedText type="smallBold" accessibilityRole="alert" accessibilityLiveRegion="polite">
           {t(step === "verifying" ? "inStoreSale.charge.verifying" : "inStoreSale.charge.unverified")}</ThemedText> : null}
         {register.status === "unavailable" ? <Button variant="outline" onPress={() => void readRegister()}>{t("retry")}</Button> : null}

@@ -4,7 +4,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { LeaveGuardProvider, useConfirmLeave } from "@mobile/components/leave-guard";
 import { ToastProvider } from "@mobile/components/ui/toast";
-import { gamarra, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
+import { branchOf, gamarra, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
 import { keptCharges, resetCharges, server } from "../testing/composition-mock";
 import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
 import { bagProduct, mockId } from "../testing/sale-fixtures";
@@ -376,4 +376,23 @@ test("a seller refused by the branch is told by name", async () => {
   await openCharge(view);
   await confirm(view);
   expect(view.getByText("Rosa no vende en esta sucursal. Elige otro vendedor.")).toBeOnTheScreen();
+});
+
+test("a restored charge whose branch was lost says why and lets the person choose", async () => {
+  setPlaces([gamarra, surco]);
+  const lost = branchOf(63, "Miraflores");
+  await keptCharges.keep({ companyId: "company", personId: "seller" }, keptChargeOf(0, { branch: { id: lost.id, name: lost.name } }));
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  server.send.mockImplementation(async (charge) => ({ kind: "recorded", sale: saleOf(charge) }));
+  function Charge() {
+    return useInStoreSale().charge === "open" ? <ChargeScreen /> : null;
+  }
+  const view = render(<LeaveGuardProvider><InStoreSaleProvider><Charge /></InStoreSaleProvider></LeaveGuardProvider>);
+
+  expect(await view.findByText("Ya no vendes en esa sucursal. Elige otra sucursal.")).toBeOnTheScreen();
+  expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeDisabled();
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Surco" })); });
+  expect(view.queryByText("Ya no vendes en esa sucursal. Elige otra sucursal.")).toBeNull();
+  await confirm(view);
+  expect(server.send.mock.calls[0][0].branch).toEqual({ id: surco.id, name: surco.name });
 });
