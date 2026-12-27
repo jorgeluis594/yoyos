@@ -1,6 +1,6 @@
 import type { Result } from "@shared/result";
 import type { LocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
-import type { AdapterId, CopyCount, LabelFormat, LabelPaper, LabelPurpose, Printer, PrinterDescription, PrinterSelection, RenderedDocument, RenderProfile, ResolvedPrinter, PrintReceipt } from "@mobile/features/printing/domain/printing";
+import type { AdapterId, CopyCount, LabelFormat, LabelPaper, LabelPurpose, Printer, PrinterConnection, PrinterDescription, PrinterSelection, RenderedDocument, RenderProfile, ResolvedPrinter, PrintReceipt } from "@mobile/features/printing/domain/printing";
 
 export type CodedError<C extends string> = Readonly<{ code: C; message: string }>;
 export type PreferenceReadError = CodedError<"PREFERENCE_READ_FAILED" | "INVALID_PREFERENCE">;
@@ -18,7 +18,7 @@ export type SelectPrinterError = ResolveError | PrepareError | CodedError<"PRINT
 export type RenderError = CodedError<"LABEL_CONTENT_OVERFLOW" | "RENDER_FAILED" | "UNSUPPORTED_FORMAT">;
 export type SendError = CodedError<
   | "INVALID_COPIES" | "PAPER_EMPTY" | "PAPER_MISMATCH" | "COVER_OPEN" | "PRINTER_REJECTED" | "DEVICE_ERROR" | "CONNECTION_FAILED" | "COMMUNICATION_FAILED" | "INVALID_NATIVE_RESPONSE"
-  | "PRINTER_NOT_RESPONDING" | "BLUETOOTH_CONNECTION_FAILED" | "BLUETOOTH_PERMISSION_DENIED" | "CONNECTION_LOST" | "DELIVERY_UNCONFIRMED"
+  | "PRINTER_NOT_RESPONDING" | "BLUETOOTH_CONNECTION_FAILED" | "BLUETOOTH_PERMISSION_DENIED" | "CONNECTION_LOST" | "DELIVERY_UNCONFIRMED" | "LABEL_IMAGE_UNREADABLE"
 > & Readonly<{ outcome: "not-sent" | "unknown" }>;
 export type PrintFailure = (PreferenceReadError | ResolveError | RenderError | CodedError<"INVALID_COPIES" | "OPERATION_CANCELLED" | "PRINTER_BUSY" | "LABEL_NOT_SUPPORTED_BY_PRINTER">) & Readonly<{ outcome: "not-sent" }> | SendError;
 export type PrinterPreferenceStore = Readonly<{
@@ -57,9 +57,14 @@ export type PrintRequest = Readonly<{ purpose: LabelPurpose; copies: CopyCount; 
 export type PrinterSession = Readonly<{ printDocument: (request: PrintRequest, execution: PrintExecution) => Promise<Result<PrintOutcome, PrintFailure>> }>;
 export type PrintOutcome = Readonly<{ status: "selection-required" }> | Readonly<{ status: "completed"; printer: Printer; receipt: PrintReceipt }>;
 export type SelectionResult = Readonly<{ selection: PrinterSelection; persistence: Readonly<{ status: "saved" }> | Readonly<{ status: "session-only"; error: PreferenceWriteError }> }>;
+/** What may be logged: never label content, image path, order, buyer, printer address or native exception text. */
+export type PrintingDiagnostic =
+  | Readonly<{ event: "printer_discovery_failed"; code: DiscoveryProblem["code"]; adapterId: AdapterId }>
+  | Readonly<{ event: "label_send_failed"; code: PrintFailure["code"]; outcome: "not-sent" | "unknown"; adapterId: AdapterId; connectionKind: PrinterConnection["kind"]; durationMs: number }>
+  | Readonly<{ event: "print_document_cleanup_failed" | "printer_preference_write_failed" | "printing_observer_failed"; code: string }>;
 export type PrintingDependencies = Readonly<{
   adapters: readonly PrinterAdapter[];
   preferences: PrinterPreferenceStore;
   temporaryDocuments: TemporaryDocuments;
-  reportDiagnostic: (error: Readonly<{ code: string; message: string }>) => void;
+  reportDiagnostic: (diagnostic: PrintingDiagnostic) => void;
 }>;
