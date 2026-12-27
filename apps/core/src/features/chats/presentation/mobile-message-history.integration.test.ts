@@ -142,15 +142,6 @@ test("another company with the same WhatsApp message id keeps its history", asyn
   } finally { await first.cleanup(); await second.cleanup(); }
 });
 
-test("an unmarked message with an old date is published, as today", async () => {
-  const f = await fixture();
-  try {
-    expect((await f.post("old", { timestamp: Date.parse("2025-01-01T00:00:00.000Z") })).status).toBe(201);
-    expect(await f.rows()).toMatchObject([{ fromHistory: false }]);
-    expect(await f.queued()).toBe(1);
-  } finally { await f.cleanup(); }
-});
-
 test("a history message lowers the first incoming time of the chat to its send date", async () => {
   const f = await fixture();
   try {

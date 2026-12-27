@@ -132,6 +132,7 @@ test("rejects incompatible stored identity, content, dates and image size", asyn
       { ...row, receivedAt: new Date("+010000-01-01T00:00:00.000Z") },
       { ...row, eventDispatchedAt: new Date(Number.NaN) },
       { ...row, uploadedByUserId: "" },
+      { ...row, fromHistory: true, eventDispatchedAt: row.receivedAt },
     ]) expect(mapMobileMessage(corrupt)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
     expect(mapMobileMessage({ ...row, eventDispatchedAt: new Date(row.receivedAt.getTime() - 1) }).success).toBe(true);
   } finally { await f.cleanup(); }

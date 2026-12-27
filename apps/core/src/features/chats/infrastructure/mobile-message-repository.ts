@@ -66,6 +66,7 @@ export function mapMobileMessage(row: MessageRow): Result<MobileMessage, Registe
 export const mobileMessageRepository = {
   async insertAndRead(input: NewMobileMessage, chatId: string): Promise<Result<StoreOutcome, RegisterMobileMessageError>> {
     try {
+      // A history row that becomes new keeps its text, caption, image and send time: it is the same WhatsApp message.
       // A returned id is this input's when the row was created, another's when a history row became new; nothing changed without one.
       const written = await prisma.$queryRaw<{ id: string }[]>`
         INSERT INTO "ChatMessage" ("id", "companyId", "chatId", "externalId", "whatsappMessageId", "direction", "source", "type", "text", "caption", "sentAt", "receivedAt", "imageId", "uploadedByUserId", "registeredBySessionId", "sentFromAppByUserId", "fromHistory")
