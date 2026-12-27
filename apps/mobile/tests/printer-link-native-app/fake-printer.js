@@ -1,5 +1,6 @@
 // Stands for a printer on port 9100: `node fake-printer.js`. An Android emulator reaches it at 10.0.2.2.
 // The first bytes of a connection choose how it behaves; each connection prints what it received.
+const { Buffer } = require('node:buffer');
 const net = require('node:net');
 const { createHash } = require('node:crypto');
 
