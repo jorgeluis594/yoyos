@@ -42,7 +42,10 @@ export function ProductPrintSheet({ visible, product, initialVariantId, unsavedC
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const { showPrinterPicker, printer } = usePrint();
+  const { showPrinterPicker, printer, paperFor } = usePrint();
+  // Product labels have their own size, which only some printers have.
+  const android = Platform.OS === "android";
+  const incompatible = android && !!printer && !paperFor("product");
   const printerName = printer ? printerSummary(printer) : null;
   const single = product.variants.length === 1 ? product.variants[0] : undefined;
   const [variantId, setVariantId] = useState<VariantId | null>(single?.id ?? initialVariantId ?? null);
@@ -96,16 +99,17 @@ export function ProductPrintSheet({ visible, product, initialVariantId, unsavedC
               accessibilityLabel={t('labelCopies')} decreaseLabel={t('decreaseCopies')} increaseLabel={t('increaseCopies')} />
             {copiesError ? <FieldError>{copiesError}</FieldError> : null}
           </Field>
-          {Platform.OS === "android" ? <View style={[styles.printer, { borderColor: theme.border }]}>
+          {android ? <View style={[styles.printer, { borderColor: theme.border }]}>
             <View style={styles.optionText}>
               <ThemedText type="small" themeColor="textSecondary">{t('printer')}</ThemedText>
               <ThemedText type="small" style={styles.heading}>{printerName ?? t('noPrinterSelected')}</ThemedText>
+              {incompatible ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.warning }}>{t('printerLabelNeedsBrother')}</ThemedText> : null}
             </View>
             <Button variant="secondary" onPress={showPrinterPicker}>{printerName ? t('changePrinter') : t('choosePrinterAction')}</Button>
-          </View> : <ThemedText type="small" themeColor="textSecondary">{t('printingAndroidOnly')}</ThemedText>}
+          </View> : <ThemedText type="small" themeColor="textSecondary">{t('printerLabelNeedsBrotherAndroid')}</ThemedText>}
         </ScrollView>
         <View style={styles.actions}>
-          <Button onPress={print} disabled={!variantId}>{t('print')}</Button>
+          <Button onPress={print} disabled={!variantId || !android || incompatible}>{t('print')}</Button>
         </View>
       </SafeAreaView>
     </View>

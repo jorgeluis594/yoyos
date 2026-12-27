@@ -13,6 +13,9 @@ const mockDiscover = jest.fn();
 const mockSelect = jest.fn();
 const mockLoad = jest.fn();
 const mockClean = jest.fn();
+const mockFind = jest.fn();
+const mockDescribe = jest.fn();
+const mockPaperFor = jest.fn();
 const mockPrinter = { model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" } as const;
 let mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } };
 let mockScheme: "light" | "dark" = "light";
@@ -25,8 +28,9 @@ jest.mock("@mobile/features/printing/composition", () => ({
     loadPrinterPreference: (...args: unknown[]) => mockLoad(...args),
     discoverPrinters: (...args: unknown[]) => mockDiscover(...args),
     selectPrinter: (...args: unknown[]) => mockSelect(...args),
-    describe: () => mockPrinter,
-    paperFor: () => null,
+    findPrinterAt: (...args: unknown[]) => mockFind(...args),
+    describe: (selection: unknown) => mockDescribe(selection),
+    paperFor: (...args: unknown[]) => mockPaperFor(...args),
   },
   cleanOldPrintDocuments: (...args: unknown[]) => mockClean(...args),
 }));
@@ -40,7 +44,7 @@ const deferred = <T,>() => {
 const attempt = (run: PrintWork) => ({ purpose: "product" as const, run });
 
 const originalPlatform = Platform.OS;
-beforeEach(() => { Platform.OS = "android"; mockScheme = "light"; mockDiscover.mockReset(); mockSelect.mockReset(); mockLoad.mockReset().mockResolvedValue({ success: true, data: null }); mockClean.mockReset().mockResolvedValue({ success: true, data: undefined }); mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } }; });
+beforeEach(() => { Platform.OS = "android"; mockScheme = "light"; mockDiscover.mockReset(); mockSelect.mockReset(); mockLoad.mockReset().mockResolvedValue({ success: true, data: null }); mockClean.mockReset().mockResolvedValue({ success: true, data: undefined }); mockFind.mockReset(); mockDescribe.mockReset().mockImplementation((selection: PrinterSelection) => ({ ...mockPrinter, model: selection.printer.displayName })); mockPaperFor.mockReset().mockReturnValue({ format: { widthMm: 62, heightMm: 29 } }); mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } }; });
 afterEach(() => { Platform.OS = originalPlatform; });
 
 test("print failure notice uses the active card color", async () => {
@@ -204,6 +208,8 @@ test("selection and printer change preserve the label and copies while rendering
   };
   const operations = createPrintingOperations(dependencies);
   mockLoad.mockImplementation(operations.loadPrinterPreference);
+  mockDescribe.mockImplementation((selection: PrinterSelection) => ({ ...mockPrinter, model: selection.printer.displayName }));
+  mockPaperFor.mockImplementation(operations.paperFor);
   mockDiscover.mockImplementation(operations.discoverPrinters);
   mockSelect.mockImplementation(operations.selectPrinter);
   const label = "saved variant QR";
@@ -247,7 +253,7 @@ test("a late preference read cannot replace a newly selected printer", async () 
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Choose"));
   fireEvent.press(await screen.findByText("Brother QL-810W"));
-  expect(mockSelect).toHaveBeenCalledWith(candidate, expect.any(Function));
+  await waitFor(() => expect(mockSelect).toHaveBeenCalledWith(candidate, expect.any(Function)));
   await act(async () => { await Promise.resolve(); });
   await act(async () => pending.resolve({ success: false, error: { code: "PREFERENCE_READ_FAILED", message: "old read" } }));
   fireEvent.press(screen.getByText("Choose"));
