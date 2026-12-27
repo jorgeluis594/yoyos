@@ -301,7 +301,7 @@ Each request has a timeout of 15 s, as on the web. An answer without a code, a 5
 | Found | Steps 8 and 9: «Venta #1042 cobrada» instead of discarding it |
 | Unreadable or without connection | The sale leaves the screen and the charge stays kept, as when leaving in doubt. Inicio says it, and the next opening verifies it |
 
-Leaving with every product removed runs it too, without asking.
+Leaving with every product removed runs it too, without asking. A person who leaves while the sale or its voucher is being settled abandons it: the charge stays kept, whatever the answer, and the next opening verifies it and asks for the same document with the same id.
 
 **How a kept charge reaches the recorded state.** The shared reducer ignores `recorded` while the sale is in `selling`, and it does not change, because the web uses it. The provider sends the events it already has, together and without any request, with the attempt and the `sent` of the **kept** charge, not of what is on screen:
 
@@ -314,6 +314,7 @@ So the change shown is that of the charge that was recorded, also when the selle
 
 | Situation | Decision |
 | --- | --- |
+| Charging another sale while an older charge is kept | It is read first. Found, its voucher and `forget` as in steps 8 and 9, and a toast says «La venta anterior sí se registró: #1041.»; the new sale goes on. Unreadable: «not sent», and it stays kept |
 | Refused by Yoyos | Nothing stays kept. Lines, rows and ids stay on screen while the app is open; closing it loses the sale |
 | Verified as not recorded | Lines, rows and ids stay, and the charge stays kept. Confirming again uses the same ids and overwrites it |
 | The register changed meanwhile | The new request carries the open `shiftId` of now, with the same ids |
@@ -369,6 +370,9 @@ export function useConfirmLeave(): () => Promise<boolean>;
 - While `onLeave` runs, the screen accepts no other action, and a second request to leave gets the same promise. An `onLeave` that throws counts as `stay`.
 - `notice-opener.tsx` awaits it inside `confirmDiscard`, so a notice opens only after `leave`; with `stay` it is dropped, as today when the person keeps editing. The two current drafts are asked first, but discarded only once the guard also answered `leave`, so staying loses nothing.
 - The sale answers `stay` when `discardCharge` finds the sale recorded, and `leave` in its other two results. «Caja» always answers `leave`.
+- With a charge in doubt, the answer may arrive while the question is open. Accepting then answers `stay` and abandons nothing: the person stays on the sale and sees what became of it.
+- A confirmed charge that is not on the phone yet, because an older kept charge is being settled first, holds the leaving until it is kept or ends, and **Confirmar cobro** shows that it is working. Not sent, the answer is `stay` and the sale is intact.
+- A charge screen left from a notice goes to Inicio when it is seen again.
 
 The sale registers the discard question or, with a charge in doubt, the one of an unconfirmed charge; **Registrar gasto** and **Cerrar caja** register «¿Descartar cambios?». The product and order guards do not change.
 

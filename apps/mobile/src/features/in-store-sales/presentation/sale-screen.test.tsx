@@ -13,6 +13,7 @@ const mockCatalog = jest.fn();
 const mockStock = jest.fn();
 const mockMethods = jest.fn();
 const mockConfirm = jest.fn();
+const mockRegister = jest.fn();
 const mockDispatch = jest.fn();
 let mockPermissions: readonly string[] = ["orders.sell"];
 let mockPreventing = false;
@@ -21,14 +22,17 @@ jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/feat
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
   status: "ready", permissions: mockPermissions, features: ["in_store_sales"], company: { id: "company", country: "PE" }, user: { id: "seller", name: "Rosa" } } }) }));
-jest.mock("../composition", () => ({ saleApi: {
+jest.mock("@mobile/features/cash-register/ui-composition", () => ({
+  readRegister: (branchId: string | null) => mockRegister(branchId), OpenRegisterForm: () => null }));
+jest.mock("@mobile/features/tickets/ui-composition", () => ({ TicketAction: () => null }));
+jest.mock("../composition", () => ({ ...jest.requireActual("../testing/composition-mock"), saleApi: {
   catalog: (...args: unknown[]) => mockCatalog(...args),
   stock: (...args: unknown[]) => mockStock(...args),
   methods: () => mockMethods(),
   options: async () => ({ success: true, data: { people: [{ id: "seller", name: "Rosa" }, { id: "other", name: "Luis" }], voucherOptions: "all" } }),
 } }));
 jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn() }), useNavigation: () => ({ dispatch: mockDispatch }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn() }), useNavigation: () => ({ dispatch: mockDispatch }), useFocusEffect: () => {} }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (prevent: boolean, callback: (event: { data: { action: unknown } }) => void) => { mockPreventing = prevent; mockHeld = callback; } }));
 jest.mock("@mobile/components/ui/show-confirmation", () => ({ showConfirmation: (...args: unknown[]) => mockConfirm(...args) }));
 jest.mock("@expo/ui/community/menu", () => ({ MenuView: ({ children }: { children: React.ReactNode }) => children }));
@@ -44,7 +48,8 @@ beforeEach(() => {
   resetPlaces();
   appListeners.length = 0;
   mockPermissions = ["orders.sell"];
-  for (const mock of [mockCatalog, mockStock, mockMethods, mockConfirm, mockDispatch]) mock.mockReset();
+  for (const mock of [mockCatalog, mockStock, mockMethods, mockConfirm, mockDispatch, mockRegister]) mock.mockReset();
+  mockRegister.mockResolvedValue(ok({ status: "open", shift: { id: "shift" } }));
   mockCatalog.mockResolvedValue(catalogPart([bagProduct, poloProduct, soldOutProduct]));
   mockMethods.mockResolvedValue(ok([{ id: mockId(60), name: "Efectivo", kind: "cash" }]));
   mockStock.mockResolvedValue(ok([]));
@@ -60,6 +65,7 @@ async function addBag(view: ReturnType<typeof renderScreen>) {
 
 test("a product with one variant goes in with one tap and a sold-out one cannot", async () => {
   const view = renderScreen();
+  await view.findByRole("button", { name: "Ver venta" });
   expect(chargeButton(view)).toBeDisabled();
   await addBag(view);
   expect(amount(chargeButton(view).props.accessibilityLabel)).toBe("Cobrar S/ 49.00");
@@ -113,15 +119,20 @@ test("leaving a sale with products asks first", async () => {
   expect(mockPreventing).toBe(false);
 });
 
-test("changing the branch reads its units and keeps the lines", async () => {
+test("changing the branch reads its register and units and keeps the lines", async () => {
   setPlaces([gamarra, surco]);
   mockPermissions = ["orders.sell", "branches.manage"];
   mockStock.mockResolvedValue(ok([{ variantId: bag.variantId, available: 0 }]));
+  // Each branch has its own register: the one of Surco is closed.
+  mockRegister.mockImplementation(async (branchId: string) => ok(branchId === surco.id ? { status: "closed" } : { status: "open", shift: { id: "shift" } }));
   const view = renderScreen();
   await addBag(view);
+  expect(chargeButton(view)).toBeEnabled();
   fireEvent.press(view.getByRole("button", { name: "Cambiar" }));
   await act(async () => { fireEvent.press(view.getByRole("button", { name: "Surco" })); });
 
+  expect(mockRegister).toHaveBeenLastCalledWith(surco.id);
+  expect(chargeButton(view)).toBeDisabled();
   expect(mockStock).toHaveBeenCalledWith(surco.id, [bag.variantId]);
   await waitFor(() => expect(mockCatalog).toHaveBeenLastCalledWith(expect.objectContaining({ branchId: surco.id }), expect.anything()));
   expect(view.getByText("1 producto")).toBeOnTheScreen();
@@ -282,4 +293,14 @@ test("a next part given up by a pull that fails can be asked again", async () =>
   await act(async () => { list().refreshControl.props.onRefresh(); });
   await act(async () => { list().onEndReached(); });
   expect(view.getByRole("button", { name: /^Polo oversize,/ })).toBeOnTheScreen();
+});
+
+test("no further part is asked while the list is being read again", async () => {
+  mockCatalog.mockResolvedValueOnce(catalogPart([bagProduct], mockId(70))).mockReturnValueOnce(new Promise(() => {}));
+  const view = renderScreen();
+  await view.findByRole("button", { name: /^Bolso tote,/ });
+  const list = () => view.getByTestId("sale-catalog").props;
+  await act(async () => { list().refreshControl.props.onRefresh(); });
+  await act(async () => { list().onEndReached(); });
+  expect(mockCatalog).toHaveBeenCalledTimes(2);
 });

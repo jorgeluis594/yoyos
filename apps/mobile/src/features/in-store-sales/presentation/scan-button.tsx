@@ -13,10 +13,11 @@ export function ScanButton() {
   const { t } = useTranslation();
   const theme = useTheme();
   const router = useRouter();
-  const { saleBranch, charge, pending } = useInStoreSale();
+  const { saleBranch, charge, pending, register } = useInStoreSale();
   // Without the branch there are no units to read, and a **Cobrar** that is waiting must not open under the camera. A read still
   // pending ends on the sale screen, where what it added or why not is seen; a new camera would hide it.
-  const disabled = !saleBranch.ready || charge !== "idle" || pending > 0;
+  // Nothing is added to a sale while the register is not open.
+  const disabled = !saleBranch.ready || register.status !== "open" || charge !== "idle" || pending > 0;
   return <Pressable accessibilityRole="button" accessibilityLabel={t("inStoreScan.open")} accessibilityState={{ disabled }} disabled={disabled}
     onPress={() => router.push("/in-store-sale/scan")}
     style={({ pressed }) => [styles.action, { backgroundColor: pressed ? theme.accent : theme.secondary, opacity: disabled ? 0.5 : 1 }]}>

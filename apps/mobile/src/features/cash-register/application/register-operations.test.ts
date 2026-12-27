@@ -96,3 +96,12 @@ test("a lost answer to a closing ends in the final summary or in the shift still
   expect(await operations.closeRegister(null, closing)).toEqual({ status: "not_sent" });
   expect(await operations.closeRegister(null, closing)).toEqual({ status: "closed_by_other", name: null });
 });
+
+test("an expense left unanswered in a branch the person lost says the branch was lost", async () => {
+  const readRegister = jest.fn().mockResolvedValue(err({ kind: "lost", message: "lost" }));
+  const { operations } = setup({ recordExpense: jest.fn().mockResolvedValue(lost), readRegister });
+  const first = idOf(await operations.prepareExpense("account", "branch", "shift"));
+  await operations.recordExpense("account", "branch", input(first));
+  readRegister.mockResolvedValue(err({ kind: "refused", message: "no", refusal: { code: "BRANCH_NOT_ALLOWED" } }));
+  expect(await operations.prepareExpense("account", "branch", "shift")).toEqual({ status: "branch_lost" });
+});

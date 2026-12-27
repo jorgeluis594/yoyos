@@ -16,14 +16,16 @@ import { Sheet } from "@mobile/features/in-store-sales/presentation/sheet";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 /** **Ver venta**: the seller, the customer, the products, the total and **Cobrar**. */
-export function SaleSheet({ canCharge, onClose }: Readonly<{ canCharge: boolean; onClose: () => void }>) {
+export function SaleSheet({ canCharge, onRegister, onClose }: Readonly<{ canCharge: boolean; onRegister: () => void; onClose: () => void }>) {
   const { t } = useTranslation();
   const theme = useTheme();
   const money = useMoney();
-  const { lines, total, dispatch, seller, sellers, chooseSeller, customer, setCustomer, pending, charge, requestCharge } = useInStoreSale();
+  const { lines, total, dispatch, seller, sellers, chooseSeller, customer, setCustomer, pending, charge, requestCharge, register } = useInStoreSale();
+  const registerState = register.status === "open" ? "open" : register.status === "closed" ? "closed" : "unknown";
   const [choosingCustomer, setChoosingCustomer] = useState(false);
   return <Sheet title={t("inStoreSale.lines.sale")} onClose={onClose}>
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+      <Button variant="outline" onPress={onRegister}>{t(`inStoreSale.register.state.${registerState}`)}</Button>
       <Field>
         <FieldLabel>{t("inStoreSale.seller")}</FieldLabel>
         <OptionSelector fullWidth allowEmpty={false} value={seller.id} onValueChange={(id) => { if (id) chooseSeller(id); }}

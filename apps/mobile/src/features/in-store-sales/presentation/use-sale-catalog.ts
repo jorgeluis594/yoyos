@@ -44,14 +44,18 @@ export function useSaleCatalog({ branchId, ready, text, category, onBranchRefuse
   const update = useCallback((change: (before: Loaded) => Loaded) => setState((current.current = change(current.current))), []);
   const request = useRef<AbortController | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  /** A first part is being read: no further one is asked for, so the answer never leaves a gap in the list. */
+  const reading = useRef(false);
 
   /** Reads the first part; `again` is a pull to read what is on screen once more. */
   const load = useCallback((again: boolean) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
+    reading.current = true;
     void saleApi.catalog({ branchId, text: asked, category, after: null }, controller.signal).then((result) => {
       if (controller.signal.aborted) return;
+      reading.current = false;
       setRefreshing(false);
       if (!result.success) {
         if (result.error.code === "BRANCH_NOT_ALLOWED") onBranchRefused();
@@ -73,7 +77,7 @@ export function useSaleCatalog({ branchId, ready, text, category, onBranchRefuse
   const loadMore = useCallback(async (again = false) => {
     const { key: loaded, failed, next, more, branchId: loadedBranch, text: loadedText } = current.current;
     const controller = request.current;
-    if (loaded !== key || failed || !next || !controller || more === "loading" || (more === "failed" && !again)) return;
+    if (reading.current || loaded !== key || failed || !next || !controller || more === "loading" || (more === "failed" && !again)) return;
     update((before) => ({ ...before, more: "loading" }));
     const result = await saleApi.catalog({ branchId: loadedBranch, text: loadedText, category, after: next }, controller.signal);
     // A pull to read again gave this part up, or already replaced the list it followed.
