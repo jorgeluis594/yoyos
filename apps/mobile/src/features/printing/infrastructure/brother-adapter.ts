@@ -16,8 +16,6 @@ const rolls = {
   dispatch: { labelSize: "DK-11202", paper: { format: { widthMm: 62, heightMm: 100 }, profile: { widthPx: 696, heightPx: 1109, dpiX: 300, dpiY: 300 } } },
   product: { labelSize: "DK-1209", paper: { format: { widthMm: 62, heightMm: 29 }, profile: { widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 } } },
 } as const satisfies Record<LabelPurpose, Readonly<{ labelSize: string; paper: LabelPaper }>>;
-/** Paper of the dispatch roll, used to measure labels before a printer is resolved. */
-export const brotherDispatchPaper: LabelPaper = rolls.dispatch.paper;
 const idFor = (identity: Locator["identity"]) => `${identity.kind}:${identity.value}` as PrinterId;
 const identityFor = (device: BrotherDevice): Locator["identity"] | null => device.serial
   ? { kind: "serial", value: device.serial }
