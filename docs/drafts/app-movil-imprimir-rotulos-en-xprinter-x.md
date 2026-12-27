@@ -1,6 +1,6 @@
 # Dispatch labels on Xprinter XP-420B and TPL TD402S on mobile: product definition
 
-**Status:** draft without open questions, pending round 2 of the product gate, 26/12/2026. The mobile app already prints dispatch labels on the Brother QL-810W from Android. This draft complements [dispatch-preparation.md](../dispatch-preparation.md) and touches the printing notes of [products.md](../products.md). Todoist task: [6jGMcjfGc7Mm6H9V](https://app.todoist.com/app/task/6jGMcjfGc7Mm6H9V).
+**Status:** definition ready to implement, 26/12/2026. The mobile app already prints dispatch labels on the Brother QL-810W from Android. This draft complements [dispatch-preparation.md](../dispatch-preparation.md) and touches the printing notes of [products.md](../products.md). Todoist task: [6jGMcjfGc7Mm6H9V](https://app.todoist.com/app/task/6jGMcjfGc7Mm6H9V).
 
 ## Problem and situation
 
@@ -86,7 +86,7 @@ Alternative paths:
 - **Buscar de nuevo** repeats the search. **Escribir dirección IP** is always visible, also while searching.
 - Printers found by one search stay visible when another search fails: a denied Bluetooth permission does not hide the network printers or the Brother.
 - If Bluetooth and network both have a problem, both messages show, Bluetooth first.
-- The current messages for a saved printer that cannot be read, a Brother that does not report its identity and a denied local network permission stay. They no longer hide the printers found.
+- The current messages for a saved printer that cannot be read, a Brother that does not report its identity and a denied local network permission stay. They no longer hide the printers found. The local network one, «Permite el acceso a la red local para buscar impresoras.», also offers **Abrir ajustes**.
 - Each printer is a row of the existing list component. A screen reader announces its name, connection and whether it is the current one, and announces the search result and errors when they appear.
 
 **Connecting to a chosen Bluetooth printer (Android):** choosing the row connects to the printer without printing anything. The row shows «Conectando…» and the others are disabled. If Android asks to pair the printer, its own dialog appears at this moment, not on the first label.
@@ -262,6 +262,9 @@ The label carries the buyer's name, phone, document and address:
 22. A printer that reports an open cover receives nothing; the label is «No enviado» with «Cierra la tapa de la impresora.»
 23. An iPhone search finds nothing: the message asks to check the local network permission and offers **Abrir ajustes**, without stating that it was denied.
 24. With the app in Portuguese, the chooser, the review, the batch and the failure reasons are in Portuguese, and the label's fixed text remains in Spanish.
+25. A batch of 3 orders on the Brother stops at label 2, «No enviado» because the printer is off. The seller taps **Elegir impresora** and chooses a TD402S: the batch shows the 100 × 150 mm notice and sends nothing until **Continuar**, which sends labels 2 and 3 and not label 1.
+26. A product label with 3 copies fails on the Brother as not sent. The seller chooses an XP-420B from the notice: nothing is sent and the notice says that the label needs the Brother. Choosing the Brother again prints the 3 copies.
+27. The same change after an uncertain result: the notice keeps the warning that labels may have come out, and choosing the Brother again prints nothing until the seller confirms the repetition.
 
 ## Documents that change on merge
 
@@ -290,7 +293,7 @@ The pull request states what was not tested on a real printer and includes a sho
 
 The founder confirms this answer in the final pull request.
 
-## Decided unless objected
+## Routine decisions accepted by the review gate
 
 - A network printer that does not report its model is listed as «Impresora sin identificar» and asks for one confirmation when chosen.
 - A single printer is remembered per phone; a seller with a Brother and a new printer changes it by hand.
