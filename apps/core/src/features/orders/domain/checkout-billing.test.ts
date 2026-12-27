@@ -33,3 +33,11 @@ test("unchecked invoice without document keeps seller billing but removes a sell
   expect(decideCheckoutBilling({ ...none, sellerBilling: kira })).toBeNull();
   expect(decideCheckoutBilling(none)).toBeNull();
 });
+
+test("a checkout that never asked for an invoice keeps the seller's tax billing and otherwise decides as usual", () => {
+  const notAsked = { ...none, invoiceNotAsked: true };
+  expect(decideCheckoutBilling({ ...notAsked, sellerBilling: kira })).toEqual(kira);
+  expect(decideCheckoutBilling({ ...notAsked, sellerBilling: kira, document })).toEqual(kira);
+  expect(decideCheckoutBilling({ ...notAsked, document })).toEqual({ documentType: "national_id", number: "45678912", name: "Carla Ríos", address: null });
+  expect(decideCheckoutBilling(notAsked)).toBeNull();
+});

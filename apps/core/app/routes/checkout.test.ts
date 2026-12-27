@@ -376,6 +376,20 @@ describe("the private design's fixed payment method", () => {
     expect((await loader({ params, context } as unknown as LoaderFunctionArgs) as { data: object }).data).not.toHaveProperty("favoritePaymentMethodId");
   });
 
+  test("the design's checkout does not ask for an invoice and its confirmation says so, and another theme asks as always", async () => {
+    pendingSettings();
+    vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
+    const confirm = vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(ok(view));
+    const load = async () => (await loader({ params, context } as unknown as LoaderFunctionArgs) as { data: object }).data;
+    expect(await load()).toMatchObject({ invoiceNotAsked: true });
+    await action(args(body));
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ invoiceNotAsked: true }), access);
+    vi.mocked(storeAppearance.getPublic).mockResolvedValue({ kind: "default" });
+    expect(await load()).not.toHaveProperty("invoiceNotAsked");
+    await action(args(body));
+    expect(confirm.mock.lastCall?.[0]).not.toHaveProperty("invoiceNotAsked");
+  });
+
   test("the confirmation passes the hidden favorite method, with JS and without", async () => {
     const confirm = vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(ok(view));
     expect(await action(args({ ...body, favoritePaymentMethodId: fixed.favoriteMethodId }))).toBeInstanceOf(Response);

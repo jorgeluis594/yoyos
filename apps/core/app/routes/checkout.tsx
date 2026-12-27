@@ -44,7 +44,7 @@ export const handle = { colorScheme: (data: unknown) => (data as Partial<PageDat
 export const meta = () => [{ title: "Revisa tu pedido" }, { name: "robots", content: "noindex, nofollow" }];
 const unavailable = "Enlace no disponible";
 const retry = "No se pudo completar la solicitud. Inténtalo de nuevo.";
-type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; favoritePaymentMethodId?: string; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
+type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; favoritePaymentMethodId?: string; invoiceNotAsked?: true; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
 const response = (value: PageData, status = 200) => data(value, { status, headers: privacyHeaders });
 
 function serialize({ checkout, photos }: CheckoutPage): PublicCheckoutResponse {
@@ -141,7 +141,8 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     throw new Response(retry, { status: 503, headers: privacyHeaders });
   }
   const favorite = storeAppearance.checkoutPaymentsOf(branded?.theme)?.favoriteMethodId;
-  return response({ checkout: serialize(result.data), deliveryOptions: options.data, appearance: branded, ...favorite ? { favoritePaymentMethodId: favorite } : {}, message: null });
+  return response({ checkout: serialize(result.data), deliveryOptions: options.data, appearance: branded, ...favorite ? { favoritePaymentMethodId: favorite } : {},
+    ...storeAppearance.checkoutAsksInvoice(branded?.theme) ? {} : { invoiceNotAsked: true as const }, message: null });
 }
 
 const recipientFieldErrors = (recipient?: { name: string; phone: string }): NonNullable<PageData["fieldErrors"]> => ({
@@ -245,8 +246,10 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       if (!selection.success) return response({ checkout: null, message: "Revisa el destino y los datos de entrega.", code: selection.error.code }, 422);
       delivery = { kind: "replace", selection: selection.data, expectedPrice: parsed.data.delivery.expectedPrice, dispatchDay: (parsed.data.delivery.dispatchDay ?? null) as DispatchDate | null };
     }
+    const appearance = await loadAppearance(access.companyId);
     const result = await orders.confirmCheckoutDelivery({ buyer: confirmedBuyer, ...invoice.data ? { invoice: invoice.data } : {}, expectedTotal: parsed.data.expectedTotal, delivery,
-      ...parsed.data.favoritePaymentMethodId ? { favoritePaymentMethodId: parsed.data.favoritePaymentMethodId as FavoritePaymentMethodId } : {} }, access);
+      ...parsed.data.favoritePaymentMethodId ? { favoritePaymentMethodId: parsed.data.favoritePaymentMethodId as FavoritePaymentMethodId } : {},
+      ...storeAppearance.checkoutAsksInvoice(appearance?.theme) ? {} : { invoiceNotAsked: true } }, access);
     if (result.success) return redirect(`/checkout/${access.orderId}`, { headers: privacyHeaders });
     if (result.error.code === "CHECKOUT_UNAVAILABLE") return response({ checkout: null, message: unavailable, unavailable: true }, 404);
     if (result.error.code === "TOTAL_CHANGED" || result.error.code === "ORDER_CANCELLED") {
@@ -402,7 +405,7 @@ export default function Checkout() {
         name={{ ...name.field, onChange: (event) => { name.field.onChange(event); lookup.edited("name"); } }} nameError={errors.name}
         phone={{ ...phone.field, onChange: (value) => { phone.field.onChange(value); lookup.edited("phone"); }, onBlur: () => { phone.field.onBlur(); lookup.run("phone"); } }} phoneError={errors.phone}
         lookupStatus={<CheckoutLookupStatus searching={lookup.searching !== null} />}
-        invoice={<CheckoutInvoiceFields needed={needInvoice.field.value} onNeededChange={needInvoice.field.onChange}
+        invoice={!initialData.invoiceNotAsked && <CheckoutInvoiceFields needed={needInvoice.field.value} onNeededChange={needInvoice.field.onChange}
           taxId={{ ...taxId.field, onChange: revalidating("taxId", taxId.field.onChange, Boolean(errors.taxId)), onBlur: () => { taxId.field.onBlur(); void buyerForm.trigger("taxId"); } }} taxIdError={errors.taxId}
           businessName={{ ...invoiceName.field, onChange: revalidating("invoiceName", invoiceName.field.onChange, Boolean(errors.invoiceName)), onBlur: () => { invoiceName.field.onBlur(); void buyerForm.trigger("invoiceName"); } }} businessNameError={errors.invoiceName}
           address={invoiceAddress.field} />}
