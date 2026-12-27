@@ -1718,6 +1718,8 @@ model TaxSubmission {
   overdueLoggedAt         DateTime?         @db.Timestamptz(3)
   /// Why the last send or lookup gave no verdict; null while a send runs and once there is a verdict.
   failureReason           String?
+  /// When a check last looked an unsettled submission up. Its function `invoicing_companies_with_tax_document_problems` exists only in the migration SQL.
+  lastCheckedAt           DateTime?         @db.Timestamptz(3)
   xml                     TaxSubmissionXml?
   alerts                  TaxSubmissionAlert[]
 
