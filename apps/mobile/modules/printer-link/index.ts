@@ -46,7 +46,7 @@ const reply = <D extends z.ZodType, C extends string>(data: D, codes: readonly C
 const networkReply = reply(z.array(z.object({ host: z.ipv4() })), ["NO_LOCAL_NETWORK", "LOCAL_NETWORK_DENIED", "SCAN_FAILED"]);
 const bluetoothReply = reply(z.array(z.object({ address: z.string().min(1), name: z.string().nullable(), category: z.enum(["printer", "other", "unknown"]) })),
   ["BLUETOOTH_OFF", "PERMISSION_DENIED", "UNAVAILABLE", "SCAN_FAILED"]);
-const openReply = reply(z.unknown(), ["CONNECT_FAILED", "PERMISSION_DENIED", "LOCAL_NETWORK_DENIED"]);
+const openReply = reply(z.unknown().optional(), ["CONNECT_FAILED", "PERMISSION_DENIED", "LOCAL_NETWORK_DENIED"]);
 const exchangeReply = reply(z.instanceof(Uint8Array), ["CONNECTION_LOST"]);
 const writeReply = z.discriminatedUnion("status", [
   z.object({ status: z.literal("ok") }),
@@ -58,6 +58,9 @@ const native = () => requireOptionalNativeModule<NativePrinterLink>("PrinterLink
 
 /** Connections where a question got no reply: whatever arrives later cannot be told apart from a new reply. */
 const silent = new Set<string>();
+/** Lost connections, kept apart: a loss must never look like a printer that stays silent. */
+const lost = new Set<string>();
+const forget = (id: string) => { silent.delete(id); lost.delete(id); };
 
 /** Calls the native module; null stands for a missing module, a rejected call or a reply of another shape. */
 async function call<T>(schema: z.ZodType<T>, run: (module: NativePrinterLink) => Promise<unknown>): Promise<T | null> {
@@ -87,35 +90,45 @@ export async function scanBluetooth(input: Readonly<{ durationMs: number }>): Pr
 
 /** The caller creates the `id`, so `close` also cancels an `open` in progress. */
 export async function open(id: string, target: LinkTarget, timeoutMs: number): Promise<Result<void, LinkError<"CONNECT_FAILED" | "PERMISSION_DENIED" | "LOCAL_NETWORK_DENIED">>> {
-  silent.delete(id);
+  forget(id);
   const result = await call(openReply, (module) => module.open(id, target, timeoutMs));
   if (!result) return failure("CONNECT_FAILED");
   return result.status === "ok" ? ok(undefined) : failure(result.code);
 }
 
-/** After one exchange without reply, later ones on the connection send nothing and return no bytes. */
+/** After one exchange without reply, later ones on the connection send nothing and return no bytes, or the loss if it was lost. */
 export async function exchange(id: string, bytes: Uint8Array, replyTimeoutMs: number): Promise<Result<Uint8Array, LinkError<"CONNECTION_LOST">>> {
+  if (lost.has(id)) return failure("CONNECTION_LOST");
   if (silent.has(id)) return ok(new Uint8Array());
   const result = await call(exchangeReply, (module) => module.exchange(id, bytes, replyTimeoutMs));
-  if (result?.status !== "ok" || !result.data.length) silent.add(id);
-  return result?.status === "ok" ? ok(result.data) : failure("CONNECTION_LOST");
+  if (result?.status !== "ok") {
+    lost.add(id);
+    return failure("CONNECTION_LOST");
+  }
+  if (!result.data.length) silent.add(id);
+  return ok(result.data);
 }
 
 /** `started` is true from the first write handed to the system, even if it failed: the label may be partly out. */
 export async function write(id: string, bytes: Uint8Array, timeoutMs: number): Promise<Result<void, LinkError<"CONNECTION_LOST"> & Readonly<{ started: boolean }>>> {
-  const lost = (started: boolean) => err({ code: "CONNECTION_LOST" as const, message: messages.CONNECTION_LOST, started });
-  if (!native()) return lost(false);
+  const failed = (started: boolean) => {
+    lost.add(id);
+    return err({ code: "CONNECTION_LOST" as const, message: messages.CONNECTION_LOST, started });
+  };
+  if (!native()) return failed(false);
   const result = await call(writeReply, (module) => module.write(id, bytes, timeoutMs));
-  if (!result) return lost(true);
-  return result.status === "ok" ? ok(undefined) : lost(result.started);
+  if (!result) return failed(true);
+  return result.status === "ok" ? ok(undefined) : failed(result.started);
 }
 
 export async function finish(id: string, timeoutMs: number): Promise<Result<Readonly<{ delivered: boolean }>, LinkError<"CONNECTION_LOST">>> {
   const result = await call(finishReply, (module) => module.finish(id, timeoutMs));
-  return result?.status === "ok" ? ok(result.data) : failure("CONNECTION_LOST");
+  if (result?.status === "ok") return ok(result.data);
+  lost.add(id);
+  return failure("CONNECTION_LOST");
 }
 
 export async function close(id: string): Promise<void> {
-  silent.delete(id);
+  forget(id);
   try { await native()?.close(id); } catch { /* Closing cannot change the outcome of what was sent. */ }
 }
