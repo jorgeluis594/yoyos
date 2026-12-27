@@ -208,3 +208,18 @@ test("an older sale found recorded is told without moving the progress of the ne
   expect(progress.onEarlierRecorded).toHaveBeenCalledWith(saleOf(older, 1041));
   expect(progress.onIssuing).not.toHaveBeenCalled();
 });
+
+test("a kept charge that cannot be read is not «nothing kept»: nothing new is sent or deleted", async () => {
+  const { deps, store, storage } = setup();
+  await store.keep(access, keptChargeOf(1));
+  const before = storage.values.size;
+  const broken = createKeptChargeStore({ ...storage, getItemAsync: async () => { throw new Error("locked"); } });
+  const locked = { ...deps, readKept: broken.read };
+  expect(await chargeSale(charge, access, locked)).toEqual({ kind: "cannot_keep" });
+  expect(await discardCharge(access, locked)).toEqual({ kind: "kept" });
+  expect(await resumeCharge(access, locked)).toBeNull();
+  expect(deps.send).not.toHaveBeenCalled();
+  expect(storage.values.size).toBe(before);
+  // The same sale goes through once the phone can be read.
+  expect(await chargeSale(charge, access, deps)).not.toEqual({ kind: "cannot_keep" });
+});

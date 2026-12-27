@@ -9,6 +9,7 @@ export const verificationStepMs = 2_000;
 
 export type ChargeDependencies = Readonly<{
   isOnline: () => Promise<boolean>;
+  /** Rejects when the phone cannot be read: there may be a charge kept. */
   readKept: (access: ChargeAccess) => Promise<KeptRead | null>;
   /** `false`: the phone could not keep it, so nothing may be sent. */
   keep: (access: ChargeAccess, charge: KeptCharge) => Promise<boolean>;
@@ -81,7 +82,8 @@ const keptOf = (charge: KeptCharge): KeptRead => ({ orderId: charge.attempt.orde
 /** Keeps the charge, sends it and settles it: no charge is lost and none is repeated. */
 export async function chargeSale(input: KeptCharge, access: ChargeAccess, deps: ChargeDependencies, progress: ChargeProgress = {}): Promise<SettledCharge> {
   if (!await deps.isOnline()) return { kind: "not_sent" };
-  const earlier = await deps.readKept(access);
+  let earlier: KeptRead | null;
+  try { earlier = await deps.readKept(access); } catch { return { kind: "cannot_keep" }; }
   // A sale discarded while it could not be read is still kept: it is settled before this one takes its place.
   if (earlier && earlier.orderId !== input.attempt.orderId) {
     const old = await deps.readSale(earlier.orderId);

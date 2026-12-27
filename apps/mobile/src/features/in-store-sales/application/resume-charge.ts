@@ -7,7 +7,8 @@ export type ResumedCharge = Readonly<{ kept: KeptRead; settled: SettledCharge }>
 /** On opening the sale: the kept charge is looked for before anything else is sold. `null` when there is none. */
 export async function resumeCharge(access: ChargeAccess, deps: ChargeDependencies,
   progress: ChargeProgress & Readonly<{ onKept?: (kept: KeptRead) => void }> = {}): Promise<ResumedCharge | null> {
-  const kept = await deps.readKept(access);
+  // A phone that cannot be read opens the sale: charging reads it again before anything is sent.
+  const kept = await deps.readKept(access).catch(() => null);
   if (!kept) return null;
   progress.onKept?.(kept);
   const settled = await verifyCharge(deps, access, kept, progress);
@@ -25,7 +26,8 @@ export type DiscardedCharge =
 
 /** **Descartar venta**: a kept charge is looked for once more and deleted only when the sale does not exist. */
 export async function discardCharge(access: ChargeAccess, deps: ChargeDependencies, progress: ChargeProgress = {}): Promise<DiscardedCharge> {
-  const kept = await deps.readKept(access);
+  let kept: KeptRead | null;
+  try { kept = await deps.readKept(access); } catch { return { kind: "kept" }; }
   if (!kept) return { kind: "discarded" };
   if (!await deps.isOnline()) return { kind: "kept" };
   const read = await deps.readSale(kept.orderId);

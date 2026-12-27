@@ -108,25 +108,24 @@ export function createKeptChargeStore(storage: Storage) {
     for (let index = count - 1; index >= 0; index -= 1) await storage.deleteItemAsync(partKey(access, slot, index));
   }
 
+  /** Throws when the phone cannot be read, which is not the same as nothing being kept. */
   async function read(access: ChargeAccess): Promise<KeptRead | null> {
+    const head = await readHead(access);
+    note(access, head !== null);
+    if (!head) {
+      // SecureStore cannot list its keys: what a cut deletion left is emptied here.
+      try { for (const slot of slots) await empty(access, slot); } catch { /* The next read empties it. */ }
+      return null;
+    }
+    let charge: KeptCharge | null = null;
     try {
-      const head = await readHead(access);
-      note(access, head !== null);
-      if (!head) {
-        // SecureStore cannot list its keys: what a cut deletion left is emptied here.
-        for (const slot of slots) await empty(access, slot);
-        return null;
+      const parts = await Promise.all(Array.from({ length: head.parts }, (_, index) => storage.getItemAsync(partKey(access, head.slot, index))));
+      if (parts.every((part) => part !== null)) {
+        const parsed = chargeSchema.safeParse(JSON.parse(parts.join("")));
+        if (parsed.success && parsed.data.attempt.orderId === head.orderId) charge = parsed.data;
       }
-      let charge: KeptCharge | null = null;
-      try {
-        const parts = await Promise.all(Array.from({ length: head.parts }, (_, index) => storage.getItemAsync(partKey(access, head.slot, index))));
-        if (parts.every((part) => part !== null)) {
-          const parsed = chargeSchema.safeParse(JSON.parse(parts.join("")));
-          if (parsed.success && parsed.data.attempt.orderId === head.orderId) charge = parsed.data;
-        }
-      } catch { /* The head alone still says which sale to verify. */ }
-      return { orderId: head.orderId, voucher: head.voucher, charge };
-    } catch { return null; }
+    } catch { /* The head alone still says which sale to verify. */ }
+    return { orderId: head.orderId, voucher: head.voucher, charge };
   }
 
   return {
