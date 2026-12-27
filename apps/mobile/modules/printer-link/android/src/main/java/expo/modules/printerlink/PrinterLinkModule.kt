@@ -13,7 +13,6 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -106,8 +105,8 @@ class PrinterLinkModule : Module() {
   private fun newLink(target: TargetRecord): Link {
     val context = context()
     if (target.kind == "network") {
-      // Without Wi-Fi the phone may still reach the printer, as through its own hotspot.
-      val socket = findLocalNetwork(context)?.newSocket() ?: Socket()
+      // Never the default network: a label must not leave over mobile data.
+      val socket = checkNotNull(findLocalNetwork(context)) { "No local network" }.newSocket()
       return NetworkLink(socket, InetSocketAddress(target.host, target.port), SystemDeliveryCheck, timer)
     }
     if (!granted(context, Manifest.permission.BLUETOOTH_CONNECT)) throw SecurityException()

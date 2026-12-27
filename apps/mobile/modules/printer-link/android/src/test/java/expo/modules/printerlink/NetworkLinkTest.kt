@@ -90,11 +90,43 @@ class NetworkLinkTest {
     assertFalse(connect().first.finish(700))
   }
 
+  /** The printer closes its side once it has read the end of ours. */
+  private fun closeAfterOurEnd(printer: Socket) = background {
+    printer.getInputStream().readBytes()
+    printer.close()
+  }
+
   @Test fun aPrinterThatClosesWithDataStillOnItsWayConfirmsNothing() {
     delivery.pending = 10
     val (link, printer) = connect()
-    printer.shutdownOutput()
-    assertFalse(link.finish(700))
+    closeAfterOurEnd(printer)
+    assertFalse(link.finish(1_500))
+  }
+
+  @Test fun aPrinterThatClosesWithAnUnknownQueueConfirmsNothing() {
+    delivery.pending = -1
+    val (link, printer) = connect()
+    closeAfterOurEnd(printer)
+    assertFalse(link.finish(1_500))
+  }
+
+  @Test fun aPrinterThatClosedBeforeOurEndConfirmsNothing() {
+    for (limited in listOf(true, false)) {
+      delivery.limited = limited
+      val (link, printer) = connect()
+      printer.shutdownOutput()
+      Thread.sleep(100)
+      assertFalse(link.finish(1_500))
+    }
+  }
+
+  @Test fun closingWhileWaitingForTheEvidenceNeverConfirms() {
+    val (link, _) = connect()
+    background {
+      Thread.sleep(150)
+      link.close()
+    }
+    assertFalse(runCatching { link.finish(2_000) }.getOrDefault(false))
   }
 
   @Test fun aPrinterThatClosesHalfwayFailsAStartedWrite() {

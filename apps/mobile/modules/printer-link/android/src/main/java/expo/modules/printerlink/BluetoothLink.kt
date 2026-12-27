@@ -12,6 +12,7 @@ private val SERIAL_PORT = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB"
 private const val POLL_MS = 20L
 private const val REPLY_GAP_MS = 50L
 private const val MAX_REPLY_BYTES = 4_096
+private const val FINISH_WAIT_MS = 1_000
 
 /** Creating it needs the `BLUETOOTH_CONNECT` permission; so does every call. */
 internal class BluetoothLink(device: BluetoothDevice, private val timer: ScheduledExecutorService) : Link {
@@ -65,6 +66,8 @@ internal class BluetoothLink(device: BluetoothDevice, private val timer: Schedul
   // The end of a Bluetooth write only proves that the phone accepted the bytes.
   override fun finish(timeoutMs: Int): Boolean {
     if (!connected) throw IOException("Not connected")
+    // Closing right away could drop the end of the label, still on its way out of the phone.
+    Thread.sleep(minOf(FINISH_WAIT_MS, timeoutMs).toLong())
     close()
     return false
   }

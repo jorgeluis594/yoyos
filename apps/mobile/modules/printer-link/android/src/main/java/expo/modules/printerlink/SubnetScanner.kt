@@ -48,7 +48,8 @@ internal fun scanHosts(
         }
       }
     }
-    pool.invokeAll(probes, timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+    // A probe fails only when it cannot get a socket: that is a failed search, not an empty one.
+    pool.invokeAll(probes, timeoutMs.toLong(), TimeUnit.MILLISECONDS).filterNot { it.isCancelled }.forEach { it.get() }
   } finally {
     pool.shutdownNow()
     synchronized(open) { open.toList() }.forEach { runCatching { it.close() } }

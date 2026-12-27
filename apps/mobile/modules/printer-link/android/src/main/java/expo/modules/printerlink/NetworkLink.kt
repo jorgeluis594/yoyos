@@ -2,6 +2,7 @@ package expo.modules.printerlink
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -81,14 +82,17 @@ internal class NetworkLink(
 
   override fun finish(timeoutMs: Int): Boolean {
     val deadline = millisNow() + timeoutMs
+    val input = socket.getInputStream()
+    val discarded = ByteArray(1_024)
+    // A printer that closed before our end of the sending says nothing about the last bytes.
+    if (closedAlready(input, discarded, deadline)) return false
     // Without the limit (Android 7) a printer that keeps the connection open gives no evidence.
     val limited = delivery.limitUnacknowledged(socket, UNACKNOWLEDGED_LIMIT_MS)
     socket.shutdownOutput()
-    val input = socket.getInputStream()
-    val discarded = ByteArray(1_024)
     var closedByPrinter = false
-    var acknowledgedSince: Long? = null
+    var confirmedSince: Long? = null
     while (millisNow() < deadline) {
+      if (socket.isClosed) throw IOException("Closed while waiting")
       if (closedByPrinter) {
         Thread.sleep(POLL_MS.toLong())
       } else {
@@ -99,11 +103,23 @@ internal class NetworkLink(
           // Silence: look at what is still on its way.
         }
       }
-      val pending = delivery.unacknowledged(socket)
-      // A printer that closed without an error received everything, unless the system says otherwise.
-      if (closedByPrinter && pending <= 0) return true
-      acknowledgedSince = if (limited && pending == 0) acknowledgedSince ?: millisNow() else null
-      if (acknowledgedSince != null && millisNow() - acknowledgedSince >= SETTLE_MS) return true
+      // An unknown queue (-1) never confirms.
+      val confirmed = (limited || closedByPrinter) && delivery.unacknowledged(socket) == 0
+      confirmedSince = if (confirmed) confirmedSince ?: millisNow() else null
+      if (confirmedSince != null && millisNow() - confirmedSince >= SETTLE_MS) return true
+    }
+    return false
+  }
+
+  /** Discards what is waiting and reports whether the printer had already ended its sending. */
+  private fun closedAlready(input: InputStream, discarded: ByteArray, deadline: Long): Boolean {
+    socket.soTimeout = 1
+    while (millisNow() < deadline) {
+      try {
+        if (input.read(discarded) < 0) return true
+      } catch (_: SocketTimeoutException) {
+        return false
+      }
     }
     return false
   }

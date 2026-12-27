@@ -9,7 +9,17 @@ import java.net.Socket
 
 /** The Wi-Fi or Ethernet network, even without internet, so that mobile data never takes its traffic. */
 internal class LocalNetwork(private val network: Network, val address: String, val prefixLength: Int) {
-  fun newSocket(): Socket = Socket().also { network.bindSocket(it) }
+  /** Throws when the system refuses the network, as a blocking VPN or a dropped Wi-Fi does. */
+  fun newSocket(): Socket {
+    val socket = Socket()
+    try {
+      network.bindSocket(socket)
+    } catch (error: Exception) {
+      socket.close()
+      throw error
+    }
+    return socket
+  }
 }
 
 @Suppress("DEPRECATION") // `allNetworks`: there is no synchronous replacement.

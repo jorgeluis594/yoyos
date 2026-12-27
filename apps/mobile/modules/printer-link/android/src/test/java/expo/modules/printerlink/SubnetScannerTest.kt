@@ -1,9 +1,12 @@
 package expo.modules.printerlink
 
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.ExecutionException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SubnetScannerTest {
@@ -21,6 +24,12 @@ class SubnetScannerTest {
       val found = scanHosts(listOf("127.0.0.1"), server.localPort, 500, 2_000, ::Socket)
       assertEquals(listOf("127.0.0.1"), found)
       server.accept().use { assertEquals(-1, it.getInputStream().read()) }
+    }
+  }
+
+  @Test fun failsWhenNoSocketCanBeMade() {
+    assertThrows(ExecutionException::class.java) {
+      scanHosts(listOf("127.0.0.1"), 9100, 500, 2_000) { throw IOException("Blocked") }
     }
   }
 
