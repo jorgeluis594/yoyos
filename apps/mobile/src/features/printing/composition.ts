@@ -9,7 +9,7 @@ export const printing = createPrintingOperations({
   adapters: Platform.OS === "android" ? [brotherAdapter] : [],
   preferences: createPrinterPreference(SecureStore, (selection) => parseBrotherSelection(selection) !== null),
   temporaryDocuments,
-  reportDiagnostic: (error) => console.warn(`[printing] ${error.code}: ${error.message}`),
+  reportDiagnostic: ({ event, ...fields }) => console.warn(`[printing] ${event}`, fields),
 });
 
 export const cleanOldPrintDocuments = temporaryDocuments.removeOrphans;

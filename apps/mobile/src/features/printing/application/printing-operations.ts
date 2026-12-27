@@ -3,11 +3,13 @@ import type { Result } from "@shared/result";
 import { parseLocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import { makeCopyCount } from "@mobile/features/printing/domain/printing";
 import type { LabelPaper, LabelPurpose, PrinterDescription, PrinterSelection } from "@mobile/features/printing/domain/printing";
-import type { FindPrinterError, PrintExecution, PrintFailure, PrintOutcome, PrinterDiscovery, PrinterSession, PrintRequest, PrinterAdapter, PrintingDependencies, PreferenceReadError, SelectPrinterError, SelectionResult } from "@mobile/features/printing/application/contracts";
+import type { FindPrinterError, PrintExecution, PrintFailure, PrintOutcome, PrinterDiscovery, PrintingDiagnostic, PrinterSession, PrintRequest, PrinterAdapter, PrintingDependencies, PreferenceReadError, SelectPrinterError, SelectionResult } from "@mobile/features/printing/application/contracts";
 import { mergeDiscoveries, type AdapterDiscovery } from "@mobile/features/printing/application/discovery";
 
 const cancelled: PrintFailure = { code: "OPERATION_CANCELLED", message: "Printing session ended", outcome: "not-sent" };
 const busyMessage = "Printer is busy with another print operation";
+// A denied permission is the seller's answer, not a failure of the search.
+const permissionProblems: readonly string[] = ["BLUETOOTH_PERMISSION_DENIED", "LOCATION_PERMISSION_DENIED", "PERMISSION_DENIED"];
 
 /** The single printer reservation; a print keeps in it the printer it started with. */
 type Reservation = { printer: PrinterSelection | null };
@@ -25,8 +27,8 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return result;
   };
   const adapterFor = (value: PrinterSelection): PrinterAdapter | undefined => adapters.find((adapter) => adapter.id === value.printer.adapterId);
-  const diagnostic = (error: Readonly<{ code: string; message: string }>) => {
-    try { reportDiagnostic(error); } catch { /* Diagnostics cannot change a print outcome. */ }
+  const diagnostic = (entry: PrintingDiagnostic) => {
+    try { reportDiagnostic(entry); } catch { /* Diagnostics cannot change a print outcome. */ }
   };
   // One reservation covers a whole operation; a second caller is refused, never queued.
   const reserve = async <T>(run: (held: Reservation) => Promise<T>): Promise<Readonly<{ busy: true }> | Readonly<{ busy: false; value: T }>> => {
@@ -40,7 +42,7 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     }
   };
   const stage = (execution: PrintExecution, value: "resolving" | "rendering" | "sending") => {
-    try { execution.onStage(value); } catch (cause) { diagnostic({ code: "PROGRESS_OBSERVER_FAILED", message: String(cause) }); }
+    try { execution.onStage(value); } catch { diagnostic({ event: "printing_observer_failed", code: "PROGRESS_OBSERVER_FAILED" }); }
   };
 
   const loadPrinterPreference = async (): Promise<Result<PrinterSelection | null, PreferenceReadError>> => {
@@ -70,7 +72,7 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     };
     const update = (index: number, discovery: PrinterDiscovery) => {
       results[index] = { adapter: adapters[index], discovery };
-      try { onUpdate(merged()); } catch (cause) { diagnostic({ code: "PROGRESS_OBSERVER_FAILED", message: String(cause) }); }
+      try { onUpdate(merged()); } catch { diagnostic({ event: "printing_observer_failed", code: "PROGRESS_OBSERVER_FAILED" }); }
     };
     await Promise.all(adapters.map(async (adapter, index) => {
       try {
@@ -79,7 +81,12 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
         update(index, { printers: results[index].discovery.printers, problems: [{ code: "DISCOVERY_FAILED", message: "Could not search for printers" }] });
       }
     }));
-    return merged();
+    const discovery = merged();
+    for (const { code } of discovery.problems) {
+      const source = results.find((result) => result.discovery.problems.some((problem) => problem.code === code));
+      if (source && !permissionProblems.includes(code)) diagnostic({ event: "printer_discovery_failed", code, adapterId: source.adapter.id });
+    }
+    return discovery;
   };
 
   const findPrinterAt = async ({ address, found }: Readonly<{ address: string; found: readonly PrinterSelection[] }>): Promise<Result<PrinterSelection, FindPrinterError>> => {
@@ -136,9 +143,16 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     if (copies.data > adapter.maxCopies) return err({ code: "INVALID_COPIES", message: `Printer supports at most ${adapter.maxCopies} copies`, outcome: "not-sent" });
     const paper = adapter.paperFor(request.purpose);
     if (!paper) return err({ code: "LABEL_NOT_SUPPORTED_BY_PRINTER", message: "The chosen printer cannot print this label", outcome: "not-sent" });
+    const startedAt = Date.now();
+    const sendFailed = (code: PrintFailure["code"], outcome: "not-sent" | "unknown") => diagnostic({
+      event: "label_send_failed", code, outcome, adapterId: adapter.id, connectionKind: adapter.describe(chosen).connection.kind, durationMs: Date.now() - startedAt,
+    });
     stage(execution, "resolving");
     const resolved = await adapter.resolve(chosen, request.purpose);
-    if (!resolved.success) return err({ ...resolved.error, outcome: "not-sent" });
+    if (!resolved.success) {
+      sendFailed(resolved.error.code, "not-sent");
+      return err({ ...resolved.error, outcome: "not-sent" });
+    }
     const { profile } = resolved.data;
     if (![profile.widthPx, profile.heightPx].every((value) => Number.isSafeInteger(value) && value > 0) ||
       ![profile.dpiX, profile.dpiY].every((value) => Number.isFinite(value) && value > 0)) {
@@ -151,7 +165,7 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
         selection = resolved.data.selection;
         revision++;
         const saved = await writePreference(selection);
-        if (!saved.success) diagnostic(saved.error);
+        if (!saved.success) diagnostic({ event: "printer_preference_write_failed", code: saved.error.code });
       }
     }
     if (!execution.isSessionCurrent()) return err(cancelled);
@@ -166,13 +180,15 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
       if (!execution.isSessionCurrent()) return err(cancelled);
       stage(execution, "sending");
       const sent = await adapter.send({ printer: resolved.data, purpose: request.purpose, document, copies: copies.data });
-      return sent.success ? ok({ status: "completed", printer: resolved.data.selection.printer, receipt: sent.data }) : sent;
+      if (sent.success) return ok({ status: "completed", printer: resolved.data.selection.printer, receipt: sent.data });
+      sendFailed(sent.error.code, sent.error.outcome);
+      return sent;
     } finally {
       try {
         const removed = await temporaryDocuments.remove(document);
-        if (!removed.success) diagnostic(removed.error);
-      } catch (cause) {
-        diagnostic({ code: "CLEANUP_FAILED", message: String(cause) });
+        if (!removed.success) diagnostic({ event: "print_document_cleanup_failed", code: removed.error.code });
+      } catch {
+        diagnostic({ event: "print_document_cleanup_failed", code: "CLEANUP_FAILED" });
       }
     }
   };
