@@ -23,9 +23,10 @@ const phone = z.string().regex(/^[0-9]+@s\.whatsapp\.net$/);
 // Opaque Go content: TypeScript never reads inside it (design §6).
 const draftSchema = z.string().max(64 * 1024).regex(/^wa-draft:v1:[A-Za-z0-9_-]+$/);
 const contractVersion = z.literal(2);
-const messagePayload = z.strictObject({ contractVersion, kind: z.literal("message"), message });
+const history = z.literal(true).optional();
+const messagePayload = z.strictObject({ contractVersion, kind: z.literal("message"), message, history });
 const unresolvedPayload = z.strictObject({
-  contractVersion, kind: z.literal("unresolvedMessage"),
+  contractVersion, kind: z.literal("unresolvedMessage"), history,
   message: z.strictObject({ accountId: lid, phoneId: phone, whatsappMessageId: z.string().min(1), draft: draftSchema }),
 });
 const mappingsPayload = z.strictObject({
