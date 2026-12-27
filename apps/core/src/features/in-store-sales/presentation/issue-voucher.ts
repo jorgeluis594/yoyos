@@ -1,3 +1,4 @@
+import type { VoucherOutcome } from "@shared/in-store-charge";
 import { saleDocumentRefusal } from "@core/src/features/invoicing/client-composition";
 
 /** The two requests that issue one voucher of one order. The same ids go in every attempt, so a repeat answers the stored document. */
@@ -5,7 +6,6 @@ export type VoucherApi = Readonly<{
   preview: () => Promise<Readonly<{ digest: string }>>;
   issue: (digest: string) => Promise<unknown>;
 }>;
-export type VoucherOutcome = "issued" | "failed" | "unknown";
 
 /** Answers after which the request may or may not have been carried out. */
 const inDoubt = (error: unknown) => ["IN_DOUBT", "PERSISTENCE_UNAVAILABLE"].includes(saleDocumentRefusal(error).code);

@@ -9,9 +9,10 @@ import { Input } from "@core/app/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@core/app/components/ui/toggle-group";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
-import { maxInStorePayments } from "@core/src/features/in-store-sales/application/charge-in-store-sale";
-import { quickCashAmounts } from "@core/src/features/in-store-sales/presentation/cash-amounts";
-import { addedRows, isCashRow, typedAmount, withoutRow, withRemainder, type ChargeState, type PaymentRow, type RowsCheck, type SaleMethodsState } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { maxInStorePayments } from "@shared/in-store-charge";
+import { quickCashAmounts } from "@shared/in-store-payment-rows";
+import { addedRows, isCashRow, typedAmount, withoutRow, withRemainder, type PaymentRow, type RowsCheck, type SaleMethodsState } from "@shared/in-store-payment-rows";
+import { type ChargeState } from "@shared/in-store-charge";
 import { choiceClass } from "@core/src/features/in-store-sales/presentation/choice-class";
 
 const icons: Readonly<Record<PaymentMethodKind, LucideIcon>> = { cash: Banknote, digital_wallet: Smartphone, card: CreditCard, bank_transfer: Landmark };

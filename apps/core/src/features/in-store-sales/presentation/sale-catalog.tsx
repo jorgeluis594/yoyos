@@ -6,15 +6,16 @@ import { Skeleton } from "@core/app/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@core/app/components/ui/toggle-group";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
-import { priceRange, unitsInStock, unitsText } from "@core/src/features/in-store-sales/presentation/catalog-product";
+import { priceRange, unitsInStock, unitsText } from "@shared/in-store-sale-lines";
 import { catalogQuery } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { ProductPhoto } from "@core/src/features/in-store-sales/presentation/product-photo";
-import type { CatalogJson, CatalogProductJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { SaleProduct } from "@shared/in-store-sale";
+import type { CatalogJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
 /** Initial value, adjustable: the pause in typing before a search is sent. */
 export const searchPauseMs = 250;
 
-type OnProduct = (product: CatalogProductJson, card: HTMLElement) => void;
+type OnProduct = (product: SaleProduct, card: HTMLElement) => void;
 const everything = "all";
 const cards = "grid grid-cols-2 gap-2.5 md:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] md:gap-3";
 
@@ -89,7 +90,7 @@ export function SaleCatalog({ text: typed, branchId, units, openProductId, onPro
   </div>;
 }
 
-const ProductCard = memo(function ProductCard({ product, count, open, onProduct }: Readonly<{ product: CatalogProductJson; count: number; open: boolean; onProduct: OnProduct }>) {
+const ProductCard = memo(function ProductCard({ product, count, open, onProduct }: Readonly<{ product: SaleProduct; count: number; open: boolean; onProduct: OnProduct }>) {
   const { t, i18n } = useTranslation();
   const stock = unitsInStock(product.variants);
   const { from, same } = priceRange(product.variants);

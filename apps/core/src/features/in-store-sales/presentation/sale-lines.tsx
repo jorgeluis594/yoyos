@@ -8,7 +8,7 @@ import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { attributesLabel } from "@core/app/lib/variant-attributes-label";
 import { ProductPhoto } from "@core/src/features/in-store-sales/presentation/product-photo";
-import { amountOf, shortageOf, unitPriceOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
+import { amountOf, shortageOf, unitPriceOf, type SaleAction, type SaleLine } from "@shared/in-store-sale-lines";
 
 const quantityOf = (text: string): number | null => /^\d{1,4}$/.test(text) && Number(text) >= 1 && Number(text) <= maxOrderLineQuantity ? Number(text) : null;
 

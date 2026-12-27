@@ -15,9 +15,6 @@ import type { Permission } from "@core/src/features/users/domain/role-permission
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VoucherChoice, VoucherRefusal } from "@core/src/features/invoicing/application/voucher-check";
 
-/** Payments are recorded one by one while the company counter is locked, so their number is limited (initial value, adjustable). */
-export const maxInStorePayments = 20;
-
 export type InStorePayment = Readonly<{ paymentId: PaymentId; paymentMethodId: PaymentMethodId; amount: Money }>;
 export type { VoucherChoice };
 export type ChargeInStoreSaleInput = Readonly<{

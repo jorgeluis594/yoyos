@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { formatCurrency } from "@core/app/format-currency";
-import type { ChargeState } from "@core/src/features/in-store-sales/presentation/charge-state";
+import type { ChargeState } from "@shared/in-store-charge";
 
 /** The sale just charged, until the next one starts. */
 export function ChargedView({ charge, orderHref, printFailed, onPrint, onNewSale }: Readonly<{

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { moneySchema, orderCustomerInputSchema } from "@shared/contracts/orders";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
-import { maxInStorePayments } from "@core/src/features/in-store-sales/application/charge-in-store-sale";
+import { maxInStorePayments } from "@shared/in-store-charge";
 
 /** The routes of the in-store sale are used only by the web, so their schemas live here and not in `shared/contracts`. */
 const items = z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().max(maxOrderLineQuantity) })).min(1).max(maxOrderLines);

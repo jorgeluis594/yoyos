@@ -5,7 +5,7 @@ import type { Money } from "@shared/money";
 import { Button } from "@core/app/components/ui/button";
 import { formatCurrency } from "@core/app/format-currency";
 import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
-import { unitsOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
+import { unitsOf, type SaleAction, type SaleLine } from "@shared/in-store-sale-lines";
 
 /** The sale: its customer, its products and, always in sight, the total and what comes next. Only the products scroll. */
 export function SalePanel({ customerName, onCustomer, customerDisabled, lines, added, dispatch, total, resolving, action }: Readonly<{

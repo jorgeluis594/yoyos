@@ -1,6 +1,6 @@
-import type { CatalogProductJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { SaleProduct, SaleVariant } from "@shared/in-store-sale";
 
-type Option = CatalogProductJson["options"][number];
+type Option = SaleProduct["options"][number];
 export type OptionTable = Readonly<{
   /** From the third option on, the first ones are chosen before the table. */
   steps: readonly (Option & Readonly<{ chosen: string }>)[];
@@ -8,18 +8,18 @@ export type OptionTable = Readonly<{
   columns: Option | null;
   rows: Option;
   /** `null` when that combination does not exist, which is not the same as being sold out. */
-  variantAt: (row: string, column: string | null) => SaleVariantJson | null;
+  variantAt: (row: string, column: string | null) => SaleVariant | null;
 }>;
 
 const longest = (option: Option) => Math.max(...option.values.map((value) => value.length));
-const used = (option: Option, variants: readonly SaleVariantJson[]): Option =>
+const used = (option: Option, variants: readonly SaleVariant[]): Option =>
   ({ ...option, values: option.values.filter((value) => variants.some((variant) => variant.variantAttributes[option.name] === value)) });
 
 /** How the variants of a product are laid out to add one with a tap. `chosen` holds what was picked for the first options. */
-export function optionTable({ options, variants }: Pick<CatalogProductJson, "options" | "variants">, chosen: Readonly<Record<string, string>> = {}): OptionTable | null {
+export function optionTable({ options, variants }: Pick<SaleProduct, "options" | "variants">, chosen: Readonly<Record<string, string>> = {}): OptionTable | null {
   const inTable = options.slice(-2);
   const steps: (Option & { chosen: string })[] = [];
-  let left: readonly SaleVariantJson[] = variants;
+  let left: readonly SaleVariant[] = variants;
   for (const option of options.slice(0, -2)) {
     const offered = used(option, left);
     const value = offered.values.find((item) => item === chosen[option.name]) ?? offered.values[0];
