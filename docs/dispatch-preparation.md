@@ -44,7 +44,7 @@ Each order gets **one** label; there are no copies or multi-package numbering.
 - Payment status does not matter: orders with pending payments can be printed.
 - Printing never changes order status or dates, and nothing about printing is stored on the order. Shipped and delivered orders can be reprinted.
 - The label uses the order's stored delivery snapshot, never recomputed data. Only the sender is company data, read when the label is prepared. It is not an official courier waybill and does not list products, QR codes or a logo. Reason: a QR would confuse the courier, which uses its own codes.
-- Web and mobile print the same label: building, classification and layout live in one shared module, [`shared/dispatch-label`](../shared/dispatch-label), with the text measurement injected by each platform (Skia on Android, the PDF font on the server). Both measure with the Inter font, so "content exceeds the label space" excludes the same orders on both.
+- Web and mobile print the same label: building, classification and layout live in one shared module, [`shared/dispatch-label`](../shared/dispatch-label), with the text measurement injected by each platform (Skia on the phone, the PDF font on the server). Both measure with the Inter font, so "content exceeds the label space" excludes the same orders on both.
 - The label's fixed text (headings, `Cel.`, `Ref:`, `Courier:`, document names, `Pedido #`) is always in Spanish, whatever the interface language. Reason: labels exist only for Peruvian home and agency delivery.
 
 The label prints in black only, in sections separated by thin full-width rules. Each section except the footer sits under a small bold uppercase heading.
@@ -59,7 +59,8 @@ The label prints in black only, in sections separated by thin full-width rules. 
 - Parts written with ` · ` share a line while they fit and break at the separator otherwise. Reason: short data stays compact, and long data never splits mid-phone or mid-place.
 - Headings, rules and bold mark where each block starts. Reason: without them the sender, recipient and destination read as one block of text.
 - The district goes first and in bold. Reason: couriers sort packages by district.
-- Black only, no gray or fills. Reason: the Brother printer is thermal and prints no shades.
+- Black only, no gray or fills. Reason: the label printers are thermal and print no shades.
+- On a 100 × 150 mm label the same content is laid out for the full size, not enlarged from 62 × 100 mm: 4 mm inner margin, base text from 18 pt down to 9 pt, headings at 0.8 of the base size (7.2 pt at the minimum) and the recipient's name at 1.5. Reason: the headings are fixed words, and a higher floor would exclude orders because of a heading.
 
 ### Sender
 
@@ -90,6 +91,10 @@ Required data per method (missing optional data is omitted):
 2. Before printing, a review lists ready orders and excluded ones with what is missing (for example "8 labels ready; 2 orders need data"), each with a link to the order.
 3. Only ready orders print; incomplete ones do not block the rest.
 4. The review reads the effective sender every time it opens, never a value cached at login. If the read fails, it shows an error with **Reintentar**, reads no orders and prints nothing; it never falls back to the company name. Reason: the fallback applies only when the sender is not configured, so a configured sender is never replaced by a wrong one.
+5. The review always shows the chosen printer, with **Elegir impresora** or **Cambiar**, and the notice of which labels to load. Whether a label fits is checked against that printer's paper, so changing the printer recalculates the lists without reading the orders again. Without a printer there is no notice and no order is excluded for space.
+6. **Imprimir** without a printer opens the chooser and sends nothing; after choosing, the seller is back in the review and taps **Imprimir** again. Reason: the fit and the paper notice must be visible before anything is sent.
+
+The same review opens from the Sales selection, the order detail and the new sale review, on Android and iPhone.
 
 ### Web panel
 
@@ -137,13 +142,68 @@ The web panel exports the selected orders as one `.xlsx` that the seller uploads
 
 ## Printer and batch
 
-- This section is about the mobile app; the web panel prints the PDF through the browser.
-- Printer: Brother QL-810W over Wi-Fi, Android only. Formats: 62 × 100 mm (DK-11202) for dispatch labels and 62 × 29 mm (DK-1209) for product QR labels. The app tells which roll to load; it does not detect the roll.
+This section is about the mobile app; the web panel prints the PDF through the browser.
+
+### Printers
+
+| Printer | Phone and connection | Prints |
+| --- | --- | --- |
+| Brother QL-810W | Android, Wi-Fi | Dispatch labels on 62 × 100 mm (DK-11202) and product QR labels on 62 × 29 mm (DK-1209) |
+| Xprinter XP-420B and TPL TD402S | Android: classic Bluetooth or the home network (the printer on Wi-Fi or cable). iPhone: home network only | Dispatch labels on 100 × 150 mm |
+
+- The XP-420B and the TD402S behave the same, with no code per model. Reason: both speak TSPL. The app sends the label as one image and sends no darkness or speed, so the printer keeps its own settings.
+- The app talks to them over raw sockets, without the manufacturers' SDKs. Reason: that covers both models and iPhone without a license. The native part only moves bytes ([`printer-link`](../apps/mobile/modules/printer-link/README.md)).
+- iPhone has no Bluetooth printing: iOS offers apps no classic Bluetooth, and Bluetooth Low Energy on these printers is not confirmed.
+- The app tells which labels to load; it does not detect the roll or the size.
+- Whoever can print dispatch labels can print on any of these printers; there is no separate permission.
+
+### Choosing a printer
+
+- One printer per phone, for every kind of label. Choosing another replaces it, and it survives closing the app and signing out. Nothing about it is stored on the account or the order.
+- The chooser opens from the review and a stopped batch and, on Android, also from the product print sheet, a failed product label and the printer icon in Productos.
+- It lists every printer found with its connection («Wi-Fi», «Red» or «Bluetooth»). A printer reachable over Bluetooth and the network appears once per connection, and the app never switches between them by itself. Two Bluetooth printers with the same name also show the last characters of their address.
+- A search that fails or a denied permission does not hide the printers the other searches found.
+- The network search connects to port 9100 on the phone's subnet (at most its /24) and **sends nothing**. Reason: a question could alter a receipt or office printer nobody chose. So a network printer is «Impresora sin identificar» until it is chosen.
+- Over Bluetooth the list has paired and nearby devices whose name shows one of the two models, printers, and named devices of no known kind; headphones, phones, computers and other known kinds are hidden. A Bluetooth search slows an open connection, so while a Bluetooth print is in progress only paired devices are listed; the search never connects to the printer in use.
+- Choosing a printer whose model is unknown first asks «¿Es una Xprinter XP-420B o una TPL TD402S?». A chosen or typed printer is asked its model only after it answers a status query; without a reported model it is named «Impresora de etiquetas», and a typed address asks the question above after that query.
+- Choosing a Bluetooth printer connects to it at once, so Android's pairing dialog appears then and not on the first label. A failed or rejected pairing saves nothing and keeps the previous printer. A network printer found by the search is saved even if it does not answer at that moment.
+- **Escribir dirección IP** is for the XP-420B and TD402S only, since the search may miss them. The address must belong to a local network (10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16), must answer before it is saved and cannot be the Brother's. Reason: a label carries the buyer's data and must not leave the local network.
+- The app never looks for a new address for an XP-420B or TD402S; the seller searches again. Reason: these printers report no identity the app can trust.
+- While a print is in progress an XP-420B or TD402S cannot be chosen («La impresora está ocupada con otra impresión.»); the Brother can, and applies to the next print. A running batch keeps the printer it started with.
+- Bluetooth permissions are requested only when searching, never when opening the app or Sales, and printing only checks them. Android 11 or earlier needs the location permission for the search and, with location off, lists only paired printers. The system asks for local network access on iPhone at the first connection.
+
+### Sending and batch
+
 - Only one print operation runs at a time across the app, QR included; another request fails as busy instead of queueing. The rest of the app stays usable.
 - A batch sends labels one at a time. Stop finishes the label in flight and does not start the next.
-- A failed label stops the batch; continuing skips confirmed labels. An uncertain result is never resent automatically: the seller checks the output and either marks it printed or resends it accepting a possible duplicate.
+- A failed label stops the batch; continuing skips the labels already sent. An uncertain result is never resent automatically: the seller checks the output and chooses **Ya salió** or **Reenviar**. Reason: a duplicate label can end up on the wrong package. There is no confirmation before each print.
+- **Ya salió** on the last pending label ends the batch as finished, not as stopped by an error.
+- A batch stopped by a failure offers **Elegir impresora**. After a change it shows the new paper notice and sends nothing until **Continuar**; a pending label that does not fit the new paper is not sent.
+- The Brother's SDK confirms the print. The XP-420B and TD402S do not, so their batches say «enviados» and ask the seller to check that the labels came out; «Enviado» never means the paper came out.
+- A new-printer label is «No enviado» only when no byte of it left the phone (printer unreachable, Bluetooth permission missing, an image that could not be prepared, shown as «No se pudo preparar el rótulo.», or a reported open cover or missing labels). Any doubt is «Resultado incierto». Jams, pause and other reported conditions do not block it.
 - Batch progress lives in memory for the session. Closing the app loses it; the seller reselects pending orders. There is no persistent queue or background printing.
+- The label image is deleted when each send ends, and leftovers are removed when the app opens. Logs carry codes only, never the label, the buyer or the printer address. Reason: the label holds the buyer's personal data.
+
+### When an XP-420B or TD402S counts a label as sent
+
+«Enviado» needs a sign that the printer received the label. Reason: anything else claims more than is known.
+
+| Printer behavior | Result |
+| --- | --- |
+| Answers the status query before the label (the app waits 1.5 s on the network, 2 s over Bluetooth) and again after it (10 s and 20 s) | Sent |
+| Answers before the label and not after it | Uncertain |
+| Never answers, network, Android | Sent when the system reports that no byte is left unacknowledged, with the connection still open or after the printer closed its side following the app's. On Android 7 only a printer that closes counts |
+| Never answers, network, iPhone | Sent only when the printer closes its side after the app's; one that stays connected is uncertain |
+| Never answers, Bluetooth | Uncertain: the end of the write only proves that the phone accepted the bytes |
+
+A printer that gives no sign makes the batch stop at every label until the seller decides.
+
+### Known limits
+
+- Nothing has been tried on a physical XP-420B or TD402S, or on an iPhone: port 9100, classic Bluetooth, pairing, what each model answers, the position and darkness of the label, and the iPhone permission alert are unverified. Support for these printers is not announced to customers before that test.
+- The phone's own hotspot is not supported: the network search needs the phone on a Wi-Fi or Ethernet network.
+- If the router gives the printer's address to another device, the app cannot tell them apart and the label may go to that device.
 
 ## Not supported
 
-iOS printing, direct printing from the web panel to the Brother printer (it prints the PDF through the browser), editing the sender in the mobile app, official courier waybills or courier integrations, automatic upload to a courier, courier upload files on mobile, a general report, filtering by courier or changing order state on export, batch status changes, products on the label and multiple packages per order.
+Printing on the Brother from iPhone, Bluetooth printing from iPhone, product QR labels on the XP-420B or TD402S, receipts or tickets on label printers, other label sizes, configuring a printer's Wi-Fi from the app, direct printing from the web panel to a label printer (it prints the PDF through the browser), editing the sender in the mobile app, official courier waybills or courier integrations, automatic upload to a courier, courier upload files on mobile, a general report, filtering by courier or changing order state on export, batch status changes, products on the label and multiple packages per order.
