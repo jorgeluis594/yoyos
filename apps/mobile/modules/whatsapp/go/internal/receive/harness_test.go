@@ -285,7 +285,11 @@ func (l *life) through(info *types.MessageInfo, node *waBinary.Node, plain []byt
 		l.t.Fatal(err)
 	}
 	r.err = l.store.DoDecryptionTxn(store.WithBufferedEventChild(ctx, 0), func(tx context.Context) error {
-		return l.store.PutBufferedEvent(tx, hash, plain, time.Unix(1700000001, 0))
+		serverTime := time.Unix(1700000001, 0)
+		if info.Category == "peer" { // a history notification: its own time is the server's
+			serverTime = info.Timestamp
+		}
+		return l.store.PutBufferedEvent(tx, hash, plain, serverTime)
 	})
 	if r.err != nil {
 		l.recv.Finished(ctx, info, r.err)

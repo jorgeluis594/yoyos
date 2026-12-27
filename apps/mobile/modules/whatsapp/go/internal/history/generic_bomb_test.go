@@ -6,6 +6,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,6 +40,12 @@ func reach() (order []protoreflect.MessageDescriptor, paths map[protoreflect.Ful
 
 // bomb builds a batch whose target field occurs enough times to reach `cost` estimated bytes, nested
 // at the end of the shortest path from the root. It reports false for fields it cannot build.
+// dated is the field of a message record that gives it a date.
+func dated() []byte {
+	web := protowire.AppendVarint(protowire.AppendTag(nil, historyFields.timestamp, protowire.VarintType), 1700000000)
+	return protowire.AppendBytes(protowire.AppendTag(nil, historyFields.web, protowire.BytesType), web)
+}
+
 func bomb(t *testing.T, path []protoreflect.FieldDescriptor, target protoreflect.FieldDescriptor, cost int) ([]byte, bool) {
 	var entries []byte
 	align := 1
@@ -47,7 +54,11 @@ func bomb(t *testing.T, path []protoreflect.FieldDescriptor, target protoreflect
 		return nil, false
 	case target.Message() != nil:
 		per := elementCost(target, protowire.BytesType, 0)
-		unit := protowire.AppendBytes(protowire.AppendTag(nil, target.Number(), protowire.BytesType), nil)
+		var body []byte
+		if target.ContainingMessage() == conversationDescriptor && target.Number() == historyFields.messages {
+			body = dated() // an empty record would be dropped, not admitted
+		}
+		unit := protowire.AppendBytes(protowire.AppendTag(nil, target.Number(), protowire.BytesType), body)
 		align = len(unit)
 		for n := 0; n*per < cost; n++ {
 			entries = append(entries, unit...)
@@ -98,6 +109,9 @@ func bomb(t *testing.T, path []protoreflect.FieldDescriptor, target protoreflect
 				conversations = true
 				break
 			}
+			if path[i].ContainingMessage() == conversationDescriptor && path[i].Number() == historyFields.messages {
+				wrapped = append(slices.Clip(wrapped), dated()...) // an undated record is dropped, bomb and all
+			}
 			wrapped = protowire.AppendBytes(protowire.AppendTag(nil, path[i].Number(), protowire.BytesType), wrapped)
 		}
 		body = append(body, wrapped...)
@@ -137,7 +151,7 @@ func TestEveryRepeatedOrNestedFieldIsBoundedByEstimatedMemory(t *testing.T) {
 			}
 			tested++
 			var err error
-			objects, bytes := allocations(func() { _, err = Decode(over, limits) })
+			objects, bytes := allocations(func() { _, err = Decode(over, limits, 0) })
 			var limited *LimitError
 			if !errors.As(err, &limited) {
 				t.Errorf("%s: a bomb of 2.5x the bound must be refused as a limit, got %v", name, err)
@@ -147,7 +161,7 @@ func TestEveryRepeatedOrNestedFieldIsBoundedByEstimatedMemory(t *testing.T) {
 				t.Errorf("%s: refusal allocated %d objects and %d KiB for %d KiB of input", name, objects, bytes>>10, len(over)>>10)
 			}
 			under, _ := bomb(t, paths[md.FullName()], target, int(limits.MaxEstimatedBytes)*9/10)
-			_, bytes = allocations(func() { _, err = Decode(under, limits) })
+			_, bytes = allocations(func() { _, err = Decode(under, limits, 0) })
 			if err != nil && !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrLimit) {
 				t.Errorf("%s: unexpected error %v", name, err)
 			}
@@ -173,7 +187,7 @@ func TestMessageAddOnBombIsRefused(t *testing.T) {
 		t.Skipf("fixture does not fit the inflated limit: %d", len(raw))
 	}
 	var err error
-	objects, bytes := allocations(func() { _, err = Decode(raw, DefaultLimits()) })
+	objects, bytes := allocations(func() { _, err = Decode(raw, DefaultLimits(), 0) })
 	t.Logf("%d KiB inflated, %d objects, %d KiB allocated, err=%v", len(raw)>>10, objects, bytes>>10, err)
 	isLimit(t, err, "estimated memory")
 }
@@ -242,7 +256,7 @@ func TestPeakHeapAtTheRealBoundForTheCostliestShapes(t *testing.T) {
 			t.Fatalf("%s: fixture of %d bytes does not fit the inflated limit", name, len(raw))
 		}
 		var err error
-		top := peak(func() { _, err = Decode(raw, limits) })
+		top := peak(func() { _, err = Decode(raw, limits, 0) })
 		t.Logf("%-52s %5d KiB inflated -> peak heap %4d MiB (bound %d MiB), err=%v", name, len(raw)>>10, top>>20, limits.MaxEstimatedBytes>>20, err)
 		if top > uint64(limits.MaxEstimatedBytes)*2 {
 			t.Errorf("%s: peak %d MiB exceeds twice the bound", name, top>>20)

@@ -13,6 +13,7 @@ import (
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
 	"yoyos-whatsapp/internal/history"
 	"yoyos-whatsapp/internal/protocolstore"
 )
@@ -24,6 +25,16 @@ type Receiving interface {
 	Handle(context.Context, any) bool
 	Finished(context.Context, *types.MessageInfo, error)
 	SetProcessor(protocolstore.RecoveryProcessor)
+}
+
+// historyDaysLimit is the history asked from WhatsApp when pairing. It is a hint: the cut applied
+// on admission is the rule.
+const historyDaysLimit = 30
+
+// The device properties are a global of the dependency, read when the pairing payload is built.
+func init() {
+	store.DeviceProps.HistorySyncConfig.RecentSyncDaysLimit = proto.Uint32(historyDaysLimit)
+	store.DeviceProps.HistorySyncConfig.FullSyncDaysLimit = proto.Uint32(historyDaysLimit)
 }
 
 // NewWhatsmeowTransport uses the pinned client with a device whose stores and

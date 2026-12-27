@@ -54,7 +54,7 @@ func TestAmplificationOfUncountedRepeatedFieldsIsNotMaterialized(t *testing.T) {
 		t.Fatalf("fixture exceeds the inflated limit: %d", len(raw))
 	}
 	var decodeErr error
-	objects, bytes := allocations(func() { _, decodeErr = Decode(raw, DefaultLimits()) })
+	objects, bytes := allocations(func() { _, decodeErr = Decode(raw, DefaultLimits(), 0) })
 	t.Logf("%d KiB decoded into %d objects, %d KiB allocated, err=%v", len(raw)>>10, objects, bytes>>10, decodeErr)
 	if objects > 50_000 {
 		t.Fatalf("%d objects were built for a batch whose elements the admission never reads", objects)
@@ -82,7 +82,7 @@ func TestAmplificationInsideMessageRecordsIsRefusedByTheElementBound(t *testing.
 	}
 	raw := syncOf(conversation)
 	var decodeErr error
-	objects, bytes := allocations(func() { _, decodeErr = Decode(raw, DefaultLimits()) })
+	objects, bytes := allocations(func() { _, decodeErr = Decode(raw, DefaultLimits(), 0) })
 	t.Logf("%d KiB, %d objects, %d KiB allocated, err=%v", len(raw)>>10, objects, bytes>>10, decodeErr)
 	isLimit(t, decodeErr, "estimated memory")
 	if objects > 50_000 || bytes > uint64(len(raw))/2 {
@@ -94,7 +94,7 @@ func TestAmplificationInsideMessageRecordsIsRefusedByTheElementBound(t *testing.
 func TestPlausiblyDeepMessagesAreNotRefused(t *testing.T) {
 	m := text("deep", "555@lid", 1700000000, "")
 	m.Message.Message = deepMessage(10)
-	if _, err := Decode(wire(t, batch(conversation("555@lid", m))), DefaultLimits()); err != nil {
+	if _, err := Decode(wire(t, batch(conversation("555@lid", m))), DefaultLimits(), 0); err != nil {
 		t.Fatalf("a message nested ten wrappers deep must decode: %v", err)
 	}
 }

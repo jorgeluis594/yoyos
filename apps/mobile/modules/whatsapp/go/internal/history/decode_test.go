@@ -74,20 +74,20 @@ func TestDecodeBoundsRecordsDepthAndSizes(t *testing.T) {
 					b.Pushnames[i] = &waHistorySync.Pushname{ID: proto.String("1@s.whatsapp.net")}
 				}
 			}
-			if _, err := Decode(wire(t, tc.ok), l); err != nil {
+			if _, err := Decode(wire(t, tc.ok), l, 0); err != nil {
 				t.Fatalf("exactly the bound is valid: %v", err)
 			}
-			_, err := Decode(wire(t, tc.over), l)
+			_, err := Decode(wire(t, tc.over), l, 0)
 			isLimit(t, err, tc.resource)
 		})
 	}
 	t.Run("record size", func(t *testing.T) {
 		small := text("a", "1@lid", 1700000000, strings.Repeat("x", 300))
 		large := text("b", "1@lid", 1700000000, strings.Repeat("x", 600))
-		if _, err := Decode(wire(t, batch(conversation("1@lid", small))), l); err != nil {
+		if _, err := Decode(wire(t, batch(conversation("1@lid", small))), l, 0); err != nil {
 			t.Fatalf("a record under the bound is valid: %v", err)
 		}
-		_, err := Decode(wire(t, batch(conversation("1@lid", small, large))), l)
+		_, err := Decode(wire(t, batch(conversation("1@lid", small, large))), l, 0)
 		var limited *LimitError
 		if !errors.As(err, &limited) || !strings.HasPrefix(limited.Resource, "record size") {
 			t.Fatalf("an oversize record is a limit: %v", err)
@@ -100,15 +100,15 @@ func TestDecodeBoundsRecordsDepthAndSizes(t *testing.T) {
 			return wire(t, batch(conversation("1@lid", m)))
 		}
 		// HistorySync > Conversation > HistorySyncMsg > WebMessageInfo > Message = 5 levels; each wrapper adds 2
-		if _, err := Decode(build(1), l); err != nil {
+		if _, err := Decode(build(1), l, 0); err != nil {
 			t.Fatalf("depth within the bound: %v", err)
 		}
-		_, err := Decode(build(20), l)
+		_, err := Decode(build(20), l, 0)
 		isLimit(t, err, "nesting depth")
 	})
 	t.Run("corrupt", func(t *testing.T) {
 		raw := wire(t, batch(conversation("1@lid", messages(2)...)))
-		if _, err := Decode(raw[:len(raw)-3], l); !errors.Is(err, ErrInvalid) || errors.Is(err, ErrLimit) {
+		if _, err := Decode(raw[:len(raw)-3], l, 0); !errors.Is(err, ErrInvalid) || errors.Is(err, ErrLimit) {
 			t.Fatalf("truncated wire data is invalid, not a limit: %v", err)
 		}
 	})
@@ -124,7 +124,7 @@ func TestDecodeRefusesAHugeCountWithoutParsing(t *testing.T) {
 	for i := 0; i < 5000; i++ {
 		raw = append(raw, one...)
 	}
-	_, err := Decode(raw, l)
+	_, err := Decode(raw, l, 0)
 	isLimit(t, err, "conversations")
 }
 
@@ -133,7 +133,7 @@ func TestDecodeDropsUnreadFields(t *testing.T) {
 	b := batch(conversation("1@lid", messages(1)...))
 	b.StatusV3Messages = []*waWeb.WebMessageInfo{{Key: &waCommon.MessageKey{}}, {Key: &waCommon.MessageKey{}}}
 	b.NctSalt = []byte{1, 2, 3}
-	got, err := Decode(wire(t, b), tight())
+	got, err := Decode(wire(t, b), tight(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -205,7 +205,7 @@ func (s *Store) prepareBufferedEvent(ctx context.Context, hash [32]byte, plainte
 	if identity != "resolved" && identity != "pendingLid" {
 		return malformed("invalid receive identity state")
 	}
-	payload, err := MessagePayload(identity == "resolved", message)
+	payload, err := MessagePayload(identity == "resolved", false, message)
 	if err != nil {
 		return err
 	}

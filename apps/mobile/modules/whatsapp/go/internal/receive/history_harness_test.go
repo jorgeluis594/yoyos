@@ -206,9 +206,15 @@ func (r *remoteStub) serveRaw(t testing.TB, path string, raw []byte) *waE2E.Hist
 // the handler: it returns the handler's grant and the capture's ID.
 func (l *life) capture(id string, n *waE2E.HistorySyncNotification) (*received, string) {
 	l.t.Helper()
+	return l.captureAt(id, n, time.Unix(capturedAt, 0))
+}
+
+// captureAt is capture for a notification with the given server time.
+func (l *life) captureAt(id string, n *waE2E.HistorySyncNotification, at time.Time) (*received, string) {
+	l.t.Helper()
 	chat := types.JID{User: "123", Server: types.HiddenUserServer}
 	info := &types.MessageInfo{MessageSource: types.MessageSource{Chat: chat, Sender: types.JID{User: "123", Device: 1, Server: types.HiddenUserServer}, IsFromMe: true},
-		ID: id, Category: "peer", Timestamp: time.Unix(1700000000, 0)}
+		ID: id, Category: "peer", Timestamp: at}
 	node := &waBinary.Node{Content: []waBinary.Node{{Tag: "enc", Attrs: waBinary.Attrs{"v": "2", "type": "msg"}, Content: []byte("cipher-" + id)}}}
 	plain, err := proto.Marshal(&waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
 		Type: waE2E.ProtocolMessage_HISTORY_SYNC_NOTIFICATION.Enum(), HistorySyncNotification: n}})
