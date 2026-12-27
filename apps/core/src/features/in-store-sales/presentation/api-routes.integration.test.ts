@@ -5,6 +5,8 @@ import { orderDiscountsHeader } from "@shared/contracts/order-discounts";
 import { orderInStoreHeader } from "@shared/contracts/order-in-store";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
+import type { CompanyId } from "@core/src/features/orders/domain/order";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { products } from "@core/src/features/products/composition";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -22,7 +24,7 @@ const companyIds: string[] = [];
 afterAll(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   for (const companyId of companyIds) {
-    await switches.setFeature(companyId, "in_store_sales", false);
+    await switches.setFeature(companyId as CompanyId, inStoreSalesFeature, false);
     await withTenantIsolation(companyId, async () => {
       await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany();
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
@@ -57,7 +59,7 @@ async function call(person: Person, method: string, path: string, body?: unknown
 async function createStore() {
   const company = await newCompany();
   companyIds.push(company.id);
-  expect((await switches.setFeature(company.id, "in_store_sales", true)).success).toBe(true);
+  expect((await switches.setFeature(company.id as CompanyId, inStoreSalesFeature, true)).success).toBe(true);
   const cash = randomUUID();
   const shirt = randomUUID();
   const label = `label-${randomUUID()}`;
@@ -226,7 +228,7 @@ test("without the feature every route refuses except the ticket", async () => {
   expect((await call(store.seller, "POST", "/api/in-store-sales", sale)).status).toBe(201);
   const keeper = await account(store.company, "warehouse_keeper");
   for (const [method, path] of routes()) expect([path, (await call(keeper, method, path)).status]).toEqual([path, 403]);
-  await switches.setFeature(store.company.id, "in_store_sales", false);
+  await switches.setFeature(store.company.id as CompanyId, inStoreSalesFeature, false);
   for (const [method, path] of routes().filter(([, path]) => !path.endsWith("/ticket")))
     expect([path, (await call(store.admin, method, path)).body.code]).toEqual([path, "FEATURE_OFF"]);
   expect((await call(store.seller, "GET", `/api/orders/${sale.orderId}/ticket`)).status).toBe(200);
