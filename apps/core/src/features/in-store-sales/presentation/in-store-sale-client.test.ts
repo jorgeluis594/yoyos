@@ -5,7 +5,7 @@ import { printTicketMutation, ticketUrl } from "@core/src/features/in-store-sale
 import { createQueryClient } from "@core/app/lib/query-client";
 import { RequestError } from "@core/app/lib/request";
 import { issueSaleDocumentMutation, issueSalesNoteMutation } from "@core/src/features/invoicing/client-composition";
-import type { ChargeRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargeRequest } from "@shared/contracts/in-store-sales";
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -11,7 +11,7 @@ import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/access-refu
 import { RequestError } from "@core/app/lib/request";
 import { closedShiftQuery, closeRegisterMutation, registerRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, differenceText, money } from "@core/src/features/cash-register/presentation/register-format";
-import type { ClosedShiftJson, MoneyJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { ClosedShiftJson, MoneyJson, RegisterStateJson } from "@shared/contracts/cash-register";
 
 type Said = Readonly<{ kind: "not_sent" | "in_doubt" | "unverified" }> | Readonly<{ kind: "changed"; expected: MoneyJson }>
   | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;

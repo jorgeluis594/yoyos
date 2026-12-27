@@ -247,22 +247,43 @@ export function unreadableCatalog(cause: unknown, event: string) {
   return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
 }
 
+type CodeRow = Readonly<{ id: string; productName: string; sellable: boolean }>;
+
+/** The expressions of the unique SKU index, so at most one row. */
+const findBySku = async (code: string): Promise<CodeRow | undefined> => (await prisma.$queryRaw<CodeRow[]>(Prisma.sql`SELECT v.id, p.name AS "productName",
+  (v.status = 'active' AND p.status = 'active') AS sellable FROM "ProductVariant" v
+  JOIN "Product" p ON p.id = v."productId" AND p."companyId" = v."companyId"
+  WHERE v."companyId" = ${getCompanyId()}::uuid AND v.sku IS NOT NULL AND lower(btrim(v.sku)) = lower(btrim(${code}))`))[0];
+
+/** The variant of a Yoyos label: its QR exactly, through the unique index. */
+async function findByQrCode(code: string): Promise<CodeRow | undefined> {
+  const found = await prisma.productVariant.findFirst({ where: { companyId: getCompanyId(), qrCode: code },
+    select: { id: true, status: true, product: { select: { name: true, status: true } } } });
+  return found ? { id: found.id, productName: found.product.name, sellable: found.status === "active" && found.product.status === "active" } : undefined;
+}
+
+/** What a code found: the variant when it can be sold, its name when it cannot, `null` when no variant has the code. */
+async function scannedFrom(scope: StockScope, row: CodeRow | undefined) {
+  if (!row) return ok<ScannedVariant | null>(null);
+  if (!row.sellable) {
+    const label = Object.values((await loadAttributesOfVariants([row.id])).get(row.id) ?? {}).join(" / ");
+    return ok<ScannedVariant | null>({ status: "deactivated", name: label ? `${row.productName} · ${label}` : row.productName });
+  }
+  const found = await findSellableVariants(scope, [row.id]);
+  if (!found.success) return found;
+  return ok<ScannedVariant | null>(found.data[0] ? { status: "sellable", variant: found.data[0] } : null);
+}
+
 /** The variant whose SKU is exactly the code, ignoring case and surrounding spaces; never a partial match. `null` when no variant has it. */
 export async function findVariantByCode(scope: StockScope, code: string) {
   try {
-    // The expressions of the unique SKU index, so at most one row.
-    const rows = await prisma.$queryRaw<{ id: string; productName: string; sellable: boolean }[]>(Prisma.sql`SELECT v.id, p.name AS "productName",
-      (v.status = 'active' AND p.status = 'active') AS sellable FROM "ProductVariant" v
-      JOIN "Product" p ON p.id = v."productId" AND p."companyId" = v."companyId"
-      WHERE v."companyId" = ${getCompanyId()}::uuid AND v.sku IS NOT NULL AND lower(btrim(v.sku)) = lower(btrim(${code}))`);
-    const row = rows[0];
-    if (!row) return ok<ScannedVariant | null>(null);
-    if (!row.sellable) {
-      const label = Object.values((await loadAttributesOfVariants([row.id])).get(row.id) ?? {}).join(" / ");
-      return ok<ScannedVariant | null>({ status: "deactivated", name: label ? `${row.productName} · ${label}` : row.productName });
-    }
-    const found = await findSellableVariants(scope, [row.id]);
-    if (!found.success) return found;
-    return ok<ScannedVariant | null>(found.data[0] ? { status: "sellable", variant: found.data[0] } : null);
+    return await scannedFrom(scope, await findBySku(code));
   } catch (cause) { return unreadableCatalog(cause, "unable_to_find_variant_by_code"); }
+}
+
+/** As `findVariantByCode`, then by the QR of a Yoyos label. Only the app asks for this: the web lookup leaves labels out. */
+export async function findVariantByScannedCode(scope: StockScope, code: string) {
+  try {
+    return await scannedFrom(scope, await findBySku(code) ?? await findByQrCode(code));
+  } catch (cause) { return unreadableCatalog(cause, "unable_to_find_variant_by_scanned_code"); }
 }

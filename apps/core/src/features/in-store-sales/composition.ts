@@ -18,6 +18,7 @@ import { findActivePerson, findUserNames, listActivePeople, permissionsOf } from
 import { drawOrderTicket, type DrawOrderTicketDependencies, type TicketAccess } from "@core/src/features/in-store-sales/application/draw-order-ticket";
 import type { TicketWording } from "@core/src/features/in-store-sales/application/ticket-content";
 import { drawTicketPdf } from "@core/src/features/in-store-sales/infrastructure/ticket-pdf";
+import { issueInStoreVoucher, type IssueInStoreVoucherDependencies, type IssueInStoreVoucherInput, type VoucherAccess } from "@core/src/features/in-store-sales/application/issue-in-store-voucher";
 
 const unavailable = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to charge the sale" } as const satisfies ChargeInStoreSaleError;
 
@@ -63,21 +64,38 @@ const ticketDependencies: DrawOrderTicketDependencies = {
   draw: drawTicketPdf,
 };
 
+const voucherDependencies: IssueInStoreVoucherDependencies = {
+  readSale: (orderId, access) => readInStoreSale({ orderId }, access, { findOrder: orders.getAggregate }),
+  preview: ({ orderId, voucher }, access) => voucher.kind === "sales_note" ? saleDocuments.previewSalesNote(access, { orderId })
+    : saleDocuments.previewSaleDocument(access, { orderId, kind: voucher.kind }),
+  issue: ({ orderId, documentId, voucher, customerName, expectedDigest }, access) => voucher.kind === "sales_note"
+    ? saleDocuments.issueSalesNote(access, { documentId, orderId, customerName, companyName: access.companyName, expectedDigest })
+    : saleDocuments.issueSaleDocument(access, { saleDocumentId: documentId, orderId, kind: voucher.kind, buyer: voucher.buyer, expectedDigest }),
+};
+
 function requireTenant(access: Readonly<{ companyId: string }>) {
   if (getCompanyId() !== access.companyId) throw new Error("Sale company differs from tenant context");
 }
 
 /** The capabilities of the in-store sale. They run inside the company's tenant context. */
 export const inStoreSales = {
-  charge: async (input: ChargeInStoreSaleInput, access: ChargeAccess) => {
+  charge: async (input: ChargeInStoreSaleInput, access: ChargeAccess, surface: "web" | "app" = "web") => {
     requireTenant(access);
     const startedAt = performance.now();
     const charged = await chargeInStoreSale(input, access, dependencies);
-    const fields = { companyId: access.companyId, userId: access.userId, orderId: input.orderId, shiftId: input.shiftId };
+    const fields = { companyId: access.companyId, userId: access.userId, orderId: input.orderId, shiftId: input.shiftId, surface };
     if (charged.success) log.info({ event: "in_store_sale_charged", ...fields, paymentsCount: input.payments.length, voucherKind: input.voucher.kind,
       durationMs: Math.round(performance.now() - startedAt) }, "in_store_sale_charged");
     else log.info({ event: "in_store_sale_refused", ...fields, errorCode: charged.error.code }, "in_store_sale_refused");
     return charged;
+  },
+  /** The voucher of a recorded sale in one request, for the app; a repeat answers the same document. */
+  issueVoucher: async (input: IssueInStoreVoucherInput, access: VoucherAccess) => {
+    requireTenant(access);
+    const issued = await issueInStoreVoucher(input, access, voucherDependencies);
+    if (!issued.success) log.info({ event: "in_store_voucher_refused", companyId: access.companyId, userId: access.userId, orderId: input.orderId,
+      documentId: input.documentId, voucherKind: input.voucher.kind, errorCode: issued.error.code }, "in_store_voucher_refused");
+    return issued;
   },
   /** Who can be named «Vendedor»: every active person, or with `branchId` those who sell in that branch. */
   people: async (branchId: BranchId | null) => {

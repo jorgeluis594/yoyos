@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { salesTimeZone } from "@shared/orders-date";
 import { formatCurrency } from "@core/app/format-currency";
-import type { MoneyJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { MoneyJson } from "@shared/contracts/cash-register";
 
 const locale = (language: string) => language === "pt" || language === "pt-BR" ? "pt-BR" : "es-PE";
 

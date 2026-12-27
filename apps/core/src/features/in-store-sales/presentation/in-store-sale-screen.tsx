@@ -35,7 +35,7 @@ import { SalePanel } from "@core/src/features/in-store-sales/presentation/sale-p
 import { RegisterLink, SaleSearch, SaleTopBar, SellerSelect } from "@core/src/features/in-store-sales/presentation/sale-top-bar";
 import { limitReached, saleReducer, totalOf, unitsOf, type SaleAction, type SaleLine } from "@shared/in-store-sale-lines";
 import type { ChargeRefusal, ChargedSale, CodeMatch, SaleProduct, SaleVariant } from "@shared/in-store-sale";
-import type { ChargeRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargeRequest } from "@shared/contracts/in-store-sales";
 import { useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
 import { createScanQueue } from "@shared/scan-queue";
 import { usePhone } from "@core/src/features/in-store-sales/presentation/use-phone";

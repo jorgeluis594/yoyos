@@ -12,6 +12,12 @@ export function apiError(response: Response, status: number, code: ApiErrorCode,
   return response.status(status).json(apiErrorResponseSchema.parse({ code, error: message, ...(issues ? { issues } : {}) }));
 }
 
+/** A refusal with what the client says about it: `{ code, error, …details }`. */
+export function apiRefusal(response: Response, status: number, refusal: Readonly<{ code: ApiErrorCode } & Record<string, unknown>>, message: string) {
+  const { code, ...details } = refusal;
+  return response.status(status).json({ ...details, ...apiErrorResponseSchema.parse({ code, error: message }) });
+}
+
 export async function loadApiAccess(request: Request, response: Response<unknown, AuthenticatedLocals>, next: NextFunction) {
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {

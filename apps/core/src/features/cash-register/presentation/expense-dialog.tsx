@@ -9,7 +9,7 @@ import { Input } from "@core/app/components/ui/input";
 import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { expenseMutation, registerRefusal, type RegisterRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, money } from "@core/src/features/cash-register/presentation/register-format";
-import type { ExpenseJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { ExpenseJson, RegisterStateJson } from "@shared/contracts/cash-register";
 
 /** The longest motive the server accepts. */
 const maxMotiveLength = 100;

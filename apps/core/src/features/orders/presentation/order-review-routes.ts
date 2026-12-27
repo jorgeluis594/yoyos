@@ -27,6 +27,7 @@ import { readsChatPendings } from "@core/src/shared/presentation/reads-chat-pend
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { changeJson, toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
+import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
 
 export type OrderReviewRoutesDependencies = Readonly<{
   load: (input: LoadOrderReviewInput, access: OrderAccess) => Promise<Result<OrderReviewProjection, LoadOrderReviewError>>;
@@ -69,7 +70,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);
     const { review, order, changedMeanwhile, total, stockDue } = confirmed.data;
-    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(order.id, response) });
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), place: await requestOrderPlace(order.id, response) });
     return response.set("Cache-Control", "no-store").json(confirmOrderReviewResponseSchema.parse({ version: 1,
       review: { id: review.id, origin: review.origin, correctedItems: review.correctedItems, confirmedAt: review.confirmedAt.toISOString() },
       order: json, changedMeanwhile: changedMeanwhile.map((change) => changeJson(change, { discounts: readsDiscounts(request) })), total, stockDue: json.stockDue ?? null }));

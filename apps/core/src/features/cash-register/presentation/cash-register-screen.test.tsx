@@ -9,7 +9,7 @@ import resources from "@core/app/locales";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@core/app/lib/query-client";
 import { CashRegisterScreen } from "@core/src/features/cash-register/presentation/cash-register-screen";
-import type { RegisterStateJson, ShiftSummaryJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { RegisterStateJson, ShiftSummaryJson } from "@shared/contracts/cash-register";
 import { withQueries } from "@core/tests/render-with-queries";
 import { serveRegister, type RegisterServer } from "@core/tests/register-server";
 

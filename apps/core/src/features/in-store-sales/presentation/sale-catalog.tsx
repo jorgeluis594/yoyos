@@ -10,7 +10,7 @@ import { priceRange, unitsInStock, unitsText } from "@shared/in-store-sale-lines
 import { catalogQuery } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { ProductPhoto } from "@core/src/features/in-store-sales/presentation/product-photo";
 import type { SaleProduct } from "@shared/in-store-sale";
-import type { CatalogJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { CatalogResponse } from "@shared/contracts/in-store-sales";
 
 /** Initial value, adjustable: the pause in typing before a search is sent. */
 export const searchPauseMs = 250;
@@ -43,7 +43,7 @@ export function SaleCatalog({ text: typed, branchId, units, openProductId, onPro
   const { data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = catalog;
   // The categories stay on screen while another list loads.
   const read = data?.pages[0]?.categories ?? null;
-  const [known, setKnown] = useState<NonNullable<CatalogJson["categories"]>>([]);
+  const [known, setKnown] = useState<NonNullable<CatalogResponse["categories"]>>([]);
   if (read && read !== known) setKnown(read);
 
   const list = useRef<HTMLDivElement>(null);

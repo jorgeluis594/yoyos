@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CompanyId, UserId } from "@shared/identity";
 import { privateUserContext } from "@core/app/private-user-context";
 import { inStoreSales } from "@core/src/features/in-store-sales/composition";
-import { saleResponseSchema } from "@core/src/features/in-store-sales/presentation/schemas";
+import { saleResponseSchema } from "@shared/contracts/in-store-sales";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import { resourceRefusal } from "@core/app/page-access";
 import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";

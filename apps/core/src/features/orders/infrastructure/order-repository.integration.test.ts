@@ -2286,7 +2286,7 @@ test("derives source whatsapp for chat orders and manual otherwise", async () =>
       for (const id of [chatOrder, manualOrder])
         expect(await findOrderAggregate(id as OrderId, context.companyId)).toMatchObject({ success: true, data: { id } });
       const stored = await Promise.all([chatOrder, manualOrder].map((id) => findOrderAggregate(id as OrderId, context.companyId)));
-      expect(stored.map((found) => found.success && found.data && toOrderAggregateJson(found.data, null, { discounts: false, dispatch: false }).source)).toEqual(["whatsapp", "manual"]);
+      expect(stored.map((found) => found.success && found.data && toOrderAggregateJson(found.data, null, { discounts: false, dispatch: false, inStore: false }).source)).toEqual(["whatsapp", "manual"]);
       const aggregates = await findOrderAggregates({ page: 1, customer: { kind: "all" } }, context.companyId);
       const summaries = await findOrders({ page: 1, customer: { kind: "all" } });
       if (!aggregates.success || !summaries.success) throw new Error("Unable to list orders");

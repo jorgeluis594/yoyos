@@ -4,7 +4,9 @@ import { refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
 import { saleDocumentPreviewQuery, salesNotePreviewQuery, type issueSaleDocumentMutation, type issueSalesNoteMutation } from "@core/src/features/invoicing/client-composition";
 import type { VoucherApi } from "@core/src/features/in-store-sales/presentation/issue-voucher";
-import { catalogResponseSchema, chargeErrorSchema, codeResponseSchema, saleResponseSchema, stockResponseSchema, type ChargeErrorJson, type ChargeRequest, type VoucherRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import { catalogResponseSchema, codeResponseSchema, saleResponseSchema, stockResponseSchema, type ChargeRequest } from "@shared/contracts/in-store-sales";
+import { chargeErrorSchema } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargeRefusal, SaleVoucher } from "@shared/in-store-sale";
 
 /** Initial values, adjustable: how a charge without an answer is looked for. */
 export const verifyEveryMs = 2_000;
@@ -16,7 +18,7 @@ type Signal = Readonly<{ signal: AbortSignal }>;
 
 export const chargeMutation = { mutationFn: (input: ChargeRequest) => requestJson(localized("/in-store-sale/charge"), saleResponseSchema, jsonBody("POST", input)) };
 
-export type ChargeFailure = Readonly<{ kind: "refused"; error: ChargeErrorJson }>
+export type ChargeFailure = Readonly<{ kind: "refused"; error: ChargeRefusal }>
   /** `not_sent`: nothing left the browser. `in_doubt`: it may have been recorded, so it has to be read. */
   | Readonly<{ kind: "not_sent" }> | Readonly<{ kind: "in_doubt" }>
   /** The session, the role or the feature refused it before anything was recorded. */
@@ -72,7 +74,7 @@ export type VoucherRequests = Readonly<{
 }>;
 
 /** The order's own sale document routes, the ones the order view uses, with the id created before charging. */
-export function voucherApi({ queryClient, issueDocument, issueNote }: VoucherRequests, orderId: string, documentId: string, voucher: Exclude<VoucherRequest, { kind: "none" }>, customerName: string): VoucherApi {
+export function voucherApi({ queryClient, issueDocument, issueNote }: VoucherRequests, orderId: string, documentId: string, voucher: Exclude<SaleVoucher, { kind: "none" }>, customerName: string): VoucherApi {
   const order = localized(`/orders/${encodeURIComponent(orderId)}`);
   if (voucher.kind === "sales_note") {
     const path = `${order}/sales-note`;
