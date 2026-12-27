@@ -496,6 +496,7 @@ Four tasks, about 4,300 expected lines with tests. Not fewer because:
 **Files:** creates `modules/printer-link/{expo-module.config.json,package.json,README.md,android/**,ios/**}`, `tests/printer-link-native-app/**`, `.github/workflows/printer-link-native.yml`; modifies `app.config.js` and `knip.ts`; pattern to follow: `modules/notification-reader`, its test app and its workflow; for the podspec, `modules/whatsapp/ios/WhatsApp.podspec`.
 **Review:** own — external integration, with the outcome that avoids duplicate labels, and app permissions.
 **Depends on:** T0.
+**Implementation notes:** Scan the subnet with bounded concurrency (some 32 to 64 connections at a time), never one by one nor all 254 at once, with a limit for the whole scan, and close each socket as soon as it connects or fails.
 
 ### T2. Find, choose and use a TSPL printer
 
@@ -511,6 +512,7 @@ Four tasks, about 4,300 expected lines with tests. Not fewer because:
 **Files:** creates `src/features/printing/infrastructure/tspl/**`, `src/features/printing/domain/printer-address.ts`, `src/features/printing/presentation/printer-text.ts`; modifies `src/features/printing/{composition.ts,application/**,presentation/**}`, `src/features/products/presentation/{product-print-sheet,product-print-work,translations}`; pattern to follow: `src/features/printing/infrastructure/brother-adapter.ts` and its test.
 **Review:** own — external integration: protocol and send outcome.
 **Depends on:** T0. It uses the facade, so it does not wait for T1.
+**Implementation notes:** Query the hosts found in parallel with a small bound, so one silent device does not delay the rest. Avoid holding the whole label as RGBA (800 × 1200 × 4 is 3.84 MB): read the pixels in horizontal bands, or in a one-byte format if Skia's `readPixels` supports it (not checked), and pack them to 1 bit without a long block of the JavaScript thread.
 
 ### T3. Dispatch labels for the chosen printer, on Android and iPhone
 
@@ -527,6 +529,7 @@ Four tasks, about 4,300 expected lines with tests. Not fewer because:
 **Files:** modifies `src/features/orders/{application/order-printing.ts,composition-dispatch-printing.ts,infrastructure/dispatch-label-renderer.ts,presentation/{dispatch-print-review,order-history-screen,order-detail-screen,new-order-screen,translations}}`; pattern to follow: the current review and `dispatch-print-review.test.tsx`.
 **Review:** final. The batch keeps its states and rules, and the send outcome is reviewed in T0 to T2.
 **Depends on:** T0. It reads failure reasons through a function that T0 leaves in `printing/ui-composition.ts` and T2 completes.
+**Implementation notes:** Calculate `applyDispatchFit` once per prepared list and paper, not on every render. Create the text measure once per paper and reuse each `Skia.Font` by size and weight: today every measurement creates a font, and an order can go through up to 19 sizes.
 
 ### Final verification
 
