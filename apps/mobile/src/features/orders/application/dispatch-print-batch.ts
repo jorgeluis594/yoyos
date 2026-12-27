@@ -1,5 +1,5 @@
 import type { Result } from "@shared/result";
-import { dispatchLabelFormat, makeCopyCount } from "@mobile/features/printing/domain/printing";
+import { makeCopyCount } from "@mobile/features/printing/domain/printing";
 import type { PrintReceipt } from "@mobile/features/printing/domain/printing";
 import type { PrintExecution, PrintFailure, PrinterSession, RenderDocument, SendError } from "@mobile/features/printing/application/contracts";
 import type { DispatchLabel } from "@shared/dispatch-label/types";
@@ -60,7 +60,7 @@ export async function runDispatchBatch(input: Readonly<{
       const { label } = entries[index];
       let sent: Awaited<ReturnType<PrinterSession["printDocument"]>>;
       try {
-        sent = await session.printDocument({ format: dispatchLabelFormat, copies, render: (profile) => input.render(label, profile) }, input.execution);
+        sent = await session.printDocument({ purpose: "dispatch", copies, render: (profile, format) => input.render(label, profile, format) }, input.execution);
       } catch {
         set(index, { status: "unknown", error: { code: "COMMUNICATION_FAILED", message: "Printing failed unexpectedly", outcome: "unknown" } });
         return "failed";

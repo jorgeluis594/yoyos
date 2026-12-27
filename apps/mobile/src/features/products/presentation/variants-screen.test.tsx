@@ -60,7 +60,7 @@ jest.mock("@mobile/features/products/composition", () => ({
   stock: { readProductStock: (...args: unknown[]) => mockStockRead(...args) },
   productPrinting: {},
 }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: jest.fn(), showPrinterPicker: jest.fn(), printerName: null }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: jest.fn(), showPrinterPicker: jest.fn(), printer: null }) }));
 jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: () => jest.fn() }));
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: 0, dirty: mockProductDirty, discard: mockDiscard }) }));
 jest.mock("@expo/ui/community/menu", () => ({

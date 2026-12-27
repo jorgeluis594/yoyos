@@ -16,7 +16,7 @@ function setup(saved: Product = product) {
   const loadProduct = jest.fn(async (): Promise<Result<Product, GetProductError>> => ok(saved));
   const renderProductLabel = jest.fn(async () => ok({ uri: "file:///label.png", widthPx: 696, heightPx: 271 }));
   const printDocument = jest.fn(async (request: Parameters<ProductPrintingDependencies["printDocument"]>[0]): ReturnType<ProductPrintingDependencies["printDocument"]> => {
-    await request.render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 });
+    await request.render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
     return ok({ status: "completed", printer: { id: "printer" as never, adapterId: "brother" as never, displayName: "Brother", model: "QL-810W" }, receipt: { confirmation: "sdk" } });
   });
   return { operations: createProductPrintingOperations({ loadProduct, renderProductLabel, printDocument }), loadProduct, renderProductLabel, printDocument };

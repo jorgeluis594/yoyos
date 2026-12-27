@@ -4,7 +4,7 @@ import { err, ok } from "@shared/functional";
 import { Button } from "@mobile/components/ui/button";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
 import type { PrintingDependencies } from "@mobile/features/printing/application/contracts";
-import { productLabelFormat, type AdapterId, type CopyCount, type PrinterId, type PrinterLocator, type PrinterSelection, type RenderProfile } from "@mobile/features/printing/domain/printing";
+import { type AdapterId, type CopyCount, type PrinterId, type PrinterLocator, type PrinterSelection, type RenderProfile } from "@mobile/features/printing/domain/printing";
 import { PrintProvider, usePrint, type PrintWork } from "@mobile/features/printing/presentation/print-provider";
 import { Colors } from "@mobile/constants/theme";
 import i18n from '@mobile/i18n';
@@ -13,6 +13,7 @@ const mockDiscover = jest.fn();
 const mockSelect = jest.fn();
 const mockLoad = jest.fn();
 const mockClean = jest.fn();
+const mockPrinter = { model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" } as const;
 let mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } };
 let mockScheme: "light" | "dark" = "light";
 jest.mock("@mobile/hooks/use-color-scheme", () => ({ useColorScheme: () => mockScheme }));
@@ -24,6 +25,8 @@ jest.mock("@mobile/features/printing/composition", () => ({
     loadPrinterPreference: (...args: unknown[]) => mockLoad(...args),
     discoverPrinters: (...args: unknown[]) => mockDiscover(...args),
     selectPrinter: (...args: unknown[]) => mockSelect(...args),
+    describe: () => mockPrinter,
+    paperFor: () => null,
   },
   cleanOldPrintDocuments: (...args: unknown[]) => mockClean(...args),
 }));
@@ -34,6 +37,8 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
+const attempt = (run: PrintWork) => ({ purpose: "product" as const, run });
+
 const originalPlatform = Platform.OS;
 beforeEach(() => { Platform.OS = "android"; mockScheme = "light"; mockDiscover.mockReset(); mockSelect.mockReset(); mockLoad.mockReset().mockResolvedValue({ success: true, data: null }); mockClean.mockReset().mockResolvedValue({ success: true, data: undefined }); mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } }; });
 afterEach(() => { Platform.OS = originalPlatform; });
@@ -41,7 +46,7 @@ afterEach(() => { Platform.OS = originalPlatform; });
 test("print failure notice uses the active card color", async () => {
   function Controls() {
     const print = usePrint();
-    return <Button onPress={() => print.startAttempt(async () => ({ status: "failed", message: "Sin conexión", outcome: "unknown" }))}>Print</Button>;
+    return <Button onPress={() => print.startAttempt(attempt(async () => ({ status: "failed", message: "Sin conexión", outcome: "unknown" })))}>Print</Button>;
   }
   const view = render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Print"));
@@ -56,7 +61,7 @@ test('print notice translates its actions to Portuguese', async () => {
   await i18n.changeLanguage('pt-BR');
   function Controls() {
     const print = usePrint();
-    return <Button onPress={() => print.startAttempt(async () => ({ status: 'failed', message: 'Falha', outcome: 'unknown' }))}>Print</Button>;
+    return <Button onPress={() => print.startAttempt(attempt(async () => ({ status: 'failed', message: 'Falha', outcome: 'unknown' })))}>Print</Button>;
   }
   try {
     const view = render(<PrintProvider><Controls /></PrintProvider>);
@@ -82,7 +87,7 @@ test("a late earlier result cannot replace the latest print notice", async () =>
   const newer = deferred<Awaited<ReturnType<PrintWork>>>();
   function Controls() {
     const print = usePrint();
-    return <><Button onPress={() => print.startAttempt(() => older.promise)}>Older</Button><Button onPress={() => print.startAttempt(() => newer.promise)}>Newer</Button></>;
+    return <><Button onPress={() => print.startAttempt(attempt(() => older.promise))}>Older</Button><Button onPress={() => print.startAttempt(attempt(() => newer.promise))}>Newer</Button></>;
   }
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Older"));
@@ -99,7 +104,7 @@ test("signing out invalidates pending work and discards its late result", async 
   let execution!: Parameters<PrintWork>[0];
   function Controls() {
     const print = usePrint();
-    return <Button onPress={() => print.startAttempt((current) => { execution = current; return pending.promise; })}>Print</Button>;
+    return <Button onPress={() => print.startAttempt(attempt((current) => { execution = current; return pending.promise; }))}>Print</Button>;
   }
   const { rerender } = render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Print"));
@@ -120,8 +125,8 @@ test("navigation preserves a pending print and dismissing its notice ignores a l
   function Screen({ route }: { route: string }) {
     const print = usePrint();
     return <>
-      <Button onPress={() => print.startAttempt(() => first.promise)}>{route}</Button>
-      <Button onPress={() => print.startAttempt(() => second.promise)}>Another print</Button>
+      <Button onPress={() => print.startAttempt(attempt(() => first.promise))}>{route}</Button>
+      <Button onPress={() => print.startAttempt(attempt(() => second.promise))}>Another print</Button>
     </>;
   }
   const { rerender } = render(<PrintProvider><Screen route="Catalog" /></PrintProvider>);
@@ -141,14 +146,14 @@ test("navigation preserves a pending print and dismissing its notice ignores a l
 
 test("choosing a discovered printer resumes the pending print", async () => {
   const candidate = { printer: { id: "serial:1", displayName: "Brother QL-810W", adapterId: "brother", model: "QL-810W" }, locator: "locator" };
-  mockDiscover.mockResolvedValue({ success: true, data: [candidate] });
+  mockDiscover.mockResolvedValue({ printers: [candidate], problems: [] });
   mockSelect.mockResolvedValue({ success: true, data: { selection: candidate, persistence: { status: "saved" } } });
   const work = jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>()
     .mockResolvedValueOnce({ status: "selection-required" })
     .mockResolvedValueOnce({ status: "completed" });
   function Controls() {
     const print = usePrint();
-    return <Button onPress={() => print.startAttempt(work)}>Print</Button>;
+    return <Button onPress={() => print.startAttempt(attempt(work))}>Print</Button>;
   }
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Print"));
@@ -160,14 +165,14 @@ test("choosing a discovered printer resumes the pending print", async () => {
 
 test("changing printer after an uncertain failure waits for duplicate confirmation", async () => {
   const candidate = { printer: { id: "serial:1", displayName: "Brother QL-810W", adapterId: "brother", model: "QL-810W" }, locator: "locator" };
-  mockDiscover.mockResolvedValue({ success: true, data: [candidate] });
+  mockDiscover.mockResolvedValue({ printers: [candidate], problems: [] });
   mockSelect.mockResolvedValue({ success: true, data: { selection: candidate, persistence: { status: "saved" } } });
   const work = jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>()
     .mockResolvedValueOnce({ status: "failed", message: "Connection lost", outcome: "unknown" })
     .mockResolvedValueOnce({ status: "completed" });
   function Controls() {
     const print = usePrint();
-    return <Button onPress={() => print.startAttempt(work)}>Print</Button>;
+    return <Button onPress={() => print.startAttempt(attempt(work))}>Print</Button>;
   }
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Print"));
@@ -192,7 +197,8 @@ test("selection and printer change preserve the label and copies while rendering
       ? err({ code: "COMMUNICATION_FAILED" as const, message: "Connection lost", outcome: "unknown" as const })
       : ok({ confirmation: "sdk" as const }));
   const dependencies: PrintingDependencies = {
-    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, validateSelection: () => ok(undefined), discover: async () => ok([first, second]), resolve: async (selection) => ok({ selection, profile: selection.printer.id === first.printer.id ? firstProfile : secondProfile }), send }],
+    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => mockPrinter, prepare: async (value) => ok(value),
+      paperFor: () => ({ format: { widthMm: 62, heightMm: 29 }, profile: firstProfile }), discover: async () => ({ printers: [first, second], problems: [] }), resolve: async (selection) => ok({ selection, profile: selection.printer.id === first.printer.id ? firstProfile : secondProfile }), send }],
     preferences: { read: async () => ok(null), write: async () => ok(undefined) },
     temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn(),
   };
@@ -203,7 +209,7 @@ test("selection and printer change preserve the label and copies while rendering
   const label = "saved variant QR";
   const renderDocument = jest.fn(async (_content: string, profile: RenderProfile) => ok({ uri: `file:///label-${profile.widthPx}.png`, widthPx: profile.widthPx, heightPx: profile.heightPx }));
   const work: PrintWork = async (execution) => {
-    const reserved = await operations.withPrinter((session) => session.printDocument({ format: productLabelFormat, copies: 3 as CopyCount, render: (profile) => renderDocument(label, profile) }, execution));
+    const reserved = await operations.withPrinter((session) => session.printDocument({ purpose: "product", copies: 3 as CopyCount, render: (profile) => renderDocument(label, profile) }, execution));
     if (!reserved.success) return { status: "failed", message: reserved.error.message, outcome: reserved.error.outcome };
     const result = reserved.data;
     if (!result.success) return { status: "failed", message: result.error.message, outcome: result.error.outcome };
@@ -211,7 +217,7 @@ test("selection and printer change preserve the label and copies while rendering
   };
   function Controls() {
     const print = usePrint();
-    return <Button onPress={() => print.startAttempt(work)}>Print</Button>;
+    return <Button onPress={() => print.startAttempt(attempt(work))}>Print</Button>;
   }
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Print"));
@@ -232,7 +238,7 @@ test("a late preference read cannot replace a newly selected printer", async () 
   const pending = deferred<{ success: false; error: { code: string; message: string } }>();
   mockLoad.mockReturnValue(pending.promise);
   const candidate = { printer: { id: "serial:1", displayName: "Brother QL-810W", adapterId: "brother", model: "QL-810W" }, locator: "locator" };
-  mockDiscover.mockResolvedValue({ success: true, data: [candidate] });
+  mockDiscover.mockResolvedValue({ printers: [candidate], problems: [] });
   mockSelect.mockResolvedValue({ success: true, data: { selection: candidate, persistence: { status: "saved" } } });
   function Controls() {
     const print = usePrint();
@@ -241,21 +247,21 @@ test("a late preference read cannot replace a newly selected printer", async () 
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Choose"));
   fireEvent.press(await screen.findByText("Brother QL-810W"));
-  expect(mockSelect).toHaveBeenCalledWith(candidate);
+  expect(mockSelect).toHaveBeenCalledWith(candidate, expect.any(Function));
   await act(async () => { await Promise.resolve(); });
   await act(async () => pending.resolve({ success: false, error: { code: "PREFERENCE_READ_FAILED", message: "old read" } }));
   fireEvent.press(screen.getByText("Choose"));
   await waitFor(() => expect(mockDiscover).toHaveBeenCalledTimes(2));
   await act(async () => { await Promise.resolve(); });
-  expect(screen.getByText("Actual: Brother QL-810W")).toBeTruthy();
+  expect(screen.getByText("Actual: Brother QL-810W · 192.168.1.40")).toBeTruthy();
   expect(screen.queryByText("No se pudo recuperar la impresora guardada. Puedes elegirla de nuevo.")).toBeNull();
 });
 
 test("an old printer search cannot replace a newer picker result", async () => {
   const older = { printer: { id: "serial:old", displayName: "Brother vieja", adapterId: "brother", model: "QL-810W" }, locator: "old" };
   const newer = { printer: { id: "serial:new", displayName: "Brother nueva", adapterId: "brother", model: "QL-810W" }, locator: "new" };
-  const first = deferred<{ success: true; data: typeof older[] }>();
-  const second = deferred<{ success: true; data: typeof newer[] }>();
+  const first = deferred<{ printers: typeof older[]; problems: never[] }>();
+  const second = deferred<{ printers: typeof newer[]; problems: never[] }>();
   mockDiscover.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
   function Controls() {
     const print = usePrint();
@@ -265,9 +271,9 @@ test("an old printer search cannot replace a newer picker result", async () => {
   fireEvent.press(screen.getByText("Choose"));
   fireEvent.press(screen.getByText("Cancelar"));
   fireEvent.press(screen.getByText("Choose"));
-  await act(async () => second.resolve({ success: true, data: [newer] }));
+  await act(async () => second.resolve({ printers: [newer], problems: [] }));
   expect(screen.getByText("Brother nueva")).toBeTruthy();
-  await act(async () => first.resolve({ success: true, data: [older] }));
+  await act(async () => first.resolve({ printers: [older], problems: [] }));
   expect(screen.getByText("Brother nueva")).toBeTruthy();
   expect(screen.queryByText("Brother vieja")).toBeNull();
 });

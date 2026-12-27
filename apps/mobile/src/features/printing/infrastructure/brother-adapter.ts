@@ -1,9 +1,8 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import { discoverBrother, resolveBrother, sendBrother, type BrotherDevice } from "@mobile/modules/brother-printer";
-import type { PrinterAdapter } from "@mobile/features/printing/application/contracts";
-import { dispatchLabelFormat } from "@mobile/features/printing/domain/printing";
-import type { AdapterId, LabelFormat, PrinterId, PrinterLocator, PrinterSelection } from "@mobile/features/printing/domain/printing";
+import type { DiscoveryProblem, PrinterAdapter } from "@mobile/features/printing/application/contracts";
+import type { AdapterId, LabelPaper, LabelPurpose, PrinterId, PrinterLocator, PrinterSelection } from "@mobile/features/printing/domain/printing";
 
 const adapterId = "brother" as AdapterId;
 const locatorSchema = z.object({
@@ -12,12 +11,13 @@ const locatorSchema = z.object({
   lastKnownIp: z.ipv4(),
 });
 type Locator = z.infer<typeof locatorSchema>;
-// Brother paper id and printable dots at 300 dpi per label format (62 × 100 = DK-11202).
-const paperFor = (format: LabelFormat) => format.heightMm === 100
-  ? { labelSize: "DK-11202" as const, profile: { widthPx: 696, heightPx: 1109, dpiX: 300, dpiY: 300 } }
-  : { labelSize: "DK-1209" as const, profile: { widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 } };
-/** Printable area of the dispatch roll, used to measure labels before a printer is resolved. */
-export const dispatchPaperProfile = paperFor(dispatchLabelFormat).profile;
+// Brother paper id and printable dots at 300 dpi per label (62 × 100 = DK-11202).
+const rolls = {
+  dispatch: { labelSize: "DK-11202", paper: { format: { widthMm: 62, heightMm: 100 }, profile: { widthPx: 696, heightPx: 1109, dpiX: 300, dpiY: 300 } } },
+  product: { labelSize: "DK-1209", paper: { format: { widthMm: 62, heightMm: 29 }, profile: { widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 } } },
+} as const satisfies Record<LabelPurpose, Readonly<{ labelSize: string; paper: LabelPaper }>>;
+/** Paper of the dispatch roll, used to measure labels before a printer is resolved. */
+export const brotherDispatchPaper: LabelPaper = rolls.dispatch.paper;
 const idFor = (identity: Locator["identity"]) => `${identity.kind}:${identity.value}` as PrinterId;
 const identityFor = (device: BrotherDevice): Locator["identity"] | null => device.serial
   ? { kind: "serial", value: device.serial }
@@ -45,36 +45,44 @@ export function parseBrotherSelection(selection: Readonly<{ printer: Readonly<{ 
 export const brotherAdapter: PrinterAdapter = {
   id: adapterId,
   maxCopies: 99,
+  reservesToPrepare: false,
+  describe(selection) {
+    const locator = parseBrotherSelection(selection);
+    return { model: "Brother QL-810W", connection: { kind: "wifi", address: locator?.lastKnownIp ?? "" }, completion: "printed" };
+  },
+  paperFor: (purpose) => rolls[purpose].paper,
+  async prepare(selection) {
+    return ok(selection);
+  },
   validateSelection(selection) {
     return parseBrotherSelection(selection) ? ok(undefined) : err({ code: "PRINTER_IDENTITY_MISMATCH", message: "Printer identity is invalid" });
   },
   async discover() {
     const result = await discoverBrother();
-    if (!result.success) return result;
+    if (!result.success) return { printers: [], problems: [result.error] };
     const unique = new Map<PrinterId, PrinterSelection>();
-    if (result.data.some((device) => device.model === "QL-810W" && !identityFor(device)))
-      return err({ code: "DISCOVERY_FAILED", message: "Printer did not report a serial number or MAC address" });
+    const problems: DiscoveryProblem[] = result.data.some((device) => device.model === "QL-810W" && !identityFor(device))
+      ? [{ code: "IDENTITY_NOT_REPORTED", message: "Printer did not report a serial number or MAC address" }] : [];
     for (const device of result.data) {
       const selection = selectionFor(device);
       if (selection) unique.set(selection.printer.id, selection);
     }
-    return ok([...unique.values()]);
+    return { printers: [...unique.values()], problems };
   },
-  async resolve(selection, format) {
+  async resolve(selection, purpose) {
     const locator = parseBrotherSelection(selection);
     if (!locator) return err({ code: "PRINTER_IDENTITY_MISMATCH", message: "Saved printer identity is invalid" });
-    if (format.widthMm !== 62 || (format.heightMm !== 29 && format.heightMm !== 100)) return err({ code: "UNSUPPORTED_FORMAT", message: "Brother QL-810W supports 62 × 29 and 62 × 100 mm labels" });
     const found = await resolveBrother({ model: "QL-810W", identityKind: locator.identity.kind, identityValue: locator.identity.value, lastKnownIp: locator.lastKnownIp });
     if (!found.success) return err({ code: found.error.code === "DISCOVERY_FAILED" ? "CONNECTION_FAILED" : found.error.code, message: found.error.message });
     if (found.data.model !== "QL-810W" || !sameIdentity(found.data, locator.identity))
       return err({ code: "PRINTER_IDENTITY_MISMATCH", message: "Selected printer could not be verified" });
     const refreshed = selectionFor(found.data);
     if (!refreshed) return err({ code: "PRINTER_IDENTITY_MISMATCH", message: "Selected printer has no stable identity" });
-    return ok({ selection: refreshed, profile: paperFor(format).profile });
+    return ok({ selection: refreshed, profile: rolls[purpose].paper.profile });
   },
-  async send({ printer, format, document, copies }) {
+  async send({ printer, purpose, document, copies }) {
     const locator = parseBrotherSelection(printer.selection);
     if (!locator) return err({ code: "PRINTER_REJECTED", message: "Printer identity is invalid", outcome: "not-sent" });
-    return sendBrother({ model: "QL-810W", labelSize: paperFor(format).labelSize, ip: locator.lastKnownIp, identityKind: locator.identity.kind, identityValue: locator.identity.value, uri: document.uri, copies });
+    return sendBrother({ model: "QL-810W", labelSize: rolls[purpose].labelSize, ip: locator.lastKnownIp, identityKind: locator.identity.kind, identityValue: locator.identity.value, uri: document.uri, copies });
   },
 };

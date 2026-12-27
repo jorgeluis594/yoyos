@@ -6,7 +6,7 @@ const mockPrint = jest.fn();
 jest.mock("@mobile/features/products/composition", () => ({ productPrinting: { printProductLabel: (...args: unknown[]) => mockPrint(...args) } }));
 
 const execution = { isSessionCurrent: () => true, onStage: () => {} };
-const work = (): PrintWork => productPrintWork({ kind: "created-product", productId: "00000000-0000-4000-8000-000000000001" as never }, 1 as never);
+const work = (): PrintWork => productPrintWork({ kind: "created-product", productId: "00000000-0000-4000-8000-000000000001" as never }, 1 as never).run;
 
 test.each([
   ["UNAUTHENTICATED", "Inicia sesión para consultar el producto e imprimir.", undefined],

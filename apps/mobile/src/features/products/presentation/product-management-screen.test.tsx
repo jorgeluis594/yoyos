@@ -11,7 +11,7 @@ import ProductManagementScreen from "@mobile/features/products/presentation/prod
 import { ProductEditorProvider, useProductEditor } from "@mobile/features/products/presentation/product-editor-state";
 import i18n from '@mobile/i18n';
 import type { AdapterId, PrinterId } from "@mobile/features/printing/domain/printing";
-import type { PrintWork } from "@mobile/features/printing/presentation/print-provider";
+import type { PrintAttempt } from "@mobile/features/printing/presentation/print-provider";
 
 const mockLoadProduct = jest.fn();
 const mockLoadCategories = jest.fn();
@@ -65,7 +65,7 @@ test("printing with draft changes opens the print sheet and uses the saved produ
     fireEvent.press(screen.getByRole("button", { name: "Imprimir" }));
     expect(alert).not.toHaveBeenCalled();
     expect(mockStartAttempt).toHaveBeenCalledTimes(1);
-    const work = mockStartAttempt.mock.calls[0][0] as PrintWork;
+    const work = (mockStartAttempt.mock.calls[0][0] as PrintAttempt).run;
     const execution = { isSessionCurrent: () => true, onStage: jest.fn() };
     expect(await work(execution)).toEqual({ status: "completed" });
     expect(mockPrintProductLabel).toHaveBeenCalledWith({ kind: "saved-product", product, variantId: "variant-1" }, 1, execution);
@@ -95,7 +95,7 @@ test("an explicit variant prints saved data and copies while saving the draft do
   const products = createProductOperations(createProductApi(request, () => 0));
   const renderProductLabel = jest.fn(async (_label: ProductLabel) => ok({ uri: "file:///label.png", widthPx: 696, heightPx: 271 }));
   const printDocument = jest.fn(async ({ render }: Parameters<ProductPrintingDependencies["printDocument"]>[0]) => {
-    await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 });
+    await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
     return ok({ status: "completed" as const, printer: { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, receipt: { confirmation: "sdk" as const } });
   });
   const printing = createProductPrintingOperations({ loadProduct: products.loadProduct, renderProductLabel, printDocument });
@@ -113,7 +113,7 @@ test("an explicit variant prints saved data and copies while saving the draft do
     expect(screen.getByLabelText("Copias de la etiqueta").props.value).toBe("1");
     fireEvent.changeText(screen.getByLabelText("Copias de la etiqueta"), "3");
     fireEvent.press(screen.getByRole("button", { name: "Imprimir" }));
-    const work = mockStartAttempt.mock.calls[0][0] as PrintWork;
+    const work = (mockStartAttempt.mock.calls[0][0] as PrintAttempt).run;
     expect(await work({ isSessionCurrent: () => true, onStage: jest.fn() })).toEqual({ status: "completed" });
     expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", combination: "Azul", sku: "AZUL-1", qrCode: secondQr }, expect.anything());
     expect(printDocument.mock.calls[0][0]).toMatchObject({ copies: 3 });

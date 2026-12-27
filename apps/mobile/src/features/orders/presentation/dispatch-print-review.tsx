@@ -15,6 +15,7 @@ import { prepareDispatchLabels } from "@mobile/features/orders/application/order
 import { resolveUnknown, runDispatchBatch, type DispatchBatchEnd, type DispatchPrintEntry } from "@mobile/features/orders/application/dispatch-print-batch";
 import type { DispatchLabelExclusion, DispatchLabelPreparation } from "@shared/dispatch-label/types";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
+import { printerSummary } from "@mobile/features/printing/ui-composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -41,7 +42,8 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
   const { t } = useTranslation();
   const router = useRouter();
   const theme = useTheme();
-  const { showPrinterPicker, printerName } = usePrint();
+  const { showPrinterPicker, printer } = usePrint();
+  const printerName = printer ? printerSummary(printer) : null;
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [hidden, setHidden] = useState(false);
   const alive = useRef(true);

@@ -38,7 +38,7 @@ test("mobile prepares only the core-generated variant QR and rejects foreign or 
     let activeProducts = ownerProducts;
     const renderProductLabel = vi.fn(async () => ok({ uri: "file:///label.png", widthPx: 696, heightPx: 271 }));
     const printDocument = vi.fn(async ({ render }: Parameters<ProductPrintingDependencies["printDocument"]>[0]) => {
-      await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 });
+      await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
       return ok({ status: "selection-required" as const });
     });
     const printing = createProductPrintingOperations({ loadProduct: (productId) => activeProducts.get(productId), renderProductLabel, printDocument });
