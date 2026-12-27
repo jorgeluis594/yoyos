@@ -8,14 +8,9 @@ jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/feat
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
   status: "ready", permissions: ["orders.sell"], features: ["in_store_sales"], company: { id: "company", country: "PE" }, user: { id: "seller", name: "Rosa" } } }) }));
-jest.mock("@mobile/features/cash-register/ui-composition", () => ({ readRegister: async () => ({ success: true, data: { status: "open", shift: { id: "shift" } } }) }));
 jest.mock("expo-secure-store", () => ({}));
-jest.mock("../composition", () => ({ ...jest.requireActual("../testing/composition-mock"), saleApi: {
-  catalog: async () => jest.requireActual("../testing/sale-fixtures").catalogPart([]),
-  methods: async () => ({ success: true, data: [] }),
-  options: async () => ({ success: true, data: { people: [], voucherOptions: "all" } }),
-  stock: async () => ({ success: true, data: [] }),
-} }));
+jest.mock("@mobile/features/cash-register/ui-composition", () => jest.requireActual("../testing/composition-mock").cashRegister);
+jest.mock("../composition", () => jest.requireActual("../testing/composition-mock"));
 
 async function renderSale() {
   const held: { current: InStoreSale | null } = { current: null };

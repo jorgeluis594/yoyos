@@ -1,7 +1,7 @@
-// The charge's side of `composition.ts` for screen tests: a real kept-charge store over memory and a server to program.
+// `composition.ts` for screen tests: a real kept-charge store over memory, a server to program and a shop with nothing to sell.
 import { createKeptChargeStore } from "../infrastructure/kept-charge-store";
 import { memoryStorage } from "./memory-storage";
-import { mockId } from "./sale-fixtures";
+import { catalogPart, mockId } from "./sale-fixtures";
 
 export const storage = memoryStorage();
 export const keptCharges = createKeptChargeStore(storage);
@@ -24,3 +24,16 @@ export function resetCharges() {
   for (const mock of Object.values(server)) mock.mockReset();
   server.isOnline.mockResolvedValue(true);
 }
+
+export const saleApi = {
+  catalog: async () => catalogPart([]),
+  methods: async () => ({ success: true, data: [] }),
+  options: async () => ({ success: true, data: { people: [], voucherOptions: "all" } }),
+  stock: async () => ({ success: true, data: [] }),
+};
+
+/** `cash-register/ui-composition` for the suites that sell with the register open. */
+export const cashRegister = {
+  readRegister: async () => ({ success: true, data: { status: "open", shift: { id: "shift" } } }),
+  OpenRegisterForm: () => null,
+};

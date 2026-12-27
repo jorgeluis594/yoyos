@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { typedAmount } from "@shared/in-store-payment-rows";
 import type { SaleVoucher } from "@shared/in-store-sale";
-import { customerInputOf } from "@mobile/features/orders/domain/order-draft";
+import { customerInputOf } from "@mobile/features/orders/draft-composition";
 import type { KeptCharge } from "@mobile/features/in-store-sales/domain/kept-charge";
 import type { RefusedCharge, SaleRead, Sending, VoucherRequested } from "@mobile/features/in-store-sales/domain/settled-charge";
 import { catalogResponseSchema, chargeRefusalSchema, chargeRequestSchema, saleOptionsResponseSchema, saleResponseSchema, stockResponseSchema, voucherResponseSchema } from "@shared/contracts/in-store-sales";
