@@ -10,7 +10,7 @@ const ticketName = /^ticket-\d+\.pdf$/;
 const folder = () => new Directory(Paths.cache, "tickets");
 const failed = (message: string) => err({ code: "FAILED" as const, message });
 
-/** The shared files of earlier tickets. A file that cannot be removed is left for the next time. */
+/** The files of earlier tickets. A file that cannot be removed is left for the next time. */
 function clear() {
   try {
     const stored = folder();
@@ -20,32 +20,34 @@ function clear() {
   }
 }
 
-async function print(ticket: TicketFile): Promise<Result<undefined, TicketError>> {
+/** Writes the ticket under its own name, which the print job and the receiving app show, after removing the earlier one. */
+function store(ticket: TicketFile) {
+  clear();
+  folder().create({ intermediates: true, idempotent: true });
+  const file = new File(folder(), ticket.fileName);
+  file.create({ overwrite: true });
+  file.write(ticket.pdf, { encoding: "base64" });
+  return file;
+}
+
+/**
+ * Opens the print or the share screen over the stored file. The file stays until the next ticket or the next start: the PDF may
+ * still be read after the promise ends, by Android's print screen or by the app that received it.
+ */
+async function open(ticket: TicketFile, screen: (uri: string) => Promise<unknown>, failure: string): Promise<Result<undefined, TicketError>> {
+  if (!ticketName.test(ticket.fileName)) return failed("Unexpected ticket name");
   try {
-    // No file: on Android this ends when the print screen opens, before the PDF is read.
-    await Print.printAsync({ uri: `data:application/pdf;base64,${ticket.pdf}` });
+    await screen(store(ticket).uri);
     return ok(undefined);
   } catch (cause) {
     // iOS rejects when the person closes the print screen.
     if ((cause as { code?: unknown } | null)?.code === "ERR_PRINT_INCOMPLETE") return ok(undefined);
-    return failed("Could not open the print screen");
+    return failed(failure);
   }
 }
 
-/** The file stays until the next ticket or the next start: the receiving app may still be reading it when the sheet closes. */
-async function share(ticket: TicketFile): Promise<Result<undefined, TicketError>> {
-  if (!ticketName.test(ticket.fileName)) return failed("Unexpected ticket name");
-  try {
-    clear();
-    folder().create({ intermediates: true, idempotent: true });
-    const file = new File(folder(), ticket.fileName);
-    file.create({ overwrite: true });
-    file.write(ticket.pdf, { encoding: "base64" });
-    await Sharing.shareAsync(file.uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
-    return ok(undefined);
-  } catch {
-    return failed("Could not share the ticket");
-  }
-}
+const print = (ticket: TicketFile) => open(ticket, (uri) => Print.printAsync({ uri }), "Could not open the print screen");
+
+const share = (ticket: TicketFile) => open(ticket, (uri) => Sharing.shareAsync(uri, { mimeType: "application/pdf", UTI: "com.adobe.pdf" }), "Could not share the ticket");
 
 export const ticketOutput = { print, share, clear };

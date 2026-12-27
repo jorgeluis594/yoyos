@@ -16,15 +16,16 @@ test("a cancelled ticket opens nothing", async () => {
   expect(await prepare("order", "es", controller.signal)).toMatchObject({ success: false, error: { code: "CANCELLED" } });
 });
 
-test("a download without answer is cut", async () => {
+test.each([
+  ["is cut and answers late", (signal: AbortSignal) => new Promise<never>((_resolve, reject) => { signal.addEventListener("abort", () => reject(new Error("aborted"))); })],
+  // Renewing the session does not take the signal.
+  ["never answers", () => new Promise<never>(() => undefined)],
+])("past the limit a preparation that %s is a lost connection", async (_case, download) => {
   jest.useFakeTimers();
-  let cut = false;
-  const prepare = createPrepareTicket({ download: (_orderId, _language, signal) => new Promise((resolve) => {
-    signal.addEventListener("abort", () => { cut = true; resolve(ok(file)); });
-  }) });
-  const pending = prepare("order", "es", new AbortController().signal);
+  const asked = jest.fn((_orderId: string, _language: string, signal: AbortSignal) => download(signal));
+  const pending = createPrepareTicket({ download: asked })("order", "es", new AbortController().signal);
   await jest.advanceTimersByTimeAsync(15_000);
-  await pending;
-  expect(cut).toBe(true);
+  expect(await pending).toMatchObject({ success: false, error: { code: "NO_CONNECTION" } });
+  expect(asked.mock.calls[0][2].aborted).toBe(true);
   jest.useRealTimers();
 });

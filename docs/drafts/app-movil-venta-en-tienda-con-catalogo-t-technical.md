@@ -23,7 +23,7 @@ mobile screen ─▶ mobile use case ─▶ /api/in-store-sales, /api/cash-regis
 | Voucher from the app | One request, `POST /api/in-store-sales/:orderId/voucher`. Core previews and issues; the app never sees the digest. After the app is closed the digest is lost, so the web's two requests cannot be repeated safely from the phone. The web keeps its two requests. |
 | In-store mark | `inStore: true` in the order aggregate, only for clients that send `x-order-in-store`. The aggregate is a strict object: an installed app would reject an unknown field. Same mechanism as `x-order-discounts`. |
 | Ticket transport | JSON `{ fileName, pdf }` with the PDF in base64, as `POST /api/dispatch-labels` does. It reuses the mobile client's session renewal, validation and error codes, which only handle JSON. |
-| Printing | `expo-print` with a `data:application/pdf;base64,` URI, no file. On Android its promise ends when the print screen opens, before the PDF is read, so deleting a file then would leave an empty print. |
+| Printing | `expo-print` with the `file://` URI of a private cache file named as the ticket, so «Guardar como PDF» suggests that name. On Android its promise ends when the print screen opens, before the PDF is read, so the file is not deleted then, only when the next ticket is prepared and when the app starts. |
 | Sharing | `expo-sharing` with a private cache file named as the ticket. The file is deleted when the next ticket is prepared and when the app starts, because the receiving app may still be reading it when the share sheet closes. |
 | Camera | `expo-camera` as published. On Android it reports one code per image (`BarcodeAnalyzer.kt`, `barcodes.first()`), so with two labels in view the phone may read only one; the product rule accepts it, because every read is shown on the card and removed with **−**. Discarded: patching its Android code, which means compiling it from source and checking the patch on every Expo upgrade, and `react-native-vision-camera` 5, with four native packages. |
 | Vibration | `expo-haptics`, success and error notifications: two patterns recognizable on both platforms. |
@@ -344,7 +344,7 @@ Inicio shows «Tienes un cobro por revisar.» from a small store that says wheth
 
 - The ticket is downloaded when **Imprimir** or **Compartir** is tapped, each time, because the provider's data can arrive later.
 - Each preparation has an `AbortController`. Leaving the screen, **Nueva venta** or the background aborts it, and an answer that arrives anyway opens nothing.
-- **Imprimir:** `Print.printAsync({ uri: "data:application/pdf;base64,…" })`. iOS rejects when the person closes the print screen (`ERR_PRINT_INCOMPLETE`, to confirm in task 3): it is not a failure.
+- **Imprimir:** the file goes to `<cache>/tickets/<fileName>`, as for sharing, then `Print.printAsync` with its `file://` URI. It is not deleted when the promise ends. iOS rejects when the person closes the print screen (`ERR_PRINT_INCOMPLETE`, to confirm in task 3): it is not a failure.
 - **Compartir:** the file goes to `<cache>/tickets/<fileName>`, only with a name `^ticket-\d+\.pdf$`, then `Sharing.shareAsync` with `application/pdf`. The `tickets` folder is emptied before each one and at start.
 - `INVOICING_UNAVAILABLE` has its text without retry; lost or no connection, the connection text; the rest, the general one.
 - In the detail, `linkButtons` receives `"ticket"`, `"label"` or `null` as its first document. In-store sales show the ticket also when cancelled, as the web does.

@@ -43,7 +43,8 @@ function OrderTicketAction({ orderId, children }: Props) {
     setPreparing(false);
   }, []);
   // Leaving the screen, going to the background or unmounting: nothing may open over what comes after.
-  useFocusEffect(useCallback(() => cancel, [cancel]));
+  // A screen that stays mounted also forgets its last failure when left.
+  useFocusEffect(useCallback(() => () => { cancel(); setFailure(null); }, [cancel]));
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => { if (state === "background") cancel(); });
     return () => { listener.remove(); running.current?.abort(); };
@@ -51,6 +52,7 @@ function OrderTicketAction({ orderId, children }: Props) {
 
   async function deliver(how: "print" | "share") {
     const controller = new AbortController();
+    running.current?.abort();
     running.current = controller;
     setOpen(false);
     setFailure(null);

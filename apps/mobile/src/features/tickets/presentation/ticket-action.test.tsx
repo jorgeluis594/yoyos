@@ -11,7 +11,12 @@ const mockShare = jest.fn();
 jest.mock("@mobile/features/tickets/composition", () => ({ tickets: {
   prepare: (...args: unknown[]) => mockPrepare(...args), print: (...args: unknown[]) => mockPrint(...args), share: (...args: unknown[]) => mockShare(...args),
 } }));
-jest.mock("expo-router", () => ({ useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]) }));
+let loseFocus: () => void;
+jest.mock("expo-router", () => ({ useFocusEffect: (callback: () => () => void) => jest.requireActual("react").useEffect(() => {
+  const cleanup = callback();
+  loseFocus = cleanup;
+  return cleanup;
+}, [callback]) }));
 
 let toBackground: () => void;
 beforeEach(() => {
@@ -79,4 +84,14 @@ test.each([
   expect(screen.getByRole("alert")).toHaveTextContent(text);
   expect(mockPrint).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Imprimir o compartir" })).toBeEnabled();
+});
+
+test("a failure is gone when the person comes back to the screen", async () => {
+  mockPrepare.mockResolvedValue(err({ code: "FAILED", message: "FAILED" }));
+  const screen = render(<TicketAction orderId="order-1" />);
+  await choose(screen, "Imprimir");
+  expect(screen.getByRole("alert")).toBeTruthy();
+  // The screen stays mounted under the one pushed over it.
+  act(() => loseFocus());
+  expect(screen.queryByRole("alert")).toBeNull();
 });
