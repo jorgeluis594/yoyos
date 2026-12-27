@@ -376,6 +376,7 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 **Files:** modifies and creates the task 1 rows of section 12, `prisma/schema.prisma`, `infrastructure/compose-env.test.ts`, `infrastructure/sale-document-db.integration.ts`; patterns to follow: `application/run-due-tax-submission-checks.ts` (job), `features/users/infrastructure/emails/activation-email.tsx` (email).
 **Review:** own — job and idempotency, RLS and a `SECURITY DEFINER` function, migration over existing rows, external email.
 **Depends on:** nothing.
+**Implementation notes:** read the company name and the order numbers only when the company has pending alerts to send, with one `findOrderNumbers` call for all of them; insert a company's unrecorded alerts in one statement; read submissions with `joinedColumns`, never the document snapshot.
 
 ### T2. List and check failed documents from the server
 
@@ -394,6 +395,7 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 **Files:** modifies and creates the task 2 rows of section 12, `prisma/schema.prisma`, `scripts/provision-role.sql`, `package.json`, the `trace-*`, `cases-*` and `verdicts-*` files of `features/orders/` that import the helper; pattern to follow: `features/orders/presentation/cases-command.ts`.
 **Review:** own — reads across companies, token access, and a check that must never send.
 **Depends on:** T1.
+**Implementation notes:** in the list, apply the problem and `rejectedAt` limits in the SQL of each company, make one `findOrderNumbers` call per company, and never read the document snapshot; `findSubmissionByNumber` filters by `companyId`, `series` and `number` so it uses `SaleDocument_companyId_series_number_key`.
 
 ### Final verification
 
