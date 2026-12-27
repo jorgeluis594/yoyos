@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
@@ -34,7 +34,11 @@ export function SaleScreen() {
   const canConfigure = useCan("settings.manage");
   const sale = useInStoreSale();
   const { lines, total, text, setText, saleBranch, methods, notices, charge, pending, requestCharge, closeCharge, emptySale } = sale;
-  const [product, setProduct] = useState<SaleProduct | null>(null);
+  /** The product whose sizes are open. It is read from the catalog each time, so its units are those of now. */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const product = sale.catalog.products.find((item) => item.productId === openId) ?? null;
+  // A product that left the catalog closes its sheet for good.
+  if (openId !== null && !product) setOpenId(null);
   const [saleOpen, setSaleOpen] = useState(false);
 
   useLeaveGuard(lines.length === 0 ? null : {
@@ -42,7 +46,7 @@ export function SaleScreen() {
     confirmLabel: t("inStoreSale.leave.discard"), cancelLabel: t("inStoreSale.leave.stay"),
     onLeave: async () => {
       // A sheet would stay over the screen the person is going to.
-      setProduct(null);
+      setOpenId(null);
       setSaleOpen(false);
       emptySale();
       return "leave";
@@ -60,11 +64,14 @@ export function SaleScreen() {
   }
 
   const { pick } = sale;
+  // The cards keep the same handler, so typing or a change in the sale draws again only the ones it touches.
+  const latestPick = useRef(pick);
+  useEffect(() => { latestPick.current = pick; });
   const tap = useCallback((tapped: SaleProduct) => {
     const [only, ...others] = tapped.variants;
-    if (only && others.length === 0) pick(only);
-    else setProduct(tapped);
-  }, [pick]);
+    if (only && others.length === 0) latestPick.current(only);
+    else setOpenId(tapped.productId);
+  }, []);
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;
   const canCharge = lines.length > 0 && !noMethods && saleBranch.ready;
@@ -101,8 +108,8 @@ export function SaleScreen() {
         <Button disabled={!canCharge} loading={charge === "waiting"} onPress={requestCharge}>{t("inStoreSale.lines.charge", { total: money(total) })}</Button>
       </View>
     </View>
-    {product ? <OptionsSheet key={product.productId} product={product} onClose={() => setProduct(null)}
-      onAdd={(variant) => { setProduct(null); pick(variant); }} /> : null}
+    {product ? <OptionsSheet key={product.productId} product={product} onClose={() => setOpenId(null)}
+      onAdd={(variant) => { setOpenId(null); pick(variant); }} /> : null}
     {saleOpen ? <SaleSheet canCharge={canCharge} onClose={() => setSaleOpen(false)} /> : null}
   </SafeAreaView></ThemedView>;
 }

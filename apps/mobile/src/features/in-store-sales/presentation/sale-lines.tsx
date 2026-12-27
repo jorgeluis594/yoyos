@@ -25,9 +25,11 @@ function Line({ line, dispatch }: Readonly<{ line: SaleLine; dispatch: (action: 
   const short = shortageOf(line);
   const each = line.quantity > 1 ? t("inStoreSale.lines.unitPrice", { price: money(unitPriceOf(line)) }) : null;
   const details = [options, each].filter(Boolean).join(" · ");
+  const shown = draft && draft.quantity === line.quantity ? draft.text : String(line.quantity);
   const change = (text: string) => {
     const quantity = quantityOf(text);
-    setDraft({ text, quantity: quantity ?? line.quantity });
+    // What is not a quantity is not kept on screen: the field never shows another figure than the one charged.
+    setDraft({ text: quantity === null ? "" : text, quantity: quantity ?? line.quantity });
     if (quantity !== null) dispatch({ type: "quantity", variantId, quantity });
   };
   return <View style={[styles.line, { borderBottomColor: theme.border }]}>
@@ -41,7 +43,8 @@ function Line({ line, dispatch }: Readonly<{ line: SaleLine; dispatch: (action: 
     </View>
     <View style={styles.row}>
       <View style={styles.flex}>
-        <QuantityStepper value={draft && draft.quantity === line.quantity ? draft.text : String(line.quantity)} min={1} max={maxOrderLineQuantity} disabled={false} onChange={change}
+        {/* A blank field shows and steps from `min`: the quantity of the line. */}
+        <QuantityStepper value={shown} min={shown === "" ? line.quantity : 1} max={maxOrderLineQuantity} disabled={false} onChange={change}
           accessibilityLabel={t("inStoreSale.lines.quantity", { name })} decreaseLabel={t("inStoreSale.lines.less", { name })} increaseLabel={t("inStoreSale.lines.more", { name })} />
       </View>
       <Button variant="ghost" accessibilityLabel={t("inStoreSale.lines.remove", { name })} onPress={() => dispatch({ type: "remove", variantId })}>{t("inStoreSale.lines.removeShort")}</Button>

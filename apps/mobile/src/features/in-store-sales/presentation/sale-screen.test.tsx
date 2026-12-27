@@ -1,9 +1,10 @@
-import { AppState, type AppStateStatus } from "react-native";
+import { AppState, FlatList, type AppStateStatus } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
+import * as saleLines from "@shared/in-store-sale-lines";
 import { LeaveGuardProvider } from "@mobile/components/leave-guard";
 import { gamarra, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
-import { bag, bagProduct, catalogPart, mockId, poloProduct, soldOutProduct } from "../testing/sale-fixtures";
+import { bag, bagProduct, catalogPart, mockId, poloBlackM, poloProduct, soldOutProduct } from "../testing/sale-fixtures";
 import { InStoreSaleProvider } from "./sale-provider";
 import { SaleScreen } from "./sale-screen";
 import "@mobile/i18n";
@@ -188,4 +189,97 @@ test("a catalog that cannot be read says so and can be asked again", async () =>
   expect(await view.findByText("No pudimos cargar los productos. Revisa tu conexión.")).toBeOnTheScreen();
   await act(async () => { fireEvent.press(view.getByRole("button", { name: /Reintentar/ })); });
   expect(view.getByRole("button", { name: /^Bolso tote,/ })).toBeOnTheScreen();
+});
+
+test("a cleared quantity still shows and adds to the units of the line", async () => {
+  const view = renderScreen();
+  await addBag(view);
+  fireEvent.press(view.getByRole("button", { name: "Ver venta" }));
+  const field = () => view.getByLabelText("Cantidad de Bolso tote");
+  fireEvent.changeText(field(), "5");
+  for (const typed of ["", "0"]) {
+    fireEvent.changeText(field(), typed);
+    expect(field().props).toMatchObject({ value: "", placeholder: "5" });
+    expect(view.getAllByText("5 productos")).toHaveLength(2);
+  }
+  fireEvent.press(view.getByRole("button", { name: "Agregar una unidad de Bolso tote" }));
+  expect(view.getAllByText("6 productos")).toHaveLength(2);
+});
+
+test("returning to the app updates the units of the open sizes sheet", async () => {
+  const view = renderScreen();
+  const card = await view.findByRole("button", { name: /^Polo oversize,/ });
+  act(() => view.getByTestId("sale-catalog").props.onViewableItemsChanged({ viewableItems: [{ item: poloProduct }], changed: [] }));
+  fireEvent.press(card);
+  mockStock.mockResolvedValue(ok([{ variantId: poloBlackM.variantId, available: 0 }]));
+  await returnToApp();
+  const combination = view.getByRole("button", { name: "Negro · M: Agotado" });
+  expect(combination).toBeDisabled();
+  fireEvent.press(combination);
+  expect(view.getByText("0 productos")).toBeOnTheScreen();
+});
+
+test("the sizes sheet closes when its product leaves the catalog and does not open again by itself", async () => {
+  setPlaces([gamarra, surco]);
+  mockPermissions = ["orders.sell", "branches.manage"];
+  const view = renderScreen();
+  fireEvent.press(await view.findByRole("button", { name: /^Polo oversize,/ }));
+  mockCatalog.mockResolvedValue(catalogPart([bagProduct]));
+  fireEvent.press(view.getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Surco" })); });
+  expect(view.queryByRole("button", { name: "Negro · M: 4 en stock" })).toBeNull();
+  mockCatalog.mockResolvedValue(catalogPart([bagProduct, poloProduct]));
+  await act(async () => { view.getByTestId("sale-catalog").props.refreshControl.props.onRefresh(); });
+  expect(view.getByRole("button", { name: /^Polo oversize,/ })).toBeOnTheScreen();
+  expect(view.queryByRole("button", { name: "Negro · M: 4 en stock" })).toBeNull();
+});
+
+test("another search or category starts the list at the top", async () => {
+  const scroll = jest.spyOn(FlatList.prototype, "scrollToOffset");
+  const view = renderScreen();
+  await view.findByRole("button", { name: /^Bolso tote,/ });
+  scroll.mockClear();
+  await act(async () => { fireEvent.press(view.getByRole("radio", { name: "Ropa" })); });
+  expect(scroll).toHaveBeenCalledWith({ offset: 0, animated: false });
+  scroll.mockClear();
+  jest.useFakeTimers();
+  fireEvent.changeText(view.getByLabelText("Busca por nombre o código"), "polo");
+  await act(async () => { jest.advanceTimersByTime(250); });
+  expect(scroll).toHaveBeenCalledWith({ offset: 0, animated: false });
+  jest.useRealTimers();
+  scroll.mockRestore();
+});
+
+test("typing does not draw the cards again", async () => {
+  const view = renderScreen();
+  await view.findByRole("button", { name: /^Bolso tote,/ });
+  const drawn = jest.spyOn(saleLines, "priceRange");
+  jest.useFakeTimers();
+  fireEvent.changeText(view.getByLabelText("Busca por nombre o código"), "b");
+  fireEvent.changeText(view.getByLabelText("Busca por nombre o código"), "bo");
+  expect(drawn).not.toHaveBeenCalled();
+  jest.useRealTimers();
+  drawn.mockRestore();
+});
+
+test("methods that answer late do not replace the ones read on returning", async () => {
+  let answerFirst: (value: unknown) => void = () => {};
+  mockMethods.mockReturnValueOnce(new Promise((resolve) => { answerFirst = resolve; }));
+  const view = renderScreen();
+  await view.findByRole("button", { name: /^Bolso tote,/ });
+  await returnToApp();
+  await act(async () => answerFirst(ok([])));
+  expect(view.queryByText("Agrega tus medios de cobro para vender en tienda.")).toBeNull();
+});
+
+test("a next part given up by a pull that fails can be asked again", async () => {
+  mockCatalog.mockResolvedValueOnce(catalogPart([bagProduct], mockId(70))).mockReturnValueOnce(new Promise(() => {}))
+    .mockResolvedValueOnce(err({ code: "UNAVAILABLE", message: "No network" })).mockResolvedValue(catalogPart([poloProduct]));
+  const view = renderScreen();
+  await view.findByRole("button", { name: /^Bolso tote,/ });
+  const list = () => view.getByTestId("sale-catalog").props;
+  await act(async () => { list().onEndReached(); });
+  await act(async () => { list().refreshControl.props.onRefresh(); });
+  await act(async () => { list().onEndReached(); });
+  expect(view.getByRole("button", { name: /^Polo oversize,/ })).toBeOnTheScreen();
 });

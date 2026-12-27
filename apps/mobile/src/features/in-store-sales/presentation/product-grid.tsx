@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { FlatList, RefreshControl, ScrollView, StyleSheet, View, type ViewToken } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { SaleProduct } from "@shared/in-store-sale";
@@ -20,6 +20,9 @@ export function ProductGrid({ onProduct }: Readonly<{ onProduct: (product: SaleP
   const { products, categories, status, text, more, stale, refreshing, loadMore, retry, refresh } = catalog;
   const onViewable = useCallback(({ viewableItems }: { viewableItems: ViewToken<SaleProduct>[] }) =>
     setVisible(viewableItems.map((token) => token.item.productId)), [setVisible]);
+  // Another search or category starts at its first product.
+  const list = useRef<FlatList<SaleProduct>>(null);
+  useEffect(() => { list.current?.scrollToOffset({ offset: 0, animated: false }); }, [text, category]);
 
   const failed = <ThemedText accessibilityRole="alert">{t("inStoreSale.catalog.failed")}</ThemedText>;
   const empty = status === "loading" ? <ScreenState status="loading" title={t("inStoreSale.catalog.loading")} />
@@ -38,7 +41,7 @@ export function ProductGrid({ onProduct }: Readonly<{ onProduct: (product: SaleP
           options={[{ value: everything, label: t("inStoreSale.catalog.all") }, ...categories.map((item) => ({ value: item.id, label: item.name }))]} />
       </ScrollView>
     </View> : null}
-    <FlatList testID="sale-catalog" data={status === "failed" ? [] : products} numColumns={2} keyExtractor={(product) => product.productId}
+    <FlatList ref={list} testID="sale-catalog" data={status === "failed" ? [] : products} numColumns={2} keyExtractor={(product) => product.productId}
       extraData={units} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={styles.list}
       renderItem={({ item }) => <View style={styles.item}><ProductCard product={item} count={units.get(item.productId) ?? 0} onPress={onProduct} /></View>}
       ListEmptyComponent={empty} ListFooterComponent={footer} onEndReached={() => void loadMore()} onEndReachedThreshold={1}

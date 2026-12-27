@@ -55,8 +55,12 @@ function useSale() {
   const setVisible = useCallback((productIds: readonly string[]) => { visible.current = productIds; }, []);
 
   const [methods, setMethods] = useState<SaleMethodsState>({ kind: "loading" });
+  const readMethods = useRef(0);
   const loadMethods = useCallback(async function load(): Promise<void> {
+    const turn = ++readMethods.current;
     const result = await saleApi.methods();
+    // An older answer that arrives late does not replace a newer one.
+    if (turn !== readMethods.current) return;
     // A read that fails keeps what was there.
     setMethods((before) => result.success ? { kind: "ready", methods: result.data }
       : before.kind === "ready" ? before : { kind: "unavailable", retry: () => { setMethods({ kind: "loading" }); void load(); } });

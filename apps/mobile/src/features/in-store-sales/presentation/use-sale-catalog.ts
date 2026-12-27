@@ -76,7 +76,8 @@ export function useSaleCatalog({ branchId, ready, text, category, onBranchRefuse
     if (loaded !== key || failed || !next || !controller || more === "loading" || (more === "failed" && !again)) return;
     update((before) => ({ ...before, more: "loading" }));
     const result = await saleApi.catalog({ branchId: loadedBranch, text: loadedText, category, after: next }, controller.signal);
-    if (controller.signal.aborted) return;
+    // A pull to read again gave this part up, or already replaced the list it followed.
+    if (controller.signal.aborted || current.current.more !== "loading") return;
     if (!result.success) {
       if (result.error.code === "BRANCH_NOT_ALLOWED") onBranchRefused();
       update((before) => ({ ...before, more: "failed" }));
@@ -93,7 +94,12 @@ export function useSaleCatalog({ branchId, ready, text, category, onBranchRefuse
       : product) }));
   }, [update]);
 
-  const refresh = useCallback(() => { setRefreshing(true); load(true); }, [load]);
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    // The part being read is given up with the rest, so it can be asked for again.
+    update((before) => before.more === "loading" ? { ...before, more: "idle" } : before);
+    load(true);
+  }, [load, update]);
   const retry = useCallback(() => { update((before) => ({ ...before, key: "" })); load(false); }, [load, update]);
   const status: "loading" | "ready" | "failed" = state.key !== key ? "loading" : state.failed ? "failed" : "ready";
   // Another branch has other units, so its products are not shown while these load.
