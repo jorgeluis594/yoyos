@@ -21,12 +21,13 @@ async function run(link, log) {
   await step('scan', () => link.scanNetwork({ port, skipHosts: [], connectTimeoutMs: 1000, timeoutMs: 15000 }));
   await step('scan skipping the host', () => link.scanNetwork({ port, skipHosts: [host], connectTimeoutMs: 1000, timeoutMs: 15000 }));
   await step('bluetooth paired', () => link.scanBluetooth({ durationMs: 0 }));
+  await step('bluetooth search', () => link.scanBluetooth({ durationMs: 2000 }));
 
   for (const mode of ['OK', 'MUTE', 'HALF', 'STOP']) {
     await open(mode, mode);
-    // More than the buffers hold, so that a write meets what the server does halfway.
-    const size = mode === 'OK' || mode === 'MUTE' ? 120000 : 4000000;
-    await step(`${mode} write`, () => link.write(mode, label(size), 8000));
+    // HALF and STOP write more than the buffers of the host hold, so that the write meets what the server does.
+    const data = mode === 'OK' || mode === 'MUTE' ? label(120000) : new Uint8Array(mode === 'HALF' ? 4000000 : 32000000);
+    await step(`${mode} write`, () => link.write(mode, data, 8000));
     if (mode === 'OK' || mode === 'MUTE') {
       await step(`${mode} silent status`, () => link.exchange(mode, bytes('?'), 400));
       await step(`${mode} finish`, () => link.finish(mode, 6000));
