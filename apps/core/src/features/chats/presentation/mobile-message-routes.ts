@@ -2,6 +2,7 @@ import express, { type Response } from "express";
 import { registerWhatsAppMessageRequestSchema, registerWhatsAppMessageResponseSchema } from "@shared/contracts/whatsapp-messages";
 import type { Result } from "@shared/result";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { whatsappHistoryFeature } from "@core/src/features/business-features/composition";
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import { toMobileMessageInput } from "@core/src/features/chats/presentation/mobile-message-schemas";
 import type { CompanyId, MobileMessageInput, RegisterMobileMessageError, RegisterOutcome, RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
@@ -46,6 +47,10 @@ export function mobileMessageRoutes(register: RegisterMobileMessage) {
         reason: issue.message === "IDENTITY_MISMATCH" ? "IDENTITY_MISMATCH" : issue.code === "unrecognized_keys" ? "UNKNOWN_FIELD" : "INVALID_VALUE",
       }));
       return apiError(response, 400, "INVALID_INPUT", "Invalid input", issues);
+    }
+    if (parsed.data.message.history && !response.locals.auth.features.includes(whatsappHistoryFeature)) {
+      log.info({ event: "history_message_refused", companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id, errorCode: "FEATURE_OFF" }, "history_message_refused");
+      return apiError(response, 403, "FEATURE_OFF", "Feature is off");
     }
     try {
       const result = await register(toMobileMessageInput(parsed.data), {

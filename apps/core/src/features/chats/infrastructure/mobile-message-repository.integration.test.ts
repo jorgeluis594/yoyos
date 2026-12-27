@@ -208,11 +208,11 @@ test("sequential repeats preserve the first committed message", async () => {
     expect(stored).toMatchObject({ success: true, data: { created: true } });
     const repeat = { ...message(f.companyId, "repeat", { type: "text", text: "changed" }, "outgoing", "other-uploader"),
       sentAt: new Date(first.sentAt.getTime() + 1), receivedAt: new Date(first.receivedAt.getTime() + 1) };
-    expect(await storeOnce(repeat)).toEqual({ success: true, data: { created: false, message: stored.success ? stored.data.message : undefined } });
+    expect(await storeOnce(repeat)).toEqual({ success: true, data: { created: false, becameNew: false, message: stored.success ? stored.data.message : undefined } });
     const escaped = `wa-message:v1:${Buffer.from('["123\\u0040lid","456@lid","repeat"]').toString("base64url")}`;
     const escapedRepeat = message(f.companyId, "repeat", { type: "text", text: "escaped" }, "incoming", "third", escaped);
     expect(await storeOnce({ ...escapedRepeat, receivedAt: new Date(first.receivedAt.getTime() + 2) }))
-      .toEqual({ success: true, data: { created: false, message: stored.success ? stored.data.message : undefined } });
+      .toEqual({ success: true, data: { created: false, becameNew: false, message: stored.success ? stored.data.message : undefined } });
 
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.contact.count({ where: { companyId: f.companyId } })).toBe(1);

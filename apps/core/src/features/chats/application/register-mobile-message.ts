@@ -10,6 +10,7 @@ export type RegisterMobileMessageDependencies = Readonly<{
   /** Whether the person belongs to the company. */
   isCompanyUser: (userId: string, companyId: RegistrationContext["companyId"]) => Promise<Result<boolean, Failure>>;
   reportUnknownSender: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId) => void;
+  reportBecameNew: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId) => void;
   storeOnce: (input: NewMobileMessage) => Promise<Result<StoreOutcome, Failure>>;
   markEventDispatched: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId, at: Date) => Promise<Result<void, Failure>>;
   dispatchMessageRecorded: (payload: MessageCreated, metadata: EventMetadata) => Promise<Result<void, Failure>>;
@@ -33,10 +34,12 @@ export async function registerMobileMessage(input: MobileMessageInput, context: 
   }
   const stored = await dependencies.storeOnce({ ...input, ...context, sentFromAppByUserId: knownSender ? sender : null, id: dependencies.newMessageId(), receivedAt: dependencies.now() });
   if (!stored.success) return stored;
-  const { created, message } = stored.data;
+  const { created, becameNew, message } = stored.data;
   if (message.companyId !== context.companyId) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message" });
-  if (created && !knownSender) dependencies.reportUnknownSender(message.companyId, message.id);
-  if (!message.eventDispatchedAt) {
+  if ((created || becameNew) && !knownSender) dependencies.reportUnknownSender(message.companyId, message.id);
+  if (becameNew) dependencies.reportBecameNew(message.companyId, message.id);
+  // History is never published, not even when the stored row is already new and its event is still pending.
+  if (!input.history && !message.eventDispatchedAt) {
     // ponytail: Without another POST a pending event cannot recover; autonomous recovery needs a durable relay.
     const dispatched = await dependencies.dispatchMessageRecorded(
       { companyId: message.companyId, chatId: message.chatId, messageId: message.id },
