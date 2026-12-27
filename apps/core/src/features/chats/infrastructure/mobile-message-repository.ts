@@ -29,13 +29,16 @@ const storedRowBase = z.object({
   uploadedByUserId: z.string().min(1),
   registeredBySessionId: z.string().min(1).nullable(),
   sentFromAppByUserId: z.string().min(1).nullable(),
+  fromHistory: z.boolean(),
   chat: z.object({ companyId: z.string(), contact: z.object({ companyId: z.string() }) }),
 });
 const storedRowSchema = z.union([
   storedRowBase.extend({ type: z.literal("text"), text: z.string(), caption: z.null(), imageId: z.null() }),
   storedRowBase.extend({ type: z.literal("image"), text: z.null(), imageId: z.uuid() }),
 ]).refine((row) => row.source === (row.direction === "incoming" ? "contact" : "seller")
-  && row.chat.companyId === row.companyId && row.chat.contact.companyId === row.companyId);
+  && row.chat.companyId === row.companyId && row.chat.contact.companyId === row.companyId
+  // History is never published.
+  && !(row.fromHistory && row.eventDispatchedAt !== null));
 
 export function mapMobileMessage(row: MessageRow): Result<MobileMessage, RegisterMobileMessageError> {
   const stored = storedRowSchema.safeParse(row);
@@ -56,25 +59,32 @@ export function mapMobileMessage(row: MessageRow): Result<MobileMessage, Registe
       ? { type: "text", text: stored.data.text }
       : { type: "image", caption: row.caption, imageId: stored.data.imageId as ImageId },
     eventDispatchedAt: row.eventDispatchedAt, sentFromAppByUserId: stored.data.sentFromAppByUserId,
+    fromHistory: stored.data.fromHistory,
   });
 }
 
 export const mobileMessageRepository = {
   async insertAndRead(input: NewMobileMessage, chatId: string): Promise<Result<StoreOutcome, RegisterMobileMessageError>> {
     try {
-      const inserted = await prisma.$queryRaw<{ id: string }[]>`
-        INSERT INTO "ChatMessage" ("id", "companyId", "chatId", "externalId", "whatsappMessageId", "direction", "source", "type", "text", "caption", "sentAt", "receivedAt", "imageId", "uploadedByUserId", "registeredBySessionId", "sentFromAppByUserId")
+      // A history row that becomes new keeps its text, caption, image and send time: it is the same WhatsApp message.
+      // A returned id is this input's when the row was created, another's when a history row became new; nothing changed without one.
+      const written = await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO "ChatMessage" ("id", "companyId", "chatId", "externalId", "whatsappMessageId", "direction", "source", "type", "text", "caption", "sentAt", "receivedAt", "imageId", "uploadedByUserId", "registeredBySessionId", "sentFromAppByUserId", "fromHistory")
         VALUES (${input.id}::uuid, ${input.companyId}::uuid, ${chatId}::uuid, ${input.externalId}, ${input.whatsappMessageId},
           ${input.direction}::"MessageDirection", ${input.direction === "incoming" ? "contact" : "seller"}::"MessageSource",
           ${input.content.type}::"MessageType", ${input.content.type === "text" ? input.content.text : null},
           ${input.content.type === "image" ? input.content.caption : null}, ${input.sentAt}, ${input.receivedAt},
-          ${input.content.type === "image" ? input.content.imageId : null}::uuid, ${input.uploadedByUserId}, ${input.registeredBySessionId}, ${input.sentFromAppByUserId ?? null})
-        ON CONFLICT ("companyId", "chatId", "whatsappMessageId") DO NOTHING RETURNING "id"
+          ${input.content.type === "image" ? input.content.imageId : null}::uuid, ${input.uploadedByUserId}, ${input.registeredBySessionId}, ${input.sentFromAppByUserId ?? null}, ${input.history})
+        ON CONFLICT ("companyId", "chatId", "whatsappMessageId") DO UPDATE
+          SET "fromHistory" = false, "receivedAt" = EXCLUDED."receivedAt", "uploadedByUserId" = EXCLUDED."uploadedByUserId",
+              "registeredBySessionId" = EXCLUDED."registeredBySessionId", "sentFromAppByUserId" = EXCLUDED."sentFromAppByUserId"
+          WHERE "ChatMessage"."fromHistory" AND NOT EXCLUDED."fromHistory"
+        RETURNING "id"
       `;
       const row = await prisma.chatMessage.findFirst({ where: { companyId: input.companyId, chatId, whatsappMessageId: input.whatsappMessageId }, include: { chat: { include: { contact: true } } } });
       if (!row) return err(invalidStoredData);
       const mapped = mapMobileMessage(row);
-      return mapped.success ? ok({ created: inserted.length === 1, message: mapped.data }) : mapped;
+      return mapped.success ? ok({ created: written[0]?.id === input.id, becameNew: written.length === 1 && written[0]!.id !== input.id, message: mapped.data }) : mapped;
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_store_mobile_message", err: cause }, "unable_to_store_mobile_message");

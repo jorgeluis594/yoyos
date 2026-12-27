@@ -47,8 +47,8 @@ test("publishes message_created after the commit and then marks the message disp
     content: { type: "text", text: "x" } } as never;
   try {
     const result = await withTenantIsolation(companyId, () => registerMobileMessage(message, { companyId, uploadedByUserId: "user", registeredBySessionId: "session" }, {
-      findImage: async () => ok(true), isCompanyUser: async () => ok(true), reportUnknownSender: () => {},
-      storeOnce: async () => { steps.push("commit"); return ok({ created: true, message }); },
+      findImage: async () => ok(true), isCompanyUser: async () => ok(true), reportUnknownSender: () => {}, reportBecameNew: () => {},
+      storeOnce: async () => { steps.push("commit"); return ok({ created: true, becameNew: false, message }); },
       dispatchMessageRecorded,
       markEventDispatched: async () => { steps.push("mark"); return ok(undefined); },
       newMessageId: () => messageId, now: () => receivedAt,

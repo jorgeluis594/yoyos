@@ -25,7 +25,7 @@ const username = (value: string) => value as ContactUsername;
 function message(companyId: string, chat: string, protocol: string, contact: ContactReport): NewMobileMessage {
   return {
     id: randomUUID() as ChatMessageId, companyId: companyId as CompanyId, uploadedByUserId: "u", registeredBySessionId: "s", receivedAt: new Date(),
-    externalId: `wa-message:v1:${Buffer.from(JSON.stringify(["123@lid", chat, protocol])).toString("base64url")}`, accountId: "123@lid", remoteChatId: chat, whatsappMessageId: protocol, direction: "incoming", sentAt: new Date(), contact,
+    externalId: `wa-message:v1:${Buffer.from(JSON.stringify(["123@lid", chat, protocol])).toString("base64url")}`, accountId: "123@lid", remoteChatId: chat, whatsappMessageId: protocol, direction: "incoming", sentAt: new Date(), contact, history: false,
     content: { type: "text", text: "hola" },
   } as unknown as NewMobileMessage;
 }

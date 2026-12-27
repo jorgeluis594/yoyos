@@ -19,7 +19,7 @@ function mapChat(chat: { id: string; contactId: string; createdAt: Date }): Chat
 
 /** One message of a chat read for context. Newest first in a result. */
 export type RecentChatMessage = Readonly<{
-  id: ChatMessageId; direction: "incoming" | "outgoing"; type: "text" | "image"; text: string | null; caption: string | null; sentAt: Date; imageId: string | null;
+  id: ChatMessageId; direction: "incoming" | "outgoing"; type: "text" | "image"; text: string | null; caption: string | null; sentAt: Date; imageId: string | null; fromHistory: boolean;
 }>;
 /** The messages strictly before (`anchor`, `messageId`) in (sentAt, id) order, sent at most `windowHours` before the anchor. */
 export type RecentChatMessagesQuery = Readonly<{ chatId: string; anchor: Date; messageId: string; limit: number; windowHours: number }>;
@@ -103,11 +103,11 @@ export const chatRepository = {
     }
   },
 
-  /** Whether the seller wrote in the chat after `after` and not after `until`, by the time core received each message. */
+  /** Whether the seller wrote in the chat after `after` and not after `until`, by the time core received each message. History does not count. */
   async hasOutgoingMessageBetween(chatId: string, after: Date, until: Date): Promise<Result<boolean, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "outgoing", receivedAt: { gt: after, lte: until } }, select: { id: true } });
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "outgoing", fromHistory: false, receivedAt: { gt: after, lte: until } }, select: { id: true } });
       return ok(found !== null);
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
@@ -122,8 +122,8 @@ export const chatRepository = {
   async findRecentChatMessages(query: RecentChatMessagesQuery): Promise<Result<readonly RecentChatMessage[], ChatError>> {
     const since = new Date(query.anchor.getTime() - query.windowHours * 3_600_000);
     try {
-      const rows = await prisma.$queryRaw<Array<{ id: string; direction: string; type: string; text: string | null; caption: string | null; sentAt: Date; imageId: string | null }>>`
-        SELECT "id", "direction", "type", "text", "caption", "sentAt", "imageId"
+      const rows = await prisma.$queryRaw<Array<{ id: string; direction: string; type: string; text: string | null; caption: string | null; sentAt: Date; imageId: string | null; fromHistory: boolean }>>`
+        SELECT "id", "direction", "type", "text", "caption", "sentAt", "imageId", "fromHistory"
         FROM "ChatMessage"
         WHERE "companyId" = ${getCompanyId()}::uuid AND "chatId" = ${query.chatId}::uuid
           AND ("sentAt", "id") < (${query.anchor}::timestamptz, ${query.messageId}::uuid)
@@ -132,7 +132,7 @@ export const chatRepository = {
         LIMIT ${query.limit}
       `;
       return ok(rows.map((row) => ({ id: row.id as ChatMessageId, direction: row.direction === "incoming" ? "incoming" : "outgoing",
-        type: row.type === "image" ? "image" : "text", text: row.text, caption: row.caption, sentAt: row.sentAt, imageId: row.imageId })));
+        type: row.type === "image" ? "image" : "text", text: row.text, caption: row.caption, sentAt: row.sentAt, imageId: row.imageId, fromHistory: row.fromHistory })));
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_find_recent_chat_messages", err: cause }, "unable_to_find_recent_chat_messages");
