@@ -1,5 +1,1 @@
-import { Redirect } from "expo-router";
-
-export default function Screen() {
-  return <Redirect href="/" />;
-}
+export { default } from "@/features/cash-register/presentation/register-screen";
