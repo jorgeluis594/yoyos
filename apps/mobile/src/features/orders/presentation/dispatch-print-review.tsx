@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { useRouter } from "expo-router";
@@ -174,7 +174,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
         </View> : null}
         <BoundedList>
           {phase.entries.map((entry, index) => <View key={entry.orderId} style={[styles.row, index ? [styles.separator, { borderColor: theme.border }] : null]}>
-            <View style={styles.grow}>
+            <View>
               <ThemedText type="smallBold">{name(entry.orderId)} · {entry.label.recipient.name}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">{t(`dispatchState_${entry.state.status}`)}</ThemedText>
               {entry.state.status === "not-sent" || entry.state.status === "unknown" ? failureText(entry.state.error) : null}
@@ -207,7 +207,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
     {children}
     <Modal visible={phase.kind !== "idle" && !hidden} transparent animationType="slide"
       onRequestClose={() => { if (!chooser.current?.goBack()) dismiss(); }}>
-      <View style={styles.scrim}>
+      <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('close')} style={styles.dismiss} onPress={dismiss} />
         <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
           {choosing ? <PrinterChooser ref={chooser} embedded onClose={chosen} /> : <>
@@ -222,7 +222,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
             {review?.ready.length || phase.kind === "batch" ? <View style={styles.footer}>{footer()}</View> : null}
           </>}
         </SafeAreaView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   </DispatchPrintContext.Provider>;
 }
@@ -256,7 +256,7 @@ const styles = StyleSheet.create({
   list: { borderWidth: tokens.sizing.borderWidth, borderRadius: tokens.radius.card, overflow: "hidden" },
   listScroll: { maxHeight: tokens.sizing.listRowMobileMinHeight * 1.2 * 3.5 },
   separator: { borderTopWidth: tokens.sizing.borderWidth },
-  row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: tokens.spacing["2"], paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"] },
+  row: { gap: tokens.spacing["2"], paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"] },
   printer: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: tokens.spacing["3"], borderTopWidth: tokens.sizing.borderWidth, paddingTop: tokens.spacing["4"] },
   grow: { flex: 1, minWidth: 0 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing["2"] },

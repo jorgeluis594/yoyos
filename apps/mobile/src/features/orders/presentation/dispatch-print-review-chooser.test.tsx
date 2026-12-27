@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Platform, ScrollView, StyleSheet } from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from "react-native";
 import { DispatchPrintProvider, useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
 import { PrintProvider } from "@mobile/features/printing/presentation/print-provider";
 
@@ -60,4 +60,13 @@ test("the chooser inside the sheet uses the spacing of the sheet", async () => {
   expect(paddingTop()).toBe(16);
   await press("Escribir dirección IP");
   expect(paddingTop()).toBe(16);
+});
+
+test.each([["android", "height"], ["ios", "padding"]] as const)("on %s the address form of the sheet moves above the keyboard", async (os, behavior) => {
+  Platform.OS = os;
+  await openChooser();
+  await press("Escribir dirección IP");
+  const avoiding = screen.UNSAFE_getByType(KeyboardAvoidingView);
+  expect(avoiding.props.behavior).toBe(behavior);
+  expect(avoiding.findAll((node) => node.props.children === "Usar esta impresora").length).toBeGreaterThan(0);
 });

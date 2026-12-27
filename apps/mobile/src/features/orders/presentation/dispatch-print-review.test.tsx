@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Linking, Platform } from "react-native";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { Linking, Platform, StyleSheet } from "react-native";
 import { layoutDispatchLabel } from "@shared/dispatch-label/layout";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -243,6 +243,18 @@ test("a lost connection leaves the label uncertain and the next one pending", as
   expect(states()).toEqual(["Enviado", "Resultado incierto", "Pendiente"]);
   expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
   expect(mockSent).toEqual(["tspl:1", "tspl:2"]);
+});
+
+test("the text of an uncertain label takes the width of the row, with its two buttons below", async () => {
+  select("Ana", "Bea");
+  mockSends = [failure("CONNECTION_LOST", "unknown")];
+  await openReview("tspl");
+  await press("Imprimir 2 rótulos");
+  let row = await screen.findByText("Se perdió la conexión mientras se enviaba. El rótulo pudo salir.");
+  while (StyleSheet.flatten(row.props.style)?.paddingHorizontal === undefined) row = row.parent!;
+  expect(StyleSheet.flatten(row.props.style).flexDirection).toBeUndefined();
+  expect(within(row).getByRole("button", { name: "Ya salió" })).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Reenviar" })).toBeTruthy();
 });
 
 test("a printer that is off leaves the label not sent and Continuar sends the whole batch", async () => {
