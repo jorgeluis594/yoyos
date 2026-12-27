@@ -178,7 +178,7 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
         for (const message of pending.data) {
           if (!unchanged()) break batches;
           if (message.companyId !== session.companyId) continue;
-          const sent = await send(message, () => true);
+          const sent = await send(message, unchanged);
           if (!sent.success) return sent;
           count(sent.data);
           if (sent.data.kind === "cancel") { stoppedFor = "cancel"; break batches; }

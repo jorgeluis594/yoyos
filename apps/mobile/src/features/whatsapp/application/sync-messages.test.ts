@@ -482,3 +482,26 @@ test("a new photo goes up although history is switched off while it downloads", 
   expect(await ctx.worker.runOnce()).toMatchObject({ data: { synced: 1 } });
   expect(ctx.sent).toEqual([imageMessage(1).id]);
 });
+
+test("a new photo does not leave when the session or the company changes while it downloads", async () => {
+  for (const next of [session(2), { ...session(1), companyId: "c2" as CompanyId }, null]) {
+    let ctx: ReturnType<typeof setup> | undefined;
+    ctx = setup([imageMessage(1)], () => stored(), { download: () => { ctx?.setSession(next); return localFile(); } });
+    await ctx.worker.runOnce();
+    expect(ctx.calls).toEqual(["download", "delete"]);
+    expect([ctx.marks, ctx.retries, ctx.timers]).toEqual([[], [], []]);
+    expect(ctx.rows.get(imageMessage(1).id)?.sync).toMatchObject({ state: "pending", attempts: 0 });
+  }
+});
+
+test("a new photo uploaded before the session changes is not registered, and later goes up without another upload", async () => {
+  let uploads = 0;
+  let ctx: ReturnType<typeof setup> | undefined;
+  ctx = setup([imageMessage(1)], () => stored(), { upload: () => { uploads += 1; ctx?.setSession(session(2)); return uploaded(); } });
+  await ctx.worker.runOnce();
+  expect(ctx.sent).toEqual([]);
+  expect([ctx.marks, ctx.retries, ctx.timers]).toEqual([[], [], []]);
+  await ctx.worker.runOnce();
+  expect(uploads).toBe(1);
+  expect(ctx.sent).toEqual([imageMessage(1).id]);
+});
