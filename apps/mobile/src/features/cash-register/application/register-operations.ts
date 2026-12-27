@@ -39,8 +39,9 @@ export type ExpenseOutcome =
   /** `maybeRecorded`: the unanswered expense may be in the shift that closed. */
   | Readonly<{ status: "shift_closed"; maybeRecorded: boolean }>;
 export type PreparedExpense =
-  | Readonly<{ status: "ready" | "unverified"; expenseId: string }>
-  | Readonly<{ status: "stored_earlier" | "maybe_in_closed_shift" }>;
+  | Readonly<{ status: "ready"; expenseId: string }>
+  /** `unverified`: the earlier expense is still unknown, so no other one is offered. */
+  | Readonly<{ status: "unverified" | "stored_earlier" | "maybe_in_closed_shift" }>;
 export type VoidOutcome = Readonly<{ status: "voided" | "not_sent" | "closed" | "branch_lost" | "unverified" }>;
 export type CloseOutcome =
   | Readonly<{ status: "closed"; shift: ClosedShift }>
@@ -117,7 +118,7 @@ export async function prepareExpense(deps: RegisterDependencies, scope: string, 
   const earlier = deps.pending.get(scope);
   if (earlier?.unanswered) {
     const state = await deps.api.readRegister(branchId);
-    if (!state.success) return { status: "unverified", expenseId: earlier.expenseId };
+    if (!state.success) return { status: "unverified" };
     if (state.data.status === "open" && state.data.summary.expenses.some((expense) => expense.id === earlier.expenseId)) {
       deps.pending.clear(scope);
       return { status: "stored_earlier" };

@@ -21,10 +21,8 @@ const maxMotiveLength = 100;
 type Said = "not_sent" | "in_doubt" | "unverified" | null;
 
 /** **Registrar gasto**. `expenseId` stays the same until an expense with it is known, so repeating never records two. */
-export function ExpenseSheet({ scope, branchId, shiftId, expenseId, unverified = false, onRecorded, onShiftClosed, onConflict, onBranchRefused, onClose }: {
+export function ExpenseSheet({ scope, branchId, shiftId, expenseId, onRecorded, onShiftClosed, onConflict, onBranchRefused, onClose }: {
   scope: string; branchId: string | null; shiftId: string; expenseId: string;
-  /** An earlier sending of this id has no answer and the register could not be read. */
-  unverified?: boolean;
   onRecorded: () => void; onConflict: () => void; onClose: () => void; onBranchRefused: () => void;
   /** `true` when the unanswered expense may be in the closed shift. */
   onShiftClosed: (maybeRecorded: boolean) => void;
@@ -34,7 +32,7 @@ export function ExpenseSheet({ scope, branchId, shiftId, expenseId, unverified =
   const [amount, setAmount] = useState("");
   const [motive, setMotive] = useState("");
   const [errors, setErrors] = useState<Readonly<{ amount?: boolean; motive?: boolean }>>({});
-  const [said, setSaid] = useState<Said>(unverified ? "unverified" : null);
+  const [said, setSaid] = useState<Said>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const confirmLeave = useConfirmLeave();

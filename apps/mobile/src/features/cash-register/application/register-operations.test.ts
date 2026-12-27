@@ -30,8 +30,8 @@ test("an expense without an answer is looked for before another one", async () =
   const first = idOf(await operations.prepareExpense("account", null, "shift"));
   expect(await operations.recordExpense("account", null, input(first))).toEqual({ status: "unverified" });
 
-  // Still unreadable: the same id is offered again, to be verified.
-  expect(await operations.prepareExpense("account", null, "shift")).toEqual({ status: "unverified", expenseId: first });
+  // Still unreadable: no form is offered until the earlier one is known.
+  expect(await operations.prepareExpense("account", null, "shift")).toEqual({ status: "unverified" });
 
   readRegister.mockResolvedValue(ok(open([first])));
   expect(await operations.prepareExpense("account", null, "shift")).toEqual({ status: "stored_earlier" });
@@ -43,6 +43,17 @@ test("an unanswered expense of a shift that was closed is said, not repeated", a
   const { operations } = setup({ recordExpense: jest.fn().mockResolvedValue(lost), readRegister });
   const first = idOf(await operations.prepareExpense("account", null, "shift"));
   await operations.recordExpense("account", null, input(first));
+  readRegister.mockResolvedValue(ok(open([], "next-shift")));
+  expect(await operations.prepareExpense("account", null, "next-shift")).toEqual({ status: "maybe_in_closed_shift" });
+});
+
+test("an earlier expense that cannot be checked keeps its own shift", async () => {
+  const readRegister = jest.fn().mockResolvedValue(err({ kind: "lost", message: "lost" }));
+  const { operations } = setup({ recordExpense: jest.fn().mockResolvedValue(lost), readRegister });
+  const first = idOf(await operations.prepareExpense("account", null, "shift"));
+  await operations.recordExpense("account", null, input(first));
+  // Another shift was opened meanwhile, and the register still cannot be read.
+  expect(await operations.prepareExpense("account", null, "next-shift")).toEqual({ status: "unverified" });
   readRegister.mockResolvedValue(ok(open([], "next-shift")));
   expect(await operations.prepareExpense("account", null, "next-shift")).toEqual({ status: "maybe_in_closed_shift" });
 });

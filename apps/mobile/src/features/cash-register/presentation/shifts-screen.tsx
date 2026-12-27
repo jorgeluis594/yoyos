@@ -56,7 +56,8 @@ export default function ShiftsScreen() {
   }, [loadFirst]);
 
   async function loadMore() {
-    if (more === "loading") return;
+    // A page read during a refresh would be appended to a list that starts over.
+    if (more === "loading" || refreshing) return;
     const mine = ticket.current;
     setMore("loading");
     const answer = await cashRegister.listShifts(page + 1, branchId);

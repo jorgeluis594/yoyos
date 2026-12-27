@@ -24,7 +24,7 @@ export const translations = {
       expense: {
         record: "Registrar gasto", recording: "Registrando…", amount: "Monto", motive: "Motivo", cancel: "Cancelar",
         invalidAmount: "Escribe un importe mayor a 0 con hasta 2 decimales.", missingMotive: "Escribe el motivo.", recorded: "Gasto registrado.",
-        conflict: "Ese gasto ya se registró. Revisa la lista.", storedEarlier: "El gasto anterior sí se registró. Revisa la lista antes de anotarlo de nuevo.",
+        conflict: "Ese gasto ya se registró. Revisa la lista.", earlierUnverified: "No sabemos si el gasto anterior se guardó. Toca Registrar gasto para verificarlo de nuevo.", storedEarlier: "El gasto anterior sí se registró. Revisa la lista antes de anotarlo de nuevo.",
         maybeInClosedShift: "La caja ya se cerró. El gasto puede haber quedado en ese turno: revísalo antes de anotarlo de nuevo.",
         void: "Anular gasto", voidNamed: "Anular gasto: {{motive}}", voidTitle: "¿Anular el gasto de {{amount}}?", voidBody: "{{motive}}. El monto vuelve al efectivo esperado.",
         keep: "Mantener gasto", voided: "Gasto anulado.", voidClosed: "La caja ya se cerró. Este gasto no se puede anular.",
@@ -36,7 +36,7 @@ export const translations = {
       },
       shifts: {
         title: "Turnos anteriores", loading: "Cargando turnos", empty: "Aún no hay turnos cerrados.", loadError: "No pudimos cargar los turnos.", notFound: "No encontramos este turno.",
-        loadMore: "Cargar más", allBranches: "Todas", opening: "Apertura", closing: "Cierre", sold: "Vendido", viewNamed: "Ver turno del {{date}}",
+        loadMore: "Cargar más", allBranches: "Todas las sucursales", opening: "Apertura", closing: "Cierre", sold: "Vendido", viewNamed: "Ver turno del {{date}}",
       },
     },
   },
@@ -65,7 +65,7 @@ export const translations = {
       expense: {
         record: "Registrar despesa", recording: "Registrando…", amount: "Valor", motive: "Motivo", cancel: "Cancelar",
         invalidAmount: "Digite um valor maior que 0 com até 2 casas decimais.", missingMotive: "Escreva o motivo.", recorded: "Despesa registrada.",
-        conflict: "Essa despesa já foi registrada. Revise a lista.", storedEarlier: "A despesa anterior foi registrada. Revise a lista antes de anotá-la de novo.",
+        conflict: "Essa despesa já foi registrada. Revise a lista.", earlierUnverified: "Não sabemos se a despesa anterior foi salva. Toque em Registrar despesa para verificar novamente.", storedEarlier: "A despesa anterior foi registrada. Revise a lista antes de anotá-la de novo.",
         maybeInClosedShift: "O caixa já foi fechado. A despesa pode ter ficado nesse turno: revise antes de anotá-la de novo.",
         void: "Anular despesa", voidNamed: "Anular despesa: {{motive}}", voidTitle: "Anular a despesa de {{amount}}?", voidBody: "{{motive}}. O valor volta ao dinheiro esperado.",
         keep: "Manter despesa", voided: "Despesa anulada.", voidClosed: "O caixa já foi fechado. Esta despesa não pode ser anulada.",
@@ -77,7 +77,7 @@ export const translations = {
       },
       shifts: {
         title: "Turnos anteriores", loading: "Carregando turnos", empty: "Ainda não há turnos fechados.", loadError: "Não foi possível carregar os turnos.", notFound: "Não encontramos este turno.",
-        loadMore: "Carregar mais", allBranches: "Todas", opening: "Abertura", closing: "Fechamento", sold: "Vendido", viewNamed: "Ver turno de {{date}}",
+        loadMore: "Carregar mais", allBranches: "Todas as filiais", opening: "Abertura", closing: "Fechamento", sold: "Vendido", viewNamed: "Ver turno de {{date}}",
       },
     },
   },
