@@ -1,0 +1,56 @@
+import { keptChargeOf } from "../testing/charge-fixtures";
+import { memoryStorage } from "../testing/memory-storage";
+import { variantOf } from "../testing/sale-fixtures";
+import { createKeptChargeStore, partBytes, partsOf } from "./kept-charge-store";
+
+const access = { companyId: "company", personId: "seller" };
+const head = "yoyos_store_charge_company_seller";
+const lines = Array.from({ length: 100 }, (_, index) => ({ variant: variantOf(index, `Polo «niño» 👕 ${index}`, 45), quantity: 2, short: null, unavailable: false }));
+
+test("a hundred lines are kept in parts and read back equal", async () => {
+  const storage = memoryStorage();
+  const store = createKeptChargeStore(storage);
+  const charge = keptChargeOf(0, { lines });
+  expect(await store.keep(access, charge)).toBe(true);
+  expect(storage.values.size).toBeGreaterThan(10);
+  for (const value of storage.values.values()) expect(new TextEncoder().encode(value).length).toBeLessThanOrEqual(partBytes);
+  expect(await store.read(access)).toEqual({ orderId: charge.attempt.orderId, voucher: "sales_note", charge });
+  await store.forget(access);
+  expect(storage.values.size).toBe(0);
+});
+
+test("a part never cuts a character", () => {
+  const text = "👕ñ€a".repeat(1000);
+  expect(partsOf(text).join("")).toBe(text);
+  for (const part of partsOf(text)) expect(part).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+});
+
+test("a write cut in the middle leaves the previous charge readable", async () => {
+  const storage = memoryStorage();
+  const store = createKeptChargeStore(storage);
+  const first = keptChargeOf();
+  await store.keep(access, first);
+  const cut = createKeptChargeStore({ ...storage, setItemAsync: async (key: string, value: string) => {
+    if (key === head) throw new Error("cut");
+    await storage.setItemAsync(key, value);
+  } });
+  expect(await cut.keep(access, keptChargeOf(1, { lines }))).toBe(false);
+  expect((await store.read(access))?.charge).toEqual(first);
+});
+
+test("another account does not see the kept charge", async () => {
+  const store = createKeptChargeStore(memoryStorage());
+  await store.keep(access, keptChargeOf());
+  expect(await store.read({ companyId: "company", personId: "other" })).toBeNull();
+  expect(store.has(access)).toBe(true);
+  expect(store.has({ companyId: "company", personId: "other" })).toBe(false);
+});
+
+test("what a cut deletion left is emptied when the sale opens", async () => {
+  const storage = memoryStorage();
+  const store = createKeptChargeStore(storage);
+  await store.keep(access, keptChargeOf(0, { lines }));
+  storage.values.delete(head);
+  await store.read(access);
+  expect(storage.values.size).toBe(0);
+});
