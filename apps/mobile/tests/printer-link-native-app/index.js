@@ -22,6 +22,12 @@ async function run(link, log) {
   await step('scan skipping the host', () => link.scanNetwork({ port, skipHosts: [host], connectTimeoutMs: 1000, timeoutMs: 15000 }));
   await step('bluetooth paired', () => link.scanBluetooth({ durationMs: 0 }));
   await step('bluetooth search', () => link.scanBluetooth({ durationMs: 2000 }));
+  // A search asked while another runs shares its result: both must end together.
+  await Promise.all([
+    step('first of two searches', () => link.scanBluetooth({ durationMs: 4000 })),
+    new Promise((resolve) => setTimeout(resolve, 1500))
+      .then(() => step('second of two searches', () => link.scanBluetooth({ durationMs: 4000 }))),
+  ]);
 
   for (const mode of ['OK', 'MUTE', 'HALF', 'STOP']) {
     await open(mode, mode);
