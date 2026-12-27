@@ -229,7 +229,7 @@ test("sending and failed messages are neither synced nor counted as unsynced", a
   context.runtime.sync.wake();
   await settle();
   expect(context.requests).toEqual([]);
-  expect(await context.runtime.store.nextRetryAt(company)).toEqual(ok(null));
+  expect(await context.runtime.store.nextRetryAt(company, "new")).toEqual(ok(null));
   const conversations = await context.runtime.store.listConversations(company);
   expect(conversations.success && conversations.data.find((item) => item.chatId === chat)).toMatchObject({ unsynced: 0, lastMessage: { send: { kind: "sending" } } });
 });

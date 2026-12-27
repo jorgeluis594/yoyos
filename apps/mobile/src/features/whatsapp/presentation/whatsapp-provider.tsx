@@ -27,6 +27,7 @@ export function WhatsAppProvider({ getRuntime, children }: Props) {
   const { state } = useAccess();
   const companyId = state.status === "ready" ? state.company.id : null;
   const userId = state.status === "ready" ? state.user.id : null;
+  const historyAllowed = state.status === "ready" && state.features.includes("whatsapp_history");
   const [runtime, setRuntime] = useState<WhatsAppRuntime | null>(null);
   const [status, setStatus] = useState<WhatsAppStatus>(initialWhatsAppStatus);
   const [messagesVersion, setMessagesVersion] = useState(0);
@@ -87,6 +88,9 @@ export function WhatsAppProvider({ getRuntime, children }: Props) {
       }
     };
   }, [companyId, userId, getRuntime, refresh]);
+
+  // Its own effect: a feature change must not restart reception.
+  useEffect(() => { runtime?.setHistoryAllowed(historyAllowed); }, [runtime, historyAllowed]);
 
   const value = useMemo(() => ({ runtime, status, refresh, messagesVersion }), [runtime, status, refresh, messagesVersion]);
   return <WhatsAppContext.Provider value={value}>{children}</WhatsAppContext.Provider>;

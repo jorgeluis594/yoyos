@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { z } from "zod";
 import type {
-  DeliverySignal, IdentityLookup, InboxBatch, LinkMessageRecord, MessageStore, OutgoingMessage, PendingIdentityKey, Placement, ResolvableIdentity, ResolvedIdentity,
+  DeliverySignal, IdentityLookup, InboxBatch, LinkMessageRecord, MessageKind, MessageStore, OutgoingMessage, PendingIdentityKey, Placement, ResolvableIdentity, ResolvedIdentity,
   SaveBatchOutcome, StoreError, TakenLink,
 } from "@mobile/features/whatsapp/application/ports";
 import {
@@ -103,6 +103,8 @@ const selectMessage = "SELECT * FROM whatsapp_messages";
 
 /** The send-time sort key; it must read exactly as in the `whatsapp_messages_chat_sort` index. */
 const sortAt = (column: string) => `COALESCE(${column}, ${undatedSortAt})`;
+
+const historyColumn = (kind: MessageKind) => kind === "history" ? 1 : 0;
 
 /** Only what reached WhatsApp goes to core. */
 const reachedWhatsApp = (table = "") => `(${table}send_state IS NULL OR ${table}send_state = 'sent')`;
@@ -369,35 +371,38 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
     }),
 
     // One statement: the profile by its primary key and the chat's latest mapping through `whatsapp_identity_mappings_chat`.
-    nextPending: (companyId, now, limit) => guarded(async () => (await sql.all<MessageRow>(
+    nextPending: (companyId, now, limit, kind) => guarded(async () => (await sql.all<MessageRow>(
       `SELECT m.*, p.username AS contact_username,
          (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = m.account_id AND x.chat_id = m.chat_id
           ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
        FROM whatsapp_messages m
        LEFT JOIN whatsapp_contact_profiles p ON p.account_id = m.account_id AND p.chat_id = m.chat_id
-       WHERE m.company_id = ? AND m.sync_state = 'pending' AND ${reachedWhatsApp("m.")} AND COALESCE(m.next_attempt_at, 0) <= ? ORDER BY m.arrival_seq LIMIT ?`,
-      companyId, now.getTime(), limit,
+       WHERE m.company_id = ? AND m.history = ? AND m.sync_state = 'pending' AND ${reachedWhatsApp("m.")} AND COALESCE(m.next_attempt_at, 0) <= ?
+       ORDER BY m.arrival_seq LIMIT ?`,
+      companyId, historyColumn(kind), now.getTime(), limit,
     )).map(toStored)),
 
-    nextRetryAt: (companyId) => guarded(async () => {
+    nextRetryAt: (companyId, kind) => guarded(async () => {
       const row = await sql.first<{ at: number | null }>(
-        `SELECT MIN(COALESCE(next_attempt_at, 0)) AS at FROM whatsapp_messages WHERE company_id = ? AND sync_state = 'pending' AND ${reachedWhatsApp()}`,
-        companyId,
+        `SELECT MIN(COALESCE(next_attempt_at, 0)) AS at FROM whatsapp_messages
+         WHERE company_id = ? AND history = ? AND sync_state = 'pending' AND ${reachedWhatsApp()}`,
+        companyId, historyColumn(kind),
       );
       return row?.at == null ? null : new Date(row.at);
     }),
 
-    markSynced: (id, coreMessageId, at) => guarded(async () => {
+    // The three results name the copy that was sent: one that became new meanwhile stays pending and goes up again.
+    markSynced: (sent, coreMessageId, at) => guarded(async () => {
       await sql.run(
-        "UPDATE whatsapp_messages SET sync_state = 'synced', core_message_id = ?, synced_at = ?, next_attempt_at = NULL WHERE id = ? AND sync_state = 'pending'",
-        coreMessageId, at.getTime(), id,
+        "UPDATE whatsapp_messages SET sync_state = 'synced', core_message_id = ?, synced_at = ?, next_attempt_at = NULL WHERE id = ? AND history = ? AND sync_state = 'pending'",
+        coreMessageId, at.getTime(), sent.id, sent.history ? 1 : 0,
       );
     }),
 
-    markRetry: (id, attempts, nextAttemptAt) => guarded(async () => {
+    markRetry: (sent, attempts, nextAttemptAt) => guarded(async () => {
       await sql.run(
-        "UPDATE whatsapp_messages SET sync_attempts = ?, next_attempt_at = ? WHERE id = ? AND sync_state = 'pending'",
-        attempts, nextAttemptAt.getTime(), id,
+        "UPDATE whatsapp_messages SET sync_attempts = ?, next_attempt_at = ? WHERE id = ? AND history = ? AND sync_state = 'pending'",
+        attempts, nextAttemptAt.getTime(), sent.id, sent.history ? 1 : 0,
       );
     }),
 
@@ -409,10 +414,10 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
       await sql.run("UPDATE whatsapp_messages SET core_image_id = NULL WHERE id = ?", id);
     }),
 
-    markRejected: (id, code, at) => guarded(async () => {
+    markRejected: (sent, code, at) => guarded(async () => {
       await sql.run(
-        "UPDATE whatsapp_messages SET sync_state = 'rejected', sync_error_code = ?, rejected_at = ?, next_attempt_at = NULL WHERE id = ? AND sync_state = 'pending'",
-        code, at.getTime(), id,
+        "UPDATE whatsapp_messages SET sync_state = 'rejected', sync_error_code = ?, rejected_at = ?, next_attempt_at = NULL WHERE id = ? AND history = ? AND sync_state = 'pending'",
+        code, at.getTime(), sent.id, sent.history ? 1 : 0,
       );
     }),
 
