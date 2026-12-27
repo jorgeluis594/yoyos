@@ -73,8 +73,10 @@ function renderProvider(work?: PrintWork) {
 const open = async () => {
   fireEvent.press(screen.getByText("Choose"));
   await screen.findByText("Buscar de nuevo");
-  await waitFor(() => expect(screen.queryByText("Buscando impresoras…")).toBeNull());
+  await gone("Buscando impresoras…");
 };
+/** Waits without printing the element: formatting it would use up the waiting time. */
+const gone = (text: string) => waitFor(() => expect(Boolean(screen.queryByText(text))).toBe(false));
 const row = (label: RegExp) => screen.getByRole("button", { name: label });
 /** Presses a button of the system dialog that asks about an unidentified printer. */
 const answer = async (alert: jest.SpyInstance, text: string) => {
@@ -127,7 +129,7 @@ test("the chosen printer is announced as the current one", async () => {
   await open();
   expect(announce).toHaveBeenCalledWith("3 impresoras encontradas");
   fireEvent.press(row(/^Brother/));
-  await waitFor(() => expect(screen.queryByText("Buscar de nuevo")).toBeNull());
+  await gone("Buscar de nuevo");
   await open();
   expect(row(/^Brother QL-810W, Wi-Fi · 192\.168\.1\.40, impresora actual$/)).toBeTruthy();
   expect(screen.getByText("Actual: Brother QL-810W · 192.168.1.40")).toBeTruthy();
@@ -209,7 +211,7 @@ test("a typed address becomes the chosen printer after the question", async () =
   fireEvent.press(screen.getByText("Usar esta impresora"));
   await waitFor(() => expect(alert).toHaveBeenCalled());
   await answer(alert, "Usar esta impresora");
-  await waitFor(() => expect(screen.queryByText("Dirección IP de la impresora")).toBeNull());
+  await gone("Dirección IP de la impresora");
   expect(write).toHaveBeenCalledWith(network);
 });
 
@@ -276,7 +278,7 @@ test("choosing a printer from another screen does not resume a failed product la
   await screen.findByText("Falló");
   await open();
   fireEvent.press(row(/^Brother/));
-  await waitFor(() => expect(screen.queryByText("No printer")).toBeNull());
+  await gone("No printer");
   expect(work).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Falló")).toBeTruthy();
 });
@@ -285,7 +287,7 @@ const chooseFromNotice = async (name: RegExp) => {
   fireEvent.press(screen.getByText("Elegir impresora"));
   await screen.findByText("Buscar de nuevo");
   fireEvent.press(await screen.findByRole("button", { name }));
-  await waitFor(() => expect(screen.queryByText("Buscar de nuevo")).toBeNull());
+  await gone("Buscar de nuevo");
 };
 
 test("a product label waits when the chosen printer cannot print it and prints its 3 copies on the Brother", async () => {
@@ -317,7 +319,7 @@ test("an uncertain product label still asks for confirmation after going through
   renderProvider(work);
   await open();
   fireEvent.press(row(/^Brother/));
-  await waitFor(() => expect(screen.queryByText("No printer")).toBeNull());
+  await gone("No printer");
   fireEvent.press(screen.getByText("Print"));
   await screen.findByText("Falló");
   await chooseFromNotice(/^TPL/);

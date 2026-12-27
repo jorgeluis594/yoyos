@@ -52,10 +52,10 @@ jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProd
 
 const originalPlatform = Platform.OS;
 afterEach(() => { Platform.OS = originalPlatform; });
-// Product labels print from Android only.
-beforeEach(() => { Platform.OS = "android"; jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
+beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
 
 test("printing with draft changes opens the print sheet and uses the saved product", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   mockLoadProduct.mockResolvedValue(ok(product));
   mockPrintProductLabel.mockResolvedValue(ok({ status: "completed", receipt: { confirmation: "sdk" } }));
   const alert = jest.spyOn(Alert, "alert");
@@ -76,6 +76,7 @@ test("printing with draft changes opens the print sheet and uses the saved produ
 });
 
 test("an explicit variant prints saved data and copies while saving the draft does not print", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   const firstId = "00000000-0000-4000-8000-000000000002";
   const secondId = "00000000-0000-4000-8000-000000000003";
   const secondQr = "00000000-0000-4000-8000-000000000005";
@@ -164,6 +165,7 @@ test("an edit sent whose answer is lost is in doubt, keeps the form and offers t
 });
 
 test("invalid copies are reported before starting a print attempt", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   mockLoadProduct.mockResolvedValue(ok(product));
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
