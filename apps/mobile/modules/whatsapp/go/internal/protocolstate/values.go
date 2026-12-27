@@ -75,6 +75,12 @@ type RetryHash struct {
 	ServerTimeSeconds int64 `json:"serverTimeSeconds"`
 }
 
+// HistoryLink is when the session was linked, in WhatsApp's server time.
+type HistoryLink struct {
+	Version         int   `json:"version"`
+	LinkedAtSeconds int64 `json:"linkedAtSeconds"`
+}
+
 func EncodeValue(recordType string, value any) ([]byte, error) {
 	b, err := json.Marshal(value)
 	if err != nil {
@@ -164,6 +170,10 @@ func ValidateValue(recordType string, data []byte) error {
 		if v.Version != 1 || v.InsertTimeMS < 0 || v.ServerTimeSeconds < 0 {
 			return errors.New("invalid retry hash")
 		}
+	case *HistoryLink:
+		if v.Version != 1 || v.LinkedAtSeconds <= 0 {
+			return errors.New("invalid history link")
+		}
 	default:
 		return fmt.Errorf("unhandled value %T", v)
 	}
@@ -209,6 +219,8 @@ func newValue(recordType string) any {
 		value = &LIDMapping{}
 	case "retry-hash":
 		value = &RetryHash{}
+	case "history-link":
+		value = &HistoryLink{}
 	default:
 		return nil
 	}

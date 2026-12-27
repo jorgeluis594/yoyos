@@ -131,7 +131,7 @@ func DecodeKey(recordType, key string) ([]string, error) {
 	}
 	n := 0
 	switch recordType {
-	case "device", "prekey-state", "nct-salt":
+	case "device", "prekey-state", "nct-salt", "history-link":
 	case "identity", "signal-session", "prekey", "app-state-key", "app-state-version", "contact", "chat-setting", "privacy-token", "lid-mapping", "retry-hash":
 		n = 1
 	case "sender-key", "app-state-mac":

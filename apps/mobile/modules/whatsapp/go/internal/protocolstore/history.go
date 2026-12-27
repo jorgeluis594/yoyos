@@ -13,6 +13,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
+	"yoyos-whatsapp/internal/normalization"
 	"yoyos-whatsapp/internal/protocolstate"
 )
 
@@ -80,7 +81,32 @@ func (s *Store) captureHistoryNotification(ctx context.Context, captured Capture
 	}); err != nil {
 		return err
 	}
+	if err := s.putHistoryLink(ctx, serverTime); err != nil {
+		return err
+	}
 	return s.putRetryHash(ctx, hash, serverTime)
+}
+
+// putHistoryLink records the server time of the session's first history notification, which
+// WhatsApp sends right after accepting the QR. It is never replaced, and a fresh link has a fresh
+// session without it.
+func (s *Store) putHistoryLink(ctx context.Context, serverTime time.Time) error {
+	if !normalization.ValidTimestamp(serverTime) {
+		return nil
+	}
+	if _, found, err := s.LinkedAt(ctx); err != nil || found {
+		return err
+	}
+	return s.put(ctx, "history-link", protocolstate.HistoryLink{Version: 1, LinkedAtSeconds: serverTime.Unix()})
+}
+
+// LinkedAt is the server second the session was linked at, when one is recorded.
+func (s *Store) LinkedAt(ctx context.Context) (int64, bool, error) {
+	v, found, err := s.get(ctx, "history-link")
+	if err != nil || !found {
+		return 0, false, err
+	}
+	return v.(*protocolstate.HistoryLink).LinkedAtSeconds, true, nil
 }
 
 // ReadHistoryCaptures returns up to limit captures in arrival order.
