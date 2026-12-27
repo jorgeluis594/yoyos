@@ -5,6 +5,8 @@ const testApplicationId = process.env.ANDROID_APPLICATION_ID;
 // Without a project UUID in app.json (expo.extra.eas.projectId), as in a fork, the APK asks for no
 // updates and scripts/publish-update refuses to publish.
 const { projectId } = expo.extra.eas;
+// iOS has one text for the camera: expo-image-picker and expo-camera write the same key.
+const cameraPermission = 'Permitir que Yoyos use la cámara para tomar fotos de tus productos y escanear sus códigos.';
 const hasProject = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId);
 
 module.exports = {
@@ -44,8 +46,10 @@ module.exports = {
     ['expo-sqlite', { useSQLCipher: true }],
     ['expo-image-picker', {
       photosPermission: 'Permitir que Yoyos use tus fotos en productos.',
-      cameraPermission: 'Permitir que Yoyos tome fotos para tus productos.',
+      cameraPermission,
+      microphonePermission: false,
     }],
+    ['expo-camera', { cameraPermission, microphonePermission: false, recordAudioAndroid: false }],
     ['expo-build-properties', { android: { usesCleartextTraffic: development || Boolean(testApplicationId), buildArchs: ['arm64-v8a', 'x86_64'] } }],
   ],
 };
