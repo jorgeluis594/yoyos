@@ -230,6 +230,20 @@ test("leaving the address screen while it connects saves nothing", async () => {
   expect(write).not.toHaveBeenCalled();
 });
 
+test("Android back returns from the address screen to the list, and closes the chooser on the list", async () => {
+  const { discover } = setup();
+  renderProvider();
+  await open();
+  const searches = discover.mock.calls.length;
+  fireEvent.press(screen.getByText("Escribir dirección IP"));
+  fireEvent(screen.getByLabelText("Dirección IP de la impresora"), "requestClose");
+  expect(screen.queryByLabelText("Dirección IP de la impresora")).toBeNull();
+  expect(row(/^Brother/)).toBeTruthy();
+  expect(discover).toHaveBeenCalledTimes(searches);
+  fireEvent(screen.getByText("Buscar de nuevo"), "requestClose");
+  await gone("Buscar de nuevo");
+});
+
 test("an empty search on iPhone suggests the permission without stating that it was denied", async () => {
   Platform.OS = "ios";
   const settings = jest.spyOn(Linking, "openSettings").mockResolvedValue();

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AccessibilityInfo, Linking, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Button } from "@mobile/components/ui/button";
@@ -12,11 +12,20 @@ import type { PrinterId } from "@mobile/features/printing/domain/printing";
 
 const empty: PrinterDiscovery = { printers: [], problems: [] };
 
+/** For the screen that shows the chooser, which is the one that receives Android back. */
+export type PrinterChooserHandle = Readonly<{
+  /** Returns from the address screen to the list; false when the list is already shown. */
+  goBack: () => boolean;
+}>;
+
 /**
  * Content of the printer chooser, without a modal: the screen that shows it decides where.
  * It searches as soon as it appears. `onClose` receives the printer just chosen, or null when the seller left.
  */
-export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: PrinterSelection | null) => void }>) {
+export function PrinterChooser({ onClose, ref }: Readonly<{
+  onClose: (chosen: PrinterSelection | null) => void;
+  ref?: Ref<PrinterChooserHandle>;
+}>) {
   const { t } = useTranslation();
   const session = useContext(ChooserSessionContext);
   if (!session) throw new Error("PrintProvider is required");
@@ -29,6 +38,13 @@ export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: Printer
   const [error, setError] = useState<PrinterFailureText | null>(null);
   const [connecting, setConnecting] = useState<PrinterId | null>(null);
   const [typingAddress, setTypingAddress] = useState(false);
+  useImperativeHandle(ref, () => ({
+    goBack: () => {
+      if (!typingAddress) return false;
+      setTypingAddress(false);
+      return true;
+    },
+  }), [typingAddress]);
 
   const runSearch = () => {
     const revision = ++searchRevision.current;
