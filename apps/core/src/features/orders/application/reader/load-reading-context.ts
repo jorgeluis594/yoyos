@@ -47,8 +47,8 @@ export type ReadingContextData = Readonly<{
   contextMessageIds: ReadonlyMap<ContextMessageRef, ChatMessageId>;
   /** The stored masks of the kept context messages. */
   masks: ReadonlyMap<ChatMessageId, string>;
-  /** The outcome of the latest incoming photo of the window, kept or cut from the input. */
-  photoOutcome: Readonly<{ ref: ContextMessageRef; messageId: ChatMessageId; outcome: StoredChatMessageOutcome }> | null;
+  /** The outcome of the latest incoming photo of the window, kept or cut from the input; a null outcome is a history photo nobody read. */
+  photoOutcome: Readonly<{ ref: ContextMessageRef; messageId: ChatMessageId; outcome: StoredChatMessageOutcome | null }> | null;
   cut: BudgetCut;
 }>;
 
@@ -151,7 +151,7 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
   const fitted = fitReadingInput({ current, context, items: itemsOf(target, budgets.maxItems), pendings: pendingsOf(life.alive, productsById), ...(endedPendings.length ? { endedPendings } : {}), photoMemory, photo: null, ...(currency.data ? { currency: currency.data } : {}) }, budgets.stageInputMaxChars);
   const idOf = new Map(context.map(({ ref }, index) => [ref, recent[index]!.id] as const));
   const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const);
-  const photoOutcome = latestPhoto && photo.data ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data } : null;
+  const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data } : null;
   return ok({ target, life, input: fitted.input, contextMessageIds: new Map(kept), masks: new Map(kept.flatMap(([, id]) => (masks.data.has(id) ? [[id, masks.data.get(id)!] as const] : []))),
     photoOutcome, cut: fitted.cut });
 }

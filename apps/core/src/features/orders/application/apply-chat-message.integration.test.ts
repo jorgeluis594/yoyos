@@ -1915,3 +1915,64 @@ test("the read answers what the app's contract expects", async () => {
     expect((await read()).resolutions).toHaveLength(1);
   } finally { server.close(); await f.cleanup(); }
 });
+
+/** A message WhatsApp delivered as history, sent an hour ago and never read. */
+const historyMessage = (f: Fixture, over: { direction: "incoming" | "outgoing"; text?: string; imageId?: string }) => inTenant(f, async () => {
+  const at = new Date(Date.now() - 3_600_000);
+  const id = randomUUID();
+  if (over.imageId) await prisma.image.create({ data: { id: over.imageId, storageKey: `images/${over.imageId}` } });
+  await prisma.chatMessage.create({ data: { id, chatId: f.chatId, externalId: `ext-${id}`, whatsappMessageId: `wa-${id}`, direction: over.direction,
+    source: over.direction === "incoming" ? "contact" : "seller", type: over.imageId ? "image" : "text", imageId: over.imageId ?? null, text: over.text ?? null,
+    uploadedByUserId: f.sellerId, sentAt: at, receivedAt: new Date(), fromHistory: true } });
+});
+
+test("the seller's «¿En qué talla?» stored as history reaches the reader of the answer «M»", async () => {
+  const f = await fixture();
+  try {
+    await historyMessage(f, { direction: "outgoing", text: "¿En qué talla?" });
+    const seen: (string | null)[] = [];
+    await say(f, "M", (text, input) => { if (input) seen.push(...input.context.map((entry) => entry.text)); return noIntent(text, input); });
+    expect(seen).toContain("¿En qué talla?");
+  } finally { await f.cleanup(); }
+});
+
+/** An open order holding only a polo in M that also exists in L, from a photo sent two hours ago. */
+async function poloOrder(f: Fixture, catalog: Catalog) {
+  const photo = await showProduct(f, catalog.polo.productId);
+  await say(f, "M negro", completeFirst({ Talla: "M", Color: "Negro" }));
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: photo.messageId }, data: { sentAt: new Date(Date.now() - 2 * 3_600_000) } }));
+  expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "M", "Negro")]]);
+}
+
+test("«en L» after a history photo of another product does not change the open order and asks the seller", async () => {
+  for (const withHistoryPhoto of [true, false]) {
+    const f = await fixture();
+    try {
+      const catalog = await seedCatalog(f);
+      await poloOrder(f, catalog);
+      if (withHistoryPhoto) await historyMessage(f, { direction: "incoming", imageId: randomUUID() });
+      const done = await say(f, "en L", variantOnly({ Talla: "L" }));
+      expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, withHistoryPhoto ? "M" : "L", "Negro")]]);
+      // With the unread photo the seller is asked; without it the change is applied «Con duda».
+      if (withHistoryPhoto) {
+        expect(outcomeKindsOf(done)).toContain("variant_only");
+        expect(noticeDue(done)).toBe(true);
+      } else expect((await changesOf(f)).at(-1)!.doubt).not.toBeNull();
+    } finally { await f.cleanup(); }
+  }
+});
+
+test("«en L» after a history photo completes a live pending that L fits", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const photo = await showProduct(f, catalog.polo.productId);
+    await say(f, "negro", completeFirst({ Color: "Negro" }));
+    await inTenant(f, () => prisma.chatMessage.update({ where: { id: photo.messageId }, data: { sentAt: new Date(Date.now() - 2 * 3_600_000) } }));
+    expect(await pendingCount(f)).toBe(1);
+    await historyMessage(f, { direction: "incoming", imageId: randomUUID() });
+    await say(f, "en L", completeFirst({ Talla: "L" }));
+    expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "L", "Negro")]]);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
