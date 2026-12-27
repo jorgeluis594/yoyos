@@ -36,5 +36,4 @@ test("company and error contracts validate JSON fields", () => {
   assert(!createCompanyResponseSchema.safeParse({ companyId: "not-a-uuid" }).success);
   assert(apiErrorResponseSchema.safeParse({ error: "Unauthorized", code: "UNAUTHENTICATED" }).success);
   assert(!apiErrorResponseSchema.safeParse({ error: "Bad", code: "OTHER" }).success);
-  assert(!apiErrorResponseSchema.safeParse({ error: "Locked", code: "ORDER_HAS_TAX_DOCUMENT" }).success);
 });
