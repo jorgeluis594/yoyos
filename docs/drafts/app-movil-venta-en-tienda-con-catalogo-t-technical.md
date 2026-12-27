@@ -182,7 +182,7 @@ export type SettledCharge =
 - `infrastructure/kept-charge-store.ts` validates what is stored with its own schema, `satisfies z.ZodType<KeptCharge>`. A contract change does not touch what phones have stored.
 - `cash-register/domain/register.ts` declares `RegisterState`, `ShiftSummary`, `ClosedShift` and `RegisterRefusal`, and `tickets/domain/ticket.ts` declares `Ticket = Readonly<{ fileName: string; pdfBase64: string }>`. Their API adapters map the contracts to them.
 
-`frameStep` uses two initial values, adjustable constants: a code counts after 250 ms as the only one seen, and it is out of the frame after 1,000 ms without being seen. Two labels with the same code in the frame are one code, since they name the same product.
+`frameStep` uses two initial values, adjustable constants: a code counts after 250 ms as the only one seen, and it is out of the frame after 2,500 ms without being seen, because the detector can stop reporting a motionless label for about 2 s. Two labels with the same code in the frame are one code, since they name the same product.
 
 ## 7. Persistence
 
@@ -466,7 +466,8 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 - `test("another account does not see the kept charge")`
 - `test("unreadable parts still verify the sale by its id")`
 - `test("a code in view for ten seconds counts once")`
-- `test("a code out of view for more than a second counts again")`
+- `test("the gaps measured on a motionless label do not count it again")`
+- `test("a code out of view for more than 2.5 seconds counts again")`
 - `test("two codes read at the same moment count none until only one is read")`
 - `test("a raw value of null falls back to the data")`
 - `test("a code that could not be looked up adds nothing and is not repeated by itself")`
@@ -500,8 +501,8 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 
 ## 15. Limits and checks during implementation
 
-- Initial values, all constants in one place per feature: 250 ms, 1,000 ms and 100 ms of the frame; 15 s of every request, 5 s of each read of the sale, 10 s and 2 s of the verification; 1,900 bytes per part.
-- A code the camera cannot focus for more than 1 s while in view counts again. Accepted: the card shows the units with **−**.
+- Initial values, all constants in one place per feature: 250 ms, 2,500 ms and 100 ms of the frame; 15 s of every request, 5 s of each read of the sale, 10 s and 2 s of the verification; 1,900 bytes per part.
+- A code the camera does not report for more than 2.5 s while in view counts again (the detector can stop reporting a motionless label for about 2 s). Accepted: the card shows the units with **−**.
 - A sale that core records after the whole verification and also after the read before deleting is seen only in «Pedidos». It needs a request stuck in core for more than 10 s; closing that gap would need core to cancel an order id, which is not worth it now.
 - `POST` bodies stay within the 100 kB of the API: 100 lines take about 10 kB.
 - Web screens and page routes: same requests, same answers. Their current tests pass without changing what they expect.

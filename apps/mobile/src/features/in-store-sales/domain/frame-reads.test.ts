@@ -39,13 +39,24 @@ test("a code held still, reported only every half second, counts once", () => {
   expect(reads).toEqual(["A"]);
 });
 
-test("a code out of view for more than a second counts again", () => {
+// Gaps between the reports of a label that never moved, measured on an Android emulator: the detector skips it.
+test("the gaps measured on a motionless label do not count it again", () => {
   const { run, reads } = camera();
   run(500, "A");
-  run(900);
+  for (const gap of [2_098, 1_750, 1_638, 1_602, 1_433]) {
+    run(Math.ceil(gap / 100) * 100 - 100);
+    run(200, "A");
+  }
+  expect(reads).toEqual(["A"]);
+});
+
+test("a code out of view for more than 2.5 seconds counts again", () => {
+  const { run, reads } = camera();
+  run(500, "A");
+  run(2_400);
   run(500, "A");
   expect(reads).toEqual(["A"]);
-  run(1_100);
+  run(2_600);
   run(500, "A");
   expect(reads).toEqual(["A", "A"]);
 });
@@ -66,7 +77,7 @@ test("two codes read at the same moment count none until only one is read", () =
 test("two codes that leave the frame together count none", () => {
   const { run, reads, several } = camera();
   run(300, "A", "B");
-  run(2_000);
+  run(3_000);
   expect(reads).toEqual([]);
   expect(several()).toBe(false);
 });

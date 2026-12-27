@@ -123,7 +123,7 @@ It follows [Scanning](../cash-register.md#scanning): the product added is the on
 | What is read | The camera adds the code it reads inside the frame, one at a time, and always shows it on the card, where **−** removes it. If it reads two different codes in the frame at the same moment, it adds neither and says «Apunta a un solo código.» until it reads only one. With two labels in view the phone may read only one of them; that one is added and shown on the card |
 | Confirming a read | The phone vibrates briefly and the card shows the photo or initial, name, size and color, price and units of that product in the sale, with **−** and **+**. A wrong read is corrected there, without closing the camera |
 | Several products in a row | The camera stays open. Each read counts, in order, also while the previous one is being looked up |
-| The same code still in view | Counts once. It counts again after being out of the frame for 1 s (initial value, adjustable). For five equal units, **+** is faster |
+| The same code still in view | Counts once. It counts again after being out of the frame for 2.5 s (initial value, adjustable): the phone can stop reporting a motionless label for about 2 s, and a unit too few is seen and added with **+** while one too many can be charged. For five equal units, **+** is faster |
 | A read that adds nothing | A different vibration, and the reason in place of the card until the next read. It is never repeated while the code stays in view |
 | Sounds | None: only vibration, text and the screen reader, which says the product or the reason |
 | **Cobrar** after scanning | Waits until every read is resolved. If one added nothing after the camera was closed, the charge does not open and the sale says which one |
@@ -327,7 +327,7 @@ The voucher texts exist for nota de venta, boleta and factura.
 **Scanning**
 
 20. Reading the code of «Polo oversize básico» Negro M adds exactly that combination, vibrates and shows its card, without opening the sizes.
-21. Holding the camera on one code for 10 s adds one unit. Moving away for more than 1 s and pointing again adds the second.
+21. Holding the camera on one code for 10 s adds one unit. Moving away for more than 3 s and pointing again adds the second.
 22. Reading three different products in a row adds the three, and **Listo** returns to a sale with three products.
 23. With the code «ABC-10» read and only «ABC-100» existing, nothing is added and «No existe un producto con el código ABC-10.» is shown. A deactivated and a sold-out one add nothing and say why.
 24. With two codes inside the frame, no product is added without showing it on the card. When the phone reads both at the same moment, neither is added and «Apunta a un solo código.» appears.
@@ -398,7 +398,7 @@ The founder confirms them in the pull request. No question remains open.
 - «Venta en tienda» and «Caja» are rows in Inicio, not tabs. «Caja abierta», inside a sale, also opens «Caja» and returns to the sale intact.
 - «Turnos anteriores» is included for administrators, as on the web, with «Cargar más» instead of pages.
 - «Venta en tienda» takes the full screen, without the tab bar, in two columns and always vertical.
-- The camera stays open to read several products; the same code counts once until it leaves the frame for 1 s.
+- The camera stays open to read several products; the same code counts once until it leaves the frame for 2.5 s, since the detector can stop reporting a motionless label for about 2 s.
 - Each read vibrates and shows the product with − and +. There is no sound and no flashlight button.
 - The camera adds the code it reads and always shows it on the card. With two codes read at the same moment it adds neither; with two labels in view the phone may read only one, and that one is added.
 - A sold-out product is not added by the camera, as when tapping it. On the web a reader does add it and marks the line, although it cannot be charged either.
