@@ -17,6 +17,7 @@ function productRun(source: ProductLabelSource, copies: CopyCount): PrintWork {
     if (!result.success) {
       retry = result.error.retry;
       const cause = result.error.cause;
+      if (cause.code === "LABEL_NOT_SUPPORTED_BY_PRINTER") return { status: "incompatible" };
       const outcome = "outcome" in cause ? cause.outcome : "not-sent";
       const message = cause.code === "VARIANT_SELECTION_REQUIRED" ? i18n.t('chooseVariantToPrint')
         : cause.code === "VARIANT_NOT_FOUND" ? i18n.t('noVariantsToPrint')

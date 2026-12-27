@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { AccessibilityInfo, Alert, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, Platform, type AlertButton } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
 import { applyBulk } from "@shared/product-variants";
@@ -45,12 +45,15 @@ jest.mock("@mobile/features/products/composition", () => ({
   products: { loadProduct: (...args: unknown[]) => mockLoadProduct(...args), loadCategories: (...args: unknown[]) => mockLoadCategories(...args), saveProduct: (...args: unknown[]) => mockSaveProduct(...args), uploadImage: (...args: unknown[]) => mockUpload(...args) },
   productPrinting: { printProductLabel: (...args: unknown[]) => mockPrintProductLabel(...args) },
 }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt, printer: null, paperFor: () => null }) }));
 jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: (dirty: boolean) => { mockGuard(dirty); return jest.fn(); } }));
 let mockDiscardVersion = 0;
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: mockDiscardVersion }) }));
 
-beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
+const originalPlatform = Platform.OS;
+afterEach(() => { Platform.OS = originalPlatform; });
+// Product labels print from Android only.
+beforeEach(() => { Platform.OS = "android"; jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
 
 test("printing with draft changes opens the print sheet and uses the saved product", async () => {
   mockLoadProduct.mockResolvedValue(ok(product));

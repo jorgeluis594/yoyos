@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Modal, Platform, StyleSheet, View } from "react-native";
+import { Modal, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { err, ok } from "@shared/functional";
 import { Button } from "@mobile/components/ui/button";
@@ -13,13 +13,15 @@ import translations from '@mobile/i18n';
 type AttemptResult =
   | Readonly<{ status: "completed" }>
   | Readonly<{ status: "selection-required" }>
+  /** The chosen printer has no paper for this label; nothing was sent. */
+  | Readonly<{ status: "incompatible" }>
   | Readonly<{ status: "failed"; message: string; outcome: "not-sent" | "unknown" }>;
 export type PrintWork = (execution: PrintExecution) => Promise<AttemptResult>;
 export type PrintAttempt = Readonly<{ purpose: LabelPurpose; run: PrintWork }>;
 type Notice =
   | Readonly<{ status: "idle" }>
   | Readonly<{ status: "preparing" | PrintStage | "selecting-printer"; id: number }>
-  | Readonly<{ status: "succeeded"; id: number }>
+  | Readonly<{ status: "succeeded" | "incompatible"; id: number }>
   | Readonly<{ status: "failed"; id: number; message: string; outcome: "not-sent" | "unknown" }>;
 type PrintContextValue = Readonly<{
   startAttempt: (attempt: PrintAttempt) => void;
@@ -46,7 +48,10 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
   const selectionRevision = useRef(0);
   const activeAttempt = useRef<PrintAttempt | null>(null);
   const [notice, setNotice] = useState<Notice>({ status: "idle" });
-  const [pickerOpen, setPickerOpen] = useState(false);
+  // Only a choice made from the print notice may resume the label that waits in it.
+  const [picker, setPicker] = useState<"notice" | "elsewhere" | null>(null);
+  // Message of an earlier uncertain result of this label; only the seller's confirmation clears it.
+  const [doubt, setDoubt] = useState<string | null>(null);
   const [selection, setSelection] = useState<PrinterSelection | null>(null);
   const [preferenceWarning, setPreferenceWarning] = useState<string | null>(null);
   const [confirmRetry, setConfirmRetry] = useState(false);
@@ -62,6 +67,10 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
     return () => { sessionRef.current = null; };
   }, [sessionKey]);
 
+  const fail = (id: number, message: string, outcome: "not-sent" | "unknown") => {
+    if (outcome === "unknown") setDoubt(message);
+    setNotice({ status: "failed", id, message, outcome });
+  };
   const execute = (id: number, attempt: PrintAttempt, key: string) => {
     if (sequence.current !== id || sessionRef.current !== key) return;
     setNotice({ status: "preparing", id });
@@ -73,21 +82,29 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
       if (sequence.current !== id || sessionRef.current !== key) return;
       if (result.status === "selection-required") {
         setNotice({ status: "selecting-printer", id });
-        setPickerOpen(true);
+        setPicker("notice");
       } else if (result.status === "completed") setNotice({ status: "succeeded", id });
-      else setNotice({ status: "failed", id, message: result.message, outcome: result.outcome });
+      else if (result.status === "incompatible") setNotice({ status: "incompatible", id });
+      else fail(id, result.message, result.outcome);
     }).catch(() => {
-      if (sequence.current === id && sessionRef.current === key) setNotice({ status: "failed", id, message: translations.t('printingError'), outcome: "unknown" });
+      if (sequence.current === id && sessionRef.current === key) fail(id, translations.t('printingError'), "unknown");
     });
   };
   const startAttempt = (attempt: PrintAttempt) => {
     if (!sessionKey) return;
     activeAttempt.current = attempt;
+    setDoubt(null);
     setConfirmRetry(false);
     execute(++sequence.current, attempt, sessionKey);
   };
-  const showPrinterPicker = () => { if (sessionKey && Platform.OS === "android") setPickerOpen(true); };
-  const dismissNotice = () => { sequence.current++; activeAttempt.current = null; setNotice({ status: "idle" }); setPickerOpen(false); setConfirmRetry(false); };
+  /** Runs the waiting label again, keeping what is known about its earlier results. */
+  const resume = () => {
+    if (!sessionKey || !activeAttempt.current) return;
+    setConfirmRetry(false);
+    execute(++sequence.current, activeAttempt.current, sessionKey);
+  };
+  const showPrinterPicker = () => { if (sessionKey) setPicker("elsewhere"); };
+  const dismissNotice = () => { sequence.current++; activeAttempt.current = null; setNotice({ status: "idle" }); setPicker(null); setDoubt(null); setConfirmRetry(false); };
   const choose: ChooserSession["choose"] = async (candidate, isCurrent) => {
     const revision = ++selectionRevision.current;
     const isLatest = () => sessionRef.current !== null && selectionRevision.current === revision;
@@ -99,20 +116,27 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
     return ok(result.data.selection);
   };
   const closePicker = (chosen: PrinterSelection | null) => {
-    setPickerOpen(false);
+    setPicker(null);
+    if (picker !== "notice") return;
     if (!chosen) {
       if (notice.status === "selecting-printer") dismissNotice();
-    } else if (notice.status === "selecting-printer") {
-      if (sequence.current === notice.id && activeAttempt.current && sessionRef.current) execute(notice.id, activeAttempt.current, sessionRef.current);
-    } else if (notice.status === "failed" && sequence.current === notice.id && activeAttempt.current) {
-      if (notice.outcome === "unknown") setConfirmRetry(true);
-      else startAttempt(activeAttempt.current);
+      return;
     }
+    const attempt = activeAttempt.current;
+    if (notice.status === "idle" || notice.status === "succeeded" || !attempt || sequence.current !== notice.id) return;
+    if (!printing.paperFor(chosen, attempt.purpose)) {
+      setConfirmRetry(false);
+      setNotice({ status: "incompatible", id: notice.id });
+    } else if (doubt !== null) {
+      setNotice({ status: "failed", id: notice.id, message: doubt, outcome: "unknown" });
+      setConfirmRetry(true);
+    } else resume();
   };
   const retryLatest = () => {
-    if (notice.status !== "failed" || !activeAttempt.current) return;
-    if (notice.outcome === "unknown" && !confirmRetry) { setConfirmRetry(true); return; }
-    startAttempt(activeAttempt.current);
+    if (notice.status !== "failed") return;
+    if (doubt !== null && !confirmRetry) { setConfirmRetry(true); return; }
+    setDoubt(null);
+    resume();
   };
 
   const printer = selection ? printing.describe(selection) : null;
@@ -122,18 +146,18 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
   return <PrintContext.Provider value={{ startAttempt, showPrinterPicker, dismissNotice, printer, paperFor }}><ChooserSessionContext.Provider value={chooserSession}>
     {children}
     {sessionKey && notice.status !== "idle" ? <ThemedView type="backgroundElement" style={styles.notice} accessibilityLiveRegion="polite" testID="print-notice">
-      <ThemedText type="smallBold">{notice.status === "succeeded" ? t('printSent') : notice.status === "failed" ? t('printFailed') : notice.status === "selecting-printer" ? t('choosePrinter') : t('preparingPrint')}</ThemedText>
-      {notice.status === "failed" ? <ThemedText>{notice.message}</ThemedText> : notice.status === "succeeded" ? <ThemedText>{t('sdkConfirmed')}</ThemedText> : <ThemedText themeColor="textSecondary">{notice.status === "sending" ? t('sendingToPrinter') : t('pleaseWait')}</ThemedText>}
-      {notice.status === "failed" && notice.outcome === "unknown" ? <ThemedText>{t('duplicatePrintWarning')}</ThemedText> : null}
+      <ThemedText type="smallBold">{notice.status === "succeeded" ? t('printSent') : notice.status === "incompatible" ? t('printerLabelNeedsBrother') : notice.status === "failed" ? t('printFailed') : notice.status === "selecting-printer" ? t('choosePrinter') : t('preparingPrint')}</ThemedText>
+      {notice.status === "failed" ? <ThemedText>{notice.message}</ThemedText> : notice.status === "succeeded" ? <ThemedText>{t('sdkConfirmed')}</ThemedText> : notice.status === "incompatible" ? null : <ThemedText themeColor="textSecondary">{notice.status === "sending" ? t('sendingToPrinter') : t('pleaseWait')}</ThemedText>}
+      {doubt !== null && (notice.status === "failed" || notice.status === "incompatible") ? <ThemedText>{t('duplicatePrintWarning')}</ThemedText> : null}
       {confirmRetry ? <ThemedText>{t('confirmDuplicatePrint')}</ThemedText> : null}
       <View style={styles.row}>
         {notice.status === "failed" ? <Button onPress={retryLatest}>{confirmRetry ? t('confirmRetry') : t('retry')}</Button> : null}
-        {notice.status === "failed" || notice.status === "selecting-printer" ? <Button variant="secondary" onPress={showPrinterPicker}>{t('choosePrinterAction')}</Button> : null}
+        {notice.status === "failed" || notice.status === "selecting-printer" || notice.status === "incompatible" ? <Button variant="secondary" onPress={() => setPicker("notice")}>{t('choosePrinterAction')}</Button> : null}
         <Button variant="ghost" onPress={dismissNotice}>{t('close')}</Button>
       </View>
     </ThemedView> : null}
-    <Modal visible={pickerOpen} animationType="slide" onRequestClose={() => closePicker(null)}>
-      {pickerOpen ? <PrinterChooser onClose={closePicker} /> : null}
+    <Modal visible={picker !== null} animationType="slide" onRequestClose={() => closePicker(null)}>
+      {picker !== null ? <PrinterChooser onClose={closePicker} /> : null}
     </Modal>
   </ChooserSessionContext.Provider></PrintContext.Provider>;
 }
