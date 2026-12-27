@@ -1,6 +1,6 @@
 # Alerts and internal query for failed boletas and facturas: technical design
 
-**Status:** draft with open questions (section 17). Based on [the product definition](observabilidad-de-boletas-y-facturas-que.md). Base: `observabilidad-de-boletas-y-facturas-que` at `fc630658e`.
+**Status:** design closed, pending implementation (26/12/2026). The review gate decided both questions (section 17). Based on [the product definition](observabilidad-de-boletas-y-facturas-que.md). Base: `observabilidad-de-boletas-y-facturas-que` at `fc630658e`.
 
 ## 1. Technical goal
 
@@ -12,7 +12,7 @@ send / scheduled check / Comprobar ahora / tax-documents:check
         ▼
 TaxSubmission ──every minute──▶ send-tax-submission-alerts ──▶ TaxSubmissionAlert (one row per document and problem) ──▶ SendEmail
         │
-        └──────▶ tax-documents:report (reads the state, not the alerts)
+        └──────▶ tax-documents:report (the state decides what is listed; the alert row only adds when a stopped problem started)
 ```
 
 ## 2. Decisions
@@ -31,6 +31,8 @@ TaxSubmission ──every minute──▶ send-tax-submission-alerts ──▶ T
 | Cross-company access | Two `SECURITY DEFINER` functions that return company ids only. Every row is then read under that company's RLS. |
 | Reader token | The helper of `trace:read` and `cases:report` moves from `features/orders/presentation/` to `src/shared/infrastructure/reader-token.ts`, because a second feature uses it. Same `TRACE_READERS`. |
 | Rejected documents in the list | 30 days by `rejectedAt` (initial value, `INVOICING_REJECTED_LISTED_DAYS`). `--since` replaces that limit and applies only to rejected documents. |
+| Unreadable stored row | The job and the list log it, skip it and go on with the company's other documents. |
+| Record of who ran a command | One log line, as `cases:report` does. It goes to the operator's terminal and nothing keeps it. No table (section 17, question 1). |
 | Command in the email | `pnpm tax-documents:report --company <uuid>`, run from `apps/core`, the working directory of the container. |
 | Layout of the email | The shared `EmailLayout` accepts no fallback link; without it, the link band and the «Si no solicitaste este correo» notice are left out. |
 
@@ -67,10 +69,13 @@ All belong to `invoicing`.
 ### `sendTaxSubmissionAlerts` (new, job `send-tax-submission-alerts`)
 
 ```ts
+/** Rows that can be parsed, and how many could not. Each unreadable one is already logged by the repository. */
+export type StoredSubmissions = Readonly<{ submissions: readonly TaxSubmission[]; unreadable: number }>;
+
 export type SendTaxSubmissionAlertsDeps = Readonly<{
   listCompaniesWithDueAlerts: (now: Date) => Promise<Result<readonly CompanyId[], PersistenceUnavailable>>;
   /** Submissions with a problem and no alert row for it. */
-  findUnrecordedProblems: (companyId: CompanyId, now: Date) => Promise<Result<readonly TaxSubmission[], PersistenceUnavailable>>;
+  findUnrecordedProblems: (companyId: CompanyId, now: Date) => Promise<Result<StoredSubmissions, PersistenceUnavailable>>;
   recordAlerts: (companyId: CompanyId, alerts: readonly NewTaxSubmissionAlert[]) => Promise<Result<null, PersistenceUnavailable>>;
   /** Oldest first, at most `limit`. */
   findPendingAlerts: (companyId: CompanyId, limit: number) => Promise<Result<readonly PendingTaxSubmissionAlert[], PersistenceUnavailable>>;
@@ -93,29 +98,39 @@ export function sendTaxSubmissionAlerts(signal: AbortSignal, deps: SendTaxSubmis
 5. Send each one, then settle it: `sent`; or `pending` with one more attempt; or `failed` at `maxAttempts`.
 6. No send starts after 40 s or once `signal` aborts. Each send waits at most 10 s (`sendEmailWithin`), so the run ends before the job's 58 s expiry.
 
+`limits` start at 5 attempts, 20 alerts per company and run, and 40 s. The rest of a company's pending alerts wait for the next run, so one company with many failures does not use up the run.
+
+A stored submission that cannot be parsed is logged (`invalid_stored_tax_submission`) and skipped: the readable ones of that company are recorded and sent in the same run. It gets no alert row, so it is logged again every minute until the row is repaired, and then it alerts.
+
 The alert is sent from its own row, so it goes out even if the document was solved while the email was being retried. A company that fails is logged and the run goes on.
 
 ### `listTaxDocumentProblems` (new, `tax-documents:report`)
 
 - `input`: `{ companyId: CompanyId | null; problem: TaxDocumentProblemKind | null; rejectedSince: Date | null }`.
-- `access`: `{ readerName: string; osUser: string }`, built by the command from the token.
-- `deps`: `recordAccess`, `listCompaniesWithProblems(now)`, `findProblemSubmissions(companyId, rejectedSince, now)`, `findCompanyName`, `findOrderNumbers`, `rejectedListedDays`, `clock`.
+- `deps`: `listCompaniesWithProblems(now)`, `findProblemSubmissions(companyId, { problem, rejectedSince }, now)`, `findCompanyName`, `findOrderNumbers`, `rejectedListedDays`, `clock`.
+- `findProblemSubmissions` returns, for each submission, `lastCheckedAt` and `alertStartedAt`, the `startedAt` of its alert row (`LEFT JOIN`; null when there is none), and the count of unreadable rows.
 - Output: `{ entries: readonly TaxDocumentProblemEntry[]; unreadable: number }`, latest `startedAt` first, ties by `saleDocumentId`.
 - Errors: `PERSISTENCE_UNAVAILABLE`. One company that cannot be read fails the whole list: never a partial or empty one.
 
-Flow: record the access; list the companies, or take the given one; read each under its RLS; classify with `problemOf`; filter by problem; sort. A stored row that cannot be parsed is logged (`invalid_stored_tax_submission`) and counted in `unreadable`, so one bad row does not hide the rest.
+Flow: list the companies, or take the given one; read each under its RLS with the filters in the SQL; classify with `problemOf`; sort.
+
+«Desde», which also orders the list, is the first of these that exists: the moment stored in the state (`problem.startedAt`), `alertStartedAt`, or the estimate the migration uses (`issuedAt` plus 3 days for `checks_stopped`, `requestedAt` for `send_stopped`). The estimate only appears in the first minute of a stopped problem or while the job is not running.
+
+The command checks the token before calling the use case, and prints «No hay boletas ni facturas con problemas.» for an empty list, or «Ninguna con estos filtros.» when any filter was given. With `unreadable` above zero it adds a last line with the count, and never claims that there are no problems.
+
+A stored row that cannot be parsed is logged (`invalid_stored_tax_submission`) and counted in `unreadable`, so one bad row does not hide the rest.
 
 ### `checkTaxDocument` (new, `tax-documents:check`)
 
-- `input`: `{ companyId: CompanyId; series: Series; number: DocumentNumber }`; same `access`.
-- `deps`: `recordAccess`, `findCompany` (name and country), `findSubmissionByNumber(companyId, series, number)`, `checkSubmission` (the manual trigger of `checkTaxSubmission`), `clock`.
+- `input`: `{ companyId: CompanyId; series: Series; number: DocumentNumber }`.
+- `deps`: `findCompany` (name and country), `findSubmissionByNumber(companyId, series, number)`, `checkSubmission` (the manual trigger of `checkTaxSubmission`), `clock`.
 - Output: `issued | rejected (with reason) | requeued | unchanged`, with the document.
 - Errors: `DOCUMENT_NOT_FOUND`, `SEND_STOPPED`, `NOT_CHECKABLE`, `CHECK_IN_PROGRESS`, `INVOICING_UNAVAILABLE`, `INVOICING_MISCONFIGURED`, `INVALID_STORED_DATA`, `PERSISTENCE_UNAVAILABLE`.
 
-1. Record the access. A missing company or document is `DOCUMENT_NOT_FOUND`; a nota de venta is `NOT_CHECKABLE`.
+1. A missing company or document is `DOCUMENT_NOT_FOUND`; a nota de venta is `NOT_CHECKABLE`.
 2. `isSendGivenUp(submission)` returns `SEND_STOPPED` **before** claiming or calling the check. Nothing is written.
 3. Only an `unconfirmed` submission or one with `checks_stopped` continues. Any other is `NOT_CHECKABLE`.
-4. Call the existing check and classify what it left: `CHECK_INCONCLUSIVE`, or a submission that still has the problem, is `unchanged`; `CHECK_IN_PROGRESS` is returned as is; an `issued` submission without a problem is `issued`; `rejected` is `rejected`; `queued` is `requeued`.
+4. Call the existing check and classify what it left: `CHECK_INCONCLUSIVE`, or a submission that still has the problem, is `unchanged`; `CHECK_IN_PROGRESS` is returned as is; an `issued` submission without a problem is `issued`; `rejected` is `rejected`; `queued` is `requeued`. Within the 10-minute grace period after a send, a lookup that does not find the document queues nothing, so it is `unchanged`.
 
 ### Existing use cases that change
 
@@ -169,7 +184,7 @@ export function problemOf(submission: TaxSubmission): TaxDocumentProblem | null
 | `queued`, `nextCheckAt` null | `send_stopped`; a null reason reads `not_recorded` |
 | Any other | none |
 
-Each status has at most one problem, so the status identifies the alert row. A null `startedAt` means the state does not store the moment: it is the `startedAt` of the alert row, written by the job within a minute.
+Each status has at most one problem, so the status identifies the alert row. A null `startedAt` means the state does not store the moment: it is taken from the alert row, which the job writes within a minute (section 5, `listTaxDocumentProblems`, says what is shown without that row).
 
 Reasons are named by role. The visible texts, which do say «Factpro» and «SUNAT», are i18n values. `not_recorded` reads «No se registró el motivo» and appears only for documents from before the deployment or a send that could not even start.
 
@@ -201,7 +216,6 @@ This SQL only narrows the candidates. `problemOf` decides, and an integration te
 
 - `TaxSubmission."lastCheckedAt" TIMESTAMPTZ(3) NULL`, written by the two claims of a check (`claimNextDueTaxSubmission`, `claimTaxSubmission`) when the row is `unconfirmed` or `issued`. It is not part of the domain type.
 - `invoicing_companies_with_tax_document_problems(check_time)`, with the same privileges.
-- `TaxDocumentAccess`: `id`, `readerName`, `osUser`, `command` (`report`, `check`), `companyId` null, `saleDocumentNumber` null, `at`. It is an operator record that spans companies, so it has no RLS; `provision-role.sql` lists it with the insert-only tables. Depends on question 1.
 
 ## 9. Events and cross-feature integration
 
@@ -236,7 +250,7 @@ The worker does not call it, so it starts and invoices without the variables.
 | `RESEND_API_KEY` | `yoyos-worker` | Same as `yoyos-web` |
 | `TRACE_READERS` | The application where the commands run (`yoyos-web`) | Already used by `cases:report`; verify it is set |
 
-`yoyos-web` needs no new variable. `INVOICING_ALERT_ATTEMPTS` and `INVOICING_REJECTED_LISTED_DAYS` are optional. In the Compose files the worker's variables use `:-`, never `:?`, because Coolify stores the error text as the value.
+`yoyos-web` needs no new variable. `INVOICING_ALERT_ATTEMPTS` and `INVOICING_REJECTED_LISTED_DAYS` are optional. The founder sets them in Coolify; `compose.prod.yaml` describes the retired deployment and is not edited. In `compose.yaml` the worker's variables use `:-`, so none of them stops local development.
 
 If the recipient or the sender is missing or invalid, the worker logs one error at startup, starts, and invoices as usual.
 
@@ -247,7 +261,7 @@ If the recipient or the sender is missing or invalid, the worker logs one error 
 3. The email is sent with no transaction open. `settleAlert` is one `UPDATE … WHERE status = 'pending'`.
 4. The job writes only `TaxSubmissionAlert`, so it cannot delay, repeat or change a send or a check.
 5. `tax-documents:check` uses the existing claim: against a running check it answers `CHECK_IN_PROGRESS`.
-6. The list only reads, apart from its access record.
+6. The list only reads.
 
 ## 12. Code organization
 
@@ -284,7 +298,12 @@ Command output is plain Spanish text from i18n. Dates use `salesTimeZone` from `
 | `tax_submission_alert_failed` | error | Same, last attempt | `["companyId","saleDocumentId","problem","attempts","errorCode"]` |
 | `tax_submission_alerts_run_failed` | error | Same | `["stage","companyId","errorCode"]` |
 | `tax_submission_alert_store_failed` | error | Repositories | `["operation","companyId","errorCode","err"]` |
+| `invalid_stored_tax_submission` (existing) | error | Alert and list repositories, per unreadable row | `["companyId","saleDocumentId","errorCode"]` |
+| `tax_documents_reported` | info | `tax-documents:report` | `["reader","osUser","companyId","problem","since","documents","unreadable"]` |
+| `tax_document_checked` | info | `tax-documents:check` | `["reader","osUser","companyId","saleDocumentId","outcome"]` |
 | `tax_documents_query_refused` | warn | Commands | `["command","osUser","reason"]` |
+
+The three lines of the commands are written to the operator's terminal, because the commands run by `exec` in the container. They do not reach the container's log and are not kept. The product's «record who ran them» is met only to that extent, as in `cases:report`.
 
 The existing `tax_submission_*` events do not change. Never logged: the recipient, the company name, the provider's text, amounts, buyer data or the token.
 
@@ -302,10 +321,11 @@ The existing `tax_submission_*` events do not change. Never logged: the recipien
 - `test("a document in doubt that is later rejected sends a second alert")`
 - `test("a failed email is retried with the same key and stops after the last attempt with one error")`
 - `test("without a recipient the alerts are recorded, nothing is sent, and they go out once it is configured")`
+- `test("a stored row that cannot be read does not stop the other alerts of its company")`
 - `test("one company that cannot be read does not stop the alerts of the others")`
 - `test("the email carries company, order, number, reason, time and command, and never the provider's text")`
 - `test("without email variables the sender is an error value, and the web process still refuses to start")`
-- `test("the worker has the email and alert variables in both compose files and none of them stops the deploy")`
+- `test("the worker has the email and alert variables in compose.yaml, with defaults that never stop it")`
 
 **Integration, task 1**
 
@@ -323,9 +343,14 @@ The existing `tax_submission_*` events do not change. Never logged: the recipien
 
 - `test("a rejection older than 30 days is listed only with an earlier since")`
 - `test("doubts and stopped documents are listed whatever their age")`
+- `test("the problem filter lists only that problem")`
+- `test("without problems the list says there are none, and with filters it says none match")`
+- `test("an unreadable row is counted, does not hide the rest and is never reported as no problems")`
+- `test("a stopped problem without an alert row shows the estimated start and keeps its place in the list")`
 - `test("a list that cannot be read is an error, never an empty list")`
 - `test("a stopped send is refused before the check runs")`
-- `test("a check that leaves the document as it was says nothing changed")`
+- `test("a check that leaves the document as it was says nothing changed, also when Factpro does not have it within the grace period")`
+- `test("a document Factpro does not have is announced as sent again with the same number")`
 - `test("without a valid token nothing is read or printed")`
 - `test("wrong arguments print the usage and never ask for the token")`
 
@@ -336,7 +361,7 @@ The existing `tax_submission_*` events do not change. Never logged: the recipien
 - `test("checking a stopped send writes nothing, and no later run sends it")`
 - `test("Comprobar ahora on a given-up document no longer schedules it again")`
 - `test("a document number of another company does not exist for this one")`
-- `test("each query records who ran it, and nothing is printed when that record fails")`
+- `test("each query logs the reader and never the provider's text or the token")`
 
 No E2E: nothing changes on the web. Manual checks pending: one real alert in the founder's inbox from `yoyos-worker`, and both commands inside the production container.
 
@@ -345,6 +370,7 @@ No E2E: nothing changes on the web. Manual checks pending: one real alert in the
 - Left out as the product says: grouping, notices to the business, handled marks, resending.
 - The email content must be identical between attempts, because Resend refuses a repeated key with another body. A company renamed between two attempts would end as `failed`; accepted.
 - SMTP (local development) does not discard duplicates.
+- `compose-env.test.ts` compares web and worker in both Compose files for the invoicing variables; the new assertion covers only `compose.yaml`.
 - Verify that `companies/composition.ts` and the new composition add no cycle (`pnpm deps:check`), and that the worker starts with `NODE_ENV=production` and no email variables.
 - `cleanupCompanies` in `sale-document-db.integration.ts` must delete `TaxSubmissionAlert` before `TaxSubmission`.
 - `no-receipt-names.test.ts` also covers the new files.
@@ -359,8 +385,8 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 
 ### T1. Email the founder when a boleta or factura fails
 
-**Scope:** migration `add_tax_submission_alerts`; `failureReason` in the domain, send, check and rows; `problemOf`; the job with its repository, email, texts and wiring; the sender as a `Result`; variables in `compose.yaml`, `compose.prod.yaml` and `.env.example`; README and `docs/email-module.md` for the worker's variables.
-**Out of scope:** the commands, `lastCheckedAt`, the reader token, the given-up check.
+**Scope:** migration `add_tax_submission_alerts`; `failureReason` in the domain, send, check and rows; `problemOf`; the job with its repository, email, texts and wiring; the sender as a `Result`; variables in `compose.yaml` and `.env.example`; README and `docs/email-module.md` for the worker's variables.
+**Out of scope:** the commands, `lastCheckedAt`, the reader token, the given-up check, and `compose.prod.yaml`.
 **Acceptance criteria:**
 1. Factpro refuses B001-124: one email with company, order #1042, number, reason and time, without Factpro's text, amounts or buyer data.
 2. SUNAT rejects F001-37 two hours after it was issued: one email with «La rechazó SUNAT después de emitida».
@@ -371,6 +397,7 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 7. The last retry fails because the access was refused: one email with that reason; the seller still sees «· enviando a SUNAT».
 8. With `NODE_ENV=production` and without the email variables the worker logs one error, starts, and sends and checks documents.
 9. Problems that existed before the migration send nothing.
+10. A stored row that cannot be read is logged, and the company's other problems still send their email.
 
 **Tests:** the task 1 titles of section 14.
 **Files:** modifies and creates the task 1 rows of section 12, `prisma/schema.prisma`, `infrastructure/compose-env.test.ts`, `infrastructure/sale-document-db.integration.ts`; patterns to follow: `application/run-due-tax-submission-checks.ts` (job), `features/users/infrastructure/emails/activation-email.tsx` (email).
@@ -381,7 +408,7 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 ### T2. List and check failed documents from the server
 
 **Scope:** migration `add_tax_document_queries`; `listTaxDocumentProblems` and `checkTaxDocument` with their repository, commands, texts and `package.json` scripts; the reader token moved to `src/shared`; the given-up fix in `checkTaxSubmission`; documentation: [Electronic invoicing](../electronic-invoicing.md) (alerts, commands, assumptions A-v2-2 and A1 corrected, known limits), `docs/event-bus.md` if it lists the job, and both drafts promoted and deleted.
-**Out of scope:** any change to the alerts or to what a check does with the other states.
+**Out of scope:** a table of who ran the commands, any change to the alerts or to what a check does with the other states.
 **Acceptance criteria:**
 1. The list shows a rejected document with Factpro's text and the fields of the email, latest first, across companies.
 2. `tax-documents:check` on a document with «Comprobaciones detenidas» finds it accepted, prints «Boleta B001-124: emitida.» and it leaves the list.
@@ -389,10 +416,12 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 4. A rejection from 40 days ago is listed only with an earlier `--since`.
 5. Without a valid token no document is printed.
 6. A database failure prints «No se pudo leer la lista. Inténtalo de nuevo.» and exits with 1.
-7. `trace:read`, `cases:report` and `verdicts:report` work as before with the moved helper.
+7. `--problem rejected` lists only rejected documents. Without results it prints «Ninguna con estos filtros.», and without filters «No hay boletas ni facturas con problemas.»
+8. Factpro does not have a «Sin confirmar» document: more than 10 minutes after the send it prints «Factpro no tiene la boleta B001-124. Yoyos la enviará de nuevo con el mismo número.»; before that, «Sigue igual: Factpro no dio una respuesta definitiva.»
+9. `trace:read`, `cases:report` and `verdicts:report` work as before with the moved helper.
 
 **Tests:** the task 2 titles of section 14.
-**Files:** modifies and creates the task 2 rows of section 12, `prisma/schema.prisma`, `scripts/provision-role.sql`, `package.json`, the `trace-*`, `cases-*` and `verdicts-*` files of `features/orders/` that import the helper; pattern to follow: `features/orders/presentation/cases-command.ts`.
+**Files:** modifies and creates the task 2 rows of section 12, `prisma/schema.prisma`, `package.json`, the `trace-*`, `cases-*` and `verdicts-*` files of `features/orders/` that import the helper; pattern to follow: `features/orders/presentation/cases-command.ts`.
 **Review:** own — reads across companies, token access, and a check that must never send.
 **Depends on:** T1.
 **Implementation notes:** in the list, apply the problem and `rejectedAt` limits in the SQL of each company, make one `findOrderNumbers` call per company, and never read the document snapshot; `findSubmissionByNumber` filters by `companyId`, `series` and `number` so it uses `SaleDocument_companyId_series_number_key`.
@@ -401,11 +430,17 @@ Wave 1: T1. Wave 2: T2, after T1 is merged. Nothing runs in parallel.
 
 The founder sets the worker's variables, a real alert arrives, and both commands run in the production container. The results go in the pull request description.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-1. Where is it recorded who ran a command? The product asks to record it. `cases:report` writes only a log line, which goes to the operator's terminal, not to the container's log, so nothing keeps it.
-   1. In a small insert-only table, `TaxDocumentAccess`. **Recommended:** the list prints Factpro's text, which may quote a buyer's RUC or name, and `trace:read` already keeps a record for the same reason. Cost: one table.
-   2. Only the log line, like `cases:report`. No table, but no lasting record of who read.
-2. What does `tax-documents:check` print when Factpro says it does not have a «Sin confirmar» document? The existing check then queues it again with the same number, and the product table has no text for it.
-   1. «Factpro no tiene la boleta B001-124. Yoyos la enviará de nuevo con el mismo número.» **Recommended and assumed in this design:** it says what happens, and it is the current behavior of **Comprobar ahora**.
-   2. Make the command leave the document as it is and print «Sigue igual…». The scheduled check would queue it again within the hour anyway, and the command would need its own variant of the check.
+The founder confirms them in the final pull request.
+
+1. Where is it recorded who ran a command?
+   - **Answer:** only in the log line, like `cases:report`. The line goes to the operator's terminal and is not kept.
+   - **Decided by:** the design reviewer (architecture review gate, round 1).
+   - **Reason:** there is one founder and one reader, so a table would record that person's own queries. The personal token already prevents an anonymous read. A table can be added when a second person gets a token.
+   - **Discarded:** a small insert-only table, `TaxDocumentAccess`. It would keep a lasting record, since the list prints Factpro's text, which may quote a buyer's RUC or name, but it adds a model, an exception in the database role and a failure path of its own.
+2. What does `tax-documents:check` print when Factpro does not have a «Sin confirmar» document?
+   - **Answer:** «Factpro no tiene la boleta B001-124. Yoyos la enviará de nuevo con el mismo número.» Within the 10-minute grace period nothing is queued, so it prints «Sigue igual: Factpro no dio una respuesta definitiva.»
+   - **Decided by:** the design reviewer (architecture review gate, round 1).
+   - **Reason:** the check already queues the document again with the same number, as **Comprobar ahora** does, and «Sigue igual…» would be false once it is queued.
+   - **Discarded:** leaving the document as it is and printing «Sigue igual…». The scheduled check would queue it again anyway, and the command would need its own variant of the check.

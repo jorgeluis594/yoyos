@@ -67,6 +67,7 @@ It ends with the command that lists that company, ready to copy. It never carrie
 | --- | --- |
 | Resolved | «Boleta B001-124: emitida.» or «Boleta B001-124: rechazada.» with the reason |
 | No verdict yet | «Sigue igual: Factpro no dio una respuesta definitiva.» The document does not change |
+| Factpro does not have it, more than 10 minutes after the last send | «Factpro no tiene la boleta B001-124. Yoyos la enviará de nuevo con el mismo número.» It is queued again, as with **Comprobar ahora** |
 | Being checked at that moment | «Se está comprobando ahora. Inténtalo en unos minutos.» |
 | «Envío detenido» | «Yoyos ya no envía este documento. Resuélvelo en Factpro.» Nothing changes: it is not sent, looked up or scheduled |
 | Nothing to check, for example a rejected one | «Este documento no se puede comprobar.» |
@@ -85,7 +86,7 @@ Repeating a check is always safe: it asks Factpro and never creates another docu
 | Who triggered it | The alert goes out whether the send, the scheduled check or a person's check found the problem. |
 | Recipient | One address, from the server configuration, never in the repository. |
 | Times | America/Lima. «Desde» is when the problem started, not when the document was issued. |
-| Access | Both commands ask for the same personal token as `cases:report` and record who ran them. Risk closed: reading data of every company without a name behind it. |
+| Access | Both commands ask for the same personal token as `cases:report` and log who ran them; that line goes to the terminal of whoever runs the command and is not kept. Risk closed: reading data of every company without a name behind it. |
 | Documents from before | No alert for problems that already existed at deployment; the list shows them. |
 
 ## When something fails
