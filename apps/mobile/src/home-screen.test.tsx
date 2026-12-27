@@ -12,7 +12,7 @@ jest.mock('@mobile/composition/payment-reader-controller', () => ({ paymentReade
 let mockPermissions: readonly string[] | null = null;
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
 jest.mock('@mobile/features/users/presentation/access-provider', () => ({ useAccess: () => ({
-  state: { status: 'ready', permissions: mockPermissions ?? jest.requireActual('@mobile/features/users/application/permissions.fixture').adminPermissions, company: { id: 'c1', name: 'Mi tienda', country: 'PE' }, user: { id: 'u1', name: 'Ana' } }, signOut: mockSignOut,
+  state: { status: 'ready', features: [], permissions: mockPermissions ?? jest.requireActual('@mobile/features/users/application/permissions.fixture').adminPermissions, company: { id: 'c1', name: 'Mi tienda', country: 'PE' }, user: { id: 'u1', name: 'Ana' } }, signOut: mockSignOut,
 }) }));
 
 test('home opens order and catalog tasks and preserves sign out', () => {

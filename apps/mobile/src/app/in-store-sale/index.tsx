@@ -1,5 +1,5 @@
-import { Redirect } from "expo-router";
+import { SaleScreen } from "@mobile/features/in-store-sales/presentation/sale-screen";
 
 export default function Screen() {
-  return <Redirect href="/" />;
+  return <SaleScreen />;
 }
