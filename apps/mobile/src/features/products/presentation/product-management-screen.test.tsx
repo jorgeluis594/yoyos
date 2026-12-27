@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { AccessibilityInfo, Alert, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, Platform, type AlertButton } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
 import { applyBulk } from "@shared/product-variants";
@@ -45,14 +45,17 @@ jest.mock("@mobile/features/products/composition", () => ({
   products: { loadProduct: (...args: unknown[]) => mockLoadProduct(...args), loadCategories: (...args: unknown[]) => mockLoadCategories(...args), saveProduct: (...args: unknown[]) => mockSaveProduct(...args), uploadImage: (...args: unknown[]) => mockUpload(...args) },
   productPrinting: { printProductLabel: (...args: unknown[]) => mockPrintProductLabel(...args) },
 }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt, printer: null, paperFor: () => null }) }));
 jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: (dirty: boolean) => { mockGuard(dirty); return jest.fn(); } }));
 let mockDiscardVersion = 0;
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: mockDiscardVersion }) }));
 
+const originalPlatform = Platform.OS;
+afterEach(() => { Platform.OS = originalPlatform; });
 beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
 
 test("printing with draft changes opens the print sheet and uses the saved product", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   mockLoadProduct.mockResolvedValue(ok(product));
   mockPrintProductLabel.mockResolvedValue(ok({ status: "completed", receipt: { confirmation: "sdk" } }));
   const alert = jest.spyOn(Alert, "alert");
@@ -73,6 +76,7 @@ test("printing with draft changes opens the print sheet and uses the saved produ
 });
 
 test("an explicit variant prints saved data and copies while saving the draft does not print", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   const firstId = "00000000-0000-4000-8000-000000000002";
   const secondId = "00000000-0000-4000-8000-000000000003";
   const secondQr = "00000000-0000-4000-8000-000000000005";
@@ -161,6 +165,7 @@ test("an edit sent whose answer is lost is in doubt, keeps the form and offers t
 });
 
 test("invalid copies are reported before starting a print attempt", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   mockLoadProduct.mockResolvedValue(ok(product));
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {

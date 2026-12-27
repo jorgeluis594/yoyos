@@ -2,7 +2,7 @@ import i18n from "@mobile/i18n";
 import { discoveryProblemText, printerConnectionText, printerName, printerSummary, printFailureText, selectionFailureText } from "@mobile/features/printing/presentation/printer-text";
 
 const printFailures = ["PRINTER_NOT_RESPONDING", "BLUETOOTH_CONNECTION_FAILED", "BLUETOOTH_PERMISSION_DENIED", "CONNECTION_LOST", "DELIVERY_UNCONFIRMED",
-  "LABEL_CONTENT_OVERFLOW", "LABEL_NOT_SUPPORTED_BY_PRINTER", "PRINTER_BUSY", "PAPER_EMPTY", "COVER_OPEN"];
+  "LABEL_CONTENT_OVERFLOW", "LABEL_NOT_SUPPORTED_BY_PRINTER", "PRINTER_BUSY", "PAPER_EMPTY", "COVER_OPEN", "LABEL_IMAGE_UNREADABLE", "RENDER_FAILED"];
 const selectionFailures = ["INVALID_ADDRESS", "NOT_LOCAL_ADDRESS", "OTHER_PRINTER_ADDRESS", "PRINTER_NOT_RESPONDING", "PRINTER_BUSY", "BLUETOOTH_CONNECTION_FAILED", "BLUETOOTH_PERMISSION_DENIED"];
 const problems = ["BLUETOOTH_PERMISSION_DENIED", "LOCATION_PERMISSION_DENIED", "BLUETOOTH_OFF", "PERMISSION_DENIED", "NO_LOCAL_NETWORK", "IDENTITY_NOT_REPORTED", "DISCOVERY_FAILED", "PRINTING_UNAVAILABLE"];
 const context = { connection: "network", platform: "android" } as const;
@@ -33,6 +33,7 @@ test("on iPhone a silent network printer suggests the local network permission a
 test("a Brother failure without a new reason keeps the text its screen shows", () => {
   expect(printFailureText({ code: "PAPER_EMPTY", outcome: "unknown" }, context)).toBeNull();
   expect(printFailureText({ code: "COMMUNICATION_FAILED", outcome: "unknown" }, context)).toBeNull();
+  expect(printFailureText({ code: "DEVICE_ERROR", outcome: "not-sent" }, context)).toBeNull();
   expect(selectionFailureText({ code: "OPERATION_CANCELLED" })).toBeNull();
 });
 

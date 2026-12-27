@@ -363,3 +363,35 @@ test("the address refreshed during a print replaces the saved one", async () => 
   await reservedPrint(operations, request(), execution);
   expect(write).toHaveBeenLastCalledWith(refreshed);
 });
+
+test("diagnostics carry only codes, outcome, adapter, connection kind and duration", async () => {
+  const { deps } = setup();
+  const reportDiagnostic = jest.fn();
+  const [brother] = deps.adapters;
+  const operations = createPrintingOperations({ ...deps, reportDiagnostic,
+    adapters: [{ ...brother,
+      discover: async () => ({ printers: [], problems: [{ code: "DISCOVERY_FAILED", message: "native text at 192.168.1.40" }, { code: "BLUETOOTH_PERMISSION_DENIED", message: "denied" }] }),
+      send: async () => err({ code: "CONNECTION_LOST", message: "native text at 192.168.1.40", outcome: "unknown" }),
+    }],
+    temporaryDocuments: { remove: async () => err({ code: "CLEANUP_FAILED", message: "file:///cache/yoyos-label-1.png" }) },
+  });
+  await operations.discoverPrinters();
+  await operations.selectPrinter(chosen, current);
+  await reservedPrint(operations, request(), execution);
+  expect(reportDiagnostic.mock.calls.map(([entry]) => entry)).toEqual([
+    { event: "printer_discovery_failed", code: "DISCOVERY_FAILED", adapterId: "brother" },
+    { event: "label_send_failed", code: "CONNECTION_LOST", outcome: "unknown", adapterId: "brother", connectionKind: "wifi", durationMs: expect.any(Number) },
+    { event: "print_document_cleanup_failed", code: "CLEANUP_FAILED" },
+  ]);
+});
+
+test("the discovery diagnostic names the adapter whose problem is reported", async () => {
+  const { deps } = setup();
+  const reportDiagnostic = jest.fn();
+  const [brother] = deps.adapters;
+  const failing = (id: string, ...codes: ("DISCOVERY_FAILED" | "NO_LOCAL_NETWORK")[]) => ({ ...brother, id: id as AdapterId,
+    discover: async () => ({ printers: [], problems: codes.map((code) => ({ code, message: code })) }) });
+  const operations = createPrintingOperations({ ...deps, reportDiagnostic, adapters: [failing("brother", "DISCOVERY_FAILED"), failing("tspl", "DISCOVERY_FAILED", "NO_LOCAL_NETWORK")] });
+  await operations.discoverPrinters();
+  expect(reportDiagnostic.mock.calls.map(([{ code, adapterId }]) => [code, adapterId])).toEqual([["DISCOVERY_FAILED", "tspl"], ["NO_LOCAL_NETWORK", "tspl"]]);
+});

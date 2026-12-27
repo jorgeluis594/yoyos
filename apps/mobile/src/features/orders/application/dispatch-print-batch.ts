@@ -26,10 +26,14 @@ export type DispatchBatchEnd = "completed" | "stopped" | "failed" | "selection-r
 const one = makeCopyCount(1);
 const done = (state: DispatchPrintState) => state.status === "confirmed" || state.status === "confirmed-by-user";
 
-/** Resolves an uncertain entry: the user either saw it printed or accepts a possible duplicate. */
-export function resolveUnknown(entries: readonly DispatchPrintEntry[], orderId: string, printed: boolean): DispatchPrintEntry[] {
-  return entries.map((entry) => entry.orderId === orderId && entry.state.status === "unknown"
+/**
+ * Resolves an uncertain entry: the user either saw it printed or accepts a possible duplicate.
+ * With no label left to send the batch is completed, whatever stopped it before.
+ */
+export function resolveUnknown(entries: readonly DispatchPrintEntry[], orderId: string, printed: boolean, end: DispatchBatchEnd | null): Readonly<{ entries: readonly DispatchPrintEntry[]; end: DispatchBatchEnd | null }> {
+  const resolved: DispatchPrintEntry[] = entries.map((entry) => entry.orderId === orderId && entry.state.status === "unknown"
     ? { ...entry, state: printed ? { status: "confirmed-by-user" } : { status: "pending" } } : entry);
+  return { entries: resolved, end: resolved.every((entry) => done(entry.state)) ? "completed" : end };
 }
 
 /**

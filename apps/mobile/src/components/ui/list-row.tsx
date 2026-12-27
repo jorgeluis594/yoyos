@@ -14,18 +14,21 @@ export type ListRowProps = {
   trailing?: ReactNode;
   /** Leave it out: the name comes from the row's text. Only for a row whose text alone misses a word the listener needs («celular»). */
   accessibilityLabel?: string;
+  disabled?: boolean;
   onPress: () => void;
 };
 
-export function ListRow({ title, description, leading, trailing, accessibilityLabel, onPress }: ListRowProps) {
+export function ListRow({ title, description, leading, trailing, accessibilityLabel, disabled = false, onPress }: ListRowProps) {
   const theme = useTheme();
 
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : 'transparent' }]}
+      style={({ pressed }) => [styles.row, disabled && styles.disabled, { backgroundColor: pressed ? theme.backgroundSelected : 'transparent' }]}
     >
       {leading}
       <View style={styles.content}>
@@ -39,6 +42,7 @@ export function ListRow({ title, description, leading, trailing, accessibilityLa
 
 const styles = StyleSheet.create({
   row: { minHeight: tokens.sizing.listRowMobileMinHeight, paddingHorizontal: tokens.spacing['4'], paddingVertical: tokens.spacing['2'], flexDirection: 'row', alignItems: 'center', gap: tokens.spacing['3'] },
+  disabled: { opacity: 0.5 },
   content: { flex: 1, minWidth: 0 },
   chevron: { fontSize: tokens.sizing.iconNavigation, lineHeight: tokens.sizing.iconNavigation },
 });

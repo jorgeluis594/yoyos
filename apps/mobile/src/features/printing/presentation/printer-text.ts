@@ -31,6 +31,7 @@ export function printFailureText(
     case "BLUETOOTH_PERMISSION_DENIED": return withSettings(i18n.t("printerBluetoothPermission"));
     case "CONNECTION_LOST": return plain(i18n.t("printerConnectionLost"));
     case "DELIVERY_UNCONFIRMED": return plain(i18n.t("printerDeliveryUnconfirmed"));
+    case "LABEL_IMAGE_UNREADABLE": case "RENDER_FAILED": return plain(i18n.t("printerLabelNotPrepared"));
     case "LABEL_CONTENT_OVERFLOW": return plain(i18n.t("printerLabelOverflow"));
     case "LABEL_NOT_SUPPORTED_BY_PRINTER": return plain(i18n.t("printerLabelNeedsBrother"));
     case "PRINTER_BUSY": return plain(i18n.t("printerBusyElsewhere"));

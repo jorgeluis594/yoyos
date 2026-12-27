@@ -219,13 +219,14 @@ z.object({ version: z.literal(1), adapterId: z.literal("tspl"),
 | `printer`, or `unknown` with a name | «Impresora sin identificar» |
 | `other` without a recognized model, or `unknown` without a name | Hidden |
 - `labelImageName(id)` in the printing domain is the only authority for the name of a temporary image (`yoyos-label-<uuid>.png`). Both renderers use it.
-- New send errors: `PRINTER_NOT_RESPONDING`, `BLUETOOTH_CONNECTION_FAILED`, `BLUETOOTH_PERMISSION_DENIED`, `CONNECTION_LOST`, `DELIVERY_UNCONFIRMED`.
+- New send errors: `PRINTER_NOT_RESPONDING`, `BLUETOOTH_CONNECTION_FAILED`, `BLUETOOTH_PERMISSION_DENIED`, `CONNECTION_LOST`, `DELIVERY_UNCONFIRMED`, `LABEL_IMAGE_UNREADABLE`.
 
 ### TSPL job
 
 `infrastructure/tspl/tspl-protocol.ts` holds pure functions with no I/O: `encodeLabelJob(pixels, paper)`, `parseStatus(reply)`, `parseModel(reply)`.
 
 ```text
+
 SIZE 100 mm,150 mm
 GAP 3 mm,0 mm
 DIRECTION 1
@@ -235,7 +236,8 @@ BITMAP 0,0,100,1200,0,<120,000 bytes>
 PRINT 1,1
 ```
 
-- Lines end in CR LF. In the bitmap, bit 1 is white and bit 0 is black; a pixel is black when its luminance is under 128.
+- Lines end in CR LF, and the job starts with an empty one: a printer that does not know the status query would otherwise join its bytes to `SIZE`.
+- In the bitmap, bit 1 is white and bit 0 is black; a pixel is black when its luminance is under 128.
 - **Bytes that look like a command.** TSPL printers act on `ESC !` (`1B 21`) and may act on `~!` (`7E 21`) at any time, so a drawing that contains them could restart the printer. The encoder turns the `21` that follows `1B` or `7E` into `23`, which whitens one dot.
 - Status query `ESC ! ?` returns one byte: bit `01` is cover open, bit `04` is no labels. An empty or longer reply counts as "does not report".
 - Model query `~!T` returns text.
@@ -261,7 +263,8 @@ Source: [TSPL/TSPL2 programming manual](https://fs.tscprinters.com/system/files/
 
 | Situation | Result |
 | --- | --- |
-| Fails before the first write of the job | `not-sent` |
+| The image cannot be read | `not-sent`, `LABEL_IMAGE_UNREADABLE`; no connection is opened |
+| Fails before any byte of the job leaves (open, status before, or a write that did not start) | `not-sent`, `PRINTER_NOT_RESPONDING` on the network and `BLUETOOTH_CONNECTION_FAILED` over Bluetooth. `CONNECTION_LOST` is always `unknown` |
 | Cover open or no labels reported in step 2 | `not-sent`, `COVER_OPEN` or `PAPER_EMPTY` |
 | Error, or limit reached, after the first write started | `unknown`, `CONNECTION_LOST` |
 | It answered the status in step 2 and answers it again after the job | Sent. The connection keeps the order, so that reply comes after the last byte. |
@@ -358,7 +361,7 @@ The `tspl` adapter asks for them with React Native's `PermissionsAndroid`, only 
 - **None found** shows only when there are no printers and no problems.
 - **Review.** Printer row always visible; notice and fit from `paperFor`; **Imprimir** without a printer opens the chooser.
 - **Batch.** **Elegir impresora** when it ended in `failed` or `selection-required`. After a change it shows the new paper notice and waits for **Continuar**. Its texts say "sent" when the current printer has `completion: "sent"` or any label has a `delivered` receipt, so a mixed batch never claims that everything was printed. `resolveUnknown` also returns the end of the batch: with no label left to send it is `completed`, not `failed`. A batch with any `confirmed-by-user` label ends with «Tanda terminada. Revisa que hayan salido los 12 rótulos.» on every printer.
-- **Failure reasons.** `printer-text.ts` translates by `code`: the new codes, `LABEL_CONTENT_OVERFLOW`, and `PAPER_EMPTY` or `COVER_OPEN` when the outcome is `not-sent`, which the Brother never returns for them. Other Brother failures keep their current text. The function returns the text and whether to offer **Abrir ajustes**: with a denied Bluetooth permission, and on iPhone when a network printer does not respond, whose text adds «Revisa también que Yoyos tenga permiso de red local.» T0 owns it, with every code and both languages.
+- **Failure reasons.** `printer-text.ts` translates by `code`: the new codes, `LABEL_CONTENT_OVERFLOW`, `RENDER_FAILED` (with the text of `LABEL_IMAGE_UNREADABLE`, «No se pudo preparar el rótulo.»), and `PAPER_EMPTY` or `COVER_OPEN` when the outcome is `not-sent`, which the Brother never returns for them. Other Brother failures keep their current text. The function returns the text and whether to offer **Abrir ajustes**: with a denied Bluetooth permission, and on iPhone when a network printer does not respond, whose text adds «Revisa también que Yoyos tenga permiso de red local.» T0 owns it, with every code and both languages.
 
 ## 11. Transactions and concurrency
 

@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
@@ -518,6 +519,16 @@ test("decimal comma in an initial payment updates the summary and allows saving"
   await waitFor(() => expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({
     payments: [expect.objectContaining({ amount: "5.50" })],
   }), mockId(1)));
+});
+
+test("iPhone offers label printing in the new sale review", async () => {
+  const platform = Platform.OS;
+  Platform.OS = "ios";
+  try {
+    const screen = await review();
+    fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+    expect(screen.getByRole("button", { name: /Rótulo/ })).toBeTruthy();
+  } finally { Platform.OS = platform; }
 });
 
 test("new order selects one overlapping home rate and reviews the full charge without manual pricing", async () => {

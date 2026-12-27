@@ -29,3 +29,8 @@ test('print failures are translated to Portuguese', async () => {
     await i18n.changeLanguage('es');
   }
 });
+
+test("a printer without the product paper is not a failure to retry", async () => {
+  mockPrint.mockResolvedValueOnce({ success: false, error: { cause: { code: "LABEL_NOT_SUPPORTED_BY_PRINTER", outcome: "not-sent" }, retry: null } });
+  expect(await work()(execution)).toEqual({ status: "incompatible" });
+});
