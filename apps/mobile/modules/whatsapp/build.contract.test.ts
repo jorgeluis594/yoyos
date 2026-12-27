@@ -132,7 +132,9 @@ describe("IT-BLD-07 an update never reaches an APK with another native part", ()
 
   test("the runtime covers every local native module and the resolved version of every native package", () => {
     const covered = baseline.fingerprintSources.map((source) => source.filePath);
-    for (const name of readdirSync(join(appDir, "modules"))) expect(covered).toContain(`modules/${name}/android`);
+    // A folder without a module config holds no native code.
+    const nativeModules = readdirSync(join(appDir, "modules")).filter((name) => existsSync(join(appDir, "modules", name, "expo-module.config.json")));
+    for (const name of nativeModules) expect(covered).toContain(`modules/${name}/android`);
     const autolinked = baseline.fingerprintSources.filter((source) => /autolinking/i.test(source.id ?? "")).map((source) => source.contents).join();
     for (const resolved of [/expo-updates@\d+\.\d+\.\d+/, /expo-sqlite@\d+\.\d+\.\d+/, /react-native-reanimated@\d+\.\d+\.\d+/]) expect(autolinked).toMatch(resolved);
   });
