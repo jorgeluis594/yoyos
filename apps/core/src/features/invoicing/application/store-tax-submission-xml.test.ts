@@ -10,7 +10,7 @@ import { decodeSignedXml, type SignedXmlRead } from "@core/src/features/invoicin
 
 const issuedAt = new Date("2026-12-01T15:00:00Z");
 const submission: IssuedTaxSubmission = { saleDocumentId: "r1" as SaleDocumentId, companyId: "c1" as CompanyId, document: { id: "r1" as SaleDocumentId, orderId: "o1" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber,
-  requestedAt: issuedAt, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, pdfSource: "provider" }, amountsCheck: null, nextCheckAt: null, lastSentAt: issuedAt, overdueLoggedAt: null, status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
+  requestedAt: issuedAt, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, pdfSource: "provider" }, amountsCheck: null, nextCheckAt: null, lastSentAt: issuedAt, overdueLoggedAt: null, failureReason: null, status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
 const ubl = (taxable: string, tax: string, payable: string, id = "B001-124", ruc = "20601234567") => `<?xml version="1.0"?><Invoice xmlns:cac="x" xmlns:cbc="y"><cbc:ID>${id}</cbc:ID>
 <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">${ruc}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
 <cac:TaxTotal><cbc:TaxAmount>${tax}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>

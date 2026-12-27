@@ -79,7 +79,7 @@ export async function markSending(sending: UnconfirmedTaxSubmission): Promise<Re
   const companyId = getCompanyId();
   try {
     const updated = await prisma.taxSubmission.updateMany({ where: { saleDocumentId: sending.saleDocumentId, companyId, status: "queued" },
-      data: { status: "unconfirmed", lastSentAt: sending.lastSentAt, unconfirmedAt: sending.unconfirmedAt } });
+      data: { status: "unconfirmed", lastSentAt: sending.lastSentAt, unconfirmedAt: sending.unconfirmedAt, failureReason: null } });
     return ok(updated.count === 1);
   } catch (cause) {
     return failure("mark_sending", companyId, cause);
