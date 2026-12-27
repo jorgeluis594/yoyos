@@ -326,3 +326,14 @@ test("an older sale that turns out recorded is told while the new one is charged
   expect(view.getByText("La venta anterior sí se registró: #1041.")).toBeOnTheScreen();
   expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
 });
+
+test("the camera cannot be opened with the register closed", async () => {
+  mockRegister.mockResolvedValue(closed());
+  const view = renderSale();
+  const scan = () => view.getByRole("button", { name: "Escanear código" });
+  await view.findByLabelText("Monto inicial");
+  expect(scan()).toBeDisabled();
+  mockRegister.mockResolvedValue(open());
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Abrir caja" })); });
+  expect(scan()).toBeEnabled();
+});
