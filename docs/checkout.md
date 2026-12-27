@@ -270,7 +270,7 @@ Code: companies feature (`apps/core/src/features/companies/`: domain `payment-me
 - The order aggregate JSON that installed mobile apps parse keeps its exact shape and never carries the copied name or text data. Reason: it is a strict contract parsed by installed apps (same rule as customers in [Customers](customers.md)).
 - Installed apps keep sending the catalog shape (`method` and optional `walletProvider`), which core keeps accepting, so their queued requests stay valid; their payments carry no method.
 - A cash payment reaches them as a `digital_wallet` payment without provider, which they label «Billetera digital»: never «Yape», «Plin» or «Transferencia bancaria», since a label must never name a wrong method. An order never fails to open because of a new payment.
-- A card payment reaches them the same way, and their method list leaves cards out: the list answers them only when asked with `?include=card`, which the web does ([In-store sale](cash-register.md#installed-mobile-apps)).
+- A card payment reaches them the same way, and their method list leaves cards out: the list answers them only when asked with `?include=card`, which the web and the app's in-store sale do ([In-store sale](cash-register.md#installed-mobile-apps)).
 - Current clients read the method names from `GET /api/orders/:id/payment-methods`, outside the aggregate: per confirmed or voided payment, its real kind and the `{ id, name }` of its method (404 `ORDER_NOT_FOUND`).
 
 #### Persistence and API

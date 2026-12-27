@@ -48,17 +48,17 @@ Permissions are asked by what is being done, never by the role's name; only the 
 
 | Permission | Vendedor | Almacenero | Covers | API (`/api`) | Web pages and actions |
 | --- | --- | --- | --- | --- | --- |
-| `orders.view` | Yes | No | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
-| `orders.sell` | Yes | No | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message` | New sale; saving an order; [in-store sale and register](cash-register.md) |
+| `orders.view` | Yes | No | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message; the ticket included), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
+| `orders.sell` | Yes | No | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message`; `in-store-sales` (not the voucher) and `cash-register` (not what needs `payments.void`) | New sale; saving an order; [in-store sale and register](cash-register.md) |
 | `orders.dispatch` | Yes | No | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
 | `payments.record` | Yes | No | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
-| `sale_documents.issue` | Yes | No | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
+| `sale_documents.issue` | Yes | No | Issuing, viewing and sending boletas, facturas and notas de venta | `POST in-store-sales/:orderId/voucher` | Sale documents of an order |
 | `customers.manage` | Yes | No | Seeing and editing customers | `customers` | Customer list and detail |
 | `chats.attend` | Yes | No | Linking WhatsApp, [answering buyers](whatsapp.md#answering) from the phone, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
 | `products.view` | Yes | Yes | Products and stock movements, without cost | `GET` of `products`, variants and `stock` | Product list, product and variant pages, stock movements |
 | `dashboard.view` | No | No | What to resolve and today's figures on Inicio ([Dashboard](dashboard.md)) | — | Inicio's blocks; without it the page shows only the greeting |
 | `orders.cancel` | No | No | Cancelling an order | `orders/:id/cancel` | Cancel of an order |
-| `payments.void` | No | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void` | Void of an order; **Anular gasto** and «Turnos anteriores» |
+| `payments.void` | No | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void`; `cash-register/expenses/:expenseId/void`, `GET cash-register/shifts` | Void of an order; **Anular gasto** and «Turnos anteriores» |
 | `products.manage` | No | No | Creating and editing products, variants and categories | Writes of `products` and variants | New, edit and categories; product and variant actions |
 | `products.view_cost` | No | No | Seeing the purchase price | — | — |
 | `stock.adjust` | No | Yes | Changing a count by hand | `POST stock/adjustments` | New adjustment |
@@ -104,7 +104,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 | Web menu | Inicio, Productos, Ventas, Clientes; with [in-store sale](cash-register.md) on, also «Venta en tienda» and «Caja» |
 | Manual discount (web and mobile) | With a cap: «Tu máximo para este pedido», and a higher one is refused. Without a cap: no action to give one; an existing one can be lowered or removed |
 | Mobile tabs | Inicio, Productos, Pedidos, WhatsApp; no Configuración |
-| Mobile Inicio | Without **Agregar producto** and without the payment reader indicator |
+| Mobile Inicio | Without **Agregar producto** and without the payment reader indicator; with [in-store sale](cash-register.md#in-the-app) on, the rows «Venta en tienda» and «Caja» |
 | Product list | Same list, search and filters; without creating, **Gestionar categorías** or **Nuevo ajuste** |
 | Product page | A read-only page: photos, name, description, categories, «Oculto» when it applies, and each variant with sale price, volume prices, stock, SKU and status. Label printing stays. No «Precio de compra» label |
 | Movimientos de stock | Visible, without **Nuevo ajuste** |
