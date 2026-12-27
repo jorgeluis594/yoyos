@@ -83,7 +83,7 @@ All of them belong to `printing` except §5.5. They run on the phone for the sig
 ### 5.1 `discoverPrinters` (changes)
 
 - **Input:** `onUpdate: (discovery: PrinterDiscovery) => void`.
-- **Sends:** nothing to any device. Network candidates have no model, except the saved printer at its address, which keeps the one it reported.
+- **Sends:** nothing to any device. Candidates have no model, except a Bluetooth name that shows it and the saved printer, matched by id over either connection, which keeps the model it reported.
 - **Output:** `PrinterDiscovery`. It is not a `Result`: a search can find printers and fail in one source at the same time, so problems are data.
 
 ```ts
@@ -125,7 +125,7 @@ export type PrinterDiscovery = Readonly<{ printers: readonly PrinterSelection[];
 3. If it fails, or `isCurrent()` is false because the chooser closed, return without touching the current printer or the preference.
 4. Replace the printer in memory and save it, as today.
 
-Preparing a TSPL printer takes the reservation, so that it does not interrupt a batch. When it is taken, the chooser and the address screen show «La impresora está ocupada con otra impresión.» The screen asks the «sin identificar» question before calling `selectPrinter`, so a device chosen by mistake receives nothing.
+The adapter declares `reservesToPrepare`: true for `tspl`, false for `brother`. When it is true, `selectPrinter` takes the reservation around `prepare` and returns `PRINTER_BUSY` if it is taken, so that choosing does not interrupt a batch. When it is false, it does not reserve and the choice applies to the next reservation. On `PRINTER_BUSY` the chooser and the address screen show «La impresora está ocupada con otra impresión.» The screen asks the «sin identificar» question before calling `selectPrinter`, so a device chosen by mistake receives nothing.
 
 ### 5.4 `withPrinter` and `printDocument` (change)
 
@@ -142,7 +142,7 @@ Preparing a TSPL printer takes the reservation, so that it does not interrupt a 
 - Changing the printer recalculates the list without reading the orders or the sender again.
 - `prepareOrderDispatchLabel` stays in `shared/`, because core uses it.
 
-`runDispatchBatch` keeps its states and rules; it only sends `purpose: "dispatch"`. A pending label that does not fit a new printer ends as `not-sent` with `LABEL_CONTENT_OVERFLOW`, from the renderer, as today.
+`resolveUnknown` returns the entries and the end of the batch (§10). `runDispatchBatch` keeps its states and rules; it only sends `purpose: "dispatch"`. A pending label that does not fit a new printer ends as `not-sent` with `LABEL_CONTENT_OVERFLOW`, from the renderer, as today.
 
 ### 5.6 Product label with a printer that cannot print it (change in `print-provider`)
 
@@ -173,7 +173,7 @@ The fourth row is a change: today a choice made in another screen resumes the fa
 export type LabelFormat = Readonly<{ widthMm: 62; heightMm: 29 | 100 }> | Readonly<{ widthMm: 100; heightMm: 150 }>;
 export type PrinterConnection =
   | Readonly<{ kind: "wifi" | "network"; address: string }>
-  | Readonly<{ kind: "bluetooth"; address: string }>;
+  | Readonly<{ kind: "bluetooth"; address: string; name: string | null }>;
 export type PrinterDescription = Readonly<{
   model: string | null;                       // null: the printer did not report it
   connection: PrinterConnection;
@@ -184,6 +184,7 @@ export type PrintReceipt = Readonly<{ confirmation: "sdk" | "delivered" }>;
 export type PrinterAdapter = Readonly<{
   id: AdapterId;
   maxCopies: number;
+  reservesToPrepare: boolean;                 // selectPrinter takes the reservation around prepare
   validateSelection: (selection: PrinterSelection) => Result<void, ResolveError>;
   describe: (selection: PrinterSelection) => PrinterDescription;
   paperFor: (purpose: LabelPurpose) => LabelPaper | null;
@@ -204,7 +205,7 @@ z.object({ version: z.literal(1), adapterId: z.literal("tspl"),
   model: z.enum(["XP-420B", "TD402S"]).nullable(),
   connection: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("network"), address: localAddressSchema }),
-    z.object({ kind: z.literal("bluetooth"), address: bluetoothAddressSchema }),
+    z.object({ kind: z.literal("bluetooth"), address: bluetoothAddressSchema, name: z.string().nullable() }),
   ]) });
 ```
 
@@ -269,6 +270,7 @@ Source: [TSPL/TSPL2 programming manual](https://fs.tscprinters.com/system/files/
 | Network, it never answers nor closes: the system confirms within the limit that no data is undelivered | Sent |
 | Same, on Android 7, where the system cannot confirm it | `unknown`, `DELIVERY_UNCONFIRMED` |
 | Bluetooth, it never answers | `unknown`, `DELIVERY_UNCONFIRMED` |
+| It did not answer in step 2 and something arrives later | Ignored: it may be the late reply to the first question. The rows of "never answers" apply |
 | Invalid or missing native reply once the write was requested | `unknown`, `CONNECTION_LOST` |
 
 **A printer that gives no evidence.** The seller reads «La impresora no confirma si recibió el rótulo. Revisa si salió.» The batch follows the existing rule for uncertain labels: it stops, the seller chooses **Ya salió** or **Reenviar**, and **Continuar** sends the next one. On a Bluetooth printer that never answers this happens at every label. The end of a Bluetooth write proves only that the phone accepted the bytes, so no waiting time turns it into «Enviado».
@@ -307,13 +309,14 @@ close(id: string): Promise<void>
 
 - The caller creates the `id`, so `close` also cancels an `open` in progress. The module closes everything when it is destroyed.
 - `started` is true from the first write handed to the system, even if it failed.
+- **A late reply is never evidence.** After an `exchange` that returned no bytes, the facade answers every later `exchange` on that connection with no bytes and without sending. The adapter cannot take the late reply to the first question as the reply to the one after the label.
 - `scanNetwork` opens and closes connections and sends nothing.
 - `write` ends within `timeoutMs`; at the limit it closes the connection and returns `CONNECTION_LOST`.
 - `finish` applies the closing evidence of §6 on the network: half close, end of connection and undelivered data. Over Bluetooth it closes and returns `delivered: false`.
 
 | Platform | Notes |
 | --- | --- |
-| Android network | Sockets are created on the Wi-Fi or Ethernet network, so a home network without internet does not divert them to mobile data. Undelivered data: `TCP_USER_TIMEOUT` through `Os.setsockoptInt` (Android 8 or later). |
+| Android network | Sockets are created on the Wi-Fi or Ethernet network, so a home network without internet does not divert them to mobile data. Undelivered data: `TCP_USER_TIMEOUT` through `Os.setsockoptInt` (Android 8 or later), set by `finish` once the write ended. Set earlier, it could cut a healthy printer that pauses reading during the write. |
 | Android Bluetooth | Paired devices plus an 8 s search (initial value). The search stops before connecting. Opening waits 40 s when choosing, to give time to pair, and 10 s when printing. |
 | iPhone | `NWConnection` without cellular; `connectionDropTime` limits undelivered data. A connection in `waiting` with reason `localNetworkDenied` waits up to 20 s for the seller to answer the system alert, and then returns `LOCAL_NETWORK_DENIED`. `scanBluetooth` returns `UNAVAILABLE` and is never called. |
 
@@ -349,19 +352,19 @@ The `tspl` adapter asks for them with React Native's `PermissionsAndroid`, only 
 ### Screens
 
 - **Chooser inside the review.** The review is a `Modal`, and iOS does not reliably present a second one over it. `PrinterChooser` is therefore a plain component: the review shows it in place of its content, and `print-provider` wraps it in its own `Modal` for the other entry points. Closing it returns to the review as it was.
-- **Rows.** `ListRow` per printer. Its accessible name joins printer, connection and "current". While a Bluetooth printer connects, its row says «Conectando…» and the others are disabled. The last four characters of the Bluetooth address appear only when two Bluetooth rows have the same name, «Impresora sin identificar» included.
+- **Rows.** `ListRow` per printer. Its accessible name joins printer, connection and "current". While a TSPL printer connects, over Bluetooth or the network, its row says «Conectando…» and the others are disabled. The last four characters of the Bluetooth address appear only when two Bluetooth rows have the same name, «Impresora sin identificar» included. An unidentified Bluetooth row shows the announced name in its connection line.
 - **Address field.** `decimal-pad` on iOS and `phone-pad` on Android, whose decimal keyboard allows a single dot.
 - **Current printer.** A `null` model is «Impresora sin identificar» in the list and «Impresora de etiquetas» once chosen.
 - **None found** shows only when there are no printers and no problems.
 - **Review.** Printer row always visible; notice and fit from `paperFor`; **Imprimir** without a printer opens the chooser.
-- **Batch.** **Elegir impresora** when it ended in `failed` or `selection-required`. After a change it shows the new paper notice and waits for **Continuar**. Its texts say "sent" when the current printer has `completion: "sent"` or any label has a `delivered` receipt, so a mixed batch never claims that everything was printed.
+- **Batch.** **Elegir impresora** when it ended in `failed` or `selection-required`. After a change it shows the new paper notice and waits for **Continuar**. Its texts say "sent" when the current printer has `completion: "sent"` or any label has a `delivered` receipt, so a mixed batch never claims that everything was printed. `resolveUnknown` also returns the end of the batch: with no label left to send it is `completed`, not `failed`. A batch with any `confirmed-by-user` label ends with «Tanda terminada. Revisa que hayan salido los 12 rótulos.» on every printer.
 - **Failure reasons.** `printer-text.ts` translates by `code`: the new codes, `LABEL_CONTENT_OVERFLOW`, and `PAPER_EMPTY` or `COVER_OPEN` when the outcome is `not-sent`, which the Brother never returns for them. Other Brother failures keep their current text. The function returns the text and whether to offer **Abrir ajustes**: with a denied Bluetooth permission, and on iPhone when a network printer does not respond, whose text adds «Revisa también que Yoyos tenga permiso de red local.» T0 owns it, with every code and both languages.
 
 ## 11. Transactions and concurrency
 
 There are no writes in core. On the phone:
 
-1. One reservation covers a batch, a product label, a typed address check or a Bluetooth connection check. The second one gets `PRINTER_BUSY`; nothing is queued.
+1. One reservation covers a batch, a product label, a typed address check or the connection check of a TSPL printer, over Bluetooth or the network. Choosing a Brother does not reserve. The second one gets `PRINTER_BUSY`; nothing is queued.
 2. Searching does not reserve, and it does not connect to the printer in use (§5.1).
 3. A choice made while another is connecting is not possible in the screen; a late result is discarded by `isCurrent`.
 4. Duplicates: no layer retries a write. Only the seller resends an uncertain label.
@@ -406,7 +409,8 @@ Never logged: label content or image, image path, order, buyer, printer address,
 - `test("an address where nothing responds keeps the previous printer")`
 - `test("a rejected pairing keeps the previous printer and saves nothing")`
 - `test("closing the chooser while connecting saves nothing")`
-- `test("choosing a printer during a print answers busy and saves nothing")`
+- `test("choosing a printer that reserves during a print answers busy and saves nothing")`
+- `test("choosing a printer that does not reserve during a print applies to the next one")`
 - `test("loading the saved printer neither searches nor connects")`
 - `test("a batch keeps its printer when another one is chosen midway")`
 - `test("a product label on a printer without its paper is not drawn or sent")`
@@ -418,6 +422,8 @@ Never logged: label content or image, image path, order, buyer, printer address,
 - `test("a search during a batch does not connect to the printer in use")`
 - `test("lists Bluetooth printers and unknown named devices, and hides headphones")`
 - `test("reads the model from a Bluetooth name with a suffix")`
+- `test("the saved Bluetooth printer keeps the model it reported")`
+- `test("a late reply to the first status does not count as sent")`
 - `test("asks the model only to a chosen printer that answered the status")`
 - `test("a chosen network printer that does not answer is kept without a model")`
 - `test("a printer that is off is not-sent and nothing is written")`
@@ -437,6 +443,7 @@ Never logged: label content or image, image path, order, buyer, printer address,
 **Native module facade**
 - `test("an invalid native reply to a write is uncertain")`
 - `test("an unavailable module fails without sending")`
+- `test("after an exchange without reply, a later exchange on that connection sends nothing and returns nothing")`
 
 **Orders**
 - `test("without a printer no order is excluded for space")`
@@ -451,6 +458,8 @@ Never logged: label content or image, image path, order, buyer, printer address,
 - `test("a lost connection leaves the label uncertain and the next one pending")`
 - `test("a printer that is off leaves the label not sent and Continuar sends the whole batch")`
 - `test("a printer that never confirms stops the batch at each label and resends nothing by itself")`
+- `test("Ya salió on the last label ends the batch as finished, without the error text")`
+- `test("a Brother batch finished with Ya salió does not say that the SDK confirmed the sends")`
 - `test("a label that is not sent shows the open cover reason")`
 - `test("on iPhone a printer that does not respond suggests the local network permission with Abrir ajustes")`
 - `test("iPhone offers label printing in Sales, the order and the new sale review")`
@@ -461,6 +470,8 @@ Never logged: label content or image, image path, order, buyer, printer address,
 - `test("asks once before using an unidentified printer and Elegir otra changes nothing")`
 - `test("the address stays written after an error")`
 - `test("opening the app, Sales or an order neither searches nor asks for a permission")`
+- `test("a network printer shows Conectando and disables the other rows while it is checked")`
+- `test("an unidentified Bluetooth printer shows the name it announces")`
 - `test("a printer in use shows the busy text in the chooser and in the address screen")`
 - `test("every failure code of a TSPL printer has its text in Spanish and Portuguese")`
 - `test("an empty search on iPhone suggests the permission without stating that it was denied")`
@@ -494,13 +505,15 @@ Never logged: label content or image, image path, order, buyer, printer address,
 | 22 | T2: open cover; T4: its reason. Physical 3 |
 | 23 | T3: empty search on iPhone. Physical 5 |
 | 24 | T0: failure texts; T3: `test("the chooser and the address screen are in Portuguese")`; T4: review and batch |
+| 28 | T4: Ya salió on the last label |
+| 29 | T0: a printer that reserves answers busy, a batch keeps its printer; T3: busy text |
 
 **Manual checks, pending a physical printer.** Their steps go in the pull request.
 1. Position, darkness, gap and black/white of the label on both models.
 2. Port 9100 and classic Bluetooth on both models, and whether pairing asks for a code.
-3. What each model answers to the status and model queries, with the cover open and without labels, over each connection; its Bluetooth name and class. If a network printer neither answers nor closes, measure the time per label: it can be some 6 s, 72 s for 12.
+3. What each model answers to the status and model queries, with the cover open and without labels, over each connection; its Bluetooth name and class, which decide whether it is listed. If a network printer neither answers nor closes, measure the time per label: it can be some 6 s, 72 s for 12.
 4. Printer switched off in the middle of a label, over network and over Bluetooth: never «Enviado». Also a normal batch of 2 over Bluetooth, which must end «Enviado» if the printer answers.
-5. iPhone: system alert accepted, denied and changed later in Settings.
+5. iPhone: whether a printer that never answers ends «Enviado» or «Resultado incierto»; system alert accepted, denied and changed later in Settings.
 6. Brother: one dispatch label and one product label, because of the defect in §3.
 
 ## 15. Limits and checks during implementation
@@ -550,8 +563,9 @@ Five tasks, about 6,550 lines. Not fewer because:
 1. A Brother saved before the change prints a dispatch label at 62 × 100 mm and a product label at 62 × 29 mm without choosing it again.
 2. The dispatch image is named `yoyos-label-<uuid>.png` and does not remain after a sent, a rejected and an uncertain label.
 3. With two adapters, one failing, the search returns the printers of the other and the problem.
-4. Choosing Brother B during a batch on Brother A: the batch ends on A and the next print uses B.
-5. Green tests of §14: addresses (accepted, rejected, stored), printing operations, native module facade, name of the dispatch image, failure texts in both languages.
+4. Choosing Brother B during a batch on Brother A: the batch ends on A and the next print uses B. Choosing a printer whose adapter has `reservesToPrepare` answers `PRINTER_BUSY` and saves nothing.
+5. After an `exchange` without reply, the facade sends nothing more through `exchange` on that connection.
+6. Green tests of §14: addresses (accepted, rejected, stored), printing operations, native module facade, name of the dispatch image, failure texts in both languages.
 
 **Files:** modifies `src/features/printing/{domain/printing.ts,application/**,infrastructure/brother-adapter.ts,presentation/{print-provider.tsx,translations.ts},ui-composition.ts}`, `src/features/orders/{composition-dispatch-printing.ts,application/dispatch-print-batch.ts,infrastructure/dispatch-label-renderer.ts,presentation/dispatch-print-review.tsx}`, `src/features/products/{application/product-printing.ts,infrastructure/product-label-renderer.ts,presentation/{product-print-sheet.tsx,product-print-work.ts}}`; creates `modules/printer-link/index.ts` and its test, `src/features/printing/domain/printer-address.ts`, `src/features/printing/presentation/{printer-chooser.tsx,printer-text.ts}`; pattern to follow: `modules/brother-printer/index.ts`.
 **Review:** own — concurrency of the reservation, and the contract every print uses.
@@ -567,7 +581,7 @@ Five tasks, about 6,550 lines. Not fewer because:
 3. The server keeps the connection open and answers nothing: `finish` ends within its limit. If the server disappears, it never returns `delivered: true`.
 4. `close` cancels an `open` in progress.
 5. On Android 12 or later the app asks for no location permission. The resolved Expo configuration for iOS contains the local network text and no Bluetooth text.
-6. The Android and macOS jobs finish correctly on the pull request of this task, and the macOS one compiles the Swift code of the module.
+6. The workflow has an Android and a macOS job on `pull_request`, and the macOS one compiles the Swift code of the module. The implementer runs the Android build. The coordinator checks that both jobs are green on the pull request of this task before merging it; the implementer and the reviewer do not wait for them.
 
 **Files:** creates `modules/printer-link/{expo-module.config.json,package.json,README.md,android/**,ios/**}`, `tests/printer-link-native-app/**`, `.github/workflows/printer-link-native.yml`; modifies `app.config.js` and `knip.ts`; pattern to follow: `modules/notification-reader`, its test app and its workflow; for the podspec, `modules/whatsapp/ios/WhatsApp.podspec`.
 **Review:** own — external integration, with the outcome that avoids duplicate labels, and app permissions.
@@ -580,7 +594,7 @@ Five tasks, about 6,550 lines. Not fewer because:
 **Out of scope:** screens and texts, native code, changes to the contract of T0.
 **Acceptance criteria:** with a fake link:
 1. A search with devices at 192.168.1.40 and 192.168.1.50 writes no bytes to either and lists them without a model.
-2. Each outcome row of §6 gives its result, each limit included.
+2. Each outcome row of §6 gives its result, each limit and the late reply included.
 3. A TD402S named `TD402S-1A2B` over Bluetooth is listed as «TPL TD402S»; headphones are not listed.
 4. A printer added at 192.168.1.50 is still chosen when the app opens again with another account.
 5. A leftover `yoyos-dispatch-label-…png` disappears when the app opens.
@@ -611,17 +625,17 @@ Five tasks, about 6,550 lines. Not fewer because:
 
 **Scope:** `applyDispatchFit`, margin and typography per format, review with embedded chooser and paper notice, batch texts and **Elegir impresora**, failure reasons shown with the function of T0, entry points on iPhone, texts in both languages.
 **Out of scope:** chooser content, adapters, `shared/dispatch-label`, core and web.
-**Acceptance criteria:** product criteria 7 to 12, 16, 17, 20, 22, 24 and 25, with fake printers. Concrete ones:
+**Acceptance criteria:** product criteria 7 to 12, 16, 17, 20, 22, 24, 25 and 28, with fake printers. Concrete ones:
 1. 12 orders and no printer: **Imprimir** opens the chooser. With the Brother chosen, 11 are ready, one is excluded for space, the 62 × 100 mm notice shows and nothing was sent.
 2. A batch of 3 on the Brother stops at label 2; with the TD402S chosen the 100 × 150 mm notice shows, and **Continuar** sends 2 and 3 only.
 3. A batch of 3 on an XP-420B ends with «Tanda terminada. Revisa que hayan salido los 3 rótulos.» and no text says "impresos".
 4. Two images of 800 × 1200, one with short data and one with long data, are complete and attached to the pull request.
-5. A printer that never confirms: label 1 is «Resultado incierto», label 2 stays pending, and after **Ya salió** and **Continuar** only label 2 is sent.
+5. A printer that never confirms: label 1 is «Resultado incierto», label 2 stays pending, and after **Ya salió** and **Continuar** only label 2 is sent. **Ya salió** on label 2 ends the batch as finished, without «La tanda se detuvo por un error.»
 6. On iPhone the three order entry points appear; the printer icon in Productos does not.
 7. Green tests of §14: orders, except the name of the dispatch image, which belongs to T0.
 
-**Files:** modifies `src/features/orders/{application/order-printing.ts,composition-dispatch-printing.ts,infrastructure/dispatch-label-renderer.ts,presentation/{dispatch-print-review,order-history-screen,order-detail-screen,new-order-screen,translations}}`; pattern to follow: the current review and `dispatch-print-review.test.tsx`.
-**Review:** final. The batch keeps its states and rules, and the send outcome is reviewed in T0 and T2.
+**Files:** modifies `src/features/orders/{application/{order-printing,dispatch-print-batch}.ts,composition-dispatch-printing.ts,infrastructure/dispatch-label-renderer.ts,presentation/{dispatch-print-review,order-history-screen,order-detail-screen,new-order-screen,translations}}`; pattern to follow: the current review and `dispatch-print-review.test.tsx`.
+**Review:** final. The batch keeps its states and rules, except the end of a batch the seller resolved, and the send outcome is reviewed in T0 and T2.
 **Depends on:** T0.
 **Implementation notes:** Calculate `applyDispatchFit` once per prepared list and paper, not on every render. Create the text measure once per paper and reuse each `Skia.Font` by size and weight: today every measurement creates a font, and an order can go through up to 19 sizes.
 
@@ -632,17 +646,30 @@ Five tasks, about 6,550 lines. Not fewer because:
 - The pull request lists the manual checks of §14 as not tested, with their steps, and says that a new APK is needed.
 - On merge, this draft and the product one are rewritten into [dispatch-preparation.md](../dispatch-preparation.md), [orders.md](../orders.md) and [products.md](../products.md), and deleted.
 
-## Decided unless objected
+## Questions decided by the review gate
+
+The writer raised no question for the founder. These answers settle the objections of the gate; the founder confirms them in the final pull request.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Do headings count for the 9 pt minimum? | No: 18 and 9 pt are the base size and headings are drawn at 0.8 of it, down to 7.2 pt | Architecture reviewer (round 1), confirmed by the coordinator | Headings are fixed words and the scale is the one of the reviewed layout | Raising the floor, which would exclude orders because of a heading |
+| May the search query the devices it finds? | No: it sends nothing. Status and model are asked only to a printer the seller chose or typed | Architecture reviewer (round 1) and coordinator | The query can change the font of a receipt printer nobody chose, and it reached the Brother | Querying every device on port 9100 to show the model in the list |
+| When is a label «Enviado» on a printer that never answers? | Only with a sign that it arrived; otherwise it is «Resultado incierto» and the batch stops | Product reviewer, with the rule of the coordinator | Anything else claims more than is known | Counting it as sent 1.5 s after the write; one check at the end of the batch, which goes to the founder only if the physical test shows a silent printer |
+| How is the Swift code compiled before reaching `main`? | A macOS job on `pull_request`, required green before the final merge | Architecture reviewer (round 1) and coordinator | A new workflow started by hand must already exist on `main` | A workflow started by hand |
+| How does the contract say that choosing a printer takes the reservation? | `reservesToPrepare` in the adapter | Architecture reviewer (round 2); shape chosen by the writer | The Brother can be chosen during a batch and a TSPL printer cannot | Reserving for every printer |
+| Can a late reply count as evidence? | No: after an unanswered question the facade asks nothing else on that connection | Architecture reviewer (round 2); mechanism chosen by the writer | It would give a false «Enviado» | Leaving it to each adapter |
+
+## Routine decisions accepted by the review gate
 
 - Raw sockets and one TSPL adapter, without the manufacturers' SDKs.
 - The network search looks for port 9100 in the phone's subnet and sends nothing. A network printer shows its model only after being chosen.
 - A printer that gives no evidence of having received the label is «Resultado incierto». A Bluetooth one that never answers stops the batch at every label.
 - Bluetooth devices of a known class other than printer are hidden; those without a class are listed.
-- While a print is in progress, a TSPL printer cannot be chosen.
+- While a print is in progress, a TSPL printer cannot be chosen; a Brother can, for the next print.
 - A printer that answered before the label and not after it is «Resultado incierto».
 - Paper jam, pause or any other condition reported does not block the label; only cover open and no labels do.
 - A Bluetooth printer without a reported model also asks «¿Es una Xprinter XP-420B o una TPL TD402S?».
 - A batch keeps the printer it started with, even if another one is chosen from Productos.
 - Choosing a printer from another screen no longer resumes a failed product label.
 - The dispatch image name is corrected within this feature (T0).
-- The macOS job runs on every pull request that touches the module, although those runners cost more.
+- The macOS job runs on every pull request that touches the module. The repository is public, so its standard runners have no cost per minute.
