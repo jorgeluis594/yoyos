@@ -76,11 +76,15 @@ function useSale() {
   useEffect(() => { void loadMethods(); }, [loadMethods]);
 
   const [options, setOptions] = useState<SaleOptions>({ people: [], voucherOptions: null });
+  /** An answer arrived: from then on, no voucher options means they could not be read. */
+  const [optionsAnswered, setOptionsAnswered] = useState(false);
   const readOptions = useRef(0);
   const loadOptions = useCallback(async (branch: string | null) => {
     const turn = ++readOptions.current;
     const result = await saleApi.options(branch);
-    if (turn !== readOptions.current || !result.success) return;
+    if (turn !== readOptions.current) return;
+    setOptionsAnswered(true);
+    if (!result.success) return;
     setOptions((before) => ({ people: result.data.people, voucherOptions: result.data.voucherOptions ?? before.voucherOptions }));
   }, []);
   useEffect(() => { if (saleBranch.ready) void loadOptions(branchId); }, [saleBranch.ready, branchId, loadOptions]);
@@ -234,7 +238,8 @@ function useSale() {
   return {
     register, readRegister, checkout, currency, lines, units, total: totalOf(lines, currency), dispatch, pick,
     customer, setCustomer: (next: DraftCustomer | null) => { setCustomer(next); checkout.resetBuyer(); }, seller, sellers, chooseSeller: (id: string) => setChosenSeller(sellers.find((item) => item.id === id) ?? null),
-    voucherOptions: options.voucherOptions, reloadOptions: () => { void loadOptions(branchId); }, methods, saleBranch, branchId,
+    voucherOptions: options.voucherOptions, vouchersFailed: options.voucherOptions === null && optionsAnswered,
+    reloadOptions: () => { void loadOptions(branchId); }, methods, saleBranch, branchId,
     catalog, text, setText, category, setCategory, setVisible,
     notices, pending, beginRead, addRead, endRead, charge, requestCharge, closeCharge, emptySale,
   };

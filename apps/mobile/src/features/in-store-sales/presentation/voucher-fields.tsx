@@ -20,14 +20,14 @@ export function VoucherFields({ disabled }: Readonly<{ disabled: boolean }>) {
   const { t } = useTranslation();
   const theme = useTheme();
   const canConfigure = useCan("settings.manage");
-  const { voucherOptions: options, reloadOptions, checkout } = useInStoreSale();
+  const { voucherOptions: options, vouchersFailed, reloadOptions, checkout } = useInStoreSale();
   const { voucherKind: kind, consumer, business, issues } = checkout;
 
-  if (options === null) return <View style={styles.block}>
+  if (vouchersFailed) return <View style={styles.block}>
     <ThemedText accessibilityRole="alert">{t("inStoreSale.voucher.failed")}</ThemedText>
     <Button variant="outline" onPress={reloadOptions}>{t("retry")}</Button>
   </View>;
-  if (options === "unavailable") return null;
+  if (options === null || options === "unavailable") return null;
 
   const errorOf = (field: VoucherIssue["field"]) => {
     const issue = issues.find((item) => item.field === field);

@@ -20,14 +20,14 @@ import tokens from "../../../../../../docs/design-tokens.json";
 function useBlockedReason(): string | null {
   const { t } = useTranslation();
   const money = useMoney();
-  const { total, methods, voucherOptions, register, saleBranch, checkout } = useInStoreSale();
+  const { total, methods, voucherOptions, vouchersFailed, register, saleBranch, checkout } = useInStoreSale();
   const { rows, check } = checkout;
   if (checkout.checkout.step !== "selling") return null;
   // Only a restored charge gets here without a branch: the one it was made in is no longer the person's.
   if (saleBranch.kind === "branches" && !saleBranch.branch) return t("saleBranch.noLongerThere");
   if (register.status !== "open") return register.status === "unavailable" ? t("inStoreSale.register.unavailable") : null;
   if (methods.kind !== "ready") return t(methods.kind === "loading" ? "inStoreSale.charge.loadingMethods" : "inStoreSale.charge.methodsFailed");
-  if (voucherOptions === null) return t("inStoreSale.voucher.failed");
+  if (voucherOptions === null) return vouchersFailed ? t("inStoreSale.voucher.failed") : null;
   if (check.valid) return null;
   const short = check.rows.findIndex((row) => row.shortReceived);
   if (short >= 0) return t("inStoreSale.charge.shortReceived", { amount: money({ amount: typedAmount(rows[short]!.amount) ?? 0, currency: total.currency }) });

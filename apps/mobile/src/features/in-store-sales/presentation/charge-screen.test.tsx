@@ -15,6 +15,7 @@ import "@mobile/i18n";
 
 const mockRegister = jest.fn();
 const mockMethods = jest.fn();
+const mockOptions = jest.fn();
 const mockConfirm = jest.fn();
 /** The focus effects, to run them again as coming back to the screen does. */
 const mockFocus = new Set<() => void>();
@@ -39,7 +40,7 @@ jest.mock("../composition", () => ({ ...jest.requireActual("../testing/compositi
   catalog: async () => jest.requireActual("../testing/sale-fixtures").catalogPart([jest.requireActual("../testing/sale-fixtures").bagProduct]),
   stock: async () => ({ success: true, data: [] }),
   methods: () => mockMethods(),
-  options: async () => ({ success: true, data: { people: [], voucherOptions: "all" } }),
+  options: () => mockOptions(),
 } }));
 jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
 jest.mock("expo-router", () => ({
@@ -66,9 +67,10 @@ beforeEach(() => {
   resetCharges();
   appListeners.length = 0;
   mockFocus.clear();
-  for (const mock of [mockRegister, mockMethods, mockConfirm, ...Object.values(mockRouter)]) mock.mockReset();
+  for (const mock of [mockRegister, mockMethods, mockOptions, mockConfirm, ...Object.values(mockRouter)]) mock.mockReset();
   mockRegister.mockResolvedValue(open());
   mockMethods.mockResolvedValue(ok([cash]));
+  mockOptions.mockResolvedValue(ok({ people: [], voucherOptions: "all" }));
   server.requestVoucher.mockResolvedValue("issued");
 });
 
@@ -395,4 +397,20 @@ test("a restored charge whose branch was lost says why and lets the person choos
   expect(view.queryByText("Ya no vendes en esa sucursal. Elige otra sucursal.")).toBeNull();
   await confirm(view);
   expect(server.send.mock.calls[0][0].branch).toEqual({ id: surco.id, name: surco.name });
+});
+
+test("the vouchers are not said to have failed while they are being read", async () => {
+  const failed = "No pudimos revisar los comprobantes.";
+  let answer: (value: unknown) => void = () => {};
+  mockOptions.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const view = renderSale();
+  await openCharge(view);
+  expect(view.queryByText(failed)).toBeNull();
+  expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeDisabled();
+  await act(async () => answer(err({ code: "UNAVAILABLE", message: "No network" })));
+  expect(view.getAllByText(failed).length).toBeGreaterThan(0);
+  mockOptions.mockResolvedValue(ok({ people: [], voucherOptions: "all" }));
+  await act(async () => { fireEvent.press(view.getByRole("button", { name: "Reintentar" })); });
+  expect(view.queryByText(failed)).toBeNull();
+  expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeEnabled();
 });
