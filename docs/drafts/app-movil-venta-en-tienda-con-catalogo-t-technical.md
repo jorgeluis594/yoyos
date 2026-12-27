@@ -25,12 +25,12 @@ mobile screen ─▶ mobile use case ─▶ /api/in-store-sales, /api/cash-regis
 | Ticket transport | JSON `{ fileName, pdf }` with the PDF in base64, as `POST /api/dispatch-labels` does. It reuses the mobile client's session renewal, validation and error codes, which only handle JSON. |
 | Printing | `expo-print` with a `data:application/pdf;base64,` URI, no file. On Android its promise ends when the print screen opens, before the PDF is read, so deleting a file then would leave an empty print. |
 | Sharing | `expo-sharing` with a private cache file named as the ticket. The file is deleted when the next ticket is prepared and when the app starts, because the receiving app may still be reading it when the share sheet closes. |
-| Camera | `expo-camera` 57.0.6 with a pnpm patch of its Android analyzer. The published one reports only the first code of each image (`BarcodeAnalyzer.kt`, `barcodes.first()`), so two labels in the frame would add one of them; iOS already reports all. The patch reports every code. The package is compiled from source (`expo.autolinking.android.buildFromSource`), because the default build uses a precompiled library that a patch does not change. Discarded: `react-native-vision-camera` 5, which reports them all but adds four native packages and a release-candidate CameraX. |
+| Camera | `expo-camera` as published. On Android it reports one code per image (`BarcodeAnalyzer.kt`, `barcodes.first()`), so with two labels in view the phone may read only one; the product rule accepts it, because every read is shown on the card and removed with **−**. Discarded: patching its Android code, which means compiling it from source and checking the patch on every Expo upgrade, and `react-native-vision-camera` 5, with four native packages. |
 | Vibration | `expo-haptics`, success and error notifications: two patterns recognizable on both platforms. |
 | QR of Yoyos labels | Core looks the code up as an SKU first and, only for the app, as `ProductVariant.qrCode`. The web lookup is unchanged. |
 | UPC-A and EAN-13 | They are one number written with or without a leading zero, and phones differ in which form they report. The app looks up the form it read and, only when no product has it, the other. Both looked up are exact matches. |
 | Where the kept charge lives | SecureStore, split into parts of at most 1,900 bytes with a head written last. A sale of 100 lines passes the 2,048-byte value limit; `payment-methods-cache.ts` already splits for it. The SQLCipher database belongs to the WhatsApp feature and is not reused. |
-| When the kept charge is deleted | When the sale is recorded and its voucher request ended, or when the seller discards the sale, emptying it included. A refused charge stays kept until then: the definition ends a charge only in those two ways. |
+| When the kept charge is deleted | When the sale is recorded and its voucher request ended, when Yoyos refuses the charge, or when the seller discards a sale that was not recorded. If an earlier sending of the same ids had no answer, a refusal or a discard deletes it only after reading that the sale does not exist (10.3). |
 | Branch | `useSaleBranch` and `SaleBranchLine` as they are, with the branch remembered per account that «Nueva venta» already uses. |
 | Payment methods | `GET /api/company/payment-methods?include=card`, which exists. Read on opening and on returning to the app; the list with cards never enters the cache of «Nueva venta». |
 | New installation | Needed: four native packages change the fingerprint. `apps/mobile/app.json` goes to version 1.2 and version code 13. |
@@ -109,35 +109,59 @@ The composition maps `preview` and `issue` to `saleDocuments.previewSalesNote`/`
 | --- | --- | --- |
 | `chargeSale` | `in-store-sales` | Checks the connection, keeps the charge, sends it, and settles it (10.3) |
 | `resumeCharge` | `in-store-sales` | On opening the sale, reads the kept charge and settles it (10.3) |
-| `discardCharge` | `in-store-sales` | Deletes the kept charge |
+| `discardCharge` | `in-store-sales` | Reads the sale once more and deletes the kept charge only when it does not exist (10.3) |
 | `lookUpScannedCode` | `in-store-sales` | Looks up the code and, for UPC-A or EAN-13, its other form (10.4) |
 | `openRegister`, `recordExpense`, `voidExpense`, `closeRegister` | `cash-register` | Send once; with a lost answer, read the register and say what happened (10.2) |
 | `prepareTicket` | `tickets` | Downloads the ticket; nothing is opened if it was cancelled (10.5) |
 
 ## 6. Domain and typing
 
-New modules in `shared/`, moved from the web feature with their tests turned into `shared/*.test.mjs`, which CI already runs:
+Dependencies go one way: transport depends on the domain types, never the reverse. `shared/in-store-sale.ts` declares the plain types of the sale and imports nothing from `shared/contracts`; the contract schemas check themselves against it with `satisfies z.ZodType<…>`, as `shared/contracts/dispatch-labels.ts` does. A contract that stops fitting fails to compile in the contract, not in a screen or in what a phone has stored.
+
+```ts
+/** shared/in-store-sale.ts — no Zod, no import from shared/contracts. */
+export type SaleVariant = Readonly<{ variantId: string; productId: string; productName: string; variantAttributes: Readonly<Record<string, string>>; sku: string | null;
+  unitPrice: Money; available: number; volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: Money }>[]; imageUrl: string | null }>;
+export type SaleProduct = Readonly<{ productId: string; name: string; imageUrl: string | null; options: readonly Readonly<{ name: string; values: readonly string[] }>[]; variants: readonly SaleVariant[] }>;
+export type CodeMatch = Readonly<{ status: "sellable"; variant: SaleVariant }> | Readonly<{ status: "deactivated"; name: string }> | null;
+export type ChargedSale = Readonly<{ orderId: string; number: number; total: Money }>;
+export type VoucherOptions = "unavailable" | "sales_note_only" | "all";
+export type SaleVoucher =
+  | Readonly<{ kind: "none" }> | Readonly<{ kind: "sales_note" }>
+  | Readonly<{ kind: "consumer"; buyer: Readonly<{ documentType: string; documentNumber: string; name: string }> }>
+  | Readonly<{ kind: "business"; buyer: Readonly<{ taxId: string; legalName: string; address: string }> }>;
+export type VoucherIssue = Readonly<{ field: "documentType" | "documentNumber" | "name" | "taxId" | "legalName" | "address"; rule: "required" | "format" | "incomplete" | "buyer_required" }>;
+export type ChargeRefusal =
+  | Readonly<{ code: "TOTAL_CHANGED"; total: Money; lines: readonly Readonly<{ variantId: string; quantity: number; unitPrice: Money; subtotal: Money }>[] }>
+  | Readonly<{ code: "INSUFFICIENT_STOCK"; lines: readonly Readonly<{ variantId: string; available: number }>[] }>
+  | Readonly<{ code: "VARIANT_NOT_FOUND"; variantId: string }> | Readonly<{ code: "PAYMENT_METHOD_NOT_FOUND"; paymentMethodId: string }>
+  | Readonly<{ code: "INVALID_BUYER"; issues: readonly VoucherIssue[] }>
+  | Readonly<{ code: "PROFILE_INCOMPLETE" | "TOKEN_REFUSED" | "INVOICING_UNAVAILABLE" | "INVALID_SALE" | "PAYMENTS_DO_NOT_MATCH" | "REGISTER_CLOSED" | "SELLER_NOT_ACTIVE"
+      | "BRANCH_NOT_ALLOWED" | "SELLER_NOT_IN_BRANCH" | "ORDER_ALREADY_EXISTS" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA" }>;
+```
+
+These modules are moved from the web feature to `shared/`, use only those types, and turn their tests into `shared/*.test.mjs`, which CI already runs:
 
 | Module | From | Change |
 | --- | --- | --- |
 | `shared/in-store-sale-lines.ts` | `sale-state.ts`, `catalog-product.ts` | None |
 | `shared/in-store-payment-rows.ts` | Rows, `typedAmount`, `checkRows` of `charge-state.ts`; `cash-amounts.ts` | None |
-| `shared/in-store-charge.ts` | `Attempt`, `Sent`, `ChargeState`, `chargeReducer` of `charge-state.ts`; `VoucherOptions` of `voucher-check.ts`; `maxInStorePayments` | `newAttempt(newId)` requires its id generator: each platform has its own |
+| `shared/in-store-charge.ts` | `Attempt`, `Sent`, `ChargeState`, `chargeReducer` of `charge-state.ts`; `VoucherOutcome` of `issue-voucher.ts`; `maxInStorePayments` | `newAttempt(newId)` requires its id generator: each platform has its own |
 | `shared/in-store-voucher.ts` | `offeredKinds`, `voucherKindOf`, `prefilled`, `voucherRequestOf` and `rememberedKinds` of `voucher-state.ts` | The browser storage stays in core |
 | `shared/in-store-option-table.ts` | `option-table.ts` | None |
 | `shared/scan-queue.ts` | `createScanQueue` of `use-scanner.ts` | None |
 
 `prefilled` and `voucherRequestOf` take the customer as a structural type with the fields they read (`kind`, `name`, `document`, `lastBilling`), because web and mobile have their own customer drafts.
 
-New mobile types, each because no existing one fits. `ChargeRequest`, `ChargeRefusal` and `ChargedSaleJson` reach the domain through `shared/in-store-charge.ts`, because the inner layers of mobile may not import `shared/contracts`:
+New mobile types, each because no existing one fits. None names a request or an answer:
 
 ```ts
 /** in-store-sales/domain/kept-charge.ts — what verifies a charge and shows it again. */
 export type KeptCharge = Readonly<{
-  request: ChargeRequest;            // as sent: ids, seller, customer, items, payments, voucher
-  documentId: string;
-  sent: Omit<Sent, "at" | "voucher">; // total, change, customer name, whether a voucher was offered
-  sale: Readonly<{ lines: readonly SaleLine[]; rows: readonly PaymentRow[]; customer: DraftCustomer; seller: { id: string; name: string }; voucher: VoucherInput; branch: SaleBranchOption | null }>;
+  attempt: Attempt; shiftId: string;
+  sent: Omit<Sent, "at">;             // total, change, voucher, customer name, whether a voucher was offered
+  lines: readonly SaleLine[]; rows: readonly PaymentRow[]; voucher: VoucherInput; customer: DraftCustomer | null;
+  seller: Readonly<{ id: string; name: string }>; branch: Readonly<{ id: string; name: string }> | null;
 }>;
 
 /** in-store-sales/domain/frame-reads.ts — which code of the frame counts. */
@@ -146,10 +170,15 @@ export type FrameEvent = Readonly<{ type: "seen"; code: string; at: number }> | 
 export function frameStep(state: FrameState, event: FrameEvent): Readonly<{ state: FrameState; read: string | null }>;
 
 export type SettledCharge =
-  | Readonly<{ kind: "recorded"; sale: ChargedSaleJson; voucher: VoucherOutcome | "none" }>
+  | Readonly<{ kind: "recorded"; sale: ChargedSale; voucher: VoucherOutcome | "none" }>
   | Readonly<{ kind: "not_recorded" }> | Readonly<{ kind: "refused"; error: ChargeRefusal }>
-  | Readonly<{ kind: "unverified"; refusal: AccessRefusalCode | null }>;
+  | Readonly<{ kind: "not_sent" | "cannot_keep" }> | Readonly<{ kind: "unverified"; reason: "no_answer" | "no_access" }>;
 ```
+
+- `DraftCustomer` is the existing type of the orders domain. It is made of `CustomerDocument` and `OrderBilling`, which are not contract types.
+- `infrastructure/sale-api.ts` is, with the code client of task 6, the only file of the feature that knows the contracts: it builds the charge request from a `KeptCharge` and returns the types above.
+- `infrastructure/kept-charge-store.ts` validates what is stored with its own schema, `satisfies z.ZodType<KeptCharge>`. A contract change does not touch what phones have stored.
+- `cash-register/domain/register.ts` declares `RegisterState`, `ShiftSummary`, `ClosedShift` and `RegisterRefusal`, and `tickets/domain/ticket.ts` declares `Ticket = Readonly<{ fileName: string; pdfBase64: string }>`. Their API adapters map the contracts to them.
 
 `frameStep` uses two initial values, adjustable constants: a code counts after 250 ms as the only one seen, and it is out of the frame after 1,000 ms without being seen. Two labels with the same code in the frame are one code, since they name the same product.
 
@@ -223,11 +252,11 @@ No event or job is added. `tax_submission_queued` keeps being published by invoi
 
 | File | Change |
 | --- | --- |
-| `src/components/root-stack.tsx` | Adds `in-store-sale` and `cash-register`, above the tabs |
+| `src/components/root-stack.tsx` | Adds `in-store-sale` and `cash-register`, above the tabs (task 1) |
 | `src/app/in-store-sale/_layout.tsx` | Requires permission and feature; mounts `InStoreSaleProvider`, which holds lines, customer, seller, voucher, rows, charge and pending reads |
 | `src/app/in-store-sale/{index,charge,scan}.tsx`, `order/[id].tsx` | Sale and charged sale; charge; camera; order detail that returns to the charged sale |
 | `src/app/cash-register/_layout.tsx`, `index.tsx`, `close.tsx`, `shifts/index.tsx`, `shifts/[shiftId].tsx` | «Caja», closing and earlier shifts. `?branchId=` opens it from a sale, with the branch fixed |
-| `src/app/(tabs)/index.tsx` | The two rows, with `useFeature("in_store_sales")` and `useCan("orders.sell")` |
+| `src/app/(tabs)/index.tsx` | Draws `InStoreSaleHomeRow` and `CashRegisterHomeRow`, each in its feature's `presentation/home-row.tsx`, which decides with `useFeature("in_store_sales")` and `useCan("orders.sell")` whether it shows |
 | `src/features/users/presentation/use-can.tsx` | Adds `useFeature`, over the `features` that `/api/me` already answers |
 
 «Caja» opened from a sale is a screen pushed over it, so the sale stays mounted with everything it had. On focus, the sale reads the register again. On returning to the app the provider reads the register, places, methods, options and, for the lines and the catalog on screen, the units. A read that fails keeps what was there, except the register, which becomes «unavailable» and never «closed».
@@ -248,24 +277,39 @@ Each request has a timeout of 15 s, as on the web. An answer without a code, a 5
 
 ### 10.3 Charge
 
-`chargeSale(input, access, deps)`, with `deps` = `isOnline`, `keep`, `forget`, `send`, `readSale`, `requestVoucher`, `clock`, `wait`:
+`chargeSale(input, access, deps)`, with `deps` = `isOnline`, `readKept`, `keep`, `forget`, `send`, `readSale`, `requestVoucher`, `clock`, `wait`:
 
-1. Without connection: «not sent». Nothing is kept or sent.
-2. `keep` the charge. If it fails: `CANNOT_KEEP`, nothing is sent.
-3. `send`, with a timeout of 10 s.
-4. Settle: recorded, refused with its code, or in doubt. `ORDER_ALREADY_EXISTS` is settled by reading the sale.
-5. In doubt, `readSale` every 2 s until 10 s after sending, or after returning to the app. Only the code `ORDER_NOT_FOUND`, still there at the end, means not recorded. Any other failure at the end is «unverified».
-6. Recorded with a voucher: `requestVoucher` with the kept `documentId`. A lost answer is repeated once; lost again, it is `unknown`. A refusal is `failed`.
-7. `forget`, and then the sale is shown as charged.
+1. Without connection: «not sent». Nothing is kept or sent by this attempt.
+2. Note whether a charge was already kept: a refusal deletes it, so one still there means that an earlier sending of these ids had no answer.
+3. `keep` the charge. If it fails: `CANNOT_KEEP`, nothing is sent.
+4. `send`, with a timeout of 15 s, as the web's.
+5. Settle: recorded, refused with its code, or in doubt. A 5xx, a network failure, the timeout and an answer without a code are in doubt. `ORDER_ALREADY_EXISTS` is settled by reading the sale.
+6. In doubt, verify: `readSale` at once and every 2 s **until 10 s after the sending ended**, or after returning to the app. Found, it is recorded. Only the code `ORDER_NOT_FOUND` in the last read means not recorded; any other failure there is «unverified». Each read has a timeout of 5 s.
+7. Refused, and step 2 found nothing kept: `forget`. Refused, and step 2 found an earlier charge: `readSale` first. Found, it is recorded; not found, `forget`; unreadable, «unverified» and it stays kept.
+8. Recorded with a voucher: `requestVoucher` with the kept `documentId`. A lost answer is repeated once; lost again, it is `unknown`. A refusal is `failed`.
+9. `forget`, and then the sale is shown as charged.
+
+**Why the 10 s start when the sending ends.** Core does not stop when the phone gives up, and may record the sale a moment later. Counted from the sending, a request cut at 15 s would get one read. Counted from its end, it always gets the whole verification, about six reads. Core's transaction closes itself after 5 s and waits at most 2 s to start, so a request it had received has ended by then unless its previous reads were stuck. The reads before deleting, in step 7 and in `discardCharge`, cover that case.
+
+`discardCharge` does nothing without a kept charge. With one, it reads the sale once, with a timeout of 5 s:
+
+| Answer | Decision |
+| --- | --- |
+| Not found | `forget`; the sale is discarded |
+| Found | Steps 8 and 9: «Venta #1042 cobrada» instead of discarding it |
+| Unreadable or without connection | The sale leaves the screen and the charge stays kept, as when leaving in doubt. Inicio says it, and the next opening verifies it |
+
+Leaving with every product removed runs it too, without asking.
 
 | Situation | Decision |
 | --- | --- |
-| Refused, not sent or not recorded | Lines, rows and ids stay. Confirming again uses the same ids and overwrites the kept charge |
+| Refused by Yoyos | Nothing stays kept. Lines, rows and ids stay on screen while the app is open; closing it loses the sale |
+| Verified as not recorded | Lines, rows and ids stay, and the charge stays kept. Confirming again uses the same ids and overwrites it |
 | The register changed meanwhile | The new request carries the open `shiftId` of now, with the same ids |
-| Not recorded, but core finishes it later | The next confirmation gets `ORDER_ALREADY_EXISTS` and reads that sale |
+| Not recorded, but core finishes it later | Confirming again gets `ORDER_ALREADY_EXISTS`, or a refusal followed by its read; discarding reads it first. The three show that sale |
 | The seller leaves while in doubt | The request is abandoned and the charge stays kept |
-| Opening «Venta en tienda» with a kept charge | `resumeCharge` runs steps 5 to 7 before the catalog appears. Not recorded: the charge screen returns with everything it had |
-| Access lost | The verification answers a refusal: «unverified», and the charge stays kept |
+| Opening «Venta en tienda» with a kept charge | `resumeCharge` runs steps 6, 8 and 9 before the catalog appears, with the whole 10 s. Not recorded: the charge screen returns with everything it had |
+| Access lost | A refusal for the session, role or feature is settled as in step 7. With an earlier charge kept, its read is refused too: «unverified», and it stays kept |
 | `forget` fails | The sale is shown as charged. The next opening verifies it again: same sale, same document |
 
 Inicio shows «Tienes un cobro por revisar.» from a small store that says whether the signed-in account has a head; `keep` and `forget` update it.
@@ -274,13 +318,12 @@ Inicio shows «Tienes un cobro por revisar.» from a small store that says wheth
 
 - **View:** `CameraView` mounted only while `scan` has the focus, the app is active and permission is granted. Types: `qr`, `ean13`, `ean8`, `upc_a`, `upc_e`, `code128`, `code39`, `code93`, `itf14`.
 - **Inside the frame:** the center of the code's `bounds` falls inside the frame drawn on screen. A code outside does not count for «Apunta a un solo código.» either.
-- **Value:** `raw` when the platform gives it, because Android's `data` is a text formatted for people; otherwise `data`.
-- **Rule:** every code goes to `frameStep`, with a tick every 100 ms while there are codes in view. A `read` enters `createScanQueue`, which looks codes up one at a time and applies them in order.
+- **Value:** `raw` when the platform gives it, because Android's `data` is a text formatted for people. Android sends the text `"null"` when there is no raw value, so that text and an absent `raw` both fall back to `data`.
+- **Rule:** every code goes to `frameStep`, with a tick every 100 ms while there are codes in view. A `read` enters `createScanQueue`, which looks codes up one at a time and applies them in order. Two different codes reported within the 250 ms of confirmation count neither, and `several` shows «Apunta a un solo código.» until only one is reported.
 - **Lookup:** `lookUpScannedCode` asks `/codes`. For `upc_a` and `ean13`, an unknown 12-digit code is asked again with a leading zero, and an unknown 13-digit one starting with zero, without it. Over 100 characters it is unknown without asking.
 - **Applying:** sold out (`available` 0 or less) adds nothing. Otherwise the `add` action of the shared lines, with its limits.
 - **Pending reads:** the provider counts them. **Cobrar** waits for zero, and a read that added nothing after leaving the camera cancels that **Cobrar**.
 - **Permission:** `useCameraPermissions`; `canAskAgain` separates asking again from `Linking.openSettings()`. It is read again on returning to the app.
-- **Patch:** `apps/mobile/patches/expo-camera@57.0.6.patch` replaces `barcodes.first()` with one `onComplete` per code. The version in `package.json` is exact, so an upgrade fails on install until the patch is checked again.
 - **Permission text (iOS):** `expo-camera` and `expo-image-picker` write the same key, so both plugins get one text that covers photos and codes. Microphone and audio recording stay off.
 
 ### 10.5 Ticket
@@ -296,7 +339,7 @@ Inicio shows «Tienes un cobro por revisar.» from a small store that says wheth
 
 ### 10.6 Leaving without losing
 
-One `LeaveGuardProvider` in `src/components/leave-guard.tsx`. A screen registers `{ title, description, confirmLabel, cancelLabel, onLeave }` while it has something to lose. `usePreventRemove` uses it for the back button and gesture, and `notice-opener.tsx` asks it after its two current drafts. The sale registers the discard question or, with a charge in doubt, the one of an unconfirmed charge; **Registrar gasto** and **Cerrar caja** register «¿Descartar cambios?». The product and order guards do not change.
+One `LeaveGuardProvider` in `src/components/leave-guard.tsx`, created in task 1 because «Caja» and the sale use it in parallel. A screen registers `{ title, description, confirmLabel, cancelLabel, onLeave }` while it has something to lose. `usePreventRemove` uses it for the back button and gesture, and `notice-opener.tsx` asks it after its two current drafts. The sale registers the discard question or, with a charge in doubt, the one of an unconfirmed charge; **Registrar gasto** and **Cerrar caja** register «¿Descartar cambios?». The product and order guards do not change.
 
 ## 11. Transactions and concurrency
 
@@ -314,7 +357,7 @@ No transaction changes. What makes each repetition safe:
 ## 12. Code organization
 
 ```text
-shared/                       in-store-sale-lines · in-store-payment-rows · in-store-charge · in-store-voucher · in-store-option-table · scan-queue
+shared/                       in-store-sale (types) · in-store-sale-lines · in-store-payment-rows · in-store-charge · in-store-voucher · in-store-option-table · scan-queue
 shared/contracts/             in-store-sales · cash-register · order-in-store · order-ticket
 apps/core/src/features/
   in-store-sales/application/issue-in-store-voucher.ts
@@ -322,12 +365,12 @@ apps/core/src/features/
   in-store-sales/presentation/ticket-api-route.ts                  mounted under /api/orders
   cash-register/presentation/{api-routes.ts, register-json.ts}     refusal details and statuses, shared with the web routes
 apps/mobile/src/features/
-  in-store-sales/{domain,application,infrastructure,presentation}, composition.ts
+  in-store-sales/{domain,application,infrastructure,presentation}, composition.ts, scan-composition.ts
   cash-register/{application,infrastructure,presentation}, composition.ts, ui-composition.ts
   tickets/{application,infrastructure,presentation}, composition.ts, ui-composition.ts
 ```
 
-The mapping and status tables now inside the web routes move to `sale-json.ts` and `register-json.ts`; web routes and API routes call them, each with its envelope. `app.ts` mounts the routers after `requireApiCompany` and adds both prefixes to `no-store` and to the list with field errors. Mobile texts go in one `translations.ts` per feature, added to `src/i18n.ts`, in Spanish and Portuguese.
+The mapping and status tables now inside the web routes move to `sale-json.ts` and `register-json.ts`; web routes and API routes call them, each with its envelope. `app.ts` mounts the routers after `requireApiCompany` and adds both prefixes to `no-store` and to the list with field errors. Mobile texts go in one `translations.ts` per feature, plus `in-store-sales/presentation/scan-translations.ts`, all added to `src/i18n.ts`, in Spanish and Portuguese.
 
 ## 13. Observability
 
@@ -370,9 +413,15 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 - `test("without connection nothing is kept or sent")`
 - `test("a charge that cannot be kept is not sent")`
 - `test("a lost answer ends as recorded when the sale is found")`
-- `test("only not found until the end means not recorded")`
+- `test("only not found in the last read means not recorded")`
+- `test("a sending cut by its timeout is still verified for ten seconds")`
+- `test("a sale recorded while it is verified ends as charged")`
 - `test("the kept charge is deleted after its voucher ends, whatever the outcome")`
-- `test("a refused charge keeps its ids and is overwritten on confirming again")`
+- `test("a refused charge is deleted from the phone and keeps its ids on screen")`
+- `test("a refusal after a lost answer reads the sale before deleting it")`
+- `test("discarding after a lost answer shows the sale when it was recorded")`
+- `test("discarding without connection leaves the charge kept")`
+- `test("a sale not recorded keeps its ids and is overwritten on confirming again")`
 - `test("a resumed charge requests its voucher with the kept document id")`
 - `test("a hundred lines are kept in parts and read back equal")`
 - `test("a write cut in the middle leaves the previous charge readable")`
@@ -380,7 +429,9 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 - `test("unreadable parts still verify the sale by its id")`
 - `test("a code in view for ten seconds counts once")`
 - `test("a code out of view for more than a second counts again")`
-- `test("two codes in the frame count none until one leaves")`
+- `test("two codes read at the same moment count none until only one is read")`
+- `test("a raw value of null falls back to the data")`
+- `test("a code that could not be looked up adds nothing and is not repeated by itself")`
 - `test("a UPC is asked with its leading zero only when it is unknown")`
 - `test("a cancelled ticket opens nothing")`
 - `test("closing the print screen is not a failure")`
@@ -393,18 +444,26 @@ Titles; each task writes its own. Mobile has no E2E and the web's happy path alr
 - `test("short stock returns to the sale and marks the line")`
 - `test("leaving a sale with products asks first")`
 - `test("a notice during an unanswered charge asks the question of the charge")`
+- `test("a pending read holds the charge until it is resolved")`
+- `test("a read that added nothing cancels the waiting charge")`
+- `test("a read never changes a total already shown in the charge")`
+- `test("changing the branch reads its register and units and keeps the lines")`
+- `test("leaving a closing with a counted amount asks first")`
+- `test("earlier shifts load twenty more and are only for who may void")`
 - `test("the expected cash that changed keeps the counted amount")`
 - `test("a register that cannot be read is not shown as closed")`
 - `test("an in-store order offers its ticket and the copy link")`
-- `test("home shows the rows with the feature and the permission")`
+- `test("home shows the row of the register with the feature and the permission")`
+- `test("home shows the row of the sale with the feature and the permission")`
+- `test("a notice asks the guard of the open screen")`
 
 **Manual, on an Android phone or emulator with the new APK:** criteria 13, 15, 20–24, 26, 37–39 and 43; reading an EAN-13, a UPC-A, a Code 128 and a Yoyos label; whether the share sheet offers printing; light and dark; Portuguese. The camera and a real printer need a physical phone. iPhone behavior of the camera, print and share is not checked, because the app is delivered only as an Android APK today.
 
 ## 15. Limits and checks during implementation
 
-- **First step of task 6:** build the app with the patched `expo-camera` and see two codes of one image arrive. If it cannot be compiled from source, the task stops and says so; the frame rule is not weakened.
-- Initial values, all constants in one place per feature: 250 ms, 1,000 ms and 100 ms of the frame; 10 s and 2 s of the verification; 15 s of the other requests; 1,900 bytes per part.
+- Initial values, all constants in one place per feature: 250 ms, 1,000 ms and 100 ms of the frame; 15 s of every request, 5 s of each read of the sale, 10 s and 2 s of the verification; 1,900 bytes per part.
 - A code the camera cannot focus for more than 1 s while in view counts again. Accepted: the card shows the units with **−**.
+- A sale that core records after the whole verification and also after the read before deleting is seen only in «Pedidos». It needs a request stuck in core for more than 10 s; closing that gap would need core to cancel an order id, which is not worth it now.
 - `POST` bodies stay within the 100 kB of the API: 100 lines take about 10 kB.
 - Web screens and page routes: same requests, same answers. Their current tests pass without changing what they expect.
 - Before merging: the installed app of version 1.1 opens an in-store sale from «Pedidos» against the new core.
@@ -418,18 +477,31 @@ Six tasks in three waves.
 
 | Wave | Tasks | Starts when |
 | --- | --- | --- |
-| 1 | 1. API, contracts and shared logic | Now |
+| 1 | 1. API, contracts, shared logic and base of the app | Now |
 | 2 | 2. «Caja» · 3. Ticket · 4. Building the sale | Task 1 is merged; the three run in parallel |
 | 3 | 5. Charging and recovering · 6. Scanning | Tasks 2, 3 and 4 are merged for 5; task 4 for 6. They run in parallel |
 
-**Why not fewer:** task 1 frees the three of wave 2. «Caja», the ticket and the sale are different folders and flows, and together would pass 3,500 lines. Building the sale and charging it are one screen flow of about 2,900 lines, so it is split where the money starts. Scanning is a native integration with its own risk and runs beside the charge.
+**Why not fewer:** task 1 frees the three of wave 2. «Caja», the ticket and the sale are different folders and flows, and together would pass 3,300 lines. Building the sale and charging it are one screen flow of about 2,900 lines, so it is split where the money starts. Scanning is a native integration and runs beside the charge.
 
-**Shared files:** `src/i18n.ts`, `(tabs)/index.tsx`, `root-stack.tsx` and `app.config.js` are touched by more than one task, in separate lines. Only tasks 3 and 6 change `package.json`, in different waves.
+**No parallel tasks modify the same file.** What two of them would share is created before, by the task both depend on:
 
-### Task 1. The app can sell and run the register through the API
+| Shared point | Created by | Then only changed by |
+| --- | --- | --- |
+| `src/i18n.ts`, with the four new text files registered while still empty | 1 | Nobody; each task fills its own text file |
+| `root-stack.tsx`, `(tabs)/index.tsx`, `notice-opener.tsx`, `useFeature`, `LeaveGuardProvider` | 1 | Nobody |
+| `src/app/_layout.tsx` | 1, with the provider | 3, one line that empties the `tickets` folder at start |
+| `cash-register/presentation/home-row.tsx`, `src/app/cash-register/{_layout,index}.tsx`, `cash-register/presentation/translations.ts` | 1, as an empty row and a redirect to Inicio | 2 |
+| `in-store-sales/presentation/home-row.tsx`, `src/app/in-store-sale/{_layout,index}.tsx`, `in-store-sales/presentation/translations.ts` | 1, the same | 4, and then 5 |
+| `tickets/presentation/translations.ts` | 1, empty | 3 |
+| `in-store-sales/presentation/scan-translations.ts` | 1, empty | 6 |
+| `in-store-sales/presentation/scan-button.tsx`, drawn by the search bar | 4, drawing nothing | 6 |
+| Provider, sale screen and `composition.ts` of `in-store-sales` | 4, with the reads complete: `beginRead`, `endRead`, `addRead`, and `requestCharge` that waits for them | 5; task 6 only calls them and has its own `scan-composition.ts` |
+| `apps/mobile/package.json` and its lockfile | — | 3 in wave 2, 6 in wave 3 |
 
-- **Scope:** sections 5 (core), 6, 8 and 13. Contracts, shared logic with its tests, routers, voucher use case, scanned code lookup, in-store mark, ticket route. The web imports from the new places.
-- **Out of scope:** any mobile file; any change in what the web shows or sends.
+### Task 1. The app can sell and run the register through the API, and has where to put it
+
+- **Scope:** sections 5 (core), 6, 8 and 13. Contracts and types, shared logic with its tests, routers, voucher use case, scanned code lookup, in-store mark, ticket route. The web imports from the new places. The base of the app of the table above: `useFeature`, `LeaveGuardProvider` with the notice opener, registered routes, rows and texts still empty. The move of the pure logic is a commit of its own, without other changes.
+- **Out of scope:** anything the seller sees in the app; any change in what the web shows or sends.
 - **Acceptance criteria:**
   - With an open shift, `POST /api/in-store-sales` for S/ 94.00 answers 201 with its number; the order is paid, delivered and in the shift; repeating it answers 409 `ORDER_ALREADY_EXISTS` and there is one order.
   - Two voucher requests with the same `documentId` leave one boleta with one number.
@@ -437,20 +509,21 @@ Six tasks in three waves.
   - Without `x-order-in-store`, the aggregate of an in-store sale is identical to today's.
   - An «Almacenero» gets 403 in the fifteen routes; a seller, in the shift list and in voiding an expense.
   - The tests of the web's «Venta en tienda» and «Caja» pass with only their imports changed.
-- **Tests:** core unit and integration of section 14, and the moved ones.
-- **Files:** modifies `apps/core/src/app.ts`, `in-store-sales/{composition.ts,presentation/*}`, `cash-register/{composition.ts,presentation/*}`, `products/{composition.ts,infrastructure/order-stock.ts}`, `orders/presentation/{order-json,api-routes,order-delivery-routes,order-items-routes,order-review-routes,message-undo-routes}.ts`, `app/routes/order-detail.tsx` (passes `inStore: false`), the eight web routes, `shared/contracts/{orders,registration}.ts`, `route-permissions.integration.test.ts`; creates the files of section 12 in `shared/` and `apps/core`. Pattern: `dispatch-labels/presentation/api-routes.ts`.
-- **Expected size:** about 1,400 lines, plus some 700 moved.
+  - Inicio looks as today, with the feature on or off. A notice tapped with a guard registered asks its question; without one, it asks only for the two current drafts.
+- **Tests:** core unit and integration of section 14, the moved ones, and the notice with a guard.
+- **Files:** modifies `apps/core/src/app.ts`, `in-store-sales/{composition.ts,presentation/*}`, `cash-register/{composition.ts,presentation/*}`, `products/{composition.ts,infrastructure/order-stock.ts}`, `orders/presentation/{order-json,api-routes,order-delivery-routes,order-items-routes,order-review-routes,message-undo-routes}.ts`, `app/routes/order-detail.tsx` (passes `inStore: false`), the eight web routes, `shared/contracts/{orders,registration}.ts`, `route-permissions.integration.test.ts`; and the six mobile files of the first two rows of the table; creates the files of section 12 in `shared/` and `apps/core`, `src/components/leave-guard.tsx` and the empty mobile files of the table. Pattern: `dispatch-labels/presentation/api-routes.ts` and `orders/presentation/order-draft-guard.tsx`.
+- **Expected size:** about 1,600 lines, plus some 700 moved without changes. The base of the app is some 200 of them: too little for a task of its own, and wave 2 needs both halves.
 - **Review:** own — money, permissions, voucher idempotency and the web–mobile contract.
 - **Depends on:** nothing.
 
 ### Task 2. The seller runs «Caja» in the app
 
-- **Scope:** 10.2, `LeaveGuardProvider` with its use in `notice-opener.tsx` (10.6), `useFeature`, the «Caja» row in Inicio, opening, summary, expenses, voiding, closing, earlier shifts. `ui-composition.ts` exports `OpenRegisterForm` and the register read for task 5.
+- **Scope:** 10.2, the «Caja» row in Inicio, its two guards (10.6), opening, summary, expenses, voiding, closing, earlier shifts. `ui-composition.ts` exports `OpenRegisterForm` and the register read for task 5.
 - **Out of scope:** the sale screen; the row «Venta en tienda».
 - **Acceptance criteria:** 28 to 33, 35 and 36; 1 for the «Caja» row; opened with `?branchId=`, the branch cannot be changed.
-- **Tests:** the expense, expected cash, unreadable register and home titles of section 14.
-- **Files:** creates `src/features/cash-register/**`, `src/app/cash-register/**`, `src/components/leave-guard.tsx`; modifies `src/composition/notice-opener.tsx`, `src/app/_layout.tsx`, `src/app/(tabs)/index.tsx`, `src/components/root-stack.tsx`, `src/features/users/presentation/use-can.tsx`, `src/i18n.ts`. Pattern: `products/presentation` for the stock movements list and its infrastructure for the client.
-- **Expected size:** about 1,500 lines.
+- **Tests:** the expense, expected cash, unreadable register, leaving a closing, earlier shifts and home row of the register titles.
+- **Files:** only `src/features/cash-register/**` and `src/app/cash-register/**`, creating them or filling what task 1 left empty. Pattern: `products/presentation` for the stock movements list and its infrastructure for the client.
+- **Expected size:** about 1,350 lines.
 - **Review:** own — cash amounts and repeated writes.
 - **Depends on:** 1.
 
@@ -460,30 +533,30 @@ Six tasks in three waves.
 - **Out of scope:** the charged sale, which task 5 connects; the label printing.
 - **Acceptance criteria:** 38, 39, 41, 42 and 44; 37 from the order detail; a WhatsApp order keeps its two buttons.
 - **Tests:** the cancelled ticket, closed print screen and in-store order titles.
-- **Files:** creates `src/features/tickets/**`; modifies `orders/infrastructure/order-api.ts`, `orders/presentation/{order-detail-screen.tsx,order-detail-bar.ts,order-detail-link-actions.tsx}`, `apps/mobile/{package.json,app.json}`, `src/i18n.ts`. Pattern: `printing/infrastructure/temporary-documents.ts`.
+- **Files:** creates `src/features/tickets/**`; modifies `orders/infrastructure/order-api.ts`, `orders/presentation/{order-detail-screen.tsx,order-detail-bar.ts,order-detail-link-actions.tsx}`, `src/app/_layout.tsx` (one line), `apps/mobile/{package.json,app.json}` and the lockfile. Pattern: `printing/infrastructure/temporary-documents.ts`.
 - **Expected size:** about 600 lines.
 - **Review:** own — it reads the new contract and hands a private file to other apps.
 - **Depends on:** 1.
 
 ### Task 4. The seller builds a sale in the app
 
-- **Scope:** 10.1 for the sale: provider, catalog in parts, search, categories, sizes and colors, lines, **Ver venta**, seller, customer, branch, notices without methods, reading again on return, leaving with products, the row «Venta en tienda». **Cobrar** calls `requestCharge()` of the provider, which waits for pending reads and in this task ends there. The provider holds the pending reads that task 6 feeds.
+- **Scope:** 10.1 for the sale: provider, catalog in parts, search, categories, sizes and colors, lines, **Ver venta**, seller, customer, branch, notices without methods, reading again on return, leaving with products, the row «Venta en tienda». **Cobrar** calls `requestCharge()` of the provider, which waits for the pending reads, tested here with simulated ones; in this task a granted request opens nothing. The guard of a sale with products (10.6).
 - **Out of scope:** opening the register, charging, camera.
-- **Acceptance criteria:** 4, 5, 6 and 14; 15 for the sizes sheet and leaving; 17 for the branch line; 19 for the notice; 1 for its row.
-- **Tests:** leaving with products, and home with its row.
-- **Files:** creates `src/features/in-store-sales/**` except the charge and scan files, `src/app/in-store-sale/{_layout,index}.tsx`; modifies `src/app/(tabs)/index.tsx`, `src/components/root-stack.tsx`, `src/i18n.ts`. For leaving it uses only `usePreventRemove`; task 5 connects it to `LeaveGuardProvider`, which arrives in parallel. Pattern: `orders/presentation/new-order-screen.tsx` and the web's `sale-catalog.tsx`.
+- **Acceptance criteria:** 4, 5, 6 and 16; 14 without a charge; 15 for the sizes sheet and leaving; 17 for the branch line and its units; 19 for the notice; 1 for its row.
+- **Tests:** leaving with products, the home row of the sale, changing the branch, and the three titles of reads and charge.
+- **Files:** only `src/features/in-store-sales/**`, except the charge and scan files, and `src/app/in-store-sale/{_layout,index}.tsx`. Pattern: `orders/presentation/new-order-screen.tsx` and the web's `sale-catalog.tsx`.
 - **Expected size:** about 1,400 lines.
-- **Review:** final.
+- **Review:** own — totals and volume prices, units, permission and branch, and the first use of the sale contract.
 - **Depends on:** 1.
 - **Implementation notes:** on returning to the app, read the units again in one `GET /stock` with the distinct variants of the lines and of the products visible on screen, not of every part loaded, and split only above 200 ids. Draw the catalog in a virtualized two-column list, ask for the next part once at a time, and wait 250 ms after typing before searching, as the web does, aborting the previous search.
 
 ### Task 5. The seller charges, and no charge is lost or repeated
 
-- **Scope:** 10.3, section 7 on the phone, charge screen with rows, cash and vouchers, charged sale with its ticket and **Ver pedido**, opening form over the sale, link to «Caja», guard of the sale and of the charge in doubt, notice in Inicio.
+- **Scope:** 10.3, section 7 on the phone, charge screen with rows, cash and vouchers, charged sale with its ticket and **Ver pedido**, opening form over the sale, link to «Caja», guard of the charge in doubt, notice in Inicio.
 - **Out of scope:** camera; discounts.
-- **Acceptance criteria:** 2, 3, 7 to 13, 16, 18, 34, 40, 43 and 47; 15 for the charge; 17 for the charge title; 19 for charging.
-- **Tests:** the charge, kept charge and resumed charge titles; the screens of change, closed register, short stock and notice.
-- **Files:** creates `src/features/in-store-sales/{domain/kept-charge,application/charge-sale,application/resume-charge,infrastructure/kept-charge-store}.ts` and its charge screens, `src/app/in-store-sale/{charge.tsx,order/[id].tsx}`; modifies the provider and screen of task 4, `src/app/(tabs)/index.tsx`. Pattern: `orders/infrastructure/pending-addition-store.ts`.
+- **Acceptance criteria:** 2, 3, 7 to 13, 18, 34, 40, 43 and 47; 14 after a refusal; 15 for the charge; 17 for the charge title and its register; 19 for charging; 37 to 39 from the charged sale.
+- **Tests:** the charge, refusal, discard, kept charge and resumed charge titles; the screens of change, closed register, short stock and notice during an unanswered charge.
+- **Files:** creates `src/features/in-store-sales/{domain/kept-charge,application/charge-sale,application/resume-charge,infrastructure/kept-charge-store}.ts` and its charge screens, `src/app/in-store-sale/{charge.tsx,order/[id].tsx}`; modifies the provider, screen, `composition.ts`, `translations.ts`, `home-row.tsx` and `infrastructure/sale-api.ts` of task 4. Pattern: `orders/infrastructure/pending-addition-store.ts`.
 - **Expected size:** about 1,500 lines.
 - **Review:** own — money, idempotency and data kept on the phone.
 - **Depends on:** 2, 3 and 4.
@@ -491,13 +564,13 @@ Six tasks in three waves.
 
 ### Task 6. The seller scans products with the camera
 
-- **Scope:** 10.4, the patch and its build from source, `expo-haptics`, permission text, scan button in the sale.
+- **Scope:** 10.4, `expo-camera` and `expo-haptics`, permission text, scan button in the sale.
 - **Out of scope:** Bluetooth readers, flashlight, sounds.
-- **Acceptance criteria:** 20 to 27.
-- **Tests:** the code in view, out of view, two codes and UPC titles.
-- **Files:** creates `patches/expo-camera@57.0.6.patch`, `src/features/in-store-sales/{domain/frame-reads,application/look-up-scanned-code}.ts` and its scan screen, `src/app/in-store-sale/scan.tsx`; modifies `apps/mobile/{package.json,pnpm-workspace.yaml,app.config.js}` and the search bar of task 4. Pattern: the web's `use-scanner.ts` for the queue.
-- **Expected size:** about 800 lines.
-- **Review:** own — native integration with a patched library, and a wrong read charges another product.
+- **Acceptance criteria:** 20 to 27; 15 for the camera.
+- **Tests:** the code in view, out of view, two codes, raw value, failed lookup and UPC titles.
+- **Files:** creates `src/features/in-store-sales/{domain/frame-reads,application/look-up-scanned-code}.ts` its code client, its scan screen and `scan-composition.ts`, and `src/app/in-store-sale/scan.tsx`; modifies `scan-button.tsx`, `scan-translations.ts`, `apps/mobile/{package.json,app.config.js}` and the lockfile. Pattern: the web's `use-scanner.ts` for the queue.
+- **Expected size:** about 750 lines.
+- **Review:** own — native integration, and a wrong read charges another product.
 - **Depends on:** 4.
 - **Implementation notes:** the camera reports a code on almost every frame, and a tick runs every 100 ms. Keep `FrameState` in a ref and render only when a code is read or the «Apunta a un solo código.» state changes; stop the tick when no code is in view.
 
@@ -511,12 +584,13 @@ On the integration branch with the APK of all tasks: criteria 45 and 46 on every
 
 **Decided unless objected**
 
-1. The camera uses `expo-camera` with a small patch on Android. Each Expo upgrade must check the patch again; the alternative was four native packages more.
+1. The camera uses `expo-camera` as published, without a patch. With two labels in view the phone may read one of them, and the card shows it.
 2. A new APK is needed, as version 1.2 (13).
-3. A refused charge stays kept on the phone until it is charged or discarded. If the app is closed after a refusal, the sale comes back instead of being lost, and Inicio says there is a charge to review.
+3. A charge refused by Yoyos is deleted from the phone. The sale stays on screen while the app is open.
 4. The logs of a charge and of a closing say whether they came from the web or the app, to check the product's hypothesis. The order does not store it.
 5. The PDF shared with another app stays in Yoyos's private folder until the next ticket or the next start, because the other app may still be reading it.
 6. Two labels of the same product in the frame count as one code.
 7. A cancelled in-store sale keeps its ticket button, as on the web.
+8. Discarding a sale whose charge had no answer reads it once more. If it was recorded it is shown as charged; if it cannot be read, it stays to be reviewed.
 
 **Deferred with risk, already accepted in the product definition:** a failed or unknown voucher is resolved only on the web; a sale not charged is lost if the phone closes the app; a kept charge stays unverified while the person has no access.

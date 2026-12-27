@@ -1,6 +1,6 @@
 # In-store sale and register on the mobile app: product definition
 
-**Status:** definition ready to implement, 2026-12-26. The product review gate approved it and answered the three questions; the founder confirms them in the pull request. Todoist task `6jGGQwvQFCw37cm3`, with the scope the founder decided that day. The web already has «Venta en tienda» (PR #732) and «Caja». This document complements [In-store sale and cash register](../cash-register.md), which stays the source of every rule of the register, stock, prices, payments, vouchers, permissions and unconfirmed sales. Only what the app does differently, or what its platform adds, is written here: what this document does not mention works as that one says.
+**Status:** definition ready to implement, 2026-12-26. The product review gate approved it and answered three questions, and the design review gate two more; the founder confirms them in the pull request. Todoist task `6jGGQwvQFCw37cm3`, with the scope the founder decided that day. The web already has «Venta en tienda» (PR #732) and «Caja». This document complements [In-store sale and cash register](../cash-register.md), which stays the source of every rule of the register, stock, prices, payments, vouchers, permissions and unconfirmed sales. Only what the app does differently, or what its platform adds, is written here: what this document does not mention works as that one says.
 
 ## Problem and situation
 
@@ -120,7 +120,7 @@ It follows [Scanning](../cash-register.md#scanning): the product added is the on
 | --- | --- |
 | Opening | Only with the scan button of the sale, with the register open. The camera is off everywhere else: there is no way to scan in the charge, in «Caja» or with a sheet open |
 | Leaving | **Listo**, the back button or the gesture. All return to the sale with what was added; none discards it |
-| What is read | Only a code inside the frame. With two or more codes inside, nothing is added and it says «Apunta a un solo código.», because the neighbor's label would be charged |
+| What is read | The camera adds the code it reads inside the frame, one at a time, and always shows it on the card, where **−** removes it. If it reads two different codes in the frame at the same moment, it adds neither and says «Apunta a un solo código.» until it reads only one. With two labels in view the phone may read only one of them; that one is added and shown on the card |
 | Confirming a read | The phone vibrates briefly and the card shows the photo or initial, name, size and color, price and units of that product in the sale, with **−** and **+**. A wrong read is corrected there, without closing the camera |
 | Several products in a row | The camera stays open. Each read counts, in order, also while the previous one is being looked up |
 | The same code still in view | Counts once. It counts again after being out of the frame for 1 s (initial value, adjustable). For five equal units, **+** is faster |
@@ -178,7 +178,7 @@ The label printing the app already has does not fit: it speaks directly to one b
 | Leaving **Registrar gasto** or **Cerrar caja** with something typed | The app's existing question, «¿Descartar cambios?», with **Descartar** and **Seguir editando**; also on tapping a notice. With nothing typed it leaves without asking |
 | Tapping a notice during a sale | The same question before opening the chat or order. While a charge is unanswered, the question of an unconfirmed charge |
 | App in the background | The sale stays as it was, and so does what was typed in «Caja». On returning, the register, the branches and the payment methods are read again, and the units in view too |
-| App closed without charging | The sale is lost, as in «Nueva venta»: there are no recoverable drafts. The phone itself may close an app left in the background when it needs memory, and it counts the same: accepted limit |
+| App closed without charging, or after a refused charge | The sale is lost, as in «Nueva venta»: there are no recoverable drafts. The phone itself may close an app left in the background when it needs memory, and it counts the same: accepted limit |
 | Connection | Needed for the catalog, scanning, charging and everything in «Caja», and preparing a ticket. A sale already built stays on screen and can be edited without it |
 | Never queued | A sale, an expense or a closing is not kept to be sent later, unlike «Nueva venta». Reason: the goods or the cash leave at once, so the register and the stock must answer then |
 | One at a time | A double tap sends one. Repeating a charge, an opening or an expense uses the same identity, so it is never recorded twice |
@@ -240,7 +240,7 @@ The table [Who can do what](../cash-register.md#who-can-do-what) applies unchang
 ## Information that is kept
 
 - **On the phone, only until a charge ends:** what is needed to verify it and show it again, that is, products, customer, seller, payments, amount received and voucher data. It is kept protected, for that person in that business; another account on the same phone does not see it. The app never charges it by itself.
-- **When that charge ends, and what was kept is deleted:** the sale is recorded and the request of its voucher ended, whether issued, failed or unknown; or the sale was recorded without voucher; or the seller discards a sale that was not recorded. From then on Inicio says nothing, the next sale can start and the voucher is never requested again: a failed or unknown one is resolved on the web. It is the same with the app open or after closing it.
+- **When that charge ends, and what was kept is deleted:** the sale is recorded and the request of its voucher ended, whether issued, failed or unknown; or the sale was recorded without voucher; or Yoyos refuses the charge; or the seller discards a sale that was not recorded. After a refusal the sale stays on screen with its payments and the same identity while the app is open. A charge without an answer, or found not recorded after a lost answer, stays kept. From then on Inicio says nothing, the next sale can start and the voucher is never requested again: a failed or unknown one is resolved on the web. It is the same with the app open or after closing it.
 - **The voucher is requested once per sale,** always with the identity created before charging. It is repeated only when its answer was lost or the app was closed before it ended, and with that identity Yoyos answers the same voucher instead of issuing a second one.
 - **On the phone, as a preference:** the branch and the last voucher used.
 - **On the phone, for a moment:** the ticket's file, private to the app and deleted when it is no longer needed. It is not saved to the gallery. The copy printed or sent belongs to whoever received it.
@@ -314,7 +314,7 @@ The voucher texts exist for nota de venta, boleta and factura.
 11. Without connection, **Confirmar cobro** records nothing, keeps the sale and payments and leaves nothing waiting to be sent; with the connection back, confirming creates one order.
 12. If the answer is lost after the sale was recorded, the app ends with its number and there is one order. If it was not recorded, confirming again creates one order.
 13. If the app is closed right after **Confirmar cobro** and opened again, Inicio says «Tienes un cobro por revisar.»; opening «Venta en tienda» shows the charged sale when it was recorded, or the same charge when it was not, and there is never more than one order or voucher. Afterwards Inicio no longer says it.
-14. Going to WhatsApp and back with three products keeps them, unless the phone closed the app meanwhile. Closed before charging, by the person or by the phone, the sale starts empty.
+14. Going to WhatsApp and back with three products keeps them, unless the phone closed the app meanwhile. Closed before charging or after a refused charge, by the person or by the phone, the sale starts empty and Inicio says nothing.
 15. The back gesture closes the sizes sheet and the camera, returns from the charge to the sale with its payments, and asks before leaving a sale with products.
 16. Tapping a notice with products in the sale asks before leaving; **Seguir vendiendo** keeps everything.
 17. With branches on, a seller of Miraflores and Surco sees and changes the branch; the charge says «Cobrar en Miraflores» and uses that register and stock.
@@ -327,7 +327,7 @@ The voucher texts exist for nota de venta, boleta and factura.
 21. Holding the camera on one code for 10 s adds one unit. Moving away for more than 1 s and pointing again adds the second.
 22. Reading three different products in a row adds the three, and **Listo** returns to a sale with three products.
 23. With the code «ABC-10» read and only «ABC-100» existing, nothing is added and «No existe un producto con el código ABC-10.» is shown. A deactivated and a sold-out one add nothing and say why.
-24. With two codes inside the frame nothing is added until only one is.
+24. With two codes inside the frame, no product is added without showing it on the card. When the phone reads both at the same moment, neither is added and «Apunta a un solo código.» appears.
 25. Without connection, reading a code adds nothing and says it could not be looked up; nothing appears later by itself.
 26. The first tap on the scan button asks for the permission. Denied, the screen explains it and offers to ask again; denied for good, it offers the phone's settings; returning with it allowed starts the camera. The sale is intact in every case.
 27. In the charge and in «Caja» there is no way to scan, and a code read before **Cobrar** never changes a total already shown in the charge.
@@ -386,6 +386,8 @@ The founder confirms them in the pull request. No question remains open.
 | The app is closed in the middle of a charge | The phone keeps that one sale until the charge ends, and verifies it on returning | Product reviewer | Otherwise a customer can be charged twice and the stock taken twice. Keeping one sale only until it is resolved is the minimum | Keeping nothing, as on the web, and looking in Pedidos |
 | Vouchers offered when charging | The same as the web: nota de venta, boleta, factura and none | Product reviewer | The customer is at the counter; sending them to another device for a boleta defeats the goal | Only nota de venta and none |
 | The camera and the QR of Yoyos labels | It reads it, only in the app | Product reviewer | It is the only code on those labels and names one exact variant, so it adds no ambiguity | Only codes equal to the SKU |
+| Two labels in view of the camera | It adds the code it reads, always shown on the card with **−**. Read at the same moment, two different codes add neither | Design reviewer | On Android the camera component reports one code per image. Every read is seen and can be removed, so no product enters in silence | Adding nothing whenever two labels are in view, which needs a permanent patch of that component, compiled from source and checked on every upgrade |
+| A charge refused by Yoyos | It ends: what was kept is deleted, and the sale stays on screen with its payments and the same identity while the app is open | Design reviewer | The answer is known and nothing was recorded, so there is nothing to review. The sale that came back would be the one sent, not the one corrected afterwards | Keeping it until it is charged or discarded |
 
 ## Decided unless objected
 
@@ -394,7 +396,7 @@ The founder confirms them in the pull request. No question remains open.
 - «Venta en tienda» takes the full screen, without the tab bar, in two columns and always vertical.
 - The camera stays open to read several products; the same code counts once until it leaves the frame for 1 s.
 - Each read vibrates and shows the product with − and +. There is no sound and no flashlight button.
-- With two codes in the frame nothing is added.
+- The camera adds the code it reads and always shows it on the card. With two codes read at the same moment it adds neither; with two labels in view the phone may read only one, and that one is added.
 - A sold-out product is not added by the camera, as when tapping it. On the web a reader does add it and marks the line, although it cannot be charged either.
 - Without connection nothing is charged, scanned or recorded for later, unlike «Nueva venta».
 - Closing the app before charging loses the sale; sending it to the background does not, unless the phone closes it. An expense or closing cut by closing the app is seen by opening «Caja».
