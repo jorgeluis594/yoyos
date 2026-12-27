@@ -55,6 +55,27 @@ test("refuses an update that changes the kind", () => {
   expect(next).toMatchObject({ success: true, data: { id: current.id, name: "Yape Carla", walletProvider: "plin", position: 2, version: 2 } });
 });
 
+test("keeps the wallet's phone number when a change does not name it and clears it on null", () => {
+  const current = withPlace(parsed(wallet({ phone: " 987 654 321 " })), 0);
+  expect(current).toMatchObject({ phone: "987 654 321" });
+  expect(parsePaymentMethodChange(current, update(wallet({ name: "Yape Carla" })))).toMatchObject({ success: true, data: { name: "Yape Carla", phone: "987 654 321" } });
+  expect(parsePaymentMethodChange(current, update(wallet({ phone: "912 345 678" })))).toMatchObject({ success: true, data: { phone: "912 345 678" } });
+  const cleared = parsePaymentMethodChange(current, update(wallet({ phone: null })));
+  expect(cleared.success && cleared.data).not.toHaveProperty("phone");
+});
+
+test("stores and offers the wallet's phone number only when it has one", () => {
+  const stored = (method: ReturnType<typeof withPlace>) => parseStoredPaymentMethod({ id: method.id, kind: "digital_wallet", name: method.name, visibleToBuyers: true, position: 0,
+    walletProvider: "yape", imageId: id(9), version: 1, details: paymentMethodDetails(method) });
+  const numbered = withPlace(parsed(wallet({ phone: "987 654 321" })), 0);
+  const plain = withPlace(parsed(wallet()), 0);
+  expect(stored(numbered)).toEqual({ success: true, data: numbered });
+  expect(stored(plain)).toEqual({ success: true, data: plain });
+  const urls = new Map([[id(9), "https://img.example/qr.png"]]);
+  expect(buyerPaymentMethods([numbered], urls)).toMatchObject([{ phone: "987 654 321" }]);
+  expect(buyerPaymentMethods([plain], urls)[0]).not.toHaveProperty("phone");
+});
+
 test("refuses a change written against another version than the stored one", () => {
   const current = withPlace(parsed(wallet()), 2, 3);
   expect(parsePaymentMethodChange(current, { ...update(wallet()), version: 2 })).toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_CHANGED" } });

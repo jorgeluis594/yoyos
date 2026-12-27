@@ -13,18 +13,20 @@ export type PaymentMethodForm = Readonly<{
   visibleToBuyers: boolean;
   provider: string;
   holder: string;
+  /** The wallet's phone number; optional. */
+  phone: string;
   bank: string;
   accountNumber: string;
   cci: string;
   bankImageId: string;
 }>;
 
-export type TextField = "name" | "provider" | "holder" | "bank" | "accountNumber" | "cci";
+export type TextField = "name" | "provider" | "holder" | "phone" | "bank" | "accountNumber" | "cci";
 export type FormErrorField = "name" | "provider" | "holder" | "qr" | "bank" | "accountNumber";
 export type FormErrorKey = "nameRequired" | "nameTaken" | "qrMissing" | "qrInvalid" | "providerRequired" | "holderRequired" | "bankRequired" | "accountRequired";
 export type FormErrors = Partial<Record<FormErrorField, FormErrorKey>>;
 
-const blank = { name: "", provider: "", holder: "", bank: "", accountNumber: "", cci: "", bankImageId: "" };
+const blank = { name: "", provider: "", holder: "", phone: "", bank: "", accountNumber: "", cci: "", bankImageId: "" };
 
 /** `defaultName` is what cash and card start with; the other kinds copy their provider or bank. */
 export function emptyForm(kind: PaymentMethodKind, defaultName: string): PaymentMethodForm {
@@ -33,7 +35,7 @@ export function emptyForm(kind: PaymentMethodKind, defaultName: string): Payment
 
 export function formOfMethod(method: WebPaymentMethodResponse): PaymentMethodForm {
   const base = { ...blank, kind: method.kind, name: method.name, nameEdited: true, visibleToBuyers: true };
-  if (method.kind === "digital_wallet") return { ...base, visibleToBuyers: method.visibleToBuyers, provider: method.provider, holder: method.holder };
+  if (method.kind === "digital_wallet") return { ...base, visibleToBuyers: method.visibleToBuyers, provider: method.provider, holder: method.holder, phone: method.phone ?? "" };
   if (method.kind === "bank_transfer") return { ...base, visibleToBuyers: method.visibleToBuyers, bank: method.bank, holder: method.holder,
     accountNumber: method.accountNumber, cci: method.cci ?? "", bankImageId: method.image?.id ?? "" };
   return base;
@@ -89,7 +91,7 @@ type Parsed<T> = { ok: true; request: T } | { ok: false };
 function payload(form: PaymentMethodForm, qr: WalletQrState) {
   const text = (value: string) => value.trim();
   if (form.kind === "digital_wallet") return { kind: form.kind, name: text(form.name), visibleToBuyers: form.visibleToBuyers, provider: text(form.provider),
-    holder: text(form.holder), imageId: walletQrImageId(qr) };
+    holder: text(form.holder), phone: text(form.phone) || null, imageId: walletQrImageId(qr) };
   if (form.kind === "bank_transfer") return { kind: form.kind, name: text(form.name), visibleToBuyers: form.visibleToBuyers, bank: text(form.bank), holder: text(form.holder),
     accountNumber: text(form.accountNumber), cci: text(form.cci) || null, imageId: form.bankImageId || null };
   return { kind: form.kind, name: text(form.name) };

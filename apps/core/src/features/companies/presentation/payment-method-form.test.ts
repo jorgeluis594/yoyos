@@ -39,7 +39,8 @@ test("copies the provider or bank into Nombre while adding until the seller edit
 test("builds the requests of each kind with the shared schemas", () => {
   const form = formOfMethod(wallet);
   expect(toCreateRequest(form, validQr, cash.id)).toEqual({ ok: true, request: { id: cash.id, kind: "digital_wallet", name: "Yape Rosa", visibleToBuyers: true,
-    provider: "Yape", holder: "Rosa Quispe", imageId: wallet.image.id } });
+    provider: "Yape", holder: "Rosa Quispe", phone: null, imageId: wallet.image.id } });
+  expect(toUpdateRequest(formOfMethod({ ...wallet, phone: "987 654 321" }), validQr, 2)).toMatchObject({ ok: true, request: { phone: "987 654 321" } });
   expect(toUpdateRequest(form, validQr, 2)).toMatchObject({ ok: true, request: { version: 2 } });
   expect(toCreateRequest(form, { status: "empty" }, cash.id)).toEqual({ ok: false });
   expect(toCreateRequest(formOfMethod(cash), { status: "empty" }, cash.id)).toEqual({ ok: true, request: { id: cash.id, kind: "cash", name: "Efectivo" } });

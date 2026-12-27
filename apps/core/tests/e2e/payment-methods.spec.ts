@@ -16,12 +16,13 @@ let storage: Server;
 beforeAll(async () => { storage = await startFakeS3(Number(process.env.CORE_E2E_PORT ?? "4173") + 1000); });
 afterAll(async () => { await new Promise<void>((resolve) => storage?.close(() => resolve())); });
 
-async function addWallet(page: Page, input: { name: string; provider: string; holder: string }) {
+async function addWallet(page: Page, input: { name: string; provider: string; holder: string; phone?: string }) {
   await page.getByRole("button", { name: "Agregar medio de cobro" }).click();
   const dialog = page.getByRole("dialog", { name: "Agregar medio de cobro" });
   await dialog.getByLabel("Proveedor").fill(input.provider);
   await dialog.getByLabel("Nombre", { exact: true }).fill(input.name);
   await dialog.getByLabel("Titular").fill(input.holder);
+  if (input.phone) await dialog.getByLabel("Número de celular (opcional)").fill(input.phone);
   const qr = await QRCode.toBuffer(`https://pay.example/${input.name}`, { type: "png", margin: 4, scale: 6 });
   await dialog.locator('[data-testid="wallet-qr-field"] input[type=file]').setInputFiles({ name: "qr.png", mimeType: "image/png", buffer: qr });
   await browserExpect(dialog.getByText("✓ QR válido")).toBeVisible();
@@ -58,7 +59,7 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
     await page.getByRole("button", { name: "Cancelar" }).click();
     await browserExpect(page.getByRole("dialog")).toBeHidden();
 
-    await addWallet(page, { name: "Yape Rosa", provider: "Yape", holder: "Rosa Quispe" });
+    await addWallet(page, { name: "Yape Rosa", provider: "Yape", holder: "Rosa Quispe", phone: "987 654 321" });
     await addWallet(page, { name: "Yape Carla", provider: "Yape", holder: "Carla Quispe" });
     await addTransfer(page, { bank: "BCP", holder: "Rosa Quispe", accountNumber: "19412345678" });
     await addTransfer(page, { bank: "Interbank", holder: "Rosa Quispe", accountNumber: "20034567890" });
@@ -147,6 +148,16 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
     const radios = page.getByRole("radio", { name: /^(Interbank|Yape Rosa|Yape Carla|BCP|Efectivo)$/ });
     await browserExpect(radios).toHaveCount(3);
     expect(await radios.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).labels?.[0]?.textContent?.trim() ?? ""))).toEqual(offered);
+    // The wallet with a number shows it and copies it with one tap; the one without a number shows none.
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await radios.nth(1).check();
+    await browserExpect(page.getByText("987 654 321", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Copiar número" }).click();
+    await browserExpect(page.getByText("Número copiado.", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("987 654 321");
+    await radios.nth(2).check();
+    await browserExpect(page.getByText("Carla Quispe", { exact: true })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: "Copiar número" })).toHaveCount(0);
     expect((await page.request.get(`/api/buyer/orders/${orderId}/payment`, { headers: brand })).status()).toBe(200);
 
     await publishCatalog(companyId, subdomain);
