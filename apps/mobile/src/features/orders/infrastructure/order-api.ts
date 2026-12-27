@@ -9,6 +9,7 @@ import { orderLinkMessageResponseSchema, type OrderLinkMessage } from "@shared/c
 import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orderReviewErrorSchema, orderReviewResponseSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewResponse } from "@shared/contracts/order-review";
 import { undoMessageErrorSchema, undoMessageResponseSchema, type UndoMessageResponse } from "@shared/contracts/order-message-undo";
 import { recordLinkActionRequestSchema, type RecordLinkActionRequest } from "@shared/contracts/order-link-actions";
+import { orderInStoreHeader } from "@shared/contracts/order-in-store";
 import { z } from "zod";
 import { sameOptionalMoney, type Money } from "@shared/money";
 import { discountLimitSchema, freeDeliveryLostDetails, orderDiscountsHeader, sellerDiscountLimitDetails, type DiscountLimitResponse } from "@shared/contracts/order-discounts";
@@ -196,8 +197,8 @@ function cancellationProjection(order: OrderAggregateResponse): Result<Cancellat
 }
 
 export function createOrderApi(send: Request) {
-  // Says that this app reads discounts and dispatch days: without them core answers the shapes of the apps before them.
-  const request: Request = (path, init) => send(path, { ...init, headers: { ...init?.headers as Record<string, string> | undefined, [orderDiscountsHeader]: "1", [deliveryDispatchHeader]: "1" } });
+  // Says that this app reads discounts, dispatch days and the in-store mark: without them core answers the shapes of the apps before them.
+  const request: Request = (path, init) => send(path, { ...init, headers: { ...init?.headers as Record<string, string> | undefined, [orderDiscountsHeader]: "1", [deliveryDispatchHeader]: "1", [orderInStoreHeader]: "1" } });
   const fulfill = async (orderId: string, operation: "ship" | "deliver"): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
     if (!z.uuid().safeParse(orderId).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
     const result = response(await request(`/api/orders/${orderId}/${operation}`, { method: "POST" }), orderAggregateSchema, operation === "ship" ? "fulfillment" : "deliverFulfillment");

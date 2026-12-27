@@ -25,6 +25,7 @@ const mockFindPrices = jest.fn();
 const mockClear = jest.fn();
 const mockNavigate = jest.fn();
 let mockOrder: OrderAggregateResponse;
+jest.mock("@mobile/features/tickets/composition", () => ({ tickets: { prepare: jest.fn(), print: jest.fn(), share: jest.fn() } }));
 jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 let mockUuid = 0;

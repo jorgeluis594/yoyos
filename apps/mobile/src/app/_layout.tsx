@@ -17,6 +17,7 @@ import { findChatOfMessage } from '@mobile/composition/chat-of-message';
 import { ChatOfMessageProvider } from '@mobile/features/orders/presentation/chat-of-message';
 import { AccessGate } from '@/composition/access-gate';
 import { appUpdates } from '@mobile/features/app-updates/composition';
+import { tickets } from '@mobile/features/tickets/composition';
 import { UpdateOnOpen } from '@mobile/features/app-updates/presentation/update-on-open';
 import * as auth from '@/composition/auth';
 import { installForegroundNoticeHandler, notices } from '@/composition/notifications';
@@ -34,6 +35,7 @@ export default function RootLayout() {
 
 function TabLayout() {
   useEffect(() => {
+    tickets.clear();
     if (Platform.OS === 'web') void i18n.changeLanguage(languageForLocale(Intl.DateTimeFormat().resolvedOptions().locale));
     else void openWhatsAppDatabase().catch(() => console.error('WhatsApp database initialization failed'));
   }, []);
