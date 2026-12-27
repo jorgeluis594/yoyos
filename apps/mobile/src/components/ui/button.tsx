@@ -61,6 +61,8 @@ export function Button({ children, onPress, variant = 'default', icon, disabled 
           ...(variant === 'outline' && !focused ? styles.outline : null),
           opacity: blocked ? 0.5 : 1,
         },
+        // The outline padding above wins over `compact`; a label beside an icon needs the room to break between words.
+        compact && icon ? styles.compact : null,
       ]}
     >
       {icon ? <View style={[styles.withIcon, { opacity: loading ? 0 : 1 }]}>

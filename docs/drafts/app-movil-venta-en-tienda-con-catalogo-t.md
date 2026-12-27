@@ -72,7 +72,7 @@ The visual starting point is the web's phone layout, with the type, colors, butt
 
 **Sale:** full screen, above the tabs, so the tab bar does not take space from the products.
 
-- Top bar: back and the search, «Busca por nombre o código», with the scan button at its end («Escanear código» for screen readers). Under it, with branches on, the app's existing line «Sucursal: Miraflores» with **Cambiar** when the person has several.
+- Top bar: back and the search, «Nombre o código» (read by screen readers as «Busca por nombre o código»), with the scan button at its end («Escanear código» for screen readers). Under it, with branches on, the app's existing line «Sucursal: Miraflores» with **Cambiar** when the person has several.
 - Categories in a row that slides sideways, and the products in two columns. More products load as the list scrolls; pulling down reads them again.
 - The keyboard does not open by itself. The search text and category stay after tapping a product, so several of the same search can be tapped, and are cleared on a new sale. The keyboard's search key only closes the keyboard: typing a code never adds a product.
 - Bottom bar: number of products, **Ver venta** and **Cobrar S/ 94.00**. With an empty sale, **Cobrar** is disabled.
@@ -258,7 +258,7 @@ New texts of the app; the others already exist on the web or in the app, in both
 
 | Spanish | Portuguese |
 | --- | --- |
-| «Busca por nombre o código» | «Busque por nome ou código» |
+| «Nombre o código», read as «Busca por nombre o código» | «Nome ou código», read as «Busque por nome ou código» |
 | «Escanear código» | «Escanear código» |
 | «Apunta al código del producto.» | «Aponte para o código do produto.» |
 | «Apunta a un solo código.» | «Aponte para um só código.» |

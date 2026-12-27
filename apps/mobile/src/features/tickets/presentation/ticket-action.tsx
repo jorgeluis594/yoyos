@@ -67,7 +67,7 @@ function OrderTicketAction({ orderId, children }: Props) {
 
   const label = t(preparing ? "ticket.preparing" : "ticket.action");
   const button = <>
-    <Button variant="outline" icon={{ ios: "printer", android: "print" }} disabled={preparing} busy={preparing} onPress={() => setOpen(true)}>{label}</Button>
+    <Button variant="outline" compact={!!children} icon={{ ios: "printer", android: "print" }} disabled={preparing} busy={preparing} onPress={() => setOpen(true)}>{label}</Button>
     {open ? <Modal visible transparent animationType="slide" onRequestClose={() => setOpen(false)}>
       <View style={styles.flex}>
         <Pressable style={styles.scrim} accessible={false} importantForAccessibility="no" accessibilityElementsHidden onPress={() => setOpen(false)} />

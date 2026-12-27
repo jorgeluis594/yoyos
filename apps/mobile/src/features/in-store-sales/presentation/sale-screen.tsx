@@ -138,7 +138,7 @@ export function SaleScreen() {
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right", "bottom"]}>
     <View style={[styles.bar, { borderBottomColor: theme.border }]}>
       {back}
-      <Input value={text} onChangeText={setText} accessibilityLabel={t("inStoreSale.search")} placeholder={t("inStoreSale.search")}
+      <Input value={text} onChangeText={setText} accessibilityLabel={t("inStoreSale.search")} placeholder={t("inStoreSale.searchPlaceholder")}
         returnKeyType="search" autoCorrect={false} autoCapitalize="none" style={styles.flex} />
       <ScanButton />
     </View>

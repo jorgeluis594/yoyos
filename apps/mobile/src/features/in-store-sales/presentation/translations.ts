@@ -1,6 +1,6 @@
 const es = {
   inStoreSale: {
-    title: "Venta en tienda", close: "Cerrar", search: "Busca por nombre o código", seller: "Vendedor",
+    title: "Venta en tienda", close: "Cerrar", search: "Busca por nombre o código", searchPlaceholder: "Nombre o código", seller: "Vendedor",
     catalog: {
       categories: "Categorías", all: "Todos", stock: "{{stock}} en stock", soldOut: "Agotado", from: "Desde {{price}}",
       inSale_one: "{{count}} en la venta", inSale_other: "{{count}} en la venta", loading: "Cargando productos…",
@@ -73,7 +73,7 @@ const es = {
 
 const ptBR: typeof es = {
   inStoreSale: {
-    title: "Venda na loja", close: "Fechar", search: "Busque por nome ou código", seller: "Vendedor",
+    title: "Venda na loja", close: "Fechar", search: "Busque por nome ou código", searchPlaceholder: "Nome ou código", seller: "Vendedor",
     catalog: {
       categories: "Categorias", all: "Todos", stock: "{{stock}} em estoque", soldOut: "Esgotado", from: "A partir de {{price}}",
       inSale_one: "{{count}} na venda", inSale_other: "{{count}} na venda", loading: "Carregando produtos…",
