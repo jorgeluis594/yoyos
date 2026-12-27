@@ -4,10 +4,11 @@ import { createPrintingOperations } from "@mobile/features/printing/application/
 import { brotherAdapter, brotherDispatchPaper, parseBrotherSelection } from "@mobile/features/printing/infrastructure/brother-adapter";
 import { createPrinterPreference } from "@mobile/features/printing/infrastructure/printer-preference";
 import { temporaryDocuments } from "@mobile/features/printing/infrastructure/temporary-documents";
+import { parseTsplSelection, tsplAdapter } from "@mobile/features/printing/infrastructure/tspl/tspl-adapter";
 
 export const printing = createPrintingOperations({
-  adapters: Platform.OS === "android" ? [brotherAdapter] : [],
-  preferences: createPrinterPreference(SecureStore, (selection) => parseBrotherSelection(selection) !== null),
+  adapters: Platform.OS === "android" ? [brotherAdapter, tsplAdapter] : Platform.OS === "ios" ? [tsplAdapter] : [],
+  preferences: createPrinterPreference(SecureStore, (selection) => parseBrotherSelection(selection) !== null || parseTsplSelection(selection) !== null),
   temporaryDocuments,
   reportDiagnostic: ({ event, ...fields }) => console.warn(`[printing] ${event}`, fields),
 });
