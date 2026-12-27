@@ -16,7 +16,7 @@ import { resolveUnknown, runDispatchBatch, type DispatchBatchEnd, type DispatchP
 import type { DispatchLabel, DispatchLabelExclusion, DispatchLabelPreparation } from "@shared/dispatch-label/types";
 import type { LabelPaper } from "@mobile/features/printing/composition";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
-import { PrinterChooser, printerSummary, printFailureText } from "@mobile/features/printing/ui-composition";
+import { PrinterChooser, printerSummary, printFailureText, type PrinterChooserHandle } from "@mobile/features/printing/ui-composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -50,6 +50,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
   const paperNotice = paper ? t(paper.format.widthMm === 100 ? 'dispatchSizeNotice' : 'dispatchRollNotice') : null;
   // The chooser takes the place of the sheet's content: iOS does not reliably present a modal over another.
   const [choosing, setChoosing] = useState(false);
+  const chooser = useRef<PrinterChooserHandle>(null);
   const [fit, setFit] = useState<Fit | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   const [hidden, setHidden] = useState(false);
@@ -204,11 +205,12 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
 
   return <DispatchPrintContext.Provider value={{ open, active: phase.kind === "batch", show: () => setHidden(false) }}>
     {children}
-    <Modal visible={phase.kind !== "idle" && !hidden} transparent animationType="slide" onRequestClose={dismiss}>
+    <Modal visible={phase.kind !== "idle" && !hidden} transparent animationType="slide"
+      onRequestClose={() => { if (!chooser.current?.goBack()) dismiss(); }}>
       <View style={styles.scrim}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('close')} style={styles.dismiss} onPress={dismiss} />
         <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-          {choosing ? <PrinterChooser onClose={chosen} /> : <>
+          {choosing ? <PrinterChooser ref={chooser} embedded onClose={chosen} /> : <>
             <View style={styles.header}>
               <ThemedText type="subtitle" accessibilityRole="header" style={styles.grow}>{t('dispatchTitle')}</ThemedText>
               <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={close}

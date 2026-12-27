@@ -7,7 +7,8 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { cleanOldPrintDocuments, printing, type LabelPaper, type LabelPurpose, type PrintExecution, type PrinterDescription, type PrintStage, type PrinterSelection } from "@mobile/features/printing/composition";
-import { ChooserSessionContext, PrinterChooser, type ChooserSession } from "@mobile/features/printing/presentation/printer-chooser";
+import { ChooserSessionContext, type ChooserSession } from "@mobile/features/printing/presentation/chooser-session";
+import { PrinterChooser, type PrinterChooserHandle } from "@mobile/features/printing/presentation/printer-chooser";
 import translations from '@mobile/i18n';
 
 type AttemptResult =
@@ -47,6 +48,7 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
   const sequence = useRef(0);
   const selectionRevision = useRef(0);
   const activeAttempt = useRef<PrintAttempt | null>(null);
+  const chooser = useRef<PrinterChooserHandle>(null);
   const [notice, setNotice] = useState<Notice>({ status: "idle" });
   // Only a choice made from the print notice may resume the label that waits in it.
   const [picker, setPicker] = useState<"notice" | "elsewhere" | null>(null);
@@ -156,8 +158,8 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
         <Button variant="ghost" onPress={dismissNotice}>{t('close')}</Button>
       </View>
     </ThemedView> : null}
-    <Modal visible={picker !== null} animationType="slide" onRequestClose={() => closePicker(null)}>
-      {picker !== null ? <PrinterChooser onClose={closePicker} /> : null}
+    <Modal visible={picker !== null} animationType="slide" onRequestClose={() => { if (!chooser.current?.goBack()) closePicker(null); }}>
+      {picker !== null ? <PrinterChooser ref={chooser} onClose={closePicker} /> : null}
     </Modal>
   </ChooserSessionContext.Provider></PrintContext.Provider>;
 }

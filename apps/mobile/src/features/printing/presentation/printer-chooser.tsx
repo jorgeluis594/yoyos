@@ -1,31 +1,34 @@
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AccessibilityInfo, Linking, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Button } from "@mobile/components/ui/button";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ListRow } from "@mobile/components/ui/list-row";
-import { printing, type PrinterDiscovery, type PrinterSelection, type SelectPrinterError } from "@mobile/features/printing/composition";
+import { printing, type PrinterDiscovery, type PrinterSelection } from "@mobile/features/printing/composition";
 import { discoveryProblemText, printerConnectionText, printerName, printerSummary, selectionFailureText, type PrinterFailureText } from "@mobile/features/printing/presentation/printer-text";
 import { confirmUnidentified, PrinterAddressForm } from "@mobile/features/printing/presentation/printer-address-form";
+import { ChooserSessionContext } from "@mobile/features/printing/presentation/chooser-session";
+import { chooserContentStyle } from "@mobile/features/printing/presentation/chooser-layout";
 import type { PrinterId } from "@mobile/features/printing/domain/printing";
-import type { Result } from "@shared/result";
-
-/** What the chooser needs from the print session; `PrintProvider` supplies it. */
-export type ChooserSession = Readonly<{
-  selection: PrinterSelection | null;
-  preferenceWarning: string | null;
-  /** Makes the printer the chosen one of the session; `isCurrent` turns false when the chooser closes. */
-  choose: (candidate: PrinterSelection, isCurrent: () => boolean) => Promise<Result<PrinterSelection, SelectPrinterError>>;
-}>;
-export const ChooserSessionContext = createContext<ChooserSession | null>(null);
 
 const empty: PrinterDiscovery = { printers: [], problems: [] };
+
+/** For the screen that shows the chooser, which is the one that receives Android back. */
+export type PrinterChooserHandle = Readonly<{
+  /** Returns from the address screen to the list; false when the list is already shown. */
+  goBack: () => boolean;
+}>;
 
 /**
  * Content of the printer chooser, without a modal: the screen that shows it decides where.
  * It searches as soon as it appears. `onClose` receives the printer just chosen, or null when the seller left.
+ * `embedded` is for a sheet that already has its own spacing, instead of a screen of its own.
  */
-export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: PrinterSelection | null) => void }>) {
+export function PrinterChooser({ onClose, embedded = false, ref }: Readonly<{
+  onClose: (chosen: PrinterSelection | null) => void;
+  embedded?: boolean;
+  ref?: Ref<PrinterChooserHandle>;
+}>) {
   const { t } = useTranslation();
   const session = useContext(ChooserSessionContext);
   if (!session) throw new Error("PrintProvider is required");
@@ -38,6 +41,13 @@ export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: Printer
   const [error, setError] = useState<PrinterFailureText | null>(null);
   const [connecting, setConnecting] = useState<PrinterId | null>(null);
   const [typingAddress, setTypingAddress] = useState(false);
+  useImperativeHandle(ref, () => ({
+    goBack: () => {
+      if (!typingAddress) return false;
+      setTypingAddress(false);
+      return true;
+    },
+  }), [typingAddress]);
 
   const runSearch = () => {
     const revision = ++searchRevision.current;
@@ -90,7 +100,7 @@ export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: Printer
   const announcement = error?.text ?? searchResult;
   useEffect(() => { if (announcement) AccessibilityInfo.announceForAccessibility(announcement); }, [announcement]);
 
-  if (typingAddress) return <PrinterAddressForm found={printers} choose={session.choose} onChosen={onClose} onBack={() => setTypingAddress(false)} />;
+  if (typingAddress) return <PrinterAddressForm embedded={embedded} found={printers} choose={session.choose} onChosen={onClose} onBack={() => setTypingAddress(false)} />;
 
   const current = session.selection ? printing.describe(session.selection) : null;
   const rows = printers.flatMap((selection) => {
@@ -109,7 +119,7 @@ export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: Printer
   };
   const settingsButton = <Button variant="secondary" onPress={() => void Linking.openSettings()}>{t('printerOpenSettings')}</Button>;
 
-  return <ScrollView contentContainerStyle={styles.content}>
+  return <ScrollView contentContainerStyle={chooserContentStyle(embedded)}>
     <ThemedText type="subtitle">{t('labelPrinter')}</ThemedText>
     {current ? <ThemedText>{t('currentPrinter', { name: printerSummary(current) })}</ThemedText> : null}
     {session.preferenceWarning ? <ThemedText accessibilityRole="alert">{session.preferenceWarning}</ThemedText> : null}
@@ -146,6 +156,5 @@ export function PrinterChooser({ onClose }: Readonly<{ onClose: (chosen: Printer
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 24, paddingTop: 64, gap: 16 },
   problem: { gap: 8 },
 });
