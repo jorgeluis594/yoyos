@@ -300,6 +300,8 @@ test("emptying after a lost answer holds the sale until the kept charge is settl
   await act(async () => { fireEvent.press(view.getByRole("button", { name: "Quitar Bolso tote" })); });
   expect(view.queryByRole("button", { name: /^Bolso tote,/ })).toBeNull();
   await act(async () => answer({ kind: "missing" }));
+  // The sheet the sale was emptied on does not come back over the next one.
+  expect(view.queryByRole("button", { name: "Cerrar" })).toBeNull();
 
   server.send.mockReturnValue(new Promise(() => {}));
   await openCharge(view);
@@ -406,6 +408,7 @@ test("the vouchers are not said to have failed while they are being read", async
   const view = renderSale();
   await openCharge(view);
   expect(view.queryByText(failed)).toBeNull();
+  expect(view.getByText("Cargando…")).toBeOnTheScreen();
   expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeDisabled();
   await act(async () => answer(err({ code: "UNAVAILABLE", message: "No network" })));
   expect(view.getAllByText(failed).length).toBeGreaterThan(0);
@@ -476,4 +479,19 @@ test("leaving while the older sale cannot be read keeps the person on the new on
   expect(view.getByText("1 producto")).toBeOnTheScreen();
   expect((await keptIn(keptCharges, { companyId: "company", personId: "seller" }))?.orderId).toBe(older);
   expect(server.send).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ["has no branch left", [branchOf(63, "Miraflores", false)], "No tienes una sucursal asignada."],
+  ["cannot have the places read", { status: "failed" as const }, "No pudimos cargar tus sucursales."],
+])("a restored charge of someone who %s says why it cannot be confirmed", async (_case, places, reason) => {
+  setPlaces(places as Parameters<typeof setPlaces>[0]);
+  await keptCharges.keep({ companyId: "company", personId: "seller" }, keptChargeOf(0, { branch: { id: surco.id, name: surco.name } }));
+  server.readSale.mockResolvedValue({ kind: "missing" });
+  function Charge() {
+    return useInStoreSale().charge === "open" ? <ChargeScreen /> : null;
+  }
+  const view = render(<LeaveGuardProvider><InStoreSaleProvider><Charge /></InStoreSaleProvider></LeaveGuardProvider>);
+  expect(await view.findByText(reason)).toBeOnTheScreen();
+  expect(view.getByRole("button", { name: "Confirmar cobro" })).toBeDisabled();
 });

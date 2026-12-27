@@ -23,11 +23,15 @@ function useBlockedReason(): string | null {
   const { total, methods, voucherOptions, vouchersFailed, register, saleBranch, checkout } = useInStoreSale();
   const { rows, check } = checkout;
   if (checkout.checkout.step !== "selling") return null;
+  if (saleBranch.kind === "none") return t("saleBranch.none");
+  if (saleBranch.kind === "unavailable") return t("saleBranch.loadError");
   // Only a restored charge gets here without a branch: the one it was made in is no longer the person's.
   if (saleBranch.kind === "branches" && !saleBranch.branch) return t("saleBranch.noLongerThere");
-  if (register.status !== "open") return register.status === "unavailable" ? t("inStoreSale.register.unavailable") : null;
+  // A closed register sends the person back to the sale, where its form is.
+  if (register.status === "closed") return null;
+  if (register.status !== "open") return t(register.status === "loading" ? "inStoreSale.charge.loading" : "inStoreSale.register.unavailable");
   if (methods.kind !== "ready") return t(methods.kind === "loading" ? "inStoreSale.charge.loadingMethods" : "inStoreSale.charge.methodsFailed");
-  if (voucherOptions === null) return vouchersFailed ? t("inStoreSale.voucher.failed") : null;
+  if (voucherOptions === null) return t(vouchersFailed ? "inStoreSale.voucher.failed" : "inStoreSale.charge.loading");
   if (check.valid) return null;
   const short = check.rows.findIndex((row) => row.shortReceived);
   if (short >= 0) return t("inStoreSale.charge.shortReceived", { amount: money({ amount: typedAmount(rows[short]!.amount) ?? 0, currency: total.currency }) });

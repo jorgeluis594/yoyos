@@ -123,6 +123,8 @@ export function SaleScreen() {
     <SymbolView name={{ ios: "chevron.left", android: "arrow_back" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
   </Pressable>;
   const settling = checkout.resuming || checkout.doubt || step === "issuing";
+  // A sheet left open would come back over the sale once it is settled.
+  if (settling && saleOpen) setSaleOpen(false);
   if (checkout.checkout.step === "charged" || (settling && charge !== "open")) return <ThemedView style={styles.page}>
     <SafeAreaView style={styles.page} edges={["top", "left", "right", "bottom"]}>
       <View style={[styles.bar, { borderBottomColor: theme.border }]}>{back}</View>
