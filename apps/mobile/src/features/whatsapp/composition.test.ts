@@ -2,6 +2,7 @@ import { fakeOrders } from "@mobile/features/whatsapp/testing/fake-orders";
 import { ok } from "@shared/functional";
 import { createWhatsAppRuntime } from "@mobile/features/whatsapp/composition";
 import type { WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import { createApiClient } from "@mobile/shared/infrastructure/api-client";
 import { migrateWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
 import { openTestDatabase } from "@mobile/features/whatsapp/infrastructure/node-sqlite-database";
 
@@ -88,5 +89,31 @@ test("allowing history wakes the sync", async () => {
   await settle();
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain('"history":true');
+  database.close();
+});
+
+test("a proxy error page gets one history attempt per run", async () => {
+  const database = openTestDatabase();
+  await migrateWhatsAppDatabase(database);
+  await database.runAsync("INSERT INTO whatsapp_links (id, company_id, linked_by_user_id, started_at) VALUES ('l', 'c1', 'u1', 1)", []);
+  for (const n of [1, 2, 3]) await database.runAsync(
+    `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, sent_at, arrival_seq, stored_at, content_type, text, sync_state, history)
+     VALUES (?, 'l', 'c1', '1@lid', '2@lid', ?, 'incoming', 1000, ?, 1, 'text', 'hola', 'pending', 1)`,
+    [`wa-message:v1:${Buffer.from(JSON.stringify(["1@lid", "2@lid", `W${n}`])).toString("base64url")}`, `W${n}`, n]);
+  let requests = 0;
+  const request = createApiClient(
+    { getToken: async () => ok("token"), renewToken: async () => ok("token"), generation: () => 1 },
+    async () => { requests += 1; return new Response("<html>Bad Gateway</html>", { status: 502 }); },
+  );
+  const gateway = { addListener: () => ({ remove: () => undefined }) } as unknown as WhatsAppGateway;
+  const runtime = createWhatsAppRuntime({
+    orders: fakeOrders().orders, database, gateway, generation: () => 1, newId: () => "id", now: () => new Date(5000), random: () => 0.5,
+    schedule: () => () => undefined, onForeground: () => undefined, request,
+  });
+  runtime.setIdentity({ companyId: "c1", userId: "u1" });
+  runtime.setHistoryAllowed(true);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(requests).toBe(1);
+  expect(await database.getAllAsync("SELECT sync_attempts FROM whatsapp_messages ORDER BY arrival_seq", [])).toEqual([{ sync_attempts: 1 }, { sync_attempts: 0 }, { sync_attempts: 0 }]);
   database.close();
 });

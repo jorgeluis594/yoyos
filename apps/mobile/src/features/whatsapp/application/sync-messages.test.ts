@@ -330,7 +330,7 @@ test("a refused history message stops history and not new messages", async () =>
 });
 
 test("a 5xx or a network failure on a history message stops history for that run and the next run continues", async () => {
-  for (const [code, status] of [["SERVER_ERROR", 500], ["NETWORK_ERROR", undefined], ["RATE_LIMITED", undefined], ["API_ERROR", 502]] as const) {
+  for (const [code, status] of [["SERVER_ERROR", 500], ["NETWORK_ERROR", undefined], ["RATE_LIMITED", undefined], ["API_ERROR", 502], ["INVALID_RESPONSE", undefined]] as const) {
     let down = true;
     const ctx = setup([past(1), past(2)], () => down ? failure(code, status) : stored());
     expect(await ctx.worker.runOnce()).toMatchObject({ data: { retried: 1, historyStopped: true } });
@@ -348,6 +348,9 @@ test("a failed photo upload stops history on a server error, and a failed WhatsA
   const server = setup([photo(1), past(2)], () => stored(), { upload: () => failure("SERVER_ERROR", 500) });
   expect(await server.worker.runOnce()).toMatchObject({ data: { retried: 1, historySynced: 0, historyStopped: true } });
   expect(server.sent).toEqual([]);
+  const proxy = setup([photo(1), past(2)], () => stored(), { upload: () => failure("INVALID_RESPONSE") });
+  expect(await proxy.worker.runOnce()).toMatchObject({ data: { retried: 1, historySynced: 0, historyStopped: true } });
+  expect(proxy.sent).toEqual([]);
   const whatsapp = setup([photo(1), past(2)], () => stored(), { download: () => wa("IMAGE_DOWNLOAD_FAILED") });
   expect(await whatsapp.worker.runOnce()).toMatchObject({ data: { retried: 1, historySynced: 1, historyStopped: false } });
   expect(whatsapp.sent).toEqual([message(2).id]);
@@ -368,9 +371,11 @@ test("a rejected history message does not stop the next one", async () => {
 });
 
 test("a 5xx on a new message still lets the next new message be tried", async () => {
-  const { worker, sent } = setup([message(1), message(2)], () => failure("SERVER_ERROR", 500));
-  await worker.runOnce();
-  expect(sent).toEqual([message(1).id, message(2).id]);
+  for (const [code, status] of [["SERVER_ERROR", 500], ["INVALID_RESPONSE", undefined]] as const) {
+    const { worker, sent } = setup([message(1), message(2)], () => failure(code, status));
+    await worker.runOnce();
+    expect(sent).toEqual([message(1).id, message(2).id]);
+  }
 });
 
 test("a network failure on a new message leaves the history for the next run", async () => {
@@ -424,4 +429,56 @@ test("waits for the backoff of a history message retried by an earlier run", asy
   const { worker, timers } = setup([later], () => stored());
   await worker.runOnce();
   expect(timers.map((timer) => timer.ms)).toEqual([300_000]);
+});
+
+const pastPhoto: StoredMessage = { ...imageMessage(1), history: true };
+const localFile = () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }) as Download;
+
+test("a history photo does not leave when the feature is switched off while it downloads", async () => {
+  let allowed = true;
+  const ctx = setup([pastPhoto], () => stored(), { download: () => { allowed = false; return localFile(); } }, { historyAllowed: () => allowed });
+  expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 0, historySynced: 0, historyStopped: true } });
+  expect(ctx.calls).toEqual(["download", "delete"]);
+  expect([ctx.marks, ctx.retries, ctx.timers]).toEqual([[], [], []]);
+  expect(ctx.rows.get(pastPhoto.id)?.sync).toMatchObject({ state: "pending", attempts: 0 });
+});
+
+test("a history photo uploaded before the feature is switched off is not registered, and later goes up without another upload", async () => {
+  let allowed = true;
+  let uploads = 0;
+  const ctx = setup([pastPhoto], () => stored(), { upload: () => { uploads += 1; allowed = false; return uploaded(); } }, { historyAllowed: () => allowed });
+  expect(await ctx.worker.runOnce()).toMatchObject({ data: { retried: 0, historySynced: 0, historyStopped: true } });
+  expect(ctx.sent).toEqual([]);
+  expect(ctx.retries).toEqual([]);
+  allowed = true;
+  expect(await ctx.worker.runOnce()).toMatchObject({ data: { historySynced: 1 } });
+  expect(uploads).toBe(1);
+  expect(ctx.sent).toEqual([pastPhoto.id]);
+});
+
+test("a history photo does not leave when the session or the company changes while it downloads", async () => {
+  for (const next of [session(2), { ...session(1), companyId: "c2" as CompanyId }, null]) {
+    let ctx: ReturnType<typeof setup> | undefined;
+    ctx = setup([pastPhoto], () => stored(), { download: () => { ctx?.setSession(next); return localFile(); } });
+    await ctx.worker.runOnce();
+    expect(ctx.calls).toEqual(["download", "delete"]);
+    expect([ctx.marks, ctx.retries, ctx.timers]).toEqual([[], [], []]);
+  }
+});
+
+test("a history photo that becomes new while it downloads goes up as new although history is switched off", async () => {
+  let allowed = true;
+  let ctx: ReturnType<typeof setup> | undefined;
+  ctx = setup([pastPhoto], () => stored(), {
+    download: () => { allowed = false; ctx?.rows.set(pastPhoto.id, { ...ctx.rows.get(pastPhoto.id)!, history: false }); return localFile(); },
+  }, { historyAllowed: () => allowed });
+  expect(await ctx.worker.runOnce()).toMatchObject({ data: { synced: 1, historySynced: 0 } });
+  expect(ctx.calls).toEqual(["download", "delete", "download", "upload:file:///x:image/png", "delete", `save:${aa}`, `register:${aa}`]);
+});
+
+test("a new photo goes up although history is switched off while it downloads", async () => {
+  let allowed = true;
+  const ctx = setup([imageMessage(1)], () => stored(), { download: () => { allowed = false; return localFile(); } }, { historyAllowed: () => allowed });
+  expect(await ctx.worker.runOnce()).toMatchObject({ data: { synced: 1 } });
+  expect(ctx.sent).toEqual([imageMessage(1).id]);
 });

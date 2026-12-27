@@ -26,7 +26,8 @@ export type SyncWorkerDeps = Readonly<{
 
 const batchSize = 20;
 
-const serverFailureCodes = ["SERVER_ERROR", "SERVICE_UNAVAILABLE"];
+// INVALID_RESPONSE: a proxy's error page carries neither core's code nor, through the client, its status.
+const serverFailureCodes = ["SERVER_ERROR", "SERVICE_UNAVAILABLE", "INVALID_RESPONSE"];
 
 type Sent =
   | Readonly<{ kind: "synced" | "rejected" | "cancel" | "history_refused" }>
@@ -41,6 +42,7 @@ type Failure = Readonly<{ code: string; message: string; http?: Readonly<{ statu
 type Upload =
   | Readonly<{ kind: "ready"; message: StoredMessage }>
   | Readonly<{ kind: "failed"; error: Failure }>
+  | Readonly<{ kind: "held" }>
   | Readonly<{ kind: "store"; error: StoreError }>;
 
 export function createSyncWorker(deps: SyncWorkerDeps) {
@@ -52,12 +54,16 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
 
   const clearTimer = () => { cancelTimer?.(); cancelTimer = null; };
 
-  /** Downloads the WhatsApp image once and uploads it to core; the local file never outlives the attempt. */
-  async function upload(message: StoredMessage & Readonly<{ content: Extract<StoredMessage["content"], { type: "image" }> }>): Promise<Upload> {
+  /**
+   * Downloads the WhatsApp image once and uploads it to core; the local file never outlives the attempt. `mayLeave` is
+   * read after the download: the answer may have changed while it ran.
+   */
+  async function upload(message: StoredMessage & Readonly<{ content: Extract<StoredMessage["content"], { type: "image" }> }>, mayLeave: () => boolean): Promise<Upload> {
     const downloaded = await deps.images.downloadImage({ messageId: message.id, downloadReference: message.content.reference });
     if (!downloaded.success) return { kind: "failed", error: downloaded.error };
     let uploaded: Awaited<ReturnType<SyncWorkerDeps["uploadImage"]>>;
     try {
+      if (!mayLeave()) return { kind: "held" };
       uploaded = await deps.uploadImage(downloaded.data.uri, downloaded.data.mimeType);
     } finally {
       await deps.images.deleteDownloadedImage(message.id);
@@ -100,17 +106,25 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
     return ok({ stoppedFor: null });
   }
 
-  /** One attempt to register a message, with its photo first when core does not have it yet. */
-  async function send(message: StoredMessage): Promise<Result<Sent, SyncError>> {
+  /**
+   * One attempt to register a message, with its photo first when core does not have it yet. A message that may not leave
+   * stays pending without an attempt, as when core refuses history.
+   */
+  async function send(message: StoredMessage, mayLeave: () => boolean): Promise<Result<Sent, SyncError>> {
     let outgoing: StoredMessage = message;
     let answer: Result<RegistrationOutcome, Failure> | undefined;
     if (message.content.type === "image" && message.coreImageId === null) {
-      const prepared = await upload(message as Parameters<typeof upload>[0]);
+      const prepared = await upload(message as Parameters<typeof upload>[0], mayLeave);
       if (prepared.kind === "store") return err(prepared.error);
+      if (prepared.kind === "held") return ok({ kind: "history_refused" });
       if (prepared.kind === "failed") answer = err(prepared.error);
       else outgoing = prepared.message;
     }
-    answer ??= await deps.api.register(outgoing);
+    if (answer === undefined) {
+      // Again after the upload: the image id is saved, so the photo is not uploaded twice.
+      if (!mayLeave()) return ok({ kind: "history_refused" });
+      answer = await deps.api.register(outgoing);
+    }
     if (answer.success) {
       const marked = await deps.store.markSynced(message, answer.data.messageId, deps.now());
       return marked.success ? ok({ kind: "synced" }) : marked;
@@ -164,7 +178,7 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
         for (const message of pending.data) {
           if (!unchanged()) break batches;
           if (message.companyId !== session.companyId) continue;
-          const sent = await send(message);
+          const sent = await send(message, () => true);
           if (!sent.success) return sent;
           count(sent.data);
           if (sent.data.kind === "cancel") { stoppedFor = "cancel"; break batches; }
@@ -182,7 +196,7 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
       if (!waiting.success) return waiting;
       const message = waiting.data[0];
       if (message === undefined || message.companyId !== session.companyId || !unchanged()) break;
-      const sent = await send(message);
+      const sent = await send(message, () => unchanged() && deps.historyAllowed());
       if (!sent.success) return sent;
       count(sent.data);
       switch (sent.data.kind) {

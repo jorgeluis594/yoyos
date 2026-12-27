@@ -26,8 +26,8 @@ type MessageRow = Readonly<{
   sync_state: SyncState["state"]; sync_attempts: number; next_attempt_at: number | null; core_message_id: string | null;
   core_image_id: string | null; sync_error_code: string | null; synced_at: number | null; rejected_at: number | null;
   send_state: SendColumn | null; send_may_have_arrived: number; send_delivered: number;
-  /** Only `nextPending` selects these two. */
   history: number;
+  /** Only `nextPending` selects these two. */
   contact_phone_id?: string | null; contact_username?: string | null;
 }>;
 
