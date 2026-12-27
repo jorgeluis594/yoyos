@@ -12,7 +12,7 @@ export function useSaleGuard({ discard, fromCharge = false }: Readonly<{ discard
   const doubt: LeaveGuard = {
     title: t("inStoreSale.leave.doubtTitle"), description: t("inStoreSale.leave.doubtDescription"),
     confirmLabel: t("inStoreSale.leave.doubtLeave"), cancelLabel: t("inStoreSale.leave.doubtStay"),
-    onLeave: async () => { checkout.abandon(fromCharge); return "leave"; },
+    onLeave: async () => checkout.abandon(fromCharge),
   };
   useLeaveGuard(checkout.exited ? null : checkout.doubt ? doubt : discard ?? null);
 }

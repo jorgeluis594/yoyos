@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { typedAmount } from "@shared/in-store-payment-rows";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -62,6 +62,11 @@ export function ChargeScreen() {
 
   const busy = step !== "selling";
   const blocked = busy || register.status !== "open" || methods.kind !== "ready" || voucherOptions === null || !checkout.check.valid;
+  // Left from a notice, the screen stays under where the person went: seen again, it has nothing to show.
+  const exited = useRef(checkout.exited);
+  useEffect(() => { exited.current = checkout.exited; });
+  useFocusEffect(useCallback(() => { if (exited.current) router.dismissTo("/"); }, [router]));
+
   const branch = saleBranch.branch?.name;
 
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right", "bottom"]}>

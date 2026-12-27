@@ -102,6 +102,9 @@ export function useCheckout(sale: CheckoutSale) {
     setIssues([]);
   };
 
+  /** The charge on its way, to verify it again also when the phone no longer has it. */
+  const held = useRef<KeptRead | null>(null);
+
   /** Brings the state to the recorded sale, also when what was on screen was not being charged. */
   const record = (recorded: ChargedSale, kept: KeptRead) => {
     if (current.current.step === "issuing" || current.current.step === "charged") return;
@@ -240,6 +243,7 @@ export function useCheckout(sale: CheckoutSale) {
     setIssues([]);
     dispatch({ type: "confirm", sent: { ...charge.sent, at: Date.now() } });
     const kept: KeptRead = { orderId: attempt.orderId, voucher: buyer.kind, charge };
+    held.current = kept;
     const controller = running.current;
     const settled = await chargeSale(charge, at.access, deps(), progress(() => kept));
     if (!controller.signal.aborted) settle(settled, kept);
@@ -250,7 +254,7 @@ export function useCheckout(sale: CheckoutSale) {
     if (current.current.step !== "unverified") return;
     setSaid(null);
     dispatch({ type: "check_again" });
-    const kept = await keptCharges.read(live.current.access);
+    const kept = held.current;
     if (!kept) return dispatch({ type: "cannot_verify" });
     const controller = running.current;
     const settled = await verifyCharge(deps(), live.current.access, kept, progress(() => kept));
@@ -267,6 +271,7 @@ export function useCheckout(sale: CheckoutSale) {
       ...progress(() => kept!),
       onKept: (read) => {
         kept = read;
+        held.current = read;
         dispatch({ type: "new_sale" });
         dispatch({ type: "open", attempt: attemptOf(read) });
         dispatch({ type: "confirm", sent: sentOf(read) });
@@ -304,9 +309,15 @@ export function useCheckout(sale: CheckoutSale) {
     setIssues([]);
   }, [dispatch]);
 
-  const abandon = (leaveSale: boolean) => {
+  /**
+   * The person agreed to leave a charge in doubt. `stay`: the answer arrived while they were asked, so nothing is given up and
+   * they see what it was.
+   */
+  const abandon = (leaveSale: boolean): "leave" | "stay" => {
+    if (!inDoubtSteps.includes(current.current.step)) return "stay";
     running.current.abort();
     if (leaveSale) setExited(true);
+    return "leave";
   };
 
   /** Back on a sale whose verification was given up, without having left it: it is looked for again. */

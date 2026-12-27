@@ -8,7 +8,7 @@ import { keptCharges, resetCharges, server } from "../testing/composition-mock";
 import { keptChargeOf, saleOf } from "../testing/charge-fixtures";
 import { bagProduct, mockId } from "../testing/sale-fixtures";
 import { ChargeScreen } from "./charge-screen";
-import { InStoreSaleProvider } from "./sale-provider";
+import { InStoreSaleProvider, useInStoreSale, type InStoreSale } from "./sale-provider";
 import { SaleScreen } from "./sale-screen";
 import "@mobile/i18n";
 
@@ -239,4 +239,46 @@ test("coming back to a sale whose verification was given up looks for it again",
   await act(async () => answer({ kind: "missing" }));
   await act(async () => { mockFocus.forEach((focus) => focus()); });
   expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
+});
+
+test("accepting to leave once the answer has arrived keeps the person on the charged sale", async () => {
+  let found: (value: unknown) => void = () => {};
+  let issued: (value: unknown) => void = () => {};
+  server.send.mockResolvedValue({ kind: "lost" });
+  server.readSale.mockReturnValue(new Promise((resolve) => { found = resolve; }));
+  server.requestVoucher.mockReturnValue(new Promise((resolve) => { issued = resolve; }));
+  const view = renderSale();
+  await openCharge(view);
+  await confirm(view);
+
+  let left: Promise<boolean> | undefined;
+  act(() => { left = askNotice(); });
+  await act(async () => found({ kind: "found", sale: saleOf(server.send.mock.calls[0][0]) }));
+  await act(async () => mockConfirm.mock.calls[0][0].onConfirm());
+  await expect(left).resolves.toBe(false);
+  await act(async () => issued("issued"));
+  expect(view.getByText("Venta #1042 cobrada")).toBeOnTheScreen();
+  expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+});
+
+test("a charge screen left from a notice goes to Inicio when it is seen again", async () => {
+  server.send.mockReturnValue(new Promise(() => {}));
+  const held: { current: InStoreSale | null } = { current: null };
+  function Charge() {
+    const sale = useInStoreSale();
+    const confirmLeave = useConfirmLeave();
+    useEffect(() => { held.current = sale; askNotice = confirmLeave; });
+    return sale.charge === "open" ? <ChargeScreen /> : null;
+  }
+  const view = render(<LeaveGuardProvider><InStoreSaleProvider><Charge /></InStoreSaleProvider></LeaveGuardProvider>);
+  await waitFor(() => expect(held.current!.register.status).toBe("open"));
+  await act(async () => { held.current!.pick(bagProduct.variants[0]!); });
+  await act(async () => { held.current!.requestCharge(); });
+  await confirm(view);
+
+  act(() => { void askNotice(); });
+  await act(async () => mockConfirm.mock.calls[0][0].onConfirm());
+  expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+  await act(async () => { mockFocus.forEach((focus) => focus()); });
+  expect(mockRouter.dismissTo).toHaveBeenCalledWith("/");
 });

@@ -189,3 +189,12 @@ test("an older charge that ends late does not delete the one kept after it", asy
   await chargeSale(charge, access, deps);
   expect((await store.read(access))?.charge).toEqual(next);
 });
+
+test("leaving while a refusal is checked keeps the charge", async () => {
+  const { deps, store } = setup({ send: { kind: "refused", error: { code: "RATE_LIMITED" } } });
+  await store.keep(access, charge);
+  const controller = new AbortController();
+  deps.readSale.mockImplementation(async () => { controller.abort(); return missing; });
+  expect(await chargeSale(charge, access, deps, { signal: controller.signal })).toEqual({ kind: "unverified", reason: "no_answer" });
+  expect(await store.read(access)).not.toBeNull();
+});

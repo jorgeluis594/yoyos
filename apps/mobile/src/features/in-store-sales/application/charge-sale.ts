@@ -96,6 +96,7 @@ export async function chargeSale(input: KeptCharge, access: ChargeAccess, deps: 
   if (sending.kind === "refused") {
     if (unanswered) {
       const read = await deps.readSale(kept.orderId);
+      if (progress.signal?.aborted) return abandoned;
       if (read.kind === "found") return finishCharge(deps, access, read.sale, kept, progress);
       if (read.kind === "unreadable") return { kind: "unverified", reason: read.reason };
     }
