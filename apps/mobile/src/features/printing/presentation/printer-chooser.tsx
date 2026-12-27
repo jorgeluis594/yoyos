@@ -8,6 +8,7 @@ import { printing, type PrinterDiscovery, type PrinterSelection } from "@mobile/
 import { discoveryProblemText, printerConnectionText, printerName, printerSummary, selectionFailureText, type PrinterFailureText } from "@mobile/features/printing/presentation/printer-text";
 import { confirmUnidentified, PrinterAddressForm } from "@mobile/features/printing/presentation/printer-address-form";
 import { ChooserSessionContext } from "@mobile/features/printing/presentation/chooser-session";
+import { chooserContentStyle } from "@mobile/features/printing/presentation/chooser-layout";
 import type { PrinterId } from "@mobile/features/printing/domain/printing";
 
 const empty: PrinterDiscovery = { printers: [], problems: [] };
@@ -21,9 +22,11 @@ export type PrinterChooserHandle = Readonly<{
 /**
  * Content of the printer chooser, without a modal: the screen that shows it decides where.
  * It searches as soon as it appears. `onClose` receives the printer just chosen, or null when the seller left.
+ * `embedded` is for a sheet that already has its own spacing, instead of a screen of its own.
  */
-export function PrinterChooser({ onClose, ref }: Readonly<{
+export function PrinterChooser({ onClose, embedded = false, ref }: Readonly<{
   onClose: (chosen: PrinterSelection | null) => void;
+  embedded?: boolean;
   ref?: Ref<PrinterChooserHandle>;
 }>) {
   const { t } = useTranslation();
@@ -97,7 +100,7 @@ export function PrinterChooser({ onClose, ref }: Readonly<{
   const announcement = error?.text ?? searchResult;
   useEffect(() => { if (announcement) AccessibilityInfo.announceForAccessibility(announcement); }, [announcement]);
 
-  if (typingAddress) return <PrinterAddressForm found={printers} choose={session.choose} onChosen={onClose} onBack={() => setTypingAddress(false)} />;
+  if (typingAddress) return <PrinterAddressForm embedded={embedded} found={printers} choose={session.choose} onChosen={onClose} onBack={() => setTypingAddress(false)} />;
 
   const current = session.selection ? printing.describe(session.selection) : null;
   const rows = printers.flatMap((selection) => {
@@ -116,7 +119,7 @@ export function PrinterChooser({ onClose, ref }: Readonly<{
   };
   const settingsButton = <Button variant="secondary" onPress={() => void Linking.openSettings()}>{t('printerOpenSettings')}</Button>;
 
-  return <ScrollView contentContainerStyle={styles.content}>
+  return <ScrollView contentContainerStyle={chooserContentStyle(embedded)}>
     <ThemedText type="subtitle">{t('labelPrinter')}</ThemedText>
     {current ? <ThemedText>{t('currentPrinter', { name: printerSummary(current) })}</ThemedText> : null}
     {session.preferenceWarning ? <ThemedText accessibilityRole="alert">{session.preferenceWarning}</ThemedText> : null}
@@ -153,6 +156,5 @@ export function PrinterChooser({ onClose, ref }: Readonly<{
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 24, paddingTop: 64, gap: 16 },
   problem: { gap: 8 },
 });

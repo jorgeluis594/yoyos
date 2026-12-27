@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Linking, Platform, ScrollView, StyleSheet } from "react-native";
+import { Linking, Platform, ScrollView } from "react-native";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
@@ -9,6 +9,7 @@ import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { printing, type PrinterSelection } from "@mobile/features/printing/composition";
 import { parseLocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import { selectionFailureText, type PrinterFailureText } from "@mobile/features/printing/presentation/printer-text";
+import { chooserContentStyle } from "@mobile/features/printing/presentation/chooser-layout";
 import type { ChooserSession } from "@mobile/features/printing/presentation/chooser-session";
 import translations from "@mobile/i18n";
 
@@ -25,7 +26,8 @@ export function confirmUnidentified(candidate: PrinterSelection): Promise<boolea
   }));
 }
 
-export function PrinterAddressForm({ found, choose, onChosen, onBack }: Readonly<{
+export function PrinterAddressForm({ embedded, found, choose, onChosen, onBack }: Readonly<{
+  embedded: boolean;
   /** Printers of the last search: the address of one of another kind is refused. */
   found: readonly PrinterSelection[];
   choose: ChooserSession["choose"];
@@ -64,7 +66,7 @@ export function PrinterAddressForm({ found, choose, onChosen, onBack }: Readonly
       .finally(() => { if (mounted.current) setChecking(false); });
   };
 
-  return <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+  return <ScrollView contentContainerStyle={chooserContentStyle(embedded)} keyboardShouldPersistTaps="handled">
     <ThemedText type="subtitle">{t("enterPrinterAddress")}</ThemedText>
     <Field invalid={error !== null}>
       <FieldLabel>{t("printerAddressLabel")}</FieldLabel>
@@ -79,7 +81,3 @@ export function PrinterAddressForm({ found, choose, onChosen, onBack }: Readonly
     <Button variant="ghost" onPress={onBack}>{t("printerListBack")}</Button>
   </ScrollView>;
 }
-
-const styles = StyleSheet.create({
-  content: { padding: 24, paddingTop: 64, gap: 16 },
-});

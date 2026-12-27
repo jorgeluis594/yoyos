@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import { Platform, ScrollView, StyleSheet } from "react-native";
 import { DispatchPrintProvider, useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
 import { PrintProvider } from "@mobile/features/printing/presentation/print-provider";
 
@@ -38,6 +38,12 @@ async function openChooser() {
   await press("abrir");
   await press("Elegir impresora");
 }
+/** Top space of the chooser, whose scroll view is the only one while it takes the sheet. */
+const paddingTop = () => {
+  const style = StyleSheet.flatten(screen.UNSAFE_getByType(ScrollView).props.contentContainerStyle);
+  return style.paddingTop ?? style.padding;
+};
+
 test("Android back goes from the address screen to the list, then to the review, then closes it", async () => {
   await openChooser();
   await press("Escribir dirección IP");
@@ -47,4 +53,11 @@ test("Android back goes from the address screen to the list, then to the review,
   expect(screen.queryByText("Buscar de nuevo")).toBeNull();
   await back("Elegir impresora");
   expect(screen.queryByText("Elegir impresora")).toBeNull();
+});
+
+test("the chooser inside the sheet uses the spacing of the sheet", async () => {
+  await openChooser();
+  expect(paddingTop()).toBe(16);
+  await press("Escribir dirección IP");
+  expect(paddingTop()).toBe(16);
 });

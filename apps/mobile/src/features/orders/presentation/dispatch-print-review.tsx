@@ -210,7 +210,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
       <View style={styles.scrim}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('close')} style={styles.dismiss} onPress={dismiss} />
         <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-          {choosing ? <PrinterChooser ref={chooser} onClose={chosen} /> : <>
+          {choosing ? <PrinterChooser ref={chooser} embedded onClose={chosen} /> : <>
             <View style={styles.header}>
               <ThemedText type="subtitle" accessibilityRole="header" style={styles.grow}>{t('dispatchTitle')}</ThemedText>
               <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={close}

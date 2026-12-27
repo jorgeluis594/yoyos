@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
-import { AccessibilityInfo, Alert, Linking, Platform, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Platform, ScrollView, StyleSheet, type AlertButton } from "react-native";
 import { err, ok } from "@shared/functional";
 import { Button } from "@mobile/components/ui/button";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
@@ -242,6 +242,16 @@ test("Android back returns from the address screen to the list, and closes the c
   expect(discover).toHaveBeenCalledTimes(searches);
   fireEvent(screen.getByText("Buscar de nuevo"), "requestClose");
   await gone("Buscar de nuevo");
+});
+
+test("the chooser keeps the top space of a screen of its own", async () => {
+  setup();
+  renderProvider();
+  await open();
+  const paddingTop = () => StyleSheet.flatten(screen.UNSAFE_getByType(ScrollView).props.contentContainerStyle).paddingTop;
+  expect(paddingTop()).toBe(64);
+  fireEvent.press(screen.getByText("Escribir dirección IP"));
+  expect(paddingTop()).toBe(64);
 });
 
 test("an empty search on iPhone suggests the permission without stating that it was denied", async () => {
