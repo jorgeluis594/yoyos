@@ -104,10 +104,10 @@ Assumptions of the v2 adapter, unverified against a real v2 account (each is als
 | # | Assumption | If false |
 | --- | --- | --- |
 | A-v2-1 | The archived docs and lorito-killer's gateway describe the answers of the production host as they are today; `data.filename` is missing from the lookup, so the tax document's own `SERIE-NÚMERO` stands in | Adjust the schema in `factpro-v2-response.ts`; an unreadable body is «Sin confirmar», never a rejection |
-| A-v2-2 | `data.number` is the full `SERIE-NÚMERO` (the archived examples show `F001-5`); a zero-padded number is the same document | A different shape is `number_mismatch`: the tax document stays «Sin confirmar» with its checks stopped |
+| A-v2-2 | `data.number` is the full `SERIE-NÚMERO` (the archived examples show `F001-5`); a zero-padded number is the same document | A different shape is `number_mismatch`: the tax document stays «Sin confirmar» and keeps being looked up |
 | A-v2-3 | `response.code` is SUNAT's CDR code: 0 accepted, 2000–3999 rejected, 4000 and above accepted with observations; no `response` (absent, `null` or `[]`) means not answered yet | Any other code is logged and the tax document stays «SUNAT: por confirmar»; the lookup's `state_type_id` settles it |
 | A-v2-4 | `links` may be relative paths (`pdf/<id>?type=a4`) and an empty `cdr` is none; relative ones are resolved against the API's origin | A wrong link makes the PDF or XML download fail with the usual message; the stored XML is fetched again by the checks |
-| A-v2-5 | A missing document answers `/consulta` with `success: false` and a message about the document; a bare 404 is never read as «not found» (it is `unknown`) | «Not found» can never be concluded, and the tax document stays «Sin confirmar» until its checks stop |
+| A-v2-5 | A missing document answers `/consulta` with `success: false` and a message about the document; a bare 404 is never read as «not found» (it is `unknown`) | «Not found» can never be concluded, and the tax document stays «Sin confirmar» and keeps being looked up |
 | A-v2-6 | The token is checked only by `/documentos` (401/403) | A refused token seen only as `success: false` is shown as a rejection with Factpro's text |
 | A-v2-7 | The v2 body takes `hora_de_emision` taken from the clock at send time (the document carries the date only), `valor_unitario` with up to 10 decimals, and an explicit `numero` | Adjust the payload mapping only |
 | A-v2-8 | The provider accepts a `fecha_de_emision` earlier than the day of the send (a document saved at 23:58 and sent after midnight), and answers a resend of a number it already has with «number already used» | The adapter keeps the stored date and the refusal follows the rejection path (first send) or the lookup (resend) |
@@ -121,8 +121,8 @@ The v3 documentation does not settle these. Each has a fallback that never creat
 
 | # | Assumption | Fallback if false |
 | --- | --- | --- |
-| A1 | An explicit `numero` in `/documentos` is honored, and a success or `/consulta` «found» answer carries `data.numero` equal to the full id `SERIE-NÚMERO` (`B001-124`) | An answer with another id leaves the tax document «Sin confirmar» with its checks stopped and the text «revísala en Factpro»; the adapter then switches to Factpro's numbering |
-| A2 | A missing document answers `/consulta` with an identifiable «not found» (`exito: false` message or HTTP 404), and one still missing 10 minutes after it was sent never appears | If «not found» cannot be told apart, a check never concludes «not registered»; the tax document stays «Sin confirmar» until its checks stop |
+| A1 | An explicit `numero` in `/documentos` is honored, and a success or `/consulta` «found» answer carries `data.numero` equal to the full id `SERIE-NÚMERO` (`B001-124`) | An answer with another id leaves the tax document «Sin confirmar», still being looked up; the adapter then switches to Factpro's numbering |
+| A2 | A missing document answers `/consulta` with an identifiable «not found» (`exito: false` message or HTTP 404), and one still missing 10 minutes after it was sent never appears | If «not found» cannot be told apart, a check never concludes «not registered»; the tax document stays «Sin confirmar» and keeps being looked up |
 | A3 | `exito: false` on `/documentos` means Factpro did not register it; a duplicate number has an identifiable message; `mensaje` can be `null` | A document answered `exito: false` that turns out registered is classified in doubt; an unidentifiable duplicate shows as a plain rejection with Factpro's text; a `null` message omits the «Detalle de Factpro:» line |
 | A4 | A refused token answers HTTP 401 or 403 on `/documentos` | See «Token refused» below |
 | A5 | Factpro takes boletas to SUNAT by itself and `tipo_estado` reaches `05` or `09` | Boletas stay «SUNAT: por confirmar» after 3 days of checks; the daily-summary item above applies |
@@ -248,9 +248,9 @@ Transitions: Enviando a SUNAT → Sin confirmar | Emitida | Rechazada; Sin confi
 
 ### A rejected document
 
-The order keeps its rejected document for good: «Rechazada» in the info line and **Imprimir comprobante** still printing it as the record. The seller sees no error notice (**Decision, founder, 2026-12-18:** the order view shows no notice for a rejected, overdue or given-up tax document; failures are in the logs and the founder contacts the business himself; they should be rare). Nothing else can be issued for the order through Yoyos; its PDF carries no «not valid» mark, because the buyer got the paper before any rejection. The remedy is manual:
+The order keeps its rejected document for good: «Rechazada» in the info line and **Imprimir comprobante** still printing it as the record. The seller sees no error notice (**Decision, founder, 2026-12-18:** the order view shows no notice for a rejected, overdue or given-up tax document; the founder is [alerted](#failed-documents-alerts-and-commands) and contacts the business himself; they should be rare). Nothing else can be issued for the order through Yoyos; its PDF carries no «not valid» mark, because the buyer got the paper before any rejection. The remedy is manual:
 
-1. The founder finds the rejection in the logs (`tax_submission_rejected`) and contacts the business; the seller may also write to Yoyos with the order number.
+1. The founder receives the [alert](#failed-documents-alerts-and-commands) and contacts the business; the seller may also write to Yoyos with the order number.
 2. The founder reads the reason and gets the corrected data from the seller when the data was at fault (for example the right RUC).
 3. The founder issues the replacement in the provider's panel, inside the business's own company, with a series Yoyos never uses for that business (for example B900 or F900, created there once). Reason: a series Yoyos also uses would take a number Yoyos is about to issue and the next Yoyos document would be rejected as a duplicate.
 4. The founder sends the replacement's PDF to the seller, who hands it to the buyer in the chat.
@@ -345,6 +345,41 @@ Only the answer to the visible attempt changes either dialog; a late answer only
 
 **Save confirmation** (web, texts name the real kind and number; «boleta B001-124» stands for any) and the cancel lines are specified in [Order view](order-view.md#what-can-change-when) and [Orders](orders.md#orders-with-a-tax-document).
 
+## Failed documents: alerts and commands
+
+The founder learns of a failed boleta or factura by email, within minutes and without looking for it, and two server commands show what is still failing and let him act. The seller and the business see nothing new and receive nothing. There is no screen. Reason: Yoyos has no administration screen across stores.
+
+### The four problems
+
+| Problem | When a document has it | What the founder does |
+| --- | --- | --- |
+| Sin confirmar | A send or a lookup ended and Yoyos still does not know whether the provider has it. A send that is still running is not a problem | Nothing yet: Yoyos keeps looking it up |
+| Rechazada | The provider or SUNAT refused it, also after it was «Emitida» | Contacts the business and issues the replacement ([A rejected document](#a-rejected-document)) |
+| Comprobaciones detenidas | An «Emitida» document reached 3 days without SUNAT's confirmation or without its XML, and Yoyos stopped checking | Checks it again with the command; if it stays, reviews it in Factpro |
+| Envío detenido | The last retry of a send did not reach the provider; the document stays «Enviando a SUNAT» with nothing scheduled | Fixes the cause and issues it by hand in Factpro. Reason: nothing sends a document again after giving up |
+
+The stored tax submission is the only source of truth: it records why the last send or lookup gave no verdict, and a problem is whatever its state says now.
+
+### The alert
+
+- One email per document and problem, for good, in every company. A document that is in doubt again does not alert twice; one that moves to another problem does.
+- It goes to one address, `INVOICING_ALERT_EMAIL`, in Spanish, with the company, order, document, problem, reason, since when (America/Lima), what to do and the command that lists that company. It never carries buyer data, amounts or the provider's text, which may quote the buyer's RUC or name.
+- A worker job reads the stored state every minute and sends; issuing, sending and checking do not know about alerts, so an alert never delays, repeats or changes them. Reason: a problem is written from several places, and reading the state cannot lose one in a crash.
+- A failed email is retried as the same email, so the provider can discard a duplicate, up to `INVOICING_ALERT_ATTEMPTS` (5); after that it is logged as an error and the list still shows the document. The worker's variables are in the [email module](email-module.md#email-from-the-worker).
+- Problems that existed when alerts were introduced send nothing; the list shows them.
+
+### The commands
+
+Both run from `apps/core` inside the web container, ask for a personal reader token on standard input (the `TRACE_READERS` of [message traces](message-reader.md)) and print no document without a valid one. Each run logs who ran it; the line goes to the operator's terminal and is not kept. Reason: there is one reader, and the token already prevents an anonymous read.
+
+**`pnpm tax-documents:report [--company <uuid>] [--problem <unconfirmed|rejected|checks-stopped|send-stopped>] [--since <YYYY-MM-DD>]`** lists every document that has a problem now, the latest problem first, with the alert's fields, the stored text of the provider or SUNAT, the last and next check and the command that checks it.
+
+- A rejected document never leaves that state, so it is listed for 30 days (`INVOICING_REJECTED_LISTED_DAYS`); `--since` replaces that limit. The other problems are listed until resolved, whatever their age.
+- A document with «Envío detenido» stays listed also after it is issued by hand in Factpro, because Yoyos never looks it up.
+- A list that cannot be read is an error, never an empty list, and a stored row that cannot be read is counted in the last line.
+
+**`pnpm tax-documents:check --company <uuid> --document <SERIE-NÚMERO>`** runs the check of **Comprobar ahora** on one document that is «Sin confirmar» or has «Comprobaciones detenidas», and prints whether it was issued, rejected (with the reason), is unchanged, is being checked at that moment, or will be sent again with the same number because Factpro does not have it (only after the 10-minute grace). An «Envío detenido» document is refused and nothing is read from Factpro, written or scheduled. Repeating a check is always safe: it never creates another document. **Comprobar ahora** does not schedule a given-up document either.
+
 ## Configuration: the INVOICING_ENABLED switch
 
 **Decision (founder, 2026-12-04):** electronic invoicing sits behind one environment variable so the feature can be merged and deployed with it off. `INVOICING_ENABLED` is read once in `invoicing-env.ts` and is on only when its value is exactly `true`; anything else, or nothing, is off. One boolean for the whole deployment: no per-company flag and no screen to toggle it.
@@ -366,13 +401,15 @@ Only the answer to the visible attempt changes either dialog; a late answer only
 
 - Buyer RUC, DNI, name and address, and the nota de venta's «Cliente», are personal data: never written to logs, never sent to the assistants or MCP, which keep omitting sale documents.
 - Never logged: the tokens (the account token, each company token, clear or sealed) and `Authorization`, the payload, the XML, Factpro's response body or message, the buyer's data, links, QR, hash and amounts. Only the HTTP status of Factpro is logged.
-- Every delivery failure, rejection and document without verdict leaves a structured log line with company, order, sale document, kind, series, number, stage, result and reason (never amounts, buyer or customer data or provider payloads): `tax_submission_queued` (the event), `_issued`, `_rejected`, `_unconfirmed`, `_not_sent`, `_requeued`, `_overdue` (error, once per document), `_send_given_up` (error), `_result_not_saved`, `_send_skipped`, `_delivery_not_published`, `_check_inconclusive`, `_checks_run`, `_file_failed`, `_not_connected`, `_issuer_differs`, `_tax_authority_unknown_state` and `invalid_stored_tax_submission`. Issuing any kind logs `sale_document_issued` (info, after commit) and a failed drawing `sale_document_pdf_failed`; numbering and storage failures log `sale_document_store_failed` with the kind, an unreadable stored document `invalid_stored_sale_document`; saving the nota de venta series logs `sales_note_series_saved`. No `tax_submission_*` line is ever written for a nota de venta.
+- Every delivery failure, rejection and document without verdict leaves a structured log line with company, order, sale document, kind, series, number, stage, result and reason (never amounts, buyer or customer data or provider payloads): `tax_submission_queued` (the event), `_issued`, `_rejected`, `_unconfirmed`, `_not_sent`, `_requeued`, `_overdue` (error, once per document), `_send_given_up` (error), `_result_not_saved`, `_send_skipped`, `_delivery_not_published`, `_check_inconclusive`, `_checks_run`, `_file_failed`, `_not_connected`, `_issuer_differs`, `_tax_authority_unknown_state` and `invalid_stored_tax_submission`. Issuing any kind logs `sale_document_issued` (info, after commit) and a failed drawing `sale_document_pdf_failed`; numbering and storage failures log `sale_document_store_failed` with the kind, an unreadable stored document `invalid_stored_sale_document`; saving the nota de venta series logs `sales_note_series_saved`. No `tax_submission_*` line is ever written for a nota de venta. Alerts and commands log `tax_submission_alert_sent`, `_alert_not_sent`, `_alert_failed`, `_alerts_unconfigured`, `_alerts_run_failed`, `_alert_store_failed`, `tax_documents_reported`, `tax_document_checked` and `tax_documents_query_refused`, never the recipient, the company name, the provider's text or the token.
 - Events and logs carry the `tax_submission_*`, `sale_document_*`, `sales_note_*` and `fiscal_profile_*` names in `features/invoicing`; business refusals (`ORDER_HAS_TAX_DOCUMENT`, `ORDER_HAS_SALES_NOTE`, `INVALID_CUSTOMER`, `INVALID_SALES_NOTE_SERIES`, `ORDER_CANCELLED`, `ORDER_CHANGED`, `CHECK_IN_PROGRESS`, invalid buyer or profile) return a `Result` without a log.
 
 ## Known limits
 
 - A rejected document stays the order's only one and the replacement exists only in the provider's panel and the chat (see «A rejected document»).
-- Documents in doubt are looked up with no time limit, and a document whose sends were given up needs the founder by hand; nobody is warned automatically until alerts exist.
+- Documents in doubt are looked up with no time limit, and a document whose sends were given up needs the founder by hand.
+- A provider outage produces one alert email per document; alerts are not grouped.
+- A company renamed between two attempts of one alert makes the provider refuse the repeated email, and that alert ends as failed.
 - The scheduled run starts a send only when at least the send deadline is left before its hard end, so a send is never cut short into a needless «Sin confirmar».
 - Rolling deploys: for a few seconds an old web instance can read a `queued` row as invalid data, or an old worker can claim one and log `invalid_stored_tax_submission` until its lease ends; the new worker sends it afterwards. Harmless at this size.
 - An order changed after its tax document was issued disagrees with the document until the tax document is voided, which Yoyos does not do yet: the seller sees the confirmation, and the correction is made by writing to Yoyos, who voids it in Factpro.
