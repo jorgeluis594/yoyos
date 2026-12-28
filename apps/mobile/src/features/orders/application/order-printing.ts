@@ -1,7 +1,7 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { AppError, Result } from "@shared/result";
 import { classifyDispatchLabel } from "@shared/dispatch-label/build";
-import type { DispatchLabel, DispatchLabelPreparation, DispatchLabelSender } from "@shared/dispatch-label/types";
+import type { DispatchLabelPreparation, DispatchLabelSender } from "@shared/dispatch-label/types";
 
 export type PrepareDispatchLabelsDependencies<ReadError extends AppError> = Readonly<{
   /** Existing order detail endpoint; a failure is a read error, never missing data. */
@@ -28,22 +28,4 @@ export async function prepareDispatchLabels<ReadError extends AppError>(
   };
   await Promise.all(Array.from({ length: Math.min(readConcurrency, orderIds.length) }, worker));
   return results;
-}
-
-type Prepared<ReadError> = DispatchLabelPreparation<ReadError>;
-export type ReadyDispatchLabel = Extract<Prepared<unknown>, { status: "ready" }>;
-
-/** Leaves out the labels that do not fit the paper of the chosen printer. With no printer (`null`) none is left out for space. */
-export function applyDispatchFit<ReadError>(prepared: readonly Prepared<ReadError>[], fits: ((label: DispatchLabel) => boolean) | null): Readonly<{
-  ready: readonly ReadyDispatchLabel[];
-  excluded: readonly Exclude<Prepared<ReadError>, { status: "ready" }>[];
-}> {
-  const ready: ReadyDispatchLabel[] = [];
-  const excluded: Exclude<Prepared<ReadError>, { status: "ready" }>[] = [];
-  for (const result of prepared) {
-    if (result.status !== "ready") excluded.push(result);
-    else if (fits && !fits(result.label)) excluded.push({ status: "excluded", orderId: result.orderId, exclusion: { code: "LABEL_CONTENT_OVERFLOW" } });
-    else ready.push(result);
-  }
-  return { ready, excluded };
 }

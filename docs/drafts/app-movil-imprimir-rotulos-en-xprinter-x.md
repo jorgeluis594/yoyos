@@ -133,11 +133,11 @@ Alternative paths:
 
 **Final summary:** in the same sheet, at the end of a batch with orders left out and after discarding one.
 
-- First, what was sent: «10 rótulos enviados. Revisa que hayan salido.», «10 rótulos impresos.» on the Brother, or «No se imprimió ningún rótulo.»
+- First, what was sent: «10 rótulos enviados. Revisa que hayan salido.», «10 rótulos impresos.» on the Brother, or «No se imprimió ningún rótulo.» With no label sent and at least one uncertain, the summary of several orders does not open with that line: it shows the uncertain text and the rest of its lines.
 - Then, what was not: «2 pedidos no se imprimieron.» or «1 pedido no se imprimió.» After discarding with an unresolved label, also «1 rótulo con resultado incierto. Revisa si salió.»
 - One row per order without a label, with its number and reason: «#1003 · Faltan datos: teléfono», «#1007 · El contenido no cabe en el rótulo», «#1009 · No enviado» for those pending on discarding, and «#1010 · Resultado incierto». Tapping a row opens the order, where it is completed and printed.
 - The reasons keep their current texts, except the order that could not be read, now «No se pudo leer el pedido.», without «Vuelve a preparar.», and the hint about preparing again, which disappears.
-- With a single order there is no list: «No se imprimió el rótulo del pedido #1003.» and its reason, with **Ver pedido** only if the print started from the list.
+- With a single order there is no list: «No se imprimió el rótulo del pedido #1003.» and its reason, with **Ver pedido** only if the print started from the list. If that label is uncertain, it shows «1 rótulo con resultado incierto. Revisa si salió.» instead, never that it was not printed, with the same **Ver pedido**.
 - **Cerrar** ends the batch.
 
 **Order selection:** it is cleared when the first label is sent or left uncertain, and not again. Reason: whatever happens afterwards, stopping or discarding included, a second tap on **Imprimir rótulos** cannot repeat a label, and orders selected during the batch are kept. If nothing was sent, the selection stays.

@@ -44,7 +44,7 @@ import { orderLanguage } from "@mobile/features/orders/presentation/order-labels
 import { PaymentRegisterSheet } from "@mobile/features/orders/presentation/order-payment-parts";
 import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/orders/presentation/wallet-candidates";
 import { AmountMismatchNotice, type AmountMismatchView } from "@mobile/features/orders/presentation/amount-mismatch-notice";
-import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
+import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-provider";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
 import { OrderItemsEditor, estimateDraft, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, itemsDiscountCap, withItemsDiscount, withoutItemsDiscounts, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
 import { isWaitingDue, joinLabels, shortStockLines } from "@mobile/features/orders/presentation/order-stock";

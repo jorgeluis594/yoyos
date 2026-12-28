@@ -39,9 +39,11 @@ export function printFailureText(
     case "LABEL_CONTENT_OVERFLOW": return plain(i18n.t("printerLabelOverflow"));
     case "LABEL_NOT_SUPPORTED_BY_PRINTER": return plain(i18n.t("printerLabelNeedsBrother"));
     case "PRINTER_BUSY": return plain(i18n.t("printerBusyElsewhere"));
-    // The Brother reports these two only with an uncertain outcome, and keeps its own text then.
-    case "PAPER_EMPTY": return failure.outcome === "not-sent" ? plain(i18n.t("printerNoLabels")) : null;
-    case "COVER_OPEN": return failure.outcome === "not-sent" ? plain(i18n.t("printerCoverOpen")) : null;
+    // The Brother can report these three with an uncertain outcome: they name the cause and never say what came out.
+    case "PAPER_EMPTY": return plain(i18n.t("printerNoLabels"));
+    case "COVER_OPEN": return plain(i18n.t("printerCoverOpen"));
+    // Only the Brother reports it, and order labels use its 62 mm roll.
+    case "PAPER_MISMATCH": return plain(i18n.t("printerWrongRoll"));
     default: return null;
   }
 }

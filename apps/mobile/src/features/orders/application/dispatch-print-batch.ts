@@ -13,7 +13,9 @@ export type DispatchPrintState =
   | Readonly<{ status: "confirmed"; receipt: PrintReceipt }>
   | Readonly<{ status: "not-sent"; error: NotSent }>
   | Readonly<{ status: "unknown"; error: Unknown }>
-  | Readonly<{ status: "confirmed-by-user" }>;
+  | Readonly<{ status: "confirmed-by-user" }>
+  /** Too much for the paper of the printer; another printer checks it again. */
+  | Readonly<{ status: "does-not-fit" }>;
 
 /** The prepared label is kept so a retry never rebuilds it from the order. */
 export type DispatchPrintEntry = Readonly<{ orderId: string; label: DispatchLabel; state: DispatchPrintState }>;
@@ -21,48 +23,63 @@ export type DispatchPrintEntry = Readonly<{ orderId: string; label: DispatchLabe
 export type PrinterReservation = <T>(target: PrintTarget, run: (session: PrinterSession) => Promise<T>) => Promise<Result<T, PrintFailure>>;
 export type RenderDispatchLabel = (label: DispatchLabel, ...args: Parameters<RenderDocument>) => ReturnType<RenderDocument>;
 
-export type DispatchBatchEnd = "completed" | "stopped" | "failed" | "selection-required" | "needs-review" | "busy";
+/** Why the setup dialog opens. */
+export type SetupReason = "no-printer" | "not-on-this-phone" | "not-responding" | "permission" | "bluetooth-off" | "pairing";
 
+export type DispatchBatchEnd =
+  | Readonly<{ kind: "completed" | "stopped" | "needs-decision" }>
+  /** Nothing of the label left because the printer was not reached. */
+  | Readonly<{ kind: "not-detected"; reason: SetupReason; error: NotSent }>
+  | Readonly<{ kind: "failed"; error: NotSent }>;
+
+const notDetected: Partial<Record<string, SetupReason>> = {
+  BLUETOOTH_PERMISSION_DENIED: "permission", PERMISSION_DENIED: "permission",
+  BLUETOOTH_OFF: "bluetooth-off",
+  BLUETOOTH_PAIRING_FAILED: "pairing",
+  PRINTER_NOT_RESPONDING: "not-responding", BLUETOOTH_CONNECTION_FAILED: "not-responding", CONNECTION_FAILED: "not-responding",
+  PRINTER_NOT_FOUND: "not-responding", PRINTER_IDENTITY_MISMATCH: "not-responding",
+};
+const endOfNotSent = (error: NotSent): DispatchBatchEnd => {
+  const reason = notDetected[error.code];
+  return reason ? { kind: "not-detected", reason, error } : { kind: "failed", error };
+};
 const one = makeCopyCount(1);
-const done = (state: DispatchPrintState) => state.status === "confirmed" || state.status === "confirmed-by-user";
 
 /**
- * Resolves an uncertain entry: the user either saw it printed or accepts a possible duplicate.
- * With no label left to send the batch is completed, whatever stopped it before.
- */
-export function resolveUnknown(entries: readonly DispatchPrintEntry[], orderId: string, printed: boolean, end: DispatchBatchEnd | null): Readonly<{ entries: readonly DispatchPrintEntry[]; end: DispatchBatchEnd | null }> {
-  const resolved: DispatchPrintEntry[] = entries.map((entry) => entry.orderId === orderId && entry.state.status === "unknown"
-    ? { ...entry, state: printed ? { status: "confirmed-by-user" } : { status: "pending" } } : entry);
-  return { entries: resolved, end: resolved.every((entry) => done(entry.state)) ? "completed" : end };
-}
-
-/**
- * Sends the pending entries one at a time inside a single printer reservation. A failure stops the batch;
- * confirmed entries are skipped; an uncertain one blocks continuing until the user decides.
+ * Connects once and sends the pending entries one at a time inside a single printer reservation. A failure stops
+ * the batch; an uncertain entry keeps the batch from starting until the user decides.
  */
 export async function runDispatchBatch(input: Readonly<{
   entries: readonly DispatchPrintEntry[];
-  /** Null without a chosen printer: nothing is reserved and the batch asks for one. */
-  target: PrintTarget | null;
+  target: PrintTarget;
   reserve: PrinterReservation;
   render: RenderDispatchLabel;
   execution: PrintExecution;
   shouldStop: () => boolean;
   onChange: (entries: readonly DispatchPrintEntry[]) => void;
+  onPairing: () => void;
 }>): Promise<Readonly<{ entries: readonly DispatchPrintEntry[]; end: DispatchBatchEnd }>> {
   if (!one.success) throw new Error("Invalid copy count");
   const copies = one.data;
   let entries = [...input.entries];
-  if (entries.some((entry) => entry.state.status === "unknown")) return { entries, end: "needs-review" };
-  if (!input.target) return { entries, end: "selection-required" };
+  if (entries.some((entry) => entry.state.status === "unknown")) return { entries, end: { kind: "needs-decision" } };
   const set = (index: number, state: DispatchPrintState) => {
     entries = entries.map((entry, i) => (i === index ? { ...entry, state } : entry));
     input.onChange(entries);
   };
+  // An observer that throws cannot break a print.
+  const onPairing = () => { try { input.onPairing(); } catch { /* The print goes on. */ } };
   const reserved = await input.reserve(input.target, async (session): Promise<DispatchBatchEnd> => {
+    let connected: Awaited<ReturnType<PrinterSession["connect"]>>;
+    try {
+      connected = await session.connect(onPairing);
+    } catch {
+      return { kind: "failed", error: { code: "COMMUNICATION_FAILED", message: "Printing failed unexpectedly", outcome: "not-sent" } };
+    }
+    if (!connected.success) return endOfNotSent({ ...connected.error, outcome: "not-sent" } as NotSent);
     for (let index = 0; index < entries.length; index++) {
-      if (done(entries[index].state)) continue;
-      if (input.shouldStop()) return "stopped";
+      if (entries[index].state.status !== "pending") continue;
+      if (input.shouldStop()) return { kind: "stopped" };
       set(index, { status: "sending" });
       const { label } = entries[index];
       let sent: Awaited<ReturnType<PrinterSession["printDocument"]>>;
@@ -70,15 +87,20 @@ export async function runDispatchBatch(input: Readonly<{
         sent = await session.printDocument({ purpose: "dispatch", copies, render: (profile, format) => input.render(label, profile, format) }, input.execution);
       } catch {
         set(index, { status: "unknown", error: { code: "COMMUNICATION_FAILED", message: "Printing failed unexpectedly", outcome: "unknown" } });
-        return "failed";
+        return { kind: "needs-decision" };
       }
       if (!sent.success) {
-        set(index, sent.error.outcome === "unknown" ? { status: "unknown", error: sent.error as Unknown } : { status: "not-sent", error: sent.error as NotSent });
-        return "failed";
+        if (sent.error.outcome === "unknown") {
+          set(index, { status: "unknown", error: sent.error as Unknown });
+          return { kind: "needs-decision" };
+        }
+        const end = endOfNotSent(sent.error as NotSent);
+        set(index, end.kind === "not-detected" ? { status: "pending" } : { status: "not-sent", error: sent.error as NotSent });
+        return end;
       }
       set(index, { status: "confirmed", receipt: sent.data.receipt });
     }
-    return "completed";
+    return { kind: "completed" };
   });
-  return reserved.success ? { entries, end: reserved.data } : { entries, end: "busy" };
+  return { entries, end: reserved.success ? reserved.data : { kind: "failed", error: reserved.error as NotSent } };
 }

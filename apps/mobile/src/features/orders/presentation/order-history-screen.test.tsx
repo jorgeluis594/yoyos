@@ -18,7 +18,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   loadMixedOrders: (...args: unknown[]) => mockLoadOrders(...args),
 } }));
 const mockOpenDispatchPrint = jest.fn();
-jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: mockOpenDispatchPrint, active: false, show: jest.fn() }) }));
+jest.mock("@mobile/features/orders/presentation/dispatch-print-provider", () => ({ useDispatchPrint: () => ({ open: mockOpenDispatchPrint, active: false, show: jest.fn() }) }));
 const mockSettings = jest.fn();
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: { get: (...args: unknown[]) => mockSettings(...args) } }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
@@ -267,13 +267,28 @@ async function selectedOn(os: "android" | "ios") {
 test("Android prints labels for the selected orders", async () => {
   const screen = await selectedOn("android");
   fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
-  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })]);
+  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })], expect.anything());
+});
+
+test("clears the selection when the print says that its first label left, not on the tap, also after the filters changed", async () => {
+  const screen = await selectedOn("android");
+  fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
+  expect(screen.getByRole("button", { name: "Imprimir rótulos" })).toBeTruthy();
+  const [, { onFirstLabel }] = mockOpenDispatchPrint.mock.calls[0];
+  // The filters change while the batch runs, and other orders are selected before its first label.
+  fireEvent.press(screen.getByRole("button", { name: "Por cobrar" }));
+  await screen.findByRole("button", { name: "Siguiente" });
+  expect(screen.queryByRole("button", { name: "Imprimir rótulos" })).toBeNull();
+  pressOrder(screen, 1003, true);
+  expect(screen.getByRole("button", { name: "Imprimir rótulos" })).toBeTruthy();
+  act(() => onFirstLabel());
+  expect(screen.queryByRole("button", { name: "Imprimir rótulos" })).toBeNull();
 });
 
 test("iPhone offers label printing for the selected orders", async () => {
   const screen = await selectedOn("ios");
   fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
-  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })]);
+  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })], expect.anything());
 });
 
 describe("WhatsApp orders", () => {
