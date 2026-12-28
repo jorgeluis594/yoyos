@@ -20,7 +20,7 @@ jest.mock("@mobile/features/printing/composition", () => ({
   cleanOldPrintDocuments: async () => undefined,
 }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({
-  useAccess: () => ({ state: { status: "ready", user: { id: "user" }, company: { id: "company" } } }),
+  useAccess: () => ({ state: { status: "ready", permissions: [], user: { id: "user" }, company: { id: "company" } } }),
 }));
 
 const platform = Platform.OS;
