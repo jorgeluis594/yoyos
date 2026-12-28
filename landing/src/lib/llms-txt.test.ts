@@ -22,7 +22,7 @@ const llmsTxtContent: LlmsTxtContent = {
   audience: { title: "Para quién es", text: "Emprendedores de Perú." },
   includes: { title: "Qué incluye", pillars },
   guides: { title: "Guías", pages: [{ label: "Guía de prueba", path: "/guia", summary: "Resumen." }] },
-  price: { title: "Precio", text: "S/ 50 al mes + IGV. Sin comisión por venta." },
+  price: { title: "Precio", text: "Gratis hasta 50 pedidos al mes. Al pasar de 50, S/ 50 al mes + IGV." },
   contact: { title: "Contacto", whatsapp: "WhatsApp", phone: "Teléfono", email: "Correo", tiktok: "TikTok", instagram: "Instagram" },
   links: { title: "Enlaces", home: "Sitio web", faq: "Preguntas frecuentes", terms: "Términos de uso", privacy: "Política de privacidad" },
 };
@@ -48,7 +48,7 @@ describe("buildLlmsTxt", () => {
         "- Publicaciones: qué publicación te vende más.",
       ].join("\n"),
     );
-    expect(text).toContain("S/ 50 al mes + IGV. Sin comisión por venta.");
+    expect(text).toContain("Gratis hasta 50 pedidos al mes. Al pasar de 50, S/ 50 al mes + IGV.");
     expect(text).toContain("- WhatsApp: https://wa.me/51912345678\n- Teléfono: +51 912 345 678\n");
     expect(text).toContain("- [Sitio web](https://landing.example.test/)");
   });

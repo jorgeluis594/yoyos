@@ -64,7 +64,7 @@ const privacyDescription =
   "Cómo Yoyos trata los datos que nos dejas en la web, en TikTok y por WhatsApp: para qué los usamos, cuánto los guardamos y cómo ejercer tus derechos.";
 const termsTitle = "Términos de uso | Yoyos";
 const termsDescription =
-  "Las condiciones para usar Yoyos: tu cuenta, el precio de S/ 50 al mes + IGV, el uso aceptable, la responsabilidad y cómo contactarnos.";
+  "Condiciones de Yoyos: gratis hasta 50 pedidos al mes; al pasar de 50, S/ 50 al mes + IGV. Tu cuenta, uso aceptable, responsabilidad y contacto.";
 const notFoundTitle = "Esta página no existe | Yoyos";
 const notFoundDescription = "Puede que el link esté mal escrito o que la página se haya movido.";
 

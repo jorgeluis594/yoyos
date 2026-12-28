@@ -33,8 +33,8 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 - **Photos only.** The only promise is that the order is built when the customer sends the photo of the product. No text promises orders from text messages, and no text states that as a limitation either.
 - **Nothing unimplemented.** What is not implemented is neither promised nor written as a limitation.
-- **No competitors** are named. Never "gratis", "prueba", "piloto" or "acceso anticipado" about Yoyos; there is no free trial or pilot. «Gratis» describes only the downloadable orders spreadsheet (founder, 2026-12-23).
-- **Price:** «S/ 50 al mes + IGV», monthly subscription, a single plan, no commission per sale, no one-time payments, with the note «Los precios no incluyen IGV.».
+- **No competitors** are named. About Yoyos, «gratis» is allowed only in «gratis hasta 50 pedidos al mes» (founder, 2026-12-28). Never a free trial («prueba»), «piloto», «acceso anticipado» or any other free claim. Besides that phrase, «gratis» describes only the downloadable orders spreadsheet (founder, 2026-12-23).
+- **Price:** gratis hasta 50 pedidos al mes; above 50, «S/ 50 al mes + IGV» as a monthly subscription; no commission per order, no one-time payments, with the note «Los precios no incluyen IGV.» (founder, 2026-12-28). It applies to every seller, new or established. Never «todo incluido», and never that the automatic Yape verification is part of the free use: it is not confirmed. The app neither counts orders nor charges yet.
 - **Platforms:** «Disponible para Android. iPhone próximamente.» The iPhone is never denied and the App Store is never mentioned.
 - **One seller.** Always address the seller in singular, informal Peruvian Spanish (tú). Never "equipo", "roles" or "varios vendedores".
 - **Forbidden wording:** the word «oficial»; "partner de Meta", "sin riesgo", "100 % seguro", "tu número nunca será bloqueado"; absolutes such as "cualquier mensaje" or "sin copiar un solo dato"; promises about audio, photo captions, sizes or groups.
@@ -88,7 +88,7 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 
 `/terminos` holds the terms of use of the service (Peruvian law), written as a draft pending the founder's review. It uses the same layout and reader style as `/privacidad`, is in the sitemap and is linked in the footer next to the privacy policy. The TikTok for Developers app requires a public Terms of Service URL.
 
-- Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims («S/ 50 al mes + IGV», monthly, no commission per sale); no free trial and no unpublished feature is mentioned.
+- Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims (gratis hasta 50 pedidos al mes, then «S/ 50 al mes + IGV» monthly, no commission per order); no free trial and no unpublished feature is mentioned.
 - Name, address and email come from `legal-owner.ts`. «Última actualización» carries the date the current text was published; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
 - It links `/privacidad` for the web, the TikTok forms and the sales conversations, and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
 
@@ -121,7 +121,7 @@ Astro's `astro:env` schema is not used. Reason: it validates fields one by one, 
 - **`/llms.txt`:** plain text at the root in the llmstxt.org layout: the approved message as the summary, who Yoyos is for, the five pillars, the price, the contact (WhatsApp without prefilled text, phone, and email and social profiles only when configured) and the site links. It is generated from the content modules and the site configuration, in both indexing modes.
 - **JSON-LD of the home:** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
   - `FAQPage` is built from the same module as the visible FAQ, so its texts equal the page by construction; it holds only the published questions.
-  - The offer is 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false`, matching «S/ 50 al mes + IGV». No `aggregateRating` or `review`. The description names the five pillars and `featureList` lists them from `pillars.ts`; orders are still described as coming from photos.
+  - There are two offers: 0 PEN described as «Gratis hasta 50 pedidos al mes», and 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false` for the use above 50. No `aggregateRating` or `review`. The description names the five pillars and `featureList` lists them from `pillars.ts`; orders are still described as coming from photos.
   - `operatingSystem` is `"Android"`; it becomes `"Android, iOS"` when the iPhone app is published.
   - `email` is added to `Organization` only when the contact email is set; `sameAs` only with the configured social URLs.
   - It is serialized with `<` escaped so the JSON cannot close its script element. It has no Zod schema: nothing in Yoyos parses it.

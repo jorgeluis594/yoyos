@@ -13,7 +13,7 @@ describe("hero", () => {
     expect(text(hero?.querySelector(".lead"))).toBe("Lleva el control de tu negocio y vende más por redes, sin cuaderno ni Excel.");
     expect(text(hero?.querySelector(".proof"))).toBe("Sabes qué vendiste, quién te pagó y qué falta entregar.");
     expect(hero?.querySelectorAll("ul.pillars > li").map(text)).toEqual(["Pedidos", "Cobros", "Envíos", "Facturación", "Publicaciones"]);
-    expect(text(hero?.querySelector(".offer"))).toBe("S/ 50 al mes + IGV Sin comisión por venta.");
+    expect(text(hero?.querySelector(".offer"))).toBe("Gratis hasta 50 pedidos al mes Al pasar de 50, S/ 50 al mes + IGV. Sin comisión por pedido.");
     const chat = hero?.querySelector('[data-event="whatsapp_click"]');
     expect(text(chat)).toBe("Escríbenos por WhatsApp");
     expect(chat?.getAttribute("data-location")).toBe("hero");

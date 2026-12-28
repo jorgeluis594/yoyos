@@ -55,17 +55,17 @@ describe("terms of use", () => {
       expect(text).toContain(legalOwner.name);
       expect(text).toContain(legalOwner.address);
       expect(text).not.toMatch(/RUC|Razón social/);
-      expect(text).toContain("Última actualización: 22 de diciembre de 2026");
+      expect(text).toContain("Última actualización: 28 de diciembre de 2026");
       expect(text).not.toMatch(/\[[^\]]*\]/);
     }
   });
 
-  test("/terminos states the price and links the privacy policy, without a free trial", () => {
+  test("/terminos states the free tier and the price and links the privacy policy, without a free trial", () => {
     for (const { text, page } of [minimal, full]) {
-      expect(text).toContain("S/ 50 al mes + IGV");
-      expect(text).toContain("sin comisión por venta");
+      expect(text).toContain("gratis hasta 50 pedidos al mes. Al pasar de 50, cuesta S/ 50 al mes + IGV");
+      expect(text).toContain("sin comisión por pedido");
       expect(page.querySelector('article a[href="/privacidad"]')).not.toBeNull();
-      expect(text).not.toMatch(/gratis|prueba|piloto/i);
+      expect(text.replace(/gratis hasta 50 pedidos al mes/g, "")).not.toMatch(/gratis|prueba|piloto/i);
     }
   });
 
