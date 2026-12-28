@@ -2,7 +2,7 @@ import { SymbolView } from "expo-symbols";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
-import { getDistrict, getProvinces, departments } from "@shared/locations";
+import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
 import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
@@ -102,14 +102,22 @@ const freeAgency = { ...firstRate, optionId: "00000000-0000-4000-8000-0000000000
 const quotation = { id: mockId(33), districtCode: "150122", rates: [firstRate, secondRate, freeAgency] };
 const allMethods: DeliverySettingsResponse = { version: 1, home: { enabled: true }, agency: { enabled: true }, couriers: [],
   store: { enabled: true, pickupPoint: { name: "Pickup", address: "Current pickup", instructions: null } } };
+const pickPlace = (screen: ReturnType<typeof render>, level: "department" | "province" | "district", name: string) => {
+  fireEvent(screen.getByTestId(`delivery-${level}`), "focus");
+  fireEvent.press(screen.getByRole("menuitem", { name }));
+};
+function pickDistrict(screen: ReturnType<typeof render>, district: District) {
+  // Emptying first makes a repeated choice clear the levels below, so it quotes again.
+  fireEvent.changeText(screen.getByTestId("delivery-department"), "");
+  pickPlace(screen, "department", titleCase(departments.find(item => item.code === district.departmentCode)!.name));
+  pickPlace(screen, "province", provinceLabel(district.provinceCode, getProvinces(district.departmentCode).find(item => item.code === district.provinceCode)!.name));
+  pickPlace(screen, "district", titleCase(district.name));
+}
 function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
   const edit = screen.queryByRole("button", { name: /^Distrito:/ });
   if (edit) fireEvent.press(edit);
   const district = getDistrict(code)!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(value => value.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+  pickDistrict(screen, district);
 }
 const radio = (screen: ReturnType<typeof render>, name: RegExp) => screen.getByRole("radio", { name });
 const choose = (screen: ReturnType<typeof render>, name: RegExp) => fireEvent.press(radio(screen, name));

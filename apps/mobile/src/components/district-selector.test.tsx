@@ -1,46 +1,90 @@
 import { useState } from "react";
 import { fireEvent, render } from "@testing-library/react-native";
 import { DistrictSelector } from "@mobile/components/district-selector";
-import { getDistrict, getProvinces, departments, type DistrictCode } from "@shared/locations";
-import "@mobile/i18n";
+import { zoneEntries } from "@mobile/components/zone-entries";
+import { getDistrict, type DistrictCode } from "@shared/locations";
+import i18n from "@mobile/i18n";
 
-jest.mock("@expo/ui/community/menu", () => {
-  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
-  return { MenuView: ({ children, onPressAction }: { children: React.ReactNode; onPressAction: (event: { nativeEvent: { event: string } }) => void }) =>
-    <View {...{ onValueChange: (index: number) => onPressAction({ nativeEvent: { event: String(index) } }) }}>{children}</View> };
-});
-jest.mock("@expo/ui", () => {
-  const { View, Text } = jest.requireActual<typeof import("react-native")>("react-native");
-  const Picker = ({ onValueChange, children, testID, enabled }: { onValueChange: (value: number) => void; children: React.ReactNode; testID?: string; enabled: boolean }) =>
-    <View testID={testID} accessible accessibilityRole="adjustable" accessibilityState={{ disabled: !enabled }} {...{ onValueChange }}>{children}</View>;
-  Picker.Item = function PickerItem({ label }: { label: string }) { return <Text>{label}</Text>; };
-  return { Host: View, Picker };
-});
 const lima = getDistrict("150122")!;
-const arequipa = getDistrict("040110")!;
-function Selection() {
-  const [value, setValue] = useState<DistrictCode | null>(lima.code);
-  return <DistrictSelector value={value} onChange={setValue} />;
+
+function Selection({ initial = lima.code, changes }: Readonly<{ initial?: DistrictCode | null; changes?: (DistrictCode | null)[] }>) {
+  const [value, setValue] = useState<DistrictCode | null>(initial);
+  return <DistrictSelector value={value} onChange={next => { changes?.push(next); setValue(next); }} />;
 }
-test("search preserves the chosen district and changing hierarchy requires a new official selection", () => {
-  const screen = render(<Selection />);
-  expect(screen.getByText("MIRAFLORES · LIMA METROPOLITANA · LIMA · 150122")).toBeTruthy();
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), "no results");
+type Screen = ReturnType<typeof render>;
+const field = (screen: Screen, level: "department" | "province" | "district") => screen.getByTestId(`delivery-${level}`);
+const pick = (screen: Screen, level: Parameters<typeof field>[1], name: string) => {
+  fireEvent(field(screen, level), "focus");
+  fireEvent.press(screen.getByRole("menuitem", { name }));
+};
+
+test("typing in the district field filters the same list and choosing closes it", () => {
+  const changes: (DistrictCode | null)[] = [];
+  const screen = render(<Selection initial={null} changes={changes} />);
+  pick(screen, "department", "Lima");
+  pick(screen, "province", "Lima");
+  fireEvent(field(screen, "district"), "focus");
+  expect(screen.getAllByRole("menuitem")).toHaveLength(43);
+  expect(field(screen, "district").props["aria-expanded"]).toBe(true);
+  fireEvent.changeText(field(screen, "district"), "míRA");
+  expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+  expect(screen.getByRole("menuitem", { name: "San Juan de Miraflores" })).toBeTruthy();
+  fireEvent.changeText(field(screen, "district"), "150122");
   expect(screen.getByText("No hay distritos con esa búsqueda.")).toBeTruthy();
-  expect(screen.getByText("MIRAFLORES · LIMA METROPOLITANA · LIMA · 150122")).toBeTruthy();
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(item => item.code === arequipa.departmentCode));
-  expect(screen.queryByText("MIRAFLORES · LIMA METROPOLITANA · LIMA · 150122")).toBeNull();
-  expect(screen.getByTestId("delivery-district").props.accessibilityState.disabled).toBe(true);
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getProvinces(arequipa.departmentCode).findIndex(item => item.code === arequipa.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), "miraflores");
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
-  expect(screen.getByText("MIRAFLORES · AREQUIPA · AREQUIPA · 040110")).toBeTruthy();
+  fireEvent.changeText(field(screen, "district"), "mira");
+  fireEvent.press(screen.getByRole("menuitem", { name: "Miraflores" }));
+  expect(screen.queryByRole("menuitem")).toBeNull();
+  expect(field(screen, "district").props.value).toBe("Miraflores");
+  expect(changes.at(-1)).toBe("150122");
 });
-test("disabled district controls retain the loaded destination", () => {
+
+test("no option, summary or zone entry shows the district code", () => {
+  const screen = render(<Selection />);
+  fireEvent(field(screen, "district"), "focus");
+  expect(screen.queryByText(/\d{6}/)).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Miraflores" }).props.accessibilityState.selected).toBe(true);
+  expect(zoneEntries({ departmentCodes: [], provinceCodes: [], districtCodes: ["150122"] }, i18n.t)).toBe("Miraflores");
+});
+
+test("the summary announces the chosen district, province and department", () => {
+  const screen = render(<Selection />);
+  expect(screen.getByText("Miraflores · Lima · Lima").props.accessibilityLiveRegion).toBe("polite");
+});
+
+test("changing the department clears province and district and reports no district", () => {
+  const changes: (DistrictCode | null)[] = [];
+  const screen = render(<Selection changes={changes} />);
+  pick(screen, "department", "Lima");
+  expect(changes).toEqual([]);
+  pick(screen, "department", "Arequipa");
+  expect(changes).toEqual([null]);
+  expect(field(screen, "province").props.value).toBe("");
+  expect(field(screen, "district").props.value).toBe("");
+  expect(field(screen, "district").props.accessibilityState.disabled).toBe(true);
+  expect(screen.queryByText("Miraflores · Lima · Lima")).toBeNull();
+});
+
+test("emptying a field clears its value and the levels below", () => {
+  const changes: (DistrictCode | null)[] = [];
+  const screen = render(<Selection changes={changes} />);
+  fireEvent(field(screen, "province"), "focus");
+  fireEvent.changeText(field(screen, "province"), "");
+  expect(changes).toEqual([null]);
+  expect(field(screen, "department").props.value).toBe("Lima");
+  expect(field(screen, "province").props.value).toBe("");
+  expect(field(screen, "district").props.value).toBe("");
+});
+
+test("a disabled selector keeps the chosen district and opens no list", () => {
   const change = jest.fn();
   const screen = render(<DistrictSelector value={lima.code} onChange={change} disabled />);
-  for (const id of ["delivery-department", "delivery-province", "delivery-district"])
-    expect(screen.getByTestId(id).props.accessibilityState.disabled).toBe(true);
-  expect(screen.getByLabelText("Buscar distrito").props.editable).toBe(false);
+  for (const level of ["department", "province", "district"] as const) {
+    expect(field(screen, level).props.accessibilityState.disabled).toBe(true);
+    expect(field(screen, level).props.editable).toBe(false);
+    fireEvent(field(screen, level), "focus");
+    fireEvent(field(screen, level), "pressIn");
+  }
+  expect(field(screen, "district").props.value).toBe("Miraflores");
+  expect(screen.queryByRole("menuitem")).toBeNull();
   expect(change).not.toHaveBeenCalled();
 });
