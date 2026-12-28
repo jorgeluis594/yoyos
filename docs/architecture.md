@@ -152,7 +152,27 @@ A country module is infrastructure: it implements contracts declared by `domain/
 
 Composition is the single place where a feature's country module is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Supporting one country today is no exception: there is one implementation, selected in one place.
 
-Data in root `shared/countries/` is different: it has one choice for the whole product, made in `shared/countries/`, and general `shared/` modules read it (`orders-date.ts`, `phone.ts`, `wallet-providers.ts`). Only general `shared/` modules, composition files and a feature's country module import `shared/countries/`, and browser code imports the general modules. `department`, `province` and `district` are the general names of the three place levels, whatever a country calls them. A second country requires choosing the shared data by company.
+Data in root `shared/countries/` is different: it has one choice for the whole product, made in `shared/countries/`, and general `shared/` modules read it (`locations.ts`, `phone.ts`, `orders-date.ts`, `wallet-providers.ts`). Reason: every store uses Peru's time zone and phone default, whatever its company's country, and a per-company lookup would leave the other countries without them (rejected: passing each company's country to every use case and screen, which contracts cannot receive). A second country requires choosing the shared data by company. Only general `shared/` modules, composition files and country folders import `shared/countries/`, and browser code imports the general modules.
+
+- **Two choice files:** `index.ts` is light and `locations.ts` carries the place catalog; a type ties both to the same country. Reason: pages that show no places, and the landing, read the time zone or phone default without loading the catalog, and the catalog is loaded only once on web and in the app.
+- **One time zone per country,** read as `salesTimeZone` from [`shared/orders-date.ts`](../shared/orders-date.ts) and never written by hand. Reason: every store today sells in that zone, so a zone per store is not modeled.
+- **Place levels:** `department`, `province` and `district` are the general names of the three levels, whatever a country calls them. Reason: columns, JSON and installed apps use them (rejected: level 1, 2 and 3 in code only, a translation at every boundary with no visible gain).
+- **Place codes:** general code reads a place's parents from the catalog and does not cut them out of a code. The exception is the delivery settings persistence, which takes a courier agency's department from the first two characters of its district code, the size of the stored column.
+- **Contracts:** country data lives behind the general modules while the JSON between server and apps keeps its field names, stored codes and country values. Reason: installed apps keep working without an update.
+
+### Country-agnostic check
+
+[`scripts/check-country-agnostic.mjs`](../scripts/check-country-agnostic.mjs) runs in CI and keeps country names out of the general code. It splits names into words, so `peruDistrict` is caught and `superuser` is not; it is a script of its own because `grep` cannot express that.
+
+| Rule | Where |
+| --- | --- |
+| Country names (including wallet names and `PEN`/`PE` literals), in code, comments, texts and paths | `shared/`; core `app/components/`, `app/lib/` and `app/routes/`; mobile `components/` and `app/`; every layer of `delivery-settings`, `orders`, `courier-upload-files` and `customers` in both apps, and `domain/` and `application/` of every other feature |
+| Hand-written time zone | All production code of core `app/` and `src/` and mobile `src/` |
+| Invoicing's own legal terms | Invoicing's `domain/` and `application/` |
+
+- Not checked: tests, stories, fixtures, fakes and `countries/` folders. The country names rule also skips composition files, which select country modules, and `app/storefront/`, whose texts are a store's own copy.
+- Known limits: a name written with no separation (`perudistrict`) is not caught, and only `.ts`, `.tsx` and `.mjs` files are read, so data files such as the message reader's model text are not.
+- Listed exceptions, each with its reason in the script: the lists of countries and currencies, the buyer document formats in `shared/orders-billing.ts`, the message reader's currency words and invoicing's test stand-in for country rules. An exception that no longer matches anything fails the check.
 
 ### Application Entry Points and Composition
 
