@@ -29,21 +29,3 @@ export async function prepareDispatchLabels<ReadError extends AppError>(
   await Promise.all(Array.from({ length: Math.min(readConcurrency, orderIds.length) }, worker));
   return results;
 }
-
-type Prepared<ReadError> = DispatchLabelPreparation<ReadError>;
-export type ReadyDispatchLabel = Extract<Prepared<unknown>, { status: "ready" }>;
-
-/** Leaves out the labels that do not fit the paper of the chosen printer. With no printer (`null`) none is left out for space. */
-export function applyDispatchFit<ReadError>(prepared: readonly Prepared<ReadError>[], fits: ((label: DispatchLabel) => boolean) | null): Readonly<{
-  ready: readonly ReadyDispatchLabel[];
-  excluded: readonly Exclude<Prepared<ReadError>, { status: "ready" }>[];
-}> {
-  const ready: ReadyDispatchLabel[] = [];
-  const excluded: Exclude<Prepared<ReadError>, { status: "ready" }>[] = [];
-  for (const result of prepared) {
-    if (result.status !== "ready") excluded.push(result);
-    else if (fits && !fits(result.label)) excluded.push({ status: "excluded", orderId: result.orderId, exclusion: { code: "LABEL_CONTENT_OVERFLOW" } });
-    else ready.push(result);
-  }
-  return { ready, excluded };
-}

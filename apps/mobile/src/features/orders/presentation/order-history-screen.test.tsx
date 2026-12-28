@@ -18,7 +18,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   loadMixedOrders: (...args: unknown[]) => mockLoadOrders(...args),
 } }));
 const mockOpenDispatchPrint = jest.fn();
-jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: mockOpenDispatchPrint, active: false, show: jest.fn() }) }));
+jest.mock("@mobile/features/orders/presentation/dispatch-print-provider", () => ({ useDispatchPrint: () => ({ open: mockOpenDispatchPrint, active: false, show: jest.fn() }) }));
 const mockSettings = jest.fn();
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: { get: (...args: unknown[]) => mockSettings(...args) } }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
@@ -267,13 +267,13 @@ async function selectedOn(os: "android" | "ios") {
 test("Android prints labels for the selected orders", async () => {
   const screen = await selectedOn("android");
   fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
-  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })]);
+  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })], expect.anything());
 });
 
 test("iPhone offers label printing for the selected orders", async () => {
   const screen = await selectedOn("ios");
   fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
-  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })]);
+  expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })], expect.anything());
 });
 
 describe("WhatsApp orders", () => {
