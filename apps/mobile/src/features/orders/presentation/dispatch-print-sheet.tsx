@@ -180,7 +180,7 @@ export function DispatchPrinterSetup({ session, actions, onChangeBranch, chooser
   return <StorePrinterPicker key={branch?.id ?? "store"} ref={chooser} embedded
     branch={{ branchId: branch?.id ?? null, name: branch?.name ?? null }} current={session.printer}
     onSaved={() => undefined} onClose={(chosen) => (chosen ? actions.printerChosen(chosen) : actions.close())}
-    said={session.reason === "permission" ? reason.text : null}
+    said={reason.text}
     notice={(savePending) => <View style={styles.notice}>
       {branch ? <View style={styles.line}>
         <ThemedText type="smallBold">{t("saleBranch.current", { branch: branch.name })}</ThemedText>

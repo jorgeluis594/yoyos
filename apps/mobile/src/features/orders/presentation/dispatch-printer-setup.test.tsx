@@ -29,7 +29,7 @@ const xprinter: LabelPrinter = { adapter: "tspl", model: "XP-420B", connection: 
 const permission = "Permite el Bluetooth para encontrar impresoras cercanas.";
 
 /** The setup dialog with the real store chooser; the server refuses every save. */
-function setup(reason: "not-responding" | "permission", problems: { code: "BLUETOOTH_PERMISSION_DENIED"; message: string }[] = []) {
+function setup(reason: "not-responding" | "permission" | "bluetooth-off", problems: { code: "BLUETOOTH_PERMISSION_DENIED" | "BLUETOOTH_OFF"; message: string }[] = []) {
   mockPrinting.current = createPrintingOperations({
     adapters: [{ ...tsplAdapter, prepare: async (selection) => ok(selection), discover: async () => ({ printers: [tsplAdapter.fromLabelPrinter(xprinter)!], problems }) }],
     preferences: { read: async () => ok(null), write: async () => ok(undefined) },
@@ -65,4 +65,10 @@ test("with the Bluetooth permission denied the text and Abrir ajustes appear onc
   await screen.findByRole("button", { name: /^Xprinter XP-420B/ });
   expect(screen.getAllByText(permission)).toHaveLength(1);
   expect(screen.getAllByText(/Abrir ajustes/)).toHaveLength(1);
+});
+
+test("with Bluetooth off the text appears once", async () => {
+  setup("bluetooth-off", [{ code: "BLUETOOTH_OFF", message: "off" }]);
+  await screen.findByRole("button", { name: /^Xprinter XP-420B/ });
+  expect(screen.getAllByText("Activa el Bluetooth para encontrar impresoras cercanas.")).toHaveLength(1);
 });
