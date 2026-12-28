@@ -7,6 +7,7 @@ import type { Result } from "@shared/result";
 import { layoutDispatchLabel, type DispatchLabelGeometry, type DispatchLabelLayout, type DispatchLabelWeight, type MeasureText } from "@shared/dispatch-label/layout";
 import type { RenderError } from "@mobile/features/printing/application/contracts";
 import type { RenderProfile, RenderedDocument } from "@mobile/features/printing/domain/printing";
+import { labelImageName } from "@mobile/features/printing/composition";
 import type { DispatchLabel } from "@shared/dispatch-label/types";
 import { typeface } from "@mobile/features/products/infrastructure/product-label-renderer";
 
@@ -70,7 +71,7 @@ export async function renderDispatchLabel(label: DispatchLabel, profile: RenderP
     for (const rule of layout.data.rules) canvas.drawRect(Skia.XYWHRect(rule.x1, rule.y - rule.thickness / 2, rule.x2 - rule.x1, Math.max(1, rule.thickness)), paint);
     for (const line of layout.data.lines) canvas.drawText(line.text, line.x, line.y, paint, font(line.sizePt, line.weight));
     surface.flush();
-    file = new File(Paths.cache, `yoyos-dispatch-label-${Crypto.randomUUID()}.png`);
+    file = new File(Paths.cache, labelImageName(Crypto.randomUUID()));
     file.write(surface.makeImageSnapshot().encodeToBytes());
     return ok({ uri: file.uri, widthPx, heightPx });
   } catch {

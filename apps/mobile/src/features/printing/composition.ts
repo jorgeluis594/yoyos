@@ -15,5 +15,5 @@ export const printing = createPrintingOperations({
 export const cleanOldPrintDocuments = temporaryDocuments.removeOrphans;
 export type { PrintExecution, PrintFailure, PrintOutcome, PrintStage } from "@mobile/features/printing/application/contracts";
 export type { CopyCount, PrinterSelection, PrintReceipt } from "@mobile/features/printing/domain/printing";
-export { makeCopyCount } from "@mobile/features/printing/domain/printing";
+export { labelImageName, makeCopyCount } from "@mobile/features/printing/domain/printing";
 export { dispatchPaperProfile };

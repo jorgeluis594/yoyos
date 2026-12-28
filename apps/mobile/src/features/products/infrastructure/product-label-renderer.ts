@@ -7,6 +7,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { RenderError } from "@mobile/features/printing/application/contracts";
 import type { RenderProfile, RenderedDocument } from "@mobile/features/printing/domain/printing";
+import { labelImageName } from "@mobile/features/printing/composition";
 import type { ProductLabel } from "@mobile/features/products/domain/product-label";
 import { fitLabelLines } from "@shared/dispatch-label/label-text";
 
@@ -70,7 +71,7 @@ export async function renderProductLabel(label: ProductLabel, profile: RenderPro
     for (const line of skuLines) { canvas.drawText(line, textX, baseline, paint, skuFont); baseline += skuHeight; }
     surface.flush();
     const png = surface.makeImageSnapshot().encodeToBytes();
-    file = new File(Paths.cache, `yoyos-label-${Crypto.randomUUID()}.png`);
+    file = new File(Paths.cache, labelImageName(Crypto.randomUUID()));
     file.write(png);
     return ok({ uri: file.uri, widthPx, heightPx });
   } catch {
