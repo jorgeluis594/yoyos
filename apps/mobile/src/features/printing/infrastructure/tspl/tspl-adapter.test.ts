@@ -138,7 +138,7 @@ const memory = () => {
     (selection) => parseTsplSelection(selection) !== null);
 };
 const operationsWith = (preferences: ReturnType<typeof memory>) => createPrintingOperations({ adapters: [tsplAdapter], preferences,
-  temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn() });
+  temporaryDocuments: { remove: async () => ok(undefined) }, refreshStoreAddress: async () => undefined, reportDiagnostic: jest.fn() });
 
 test("the saved Bluetooth printer keeps the model it reported", async () => {
   const preferences = memory();
@@ -382,4 +382,86 @@ test("rejects a stored printer whose address is not local", async () => {
 test("has a paper only for dispatch labels", () => {
   expect(tsplAdapter.paperFor("dispatch")).toEqual({ format: { widthMm: 100, heightMm: 150 }, profile: { widthPx: 800, heightPx: 1200, dpiX: 203.2, dpiY: 203.2 } });
   expect(tsplAdapter.paperFor("product")).toBeNull();
+});
+
+/** A Bluetooth printer no other test has reached: the adapter remembers them while the app runs. */
+async function unreached(last: string) {
+  mockNative.scanBluetooth.mockResolvedValueOnce(data([device("TD402S", "printer", last)]));
+  const [selection] = (await search()).printers;
+  permission.request.mockClear();
+  permission.requestMultiple.mockClear();
+  mockNative.scanBluetooth.mockClear();
+  return selection;
+}
+
+test("asks for the Bluetooth permission and announces the pairing only on the first use of an unpaired printer", async () => {
+  onPlatform("android", 31);
+  const selection = await unreached("A1");
+  const onPairing = jest.fn();
+  expect(await tsplAdapter.connect(selection, onPairing)).toEqual(ok(undefined));
+  expect(permission.request).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT);
+  expect(mockNative.scanBluetooth).toHaveBeenCalledWith({ durationMs: 0 });
+  expect(onPairing).toHaveBeenCalledTimes(1);
+  expect(mockNative.open).toHaveBeenCalledWith(expect.any(String), { kind: "bluetooth", address: "AA:BB:CC:DD:EE:A1" }, 40_000);
+  expect(mockNative.close).toHaveBeenCalled();
+  expect(mockNative.write).not.toHaveBeenCalled();
+
+  mockNative.open.mockClear();
+  expect(await tsplAdapter.connect(selection, onPairing)).toEqual(ok(undefined));
+  expect(onPairing).toHaveBeenCalledTimes(1);
+  expect(mockNative.open).not.toHaveBeenCalled();
+});
+
+test("a paired printer connects without announcing a pairing", async () => {
+  const selection = await unreached("A2");
+  mockNative.scanBluetooth.mockResolvedValue(data([device("TD402S", "printer", "A2")]));
+  const onPairing = jest.fn();
+  expect(await tsplAdapter.connect(selection, onPairing)).toEqual(ok(undefined));
+  expect(onPairing).not.toHaveBeenCalled();
+  expect(mockNative.open).not.toHaveBeenCalled();
+});
+
+test("a rejected pairing or permission, or Bluetooth switched off, sends nothing and says which of the three it was", async () => {
+  const selection = await unreached("A3");
+  const connect = () => tsplAdapter.connect(selection, jest.fn());
+  mockNative.open.mockResolvedValueOnce(error("CONNECT_FAILED"));
+  expect(await connect()).toMatchObject({ success: false, error: { code: "BLUETOOTH_PAIRING_FAILED" } });
+  mockNative.scanBluetooth.mockResolvedValueOnce(error("BLUETOOTH_OFF"));
+  expect(await connect()).toMatchObject({ success: false, error: { code: "BLUETOOTH_OFF" } });
+  mockNative.scanBluetooth.mockResolvedValueOnce(error("PERMISSION_DENIED"));
+  expect(await connect()).toMatchObject({ success: false, error: { code: "BLUETOOTH_PERMISSION_DENIED" } });
+  answerPermissions("denied");
+  mockNative.scanBluetooth.mockClear();
+  expect(await connect()).toMatchObject({ success: false, error: { code: "BLUETOOTH_PERMISSION_DENIED" } });
+  expect(mockNative.scanBluetooth).not.toHaveBeenCalled();
+  expect(mockNative.write).not.toHaveBeenCalled();
+});
+
+test("a paired list that cannot be read does not stop the print", async () => {
+  const selection = await unreached("A4");
+  mockNative.scanBluetooth.mockResolvedValue(error("SCAN_FAILED"));
+  const onPairing = jest.fn();
+  expect(await tsplAdapter.connect(selection, onPairing)).toEqual(ok(undefined));
+  expect(onPairing).not.toHaveBeenCalled();
+  expect(mockNative.open).not.toHaveBeenCalled();
+});
+
+test("a network printer asks for no permission", async () => {
+  const selection = await networkPrinter();
+  permission.request.mockClear();
+  permission.requestMultiple.mockClear();
+  mockNative.scanBluetooth.mockClear();
+  expect(await tsplAdapter.connect(selection, jest.fn())).toEqual(ok(undefined));
+  expect(permission.request).not.toHaveBeenCalled();
+  expect(permission.requestMultiple).not.toHaveBeenCalled();
+  expect(mockNative.scanBluetooth).not.toHaveBeenCalled();
+  expect(mockNative.open).not.toHaveBeenCalled();
+});
+
+test("an iPhone cannot reach a Bluetooth printer", async () => {
+  const bluetooth = await bluetoothPrinter();
+  const network = await networkPrinter();
+  expect([tsplAdapter.canConnect(bluetooth), tsplAdapter.canConnect(network)]).toEqual([true, true]);
+  onPlatform("ios");
+  expect([tsplAdapter.canConnect(bluetooth), tsplAdapter.canConnect(network)]).toEqual([false, true]);
 });

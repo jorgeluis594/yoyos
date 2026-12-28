@@ -52,6 +52,10 @@ export const brotherAdapter: PrinterAdapter = {
   async prepare(selection) {
     return ok(selection);
   },
+  canConnect: () => true,
+  async connect() {
+    return ok(undefined);
+  },
   validateSelection(selection) {
     return parseBrotherSelection(selection) ? ok(undefined) : err({ code: "PRINTER_IDENTITY_MISMATCH", message: "Printer identity is invalid" });
   },

@@ -1,7 +1,7 @@
 import type { Result } from "@shared/result";
 import { makeCopyCount } from "@mobile/features/printing/domain/printing";
 import type { PrintReceipt } from "@mobile/features/printing/domain/printing";
-import type { PrintExecution, PrintFailure, PrinterSession, RenderDocument, SendError } from "@mobile/features/printing/application/contracts";
+import type { PrintExecution, PrintFailure, PrinterSession, PrintTarget, RenderDocument, SendError } from "@mobile/features/printing/application/contracts";
 import type { DispatchLabel } from "@shared/dispatch-label/types";
 
 type NotSent = PrintFailure & Readonly<{ outcome: "not-sent" }>;
@@ -18,7 +18,7 @@ export type DispatchPrintState =
 /** The prepared label is kept so a retry never rebuilds it from the order. */
 export type DispatchPrintEntry = Readonly<{ orderId: string; label: DispatchLabel; state: DispatchPrintState }>;
 
-export type PrinterReservation = <T>(run: (session: PrinterSession) => Promise<T>) => Promise<Result<T, PrintFailure>>;
+export type PrinterReservation = <T>(target: PrintTarget, run: (session: PrinterSession) => Promise<T>) => Promise<Result<T, PrintFailure>>;
 export type RenderDispatchLabel = (label: DispatchLabel, ...args: Parameters<RenderDocument>) => ReturnType<RenderDocument>;
 
 export type DispatchBatchEnd = "completed" | "stopped" | "failed" | "selection-required" | "needs-review" | "busy";
@@ -42,6 +42,8 @@ export function resolveUnknown(entries: readonly DispatchPrintEntry[], orderId: 
  */
 export async function runDispatchBatch(input: Readonly<{
   entries: readonly DispatchPrintEntry[];
+  /** Null without a chosen printer: nothing is reserved and the batch asks for one. */
+  target: PrintTarget | null;
   reserve: PrinterReservation;
   render: RenderDispatchLabel;
   execution: PrintExecution;
@@ -52,11 +54,12 @@ export async function runDispatchBatch(input: Readonly<{
   const copies = one.data;
   let entries = [...input.entries];
   if (entries.some((entry) => entry.state.status === "unknown")) return { entries, end: "needs-review" };
+  if (!input.target) return { entries, end: "selection-required" };
   const set = (index: number, state: DispatchPrintState) => {
     entries = entries.map((entry, i) => (i === index ? { ...entry, state } : entry));
     input.onChange(entries);
   };
-  const reserved = await input.reserve(async (session): Promise<DispatchBatchEnd> => {
+  const reserved = await input.reserve(input.target, async (session): Promise<DispatchBatchEnd> => {
     for (let index = 0; index < entries.length; index++) {
       if (done(entries[index].state)) continue;
       if (input.shouldStop()) return "stopped";
@@ -73,7 +76,6 @@ export async function runDispatchBatch(input: Readonly<{
         set(index, sent.error.outcome === "unknown" ? { status: "unknown", error: sent.error as Unknown } : { status: "not-sent", error: sent.error as NotSent });
         return "failed";
       }
-      if (sent.data.status === "selection-required") { set(index, { status: "pending" }); return "selection-required"; }
       set(index, { status: "confirmed", receipt: sent.data.receipt });
     }
     return "completed";

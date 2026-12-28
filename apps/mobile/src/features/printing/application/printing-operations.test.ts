@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
-import type { PrinterAdapter, PrintingDependencies, PrintRequest } from "@mobile/features/printing/application/contracts";
+import type { PrinterAdapter, PrintingDependencies, PrintRequest, PrintTarget } from "@mobile/features/printing/application/contracts";
 import { type AdapterId, type CopyCount, type PrinterId, type PrinterLocator, type PrinterSelection } from "@mobile/features/printing/domain/printing";
 
 const chosen: PrinterSelection = { printer: { id: "serial-1" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, locator: "first" as PrinterLocator };
@@ -11,9 +11,17 @@ const execution = { isSessionCurrent: () => true, onStage: jest.fn() };
 const paper = { format: { widthMm: 62, heightMm: 29 }, profile } as const;
 const request = (render: PrintRequest["render"] = async () => ok(document)): PrintRequest => ({ purpose: "product", copies: 1 as CopyCount, render });
 
-const reservedPrint = async (operations: ReturnType<typeof createPrintingOperations>, ...args: Parameters<Awaited<Parameters<ReturnType<typeof createPrintingOperations>["withPrinter"]>[0] extends (s: infer S) => unknown ? S : never>["printDocument"]>) => {
-  const reserved = await operations.withPrinter((session) => session.printDocument(...args));
+const phone = (selection: PrinterSelection = chosen): PrintTarget => ({ source: "phone", selection });
+type Operations = ReturnType<typeof createPrintingOperations>;
+const reservedPrint = async (operations: Operations, print: PrintRequest, run: typeof execution, target: PrintTarget = phone()) => {
+  const reserved = await operations.withPrinter(target, (session) => session.printDocument(print, run));
   return reserved.success ? reserved.data : reserved;
+};
+/** A print on whatever this phone has chosen. */
+const phonePrint = async (operations: Operations) => {
+  const saved = await operations.phonePrinter();
+  if (!saved.success || !saved.data) throw new Error("No printer chosen");
+  return reservedPrint(operations, request(), execution, phone(saved.data));
 };
 
 function setup() {
@@ -22,8 +30,8 @@ function setup() {
   const read = jest.fn(async () => ok(null as PrinterSelection | null));
   const write = jest.fn(async () => ok(undefined));
   const deps: PrintingDependencies = {
-    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, describe: () => ({ model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" }), paperFor: () => paper, prepare: async (value) => ok(value), validateSelection: (value) => value.locator === chosen.locator ? ok(undefined) : err({ code: "PRINTER_IDENTITY_MISMATCH" as const, message: "Invalid printer" }), discover: async () => ({ printers: [chosen], problems: [] }), resolve: async (value) => ok({ selection: value, profile }), send }],
-    preferences: { read, write }, temporaryDocuments: { remove }, reportDiagnostic: jest.fn(),
+    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, describe: () => ({ model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" }), paperFor: () => paper, prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined), validateSelection: (value) => value.locator === chosen.locator ? ok(undefined) : err({ code: "PRINTER_IDENTITY_MISMATCH" as const, message: "Invalid printer" }), discover: async () => ({ printers: [chosen], problems: [] }), resolve: async (value) => ok({ selection: value, profile }), send }],
+    preferences: { read, write }, temporaryDocuments: { remove }, refreshStoreAddress: jest.fn(async () => undefined), reportDiagnostic: jest.fn(),
   };
   return { operations: createPrintingOperations(deps), send, remove, read, write, deps };
 }
@@ -33,7 +41,7 @@ test("rejects an invalid printer before making it the active selection", async (
   const invalid = { ...chosen, locator: "bad" as PrinterLocator };
   expect(await operations.selectPrinter(invalid, current)).toMatchObject({ success: false, error: { code: "PRINTER_IDENTITY_MISMATCH" } });
   expect(write).not.toHaveBeenCalled();
-  expect(await reservedPrint(operations, request(), execution)).toEqual(ok({ status: "selection-required" }));
+  expect(await operations.phonePrinter()).toEqual(ok(null));
 });
 
 test("without a platform adapter, printing stops before rendering or reading preferences", async () => {
@@ -46,12 +54,9 @@ test("without a platform adapter, printing stops before rendering or reading pre
   expect(read).not.toHaveBeenCalled();
 });
 
-test("asks for a printer before rendering, then sends and removes the image", async () => {
+test("renders for the given printer, sends and removes the image", async () => {
   const { operations, send, remove } = setup();
   const render = jest.fn(async () => ok(document));
-  expect(await reservedPrint(operations, request(render), execution)).toEqual(ok({ status: "selection-required" }));
-  expect(render).not.toHaveBeenCalled();
-  await operations.selectPrinter(chosen, current);
   expect(await reservedPrint(operations, request(render), execution)).toEqual(ok({ status: "completed", printer: chosen.printer, receipt: { confirmation: "sdk" } }));
   expect(render).toHaveBeenCalledWith(profile, paper.format);
   expect(send).toHaveBeenCalledWith({ printer: { selection: chosen, profile }, purpose: "product", document, copies: 1 });
@@ -106,15 +111,15 @@ test("a second operation is refused as busy while the first holds the printer, t
 test("a batch keeps one reservation across several sends and releases it when the callback throws", async () => {
   const { operations, send } = setup();
   await operations.selectPrinter(chosen, current);
-  const batch = await operations.withPrinter(async (session) => {
+  const batch = await operations.withPrinter(phone(), async (session) => {
     await session.printDocument(request(), execution);
     await session.printDocument(request(), execution);
-    return operations.withPrinter(async () => "nested");
+    return operations.withPrinter(phone(), async () => "nested");
   });
   expect(send).toHaveBeenCalledTimes(2);
   expect(batch).toMatchObject({ success: true, data: { success: false, error: { code: "PRINTER_BUSY" } } });
-  await expect(operations.withPrinter(async () => { throw new Error("boom"); })).rejects.toThrow("boom");
-  expect(await operations.withPrinter(async () => "free")).toEqual(ok("free"));
+  await expect(operations.withPrinter(phone(), async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+  expect(await operations.withPrinter(phone(), async () => "free")).toEqual(ok("free"));
 });
 
 test("a thrown cleanup failure cannot turn a confirmed send into a retryable error", async () => {
@@ -135,9 +140,7 @@ test("a late preference read cannot replace a new selection", async () => {
   await operations.selectPrinter(chosen, current);
   finishRead(ok(null));
   await pending;
-  const render = jest.fn(async () => ok(document));
-  expect(await reservedPrint(operations, request(render), execution)).toMatchObject({ success: true, data: { status: "completed" } });
-  expect(render).toHaveBeenCalled();
+  expect(await operations.phonePrinter()).toEqual(ok(chosen));
 });
 
 test("quick selections persist in order so the last printer remains saved", async () => {
@@ -178,6 +181,8 @@ function otherAdapter(overrides: Partial<PrinterAdapter> = {}): PrinterAdapter {
     discover: async () => ({ printers: [], problems: [] }),
     locate: jest.fn(async (address) => ok(printerOf(`other:${address}`, "other"))),
     prepare: jest.fn(async (value) => ok(value)),
+    canConnect: () => true,
+    connect: async () => ok(undefined),
     resolve: async (value) => ok({ selection: value, profile }),
     send: jest.fn(async () => ok({ confirmation: "delivered" as const })),
     ...overrides,
@@ -256,7 +261,7 @@ test("a typed address is located without saving, and is busy during a print", as
   const { operations, other, write } = twoAdapters();
   expect(await operations.findPrinterAt({ address: " 192,168,1,50 ", found: [] })).toMatchObject({ success: true, data: { printer: { id: "other:192.168.1.50" } } });
   expect(write).not.toHaveBeenCalled();
-  await operations.withPrinter(async () => {
+  await operations.withPrinter(phone(), async () => {
     expect(await operations.findPrinterAt({ address: "192.168.1.51", found: [] })).toMatchObject({ success: false, error: { code: "PRINTER_BUSY" } });
   });
   expect(other.locate).toHaveBeenCalledTimes(1);
@@ -274,7 +279,7 @@ test("a rejected pairing keeps the previous printer and saves nothing", async ()
   await operations.selectPrinter(chosen, current);
   expect(await operations.selectPrinter(printerOf("other:192.168.1.50", "other"), current)).toMatchObject({ success: false, error: { code: "BLUETOOTH_CONNECTION_FAILED" } });
   expect(write).toHaveBeenCalledTimes(1);
-  await reservedPrint(operations, request(), execution);
+  await phonePrint(operations);
   expect(send).toHaveBeenCalledTimes(1);
 });
 
@@ -291,7 +296,7 @@ test("closing the chooser while connecting saves nothing", async () => {
 
 test("choosing a printer that reserves during a print answers busy and saves nothing", async () => {
   const { operations, write, other } = twoAdapters();
-  await operations.withPrinter(async () => {
+  await operations.withPrinter(phone(), async () => {
     expect(await operations.selectPrinter(printerOf("other:192.168.1.50", "other"), current)).toMatchObject({ success: false, error: { code: "PRINTER_BUSY" } });
   });
   expect(write).not.toHaveBeenCalled();
@@ -302,12 +307,12 @@ test("a batch keeps its printer when another one is chosen midway, and the next 
   const { operations, send } = twoAdapters();
   const second = printerOf("serial-2", "brother", "second");
   await operations.selectPrinter(chosen, current);
-  await operations.withPrinter(async (session) => {
+  await operations.withPrinter(phone(), async (session) => {
     await session.printDocument(request(), execution);
     expect(await operations.selectPrinter(second, current)).toMatchObject({ success: true });
     await session.printDocument(request(), execution);
   });
-  await reservedPrint(operations, request(), execution);
+  await phonePrint(operations);
   expect(send.mock.calls.map((call) => (call as unknown as [{ printer: { selection: PrinterSelection } }])[0].printer.selection.printer.id))
     .toEqual([chosen.printer.id, chosen.printer.id, second.printer.id]);
 });
@@ -316,7 +321,7 @@ test("the search receives the printer of the print in progress", async () => {
   const discover = jest.fn(async () => ({ printers: [], problems: [] }));
   const { operations } = twoAdapters({ discover });
   await operations.selectPrinter(chosen, current);
-  await operations.withPrinter(async (session) => {
+  await operations.withPrinter(phone(), async (session) => {
     await session.printDocument(request(), execution);
     await operations.discoverPrinters();
   });
@@ -326,9 +331,8 @@ test("the search receives the printer of the print in progress", async () => {
 
 test("a product label on a printer without its paper is not drawn or sent", async () => {
   const { operations, other } = twoAdapters();
-  await operations.selectPrinter(printerOf("other:192.168.1.50", "other"), current);
   const render = jest.fn(async () => ok(document));
-  expect(await reservedPrint(operations, request(render), execution)).toMatchObject({ success: false, error: { code: "LABEL_NOT_SUPPORTED_BY_PRINTER", outcome: "not-sent" } });
+  expect(await reservedPrint(operations, request(render), execution, phone(printerOf("other:192.168.1.50", "other")))).toMatchObject({ success: false, error: { code: "LABEL_NOT_SUPPORTED_BY_PRINTER", outcome: "not-sent" } });
   expect(render).not.toHaveBeenCalled();
   expect(other.send).not.toHaveBeenCalled();
 });
@@ -380,7 +384,7 @@ test("diagnostics carry only codes, outcome, adapter, connection kind and durati
   await reservedPrint(operations, request(), execution);
   expect(reportDiagnostic.mock.calls.map(([entry]) => entry)).toEqual([
     { event: "printer_discovery_failed", code: "DISCOVERY_FAILED", adapterId: "brother" },
-    { event: "label_send_failed", code: "CONNECTION_LOST", outcome: "unknown", adapterId: "brother", connectionKind: "wifi", durationMs: expect.any(Number) },
+    { event: "label_send_failed", code: "CONNECTION_LOST", outcome: "unknown", adapterId: "brother", connectionKind: "wifi", durationMs: expect.any(Number), source: "phone" },
     { event: "print_document_cleanup_failed", code: "CLEANUP_FAILED" },
   ]);
 });
@@ -394,4 +398,85 @@ test("the discovery diagnostic names the adapter whose problem is reported", asy
   const operations = createPrintingOperations({ ...deps, reportDiagnostic, adapters: [failing("brother", "DISCOVERY_FAILED"), failing("tspl", "DISCOVERY_FAILED", "NO_LOCAL_NETWORK")] });
   await operations.discoverPrinters();
   expect(reportDiagnostic.mock.calls.map(([{ code, adapterId }]) => [code, adapterId])).toEqual([["DISCOVERY_FAILED", "tspl"], ["NO_LOCAL_NETWORK", "tspl"]]);
+});
+
+const movedTo = (address: string) => ({ ...chosen, locator: address as PrinterLocator });
+/** A Brother found at `found` on the first label of a reservation; its locator is its address. */
+function movingBrother(start: string, found: string) {
+  const base = setup();
+  const [brother] = base.deps.adapters;
+  const refreshStoreAddress = jest.fn(async (): Promise<unknown> => undefined);
+  const operations = createPrintingOperations({ ...base.deps, refreshStoreAddress, adapters: [{ ...brother,
+    validateSelection: () => ok(undefined),
+    describe: (value) => ({ model: "Brother QL-810W", connection: { kind: "wifi", address: value.locator }, completion: "printed" }),
+    resolve: async () => ok({ selection: movedTo(found), profile }),
+  }] });
+  const store: PrintTarget = { source: "store", branchId: "surco", selection: movedTo(start) };
+  const sentTo = () => base.send.mock.calls.map((call) => (call as unknown as [{ printer: { selection: PrinterSelection } }])[0].printer.selection.locator);
+  return { ...base, operations, refreshStoreAddress, store, sentTo };
+}
+const twoLabels = (operations: Operations, target: PrintTarget) => operations.withPrinter(target, async (session) => [
+  await session.printDocument(request(), execution), await session.printDocument(request(), execution),
+]);
+
+test("prints on the printer it is given and never on the phone's saved one", async () => {
+  const { operations, other, send, write, read } = twoAdapters();
+  read.mockResolvedValue(ok(chosen));
+  await operations.loadPrinterPreference();
+  const given = printerOf("other:192.168.1.50", "other");
+  const dispatchDocument = { uri: "file:///cache/label.png", widthPx: 696, heightPx: 271 };
+  const printed = await reservedPrint(operations, { ...request(async () => ok(dispatchDocument)), purpose: "dispatch" }, execution, phone(given));
+  expect(printed).toMatchObject({ success: true, data: { printer: given.printer } });
+  expect(other.send).toHaveBeenCalledTimes(1);
+  expect(send).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+  expect(await operations.phonePrinter()).toEqual(ok(chosen));
+});
+
+test.each([["8.8.8.8", "8.8.8.8"], ["192.168.1.40", "8.8.8.8"]])("does not send a store label to an address outside the local network, also after the Brother moved (%s to %s)", async (start, found) => {
+  const { operations, store, send, refreshStoreAddress, write } = movingBrother(start, found);
+  const render = jest.fn(async () => ok(document));
+  expect(await reservedPrint(operations, request(render), execution, store)).toMatchObject({ success: false, error: { code: "PRINTER_NOT_FOUND", outcome: "not-sent" } });
+  expect(render).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(refreshStoreAddress).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+test("keeps the Brother's new address for the batch and reports it once for the store", async () => {
+  const { operations, store, sentTo, refreshStoreAddress, write } = movingBrother("192.168.1.40", "192.168.1.41");
+  await twoLabels(operations, store);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(sentTo()).toEqual(["192.168.1.41", "192.168.1.41"]);
+  expect(refreshStoreAddress.mock.calls).toEqual([[{ branchId: "surco", selection: movedTo("192.168.1.41") }]]);
+  expect(write).not.toHaveBeenCalled();
+});
+
+test("keeps the Brother's new address for the batch and saves it on the phone once", async () => {
+  const { operations, sentTo, refreshStoreAddress, write } = movingBrother("192.168.1.40", "192.168.1.41");
+  await operations.selectPrinter(movedTo("192.168.1.40"), current);
+  await twoLabels(operations, phone(movedTo("192.168.1.40")));
+  expect(sentTo()).toEqual(["192.168.1.41", "192.168.1.41"]);
+  expect(write.mock.calls).toEqual([[movedTo("192.168.1.40")], [movedTo("192.168.1.41")]]);
+  expect(refreshStoreAddress).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["rejects", () => Promise.reject(new Error("offline"))],
+  ["throws", () => { throw new Error("offline"); }],
+  ["never answers", () => new Promise<unknown>(() => undefined)],
+])("the batch goes on when reporting the new address %s", async (_name, report) => {
+  const { operations, store, sentTo, refreshStoreAddress } = movingBrother("192.168.1.40", "192.168.1.41");
+  refreshStoreAddress.mockImplementation(report);
+  expect(await twoLabels(operations, store)).toMatchObject({ success: true, data: [{ success: true }, { success: true }] });
+  expect(sentTo()).toHaveLength(2);
+});
+
+test("connect asks the adapter of the given printer", async () => {
+  const connect = jest.fn(async () => err({ code: "BLUETOOTH_OFF" as const, message: "x" }));
+  const { operations } = twoAdapters({ connect });
+  const given = printerOf("other:192.168.1.50", "other");
+  const onPairing = jest.fn();
+  expect(await operations.withPrinter(phone(given), (session) => session.connect(onPairing))).toEqual(ok(err({ code: "BLUETOOTH_OFF", message: "x" })));
+  expect(connect).toHaveBeenCalledWith(given, onPairing);
 });

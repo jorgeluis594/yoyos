@@ -43,6 +43,8 @@ function setup({ found = [brother, network, bluetooth], problems = [], tspl = {}
       return { printers: found.filter(({ printer }) => printer.adapterId === id), problems: id === "tspl" ? problems : [] };
     },
     prepare: async (selection) => ok(selection),
+    canConnect: () => true,
+    connect: async () => ok(undefined),
     resolve: async (selection) => ok({ selection, profile: { widthPx: 1, heightPx: 1, dpiX: 1, dpiY: 1 } }),
     send: async () => ok({ confirmation: "sdk" }),
     ...overrides,
@@ -55,6 +57,7 @@ function setup({ found = [brother, network, bluetooth], problems = [], tspl = {}
     preferences: { read: async () => ok(null), write },
     temporaryDocuments: { remove: async () => ok(undefined) },
     reportDiagnostic: jest.fn(),
+    refreshStoreAddress: async () => undefined,
   });
   return { discover, write, locate, prepare };
 }
@@ -168,7 +171,7 @@ test("a network printer shows Conectando and disables the other rows while it is
 test("a printer in use shows the busy text in the chooser and in the address screen", async () => {
   const { write } = setup();
   let release!: () => void;
-  void mockOperations.current!.withPrinter(() => new Promise<void>((resolve) => { release = resolve; }));
+  void mockOperations.current!.withPrinter({ source: "phone", selection: brother }, () => new Promise<void>((resolve) => { release = resolve; }));
   renderProvider();
   await open();
   fireEvent.press(row(/^TPL/));
@@ -318,12 +321,14 @@ test("a product label waits when the chosen printer cannot print it and prints i
   setup();
   const sent: CopyCount[] = [];
   const work: PrintWork = async (execution) => {
-    const reserved = await mockOperations.current!.withPrinter((session) => session.printDocument({
+    const saved = await mockOperations.current!.phonePrinter();
+    if (!saved.success || !saved.data) return { status: "selection-required" };
+    const reserved = await mockOperations.current!.withPrinter({ source: "phone", selection: saved.data }, (session) => session.printDocument({
       purpose: "product", copies: 3 as CopyCount,
       render: async (profile) => { sent.push(3 as CopyCount); return ok({ uri: "file:///label.png", ...profile }); },
     }, execution));
     if (!reserved.success || !reserved.data.success) return { status: "failed", message: "Falló", outcome: "not-sent" };
-    return reserved.data.data.status === "completed" ? { status: "completed" } : { status: "selection-required" };
+    return { status: "completed" };
   };
   renderProvider(work);
   fireEvent.press(screen.getByText("Print"));

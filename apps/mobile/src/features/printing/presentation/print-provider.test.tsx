@@ -201,10 +201,10 @@ test("selection and printer change preserve the label and copies while rendering
       ? err({ code: "COMMUNICATION_FAILED" as const, message: "Connection lost", outcome: "unknown" as const })
       : ok({ confirmation: "sdk" as const }));
   const dependencies: PrintingDependencies = {
-    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => mockPrinter, prepare: async (value) => ok(value),
+    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => mockPrinter, prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined),
       paperFor: () => ({ format: { widthMm: 62, heightMm: 29 }, profile: firstProfile }), discover: async () => ({ printers: [first, second], problems: [] }), resolve: async (selection) => ok({ selection, profile: selection.printer.id === first.printer.id ? firstProfile : secondProfile }), send }],
     preferences: { read: async () => ok(null), write: async () => ok(undefined) },
-    temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn(),
+    temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn(), refreshStoreAddress: async () => undefined,
   };
   const operations = createPrintingOperations(dependencies);
   mockLoad.mockImplementation(operations.loadPrinterPreference);
@@ -215,11 +215,13 @@ test("selection and printer change preserve the label and copies while rendering
   const label = "saved variant QR";
   const renderDocument = jest.fn(async (_content: string, profile: RenderProfile) => ok({ uri: `file:///label-${profile.widthPx}.png`, widthPx: profile.widthPx, heightPx: profile.heightPx }));
   const work: PrintWork = async (execution) => {
-    const reserved = await operations.withPrinter((session) => session.printDocument({ purpose: "product", copies: 3 as CopyCount, render: (profile) => renderDocument(label, profile) }, execution));
+    const saved = await operations.phonePrinter();
+    if (!saved.success || !saved.data) return { status: "selection-required" };
+    const reserved = await operations.withPrinter({ source: "phone", selection: saved.data }, (session) => session.printDocument({ purpose: "product", copies: 3 as CopyCount, render: (profile) => renderDocument(label, profile) }, execution));
     if (!reserved.success) return { status: "failed", message: reserved.error.message, outcome: reserved.error.outcome };
     const result = reserved.data;
     if (!result.success) return { status: "failed", message: result.error.message, outcome: result.error.outcome };
-    return result.data.status === "completed" ? { status: "completed" } : { status: "selection-required" };
+    return { status: "completed" };
   };
   function Controls() {
     const print = usePrint();

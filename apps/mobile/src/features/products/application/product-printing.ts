@@ -2,8 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { prepareProductLabel, type ProductLabel, type ProductLabelError } from "@mobile/features/products/domain/product-label";
 import type { Product, ProductId, VariantId } from "@mobile/features/products/domain/product";
-import type { CopyCount, PrintReceipt, RenderProfile, RenderedDocument } from "@mobile/features/printing/domain/printing";
-import type { PrintExecution, PrintFailure, PrintOutcome, PrintRequest, RenderError } from "@mobile/features/printing/application/contracts";
+import type { CopyCount, PrinterSelection, PrintReceipt, RenderProfile, RenderedDocument } from "@mobile/features/printing/domain/printing";
+import type { PrintExecution, PreferenceReadError, PrintFailure, PrintOutcome, PrintRequest, PrintTarget, RenderError } from "@mobile/features/printing/application/contracts";
 
 export type GetProductError = Readonly<{ code: "UNAUTHENTICATED" | "COMPANY_REQUIRED" | "NETWORK_ERROR" | "SERVICE_UNAVAILABLE" | "RATE_LIMITED" | "SERVER_ERROR" | "INVALID_RESPONSE" | "OPERATION_CANCELLED" | "SECURE_STORAGE_ERROR" | "API_ERROR" | "PRODUCT_NOT_FOUND"; message: string }>;
 export type ProductLabelSource = Readonly<{ kind: "saved-product"; product: Product; variantId: VariantId }> | Readonly<{ kind: "created-product"; productId: ProductId }>;
@@ -15,14 +15,19 @@ export type RenderProductLabel = (label: ProductLabel, profile: RenderProfile) =
 export type ProductPrintingDependencies = Readonly<{
   loadProduct: (id: ProductId) => Promise<Result<Product, GetProductError>>;
   renderProductLabel: RenderProductLabel;
-  printDocument: (request: PrintRequest, execution: PrintExecution) => Promise<Result<PrintOutcome, PrintFailure>>;
+  phonePrinter: () => Promise<Result<PrinterSelection | null, PreferenceReadError>>;
+  printDocument: (target: PrintTarget, request: PrintRequest, execution: PrintExecution) => Promise<Result<PrintOutcome, PrintFailure>>;
 }>;
 
-export function createProductPrintingOperations({ loadProduct, renderProductLabel, printDocument }: ProductPrintingDependencies) {
+export function createProductPrintingOperations({ loadProduct, renderProductLabel, phonePrinter, printDocument }: ProductPrintingDependencies) {
   const printPrepared = async (retry: Extract<ProductLabelRetry, { kind: "prepared-label" }>, execution: PrintExecution): Promise<ProductPrintResult> => {
-    const result = await printDocument({ purpose: "product", copies: retry.copies, render: (profile) => renderProductLabel(retry.label, profile) }, execution);
-    if (!result.success) return err({ code: "PRODUCT_PRINT_FAILED", message: result.error.message, cause: result.error, retry });
-    return result.data.status === "completed" ? ok({ status: "completed", receipt: result.data.receipt }) : ok({ status: "selection-required", retry });
+    const failed = (cause: PrintFailure | (PreferenceReadError & Readonly<{ outcome: "not-sent" }>)) =>
+      err<ProductPrintFailure>({ code: "PRODUCT_PRINT_FAILED", message: cause.message, cause, retry });
+    const saved = await phonePrinter();
+    if (!saved.success) return failed({ ...saved.error, outcome: "not-sent" });
+    if (!saved.data) return ok({ status: "selection-required", retry });
+    const result = await printDocument({ source: "phone", selection: saved.data }, { purpose: "product", copies: retry.copies, render: (profile) => renderProductLabel(retry.label, profile) }, execution);
+    return result.success ? ok({ status: "completed", receipt: result.data.receipt }) : failed(result.error);
   };
 
   const printProductLabel = async (source: ProductLabelSource, copies: CopyCount, execution: PrintExecution): Promise<ProductPrintResult> => {

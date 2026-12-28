@@ -90,12 +90,13 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
   const run = (entries: readonly DispatchPrintEntry[]) => {
     stopRequested.current = false;
     setPhase({ kind: "batch", entries, running: true, end: null });
-    void runDispatchBatch({
-      entries, reserve: dispatchPrinting.reserve, render: dispatchPrinting.render,
+    void dispatchPrinting.phonePrinter().then((saved) => runDispatchBatch({
+      entries, target: saved.success && saved.data ? { source: "phone", selection: saved.data } : null,
+      reserve: dispatchPrinting.reserve, render: dispatchPrinting.render,
       execution: { isSessionCurrent: () => alive.current, onStage: () => undefined },
       shouldStop: () => stopRequested.current || !alive.current,
       onChange: (changed) => { if (alive.current) setPhase({ kind: "batch", entries: changed, running: true, end: null }); },
-    }).then((result) => { if (alive.current) setPhase({ kind: "batch", entries: result.entries, running: false, end: result.end }); });
+    })).then((result) => { if (alive.current) setPhase({ kind: "batch", entries: result.entries, running: false, end: result.end }); });
   };
 
   const name = (orderId: string) => `#${numbers.get(orderId) ?? ""}`;

@@ -28,7 +28,8 @@ jest.mock("@mobile/features/orders/composition-dispatch-printing", () => ({ disp
   readSender: () => mockReadSender(),
   // Only the order with the long name is too much for the 62 mm roll.
   createFit: async ({ format }: LabelPaper) => (label: DispatchLabel) => format.widthMm === 100 || label.recipient.name !== "Largo",
-  reserve: (run: Parameters<Printing["withPrinter"]>[0]) => mockPrinting.withPrinter(run),
+  phonePrinter: () => mockPrinting.phonePrinter(),
+  reserve: (...args: Parameters<Printing["withPrinter"]>) => mockPrinting.withPrinter(...args),
   render: async (label: DispatchLabel, profile: { widthPx: number; heightPx: number }) => {
     mockRendered.push(label);
     return { success: true, data: { uri: `file:///${label.orderNumber}.png`, widthPx: profile.widthPx, heightPx: profile.heightPx } };
@@ -59,7 +60,7 @@ const mockSelection = (adapterId: string): PrinterSelection => ({ printer: { id:
 function adapter(id: string, paper: LabelPaper, description: PrinterDescription): PrinterAdapter {
   return {
     id: id as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => description, paperFor: () => paper,
-    discover: async () => ({ printers: [], problems: [] }), prepare: async (value) => ok(value),
+    discover: async () => ({ printers: [], problems: [] }), prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined),
     resolve: async (selection) => ok({ selection, profile: paper.profile }),
     send: async ({ document }) => {
       mockSent.push(`${id}:${document.uri.slice("file:///".length, -".png".length)}`);
@@ -90,7 +91,7 @@ const press = async (text: string) => { await act(async () => { fireEvent.press(
 async function openReview(chosen: "brother" | "tspl" | null) {
   mockChosen = chosen ? mockSelection(chosen) : null;
   mockPrinting = createPrintingOperations({ adapters: [brother, tspl], preferences: { read: async () => ok(mockChosen), write: async () => ok(undefined) },
-    temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn() });
+    temporaryDocuments: { remove: async () => ok(undefined) }, refreshStoreAddress: async () => undefined, reportDiagnostic: jest.fn() });
   render(<DispatchPrintProvider><Trigger /></DispatchPrintProvider>);
   await press("abrir");
   await waitFor(() => screen.getByRole("summary"));
@@ -133,7 +134,7 @@ test("Reintentar reads the sender again and a later change shows in the next rev
   mockReadSender.mockResolvedValueOnce(err({ message: "offline" })).mockResolvedValueOnce(ok({ name: "Antes", phone: null })).mockResolvedValue(ok({ name: "Después", phone: "955" }));
   mockChosen = mockSelection("brother");
   mockPrinting = createPrintingOperations({ adapters: [brother], preferences: { read: async () => ok(mockChosen), write: async () => ok(undefined) },
-    temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn() });
+    temporaryDocuments: { remove: async () => ok(undefined) }, refreshStoreAddress: async () => undefined, reportDiagnostic: jest.fn() });
   render(<DispatchPrintProvider><Trigger /></DispatchPrintProvider>);
   await press("abrir");
   await waitFor(() => screen.getByText("Reintentar"));

@@ -9,7 +9,7 @@ export type BluetoothAccess = Readonly<{ pairedOnly: boolean; scan: boolean; pro
 
 const denied: BluetoothAccess = { scan: false, pairedOnly: true, problem: { code: "BLUETOOTH_PERMISSION_DENIED", message: "Bluetooth permission was denied" } };
 
-/** Asks the seller for what a search needs. Only searching asks; printing and choosing check. */
+/** Asks the seller for what a search needs. Searching and connecting ask; sending and choosing check. */
 export async function requestBluetoothAccess(): Promise<BluetoothAccess> {
   try {
     if (usesNearbyDevices()) {
@@ -24,6 +24,12 @@ export async function requestBluetoothAccess(): Promise<BluetoothAccess> {
   } catch {
     return denied;
   }
+}
+
+export async function requestBluetoothConnect(): Promise<boolean> {
+  if (!usesNearbyDevices()) return true;
+  try { return await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT) === PermissionsAndroid.RESULTS.GRANTED; }
+  catch { return false; }
 }
 
 export async function canConnectBluetooth(): Promise<boolean> {

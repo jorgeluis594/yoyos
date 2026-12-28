@@ -71,3 +71,11 @@ test("resolves and sends 62 × 100 labels with the DK-11202 paper", async () => 
   expect(brotherAdapter.paperFor("dispatch")?.format).toEqual({ widthMm: 62, heightMm: 100 });
   expect(brotherAdapter.paperFor("product")?.format).toEqual({ widthMm: 62, heightMm: 29 });
 });
+
+test("a network printer asks for no permission", async () => {
+  mockDiscover.mockResolvedValue(ok([{ model: "QL-810W", ip: "192.168.1.10", serial: "ABC" }]));
+  const [selection] = (await search()).printers;
+  expect(brotherAdapter.canConnect(selection)).toBe(true);
+  expect(await brotherAdapter.connect(selection, jest.fn())).toEqual(ok(undefined));
+  expect(mockResolve).not.toHaveBeenCalled();
+});

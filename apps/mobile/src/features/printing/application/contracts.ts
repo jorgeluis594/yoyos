@@ -13,6 +13,8 @@ export type PrinterDiscovery = Readonly<{ printers: readonly PrinterSelection[];
 export type ResolveError = CodedError<"PRINTING_UNAVAILABLE" | "PERMISSION_DENIED" | "PRINTER_NOT_FOUND" | "PRINTER_IDENTITY_MISMATCH" | "CONNECTION_FAILED" | "UNSUPPORTED_FORMAT" | "INVALID_NATIVE_RESPONSE">;
 export type LocateError = CodedError<"PRINTER_NOT_RESPONDING">;
 export type PrepareError = CodedError<"BLUETOOTH_CONNECTION_FAILED" | "BLUETOOTH_PERMISSION_DENIED" | "PRINTING_UNAVAILABLE">;
+/** Closed list: the only failures before the first label. All of them mean that nothing was sent. */
+export type ConnectError = CodedError<"BLUETOOTH_PERMISSION_DENIED" | "BLUETOOTH_OFF" | "BLUETOOTH_PAIRING_FAILED">;
 export type FindPrinterError = CodedError<"INVALID_ADDRESS" | "NOT_LOCAL_ADDRESS" | "OTHER_PRINTER_ADDRESS" | "PRINTER_NOT_RESPONDING" | "PRINTER_BUSY" | "PRINTING_UNAVAILABLE">;
 export type SelectPrinterError = ResolveError | PrepareError | CodedError<"PRINTER_BUSY" | "OPERATION_CANCELLED">;
 export type RenderError = CodedError<"LABEL_CONTENT_OVERFLOW" | "RENDER_FAILED" | "UNSUPPORTED_FORMAT">;
@@ -44,6 +46,10 @@ export type PrinterAdapter = Readonly<{
   locate?: (address: LocalPrinterAddress) => Promise<Result<PrinterSelection, LocateError>>;
   /** Checks a printer the seller chose and returns it, with its model when the printer reports it. */
   prepare: (selection: PrinterSelection) => Promise<Result<PrinterSelection, PrepareError>>;
+  /** False when this phone cannot reach it: Bluetooth on iPhone. */
+  canConnect: (selection: PrinterSelection) => boolean;
+  /** Permission and pairing before a print. A network printer answers ok at once. */
+  connect: (selection: PrinterSelection, onPairing: () => void) => Promise<Result<void, ConnectError>>;
   resolve: (selection: PrinterSelection, purpose: LabelPurpose) => Promise<Result<ResolvedPrinter, ResolveError>>;
   send: (input: Readonly<{ printer: ResolvedPrinter; purpose: LabelPurpose; document: RenderedDocument; copies: CopyCount }>) => Promise<Result<PrintReceipt, SendError>>;
 }>;
@@ -54,17 +60,27 @@ export type PrintStage = "resolving" | "rendering" | "sending";
 export type PrintExecution = Readonly<{ isSessionCurrent: () => boolean; onStage: (stage: PrintStage) => void }>;
 export type RenderDocument = (profile: RenderProfile, format: LabelFormat) => Promise<Result<RenderedDocument, RenderError>>;
 export type PrintRequest = Readonly<{ purpose: LabelPurpose; copies: CopyCount; render: RenderDocument }>;
-export type PrinterSession = Readonly<{ printDocument: (request: PrintRequest, execution: PrintExecution) => Promise<Result<PrintOutcome, PrintFailure>> }>;
-export type PrintOutcome = Readonly<{ status: "selection-required" }> | Readonly<{ status: "completed"; printer: Printer; receipt: PrintReceipt }>;
+/** The printer of one print. A store's printer is only reached inside a local network. */
+export type PrintTarget =
+  | Readonly<{ source: "store"; branchId: string | null; selection: PrinterSelection }>
+  | Readonly<{ source: "phone"; selection: PrinterSelection }>;
+export type PrinterSession = Readonly<{
+  /** Once per reservation, before the first label: asks the permission and pairs. Sends nothing of a label. */
+  connect: (onPairing: () => void) => Promise<Result<void, ConnectError>>;
+  printDocument: (request: PrintRequest, execution: PrintExecution) => Promise<Result<PrintOutcome, PrintFailure>>;
+}>;
+export type PrintOutcome = Readonly<{ status: "completed"; printer: Printer; receipt: PrintReceipt }>;
 export type SelectionResult = Readonly<{ selection: PrinterSelection; persistence: Readonly<{ status: "saved" }> | Readonly<{ status: "session-only"; error: PreferenceWriteError }> }>;
 /** What may be logged: never label content, image path, order, buyer, printer address or native exception text. */
 export type PrintingDiagnostic =
   | Readonly<{ event: "printer_discovery_failed"; code: DiscoveryProblem["code"]; adapterId: AdapterId }>
-  | Readonly<{ event: "label_send_failed"; code: PrintFailure["code"]; outcome: "not-sent" | "unknown"; adapterId: AdapterId; connectionKind: PrinterConnection["kind"]; durationMs: number }>
+  | Readonly<{ event: "label_send_failed"; code: PrintFailure["code"]; outcome: "not-sent" | "unknown"; adapterId: AdapterId; connectionKind: PrinterConnection["kind"]; durationMs: number; source: PrintTarget["source"] }>
   | Readonly<{ event: "print_document_cleanup_failed" | "printer_preference_write_failed" | "printing_observer_failed"; code: string }>;
 export type PrintingDependencies = Readonly<{
   adapters: readonly PrinterAdapter[];
   preferences: PrinterPreferenceStore;
   temporaryDocuments: TemporaryDocuments;
+  /** Tells that the store's printer was found at a new address. Nobody waits for it and its failure changes nothing. */
+  refreshStoreAddress: (found: Readonly<{ branchId: string | null; selection: PrinterSelection }>) => Promise<unknown>;
   reportDiagnostic: (diagnostic: PrintingDiagnostic) => void;
 }>;

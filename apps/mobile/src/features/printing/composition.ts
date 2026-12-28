@@ -10,10 +10,12 @@ export const printing = createPrintingOperations({
   adapters: Platform.OS === "android" ? [brotherAdapter, tsplAdapter] : Platform.OS === "ios" ? [tsplAdapter] : [],
   preferences: createPrinterPreference(SecureStore, (selection) => parseBrotherSelection(selection) !== null || parseTsplSelection(selection) !== null),
   temporaryDocuments,
+  // No print uses the store's printer yet.
+  refreshStoreAddress: async () => undefined,
   reportDiagnostic: ({ event, ...fields }) => console.warn(`[printing] ${event}`, fields),
 });
 
 export const cleanOldPrintDocuments = temporaryDocuments.removeOrphans;
-export type { DiscoveryProblem, FindPrinterError, PrintExecution, PrinterDiscovery, SelectPrinterError, SelectionResult, PrintFailure, PrintOutcome, PrintStage } from "@mobile/features/printing/application/contracts";
+export type { ConnectError, DiscoveryProblem, FindPrinterError, PrintExecution, PrinterDiscovery, SelectPrinterError, SelectionResult, PrintFailure, PrintOutcome, PrintStage, PrintTarget } from "@mobile/features/printing/application/contracts";
 export type { CopyCount, LabelFormat, LabelPaper, LabelPurpose, PrinterDescription, PrinterSelection, PrintReceipt } from "@mobile/features/printing/domain/printing";
 export { labelImageName, makeCopyCount } from "@mobile/features/printing/domain/printing";
