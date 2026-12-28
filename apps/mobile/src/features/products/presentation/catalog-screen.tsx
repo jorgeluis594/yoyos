@@ -42,6 +42,9 @@ export default function CatalogScreen() {
   const canManage = useCan("products.manage");
   const places = useStockPlaces();
   const { showPrinterPicker } = usePrint();
+  // Who prints order labels sets up the store's printer; anyone else, on Android, their phone's.
+  const dispatches = useCan("orders.dispatch");
+  const openPrinter = dispatches ? () => router.push("/label-printer") : Platform.OS === "android" ? showPrinterPicker : null;
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<Filter>("all");
   const [items, setItems] = useState<readonly ProductListItem[]>([]);
@@ -146,7 +149,7 @@ export default function CatalogScreen() {
     <View style={styles.heading}>
       <ThemedText accessibilityRole="header" style={styles.title}>{t('products')}</ThemedText>
       <View style={styles.actions}>
-        {Platform.OS === "android" ? <Pressable accessibilityRole="button" accessibilityLabel={t('configurePrinter')} onPress={showPrinterPicker}
+        {openPrinter ? <Pressable accessibilityRole="button" accessibilityLabel={t('configurePrinter')} onPress={openPrinter}
           style={({ pressed }) => [styles.iconButton, pressed ? { backgroundColor: theme.backgroundSelected } : null]}>
           <SymbolView name={{ ios: "printer", android: "print" }} size={24} tintColor={theme.text} />
         </Pressable> : null}

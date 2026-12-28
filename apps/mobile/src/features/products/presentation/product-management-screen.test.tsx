@@ -18,6 +18,7 @@ const mockLoadCategories = jest.fn();
 const mockGuard = jest.fn();
 const mockSaveProduct = jest.fn();
 const mockStartAttempt = jest.fn();
+const mockChoosePrinter = async () => ({ success: true, data: null });
 const mockPrintProductLabel = jest.fn();
 const mockUpload = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
@@ -46,7 +47,7 @@ jest.mock("@mobile/features/products/composition", () => ({
   products: { loadProduct: (...args: unknown[]) => mockLoadProduct(...args), loadCategories: (...args: unknown[]) => mockLoadCategories(...args), saveProduct: (...args: unknown[]) => mockSaveProduct(...args), uploadImage: (...args: unknown[]) => mockUpload(...args) },
   productPrinting: { printProductLabel: (...args: unknown[]) => mockPrintProductLabel(...args) },
 }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt, printer: null, paperFor: () => null }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt, chooseProductPrinter: mockChoosePrinter, phoneChooser: { known: null }, describe: () => null }) }));
 jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: (dirty: boolean) => { mockGuard(dirty); return jest.fn(); } }));
 let mockDiscardVersion = 0;
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: mockDiscardVersion }) }));
@@ -71,8 +72,9 @@ test("printing with draft changes opens the print sheet and uses the saved produ
     expect(mockStartAttempt).toHaveBeenCalledTimes(1);
     const work = (mockStartAttempt.mock.calls[0][0] as PrintAttempt).run;
     const execution = { isSessionCurrent: () => true, onStage: jest.fn() };
-    expect(await work(execution)).toEqual({ status: "completed" });
-    expect(mockPrintProductLabel).toHaveBeenCalledWith({ kind: "saved-product", product, variantId: "variant-1" }, 1, execution);
+    const choosePrinter = jest.fn();
+    expect(await work(execution, choosePrinter)).toEqual({ status: "completed" });
+    expect(mockPrintProductLabel).toHaveBeenCalledWith({ kind: "saved-product", product, variantId: "variant-1" }, 1, execution, choosePrinter);
   } finally { alert.mockRestore(); }
 });
 
@@ -103,8 +105,8 @@ test("an explicit variant prints saved data and copies while saving the draft do
     await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
     return ok({ status: "completed" as const, printer: { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, receipt: { confirmation: "sdk" as const } });
   });
-  const phonePrinter = async () => ok({ printer: { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, locator: "locator" as PrinterLocator });
-  const printing = createProductPrintingOperations({ loadProduct: products.loadProduct, renderProductLabel, phonePrinter, printDocument });
+  const choosePrinter = async () => ok({ source: "phone" as const, selection: { printer: { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, locator: "locator" as PrinterLocator } });
+  const printing = createProductPrintingOperations({ loadProduct: products.loadProduct, renderProductLabel, printDocument });
   mockLoadProduct.mockImplementation(products.loadProduct);
   mockSaveProduct.mockImplementation(products.saveProduct);
   mockPrintProductLabel.mockImplementation(printing.printProductLabel);
@@ -120,7 +122,7 @@ test("an explicit variant prints saved data and copies while saving the draft do
     fireEvent.changeText(screen.getByLabelText("Copias de la etiqueta"), "3");
     fireEvent.press(screen.getByRole("button", { name: "Imprimir" }));
     const work = (mockStartAttempt.mock.calls[0][0] as PrintAttempt).run;
-    expect(await work({ isSessionCurrent: () => true, onStage: jest.fn() })).toEqual({ status: "completed" });
+    expect(await work({ isSessionCurrent: () => true, onStage: jest.fn() }, choosePrinter)).toEqual({ status: "completed" });
     expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", combination: "Azul", sku: "AZUL-1", qrCode: secondQr }, expect.anything());
     expect(printDocument.mock.calls[0][1]).toMatchObject({ copies: 3 });
 

@@ -1,11 +1,14 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, StyleSheet, View } from 'react-native';
 import { ok } from '@shared/functional';
 import CatalogScreen from '@mobile/features/products/presentation/catalog-screen';
 import i18n from '@mobile/i18n';
 
 const mockPush = jest.fn();
 const mockLoadProducts = jest.fn();
+const mockShowPicker = jest.fn();
+let mockCanDispatch = true;
+jest.mock('@mobile/features/users/ui-composition', () => ({ useCan: (permission: string) => permission !== 'orders.dispatch' || mockCanDispatch }));
 // Branches off: every screen is the one of a business with one warehouse.
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
   state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
@@ -18,10 +21,12 @@ jest.mock('@mobile/features/products/composition', () => ({ products: { loadProd
 jest.mock('@mobile/features/users/presentation/access-provider', () => ({
   useAccess: () => ({ state: { status: 'ready', permissions: jest.requireActual('@mobile/features/users/application/permissions.fixture').adminPermissions, company: { name: 'Mi tienda' } } }),
 }));
-jest.mock('@mobile/features/printing/presentation/print-provider', () => ({ usePrint: () => ({ showPrinterPicker: jest.fn() }) }));
+jest.mock('@mobile/features/printing/presentation/print-provider', () => ({ usePrint: () => ({ showPrinterPicker: mockShowPicker }) }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
 
-beforeEach(() => { jest.clearAllMocks(); });
+const originalPlatform = Platform.OS;
+beforeEach(() => { jest.clearAllMocks(); mockCanDispatch = true; });
+afterEach(() => { Platform.OS = originalPlatform; });
 
 test('creation remains available with an empty catalog and without search results', async () => {
   mockLoadProducts.mockResolvedValue(ok({ items: [], total: 0 }));
@@ -160,4 +165,31 @@ test('the header opens the stock movements from an icon button named «Movimient
   await screen.findByText('Aún no hay productos');
   fireEvent.press(screen.getByRole('button', { name: 'Movimientos de stock' }));
   expect(mockPush).toHaveBeenCalledWith('/products/stock-movements');
+});
+
+test.each(['android', 'ios'] as const)('the printer icon opens the printer screen for who prints order labels on %s', async (os) => {
+  Platform.OS = os;
+  mockLoadProducts.mockResolvedValue(ok({ items: [], total: 0 }));
+  const screen = render(<CatalogScreen />);
+  await screen.findByText('Aún no hay productos');
+  fireEvent.press(screen.getByRole('button', { name: 'Configurar impresora' }));
+  expect(mockPush).toHaveBeenCalledWith('/label-printer');
+  expect(mockShowPicker).not.toHaveBeenCalled();
+});
+
+test('a warehouse keeper chooses the printer of their Android phone and has no icon on iPhone', async () => {
+  mockCanDispatch = false;
+  Platform.OS = 'android';
+  mockLoadProducts.mockResolvedValue(ok({ items: [], total: 0 }));
+  const android = render(<CatalogScreen />);
+  await android.findByText('Aún no hay productos');
+  fireEvent.press(android.getByRole('button', { name: 'Configurar impresora' }));
+  expect(mockShowPicker).toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+  android.unmount();
+
+  Platform.OS = 'ios';
+  const iphone = render(<CatalogScreen />);
+  await iphone.findByText('Aún no hay productos');
+  expect(iphone.queryByRole('button', { name: 'Configurar impresora' })).toBeNull();
 });
