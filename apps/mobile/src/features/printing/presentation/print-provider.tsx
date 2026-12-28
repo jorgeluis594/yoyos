@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Modal, Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { err, ok } from "@shared/functional";
 import { Button } from "@mobile/components/ui/button";
+import { Modal } from "@mobile/components/ui/modal";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { useSignedInAccount } from "@mobile/composition/branches";

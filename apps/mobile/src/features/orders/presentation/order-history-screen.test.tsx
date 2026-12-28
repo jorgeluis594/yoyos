@@ -270,11 +270,17 @@ test("Android prints labels for the selected orders", async () => {
   expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })], expect.anything());
 });
 
-test("the selection is cleared when the print says that its first label left, not on the tap", async () => {
+test("clears the selection when the print says that its first label left, not on the tap, also after the filters changed", async () => {
   const screen = await selectedOn("android");
   fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
   expect(screen.getByRole("button", { name: "Imprimir rótulos" })).toBeTruthy();
   const [, { onFirstLabel }] = mockOpenDispatchPrint.mock.calls[0];
+  // The filters change while the batch runs, and other orders are selected before its first label.
+  fireEvent.press(screen.getByRole("button", { name: "Por cobrar" }));
+  await screen.findByRole("button", { name: "Siguiente" });
+  expect(screen.queryByRole("button", { name: "Imprimir rótulos" })).toBeNull();
+  pressOrder(screen, 1003, true);
+  expect(screen.getByRole("button", { name: "Imprimir rótulos" })).toBeTruthy();
   act(() => onFirstLabel());
   expect(screen.queryByRole("button", { name: "Imprimir rótulos" })).toBeNull();
 });

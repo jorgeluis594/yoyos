@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { DispatchLabelExclusion } from "@shared/dispatch-label/types";
-import { fitCount, sentCount, type DispatchPrintBatch } from "@mobile/features/orders/application/dispatch-print-session";
+import { fitCount, hasUnknown, sentCount, type DispatchPrintBatch } from "@mobile/features/orders/application/dispatch-print-session";
 import type { PrinterDescription } from "@mobile/features/printing/composition";
 
 /** Only the Brother confirms a print: one label merely delivered, or marked by the seller, keeps the batch from claiming it. */
@@ -20,6 +20,9 @@ export function doneText(t: TFunction, batch: DispatchPrintBatch): string {
 
 const unsent = (batch: DispatchPrintBatch) => batch.entries.filter(({ state }) => state.status !== "confirmed" && state.status !== "confirmed-by-user" && state.status !== "unknown");
 
+/** Nothing is confirmed and something may have come out: «no label was printed» is not said. */
+export const noneSurelySent = (batch: DispatchPrintBatch) => !sentCount(batch) && hasUnknown(batch);
+
 /** What was not printed, one line per kind. */
 export function missingTexts(t: TFunction, batch: DispatchPrintBatch): string[] {
   const orders = batch.left.length + unsent(batch).length;
@@ -32,7 +35,7 @@ export function missingTexts(t: TFunction, batch: DispatchPrintBatch): string[] 
 export function summaryLine(t: TFunction, batch: DispatchPrintBatch): string {
   const count = sentCount(batch);
   const sent = count ? t(allPrinted(batch) ? "dispatchCountPrinted" : "dispatchCountSent", { count }) : t("dispatchNoneSent");
-  return [sent, ...missingTexts(t, batch)].join(" ");
+  return [noneSurelySent(batch) ? null : sent, ...missingTexts(t, batch)].filter(Boolean).join(" ");
 }
 
 const exclusionText = (t: TFunction, exclusion: DispatchLabelExclusion) => exclusion.code === "MISSING_DATA"

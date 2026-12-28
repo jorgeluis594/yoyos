@@ -9,7 +9,7 @@ import { Button } from "@mobile/components/ui/button";
 import { ListRow } from "@mobile/components/ui/list-row";
 import { PlaceOptions } from "@mobile/features/branches/ui-composition";
 import { attention, hasToSend, hasUnknown, type DispatchPrintBatch, type DispatchPrintSession } from "@mobile/features/orders/application/dispatch-print-session";
-import { doneText, missingOrders, missingTexts, progressText } from "@mobile/features/orders/presentation/dispatch-print-text";
+import { doneText, missingOrders, missingTexts, noneSurelySent, progressText } from "@mobile/features/orders/presentation/dispatch-print-text";
 import { printing, type PrinterDescription, type PrinterSelection } from "@mobile/features/printing/composition";
 import { discoveryProblemText, printerName, printerSummary, printFailureText, StorePrinterPicker, type PrinterChooserHandle, type PrinterFailureText } from "@mobile/features/printing/ui-composition";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -61,12 +61,15 @@ export function DispatchPrintSheet({ session, asked, fromList, actions }: Readon
     const missing = missingOrders(t, batch, asked);
     const single = asked.length === 1 ? missing[0] : undefined;
     if (single) return <>
-      <ThemedText type="smallBold">{t("dispatchNotPrintedOrder", { number: single.number })}</ThemedText>
-      <ThemedText>{single.reason}</ThemedText>
+      {/* An uncertain label may have come out: saying it was not printed invites a duplicate. */}
+      {hasUnknown(batch) ? missingTexts(t, batch).map((text) => <ThemedText key={text} type="smallBold">{text}</ThemedText>) : <>
+        <ThemedText type="smallBold">{t("dispatchNotPrintedOrder", { number: single.number })}</ThemedText>
+        <ThemedText>{single.reason}</ThemedText>
+      </>}
       {fromList ? <Button variant="secondary" onPress={() => actions.openOrder(single.id)}>{t("dispatchOpenOrder")}</Button> : null}
     </>;
     return <>
-      <ThemedText type="smallBold">{doneText(t, batch)}</ThemedText>
+      {noneSurelySent(batch) ? null : <ThemedText type="smallBold">{doneText(t, batch)}</ThemedText>}
       {missingTexts(t, batch).map((text) => <ThemedText key={text}>{text}</ThemedText>)}
       {missing.length ? <BoundedList>
         {missing.map((order, index) => <View key={order.id} style={index ? [styles.separator, { borderColor: theme.border }] : null}>
@@ -188,12 +191,12 @@ export function DispatchPrinterSetup({ session, actions, onChangeBranch, chooser
 }
 
 function FailureText({ error, description }: Readonly<{
-  error: Readonly<{ code: string; message: string; outcome: "not-sent" | "unknown" }>; description: PrinterDescription | null;
+  error: Readonly<{ code: string; outcome: "not-sent" | "unknown" }>; description: PrinterDescription | null;
 }>) {
   const { t } = useTranslation();
   const known = printFailureText(error, { connection: description?.connection.kind ?? null, platform: Platform.OS });
   return <>
-    <ThemedText type="small">{known?.text ?? error.message}</ThemedText>
+    <ThemedText type="small">{known?.text ?? t("printingError")}</ThemedText>
     {known?.offersSettings ? <Button variant="ghost" onPress={() => void Linking.openSettings()}>{t("dispatchOpenSettings")}</Button> : null}
   </>;
 }

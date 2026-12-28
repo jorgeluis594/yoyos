@@ -107,6 +107,17 @@ export function batchEnded(session: DispatchPrintSession, end: DispatchBatchEnd,
   }
 }
 
+/** The send failed unexpectedly: a stop the person can leave. A label on its way may have come out. */
+export function sendBroke(session: DispatchPrintSession): DispatchPrintSession {
+  if (session.kind !== "running") return session;
+  const message = "Printing failed unexpectedly";
+  const entries = session.batch.entries.map((entry): DispatchPrintEntry => entry.state.status === "sending"
+    ? { ...entry, state: { status: "unknown", error: { code: "COMMUNICATION_FAILED", message, outcome: "unknown" } } } : entry);
+  const end: DispatchBatchEnd = session.batch.entries.some(({ state }) => state.status === "sending")
+    ? { kind: "needs-decision" } : { kind: "failed", error: { code: "COMMUNICATION_FAILED", message, outcome: "not-sent" } };
+  return batchEnded(session, end, entries);
+}
+
 /** The seller saw the uncertain label come out (`printed`) or accepts a possible duplicate. */
 export function resolve(session: DispatchPrintSession, orderId: string, printed: boolean): DispatchPrintSession {
   if (session.kind !== "stopped") return session;

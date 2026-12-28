@@ -368,6 +368,69 @@ test("a denied Bluetooth permission shows its text with Abrir ajustes and Reinte
   expect(mockSent).toEqual([]);
 });
 
+test("discarding a single uncertain label says it may have come out, never that it was not printed", async () => {
+  mockSends = [fail("CONNECTION_LOST", "unknown")];
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => screen.getByText("Descartar tanda"));
+  await press("Descartar tanda");
+  expect(screen.getByText("1 rótulo con resultado incierto. Revisa si salió.")).toBeTruthy();
+  expect(screen.queryByText(/No se imprimió/)).toBeNull();
+  expect(screen.getByText("Ver pedido")).toBeTruthy();
+});
+
+test("several orders with none sent and one uncertain open the summary with what may have come out", async () => {
+  select(2);
+  mockSends = [fail("CONNECTION_LOST", "unknown")];
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => screen.getByText("Descartar tanda"));
+  await press("Descartar tanda");
+  expect(screen.queryByText("No se imprimió ningún rótulo.")).toBeNull();
+  expect(screen.getByText("1 pedido no se imprimió.")).toBeTruthy();
+  expect(screen.getByText("1 rótulo con resultado incierto. Revisa si salió.")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByTestId("dispatch-sheet-close")); });
+  expect(screen.getByText("1 pedido no se imprimió. 1 rótulo con resultado incierto. Revisa si salió.")).toBeTruthy();
+});
+
+test("on iPhone the sheet is not presented again until its dismissal ended", async () => {
+  Platform.OS = "ios";
+  mockSends = [fail("PRINTER_NOT_RESPONDING"), fail("PRINTER_NOT_RESPONDING"), fail("PRINTER_NOT_RESPONDING")];
+  const dismissed = async () => { await act(async () => { screen.UNSAFE_getAllByType(NativeModal)[1].props.onDismiss(); }); };
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => expect(sheetOpen()).toBe(true));
+  await press("Reintentar");
+  await waitFor(() => screen.getByText("La impresión necesita tu atención."));
+  expect(sheetOpen()).toBe(false);
+  await dismissed();
+  expect(sheetOpen()).toBe(true);
+  expect(card()).toBeNull();
+  // Without the end of the dismissal, Ver tanda still opens it.
+  await press("Reintentar");
+  await waitFor(() => screen.getByText("Ver tanda"));
+  expect(sheetOpen()).toBe(false);
+  await press("Ver tanda");
+  expect(sheetOpen()).toBe(true);
+});
+
+test("a send that fails unexpectedly ends as a stop, and a label without a result is never sent again by itself", async () => {
+  select(2);
+  // The reservation breaks while the first label is on its way.
+  jest.spyOn(mockPrinting, "withPrinter").mockImplementationOnce(async (_target, run) => {
+    void run({ connect: async () => ok(undefined), printDocument: () => new Promise(() => undefined) });
+    await Promise.resolve();
+    throw new Error("native failure");
+  });
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => screen.getByText("Resultado incierto"));
+  expect(screen.getByText("No se pudo completar la impresión.")).toBeTruthy();
+  expect(screen.queryByText(/failed|failure/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
+  expect(mockSent).toEqual([]);
+});
+
 test("every new text exists in Spanish and Portuguese", () => {
   const keys = (language: object) => Object.keys(language).filter((key) => key.startsWith("dispatch")).sort();
   expect(keys(translations["pt-BR"])).toEqual(keys(translations.es));

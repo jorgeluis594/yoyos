@@ -14,7 +14,7 @@ import { useSignedInAccount } from "@mobile/composition/branches";
 import { PlaceOptions } from "@mobile/features/branches/ui-composition";
 import { runDispatchBatch } from "@mobile/features/orders/application/dispatch-print-batch";
 import {
-  attention, batchEnded, chooseBranch, close, continueBatch, discard, dismiss, pairing, printerChosen, progress, readingEnded, resolve, retry, startPrint, stop,
+  attention, batchEnded, chooseBranch, close, continueBatch, discard, dismiss, pairing, printerChosen, progress, readingEnded, resolve, retry, sendBroke, startPrint, stop,
   type DispatchPrintSession, type Reading,
 } from "@mobile/features/orders/application/dispatch-print-session";
 import { prepareDispatchPrint, resumeDispatchPrint, startOnPrinter } from "@mobile/features/orders/application/prepare-dispatch-print";
@@ -66,6 +66,15 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
   const [session, setSession] = useState<DispatchPrintSession>({ kind: "idle" });
   const [shown, setShown] = useState(false);
   const [changingBranch, setChangingBranch] = useState(false);
+  // iOS drops a modal presented while its own dismissal still runs: it waits for the end of it.
+  const [presented, setPresented] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const visible = shown && !dismissing && session.kind !== "idle";
+  if (presented !== visible) {
+    setPresented(visible);
+    // Only iOS tells the end of a dismissal.
+    if (!visible && Platform.OS === "ios") setDismissing(true);
+  }
   const [closed, setClosed] = useState<DispatchPrintSession | null>(null);
   const [orders, setOrders] = useState<readonly AskedOrder[]>([]);
   const [fromList, setFromList] = useState(false);
@@ -117,7 +126,8 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
       shouldStop: () => !alive.current || (current.current.kind === "running" && current.current.stopping),
       onChange: (entries) => { apply((from) => progress(from, entries)); },
       onPairing: () => { apply(pairing); },
-    }).then(({ end, entries }) => { apply((from) => batchEnded(from, end, entries)); });
+    }).then(({ end, entries }) => { apply((from) => batchEnded(from, end, entries)); })
+      .catch(() => { apply(sendBroke); });
   };
 
   /** Runs the reading of a session just entered; its answer is dropped if the session moved on. */
@@ -164,7 +174,7 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
     close: closeSheet,
     retry: () => leaveDialog(() => { setShown(false); read(apply(retry), prepare); }),
     resume: () => read(apply(continueBatch), prepare),
-    stop: () => { setShown(true); apply(stop); },
+    stop: () => { setDismissing(false); setShown(true); apply(stop); },
     discard: () => { apply(discard); },
     dismiss: () => { apply(dismiss); },
     resolve: (orderId, printed) => { apply((from) => resolve(from, orderId, printed)); },
@@ -190,8 +200,8 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
       router.push(`/orders/${orderId}`);
     },
   };
-  const show = () => setShown(true);
-  const visible = shown && session.kind !== "idle";
+  // Asked for by the person, also when the end of a dismissal never arrived.
+  const show = () => { setDismissing(false); setShown(true); };
 
   const content = () => {
     if (session.kind === "idle") return null;
@@ -210,7 +220,7 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
     {!visible && session.kind !== "idle"
       ? <PrintNoticeSlot><DispatchPrintCard session={session} closedByPerson={closed === session} onView={show} onStop={actions.stop} /></PrintNoticeSlot> : null}
     {/* One modal for the sheet and the dialog: iOS does not reliably present a modal over another. */}
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={back}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={back} onDismiss={() => setDismissing(false)}>
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <Pressable accessibilityRole="button" accessibilityLabel={t("close")} style={styles.dismiss} onPress={back} />
         <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
