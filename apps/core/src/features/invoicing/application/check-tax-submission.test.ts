@@ -14,7 +14,7 @@ const t0 = new Date("2026-12-01T15:00:00Z");
 const minute = 60_000;
 const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
 const saleDocumentId = "00000000-0000-4000-8000-000000000001" as SaleDocumentId;
-const base = { saleDocumentId, companyId: "company-1" as never, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null,
+const base = { saleDocumentId, companyId: "company-1" as never, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null, failureReason: null,
   document: { id: saleDocumentId, orderId: "order-1" as OrderId, kind: "consumer" as const, series: "B001" as Series, number: 125 as DocumentNumber, requestedAt: t0, totals, pdfSource: "own" as const } };
 const queued = (overrides: Partial<QueuedTaxSubmission> = {}): QueuedTaxSubmission => ({ ...(startTaxSubmission(base, t0).submission as QueuedTaxSubmission), ...overrides });
 const unconfirmedAt = (now: Date): UnconfirmedTaxSubmission => ({ ...queued(), status: "unconfirmed", lastSentAt: t0, unconfirmedAt: now, nextCheckAt: now });
@@ -83,6 +83,16 @@ const code = (result: Result<unknown, { code: string; message: string }>) => res
 const events = (world: World) => world.logs.map((entry) => entry.event);
 
 describe("checkTaxSubmission", () => {
+  test("a check of a given-up send releases the claim and never schedules it again", async () => {
+    for (const trigger of ["manual", "scheduled"] as const) {
+      const world = createWorld({ submission: queued({ nextCheckAt: null }) });
+      expect(code(await run(world, trigger === "manual" ? manual(world) : scheduled(world.state.submission)))).toBe("NOTHING_TO_CHECK");
+      expect(world.calls).not.toContain("defer");
+      expect(world.calls).not.toContain("lookup");
+      expect(world.state).toMatchObject({ claimed: false, nextCheckAt: null });
+    }
+  });
+
   test("manual check of a queued submission answers nothing to check and keeps it due at the delivery cadence", async () => {
     const world = createWorld({ submission: queued(), now: new Date(t0.getTime() + 20_000) });
     expect(code(await run(world))).toBe("NOTHING_TO_CHECK");

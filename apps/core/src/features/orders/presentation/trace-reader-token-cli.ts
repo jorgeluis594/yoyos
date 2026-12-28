@@ -1,4 +1,4 @@
-import { issueReaderToken } from "@core/src/features/orders/presentation/trace-reader-token";
+import { issueReaderToken } from "@core/src/shared/infrastructure/reader-token";
 
 const name = process.argv[2]?.trim();
 if (!name || name.includes(":") || name.includes(",")) {

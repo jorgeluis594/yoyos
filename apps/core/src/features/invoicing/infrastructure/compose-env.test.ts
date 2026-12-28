@@ -44,3 +44,12 @@ test("INVOICING_ENABLED defaults to false in every compose file, for web and wor
   }
   expect(readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8")).toMatch(/^INVOICING_ENABLED=/m);
 });
+
+test("the worker has the email and alert variables in compose.yaml, with defaults that never stop it", () => {
+  const worker = workerService(compose("compose.yaml"));
+  for (const variable of ["INVOICING_ALERT_EMAIL", "INVOICING_ALERT_ATTEMPTS", "EMAIL_TRANSPORT", "EMAIL_FROM", "RESEND_API_KEY", "SMTP_PORT"]) {
+    expect(worker, variable).toMatch(new RegExp(`${variable}: \\$\\{${variable}:-`));
+  }
+  expect(worker).toMatch(/SMTP_HOST: mailpit/);
+  expect(readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8")).toMatch(/^INVOICING_ALERT_EMAIL=$/m);
+});

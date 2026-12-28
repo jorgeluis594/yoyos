@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import { expect, test } from "vitest";
-import { hashToken, issueReaderToken, parseTraceReaders, readTokenFromInput, readerNameOf } from "@core/src/features/orders/presentation/trace-reader-token";
+import { hashToken, issueReaderToken, parseTraceReaders, readTokenFromInput, readerNameOf } from "@core/src/shared/infrastructure/reader-token";
 
 const anaHash = hashToken("ana-token");
 const luisHash = hashToken("luis-token");

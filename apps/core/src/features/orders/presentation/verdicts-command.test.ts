@@ -2,7 +2,7 @@ import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { ReportVerdictLabelsOutput } from "@core/src/features/orders/application/report-verdict-labels";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { hashToken, parseTraceReaders } from "@core/src/features/orders/presentation/trace-reader-token";
+import { hashToken, parseTraceReaders } from "@core/src/shared/infrastructure/reader-token";
 import { runVerdictsReport } from "@core/src/features/orders/presentation/verdicts-command";
 
 const readers = parseTraceReaders(`Ana:${hashToken("ana-token")}`);

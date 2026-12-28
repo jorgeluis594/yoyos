@@ -190,3 +190,82 @@ export const saleDocumentTextsPt = {
     inDoubt: "Não sabemos se a {{type}} foi criada. Verificando…", unverified: "Não sabemos se a {{type}} foi criada.", verify: "Verificar novamente",
   },
 } as const;
+
+/** The alert the founder receives when a boleta or factura fails. */
+export const taxDocumentProblemTextsEs = {
+  kinds: { consumer: "Boleta", business: "Factura" },
+  labels: { company: "Empresa", order: "Pedido", document: "Documento", problem: "Problema", reason: "Motivo", since: "Desde", action: "Qué hacer" },
+  problems: { unconfirmed: "Sin confirmar", rejected: "Rechazada", checks_stopped: "Comprobaciones detenidas", send_stopped: "Envío detenido" },
+  reasons: {
+    no_response: "Factpro no respondió a tiempo", error_response: "Factpro respondió con un error", other_number: "Factpro respondió con otro número",
+    number_taken: "Factpro dice que el número ya existe", access_refused: "Factpro no aceptó el acceso de la empresa", access_unreadable: "No se pudo leer el acceso de la empresa",
+    no_connection: "No hubo conexión con Factpro", not_recorded: "No se registró el motivo", provider_rejected: "La rechazó Factpro", duplicate_number: "Factpro ya tenía ese número",
+    tax_authority_rejected: "La rechazó SUNAT", tax_authority_rejected_after_issue: "La rechazó SUNAT después de emitida",
+    tax_authority_silent: "SUNAT no la confirmó en 3 días", xml_missing: "Falta el XML", tax_authority_silent_and_xml_missing: "SUNAT no la confirmó en 3 días y falta el XML",
+  },
+  actions: {
+    unconfirmed: "No hagas nada todavía: Yoyos lo comprueba cada 5 minutos el primer día y luego cada hora. Si mañana sigue en la lista, búscalo en Factpro.",
+    rejected: "Mira el detalle con el comando, escribe a la empresa y emite el reemplazo en Factpro.",
+    checks_stopped: "Compruébala de nuevo con el comando. Si sigue igual, revísala en Factpro.",
+    send_stopped: "Corrige la causa y emítela en Factpro.",
+  },
+  email: {
+    category: "Facturación electrónica", subject: "{{document}} {{state}} · {{company}}", command: "Para ver los documentos con problemas de esta empresa:",
+    states: { unconfirmed: "sin confirmar", rejected: "rechazada", checks_stopped: "con comprobaciones detenidas", send_stopped: "con envío detenido" },
+  },
+  commands: {
+    labels: { detail: "Detalle", lastCheck: "Última comprobación", nextCheck: "Próxima comprobación", check: "Comprobar" },
+    none: "No hay boletas ni facturas con problemas.", noneFiltered: "Ninguna con estos filtros.", listFailed: "No se pudo leer la lista. Inténtalo de nuevo.",
+    unreadable_one: "{{count}} documento no se pudo leer; revisa los registros.", unreadable_other: "{{count}} documentos no se pudieron leer; revisa los registros.",
+    tokenRequired: "Escribe tu token de lectura en la entrada estándar.", tokenUnknown: "Token de lectura desconocido.",
+    reportUsage: "Uso: tax-documents:report [--company <uuid>] [--problem <unconfirmed|rejected|checks-stopped|send-stopped>] [--since <AAAA-MM-DD>]; el token se lee de la entrada estándar.",
+    checkUsage: "Uso: tax-documents:check --company <uuid> --document <SERIE-NÚMERO>; el token se lee de la entrada estándar.",
+    issued: "{{document}}: emitida.", rejected: "{{document}}: rechazada. {{reason}}.",
+    requeued: "Factpro no tiene la {{kind}} {{number}}. Yoyos la enviará de nuevo con el mismo número.", unchanged: "Sigue igual: Factpro no dio una respuesta definitiva.",
+    errors: {
+      DOCUMENT_NOT_FOUND: "No existe ese documento en esa empresa.", SEND_STOPPED: "Yoyos ya no envía este documento. Resuélvelo en Factpro.",
+      NOT_CHECKABLE: "Este documento no se puede comprobar.", CHECK_IN_PROGRESS: "Se está comprobando ahora. Inténtalo en unos minutos.",
+      INVOICING_UNAVAILABLE: "La facturación electrónica no está disponible para esta empresa.", INVOICING_MISCONFIGURED: "La facturación electrónica no está configurada en este servidor.",
+      INVALID_STORED_DATA: "Hay datos guardados que no se pueden leer. Revisa los registros.", PERSISTENCE_UNAVAILABLE: "No se pudo comprobar. Inténtalo de nuevo.",
+    },
+  },
+} as const;
+
+export const taxDocumentProblemTextsPt = {
+  kinds: { consumer: "Boleta", business: "Fatura" },
+  labels: { company: "Empresa", order: "Pedido", document: "Documento", problem: "Problema", reason: "Motivo", since: "Desde", action: "O que fazer" },
+  problems: { unconfirmed: "Sem confirmação", rejected: "Rejeitada", checks_stopped: "Verificações interrompidas", send_stopped: "Envio interrompido" },
+  reasons: {
+    no_response: "A Factpro não respondeu a tempo", error_response: "A Factpro respondeu com um erro", other_number: "A Factpro respondeu com outro número",
+    number_taken: "A Factpro diz que o número já existe", access_refused: "A Factpro não aceitou o acesso da empresa", access_unreadable: "Não foi possível ler o acesso da empresa",
+    no_connection: "Não houve conexão com a Factpro", not_recorded: "O motivo não foi registrado", provider_rejected: "A Factpro rejeitou", duplicate_number: "A Factpro já tinha esse número",
+    tax_authority_rejected: "A SUNAT rejeitou", tax_authority_rejected_after_issue: "A SUNAT rejeitou depois de emitida",
+    tax_authority_silent: "A SUNAT não confirmou em 3 dias", xml_missing: "Falta o XML", tax_authority_silent_and_xml_missing: "A SUNAT não confirmou em 3 dias e falta o XML",
+  },
+  actions: {
+    unconfirmed: "Não faça nada ainda: o Yoyos verifica a cada 5 minutos no primeiro dia e depois a cada hora. Se amanhã continuar na lista, procure na Factpro.",
+    rejected: "Veja o detalhe com o comando, escreva para a empresa e emita a substituição na Factpro.",
+    checks_stopped: "Verifique de novo com o comando. Se continuar igual, revise na Factpro.",
+    send_stopped: "Corrija a causa e emita na Factpro.",
+  },
+  email: {
+    category: "Faturamento eletrônico", subject: "{{document}} {{state}} · {{company}}", command: "Para ver os documentos com problemas desta empresa:",
+    states: { unconfirmed: "sem confirmação", rejected: "rejeitada", checks_stopped: "com verificações interrompidas", send_stopped: "com envio interrompido" },
+  },
+  commands: {
+    labels: { detail: "Detalhe", lastCheck: "Última verificação", nextCheck: "Próxima verificação", check: "Verificar" },
+    none: "Não há boletas nem faturas com problemas.", noneFiltered: "Nenhuma com estes filtros.", listFailed: "Não foi possível ler a lista. Tente de novo.",
+    unreadable_one: "{{count}} documento não pôde ser lido; revise os registros.", unreadable_other: "{{count}} documentos não puderam ser lidos; revise os registros.",
+    tokenRequired: "Escreva seu token de leitura na entrada padrão.", tokenUnknown: "Token de leitura desconhecido.",
+    reportUsage: "Uso: tax-documents:report [--company <uuid>] [--problem <unconfirmed|rejected|checks-stopped|send-stopped>] [--since <AAAA-MM-DD>]; o token é lido da entrada padrão.",
+    checkUsage: "Uso: tax-documents:check --company <uuid> --document <SÉRIE-NÚMERO>; o token é lido da entrada padrão.",
+    issued: "{{document}}: emitida.", rejected: "{{document}}: rejeitada. {{reason}}.",
+    requeued: "A Factpro não tem a {{kind}} {{number}}. O Yoyos vai enviá-la de novo com o mesmo número.", unchanged: "Continua igual: a Factpro não deu uma resposta definitiva.",
+    errors: {
+      DOCUMENT_NOT_FOUND: "Esse documento não existe nessa empresa.", SEND_STOPPED: "O Yoyos não envia mais este documento. Resolva na Factpro.",
+      NOT_CHECKABLE: "Este documento não pode ser verificado.", CHECK_IN_PROGRESS: "Está sendo verificado agora. Tente em alguns minutos.",
+      INVOICING_UNAVAILABLE: "O faturamento eletrônico não está disponível para esta empresa.", INVOICING_MISCONFIGURED: "O faturamento eletrônico não está configurado neste servidor.",
+      INVALID_STORED_DATA: "Há dados salvos que não podem ser lidos. Revise os registros.", PERSISTENCE_UNAVAILABLE: "Não foi possível verificar. Tente de novo.",
+    },
+  },
+} as const;

@@ -125,8 +125,10 @@ test("registers the submission checks every minute only when invoicing is on", (
   const on = scheduledJobs(7, handlers[0], handlers[1], undefined, undefined, true);
   const off = scheduledJobs(7, handlers[0], handlers[1], undefined, undefined, false);
   expect(on).toContainEqual(expect.objectContaining({ name: "check-tax-submissions", cron: "* * * * *" }));
+  expect(on).toContainEqual(expect.objectContaining({ name: "send-tax-submission-alerts", cron: "* * * * *", policy: { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" } }));
   expect(off.map((job) => job.name)).not.toContain("check-tax-submissions");
-  expect(off).toHaveLength(on.length - 1);
+  expect(off.map((job) => job.name)).not.toContain("send-tax-submission-alerts");
+  expect(off).toHaveLength(on.length - 2);
 });
 
 test("the daily social account import run is registered only through the worker's jobs, at the configured cron in Lima", async () => {

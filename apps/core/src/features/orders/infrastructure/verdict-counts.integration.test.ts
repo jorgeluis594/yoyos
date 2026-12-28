@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { countVerdicts } from "@core/src/features/orders/infrastructure/verdict-counts";
 import { reportConfiguredVerdictLabels } from "@core/src/features/orders/composition";
-import { hashToken, parseTraceReaders } from "@core/src/features/orders/presentation/trace-reader-token";
+import { hashToken, parseTraceReaders } from "@core/src/shared/infrastructure/reader-token";
 import { runVerdictsReport } from "@core/src/features/orders/presentation/verdicts-command";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";

@@ -3,6 +3,7 @@ import { recoverStockDeductionsJob } from "@core/src/features/orders/composition
 import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
 import { readMessageTraceSettings } from "@core/src/features/orders/infrastructure/message-trace-env";
 import { warnIfTaxSubmissionChecksUnconfigured } from "@core/src/features/invoicing/sale-document-composition";
+import { warnIfTaxSubmissionAlertsUnconfigured } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { warnIfSenderKeyMissing } from "@core/src/features/wallet-payments/infrastructure/sender-key";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -37,8 +38,11 @@ if (!scheduled.success) {
   await provider.stop();
   throw new Error(scheduled.error.message);
 }
-if (invoicingEnabled) warnIfTaxSubmissionChecksUnconfigured();
-else log.info({ event: "invoicing_disabled" }, "invoicing_disabled: INVOICING_ENABLED is not \"true\", so the check-tax-submissions job is not registered");
+if (invoicingEnabled) {
+  warnIfTaxSubmissionChecksUnconfigured();
+  warnIfTaxSubmissionAlertsUnconfigured();
+}
+else log.info({ event: "invoicing_disabled" }, "invoicing_disabled: INVOICING_ENABLED is not \"true\", so the check-tax-submissions and send-tax-submission-alerts jobs are not registered");
 console.log("Event worker ready");
 
 let stopping = false;

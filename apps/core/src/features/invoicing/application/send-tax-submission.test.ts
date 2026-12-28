@@ -8,6 +8,7 @@ import { type TaxSnapshot, type SaleDocumentId, type DocumentNumber, type Series
 import type { SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 import { sendTaxSubmission, type SendTaxSubmissionDeps } from "@core/src/features/invoicing/application/send-tax-submission";
+import { checkTaxSubmission, type CheckTaxSubmissionDeps } from "@core/src/features/invoicing/application/check-tax-submission";
 import { issuedOutcome, money } from "@core/src/features/invoicing/application/sale-document-test-support";
 
 const t0 = new Date("2026-12-01T15:00:00Z");
@@ -74,6 +75,34 @@ const events = (world: World) => world.logs.map((entry) => entry.event);
 const identity = { saleDocumentId: "00000000-0000-4000-8000-000000000001", series: "B001", number: 124 };
 
 describe("sendTaxSubmission", () => {
+  test("a send without an answer stores why, and a later inconclusive check keeps that reason", async () => {
+    const world = createWorld({ outcome: { outcome: "unknown", stage: "deadline", providerStatusCode: null } });
+    await run(world);
+    expect(world.state.submission).toMatchObject({ status: "unconfirmed", failureReason: "no_response" });
+    const checkDeps = { ...world.deps, countryOf: () => ({}), transaction: (companyId: string, _trigger: string, work: Parameters<SendTaxSubmissionDeps["transaction"]>[1]) => world.deps.transaction(companyId, work),
+      lookupTaxSubmission: async () => ({ outcome: "unknown" as const, stage: "http_status" as const, providerStatusCode: 500 }),
+      limits: { claimLeaseMs: minute, lookupTimeoutMs: 1000, xmlFetchTimeoutMs: 1000, notFoundGraceMs: 10 * minute, lockedDeferMs: minute, overdueAfterMs: 24 * hour } } as unknown as CheckTaxSubmissionDeps;
+    await checkTaxSubmission({ trigger: "scheduled", companyId: "company-1", submission: world.state.submission }, new AbortController().signal, checkDeps);
+    expect(world.state.submission).toMatchObject({ status: "unconfirmed", failureReason: "no_response" });
+    // With none stored (the verdict of the send could not be written), the lookup says why.
+    await checkTaxSubmission({ trigger: "scheduled", companyId: "company-1", submission: { ...world.state.submission, failureReason: null } }, new AbortController().signal, checkDeps);
+    expect(world.state.submission).toMatchObject({ status: "unconfirmed", failureReason: "error_response" });
+  });
+  test("starting a resend clears the reason of the previous doubt", async () => {
+    const world = createWorld({ submission: newQueued({ lastSentAt: t0, failureReason: "no_connection" }) });
+    world.script.sendHook = () => expect(world.state.submission).toMatchObject({ status: "unconfirmed", failureReason: null });
+    await run(world);
+    expect(world.calls).toContain("send:unconfirmed");
+    expect(world.state.submission).toMatchObject({ status: "issued", failureReason: null });
+  });
+  test.each([
+    [{ outcome: "not_reached", stage: "connection" }, "no_connection"], [{ outcome: "not_reached", stage: "unreadable_token" }, "access_unreadable"],
+    [{ outcome: "token_refused", probe: "status_code" }, "access_refused"], [{ outcome: "unknown", stage: "number_mismatch", providerStatusCode: 200 }, "other_number"],
+  ] as const)("a send that ends without a verdict keeps %o as %s", async (outcome, reason) => {
+    const world = createWorld({ outcome });
+    await run(world);
+    expect(world.state.submission).toMatchObject({ failureReason: reason });
+  });
   test("marks the document unconfirmed with its send time before calling the provider", async () => {
     const world = createWorld();
     world.script.sendHook = () => expect(world.state.submission).toMatchObject({ status: "unconfirmed", lastSentAt: world.clock.now });
