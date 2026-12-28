@@ -3,6 +3,7 @@ import type { FaqEntry } from "@landing/src/content/faq";
 import { contentPath, type ContentPage } from "@landing/src/content/pages/registry";
 import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import { pillars, pillarSentence } from "@landing/src/content/pillars";
+import { pricingContent } from "@landing/src/content/sections/pricing";
 
 export type JsonLdGraph = Readonly<{ "@context": "https://schema.org"; "@graph": readonly Record<string, unknown>[] }>;
 
@@ -53,12 +54,24 @@ function softwareApplication(config: SiteConfig): Record<string, unknown> {
     inLanguage: "es-PE",
     areaServed: "PE",
     publisher: { "@id": `${config.siteUrl}/#organization` },
-    offers: {
-      "@type": "Offer",
+    offers: offers(config),
+  };
+}
+
+/** The free tier up to 50 orders a month, and the monthly subscription above it. */
+function offers(config: SiteConfig): readonly Record<string, unknown>[] {
+  const common = {
+    "@type": "Offer",
+    priceCurrency: "PEN",
+    availability: "https://schema.org/InStock",
+    url: `${config.siteUrl}/#precio`,
+  };
+  return [
+    { ...common, price: "0", description: `${pricingContent.price} ${pricingContent.period}` },
+    {
+      ...common,
       price: "50.00",
-      priceCurrency: "PEN",
-      availability: "https://schema.org/InStock",
-      url: `${config.siteUrl}/#precio`,
+      description: pricingContent.overLimit,
       priceSpecification: {
         "@type": "UnitPriceSpecification",
         price: "50.00",
@@ -68,7 +81,7 @@ function softwareApplication(config: SiteConfig): Record<string, unknown> {
         referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "MON" },
       },
     },
-  };
+  ];
 }
 
 function faqPage(config: SiteConfig, faq: readonly FaqEntry[]): Record<string, unknown> {

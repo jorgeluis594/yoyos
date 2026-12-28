@@ -98,7 +98,7 @@ describe("page structure", () => {
       const llms = readDist(variant, "llms.txt");
       expect(llms.startsWith("# Yoyos\n\n> El sistema para emprendedores que venden por redes sociales.")).toBe(true);
       for (const pillar of ["Pedidos", "Cobros", "Envíos", "Facturación", "Publicaciones"]) expect(llms).toContain(`- ${pillar}: `);
-      expect(llms).toContain("S/ 50 al mes + IGV");
+      expect(llms).toContain("Gratis hasta 50 pedidos al mes. Al pasar de 50, S/ 50 al mes + IGV. Sin comisión por pedido.");
       expect(llms).toContain(`https://wa.me/${whatsappNumber}`);
       expect(llms).toContain(`(${siteUrl}/)`);
       expect(llms).not.toContain("<");

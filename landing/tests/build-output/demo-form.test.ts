@@ -204,29 +204,29 @@ describe("pricing, integrations, FAQ and testimonials", () => {
     }
   });
 
-  test("the FAQ lists the nine published questions as details with H3 questions and analytics attributes", () => {
+  test("the FAQ lists the ten published questions as details with H3 questions and analytics attributes", () => {
     const faq = readPage("minimal", "index.html").querySelector("#preguntas");
     expect(faq?.querySelector("h2")?.text.trim()).toBe("Preguntas frecuentes");
     const entries = faq?.querySelectorAll("details") ?? [];
-    expect(entries.map((entry) => entry.getAttribute("data-faq-q"))).toEqual(["13", "1", "12", "2", "4", "5", "7", "9", "11"]);
+    expect(entries.map((entry) => entry.getAttribute("data-faq-q"))).toEqual(["13", "14", "1", "12", "2", "4", "5", "7", "9", "11"]);
     expect(entries.every((entry) => entry.querySelector("summary h3") !== null)).toBe(true);
     // faq_open is built only by the toggle listener, so no FAQ element may carry data-event (the click listener matches it).
     expect(faq?.querySelectorAll("[data-event]")).toHaveLength(0);
-    expect(entries[2]?.querySelector("h3")?.text.trim()).toBe("¿Yoyos emite boletas y facturas electrónicas?");
+    expect(entries[3]?.querySelector("h3")?.text.trim()).toBe("¿Yoyos emite boletas y facturas electrónicas?");
     expect(entries.every((entry) => /^¿.*\?$/.test(entry.querySelector("h3")?.text.trim() ?? ""))).toBe(true);
     expect(entries.every((entry) => !entry.hasAttribute("open"))).toBe(true);
   });
 
-  test("the pricing card shows the price, the IGV note and the five pillars plus the platforms as included items", () => {
+  test("the pricing card shows the free tier, the price above 50 orders, the IGV note and the five pillars plus the platforms as included items", () => {
     const pricing = readPage("full", "index.html").querySelector("#precio");
-    expect(pricing?.querySelector("h2")?.text.replace(/\s+/g, " ").trim()).toBe("Un solo precio: S/ 50 al mes + IGV. Sin comisión por venta.");
+    expect(pricing?.querySelector("h2")?.text.replace(/\s+/g, " ").trim()).toBe("Gratis hasta 50 pedidos al mes. Al pasar de 50, S/ 50 al mes + IGV.");
     const text = pricing?.text.replace(/\s+/g, " ");
     for (const copy of [
       "Yoyos",
-      "S/ 50",
-      "/ mes + IGV",
-      "Los precios no incluyen IGV.",
-      "Incluye",
+      "Gratis hasta 50 pedidos al mes",
+      "Al pasar de 50: S/ 50 al mes + IGV",
+      "Sin comisión por pedido. Los precios no incluyen IGV.",
+      "Qué hace Yoyos",
     ]) {
       expect(text).toContain(copy);
     }
@@ -238,6 +238,13 @@ describe("pricing, integrations, FAQ and testimonials", () => {
       "Publicaciones: qué publicación te vende más",
       "App para Android (iPhone próximamente) y versión web",
     ]);
+  });
+
+  test("the home says free only as «gratis hasta 50 pedidos al mes», without a trial or a pilot", () => {
+    for (const variant of ["minimal", "full"] as const) {
+      const text = readPage(variant, "index.html").querySelector("body")?.text.replace(/\s+/g, " ") ?? "";
+      expect(text.replace(/gratis hasta 50 pedidos al mes/gi, "")).not.toMatch(/gratis|gratuit|prueba|piloto|todo incluido/i);
+    }
   });
 
   test("the pricing buttons track their location and the demo button exists only with the form", () => {
