@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
-import type { LabelPrinter } from "@shared/label-printer";
+import type { CompanyId } from "@shared/identity";
+import type { LabelPrinter, PrinterIdentity } from "@shared/label-printer";
 import type { LocalNetworkAddress } from "@shared/local-network-address";
 import { app } from "@core/src/app";
 import { branchesFeature } from "@core/src/features/business-features/domain/feature";
@@ -16,17 +17,17 @@ const base = `http://127.0.0.1:${address.port}`;
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const json = { origin, "content-type": "application/json" };
 const password = "test-password-123";
-const companyIds: string[] = [];
+const companyIds: CompanyId[] = [];
 const userIds: string[] = [];
 const switches = createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
 
 const at = (value: string) => value as LocalNetworkAddress;
 const xprinter: LabelPrinter = { adapter: "tspl", model: "XP-420B", connection: { kind: "network", address: at("192.168.1.50") } };
 const tsc: LabelPrinter = { adapter: "tspl", model: "TD402S", connection: { kind: "bluetooth", address: "AA:BB:CC:DD:EE:FF", name: "TD402S" } };
-const identity = { kind: "serial", value: "E7Z123456" } as const;
+const identity: PrinterIdentity = { kind: "serial", value: "E7Z123456" };
 const brother: LabelPrinter = { adapter: "brother", model: "QL-810W", connection: { kind: "wifi", address: at("192.168.1.60"), identity } };
 
-async function person(companyId: string, companyRole: "admin" | "seller" | "warehouse_keeper", branchIds: readonly string[] = []) {
+async function person(companyId: CompanyId, companyRole: "admin" | "seller" | "warehouse_keeper", branchIds: readonly string[] = []) {
   const email = `label-printer-${randomUUID()}@example.test`;
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: json, body: JSON.stringify({ name: "Person", email, password }) });
   expect(signup.status).toBe(200);
@@ -53,7 +54,7 @@ async function person(companyId: string, companyRole: "admin" | "seller" | "ware
 
 /** A store with «Principal», «Miraflores» and «Surco»; branches are switched on unless said otherwise. */
 async function store(branchesOn = true) {
-  const companyId = randomUUID();
+  const companyId = randomUUID() as CompanyId;
   companyIds.push(companyId);
   const [miraflores, surco] = [randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
