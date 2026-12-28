@@ -9,7 +9,9 @@ const shortText = z.string().trim().min(1).max(paymentMethodNumberMaxLength);
 const id = z.uuid();
 const version = z.number().int().positive();
 
-const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boolean(), provider: text, holder: text, imageId: id };
+const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boolean(), provider: text, holder: text, imageId: id,
+  /** `null` clears the number; without the key (a client that does not know it) an edit keeps the stored one. */
+  phone: shortText.nullable().optional() };
 const transfer = { kind: z.literal("bank_transfer"), name, visibleToBuyers: z.boolean(), bank: text, holder: text,
   accountNumber: shortText, cci: shortText.nullable(), imageId: id.nullable() };
 const cash = { kind: z.literal("cash"), name };
@@ -45,8 +47,10 @@ export const paymentMethodApiErrorSchema = z.strictObject({
   method: paymentMethodSchema.optional(),
 });
 
-/** What the web reads: the schemas above plus cards, which installed apps would not parse. */
-export const webPaymentMethodSchema = z.discriminatedUnion("kind", [...paymentMethodSchema.options, z.strictObject({ ...common, kind: z.literal("card") })]);
+const [listedWallet, listedTransfer, listedCash] = paymentMethodSchema.options;
+/** What the web reads: the schemas above plus a wallet's phone number and cards, which installed apps would not parse. */
+export const webPaymentMethodSchema = z.discriminatedUnion("kind", [listedWallet.extend({ phone: shortText.optional() }), listedTransfer, listedCash,
+  z.strictObject({ ...common, kind: z.literal("card") })]);
 export const webPaymentMethodsResponseSchema = paymentMethodsResponseSchema.extend({ methods: z.array(webPaymentMethodSchema).max(100) });
 export const webPaymentMethodResponseSchema = z.strictObject({ method: webPaymentMethodSchema });
 export const webPaymentMethodApiErrorSchema = paymentMethodApiErrorSchema.extend({ method: webPaymentMethodSchema.optional() });

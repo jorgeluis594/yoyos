@@ -128,6 +128,28 @@ test("lists a wallet whose image URL cannot be resolved without that URL and log
   error.mockRestore();
 });
 
+test("gives the wallet number only to the web and keeps it when an installed app edits the wallet", async () => {
+  const { cookie, companyId } = await seller();
+  const qr = await image(companyId, "non-uuid-qr.jpg");
+  const rosa = wallet(qr, { phone: "987 654 321" });
+  const created = await call("POST", "", cookie, rosa);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ method: { phone: "987 654 321" } });
+  const forWeb = async () => (await (await call("GET", "?include=card", cookie)).json()).methods[0];
+  expect(await forWeb()).toMatchObject({ phone: "987 654 321" });
+  const installed = await call("GET", "", cookie);
+  expect(installed.status).toBe(200);
+  expect((await installed.json()).methods[0]).not.toHaveProperty("phone");
+  // An app that does not know the number sends no key and could not read it in the answer.
+  const known = withoutId(wallet(qr));
+  const edited = await call("PUT", `/${rosa.id}`, cookie, { ...known, name: "Yape de Rosa", version: 1 });
+  expect(edited.status).toBe(200);
+  expect((await edited.json()).method).not.toHaveProperty("phone");
+  expect(await forWeb()).toMatchObject({ name: "Yape de Rosa", phone: "987 654 321" });
+  expect((await call("PUT", `/${rosa.id}`, cookie, { ...known, phone: null, version: 2 })).status).toBe(200);
+  expect(await forWeb()).not.toHaveProperty("phone");
+});
+
 test("lists no methods of another company through GET /api/company/payment-methods", async () => {
   const mine = await seller();
   const other = await seller();

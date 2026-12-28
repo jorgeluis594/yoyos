@@ -104,6 +104,16 @@ describe("BuyerPaymentContent", () => {
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith("00200000000000000001");
   });
 
+  test("shows a wallet's phone number with its copy button only when it has one", async () => {
+    const container = await mount({ ...base, methods: [{ ...wallet, phone: "987 654 321" }, { ...wallet, id: "00000000-0000-4000-8000-0000000000b2", name: "Yape Rosa" }] });
+    expect(container.textContent).toContain("987 654 321");
+    await act(async () => button(container, "Copiar número")!.click());
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("987 654 321");
+    expect(container.querySelector("[role=status]")?.textContent).toBe("Número copiado.");
+    await act(async () => container.querySelector<HTMLInputElement>("input[value='00000000-0000-4000-8000-0000000000b2']")!.click());
+    expect(button(container, "Copiar número")).toBeUndefined();
+  });
+
   test("keeps the focus on the copy button after copying", async () => {
     const container = await mount(base);
     await act(async () => container.querySelector<HTMLInputElement>("input[value='00000000-0000-4000-8000-0000000000a2']")!.click());

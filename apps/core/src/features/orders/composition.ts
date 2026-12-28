@@ -706,7 +706,7 @@ export async function getBuyerPaymentView(id: string, hostCompanyId: CompanyId, 
     // `offeredToBuyers` already left out a wallet whose QR url does not resolve: a missing image never fails the whole view.
     const methods: BuyerPaymentView["methods"] = offered.data.map((item) => item.method === "bank_transfer"
       ? { id: item.id, name: item.name, method: item.method, bank: item.bank, holder: item.holder, accountNumber: item.accountNumber, cci: item.cci, imageUrl: item.imageUrl }
-      : { id: item.id, name: item.name, method: item.method, provider: item.provider, holder: item.holder, imageUrl: item.imageUrl });
+      : { id: item.id, name: item.name, method: item.method, provider: item.provider, holder: item.holder, ...(item.phone ? { phone: item.phone } : {}), imageUrl: item.imageUrl });
     const view: BuyerPaymentView = { orderId: found.data.id, total: found.data.total, deliveryCharge: found.data.deliveryCharge, availability,
       paidAmount: summary.data.paidAmount, balanceDue: summary.data.balanceDue, paymentStatus: summary.data.status,
       methods,
@@ -1149,6 +1149,7 @@ export const orders = {
   /** Read-only: what the confirmed payments of a register shift's orders add up to, per order, method and seller. Runs inside the company's tenant context. */
   readShiftSales: (shiftId: RegisterShiftId) => readShiftSales(shiftId, getCompanyId() as CompanyId),
   // Capabilities of invoicing (section 5.9): they run inside the company's tenant context and use its active transaction when there is one.
+  findOrderNumbers: (ids: readonly OrderId[]) => findOrderNumbers(ids),
   findOrderForSaleDocument: (orderId: OrderId) => findSaleDocumentOrder(orderId, getCompanyId() as CompanyId),
   lockOrderTaxSubmissionLock: (orderId: OrderId, options: Readonly<{ skipLocked: boolean }>) => lockTaxSubmissionLock(orderId, getCompanyId() as CompanyId, options),
   setTaxSubmissionLock: (orderId: OrderId, lock: TaxSubmissionLock | null) => saveTaxSubmissionLock(orderId, getCompanyId() as CompanyId, lock),

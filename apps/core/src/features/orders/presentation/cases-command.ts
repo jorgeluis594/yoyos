@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { ReportScreenshotCasesInput } from "@core/src/features/orders/application/report-screenshot-cases";
 import type { ScreenshotCaseSummary } from "@core/src/features/orders/domain/screenshot-case";
-import { readerNameOf, type TraceReader } from "@core/src/features/orders/presentation/trace-reader-token";
+import { readerNameOf, type TraceReader } from "@core/src/shared/infrastructure/reader-token";
 
 const argumentsSchema = z.strictObject({ since: z.iso.date(), until: z.iso.date(), company: z.uuid().optional() });
 

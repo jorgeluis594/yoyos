@@ -178,8 +178,8 @@ export function PaymentMethodDialog({ mode, limit, cardsEnabled, onClose, onSave
   const problemText = problem === null ? "" : problem === "limit" ? t("paymentMethods.limitReached", { limit })
     : problem === "featureOff" ? t("sectionRefused.featureOff") : t(`paymentMethods.errors.${problem}`);
   const errorText = (field: FormErrorField) => errors[field] ? t(`paymentMethods.errors.${errors[field]}`) : null;
-  const textField = (field: TextField, label: string, options: { maxLength?: number; hint?: string; inputMode?: "numeric"; error?: FormErrorField } = {}) => {
-    const errorField = options.error ?? (field === "cci" ? undefined : field as FormErrorField);
+  const textField = (field: TextField, label: string, options: { maxLength?: number; hint?: string; inputMode?: "numeric" | "tel"; error?: FormErrorField } = {}) => {
+    const errorField = options.error ?? (field === "cci" || field === "phone" ? undefined : field as FormErrorField);
     const message = errorField ? errorText(errorField) : null;
     return <Field>
       <FieldLabel htmlFor={`pm-${field}`}>{label}</FieldLabel>
@@ -209,6 +209,7 @@ export function PaymentMethodDialog({ mode, limit, cardsEnabled, onClose, onSave
           {form.kind === "digital_wallet" && <>
             {textField("provider", t("paymentMethods.dialog.provider"), { hint: t("paymentMethods.dialog.providerHint") })}
             {textField("holder", t("paymentMethods.dialog.holder"))}
+            {textField("phone", t("paymentMethods.dialog.phone"), { maxLength: 40, inputMode: "tel", hint: t("paymentMethods.dialog.phoneHint") })}
             <div><WalletQrField state={qr} url={walletImageUrl} onFile={(file) => void chooseWalletImage(file)} onRetry={retryQr}
               onRemove={() => { setQr({ status: "empty" }); setWalletImageUrl(""); }} />
               {errors.qr && <FieldError id="pm-qr-error" className="mt-2">{errorText("qr")}</FieldError>}</div></>}

@@ -4,6 +4,8 @@ import { orders } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { addToOrder } from "@core/tests/e2e/order-view-helpers";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { storeAppearance } from "@core/src/features/store-appearance/composition";
+import type { CompanyId as AppearanceCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { BuyerName } from "@core/src/features/orders/domain/checkout";
@@ -35,7 +37,7 @@ async function fixture(tiedTo: "carla" | "nobody") {
       customers: await prisma.customer.findMany({ orderBy: { createdAt: "asc" } }) })),
     async cleanup() {
       await withTenantIsolation(companyId, async () => {
-        await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
+        await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany(); await prisma.companyCheckoutAppearance.deleteMany();
         await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
         await systemPrisma.user.delete({ where: { id: userId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
       });
@@ -144,6 +146,25 @@ test("the document completes the buyer's data and a wrong document or razón soc
     expect(stored.customers).toHaveLength(1);
     expect(stored.customers[0]).toMatchObject({ id: f.carlaId, name: "Carla R. Ríos", documentType: "national_id", documentNumber: "45678912" });
     expect(stored.order).toMatchObject({ customerId: f.carlaId, billing: { documentType: "tax_id", number: "20601234567", name: "Comercial Kira S.A.C.", address: "Av. Arequipa 123, Lince" } });
+  } finally { await f.cleanup(); }
+});
+
+test("the rosa design's checkout never asks for an invoice and keeps the RUC the seller set", async ({ page }) => {
+  const f = await fixture("carla");
+  try {
+    await storeAppearance.assignPrivateTheme({ privateTheme: "rosa" }, { companyId: f.companyId as string as AppearanceCompanyId });
+    await page.goto(f.path);
+    await waitForReactHydration(page, "#buyer-name");
+    await browserExpect(page.locator("[data-store-theme]").first()).toHaveAttribute("data-store-theme-id", "rosa");
+    await browserExpect(page.getByRole("checkbox", { name: "Otra persona recibe el pedido" })).toBeVisible();
+    await browserExpect(page.getByRole("checkbox", { name: "Necesito factura" })).toHaveCount(0);
+    await browserExpect(page.getByLabel("RUC", { exact: true })).toHaveCount(0);
+    await page.getByLabel("Número", { exact: true }).fill("45678912");
+    await page.getByLabel("Nombre", { exact: true }).fill("Carla Ríos");
+    await page.getByLabel("Celular", { exact: true }).fill("+51977909427");
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
+    expect((await f.read()).order).toMatchObject({ customerId: f.carlaId, billing: kira });
   } finally { await f.cleanup(); }
 });
 

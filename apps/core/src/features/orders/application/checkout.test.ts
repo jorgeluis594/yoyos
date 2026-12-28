@@ -470,6 +470,14 @@ test("unchanged seller tax billing confirmed at checkout becomes the customer's 
   expect(f.customers.remembered).toEqual([{ customerId: created.id, billing: kira }]);
 });
 
+test("a checkout that never asked for an invoice keeps the seller's tax billing when the buyer confirms", async () => {
+  const f = fixture({ ...base, billing: kira });
+  await confirmOrderCheckout({ buyer: { ...buyer, document: dni("45678912") }, invoiceNotAsked: true, expectedTotal: total }, access, now, f.deps);
+  const [created] = [...f.customers.customers.values()];
+  expect(f.customers.billings).toEqual([]);
+  expect(f.customers.remembered).toEqual([{ customerId: created.id, billing: kira }]);
+});
+
 test("a checkout invoice and document become the order's tax billing and the customer's document", async () => {
   const phoneOnly = carla();
   const f = fixture(base, customersFixture([phoneOnly]));

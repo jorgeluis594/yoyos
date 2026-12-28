@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { StoredMessageTraceRead } from "@core/src/features/orders/infrastructure/message-trace-repository";
-import { hashToken, parseTraceReaders } from "@core/src/features/orders/presentation/trace-reader-token";
+import { hashToken, parseTraceReaders } from "@core/src/shared/infrastructure/reader-token";
 import { runTraceRead } from "@core/src/features/orders/presentation/trace-read-command";
 
 const company = "11111111-1111-4111-8111-111111111111";

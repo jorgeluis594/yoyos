@@ -10,6 +10,7 @@ import { checkPaymentQr, type QrCheckContext, type QrCheckFailure } from "@core/
 import { buyerPaymentMethods as buyerMethods, type CompanyId as MethodsCompanyId, type ImageId as MethodsImageId, type PaymentMethod, type PaymentMethodId, type PaymentMethodsReadError } from "@core/src/features/companies/domain/payment-method";
 import { listPaymentMethods } from "@core/src/features/companies/application/list-payment-methods";
 import { createPaymentMethod, deletePaymentMethod, reorderPaymentMethods, setPaymentMethodVisibility, updatePaymentMethod, type CreatePaymentMethodError, type DeletePaymentMethodError, type ReorderPaymentMethodsError, type SetVisibilityError, type UpdatePaymentMethodError } from "@core/src/features/companies/application/manage-payment-methods";
+import { companyRepository } from "@core/src/features/companies/infrastructure/company-repository";
 import * as methodRepository from "@core/src/features/companies/infrastructure/payment-method-repository";
 import { findById, findForPayments, findSingleWalletOfProvider, listCurrent } from "@core/src/features/companies/infrastructure/payment-method-repository";
 import type { WalletProvider } from "@shared/wallet-providers";
@@ -129,6 +130,9 @@ async function listWithImages(companyId: string, userId: string) {
   return listPaymentMethods({ companyId: company(companyId), userId }, { listCurrent,
     resolveImages: (ids) => resolveImageUrls(companyId, ids, "list_payment_method_image_urls"), limit: qrCheckConfig.PAYMENT_METHODS_LIMIT });
 }
+
+/** The company and its switched-on features, read in its own tenant context. */
+export const findCompanyAccess = (companyId: string) => companyRepository.findCompanyAccess(companyId);
 
 /** The company's payment methods as a list: reads, and the writes of the management API (each logs its outcome after commit). */
 export const companyPaymentMethods = {

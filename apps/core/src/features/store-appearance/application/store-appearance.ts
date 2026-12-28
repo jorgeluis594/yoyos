@@ -30,7 +30,7 @@ export type SellerStoreAppearance =
 export type SavedStoreAppearance = Readonly<{ appearance: StoreAppearance; logoUrl: string | null }>;
 
 export type PreviewPaymentMethod =
-  | Readonly<{ id: string; name: string; method: "digital_wallet"; provider: string; holder: string; imageUrl: string }>
+  | Readonly<{ id: string; name: string; method: "digital_wallet"; provider: string; holder: string; phone?: string; imageUrl: string }>
   | Readonly<{ id: string; name: string; method: "bank_transfer"; bank: string; holder: string; accountNumber: string; cci: string | null; imageUrl: string | null }>;
 
 export type StorePreview = Readonly<{
