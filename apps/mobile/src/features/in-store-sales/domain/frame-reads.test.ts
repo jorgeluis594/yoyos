@@ -60,11 +60,23 @@ test("a code that leaves before 2.5 seconds is not held", () => {
   expect(held).toEqual([]);
 });
 
-test("a code out of view for more than 2.5 seconds is read again", () => {
+test("a code that has not asked is read again after 1 second out of view", () => {
   const { run, reads } = camera();
   run(500, "A");
-  run(2_400);
+  run(900);
+  run(200, "A");
+  expect(reads).toEqual(["A"]);
+  run(1_100);
   run(500, "A");
+  expect(reads).toEqual(["A", "A"]);
+});
+
+test("a code that already asked is read again only after 2.5 seconds out of view", () => {
+  const { run, reads, held } = camera();
+  run(3_000, "A");
+  expect(held).toEqual(["A"]);
+  run(2_400);
+  run(200, "A");
   expect(reads).toEqual(["A"]);
   run(2_600);
   run(500, "A");

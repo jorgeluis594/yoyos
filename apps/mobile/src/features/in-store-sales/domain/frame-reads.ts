@@ -5,12 +5,17 @@
 
 /** Adjustable: how long a code must be the only one seen before it counts. */
 export const confirmAfterMs = 250;
-/**
- * Adjustable: how long after its read a code that is still seen asks for the quantity of its product. It is also how long a code must
- * go unseen to be out of the frame and be read again. The detector can skip a motionless label for longer than this (gaps of up to
- * 4.4 s were seen on an emulator), so a read is never enough to add a second unit (docs/cash-register.md, «Scanning with the camera»).
- */
+/** Adjustable: how long after its read a code that is still seen asks for the quantity of its product. */
 export const askQuantityAfterMs = 2_500;
+/**
+ * Adjustable: how long without being seen before a code that was read and has not asked is out of the frame, so the next sight of it is
+ * a new read. Short, so a second unit passed soon after the first is noticed. The detector can skip a motionless label for longer (gaps
+ * of up to 4.4 s were seen on an emulator), so a new read is never enough to add a second unit (docs/cash-register.md, «Scanning with
+ * the camera»).
+ */
+export const readAgainAfterMs = 1_000;
+/** Adjustable: the same for a code that already asked, or has not been read yet. Longer, so one that stays does not ask over and over. */
+export const forgetAfterMs = 2_500;
 
 type SeenCode = Readonly<{
   code: string;
@@ -22,6 +27,8 @@ type SeenCode = Readonly<{
   asked: boolean;
 }>;
 export type FrameState = Readonly<{ seen: readonly SeenCode[]; several: boolean }>;
+const unseenLimit = ({ readAt, asked }: SeenCode) => readAt !== null && !asked ? readAgainAfterMs : forgetAfterMs;
+
 /** `covered` takes the place of the others while a question is over the camera: what it sees then is ignored. */
 export type FrameEvent = Readonly<{ type: "seen"; code: string; at: number }> | Readonly<{ type: "tick"; at: number }>
   | Readonly<{ type: "covered"; code: string | null; at: number }>;
@@ -34,12 +41,13 @@ export const emptyFrame: FrameState = { seen: [], several: false };
  */
 export function frameStep(state: FrameState, event: FrameEvent): Readonly<{ state: FrameState; read: string | null; held: string | null }> {
   const { at } = event;
-  let seen = state.seen.filter((item) => at - item.lastAt <= askQuantityAfterMs);
   if (event.type === "covered") {
-    // What was already read is followed, so a label that stays does not ask again; the rest starts over when uncovered.
-    seen = seen.filter((item) => item.readAt !== null).map((item) => ({ ...item, asked: true, lastAt: item.code === event.code ? at : item.lastAt }));
-    return { state: { seen, several: false }, read: null, held: null };
+    // What was already read is kept, however long the detector skips it, so a label that stays does not ask again once uncovered;
+    // the rest starts over then.
+    const kept = state.seen.filter((item) => item.readAt !== null).map((item) => ({ ...item, asked: true, lastAt: item.code === event.code ? at : item.lastAt }));
+    return { state: { seen: kept, several: false }, read: null, held: null };
   }
+  let seen = state.seen.filter((item) => at - item.lastAt <= unseenLimit(item));
   if (event.type === "seen") {
     const before = seen.find((item) => item.code === event.code);
     const next = { code: event.code, firstAt: before && before.firstAt !== Infinity ? before.firstAt : at, lastAt: at,

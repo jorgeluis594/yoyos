@@ -78,7 +78,7 @@ export function ScanScreen() {
         </View>
       </View>
     </KeyboardAvoidingView>
-    {question ? <QuantitySheet key={question.variantId} variant={question} onConfirm={answer} onClose={dismiss} /> : null}
+    {question ? <QuantitySheet variant={question} onConfirm={answer} onClose={() => dismiss(question.variantId)} /> : null}
   </SafeAreaView></ThemedView>;
 }
 

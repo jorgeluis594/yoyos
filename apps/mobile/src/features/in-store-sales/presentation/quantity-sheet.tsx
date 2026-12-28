@@ -13,8 +13,9 @@ import { useInStoreSale } from "@mobile/features/in-store-sales/presentation/sal
 import { Sheet } from "@mobile/features/in-store-sales/presentation/sheet";
 import tokens from "../../../../../../docs/design-tokens.json";
 
-/** How many units of a product read again the sale has. Nothing changes until it is confirmed. */
-export function QuantitySheet({ variant, onConfirm, onClose }: Readonly<{ variant: SaleVariant; onConfirm: (quantity: number) => void; onClose: () => void }>) {
+type Question = Readonly<{ variant: SaleVariant; onConfirm: (quantity: number) => void }>;
+
+function Quantity({ variant, onConfirm }: Question) {
   const { t } = useTranslation();
   const theme = useTheme();
   const money = useMoney();
@@ -30,22 +31,29 @@ export function QuantitySheet({ variant, onConfirm, onClose }: Readonly<{ varian
   const change = (text: string) => setDraft(/^\d{1,4}$/.test(text) && Number(text) <= maxOrderLineQuantity
     ? { quantity: Number(text), blank: false } : { quantity: draft.quantity, blank: true });
 
-  return <Sheet title={t("inStoreScan.howMany")} closeLabel={t("inStoreScan.cancel")} onClose={onClose}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
-      <View style={styles.row}>
-        <View style={styles.flex}>
-          <ThemedText type="smallBold">{productName}</ThemedText>
-          {options ? <ThemedText type="small" themeColor="textSecondary">{options}</ThemedText> : null}
-        </View>
-        <ThemedText type="smallBold" style={styles.figures}>{money(unitPriceOf(shown))}</ThemedText>
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
+    <View style={styles.row}>
+      <View style={styles.flex}>
+        <ThemedText type="smallBold">{productName}</ThemedText>
+        {options ? <ThemedText type="small" themeColor="textSecondary">{options}</ThemedText> : null}
       </View>
-      {/* A blank field shows and steps from `min`: the last quantity written. */}
-      <QuantityStepper value={draft.blank ? "" : String(draft.quantity)} min={draft.blank ? draft.quantity : 0} max={maxOrderLineQuantity} disabled={false} onChange={change}
-        accessibilityLabel={t("inStoreSale.lines.quantity", { name })} decreaseLabel={t("inStoreSale.lines.less", { name })} increaseLabel={t("inStoreSale.lines.more", { name })} />
-      {draft.quantity >= maxOrderLineQuantity ? <ThemedText type="small" themeColor="textSecondary">{t("inStoreSale.lines.maxQuantity", { max: maxOrderLineQuantity })}</ThemedText> : null}
-      {short !== null ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("inStoreSale.lines.short", { count: short })}</ThemedText> : null}
-      <Button disabled={draft.blank} onPress={() => onConfirm(draft.quantity)}>{t("inStoreScan.confirm")}</Button>
-    </ScrollView>
+      <ThemedText type="smallBold" style={styles.figures}>{money(unitPriceOf(shown))}</ThemedText>
+    </View>
+    {/* A blank field shows and steps from `min`: the last quantity written. */}
+    <QuantityStepper value={draft.blank ? "" : String(draft.quantity)} min={draft.blank ? draft.quantity : 0} max={maxOrderLineQuantity} disabled={false} onChange={change}
+      accessibilityLabel={t("inStoreSale.lines.quantity", { name })} decreaseLabel={t("inStoreSale.lines.less", { name })} increaseLabel={t("inStoreSale.lines.more", { name })} />
+    {draft.quantity >= maxOrderLineQuantity ? <ThemedText type="small" themeColor="textSecondary">{t("inStoreSale.lines.maxQuantity", { max: maxOrderLineQuantity })}</ThemedText> : null}
+    {short !== null ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("inStoreSale.lines.short", { count: short })}</ThemedText> : null}
+    <Button disabled={draft.blank} onPress={() => onConfirm(draft.quantity)}>{t("inStoreScan.confirm")}</Button>
+  </ScrollView>;
+}
+
+/** How many units of a product read again the sale has. Nothing changes until it is confirmed. */
+export function QuantitySheet({ variant, onConfirm, onClose }: Question & Readonly<{ onClose: () => void }>) {
+  const { t } = useTranslation();
+  // One modal for all the questions: only its content starts over with each product.
+  return <Sheet title={t("inStoreScan.howMany")} closeLabel={t("inStoreScan.cancel")} onClose={onClose}>
+    <Quantity key={variant.variantId} variant={variant} onConfirm={onConfirm} />
   </Sheet>;
 }
 

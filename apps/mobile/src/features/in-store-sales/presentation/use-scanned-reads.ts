@@ -115,12 +115,13 @@ export function useScannedReads() {
   }, []);
 
   const question = questions[0] ?? null;
-  const dismiss = () => setQuestions((before) => before.slice(1));
+  /** By product, so a second tap before the screen draws again does not drop the next question unseen. */
+  const dismiss = (variantId: string) => setQuestions((before) => before.filter((item) => item.variantId !== variantId));
   const answer = (quantity: number) => {
     if (!question) return;
     sale.setQuantity(question, quantity);
     setLast({ kind: "product", variantId: question.variantId });
-    dismiss();
+    dismiss(question.variantId);
   };
 
   return { read, last, question, answer, dismiss };

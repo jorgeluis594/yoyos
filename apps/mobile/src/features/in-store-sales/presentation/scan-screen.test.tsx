@@ -385,3 +385,25 @@ test("a repeated read resolved after the camera closed changes nothing and the s
   expect(sale().lines[0]?.quantity).toBe(1);
   expect(sale().notices).toEqual(["Revisa la cantidad de Bolso tote."]);
 });
+
+test("a second unit passed about 1.2 seconds after the first adds nothing and asks", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await scan("SKU-1");
+  await wait(1_100);
+  await scan("SKU-1");
+  expect(asking(view)).toBe(true);
+  expect(sale().lines.map((line) => line.quantity)).toEqual([1]);
+});
+
+test("a label the detector skipped while the question was open does not ask again when it closes", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await keepInView("SKU-1", 3_500);
+  await wait(2_680);
+  await scan("SKU-1");
+  press(view, "Cancelar");
+  await keepInView("SKU-1", 6_000);
+  expect(asking(view)).toBe(false);
+  expect(sale().lines.map((line) => line.quantity)).toEqual([1]);
+});
