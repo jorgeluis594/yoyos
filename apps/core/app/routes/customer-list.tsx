@@ -1,6 +1,6 @@
 import { isRouteErrorResponse, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { customerListLoaderSchema, customerListQuerySchema } from "@shared/contracts/customers";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { companyPath } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -27,7 +27,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   log.debug({ event: "customer_list_loaded", companyId: company.id, page: result.data.page, resultCount: result.data.items.length, total: result.data.total,
     searched: filter.kind !== "all", durationMs: Math.round(performance.now() - started) }, "customer_list_loaded");
   return customerListLoaderSchema.parse({ list: toCustomerListJson(result.data), search: query.data.search ?? "",
-    base: companyPath(url.pathname, company.country, "/customers"), today: limaCalendarDay(new Date()) });
+    base: companyPath(url.pathname, company.country, "/customers"), today: salesCalendarDay(new Date()) });
 }
 
 export default function CustomerListRoute() {

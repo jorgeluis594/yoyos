@@ -5,7 +5,7 @@ import type { WalletCandidate } from "@mobile/features/orders/application/order-
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { limaTime } from "@mobile/features/orders/presentation/wallet-labels";
+import { saleTime } from "@mobile/features/orders/presentation/wallet-labels";
 
 export type WalletCandidatesState =
   | Readonly<{ kind: "loading" | "error" }>
@@ -35,7 +35,7 @@ export function WalletCandidates({ state, amount, locale, disabled, onPick, onRe
       <Button variant="secondary" disabled={disabled} onPress={onRetry}>{t("walletCandidatesRetry")}</Button>
     </> : null}
     {state.kind === "ready" ? state.candidates.map(candidate => {
-      const parts = { provider: walletProviderLabel(candidate.provider), sender: candidate.senderName, time: limaTime(candidate.occurredAt, locale), code: candidate.code ?? "" };
+      const parts = { provider: walletProviderLabel(candidate.provider), sender: candidate.senderName, time: saleTime(candidate.occurredAt, locale), code: candidate.code ?? "" };
       return <View key={candidate.id} style={styles.line}>
         <ThemedText accessible accessibilityLabel={t(candidate.code ? "walletLineSpoken" : "walletLineSpokenNoCode", parts)} style={styles.text}>
           {t(candidate.code ? "walletLine" : "walletLineNoCode", parts)}

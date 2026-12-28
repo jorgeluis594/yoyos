@@ -1,4 +1,5 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Order = OrderAggregateResponse;
 
@@ -25,7 +26,6 @@ export function walletReading(payment: Order["payments"][number]): WalletReading
   return { automatic: payment.data.confirmedBy.kind === "system", code: payment.data.walletPayment.code, occurredAt: payment.data.walletPayment.occurredAt };
 }
 
-const salesTimeZone = "America/Lima";
 const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
 const dayOf = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(value);
 

@@ -85,7 +85,7 @@ const dayStart = (at: Date) => wallTimeToInstant({ day: instantToWallTime(at, sa
 export type PublishImportRequested = (name: "social_account_import_requested", payload: AppEvents["social_account_import_requested"]) => Promise<Result<void, EventBusError>>;
 
 /**
- * The job `request-social-account-imports`: one event per connected account not imported since 00:00 in Lima.
+ * The job `request-social-account-imports`: one event per connected account not imported since 00:00 of the sales time zone.
  * The publisher comes from `src/composition/scheduled-jobs.ts`, so this module never imports the event bus (that would close a cycle through the handlers).
  */
 export const requestSocialAccountImportsJob = (publishEvent: PublishImportRequested): ScheduledJobHandler => async () => {

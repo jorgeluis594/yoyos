@@ -71,6 +71,7 @@ import { discountLimitOf } from "@core/app/lib/discount-limit";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 import { orderPlaceFor } from "@core/src/features/orders/presentation/order-place-json";
 import type { ReadyAccess } from "@core/src/features/users";
+import { salesTimeZone } from "@shared/orders-date";
 
 /** The branch and warehouse the page names, only with the feature on. */
 const placeOf = (orderId: OrderId, access: Pick<ReadyAccess, "features">) => orderPlaceFor(orderId, { readsBranches: true, features: access.features });
@@ -557,7 +558,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const busy = settling || checking || navigation.state !== "idle" || fetchers.some(fetcher => fetcher.state !== "idle");
   const needsCheck = cancellationState.kind === "uncertain" || (cancellation?.outcome.kind === "failed" && cancellation.outcome.refreshFailed);
   const blocked = busy || !!needsCheck || doubt !== null;
-  const date = (value: string) => new Intl.DateTimeFormat(i18n.language === "pt" ? "pt-BR" : "es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(value));
+  const date = (value: string) => new Intl.DateTimeFormat(i18n.language === "pt" ? "pt-BR" : "es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: salesTimeZone }).format(new Date(value));
 
   // A confirmed cancellation answers with the cancelled order: every part loads it, and the edits (blocked while there were any) are gone.
   const cancelledOrder = cancellation?.outcome.kind === "confirmed" ? cancellation.outcome.order : cancellation?.outcome.kind === "failed" ? cancellation.outcome.order : undefined;

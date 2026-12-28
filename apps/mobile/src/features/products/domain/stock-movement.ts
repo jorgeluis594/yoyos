@@ -1,3 +1,5 @@
+import { salesTimeZone } from "@shared/orders-date";
+
 /** The screen models keep core's names; every string field a later core release may extend stays a plain string. */
 export type MovementVariant = Readonly<{
   id: string; productId: string; productName: string; optionValues: readonly string[]; status: string; productHidden: boolean;
@@ -35,7 +37,7 @@ export const signedQuantity = (quantity: number): string => quantity > 0 ? `+${q
 
 /** «18/12/2026 16:42» in the business time zone. */
 export function movementDate(iso: string): string {
-  const parts = new Intl.DateTimeFormat("es-PE", { timeZone: "America/Lima", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
+  const parts = new Intl.DateTimeFormat("es-PE", { timeZone: salesTimeZone, day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
     .formatToParts(new Date(iso));
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "";
   const hour = part("hour") === "24" ? "00" : part("hour");

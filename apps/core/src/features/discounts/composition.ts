@@ -1,6 +1,6 @@
 import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { Currency } from "@shared/money";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
@@ -24,7 +24,7 @@ export type DiscountAccess = DeliverySettingsAccess & Readonly<{ currency: Curre
 
 export const productSearchLimit = 20;
 
-const today = () => limaCalendarDay(new Date());
+const today = () => salesCalendarDay(new Date());
 const now = () => new Date();
 const readProducts = (ids: readonly string[]) => discountQuery("read_products", () => findPricedProducts(ids));
 

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compareOptionalPrice, type Currency, type Money } from "@shared/money";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
 import { offeredDispatchDays, transitDaysSchema, type OfferedDispatch, type TransitDays } from "@shared/dispatch-days";
 import { courierCoverage, type CoverageCourier, type DeliveryCoverage } from "@shared/delivery-coverage";
@@ -186,7 +186,7 @@ export function buildQuotationWithRates(input: BuildQuotationInput): Result<Quot
     return err({ code: "INVALID_INPUT", message: "Provide exactly one unique rate identity per applicable option" });
   const quotation: Quotation = { id: header.data.id as QuotationId, companyId: header.data.companyId as CompanyId,
     destination: destination.data, createdAt: new Date(header.data.createdAt) };
-  const today = limaCalendarDay(quotation.createdAt);
+  const today = salesCalendarDay(quotation.createdAt);
   return ok({ quotation, rates: applicable.map((entry, index): QuotedDeliveryRate => {
     const rate = {
       id: header.data.rateIds[index] as DeliveryRateId, companyId: quotation.companyId, quotationId: quotation.id,

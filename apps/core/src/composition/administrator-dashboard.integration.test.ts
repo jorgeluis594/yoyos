@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { RouterContextProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { addDays, limaCalendarDay } from "@shared/orders-date";
+import { addDays, salesCalendarDay } from "@shared/orders-date";
 import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -140,7 +140,7 @@ describe("the figures of the business", () => {
       if (url.pathname.endsWith("/products")) return stockList(shop, link);
       const filters = parseOrderListQuery(url.searchParams);
       if (!filters.success) throw new Error(filters.error.message);
-      const page = await inStore(shop, () => orders.listAggregates(orderListCriteria(filters.data, limaCalendarDay(new Date())), access(shop)));
+      const page = await inStore(shop, () => orders.listAggregates(orderListCriteria(filters.data, salesCalendarDay(new Date())), access(shop)));
       if (!page.success) throw new Error(page.error.message);
       return page.data.total;
     };

@@ -3,7 +3,7 @@ import type { AppError, Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { Currency, Money } from "@shared/money";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { addDays, limaCalendarDay, limaMidnightUtc } from "@shared/orders-date";
+import { addDays, salesCalendarDay, salesMidnightUtc } from "@shared/orders-date";
 import { summarizeToday, type CurrencySales, type Dashboard } from "@core/src/features/dashboard/domain/dashboard";
 
 export type DashboardAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
@@ -25,7 +25,7 @@ export type ReadDashboardDependencies = Readonly<{
   hasProducts: () => Read<boolean>;
 }>;
 
-const windowOf = (day: DispatchDate): DayWindow => ({ from: new Date(limaMidnightUtc(day)), before: new Date(limaMidnightUtc(addDays(day, 1))) });
+const windowOf = (day: DispatchDate): DayWindow => ({ from: new Date(salesMidnightUtc(day)), before: new Date(salesMidnightUtc(addDays(day, 1))) });
 
 /** The reads run one after another on the snapshot's single connection; the first failure ends the call. */
 async function read(access: DashboardAccess, today: DispatchDate, deps: ReadDashboardDependencies): Read<Dashboard> {
@@ -57,7 +57,7 @@ async function read(access: DashboardAccess, today: DispatchDate, deps: ReadDash
 
 /** The state of the business: whole or unavailable, never a partial result or a zero for a failed read. */
 export async function readDashboard(_input: Readonly<Record<string, never>>, access: DashboardAccess, deps: ReadDashboardDependencies): Promise<Result<Dashboard, DashboardError>> {
-  const today = limaCalendarDay(deps.clock());
+  const today = salesCalendarDay(deps.clock());
   const result = await deps.snapshot(() => read(access, today, deps));
   return result.success ? result : err({ code: "DASHBOARD_UNAVAILABLE", message: "Unable to read the dashboard" });
 }

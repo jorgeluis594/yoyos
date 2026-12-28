@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { discountState, type FreeDeliveryTerms, type Promotion } from "@shared/discounts";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -34,7 +34,7 @@ export function readActivePromotions(productIds: readonly ProductId[], now = new
   const operation = "active_promotions";
   if (productIds.length === 0) return Promise.resolve(ok(new Map()));
   return read(operation, async () => {
-    const today = limaCalendarDay(now);
+    const today = salesCalendarDay(now);
     const rows = await prisma.$queryRaw<unknown[]>`
       SELECT link."productId", p."id", p."name", p."percent", p."amount"::text AS "amount", p."currency",
         to_char(p."startsOn", 'YYYY-MM-DD') AS "startsOn", to_char(p."endsOn", 'YYYY-MM-DD') AS "endsOn", p."switchedOff"
@@ -60,7 +60,7 @@ export function readActivePromotions(productIds: readonly ProductId[], now = new
 export function readActiveFreeDeliveries(now = new Date()): Promise<Result<readonly FreeDeliveryTerms[], ActiveDiscountsError>> {
   const operation = "active_free_deliveries";
   return read(operation, async () => {
-    const today = limaCalendarDay(now);
+    const today = salesCalendarDay(now);
     const rows = await prisma.$queryRaw<unknown[]>`
       SELECT f."id", f."name", f."minimum"::text AS "minimum", f."currency", f."allZones",
         ARRAY(SELECT z."zoneId"::text FROM "FreeDeliveryZone" z WHERE z."companyId" = f."companyId" AND z."freeDeliveryId" = f."id" ORDER BY z."zoneId") AS "zoneIds",

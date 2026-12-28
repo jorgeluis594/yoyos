@@ -17,13 +17,14 @@ import { manualDetail } from "@mobile/features/orders/presentation/discount-mode
 import { walletPaymentTime } from "@mobile/features/orders/presentation/wallet-labels";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Order = OrderAggregateResponse;
 type Payment = Order["payments"][number];
 
-const longDate = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(value));
+const longDate = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: salesTimeZone }).format(new Date(value));
 
-const shortDate = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(value));
+const shortDate = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: salesTimeZone }).format(new Date(value));
 
 /** A confirmed payment is an advance when the running total after it (oldest first, in whole cents) still leaves a balance. */
 function advancePayments(order: Order): ReadonlySet<string> {

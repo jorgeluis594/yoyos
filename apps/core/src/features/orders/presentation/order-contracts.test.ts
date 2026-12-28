@@ -6,13 +6,13 @@ import { toOrderAggregateJson } from "@core/src/features/orders/presentation/ord
 import { buildPendingOrder, parseRatedDeliverySelection, parseDeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 import { expect, test } from "vitest";
 import { orderAggregateSchema, orderSchema, orderBuyerSchema, orderCustomerSchema, completeOrderSchema, deliverySnapshotSchema, ratedDeliverySelectionSchema, setRatedOrderDeliverySchema, listOrdersSchema, orderApiErrorSchema, registerPaymentSchema } from "@shared/contracts/orders";
-import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { salesMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import { testBranchId } from "@core/tests/support/test-branch";
 
 test("a Lima calendar day has its own UTC bounds across an offset change", () => {
-  expect(limaMidnightUtc("1989-12-31")).toBe("1989-12-31T05:00:00.000Z");
-  expect(limaMidnightUtc(nextCalendarDay("1989-12-31"))).toBe("1990-01-01T04:00:00.000Z");
-  expect(limaMidnightUtc(nextCalendarDay("2026-12-31"))).toBe("2027-01-01T05:00:00.000Z");
+  expect(salesMidnightUtc("1989-12-31")).toBe("1989-12-31T05:00:00.000Z");
+  expect(salesMidnightUtc(nextCalendarDay("1989-12-31"))).toBe("1990-01-01T04:00:00.000Z");
+  expect(salesMidnightUtc(nextCalendarDay("2026-12-31"))).toBe("2027-01-01T05:00:00.000Z");
 });
 
 test("order API errors retain an affected item without accepting other feature codes", () => {

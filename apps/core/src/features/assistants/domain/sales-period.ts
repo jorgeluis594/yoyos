@@ -1,8 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { salesMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 
-/** Inclusive Lima days, `AAAA-MM-DD`; `cutToToday` marks a `hasta` in the future that was read up to today. */
+/** Inclusive sales days, `AAAA-MM-DD`; `cutToToday` marks a `hasta` in the future that was read up to today. */
 export type SalesPeriod = Readonly<{ from: string; through: string; cutToToday: boolean }>;
 export type PreviousPeriod = Readonly<{ from: string; through: string; month: Readonly<{ year: number; month: number }> | null }>;
 /** `message` is an internal diagnostic (`AppError`); the owner's Spanish text is chosen by `kind` in the presentation. */
@@ -65,7 +65,7 @@ export function previousPeriod(period: SalesPeriod): PreviousPeriod {
   return { from: addDays(end, -(days - 1)), through: end, month: null };
 }
 
-/** The half-open instant window `[from, before)` of the period's Lima days. */
+/** The half-open instant window `[from, before)` of the period's sales days. */
 export function windowOf(period: Readonly<{ from: string; through: string }>): Readonly<{ from: Date; before: Date }> {
-  return { from: new Date(limaMidnightUtc(period.from)), before: new Date(limaMidnightUtc(nextCalendarDay(period.through))) };
+  return { from: new Date(salesMidnightUtc(period.from)), before: new Date(salesMidnightUtc(nextCalendarDay(period.through))) };
 }

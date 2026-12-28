@@ -3,7 +3,7 @@ import { data, isRouteErrorResponse, useLoaderData, useLocation, type ActionFunc
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { companyPath } from "@core/app/locale";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
@@ -44,7 +44,7 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
   log.debug({ event: "customer_detail_loaded", companyId: company.id, customerId, ordersLoaded: found.success, orderCount: found.success ? found.data.total : 0,
     durationMs: Date.now() - started }, "customer_detail_loaded");
   return toCustomerDetailLoaderJson({ customer: read.data.customer, revision: read.data.revision, orders: found.success ? toOrderAggregateListJson(found.data) : null,
-    base: companyPath(url.pathname, company.country, "/orders"), today: limaCalendarDay(new Date()) });
+    base: companyPath(url.pathname, company.country, "/orders"), today: salesCalendarDay(new Date()) });
 }
 
 export async function action({ params, request, context }: ActionFunctionArgs) {

@@ -2,8 +2,9 @@ import type { IncomingHttpHeaders } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
 import { err, ok } from "@shared/functional";
 import type { Country } from "@shared/country";
+import { country } from "@shared/countries/index";
 import type { UserId } from "@shared/identity";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { SendEmail } from "@core/src/shared/emails/application/send-email";
@@ -40,7 +41,7 @@ export function createAccountSignupRouter(options: Partial<AccountSignupOptions>
     const started = performance.now();
     let emailError: string | undefined;
     const result = await signUpAccount(input, {
-      takeDailySlot, withSignupAccount, createSecret, hashSecret, clock, dayOf: limaCalendarDay, dailyLimit, activationDays,
+      takeDailySlot, withSignupAccount, createSecret, hashSecret, clock, dayOf: salesCalendarDay, dailyLimit, activationDays,
       sendActivationLink: async (link) => {
         const sent = await send(link);
         if (!sent.success) emailError = sent.error.code;
@@ -61,7 +62,7 @@ export function createAccountSignupRouter(options: Partial<AccountSignupOptions>
 }
 
 /** Where the stores of signed up accounts are created. */
-const storeCountry: Country = "PE";
+const storeCountry: Country = country.code;
 
 /** What the activation page shows when it opens. */
 export const checkActivation = (token: string) => checkActivationLink({ token }, { findActivation, hashSecret, clock: () => new Date() });

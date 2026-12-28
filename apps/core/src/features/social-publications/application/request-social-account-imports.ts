@@ -9,7 +9,7 @@ export type ConnectedAccount = Readonly<{ companyId: CompanyId; connectionId: So
 
 export type RequestImportsDependencies = Readonly<{
   clock: () => Date;
-  /** 00:00 of that day in America/Lima. */
+  /** 00:00 of that day in `salesTimeZone`. */
   dayStart: (at: Date) => Date;
   /** Connected accounts whose last successful import is before the instant or missing (the `SECURITY DEFINER` function: ids only). */
   listConnectedAccounts: (notImportedSince: Date) => Promise<Result<readonly ConnectedAccount[], PersistenceError>>;
@@ -21,7 +21,7 @@ export type RequestImportsDependencies = Readonly<{
 export type RequestImportsError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "IMPORT_REQUESTS_FAILED"; message: string; retryable: true }>;
 
 /**
- * The daily run: one event per connected account not imported since 00:00 in Lima. A retry lists again with the same day start, so stores whose import
+ * The daily run: one event per connected account not imported since 00:00 of the sales time zone. A retry lists again with the same day start, so stores whose import
  * already succeeded are not published again; a store still importing gets a second event that is skipped once the first succeeds.
  */
 export async function requestSocialAccountImports(deps: RequestImportsDependencies): Promise<Result<Readonly<{ connections: number; failed: number }>, RequestImportsError>> {

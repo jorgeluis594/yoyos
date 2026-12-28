@@ -2,7 +2,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { Currency } from "@shared/money";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import { maxCombination, maxProductName, type Display } from "@core/src/features/assistants/domain/order-projection";
@@ -25,7 +25,7 @@ import {
 type Failure = ToolRunError;
 type Read<T> = Promise<Result<T, Failure>>;
 
-/** What the tool asks of the sales reads: the period as whole Lima days, and either the ranking (narrowed by `text`) or one product. */
+/** What the tool asks of the sales reads: the period as whole sales days, and either the ranking (narrowed by `text`) or one product. */
 export type BestSellersRequest =
   | Readonly<{ kind: "ranking"; period: SalesPeriod; text?: string; branch?: string }>
   | Readonly<{ kind: "product"; period: SalesPeriod; productId: string; branch?: string }>;
@@ -82,7 +82,7 @@ export function createBestSellersTool(deps: BestSellersDependencies, options: Be
     name: "lo_mas_vendido", title: "Lo más vendido", description: bestSellersDescription, inputSchema, outputSchema,
     sampleOutputs: [sampleRanking(), sampleSingleProduct(60)],
     async run(input, access): Promise<ToolRun<BestSellersOutput>> {
-      const today = limaCalendarDay(deps.clock());
+      const today = salesCalendarDay(deps.clock());
       const resolved = resolveSalesPeriod({ ...input.desde === undefined ? {} : { desde: input.desde }, ...input.hasta === undefined ? {} : { hasta: input.hasta } }, today);
       if (!resolved.success) return err(invalid(periodRefusalMessage(resolved.error)));
       const period = resolved.data;

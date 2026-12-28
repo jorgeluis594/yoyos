@@ -1,7 +1,7 @@
 import { createInstance } from "i18next";
 import { z } from "zod";
 import resources from "@core/app/locales";
-import { limaMidnightUtc } from "@shared/orders-date";
+import { salesMidnightUtc } from "@shared/orders-date";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { readerNameOf, type TraceReader } from "@core/src/shared/infrastructure/reader-token";
@@ -88,7 +88,7 @@ export async function runTaxDocumentsReport(command: TaxDocumentsReportCommand):
   const reader = await readerOf(command, "tax-documents:report", t);
   if (reader === null) return 1;
   const { company, problem, since } = parsed.data;
-  const input: ListTaxDocumentProblemsInput = { companyId: (company ?? null) as CompanyId | null, problem: problem ? problemFlags[problem]! : null, rejectedSince: since ? new Date(limaMidnightUtc(since)) : null };
+  const input: ListTaxDocumentProblemsInput = { companyId: (company ?? null) as CompanyId | null, problem: problem ? problemFlags[problem]! : null, rejectedSince: since ? new Date(salesMidnightUtc(since)) : null };
   const listed = await command.report(input);
   if (!listed.success) { command.fail(t("taxDocumentProblems.commands.listFailed")); return 1; }
   const { entries, unreadable } = listed.data;
