@@ -6,19 +6,20 @@ import type { SellableVariant } from "@core/src/features/orders/domain/catalog-o
 import type { CompanyId, ContactId, OrderId, OrderItem, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
-import { parseDeliverySnapshot, type DeliveryPricing, type DeliverySnapshot, type OrderAggregate, type Payment, type PeruDeliveryDistrict, type RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
+import { parseDeliverySnapshot, type DeliveryPricing, type DeliverySnapshot, type OrderAggregate, type Payment, type RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { settleTypedCustomer as settleTypedWith, type SettleDeps } from "@core/src/features/customers/application/settle-customer";
 import { correctCustomer as correctWith } from "@core/src/features/customers/application/correct-customer";
 import type { Customer, CustomerDocument, CustomerId, CustomerName, FavoritePaymentMethodId, PhoneNumber as CustomerPhone } from "@core/src/features/customers/domain/customer";
 import { testBranchId } from "@core/tests/support/test-branch";
+import type { DeliveryDistrict } from "@shared/locations";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-09-29T12:00:00Z");
 const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId, userName: "Ana", discountAuthority: "unlimited" as const };
-const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
+const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as DeliveryDistrict;
 const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
 const home: DeliverySnapshot = { method: "home", recipient: ana, destination: { ...district, address: "Av. Lima 123", instructions: "Timbre roto" }, pricing, recordedBy: { kind: "buyer" } };

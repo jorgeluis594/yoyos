@@ -8,7 +8,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import type { CompanyId, OrderDiscountError, OrderId } from "@core/src/features/orders/domain/order";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
-import type { PeruDistrictError } from "@shared/locations";
+import type { DistrictError } from "@shared/locations";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { OrderDeliveryChanged } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
@@ -30,7 +30,7 @@ export type DeliveryRouteChange = DeliveryEdit | Readonly<{ kind: "day" }>;
 export type SetDeliveryInput = Readonly<{ orderId: OrderId; change: DeliveryRouteChange; dispatch: DispatchRequest }> &
   Pick<RatedSetDeliveryInput, "freeDeliveryLoss" | "freeDeliveries">;
 export type InitialOrderDeliveryInput = Omit<RatedSetDeliveryInput, "orderId" | "freeDeliveryLoss">;
-export type SetDeliveryError = OrderDomainError | ResolveRateError | PeruDistrictError | ActiveDiscountsError | Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }> | Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED" | "INVALID_STORED_DATA"; message: string; reason?: "resolver_not_integrated" | "availability_unconfirmed" }>;
+export type SetDeliveryError = OrderDomainError | ResolveRateError | DistrictError | ActiveDiscountsError | Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }> | Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED" | "INVALID_STORED_DATA"; message: string; reason?: "resolver_not_integrated" | "availability_unconfirmed" }>;
 export type SetDeliveryDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, SetDeliveryError>>) => Promise<Result<T, SetDeliveryError>>;
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, SetDeliveryError>>;
@@ -92,7 +92,7 @@ export async function setOrderDelivery(input: SetDeliveryInput, context: OrderAc
 type ParsedChange = Exclude<DeliveryRouteChange, { kind: "day" }> | Readonly<{ kind: "day"; day: DispatchDate | null }>;
 
 /** What can be refused before any lock: a replacement without a reviewed price or with an invalid selection, and a day change that states no day. */
-function parseChange({ change, dispatch }: SetDeliveryInput): Result<ParsedChange, SetDeliveryError | PeruDistrictError> {
+function parseChange({ change, dispatch }: SetDeliveryInput): Result<ParsedChange, SetDeliveryError | DistrictError> {
   if (change.kind === "amend") return ok(change);
   if (change.kind === "day")
     return dispatch.kind === "stated" ? ok({ kind: "day", day: dispatch.day }) : err({ code: "INVALID_ORDER", message: "A day change requires a day" });

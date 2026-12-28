@@ -7,7 +7,7 @@ import { orders } from "@mobile/features/orders/composition";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import OrderDeliveryScreen from "@mobile/features/orders/presentation/order-delivery-screen";
 import i18n from "@mobile/i18n";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/locations";
+import { getDistrict, getProvinces, departments } from "@shared/locations";
 const mockId = "00000000-0000-4000-8000-000000000003";
 const mockBack = jest.fn();
 const mockPush = jest.fn();
@@ -186,9 +186,9 @@ const pickup = () => new RegExp(`^${i18n.t("pickupStoreTitle")}`);
 function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
   const edit = screen.queryByRole("button", { name: /^Distrito:/ });
   if (edit) fireEvent.press(edit);
-  const district = getPeruDistrict(code)!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(item => item.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(item => item.code === district.provinceCode));
+  const district = getDistrict(code)!;
+  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(item => item.code === district.departmentCode));
+  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getProvinces(district.departmentCode).findIndex(item => item.code === district.provinceCode));
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
 }
@@ -711,7 +711,7 @@ test.each([["2026-12-30"], [null]])("emptying the district sends no automatic da
   await screen.findByRole("radio", { name: "lun 28 dic" });
   await waitFor(() => expect(screen.getByRole("radio", { name: "lun 28 dic" }).props.accessibilityState.checked).toBe(true));
   fireEvent.press(screen.getByRole("button", { name: /^Distrito:/ }));
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(item => item.code === "04"));
+  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(item => item.code === "04"));
   fireEvent.press(saveButton(screen));
   expect(save).not.toHaveBeenCalled();
 });

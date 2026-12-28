@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { courierCoverage } from "@shared/delivery-coverage";
-import { canonicalPeruArea, getPeruProvinces, getPeruDistricts, keepCoveredPeruPlace, offeredPeruDepartments, offeredPeruDistricts,
-  offeredPeruProvinces, peruDepartments, settlePeruLocation } from "@shared/locations";
+import { canonicalArea, getProvinces, getDistricts, keepCoveredPlace, offeredDepartments, offeredDistricts,
+  offeredProvinces, departments, settleLocation } from "@shared/locations";
 
 const home = (enabled = true) => ({ enabled, method: "home" });
 const agencyOption = (courierId, enabled = true) => ({ enabled, method: "agency", courierId });
@@ -29,7 +29,7 @@ test("agency coverage of a zone over Arequipa, Cusco and Puno with agencies only
 test("agency coverage of a whole department offers every province of the department", () => {
   const zones = [zone({ departmentCodes: ["04"] }, [agencyOption("a")])];
   const { agency } = courierCoverage({ zones, couriers: couriers(["a", "04"]) });
-  expect(offeredPeruProvinces(agency, "04")).toEqual(getPeruProvinces("04"));
+  expect(offeredProvinces(agency, "04")).toEqual(getProvinces("04"));
 });
 
 test("an agency option without courier or whose courier has no agencies gives no coverage", () => {
@@ -39,7 +39,7 @@ test("an agency option without courier or whose courier has no agencies gives no
 });
 
 test("a store covering all of Peru for home returns 25 department codes and no expanded districts", () => {
-  const zones = [zone({ departmentCodes: peruDepartments.map(department => department.code) }, [home()])];
+  const zones = [zone({ departmentCodes: departments.map(department => department.code) }, [home()])];
   const { home: coverage } = courierCoverage({ zones, couriers: [] });
   expect(coverage.departmentCodes).toHaveLength(25);
   expect(coverage.provinceCodes).toEqual([]);
@@ -53,19 +53,19 @@ test("a zone with several qualifying options counts once per method and agency o
   expect(result.home).toEqual(area(["04", "08", "15"]));
 });
 
-const allDistricts = peruDepartments.flatMap(department => getPeruProvinces(department.code)).flatMap(province => getPeruDistricts(province.code));
+const allDistricts = departments.flatMap(department => getProvinces(department.code)).flatMap(province => getDistricts(province.code));
 
 function walkOffered(selection) {
   let count = 0;
-  for (const department of offeredPeruDepartments(selection))
-    for (const province of offeredPeruProvinces(selection, department.code))
-      count += offeredPeruDistricts(selection, province.code).length;
+  for (const department of offeredDepartments(selection))
+    for (const province of offeredProvinces(selection, department.code))
+      count += offeredDistricts(selection, province.code).length;
   return count;
 }
 
 function coverageInput(districts) {
   const zones = districts.map(district => zone({ districtCodes: [district.code] }, [home(), home(), agencyOption("a")]));
-  return { zones, couriers: couriers(["a", ...peruDepartments.map(department => department.code)]) };
+  return { zones, couriers: couriers(["a", ...departments.map(department => department.code)]) };
 }
 
 function minimumMilliseconds(input) {
@@ -74,8 +74,8 @@ function minimumMilliseconds(input) {
     const result = courierCoverage(input);
     walkOffered(result.home);
     walkOffered(result.agency);
-    keepCoveredPeruPlace(result.home, { kind: "district", code: "150122" });
-    settlePeruLocation(result.agency, null);
+    keepCoveredPlace(result.home, { kind: "district", code: "150122" });
+    settleLocation(result.agency, null);
     return performance.now() - start;
   };
   run();
@@ -96,7 +96,7 @@ test("coverage of 1892 single-district zones with two home options and one agenc
 
 test("canonical coverage output never needs a cast: it is already canonical", () => {
   const { home: coverage } = courierCoverage({ zones: [zone({ departmentCodes: ["04"], provinceCodes: ["0401"], districtCodes: ["040103"] }, [home()])], couriers: [] });
-  expect(coverage).toEqual(canonicalPeruArea(coverage));
+  expect(coverage).toEqual(canonicalArea(coverage));
   expect(coverage).toEqual(area(["04"]));
 });
 

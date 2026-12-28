@@ -32,6 +32,7 @@ import { pickupOf, pickupStore, useInstantDeliverySettings, useZoneOptionSaves, 
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { isLocationCountry } from "@shared/locations";
 
 export async function loader({ context }: LoaderFunctionArgs) {
   requirePagePermission(context, "settings.manage");
@@ -42,7 +43,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
   const sender = await dispatchSender.get(access.company.id);
   if (!sender.success) throw new Response("Unable to load dispatch sender", { status: sender.error.code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500 });
   const settings = { ...toDeliverySettingsResponse(result.data), sender: dispatchSenderResponseSchema.parse(sender.data), companyName: access.company.name };
-  if (access.company.country !== "PE") return { ...settings, options: null };
+  if (!isLocationCountry(access.company.country)) return { ...settings, options: null };
   const options = await deliveryOptions.read(actor);
   if (!options.success) throw new Response("Unable to load delivery zones", { status: 503 });
   return { ...settings, options: toDeliveryOptionsResponse(options.data) };

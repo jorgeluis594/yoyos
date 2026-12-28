@@ -11,7 +11,7 @@ import type { FiscalProfileResponse, SaveFiscalProfileRequest } from "@core/src/
 
 // The district picker is a combobox of its own: here it is a button that picks Miraflores.
 vi.mock("@core/app/components/district-selector", () => ({
-  PeruDistrictSelect: ({ onChange }: { onChange: (code: string) => void }) => <button type="button" onClick={() => onChange("150122")}>Elegir distrito</button>,
+  DistrictSelector: ({ onChange }: { onChange: (code: string) => void }) => <button type="button" onClick={() => onChange("150122")}>Elegir distrito</button>,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

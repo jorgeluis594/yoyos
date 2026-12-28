@@ -5,9 +5,8 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { salesTimeZone as timeZone } from "@shared/orders-date";
-import { getPeruDistrict } from "@shared/locations";
+import { getDistrict, titleCase } from "@shared/locations";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
-import { titleCase } from "@core/app/components/zone-entries";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
@@ -61,7 +60,7 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   if (tab === "none") return dispatch;
   const saved = order?.delivery ?? null;
   const untouched = keepsSavedDelivery(state) && saved !== null && saved.method === tab;
-  const district = fields.districtCode === null ? null : getPeruDistrict(fields.districtCode);
+  const district = fields.districtCode === null ? null : getDistrict(fields.districtCode);
   const area = district ? deliveryAreaText(district) : null;
   const money = (amount: number) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, state.draft.currency, i18n.language);
   // `null` is a delivery without a price; `undefined` is nothing to show yet.

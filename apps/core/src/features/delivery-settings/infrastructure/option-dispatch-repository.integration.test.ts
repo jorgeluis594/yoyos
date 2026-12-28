@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
-import type { PeruDistrictCode } from "@shared/locations";
+import type { DistrictCode } from "@shared/locations";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { readCourierDepartments } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-repository";
@@ -42,7 +42,7 @@ test("the rate stores the quoted transit time and the option's current days are 
       expect((await prisma.deliveryRate.findFirst({ where: { id: rate.id } }))?.transitDays).toBe(2);
       await prisma.deliveryOption.updateMany({ where: { id: f.optionId }, data: { transitDays: 5, enabled: true } });
       const resolved = await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: rate.id, method: "home",
-        districtCode: "150122" as PeruDistrictCode });
+        districtCode: "150122" as DistrictCode });
       expect(resolved).toMatchObject({ success: true, data: { dispatch: { transitDays: 2 } } });
 
       await prisma.deliveryOption.updateMany({ where: { id: f.optionId }, data: { enabled: false } });

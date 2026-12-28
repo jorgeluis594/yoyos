@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { formatCurrency } from "@core/app/format-currency";
 import type { CustomerDetailJson, CustomerDetailLoaderJson } from "@shared/contracts/customer-detail";
-import { getPeruDistrict } from "@shared/locations";
+import { getDistrict } from "@shared/locations";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
@@ -31,7 +31,7 @@ function DataRow({ term, children }: Readonly<{ term: string; children: ReactNod
 function deliveryLines(customer: CustomerDetailJson, t: TFunction): ReactNode {
   const delivery = customer.lastDelivery;
   if (!delivery) return muted(t("customersSection.detail.data.noDelivery"));
-  const district = getPeruDistrict(delivery.districtCode);
+  const district = getDistrict(delivery.districtCode);
   return <><span className="block">{delivery.address}</span>{district && <span className="block text-muted-foreground">{deliveryAreaText(district)}</span>}</>;
 }
 

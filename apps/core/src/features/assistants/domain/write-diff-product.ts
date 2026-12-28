@@ -20,7 +20,7 @@ export type AuditableProduct = Readonly<{
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, index) => item === b[index]);
 
 /**
- * The fields an edit changed, empty when nothing changed. `sale_price` records, as `before`, one «<combination>: PEN 59.90» string per active variant whose price
+ * The fields an edit changed, empty when nothing changed. `sale_price` records, as `before`, one «<combination>: <currency> 59.90» string per active variant whose price
  * changed (each with its own previous price) and, as `after`, the one new price.
  */
 export function diffProductWrite(before: AuditableProduct, after: AuditableProduct): readonly AuditChange[] {

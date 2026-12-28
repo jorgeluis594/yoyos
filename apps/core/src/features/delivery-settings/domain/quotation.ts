@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compareOptionalPrice, type Currency, type Money } from "@shared/money";
 import { salesCalendarDay } from "@shared/orders-date";
-import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/locations";
+import { isLocationCountry, locationCountry, locationCurrency, parseDistrictCode, type DistrictCode } from "@shared/locations";
 import { offeredDispatchDays, transitDaysSchema, type OfferedDispatch, type TransitDays } from "@shared/dispatch-days";
 import { courierCoverage, type CoverageCourier, type DeliveryCoverage } from "@shared/delivery-coverage";
 import type { Result } from "@shared/result";
@@ -17,12 +17,12 @@ import { nearestAgencies, type AgencyLevel } from "@core/src/features/delivery-s
 export type QuotationId = string & { readonly __brand: "QuotationId" };
 export type DeliveryRateId = string & { readonly __brand: "DeliveryRateId" };
 export type DeliverySettingsVersion = number & { readonly __brand: "DeliverySettingsVersion" };
-export type QuotationDestination = Readonly<{ country: "PE"; districtCode: PeruDistrictCode; address: string | null; instructions: string | null }>;
+export type QuotationDestination = Readonly<{ country: typeof locationCountry; districtCode: DistrictCode; address: string | null; instructions: string | null }>;
 export type Quotation = Readonly<{ id: QuotationId; companyId: CompanyId; destination: QuotationDestination; createdAt: Date }>;
 export type DeliveryRate = Readonly<{
   id: DeliveryRateId; companyId: CompanyId; quotationId: QuotationId; price: Money | null; deliveryPayment: DeliveryPayment;
   extraFee: DeliveryExtraFee | null; settingsVersion: DeliverySettingsVersion; createdAt: Date; method: DeliveryMethodWithRate;
-  optionId: DeliveryOptionId; districtCode: PeruDistrictCode;
+  optionId: DeliveryOptionId; districtCode: DistrictCode;
   /** The transit time of the option when it was quoted; null when it had no dispatch days. */
   transitDays: TransitDays | null;
 }>;
@@ -61,8 +61,8 @@ const destinationSchema = z.strictObject({
   country: z.string(), districtCode: z.string(), address: optionalText(500), instructions: optionalText(1000),
 });
 const companyIdSchema = z.uuid().transform(value => value as CompanyId);
-const districtCodeSchema = z.string().refine(value => parsePeruDistrictCode(value).success).transform(value => value as PeruDistrictCode);
-const storedDestinationSchema = z.strictObject({ country: z.literal("PE"), districtCode: districtCodeSchema,
+const districtCodeSchema = z.string().refine(value => parseDistrictCode(value).success).transform(value => value as DistrictCode);
+const storedDestinationSchema = z.strictObject({ country: z.literal(locationCountry), districtCode: districtCodeSchema,
   address: z.string().min(1).max(500).nullable(), instructions: z.string().min(1).max(1000).nullable() });
 
 export function parseQuotation(value: unknown): Result<Quotation, QuotationError> {
@@ -100,6 +100,16 @@ export function parseQuotationCompanyId(value: string): Result<CompanyId, Quotat
   return parsed.success ? ok(parsed.data) : err({ code: "INVALID_INPUT", message: "Invalid quotation company identity" });
 }
 
+const unsupportedCountry = () => err({ code: "UNSUPPORTED_COUNTRY" as const, message: "Delivery zones are not available in this country" });
+
+/** Delivery works only where the company's country has a place catalog, in that country's currency. */
+export function checkDeliveryCountry(configuration: Pick<DeliveryConfiguration, "country" | "currency">):
+  Result<null, Readonly<{ code: "UNSUPPORTED_COUNTRY" | "INVALID_DELIVERY_SETTINGS"; message: string }>> {
+  if (!isLocationCountry(configuration.country)) return unsupportedCountry();
+  return configuration.currency === locationCurrency ? ok(null)
+    : err({ code: "INVALID_DELIVERY_SETTINGS", message: "Delivery settings must use the country's currency" });
+}
+
 export function parseQuotationDestination(value: unknown): Result<QuotationDestination, QuotationDestinationError> {
   const parsed = destinationSchema.safeParse(value);
   if (!parsed.success) {
@@ -107,9 +117,9 @@ export function parseQuotationDestination(value: unknown): Result<QuotationDesti
     return err({ code: "INVALID_DESTINATION", message: "Invalid quotation destination",
       field: field === "address" || field === "instructions" ? field : "destination" });
   }
-  if (parsed.data.country !== "PE") return err({ code: "UNSUPPORTED_COUNTRY", message: "Delivery zones are available only in Peru" });
-  const district = parsePeruDistrictCode(parsed.data.districtCode);
-  return district.success ? ok({ ...parsed.data, country: "PE", districtCode: district.data })
+  if (!isLocationCountry(parsed.data.country)) return unsupportedCountry();
+  const district = parseDistrictCode(parsed.data.districtCode);
+  return district.success ? ok({ ...parsed.data, country: locationCountry, districtCode: district.data })
     : err({ ...district.error, districtCode: parsed.data.districtCode });
 }
 
@@ -138,7 +148,7 @@ export function offeredZones(configuration: CoverageConfiguration): readonly Del
     || courierCoverage({ zones: [{ ...zone, enabled: true, options: [{ ...option, enabled: true }] }], couriers }).agency !== null) }));
 }
 
-export function applicableDeliveryOptions(configuration: DeliveryConfiguration, districtCode: PeruDistrictCode): readonly ApplicableDeliveryOption[] {
+export function applicableDeliveryOptions(configuration: DeliveryConfiguration, districtCode: DistrictCode): readonly ApplicableDeliveryOption[] {
   const { settings } = configuration;
   const couriers = shippingCouriers(settings);
   const active = configuration.agencies.filter(agency => agency.enabled && agency.courierEnabled);

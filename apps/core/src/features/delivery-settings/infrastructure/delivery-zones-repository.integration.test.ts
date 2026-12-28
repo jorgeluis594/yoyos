@@ -3,7 +3,7 @@ import { insertAgency, withCatalogAdmin, deleteCouriers, insertCourier } from "@
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
-import type { PeruDistrictCode } from "@shared/locations";
+import type { DistrictCode } from "@shared/locations";
 import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { readDeliveryConfiguration, writeDeliveryZones } from "@core/src/features/delivery-settings/infrastructure/delivery-zones-repository";
@@ -353,7 +353,7 @@ test("a direct buyer quotation of an uncovered home district gets no home rate a
       const covered = await quote("150122");
       if (!covered.success) throw new Error(covered.error.message);
       expect(await quote("150101")).toMatchObject({ success: true, data: { rates: [] } });
-      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: covered.data.rates[0].rate.id, method: "home", districtCode: "150101" as PeruDistrictCode }))
+      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: covered.data.rates[0].rate.id, method: "home", districtCode: "150101" as DistrictCode }))
         .toMatchObject({ success: false });
     });
   } finally { await f.cleanup(); }
@@ -404,7 +404,7 @@ test("quotes a rate carrying the option's fee and the buyer total including it",
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, f.context)).success).toBe(true);
       const quoted = await deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       expect(quoted).toMatchObject({ success: true, data: { rates: [{ rate: { extraFee: embalaje("prepaid") } }] } });
-      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: quoted.success ? quoted.data.rates[0].rate.id : (() => { throw new Error("Expected a quotation"); })(), method: "home", districtCode: "150122" as PeruDistrictCode }))
+      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: quoted.success ? quoted.data.rates[0].rate.id : (() => { throw new Error("Expected a quotation"); })(), method: "home", districtCode: "150122" as DistrictCode }))
         .toMatchObject({ success: true, data: { price: { amount: 8, currency: "PEN" }, extraFee: embalaje("prepaid") } });
     });
   } finally { await f.cleanup(); }
@@ -419,7 +419,7 @@ test("answers RATE_UNAVAILABLE when the fee changed between quoting and confirmi
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, f.context)).success).toBe(true);
       const quoted = await deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode: "150122", address: null, instructions: null });
       if (!quoted.success || !saved.success) throw new Error("Expected a quotation");
-      const input = { companyId: f.companyId as CompanyId, rateId: quoted.data.rates[0].rate.id, method: "home" as const, districtCode: "150122" as PeruDistrictCode };
+      const input = { companyId: f.companyId as CompanyId, rateId: quoted.data.rates[0].rate.id, method: "home" as const, districtCode: "150122" as DistrictCode };
       const change = async (version: number, extraFee: ReturnType<typeof embalaje> | null) => deliverySettings.saveZones({ expectedVersion: version,
         zones: [{ ...existing(saved.data.zones[0]), options: existing(saved.data.zones[0]).options.map(value => ({ ...value, extraFee })) }] }, f.context);
       expect(await change(2, { ...embalaje("prepaid"), name: "Gestión" })).toMatchObject({ success: true });

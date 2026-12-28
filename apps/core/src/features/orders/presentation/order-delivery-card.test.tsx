@@ -15,7 +15,7 @@ import {
 import { applyRateRecovery } from "@core/src/features/orders/presentation/new-sale-outcome";
 
 vi.mock("@core/app/components/district-selector", () => ({
-  PeruDistrictSelect: ({ value, onChange, disabled, invalid }: { value: string | null; onChange: (code: string | null) => void; disabled?: boolean; invalid?: boolean }) => <>
+  DistrictSelector: ({ value, onChange, disabled, invalid }: { value: string | null; onChange: (code: string | null) => void; disabled?: boolean; invalid?: boolean }) => <>
     <button type="button" data-testid="district" data-value={value ?? ""} data-invalid={String(invalid === true)} disabled={disabled} onClick={() => onChange("150122")}>Distrito</button>
     <button type="button" data-testid="other-district" onClick={() => onChange("150101")}>Otro distrito</button>
     <button type="button" data-testid="other-province" onClick={() => onChange(null)}>Otra provincia</button></>,

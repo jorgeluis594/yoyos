@@ -10,7 +10,7 @@ import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/co
 import { enterLocationMethod } from "@core/app/components/checkout-location";
 import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { err, ok } from "@shared/functional";
-import { canonicalPeruArea } from "@shared/locations";
+import { canonicalArea } from "@shared/locations";
 import type { CheckoutDeliveryOptions, PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 
 vi.mock("@core/app/components/checkout-location", async importOriginal => {
@@ -32,11 +32,11 @@ const savedHome = (districtCode: string): PublicCheckoutResponse => ({ ...checko
   method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { address: "Old street", country: "PE", districtCode, district: "Old district", province: "Lima", department: "Lima", instructions: null },
   pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
 } } as PublicCheckoutResponse);
-type Area = ReturnType<typeof canonicalPeruArea>;
+type Area = ReturnType<typeof canonicalArea>;
 const savedStore = { ...checkout, delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
   pickupPoint: { name: "Shop", address: "Street", instructions: null } } } as unknown as PublicCheckoutResponse;
 const places = (codes: Partial<{ departmentCodes: string[]; provinceCodes: string[]; districtCodes: string[] }>): Area =>
-  canonicalPeruArea({ departmentCodes: [], provinceCodes: [], districtCodes: [], ...codes });
+  canonicalArea({ departmentCodes: [], provinceCodes: [], districtCodes: [], ...codes });
 const store = { enabled: true as const, pickupPoint: { name: "Shop", address: "Street", instructions: null } };
 const method = (area: Area | null) => area ? { offered: true as const, places: area } : { offered: false as const };
 const optionsOf = (home: Area | null, agency: Area | null): CheckoutDeliveryOptions => ({ home: method(home), agency: method(agency), store }) as CheckoutDeliveryOptions;

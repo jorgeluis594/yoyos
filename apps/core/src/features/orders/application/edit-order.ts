@@ -3,7 +3,7 @@ import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { err, ok } from "@shared/functional";
 import type { Currency, Money } from "@shared/money";
 import type { AppError, Result } from "@shared/result";
-import type { PeruDistrictError } from "@shared/locations";
+import type { DistrictError } from "@shared/locations";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { BuyerData, OrderBuyer } from "@core/src/features/orders/domain/checkout";
@@ -56,7 +56,7 @@ export type EditOrderInput = Readonly<{
 export type EditOrderAccess = SellingAccess;
 
 export type EditOrderError =
-  | OrderDomainError | ResolveRateError | PeruDistrictError
+  | OrderDomainError | ResolveRateError | DistrictError
   | Readonly<{ code: "INVALID_INPUT" | "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED"; message: string }>
   | CustomerRequired | CustomerNotFound | PhoneConflict | FavoritePaymentMethodNotFound
   | Readonly<{ code: "ORDER_CHANGED"; message: string; parts: readonly [OrderPart, ...OrderPart[]] }>

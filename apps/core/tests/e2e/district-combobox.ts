@@ -1,12 +1,11 @@
 import type { Page } from "@playwright/test";
-import { getPeruDepartment, getPeruDistrict, getPeruProvince } from "@shared/locations";
-import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
+import { getDepartment, getDistrict, getProvince, provinceLabel, titleCase } from "@shared/locations";
 import { browserExpect } from "@core/tests/e2e/fixtures";
 
 function names(districtCode: string) {
-  const district = getPeruDistrict(districtCode);
-  const province = district && getPeruProvince(district.provinceCode);
-  const department = district && getPeruDepartment(district.departmentCode);
+  const district = getDistrict(districtCode);
+  const province = district && getProvince(district.provinceCode);
+  const department = district && getDepartment(district.departmentCode);
   if (!district || !province || !department) throw new Error(`Unknown district ${districtCode}`);
   return { department: titleCase(department.name), province: provinceLabel(province.code, province.name), district: titleCase(district.name) };
 }

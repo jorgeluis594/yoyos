@@ -10,7 +10,7 @@ import { app } from "@core/src/app";
 import { releasedQuotationResponseSchema, releasedDeliveryZonesSchema } from "@core/src/features/delivery-settings/presentation/released-app-contracts.fixture";
 import type { DeliveryRateId } from "@core/src/features/delivery-settings";
 import type { CompanyId } from "@shared/identity";
-import type { PeruDistrictCode } from "@shared/locations";
+import type { DistrictCode } from "@shared/locations";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
@@ -533,7 +533,7 @@ test("a rate quoted before a split is accepted for the courier kept and refused 
   const moved = await catalogAgency(other.id, "Moved", "150141");
   const rate = quotationResponseSchema.parse(await quote(store)).rates[0];
   const resolve = (agencyId: string) => store.tenant(() => deliverySettings.resolveSelectedDeliveryRate({ companyId: store.companyId as CompanyId,
-    rateId: rate.id as DeliveryRateId, method: "agency", districtCode: "150141" as PeruDistrictCode, agencyId: agencyId as DeliveryAgencyId }));
+    rateId: rate.id as DeliveryRateId, method: "agency", districtCode: "150141" as DistrictCode, agencyId: agencyId as DeliveryAgencyId }));
   expect(await resolve(store.surquillo)).toMatchObject({ success: true, data: { price: { amount: 12 } } });
   expect(await resolve(moved)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   expect(await resolve(store.miraflores)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });

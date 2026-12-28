@@ -6,7 +6,7 @@ import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
-import { peruDeliveryDistrict } from "@shared/locations";
+import { deliveryDistrict } from "@shared/locations";
 import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { quotationMetrics } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
@@ -23,7 +23,7 @@ function toRateContract(quoted: QuotedDeliveryRate, { withZone, withDispatch }: 
     ...withZone ? { zoneId } : {}, ...withDispatch ? { dispatch: quoted.dispatch } : {} };
   return "agencies" in quoted
     ? { ...common, method: "agency", ...withDispatch ? { level: quoted.level } : {}, agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
-      location: peruDeliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
+      location: deliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
     : { ...common, method: "home" };
 }
 

@@ -1,21 +1,21 @@
 import { z } from "zod";
-import { parsePeruAreaSelection } from "@shared/locations";
+import { catalogSize, codePatterns, locationCountry, parseAreaSelection } from "@shared/locations";
 
-export const peruDepartmentCodeSchema = z.string().regex(/^\d{2}$/);
-export const peruProvinceCodeSchema = z.string().regex(/^\d{4}$/);
-export const peruDistrictCodeSchema = z.string().regex(/^\d{6}$/);
+export const departmentCodeSchema = z.string().regex(codePatterns.department);
+export const provinceCodeSchema = z.string().regex(codePatterns.province);
+export const districtCodeSchema = z.string().regex(codePatterns.district);
 /** Canonical catalog selection; the caps are the catalog's size. */
-export const peruAreaSelectionSchema = z.strictObject({
-  departmentCodes: z.array(peruDepartmentCodeSchema).max(25), provinceCodes: z.array(peruProvinceCodeSchema).max(196),
-  districtCodes: z.array(peruDistrictCodeSchema).max(1892),
+export const areaSelectionSchema = z.strictObject({
+  departmentCodes: z.array(departmentCodeSchema).max(catalogSize.departments), provinceCodes: z.array(provinceCodeSchema).max(catalogSize.provinces),
+  districtCodes: z.array(districtCodeSchema).max(catalogSize.districts),
 }).transform((value, context) => {
-  const parsed = parsePeruAreaSelection(value);
+  const parsed = parseAreaSelection(value);
   if (parsed.success) return parsed.data;
   context.issues.push({ code: "custom", input: value, path: [parsed.error.field], message: parsed.error.message });
   return z.NEVER;
 });
-export const peruDeliveryDistrictSchema = z.strictObject({
-  country: z.literal("PE"), districtCode: peruDistrictCodeSchema,
+export const deliveryDistrictSchema = z.strictObject({
+  country: z.literal(locationCountry), districtCode: districtCodeSchema,
   district: z.string().trim().min(1).max(120), province: z.string().trim().min(1).max(120), department: z.string().trim().min(1).max(120),
 });
-export type PeruDeliveryDistrictContract = z.infer<typeof peruDeliveryDistrictSchema>;
+export type DeliveryDistrictContract = z.infer<typeof deliveryDistrictSchema>;

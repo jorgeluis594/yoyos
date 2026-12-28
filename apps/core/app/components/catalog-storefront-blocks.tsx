@@ -80,7 +80,7 @@ export function CatalogUnitPriceCaption() {
   return <p data-store-part="unit-price-caption" className="text-sm text-muted-foreground">{text("catalogStorefront.unitPrice")}</p>;
 }
 
-/** «Medios de pago: Yape Rosa · BCP»: the seller's own names, in her order; nothing when the store offers no method. */
+/** «Medios de pago: Billetera Rosa · BCP»: the seller's own names, in her order; nothing when the store offers no method. */
 export function CatalogPaymentMethods({ methods }: Readonly<{ methods: readonly string[] | null }>): ReactNode {
   const text = useCatalogText();
   const names = methods ?? [];

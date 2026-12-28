@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
 import type { Currency, Money } from "@shared/money";
-import { parsePeruAreaSelection, type PeruAreaSelection } from "@shared/locations";
+import { parseAreaSelection, type AreaSelection } from "@shared/locations";
 import type { Result } from "@shared/result";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
 import { parseDeliveryExtraFee, type DeliveryExtraFee, type DeliveryMethodWithRate, type DeliveryOption, type DeliveryOptionId, type DeliveryPayment,
@@ -20,7 +20,7 @@ export type OptionEdit = Readonly<{ option: OptionIdentity; name?: string; couri
   deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; dispatch: Readonly<{ weekdays: readonly number[]; transitDays: number }> | null }>;
 
 /** The zone's own data, without its options: saving a zone never writes them. */
-export type ZoneWrite = Readonly<{ id: DeliveryZoneId; name: string; enabled: boolean }> & PeruAreaSelection;
+export type ZoneWrite = Readonly<{ id: DeliveryZoneId; name: string; enabled: boolean }> & AreaSelection;
 /** The one option a save writes. */
 export type OptionWrite = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneId; method: DeliveryMethodWithRate; name: string; enabled: boolean;
   price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; dispatch: DispatchPlan | null; courierId: CourierCatalogId | null }>;
@@ -50,7 +50,7 @@ export function prepareZone(edit: ZoneEdit, zones: readonly DeliveryZone[], gene
   if (id !== null && !zones.some(zone => zone.id === id)) return err({ code: "ZONE_NOT_FOUND", message: "Zone not found" });
   const name = nameOf(edit.name);
   if ("reason" in name) return invalidZone("name", name.reason);
-  const area = parsePeruAreaSelection(edit);
+  const area = parseAreaSelection(edit);
   if (!area.success) return invalidZone(area.error.field, area.error.reason === "empty" ? "required" : "invalid");
   return ok({ id: (id ?? generateId()) as DeliveryZoneId, name: name.name, enabled: edit.enabled, ...area.data });
 }

@@ -7,7 +7,7 @@ import { validateSelectedDeliveryRate } from "@core/src/features/delivery-settin
 import { parseDeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { UserId } from "@shared/identity";
 import type { DispatchDate } from "@shared/dispatch-date";
-import type { PeruDistrictCode } from "@shared/locations";
+import type { DistrictCode } from "@shared/locations";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { CourierId } from "@core/src/features/delivery-settings";
 import { initialDeliverySettings, type CourierCatalogId } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -22,7 +22,7 @@ function fixture(method: "home" | "agency" = "home") {
     couriers: method === "agency" ? [{ id: id(5) as CourierId, catalogId: id(6) as CourierCatalogId, name: "Courier", enabled: true, catalogEnabled: true }] : [],
     store: { enabled: true as const, pickupPoint: { name: "Shop", address: "Street", instructions: null } } };
   const agencies = method === "agency" ? [{ id: id(8) as DeliveryAgencyId, courierId: id(6) as CourierCatalogId, name: "Agency", address: "Street",
-    districtCode: "150122" as PeruDistrictCode, enabled: true, courierEnabled: true }] : [];
+    districtCode: "150122" as DistrictCode, enabled: true, courierEnabled: true }] : [];
   const configuration = { country: "PE", currency: "PEN" as const, settings, zones: [zone.data], agencies };
   const built = buildQuotationWithRates({ id: id(2), companyId: id(3), createdAt: new Date(), destination: { country: "PE", districtCode: "150122" },
     configuration, rateIds: [id(4)] });

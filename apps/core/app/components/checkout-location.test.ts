@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { canonicalPeruArea, type PeruArea, type PeruAreaSelection } from "@shared/locations";
+import { canonicalArea, type Area, type AreaSelection } from "@shared/locations";
 import { chooseUpperLevel, enterLocationMethod } from "@core/app/components/checkout-location";
 
-const area = (codes: Partial<{ departmentCodes: string[]; provinceCodes: string[]; districtCodes: string[] }>): PeruAreaSelection =>
-  canonicalPeruArea({ departmentCodes: [], provinceCodes: [], districtCodes: [], ...codes });
-const district = (code: string) => ({ kind: "district", code }) as PeruArea;
+const area = (codes: Partial<{ departmentCodes: string[]; provinceCodes: string[]; districtCodes: string[] }>): AreaSelection =>
+  canonicalArea({ departmentCodes: [], provinceCodes: [], districtCodes: [], ...codes });
+const district = (code: string) => ({ kind: "district", code }) as Area;
 
 test("entering a method keeps a covered district without notice", () => {
   const step = enterLocationMethod(area({ provinceCodes: ["1501"] }), district("150122"));
@@ -24,13 +24,13 @@ test("entering agency where a single district is covered preselects it and repor
 });
 
 test("entering a method keeps a covered department when the province left on the form is not covered", () => {
-  const step = enterLocationMethod(area({ provinceCodes: ["1501"] }), { kind: "province", code: "1504" } as PeruArea);
+  const step = enterLocationMethod(area({ provinceCodes: ["1501"] }), { kind: "province", code: "1504" } as Area);
   expect(step.location).toEqual({ kind: "province", code: "1501" });
   expect(step.notice).toEqual({ kind: "preselected" });
 });
 
 test("entering a method with a cleared district keeps the covered department and province and preselects below", () => {
-  const step = enterLocationMethod(area({ districtCodes: ["150122"] }), { kind: "province", code: "1501" } as PeruArea);
+  const step = enterLocationMethod(area({ districtCodes: ["150122"] }), { kind: "province", code: "1501" } as Area);
   expect(step.location).toEqual(district("150122"));
   expect(step.notice).toEqual({ kind: "preselected" });
 });
@@ -52,11 +52,11 @@ test("entering a method clears the district and preselects nothing when several 
 });
 
 test("choosing a new department preselects a single province and district and reports preselected", () => {
-  const step = chooseUpperLevel(area({ districtCodes: ["150122", "040129"] }), { kind: "department", code: "04" } as PeruArea);
+  const step = chooseUpperLevel(area({ districtCodes: ["150122", "040129"] }), { kind: "department", code: "04" } as Area);
   expect(step).toEqual({ location: district("040129"), notice: { kind: "preselected" } });
 });
 
 test("choosing an upper level with several choices below reports no notice", () => {
-  const step = chooseUpperLevel(area({ departmentCodes: ["15", "04"] }), { kind: "department", code: "04" } as PeruArea);
+  const step = chooseUpperLevel(area({ departmentCodes: ["15", "04"] }), { kind: "department", code: "04" } as Area);
   expect(step).toEqual({ location: { kind: "department", code: "04" }, notice: { kind: "none" } });
 });

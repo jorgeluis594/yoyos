@@ -1,18 +1,18 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/locations";
+import { parseDistrictCode, type DistrictCode } from "@shared/locations";
 import type { Result } from "@shared/result";
 import type { CourierCatalogId, DeliverySettingsReadError } from "@core/src/features/delivery-settings/domain/delivery-settings";
 
 export type DeliveryAgencyId = string & { readonly __brand: "DeliveryAgencyId" };
 // System catalog row, loaded by hand from prisma/catalog/agencies.csv (D5): the app only reads it.
 export type DeliveryAgency = Readonly<{
-  id: DeliveryAgencyId; courierId: CourierCatalogId; name: string; address: string; districtCode: PeruDistrictCode;
+  id: DeliveryAgencyId; courierId: CourierCatalogId; name: string; address: string; districtCode: DistrictCode;
   enabled: boolean; courierEnabled: boolean;
 }>;
 
 const districtCode = z.string().transform((value, context) => {
-  const parsed = parsePeruDistrictCode(value);
+  const parsed = parseDistrictCode(value);
   if (parsed.success) return parsed.data;
   context.addIssue({ code: "custom", message: parsed.error.message });
   return z.NEVER;

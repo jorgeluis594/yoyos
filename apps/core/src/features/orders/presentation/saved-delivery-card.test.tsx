@@ -14,7 +14,7 @@ import { homeDelivery, order1042, pen, savedState } from "@core/src/features/ord
 import { withQueries } from "@core/tests/render-with-queries";
 
 vi.mock("@core/app/components/district-selector", () => ({
-  PeruDistrictSelect: ({ value }: { value: string | null }) => <button type="button" data-testid="district" data-value={value ?? ""}>Distrito</button>,
+  DistrictSelector: ({ value }: { value: string | null }) => <button type="button" data-testid="district" data-value={value ?? ""}>Distrito</button>,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

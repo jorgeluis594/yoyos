@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { getPeruDistrict, parsePeruAreaSelection, peruAreaIncludes, type PeruAreaSelection, type PeruDistrictCode } from "@shared/locations";
+import { getDistrict, parseAreaSelection, areaIncludes, type AreaSelection, type DistrictCode } from "@shared/locations";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
@@ -26,7 +26,7 @@ export type DeliveryZone = Readonly<{
   name: string;
   enabled: boolean;
   options: readonly DeliveryOption[];
-}> & PeruAreaSelection;
+}> & AreaSelection;
 type OptionInputFields = Readonly<{ name: string; enabled: boolean; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
 export type DeliveryOptionInput = (Readonly<{ kind: "new" }> | Readonly<{ kind: "existing"; id: string }>) & OptionInputFields
   & (Readonly<{ method: "home" }> | Readonly<{ method: "agency"; agencyIds: readonly string[] }>);
@@ -86,9 +86,9 @@ export function parseDeliveryZone(value: unknown, currency: Currency): Result<De
   const parsed = zoneSchema.safeParse(value);
   if (!parsed.success) {
     const field = (["id", "name", "enabled", "departmentCodes", "provinceCodes", "districtCodes"] as const).find(field => field === parsed.error.issues[0].path[0]);
-    return err({ code: "INVALID_DELIVERY_ZONE", field, message: "A zone requires an identity, name and Peru departments, provinces or districts" });
+    return err({ code: "INVALID_DELIVERY_ZONE", field, message: "A zone requires an identity, name and departments, provinces or districts" });
   }
-  const area = parsePeruAreaSelection(parsed.data);
+  const area = parseAreaSelection(parsed.data);
   if (!area.success) return err({ code: "INVALID_DELIVERY_ZONE", field: area.error.field, message: area.error.message });
   const options: DeliveryOption[] = [];
   for (const [optionIndex, raw] of parsed.data.options.entries()) {
@@ -191,7 +191,7 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
   return ok(zones);
 }
 
-export function zoneCoversDistrict(zone: DeliveryZone, districtCode: PeruDistrictCode): boolean {
-  const district = getPeruDistrict(districtCode);
-  return district !== null && peruAreaIncludes(zone, district);
+export function zoneCoversDistrict(zone: DeliveryZone, districtCode: DistrictCode): boolean {
+  const district = getDistrict(districtCode);
+  return district !== null && areaIncludes(zone, district);
 }

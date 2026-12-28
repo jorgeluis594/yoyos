@@ -7,8 +7,7 @@ import { Input } from "@core/app/components/ui/input";
 import { Button } from "@core/app/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Field, FieldDescription, FieldLabel, controlClass } from "@core/app/components/ui/field";
-import { PeruLocationFields } from "@core/app/components/district-selector";
-import { districtPlaceNames, titleCase } from "@core/app/components/zone-entries";
+import { LocationFields } from "@core/app/components/district-selector";
 import { chooseUpperLevel, enterLocationMethod, type LocationNotice, type LocationStep } from "@core/app/components/checkout-location";
 import { formatCurrency } from "@core/app/format-currency";
 import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
@@ -18,7 +17,7 @@ import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-
 import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
 import { DispatchDayField, formatDispatchDay } from "@core/app/components/dispatch-day-field";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { getPeruDistrict, isNewUpperPeruPlace, peruDeliveryDistrict, type PeruArea } from "@shared/locations";
+import { getDistrict, isNewUpperPlace, deliveryDistrict, type Area, districtPlaceNames, titleCase } from "@shared/locations";
 import { subtract, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { checkoutDeliveryChangeSchema, type CheckoutDeliveryOptions, type ConfirmCheckoutDeliveryRequest, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
@@ -26,7 +25,7 @@ import type { BuyerQuotationResponse } from "@shared/contracts/quotations";
 import { rateLabel } from "@core/app/rate-label";
 import { requestBuyerDeliveryQuotation, type QuotationRequestError } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 
-const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<PeruArea | null>(), districtSource: z.enum(["picked", "automatic"]), optionId: z.string(), agencyId: z.string(), day: z.string(), dayChoice: z.string(),
+const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<Area | null>(), districtSource: z.enum(["picked", "automatic"]), optionId: z.string(), agencyId: z.string(), day: z.string(), dayChoice: z.string(),
   address: z.string(), instructions: z.string(), document: z.string(),
   documentType: z.enum(["national_id", "passport", "foreign_id"]) });
 type Draft = z.infer<typeof draftSchema>;
@@ -55,7 +54,7 @@ function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckout
   const lastMode = last && options[last.method].offered ? last.method : null;
   const mode: Draft["mode"] = saved ? "keep" : lastMode ?? (options.home.offered ? "home" : options.agency.offered ? "agency" : options.store.enabled ? "store" : "");
   const savedCode = saved && "destination" in saved && "districtCode" in saved.destination ? saved.destination.districtCode : last?.districtCode ?? null;
-  const start: PeruArea | null = savedCode && getPeruDistrict(savedCode) ? { kind: "district", code: getPeruDistrict(savedCode)!.code } : null;
+  const start: Area | null = savedCode && getDistrict(savedCode) ? { kind: "district", code: getDistrict(savedCode)!.code } : null;
   const places = mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : null;
   const step: LocationStep = places ? enterLocationMethod(places, start) : { location: start, notice: { kind: "none" } };
   return { mode, location: step.location, notice: step.notice };
@@ -97,8 +96,8 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const districtSource = draft.districtSource ?? "automatic";
   const current = received && received.districtCode === districtCode && received.revision === revision && received.recoveryVersion === recoveryVersion ? received.result : null;
   const rates = useMemo(() => current?.success ? current.data.rates : [], [current]);
-  const known = districtCode ? getPeruDistrict(districtCode) : null;
-  const place = known ? peruDeliveryDistrict(known.code) : null;
+  const known = districtCode ? getDistrict(districtCode) : null;
+  const place = known ? deliveryDistrict(known.code) : null;
   const buyerDistrict = place ? districtPlaceNames(place) : null;
   const homeRates = useMemo(() => rates.filter(item => item.method === "home"), [rates]);
   // The buyer chooses an option, not a quotation's rate: each quotation creates new rate ids, so the re-quotation after a recovery finds the choice again.
@@ -176,7 +175,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     onChange={next => form.setValue("day", next ?? "")} disabled={disabled} error={dayAsked && !day ? t("checkoutDelivery.dayMissing") : undefined} />;
   const placesOf = (mode: Draft["mode"]) => mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : undefined;
   const places = placesOf(draft.mode ?? "");
-  const applyStep = (step: Readonly<{ location: PeruArea | null; notice: LocationNotice }>) => {
+  const applyStep = (step: Readonly<{ location: Area | null; notice: LocationNotice }>) => {
     form.setValue("location", step.location); form.setValue("districtSource", "automatic"); setNotice(step.notice);
   };
   // One handler writes mode, location and notice together, so the quotation never sees the new method with the old district.
@@ -185,12 +184,12 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     if (entered) applyStep(enterLocationMethod(entered, form.getValues("location"))); else setNotice({ kind: "none" });
     form.setValue("mode", mode); form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("day", ""); form.setValue("dayChoice", ""); setReceived(null);
   };
-  const changeLocation = (next: PeruArea | null, level: "department" | "province" | "district") => {
-    if (places && next && isNewUpperPeruPlace(form.getValues("location"), next, level)) applyStep(chooseUpperLevel(places, next));
+  const changeLocation = (next: Area | null, level: "department" | "province" | "district") => {
+    if (places && next && isNewUpperPlace(form.getValues("location"), next, level)) applyStep(chooseUpperLevel(places, next));
     else { form.setValue("location", next); form.setValue("districtSource", level === "district" && next?.kind === "district" ? "picked" : "automatic"); setNotice({ kind: "none" }); }
     form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("dayChoice", "");
   };
-  const noticeDistrict = notice.kind === "cleared" ? getPeruDistrict(notice.place.code) : null;
+  const noticeDistrict = notice.kind === "cleared" ? getDistrict(notice.place.code) : null;
   const noticeParams = { method: draft.mode === "agency" ? t("checkoutDelivery.method.agency") : t("checkoutDelivery.method.home"), district: noticeDistrict ? titleCase(noticeDistrict.name) : "" };
   const noticeText = !ready || notice.kind === "none" ? null : notice.kind === "preselected" ? t("checkoutDelivery.notice.preselected")
     : t(notice.filled === "none" ? "checkoutDelivery.notice.clearedNone" : notice.filled === "partial" ? "checkoutDelivery.notice.clearedPartial" : "checkoutDelivery.notice.clearedComplete", noticeParams);
@@ -218,7 +217,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     {draft.mode === "keep" && saved && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{t(`checkoutDelivery.method.${saved.method}`)} · {checkout.deliveryCost && isDeliveryGiven(checkout.deliveryCost, checkout.deliveryCharge, savedPayment) ? <FreeDeliveryPrice cost={checkout.deliveryCost} /> : amount(checkout.deliveryCost, savedPayment)}</p>
       <p>{saved.method === "home" ? `${saved.destination.address}, ${saved.destination.district}` : saved.method === "store" ? saved.pickupPoint.address : `${saved.courier.name} · ${saved.agency.name} · ${saved.agency.address}`}</p><DispatchSummary dispatch={checkout.dispatch} /><p>{t("checkoutDelivery.receives", { name: recipient.name, phone: recipient.phone })}</p><p className="text-muted-foreground">{t(checkout.deliveryCost === null ? "checkoutDelivery.keptUnpriced" : "checkoutDelivery.kept")}</p></div>}
     {draft.mode === "store" && options.store.enabled && <div className="space-y-1 rounded-[var(--radius-control)] bg-muted p-4 text-sm"><p className="font-medium">{options.store.pickupPoint.name} · {t("checkoutDelivery.free")}</p><p>{options.store.pickupPoint.address}</p>{options.store.pickupPoint.instructions && <p>{options.store.pickupPoint.instructions}</p>}</div>}
-    {quoting && <div ref={districtRef}><PeruLocationFields themed value={(draft.location ?? null) as PeruArea | null} places={places} texts={locationTexts} disabled={disabled} onChange={changeLocation} /></div>}
+    {quoting && <div ref={districtRef}><LocationFields themed value={(draft.location ?? null) as Area | null} places={places} texts={locationTexts} disabled={disabled} onChange={changeLocation} /></div>}
     <div role="status" aria-live="polite" className="-mb-4 min-w-0">{inFlight && <p className="mb-4 text-sm text-muted-foreground">{t("checkoutDelivery.loading")}</p>}</div>
     {quoting && <>
       {current && !current.success && <div className="flex flex-col items-start gap-2"><p role="alert" className="text-sm text-[var(--error)]">{t("checkoutDelivery.ratesError")}</p><Button type="button" variant="outline" onClick={() => setRevision(value => value + 1)}>{t("checkoutDelivery.retry")}</Button></div>}

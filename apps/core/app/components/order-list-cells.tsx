@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import { formatCurrency } from "@core/app/format-currency";
 import { Badge } from "@core/app/components/ui/badge";
-import { titleCase } from "@core/app/components/zone-entries";
 import { salesTimeZone } from "@shared/orders-date";
+import { titleCase } from "@shared/locations";
 
 const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
 

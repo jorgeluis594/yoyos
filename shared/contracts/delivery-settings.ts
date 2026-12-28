@@ -2,7 +2,7 @@ import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
 import { dispatchPlanSchema } from "@shared/contracts/delivery-dispatch";
-import { peruDeliveryDistrictSchema, peruDepartmentCodeSchema, peruProvinceCodeSchema, peruDistrictCodeSchema } from "@shared/contracts/location";
+import { deliveryDistrictSchema, departmentCodeSchema, provinceCodeSchema, districtCodeSchema } from "@shared/contracts/location";
 
 export const pickupPointSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
@@ -46,7 +46,7 @@ export const deliverySettingsApiErrorSchema = z.strictObject({
 
 export const catalogAgencySchema = z.strictObject({
   id: z.uuid(), courierId: z.uuid(), name: z.string().trim().min(1).max(120),
-  address: z.string().trim().min(1).max(500), location: peruDeliveryDistrictSchema, enabled: z.boolean(),
+  address: z.string().trim().min(1).max(500), location: deliveryDistrictSchema, enabled: z.boolean(),
 });
 export const agencyCatalogRequestSchema = z.strictObject({ courierId: z.uuid() });
 export const agencyCatalogSchema = z.strictObject({ agencies: z.array(catalogAgencySchema) });
@@ -66,8 +66,8 @@ export const deliveryOptionSchema = z.discriminatedUnion("method", [
 ]);
 export const deliveryZoneSchema = z.strictObject({
   id: z.uuid(), name: z.string().min(1).max(120), enabled: z.boolean(),
-  departmentCodes: z.array(peruDepartmentCodeSchema), provinceCodes: z.array(peruProvinceCodeSchema),
-  districtCodes: z.array(peruDistrictCodeSchema), options: z.array(deliveryOptionSchema),
+  departmentCodes: z.array(departmentCodeSchema), provinceCodes: z.array(provinceCodeSchema),
+  districtCodes: z.array(districtCodeSchema), options: z.array(deliveryOptionSchema),
 }).refine(zone => zone.departmentCodes.length + zone.provinceCodes.length + zone.districtCodes.length > 0);
 export const deliveryZonesSchema = z.object({ // not strict at the root: older mobile builds must ignore fields added later
   home: z.strictObject({ enabled: z.boolean() }), agency: z.strictObject({ enabled: z.boolean() }),
@@ -84,7 +84,7 @@ export const deliveryOptionInputSchema = z.union([
   z.strictObject({ kind: z.literal("existing"), id: z.uuid(), ...agencyOptionInput }),
 ]);
 const zoneInputFields = { name: z.string(), enabled: z.boolean(),
-  departmentCodes: z.array(peruDepartmentCodeSchema).default([]), provinceCodes: z.array(peruProvinceCodeSchema).default([]), districtCodes: z.array(peruDistrictCodeSchema), options: z.array(deliveryOptionInputSchema) };
+  departmentCodes: z.array(departmentCodeSchema).default([]), provinceCodes: z.array(provinceCodeSchema).default([]), districtCodes: z.array(districtCodeSchema), options: z.array(deliveryOptionInputSchema) };
 export const deliveryZoneInputSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("new"), ...zoneInputFields }),
   z.strictObject({ kind: z.literal("existing"), id: z.uuid(), ...zoneInputFields }),
@@ -110,7 +110,7 @@ export const deliveryZonesApiErrorSchema = z.strictObject({
 export const courierChoiceSchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120),
   /** Active with at least one active agency. */
-  selectable: z.boolean(), departmentCodes: z.array(peruDepartmentCodeSchema),
+  selectable: z.boolean(), departmentCodes: z.array(departmentCodeSchema),
 });
 const savedOptionFields = { id: z.uuid(), ...optionFields, dispatch: dispatchPlanSchema.nullable() };
 export const zoneOptionSchema = z.discriminatedUnion("method", [
@@ -120,8 +120,8 @@ export const zoneOptionSchema = z.discriminatedUnion("method", [
 ]);
 export const zoneWithOptionsSchema = z.strictObject({
   id: z.uuid(), name: z.string().min(1).max(120), enabled: z.boolean(),
-  departmentCodes: z.array(peruDepartmentCodeSchema), provinceCodes: z.array(peruProvinceCodeSchema),
-  districtCodes: z.array(peruDistrictCodeSchema), options: z.array(zoneOptionSchema),
+  departmentCodes: z.array(departmentCodeSchema), provinceCodes: z.array(provinceCodeSchema),
+  districtCodes: z.array(districtCodeSchema), options: z.array(zoneOptionSchema),
 });
 export const deliveryOptionsSchema = z.object({ // not strict at the root: installed apps must ignore fields added later
   version: z.number().int().min(0).max(2147483647), currency: z.enum(currencies),
@@ -132,7 +132,7 @@ const expectedVersionSchema = z.number().int().min(0).max(2147483646);
 /** `POST /zones` and `PUT /zones/:zoneId`. */
 export const saveDeliveryZoneSchema = z.strictObject({
   expectedVersion: expectedVersionSchema, name: z.string(), enabled: z.boolean(),
-  departmentCodes: z.array(peruDepartmentCodeSchema), provinceCodes: z.array(peruProvinceCodeSchema), districtCodes: z.array(peruDistrictCodeSchema),
+  departmentCodes: z.array(departmentCodeSchema), provinceCodes: z.array(provinceCodeSchema), districtCodes: z.array(districtCodeSchema),
 });
 /** `name` applies to a home option and `courierId` to an agency one, whose name core takes from the courier. */
 const savedOptionInputFields = { expectedVersion: expectedVersionSchema, name: z.string().optional(), courierId: z.uuid().optional(), enabled: z.boolean(),

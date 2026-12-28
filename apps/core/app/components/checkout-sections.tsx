@@ -12,7 +12,6 @@ import { SelectPortalContainer } from "@core/app/components/ui/select";
 import { dispatchText, type CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { formatCurrency } from "@core/app/format-currency";
 import { splitAgencyAddress } from "@core/app/agency-address";
-import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
 import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
 import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { ReducedPrice } from "@core/app/components/ui/reduced-price";
@@ -23,6 +22,7 @@ import { StoreTheme } from "@core/src/features/store-appearance/presentation/sto
 import { PaidAtDestinationMark, destinationDeliveryOf, type DestinationDelivery, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
 import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
 import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
+import { districtPlaceNames } from "@shared/locations";
 
 const checkoutAmount = (money: Money, language: string) => formatCurrency(money.amount, money.currency, language);
 
@@ -163,7 +163,7 @@ type Delivery = NonNullable<PublicCheckoutResponse["delivery"]>;
 type PlaceLines = Readonly<{ label: "agency" | "address" | "pickupPoint"; name: string | null; lines: readonly string[]; notes: readonly string[] }>;
 
 const areaLine = (place: Readonly<{ districtCode: string; district: string; province: string; department: string }>) =>
-  [titleCase(place.district), provinceLabel(place.districtCode.slice(0, 4), place.province), titleCase(place.department)].join(", ");
+  Object.values(districtPlaceNames(place)).join(", ");
 
 /** Where the order goes: the agency, the home address or the pickup point, split into the lines the summary shows. */
 function placeLines(delivery: Delivery, reference: (text: string) => string): PlaceLines {

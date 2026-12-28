@@ -8,6 +8,7 @@ import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/d
 import type { DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
 import type { DeliverySettingsAccess } from "@core/src/features/delivery-settings/application/delivery-settings";
 import type { QuotationStorageError } from "@core/src/features/delivery-settings/application/create-quotation";
+import { checkDeliveryCountry } from "@core/src/features/delivery-settings/domain/quotation";
 
 export type DeliveryOptionsState = Readonly<{ version: number; currency: Currency; home: DeliverySettings["home"]; agency: DeliverySettings["agency"];
   zones: readonly DeliveryZone[]; couriers: readonly CourierChoice[] }>;
@@ -39,8 +40,8 @@ export type SaveDeliveryZoneInput = ZoneEdit & Readonly<{ expectedVersion: numbe
 export type SaveDeliveryOptionInput = OptionEdit & Readonly<{ expectedVersion: number }>;
 
 function checkCountry(configuration: DeliveryConfiguration): Result<DeliveryConfiguration, DeliveryOptionsError> {
-  if (configuration.country !== "PE") return err({ code: "UNSUPPORTED_COUNTRY", message: "Delivery zones are available only for Peru businesses" });
-  if (configuration.currency !== "PEN") return err({ code: "INVALID_DELIVERY_SETTINGS", message: "Peru delivery settings must use PEN" });
+  const supported = checkDeliveryCountry(configuration);
+  if (!supported.success) return supported;
   return ok(configuration);
 }
 

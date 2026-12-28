@@ -2,15 +2,12 @@ import { useContext, useState, type ReactNode } from "react";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { SelectPortalContainer } from "@/components/ui/select";
+import { foldedPlaceName as normalize, matchesPlaceName } from "@shared/place-name";
 
 export type LocationOption = Readonly<{ code: string; name: string }>;
 
-const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es").trim();
-
-/** Accent- and case-insensitive match on the name only; the code is never searchable because it is never shown. */
-export function matchesLocation(name: string, query: string): boolean {
-  return normalize(name).includes(normalize(query));
-}
+/** The code is never searchable because it is never shown. */
+export const matchesLocation = matchesPlaceName;
 
 /** Splits a name around the first match so the matched text can be bold, keeping the original accents. */
 export function highlightMatch(name: string, query: string): Readonly<{ before: string; match: string; after: string }> | null {

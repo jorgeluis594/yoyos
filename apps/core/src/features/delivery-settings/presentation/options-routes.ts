@@ -24,7 +24,7 @@ function httpError(response: Reply, error: DeliveryOptionsError) {
     case "INVALID_DELIVERY_OPTION": return refuse(response, 422, { code: error.code, error: "Invalid delivery option", field: error.field, reason: error.reason });
     case "DELIVERY_SETTINGS_CONFLICT": return refuse(response, 409, { code: error.code, error: "Delivery settings changed; reload before saving again",
       currentVersion: error.currentVersion, reason: error.reason });
-    case "UNSUPPORTED_COUNTRY": return apiError(response, 422, error.code, "Delivery zones are available only in Peru");
+    case "UNSUPPORTED_COUNTRY": return apiError(response, 422, error.code, "Delivery zones are not available in this country");
     case "INVALID_DELIVERY_SETTINGS": return apiError(response, 422, error.code, "Invalid delivery settings");
     case "PERSISTENCE_UNAVAILABLE":
     case "SERVICE_UNAVAILABLE": return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");

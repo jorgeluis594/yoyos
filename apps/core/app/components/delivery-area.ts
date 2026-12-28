@@ -1,8 +1,7 @@
-import { getPeruProvinces, type PeruDistrict } from "@shared/locations";
-import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
+import { getProvince, provinceLabel, titleCase, type District } from "@shared/locations";
 
-/** «Miraflores, Lima»: the catalog's names as the product shows them. */
-export function deliveryAreaText(district: PeruDistrict): string {
-  const province = getPeruProvinces(district.departmentCode).find(item => item.code === district.provinceCode);
+/** «Miraflores, Arequipa»: the catalog's names as the product shows them. */
+export function deliveryAreaText(district: District): string {
+  const province = getProvince(district.provinceCode);
   return `${titleCase(district.name)}, ${province ? provinceLabel(province.code, province.name) : ""}`;
 }

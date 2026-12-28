@@ -9,7 +9,7 @@ import { Button } from "@mobile/components/ui/button";
 import { StatusPill } from "@mobile/features/orders/presentation/order-payment-parts";
 import { deliveryBadgeLabel, deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { getPeruDistrict, getPeruProvince } from "@shared/locations";
+import { getDistrict, getProvince, titleCase } from "@shared/locations";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Symbol = Readonly<{ ios: string; android: string }>;
@@ -58,21 +58,16 @@ type ShippingChoice =
   | Readonly<{ method: "store" }>
   | Readonly<{ method: "home" | "agency"; district: string; province?: string }>;
 
-const minorWords = new Set(["de", "del", "la", "las", "los", "y"]);
-/** Geography names are stored in capitals; a summary reads them as a place name. */
-const placeName = (name: string) => name.toLocaleLowerCase("es").split(" ")
-  .map((word, index) => index > 0 && minorWords.has(word) ? word : word.charAt(0).toLocaleUpperCase("es") + word.slice(1)).join(" ");
-
 /** One-line shipping summary shared by the new sale and the order detail. */
 export function useShippingSummary() {
   const { t } = useTranslation();
   return (choice: ShippingChoice | null) => {
     if (!choice) return t('shippingEmpty');
     if (choice.method === "store") return t('shippingSummaryStore');
-    const code = "districtCode" in choice ? getPeruDistrict(choice.districtCode) : null;
-    const district = placeName("district" in choice ? choice.district : code?.name ?? "");
-    const provinceName = "province" in choice ? choice.province : code ? getPeruProvince(code.provinceCode)?.name : undefined;
-    const province = provinceName ? placeName(provinceName) : undefined;
+    const code = "districtCode" in choice ? getDistrict(choice.districtCode) : null;
+    const district = titleCase("district" in choice ? choice.district : code?.name ?? "");
+    const provinceName = "province" in choice ? choice.province : code ? getProvince(code.provinceCode)?.name : undefined;
+    const province = provinceName ? titleCase(provinceName) : undefined;
     if (choice.method === "home") return district ? t('shippingSummaryHome', { district }) : t('shippingSummaryHomeShort');
     return [t('shippingSummaryAgency'), [district, province].filter(Boolean).join(", ")].filter(Boolean).join(" · ");
   };
