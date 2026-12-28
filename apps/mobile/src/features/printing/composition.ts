@@ -1,6 +1,8 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { request } from "@mobile/composition/auth";
+import { readCurrentBranch } from "@mobile/composition/branches";
+import { createChooseProductPrinter } from "@mobile/features/printing/application/choose-product-printer";
 import type { PrintingDiagnostic } from "@mobile/features/printing/application/contracts";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
 import { createStorePrinter } from "@mobile/features/printing/application/store-printer";
@@ -27,8 +29,14 @@ export const storePrinter = createStorePrinter({
   api: createLabelPrinterApi(request), toLabelPrinter: printing.toLabelPrinter, fromLabelPrinter: printing.fromLabelPrinter, reportDiagnostic,
 });
 
+/** The printer of one product label: the store's when it can print it, the phone's otherwise. */
+export const chooseProductPrinter = createChooseProductPrinter({
+  readCurrentBranch, readStorePrinter: storePrinter.read, phonePrinter: printing.phonePrinter, usability: printing.usability, paperFor: printing.paperFor,
+});
+
 export const cleanOldPrintDocuments = temporaryDocuments.removeOrphans;
 export type { ConnectError, DiscoveryProblem, FindPrinterError, PrinterUsability, PrintExecution, PrinterDiscovery, SelectPrinterError, SelectionResult, PrintFailure, PrintOutcome, PrintStage, PrintTarget } from "@mobile/features/printing/application/contracts";
+export type { ProductPrinterChoice, ProductPrinterError } from "@mobile/features/printing/application/choose-product-printer";
 export type { StorePrinterState } from "@mobile/features/printing/application/store-printer";
 export type { CopyCount, LabelFormat, LabelPaper, LabelPurpose, PrinterDescription, PrinterSelection, PrintReceipt } from "@mobile/features/printing/domain/printing";
 export { labelImageName, makeCopyCount } from "@mobile/features/printing/domain/printing";
