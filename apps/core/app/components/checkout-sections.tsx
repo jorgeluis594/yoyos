@@ -162,8 +162,10 @@ type Delivery = NonNullable<PublicCheckoutResponse["delivery"]>;
 /** A place as the buyer reads it, as lines: the name first when it has one, then the street, the district line and any reference or instructions (muted). */
 type PlaceLines = Readonly<{ label: "agency" | "address" | "pickupPoint"; name: string | null; lines: readonly string[]; notes: readonly string[] }>;
 
-const areaLine = (place: Readonly<{ districtCode: string; district: string; province: string; department: string }>) =>
-  Object.values(districtPlaceNames(place)).join(", ");
+const areaLine = (place: Readonly<{ districtCode: string; district: string; province: string; department: string }>) => {
+  const { district, province, department } = districtPlaceNames(place);
+  return [district, province, department].join(", ");
+};
 
 /** Where the order goes: the agency, the home address or the pickup point, split into the lines the summary shows. */
 function placeLines(delivery: Delivery, reference: (text: string) => string): PlaceLines {

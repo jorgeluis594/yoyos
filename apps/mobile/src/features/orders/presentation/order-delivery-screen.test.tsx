@@ -7,7 +7,7 @@ import { orders } from "@mobile/features/orders/composition";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import OrderDeliveryScreen from "@mobile/features/orders/presentation/order-delivery-screen";
 import i18n from "@mobile/i18n";
-import { getDistrict, getProvinces, departments } from "@shared/locations";
+import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
 const mockId = "00000000-0000-4000-8000-000000000003";
 const mockBack = jest.fn();
 const mockPush = jest.fn();
@@ -64,6 +64,17 @@ beforeEach(() => {
   load.mockReset(); save.mockReset(); getSettings.mockReset(); quote.mockReset(); quote.mockResolvedValue(ok(quotation)); mockBack.mockReset(); mockPush.mockReset();
   load.mockResolvedValue(ok(pending)); getSettings.mockResolvedValue(ok({ version: 1, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: true, pickupPoint: point } }));
 });
+const pickPlace = (screen: ReturnType<typeof render>, level: "department" | "province" | "district", name: string) => {
+  fireEvent(screen.getByTestId(`delivery-${level}`), "focus");
+  fireEvent.press(screen.getByRole("menuitem", { name }));
+};
+function pickDistrict(screen: ReturnType<typeof render>, district: District) {
+  // Emptying first makes a repeated choice clear the levels below, so it quotes again.
+  fireEvent.changeText(screen.getByTestId("delivery-department"), "");
+  pickPlace(screen, "department", titleCase(departments.find(item => item.code === district.departmentCode)!.name));
+  pickPlace(screen, "province", provinceLabel(district.provinceCode, getProvinces(district.departmentCode).find(item => item.code === district.provinceCode)!.name));
+  pickPlace(screen, "district", titleCase(district.name));
+}
 test("recipient can differ from buyer; unavailable save preserves data and confirmed aggregate returns to detail", async () => {
   save.mockResolvedValueOnce(err({ code: "DELIVERY_UNAVAILABLE", message: "private" })).mockResolvedValueOnce(ok({ ...pending,
     delivery: { method: "store", recipient: { name: "Recipient", phone: "555002", identity: { kind: "absent" } }, pickupPoint: point, settingsVersion: 1, recordedBy: { kind: "seller", userId: "server-author" } },
@@ -187,10 +198,7 @@ function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
   const edit = screen.queryByRole("button", { name: /^Distrito:/ });
   if (edit) fireEvent.press(edit);
   const district = getDistrict(code)!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(item => item.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getProvinces(district.departmentCode).findIndex(item => item.code === district.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+  pickDistrict(screen, district);
 }
 
 test("shows the fee line in the delivery assignment footer and the total with a prepaid fee", async () => {
@@ -711,7 +719,7 @@ test.each([["2026-12-30"], [null]])("emptying the district sends no automatic da
   await screen.findByRole("radio", { name: "lun 28 dic" });
   await waitFor(() => expect(screen.getByRole("radio", { name: "lun 28 dic" }).props.accessibilityState.checked).toBe(true));
   fireEvent.press(screen.getByRole("button", { name: /^Distrito:/ }));
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(item => item.code === "04"));
+  pickPlace(screen, "department", "Arequipa");
   fireEvent.press(saveButton(screen));
   expect(save).not.toHaveBeenCalled();
 });

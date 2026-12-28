@@ -7,7 +7,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { DistrictSelector, LocationFields } from "@core/app/components/district-selector";
-import { filterDistricts, getDistrict, getDistricts, type Area, type ProvinceCode } from "@shared/locations";
+import { getDistrict, type Area, type ProvinceCode } from "@shared/locations";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,14 +50,6 @@ test("an invalid hierarchy marks the first level still empty and nothing once it
   expect(marked({ kind: "department", code: district.departmentCode })).toEqual([false, true, false]);
   expect(marked({ kind: "province", code: district.provinceCode })).toEqual([false, false, true]);
   expect(marked({ kind: "district", code: district.code })).toEqual([false, false, false]);
-});
-
-test("district search ignores accents and case and supports official codes within the selected province", () => {
-  const districts = getDistricts(district.provinceCode);
-  expect(filterDistricts(districts, "  míRAflores ").map(item => item.code)).toEqual(["150122", "150133"]);
-  expect(filterDistricts(districts, "150122")).toEqual([district]);
-  expect(filterDistricts(districts, "not a district")).toEqual([]);
-  expect(filterDistricts(districts, "")).toEqual(districts);
 });
 
 test("themed, department and province stay in two columns, also on phones, inside one field of the group", () => {
@@ -218,4 +210,15 @@ test("location fields report the changed level and clear the levels below", asyn
   await choose(fields.province(), "");
   expect(changes.at(-1)).toEqual([{ kind: "department", code: "04" }, "province"]);
   expect(fields.district().value).toBe("");
+});
+
+test("typing in the district field finds names without accents or case, only in the chosen province and never by code", async () => {
+  const fields = await mountFields({ kind: "province", code: district.provinceCode }, {});
+  await typeOnly(fields.district(), "míRAflores");
+  expect(optionTexts()).toEqual(["Miraflores", "San Juan de Miraflores"]);
+  await typeOnly(fields.district(), "150122");
+  expect(optionTexts()).toEqual([]);
+  expect(document.body.textContent).toContain(i18n.t("districtSelector.noResults"));
+  await typeOnly(fields.district(), "");
+  expect(optionTexts()).toHaveLength(43);
 });

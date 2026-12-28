@@ -9,16 +9,10 @@ export const toSelection = (lists: CodeLists): AreaSelection => {
   return parsed.success ? parsed.data : { departmentCodes: [], provinceCodes: [], districtCodes: [] };
 };
 
-/** What «Quitar» names: the area itself, without «todos los distritos». */
-export const entryName = (entry: AreaEntry, t: TFunction) =>
-  entry.kind === "department" ? titleCase(entry.name)
-    : entry.kind === "province" ? t("zoneEntryProvinceName", { name: provinceLabel(entry.code, entry.name) })
-    : `${titleCase(getDistrict(entry.code)?.name ?? entry.name)} · ${entry.code}`;
-
 export const entryLabel = (entry: AreaEntry, t: TFunction) =>
   entry.kind === "department" ? t("zoneEntryDepartment", { name: titleCase(entry.name) })
     : entry.kind === "province" ? t("zoneEntryProvince", { name: provinceLabel(entry.code, entry.name) })
-    : `${titleCase(getDistrict(entry.code)?.name ?? entry.name)} · ${entry.code}`;
+    : titleCase(getDistrict(entry.code)?.name ?? entry.name);
 
 /** The zone's entries in display order, separated by semicolons. */
 export const zoneEntries = (zone: CodeLists, t: TFunction) => areaEntries(toSelection(zone)).map(entry => entryLabel(entry, t)).join("; ");

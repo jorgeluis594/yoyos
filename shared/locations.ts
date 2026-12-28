@@ -2,11 +2,10 @@ import { countryCurrencies, type Country } from "@shared/country";
 import { locationCatalog } from "@shared/countries/locations";
 import { err, ok } from "@shared/functional";
 import type { Department, DepartmentCode, District, DistrictCode, Province, ProvinceCode } from "@shared/location-catalog";
-import { foldedPlaceName, matchesPlaceName } from "@shared/place-name";
 import type { Result } from "@shared/result";
 
 export type { Department, DepartmentCode, District, DistrictCode, Province, ProvinceCode } from "@shared/location-catalog";
-export { matchesPlaceName };
+export { matchesPlaceName } from "@shared/place-name";
 export type AreaSelection = Readonly<{
   departmentCodes: readonly DepartmentCode[];
   provinceCodes: readonly ProvinceCode[];
@@ -91,11 +90,6 @@ export const districtPlaceNames = (place: PlaceNames & Readonly<{ districtCode: 
 export function parseDistrictCode(value: unknown): Result<DistrictCode, DistrictError> {
   const district = typeof value === "string" ? getDistrict(value) : null;
   return district ? ok(district.code) : err({ code: "INVALID_DISTRICT", message: "Select a district from the catalog" });
-}
-
-export function filterDistricts(districts: readonly District[], query: string): readonly District[] {
-  const term = foldedPlaceName(query);
-  return districts.filter(district => matchesPlaceName(district.name, term) || district.code.includes(term));
 }
 
 /** Catalog names of a district and its province and department, as stored in delivery locations. */
