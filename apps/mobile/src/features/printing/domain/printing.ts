@@ -15,6 +15,9 @@ export type RenderProfile = Readonly<{ widthPx: number; heightPx: number; dpiX: 
 export type RenderedDocument = Readonly<{ uri: string; widthPx: number; heightPx: number }>;
 export type ResolvedPrinter = Readonly<{ selection: PrinterSelection; profile: RenderProfile }>;
 export type PrintReceipt = Readonly<{ confirmation: "sdk" }>;
+/** Only authority for the name of a temporary label image: printing accepts and deletes no other. */
+export const labelImagePrefix = "yoyos-label-";
+export const labelImageName = (id: string) => `${labelImagePrefix}${id}.png`;
 export type InvalidCopiesError = Readonly<{ code: "INVALID_COPIES"; message: string }>;
 
 export function makeCopyCount(value: number): Result<CopyCount, InvalidCopiesError> {
