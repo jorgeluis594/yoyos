@@ -1,4 +1,4 @@
-import { AppState, Linking, type AppStateStatus } from "react-native";
+import { AppState, Linking, Modal, type AppStateStatus } from "react-native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { bag, poloBlackM, soldOutBag } from "../testing/sale-fixtures";
@@ -219,4 +219,169 @@ test("a camera that does not start can be retried", async () => {
   expect(view.getByText("No pudimos abrir la cámara.")).toBeOnTheScreen();
   fireEvent.press(view.getByRole("button", { name: "Reintentar" }));
   expect(view.getByTestId("scan-area")).toBeOnTheScreen();
+});
+
+const bagLookUp = () => mockLookUp.mockResolvedValue(ok({ status: "sellable", variant: bag }));
+const field = (view: ReturnType<typeof render>) => view.getByLabelText("Cantidad de Bolso tote");
+const asking = (view: ReturnType<typeof render>) => view.queryByRole("header", { name: "¿Cuántas unidades?" }) !== null;
+const press = (view: ReturnType<typeof render>, name: string) => fireEvent.press(view.getByRole("button", { name }));
+const wait = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
+/** The camera keeps seeing the code for this long. */
+async function keepInView(code: string, ms: number) {
+  for (let passed = 0; passed < ms; passed += 500) await scan(code);
+}
+/** In the sheet, which is drawn over the card with the same field. */
+const inSheet = (view: ReturnType<typeof render>) => view.getAllByLabelText("Cantidad de Bolso tote").at(-1)!;
+
+// Gaps between the reports of a label that never moved, measured on an Android emulator: the detector skips it.
+test("the gaps measured on a motionless label never add a second unit, they only ask", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await scan("SKU-1");
+  let questions = 0;
+  for (const gap of [2_098, 1_750, 1_638, 2_780, 2_167, 4_367, 4_167, 3_233, 2_639, 2_709]) {
+    await wait(gap - 100);
+    await scan("SKU-1");
+    if (view.queryByRole("button", { name: "Cancelar" })) {
+      questions += 1;
+      press(view, "Cancelar");
+    }
+  }
+  expect(sale().lines.map((line) => line.quantity)).toEqual([1]);
+  expect(questions).toBeGreaterThan(0);
+});
+
+test("a code held for more than 2.5 seconds asks the quantity, and cancelling keeps it", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await keepInView("SKU-1", 2_500);
+  expect(asking(view)).toBe(false);
+  mockHaptics.mockClear();
+  await keepInView("SKU-1", 1_000);
+  expect(asking(view)).toBe(true);
+  expect(mockHaptics.mock.calls).toEqual([["success"]]);
+  expect(inSheet(view).props.value).toBe("1");
+  fireEvent.changeText(inSheet(view), "4");
+  press(view, "Cancelar");
+  expect(sale().lines[0]?.quantity).toBe(1);
+  // The label never left: it does not ask again.
+  await keepInView("SKU-1", 8_000);
+  expect(asking(view)).toBe(false);
+  expect(mockLookUp).toHaveBeenCalledTimes(1);
+});
+
+test("back closes the question and keeps the quantity", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await keepInView("SKU-1", 3_500);
+  act(() => view.UNSAFE_getByType(Modal).props.onRequestClose());
+  expect(asking(view)).toBe(false);
+  expect(sale().lines[0]?.quantity).toBe(1);
+});
+
+test("confirming sets the quantity, and 0 takes the product out until it is chosen again", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await keepInView("SKU-1", 3_500);
+  fireEvent.changeText(inSheet(view), "");
+  expect(view.getByRole("button", { name: "Confirmar" })).toBeDisabled();
+  fireEvent.changeText(inSheet(view), "3");
+  press(view, "Confirmar");
+  expect(asking(view)).toBe(false);
+  expect(sale().lines[0]?.quantity).toBe(3);
+  expect(field(view).props.value).toBe("3");
+
+  await wait(3_000);
+  await scan("SKU-1");
+  expect(inSheet(view).props.value).toBe("3");
+  fireEvent.changeText(inSheet(view), "0");
+  press(view, "Confirmar");
+  expect(sale().lines).toHaveLength(0);
+
+  await wait(3_000);
+  await scan("SKU-1");
+  expect(inSheet(view).props.value).toBe("0");
+  expect(sale().lines).toHaveLength(0);
+  fireEvent.changeText(inSheet(view), "2");
+  press(view, "Confirmar");
+  expect(sale().lines.map((line) => line.quantity)).toEqual([2]);
+});
+
+test("while the question is open the camera adds nothing, and afterwards another code is added", async () => {
+  mockLookUp.mockImplementation(async ({ code }: { code: string }) => ok({ status: "sellable", variant: code === "SKU-3" ? poloBlackM : bag }));
+  const view = await openCamera();
+  await keepInView("SKU-1", 3_500);
+  await keepInView("SKU-3", 1_000);
+  expect(mockLookUp).toHaveBeenCalledTimes(1);
+  expect(sale().lines).toHaveLength(1);
+  press(view, "Cancelar");
+  await scan("SKU-3");
+  expect(sale().lines.map((line) => [line.variant.variantId, line.quantity])).toEqual([[poloBlackM.variantId, 1], [bag.variantId, 1]]);
+});
+
+test("the same product by another code asks, also after the camera is opened again", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await scan("SKU-1");
+  view.rerender(tree(false));
+  view.rerender(tree(true));
+  await act(async () => {});
+  fireEvent(view.getByTestId("scan-area"), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 600 } } });
+  await scan("https://yoyos.example/label");
+  expect(asking(view)).toBe(true);
+  expect(sale().lines[0]?.quantity).toBe(1);
+});
+
+test("a new sale starts clean", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await scan("SKU-1");
+  act(() => sale().emptySale());
+  await wait(3_000);
+  await scan("SKU-1");
+  expect(asking(view)).toBe(false);
+  expect(sale().lines.map((line) => line.quantity)).toEqual([1]);
+});
+
+test("a product added by tapping gets its unit on its first read", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  act(() => sale().pick(bag));
+  await scan("SKU-1");
+  expect(asking(view)).toBe(false);
+  expect(sale().lines[0]?.quantity).toBe(2);
+});
+
+test("the question says when there are not enough units", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await keepInView("SKU-1", 3_500);
+  expect(view.queryByText("Solo hay 5 disponibles.")).toBeNull();
+  fireEvent.changeText(inSheet(view), "6");
+  expect(view.getByText("Solo hay 5 disponibles.")).toBeOnTheScreen();
+});
+
+test("a code whose read added nothing asks nothing when it stays", async () => {
+  mockLookUp.mockResolvedValue(ok({ status: "sellable", variant: soldOutBag }));
+  const view = await openCamera();
+  await keepInView("SKU-2", 8_000);
+  expect(asking(view)).toBe(false);
+  expect(mockHaptics.mock.calls).toEqual([["error"]]);
+  await wait(3_000);
+  await scan("SKU-2");
+  expect(mockLookUp).toHaveBeenCalledTimes(2);
+});
+
+test("a repeated read resolved after the camera closed changes nothing and the sale says to review it", async () => {
+  bagLookUp();
+  const view = await openCamera();
+  await scan("SKU-1");
+  let answer: (value: unknown) => void = () => {};
+  mockLookUp.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await wait(3_000);
+  await scan("SKU-1");
+  view.rerender(tree(false));
+  await act(async () => answer(ok({ status: "sellable", variant: bag })));
+  expect(sale().lines[0]?.quantity).toBe(1);
+  expect(sale().notices).toEqual(["Revisa la cantidad de Bolso tote."]);
 });

@@ -155,14 +155,34 @@ function useSale() {
   // A new read or tap clears what was said, unless an earlier read is still being looked up.
   const clearNotices = () => { if (livePending.current === 0) setNotices([]); };
 
-  const addRead = (variant: SaleVariant): ReadOutcome => {
+  /** Why one more unit of a variant does not enter the sale, if it does not. */
+  const keptOut = (variant: SaleVariant): Exclude<ReadOutcome, "added"> | null => {
     // The total already shown in the charge never changes.
     if (liveCharge.current === "open") return "charging";
     if (variant.available <= 0) return "sold_out";
     const limit = limitReached(liveLines.current, variant.variantId);
-    if (limit) return limit === "lines" ? "max_lines" : "max_quantity";
+    return limit && (limit === "lines" ? "max_lines" : "max_quantity");
+  };
+  const addRead = (variant: SaleVariant): ReadOutcome => {
+    const refused = keptOut(variant);
+    if (refused) return refused;
     dispatch({ type: "add", variant });
     return "added";
+  };
+  const lineOf = (variantId: string) => liveLines.current.find((line) => line.variant.variantId === variantId);
+  /** The quantity chosen for a product, which may have left the sale meanwhile; 0 takes it out. */
+  const setQuantity = (variant: SaleVariant, quantity: number) => {
+    const { variantId } = variant;
+    if (quantity === 0) return dispatch({ type: "remove", variantId });
+    if (!lineOf(variantId)) dispatch({ type: "add", variant });
+    dispatch({ type: "quantity", variantId, quantity });
+  };
+  /** What the camera added to this sale, by the code read: reading one of these products again never adds by itself. */
+  const read = useRef(new Map<string, SaleVariant>());
+  const scans = {
+    keep: (code: string, variant: SaleVariant) => { read.current.set(code, variant); },
+    of: (code: string) => read.current.get(code),
+    has: (variantId: string) => [...read.current.values()].some((variant) => variant.variantId === variantId),
   };
   /** A sale emptied with reads in flight leaves them behind. */
   const saleNumber = useRef(0);
@@ -196,6 +216,7 @@ function useSale() {
   /** The next sale starts empty, for «Público general», the person charging and the remembered branch. */
   const emptySale = () => {
     saleNumber.current += 1;
+    read.current.clear();
     setCharge("idle");
     setPending(0);
     setLines([]);
@@ -241,7 +262,7 @@ function useSale() {
     voucherOptions: options.voucherOptions, vouchersFailed: options.voucherOptions === null && optionsAnswered,
     reloadOptions: () => { void loadOptions(branchId); }, methods, saleBranch, branchId,
     catalog, text, setText, category, setCategory, setVisible,
-    notices, pending, beginRead, addRead, endRead, charge, requestCharge, closeCharge, emptySale,
+    notices, pending, beginRead, addRead, endRead, keptOut, lineOf, setQuantity, scans, charge, requestCharge, closeCharge, emptySale,
   };
 }
 

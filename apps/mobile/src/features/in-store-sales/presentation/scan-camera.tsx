@@ -16,8 +16,11 @@ function frameIn({ width, height }: LayoutRectangle): Box {
   return { origin: { x: (width - size.width) / 2, y: (height - size.height) / 2 }, size };
 }
 
-/** The camera with its frame. It reports each code that counts, once for each time it comes into the frame. */
-export function ScanCamera({ onRead, onFail }: Readonly<{ onRead: (scanned: ScannedCode) => void; onFail: () => void }>) {
+/**
+ * The camera with its frame. It reports each code that counts, once for each time it comes into the frame, and once more, as `held`,
+ * one that stays. While `covered` it reports nothing.
+ */
+export function ScanCamera({ covered, onRead, onFail }: Readonly<{ covered: boolean; onRead: (scanned: ScannedCode, held: boolean) => void; onFail: () => void }>) {
   const { t } = useTranslation();
   const [area, setArea] = useState<LayoutRectangle | null>(null);
   const frame = area ? frameIn(area) : null;
@@ -26,8 +29,8 @@ export function ScanCamera({ onRead, onFail }: Readonly<{ onRead: (scanned: Scan
   const seen = useRef(emptyFrame);
   const types = useRef(new Map<string, string>());
   const ticking = useRef<ReturnType<typeof setInterval> | null>(null);
-  const latest = useRef({ onRead, frame });
-  useEffect(() => { latest.current = { onRead, frame }; });
+  const latest = useRef({ onRead, frame, covered });
+  useEffect(() => { latest.current = { onRead, frame, covered }; });
 
   const stop = useCallback(() => {
     if (ticking.current !== null) clearInterval(ticking.current);
@@ -36,12 +39,15 @@ export function ScanCamera({ onRead, onFail }: Readonly<{ onRead: (scanned: Scan
   useEffect(() => stop, [stop]);
 
   const step = useCallback(function step(event: FrameEvent): void {
-    const { state, read } = frameStep(seen.current, event);
+    const { state, read, held } = frameStep(seen.current, event);
     seen.current = state;
     setSeveral(state.several);
     if (state.seen.length === 0) stop();
-    else if (ticking.current === null) ticking.current = setInterval(() => step({ type: "tick", at: Date.now() }), tickMs);
-    if (read !== null) latest.current.onRead({ code: read, type: types.current.get(read)! });
+    else if (ticking.current === null) {
+      ticking.current = setInterval(() => step(latest.current.covered ? { type: "covered", code: null, at: Date.now() } : { type: "tick", at: Date.now() }), tickMs);
+    }
+    if (read !== null) latest.current.onRead({ code: read, type: types.current.get(read)! }, false);
+    if (held !== null) latest.current.onRead({ code: held, type: types.current.get(held)! }, true);
   }, [stop]);
 
   const scanned = useCallback(({ data, raw, type, bounds }: Omit<BarcodeScanningResult, "bounds"> & Readonly<{ data: string; raw?: string; type: string; bounds?: Box }>) => {
@@ -50,7 +56,7 @@ export function ScanCamera({ onRead, onFail }: Readonly<{ onRead: (scanned: Scan
     if (!shown || (bounds && !insideFrame(bounds, shown))) return;
     const code = codeOf({ data, raw });
     types.current.set(code, type);
-    step({ type: "seen", code, at: Date.now() });
+    step({ type: latest.current.covered ? "covered" : "seen", code, at: Date.now() });
   }, [step]);
 
   return <View testID="scan-area" style={styles.area} onLayout={(event) => setArea(event.nativeEvent.layout)}>

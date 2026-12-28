@@ -5,19 +5,22 @@ function camera() {
   let state: FrameState = emptyFrame;
   let now = 0;
   const reads: string[] = [];
+  const held: string[] = [];
+  let covered = false;
   const step = (event: FrameEvent) => {
     const next = frameStep(state, event);
     state = next.state;
     if (next.read !== null) reads.push(next.read);
+    if (next.held !== null) held.push(next.held);
   };
   const run = (ms: number, ...codes: string[]) => {
     for (const end = now + ms; now < end;) {
       now += 100;
-      for (const code of codes) step({ type: "seen", code, at: now });
-      step({ type: "tick", at: now });
+      for (const code of codes) step({ type: covered ? "covered" : "seen", code, at: now });
+      step(covered ? { type: "covered", code: null, at: now } : { type: "tick", at: now });
     }
   };
-  return { run, reads, several: () => state.several };
+  return { run, reads, held, several: () => state.several, cover: (value: boolean) => { covered = value; } };
 }
 
 test("a code in view for ten seconds counts once", () => {
@@ -39,18 +42,25 @@ test("a code held still, reported only every half second, counts once", () => {
   expect(reads).toEqual(["A"]);
 });
 
-// Gaps between the reports of a label that never moved, measured on an Android emulator: the detector skips it.
-test("the gaps measured on a motionless label do not count it again", () => {
-  const { run, reads } = camera();
-  run(500, "A");
-  for (const gap of [2_098, 1_750, 1_638, 1_602, 1_433]) {
-    run(Math.ceil(gap / 100) * 100 - 100);
-    run(200, "A");
-  }
+test("a code still seen 2.5 seconds after its read is held, only once", () => {
+  const { run, reads, held } = camera();
+  run(2_800, "A");
+  expect(held).toEqual([]);
+  run(200, "A");
+  expect(held).toEqual(["A"]);
+  run(9_000, "A");
   expect(reads).toEqual(["A"]);
+  expect(held).toEqual(["A"]);
 });
 
-test("a code out of view for more than 2.5 seconds counts again", () => {
+test("a code that leaves before 2.5 seconds is not held", () => {
+  const { run, held } = camera();
+  run(1_000, "A");
+  run(5_000);
+  expect(held).toEqual([]);
+});
+
+test("a code out of view for more than 2.5 seconds is read again", () => {
   const { run, reads } = camera();
   run(500, "A");
   run(2_400);
@@ -59,6 +69,21 @@ test("a code out of view for more than 2.5 seconds counts again", () => {
   run(2_600);
   run(500, "A");
   expect(reads).toEqual(["A", "A"]);
+});
+
+test("while covered nothing is read, and the code that stayed does not ask again", () => {
+  const { run, reads, held, cover } = camera();
+  run(500, "A");
+  cover(true);
+  run(6_000, "A");
+  run(1_000, "B");
+  cover(false);
+  run(6_000, "A");
+  expect(reads).toEqual(["A"]);
+  expect(held).toEqual([]);
+  run(3_000);
+  run(500, "B");
+  expect(reads).toEqual(["A", "B"]);
 });
 
 test("two codes read at the same moment count none until only one is read", () => {

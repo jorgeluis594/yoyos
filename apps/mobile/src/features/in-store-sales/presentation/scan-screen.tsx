@@ -16,6 +16,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { useMoney } from "@mobile/features/in-store-sales/presentation/money";
 import { useInStoreSale } from "@mobile/features/in-store-sales/presentation/sale-provider";
 import { ScanCamera } from "@mobile/features/in-store-sales/presentation/scan-camera";
+import { QuantitySheet } from "@mobile/features/in-store-sales/presentation/quantity-sheet";
 import { ScanCard } from "@mobile/features/in-store-sales/presentation/scan-card";
 import { useScannedReads } from "@mobile/features/in-store-sales/presentation/use-scanned-reads";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -27,7 +28,7 @@ export function ScanScreen() {
   const router = useRouter();
   const money = useMoney();
   const { lines, total } = useInStoreSale();
-  const { read, last } = useScannedReads();
+  const { read, last, question, answer, dismiss } = useScannedReads();
   const [permission, requestPermission, readPermission] = useCameraPermissions();
   const focused = useIsFocused();
   const [active, setActive] = useState(true);
@@ -53,7 +54,7 @@ export function ScanScreen() {
         : <Button onPress={() => void Linking.openSettings()}>{t("inStoreScan.settings")}</Button>} />;
     }
     if (failed) return <ScreenState status="error" title={t("inStoreScan.cameraFailed")} onRetry={() => setFailed(false)} />;
-    return focused && active ? <ScanCamera onRead={read} onFail={() => setFailed(true)} /> : null;
+    return focused && active ? <ScanCamera covered={question !== null} onRead={read} onFail={() => setFailed(true)} /> : null;
   };
 
   return <ThemedView style={styles.flex}><SafeAreaView style={styles.flex} edges={["top", "left", "right", "bottom"]}>
@@ -77,6 +78,7 @@ export function ScanScreen() {
         </View>
       </View>
     </KeyboardAvoidingView>
+    {question ? <QuantitySheet key={question.variantId} variant={question} onConfirm={answer} onClose={dismiss} /> : null}
   </SafeAreaView></ThemedView>;
 }
 

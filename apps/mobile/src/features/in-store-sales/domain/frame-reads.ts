@@ -1,36 +1,63 @@
-/** Which code of the frame counts. The camera reports the codes it sees on almost every image; this turns that into reads. */
+/**
+ * Which code of the frame counts. The camera reports the codes it sees on almost every image; this turns that into reads, and says
+ * when a code that was read is still there.
+ */
 
 /** Adjustable: how long a code must be the only one seen before it counts. */
 export const confirmAfterMs = 250;
 /**
- * Adjustable: how long without being seen before a code is out of the frame, and counts again. The detector can skip a motionless
- * label: gaps of up to 4.4 s were seen on an emulator, longer than this (docs/cash-register.md, «Scanning with the camera»).
+ * Adjustable: how long after its read a code that is still seen asks for the quantity of its product. It is also how long a code must
+ * go unseen to be out of the frame and be read again. The detector can skip a motionless label for longer than this (gaps of up to
+ * 4.4 s were seen on an emulator), so a read is never enough to add a second unit (docs/cash-register.md, «Scanning with the camera»).
  */
-export const outOfFrameMs = 2_500;
+export const askQuantityAfterMs = 2_500;
 
-type SeenCode = Readonly<{ code: string; /** `Infinity` until it is reported again after being seen with another one. */ firstAt: number; lastAt: number; counted: boolean }>;
+type SeenCode = Readonly<{
+  code: string;
+  /** `Infinity` until it is reported again after being seen with another one. */
+  firstAt: number;
+  lastAt: number;
+  readAt: number | null;
+  /** It does not ask again until it has been out of the frame. */
+  asked: boolean;
+}>;
 export type FrameState = Readonly<{ seen: readonly SeenCode[]; several: boolean }>;
-export type FrameEvent = Readonly<{ type: "seen"; code: string; at: number }> | Readonly<{ type: "tick"; at: number }>;
+/** `covered` takes the place of the others while a question is over the camera: what it sees then is ignored. */
+export type FrameEvent = Readonly<{ type: "seen"; code: string; at: number }> | Readonly<{ type: "tick"; at: number }>
+  | Readonly<{ type: "covered"; code: string | null; at: number }>;
 
 export const emptyFrame: FrameState = { seen: [], several: false };
 
-/** `read` is the code that counts now, once for each time it comes into the frame. */
-export function frameStep(state: FrameState, event: FrameEvent): Readonly<{ state: FrameState; read: string | null }> {
+/**
+ * `read` is the code that counts now, once for each time it comes into the frame. `held` is one still seen `askQuantityAfterMs`
+ * after its read, also once.
+ */
+export function frameStep(state: FrameState, event: FrameEvent): Readonly<{ state: FrameState; read: string | null; held: string | null }> {
   const { at } = event;
-  let seen = state.seen.filter((item) => at - item.lastAt <= outOfFrameMs);
+  let seen = state.seen.filter((item) => at - item.lastAt <= askQuantityAfterMs);
+  if (event.type === "covered") {
+    // What was already read is followed, so a label that stays does not ask again; the rest starts over when uncovered.
+    seen = seen.filter((item) => item.readAt !== null).map((item) => ({ ...item, asked: true, lastAt: item.code === event.code ? at : item.lastAt }));
+    return { state: { seen, several: false }, read: null, held: null };
+  }
   if (event.type === "seen") {
     const before = seen.find((item) => item.code === event.code);
-    const next = { code: event.code, firstAt: before && before.firstAt !== Infinity ? before.firstAt : at, lastAt: at, counted: before?.counted ?? false };
+    const next = { code: event.code, firstAt: before && before.firstAt !== Infinity ? before.firstAt : at, lastAt: at,
+      readAt: before?.readAt ?? null, asked: before?.asked ?? false };
     seen = before ? seen.map((item) => item === before ? next : item) : [...seen, next];
   }
   const current = seen.filter((item) => at - item.lastAt < confirmAfterMs);
   // A report that finds another code in view starts the confirmation of both again.
   const together = event.type === "seen" && current.length > 1;
-  if (together) seen = seen.map((item) => current.includes(item) && !item.counted ? { ...item, firstAt: Infinity } : item);
+  if (together) seen = seen.map((item) => current.includes(item) && item.readAt === null ? { ...item, firstAt: Infinity } : item);
   const several = together || (state.several && current.length > 1);
-  const due = several ? undefined : seen.find((item) => !item.counted && at - item.firstAt >= confirmAfterMs);
-  if (due) seen = seen.map((item) => item === due ? { ...item, counted: true } : item);
-  return { state: { seen, several }, read: due?.code ?? null };
+  const due = several ? undefined : seen.find((item) => item.readAt === null && at - item.firstAt >= confirmAfterMs);
+  if (due) seen = seen.map((item) => item === due ? { ...item, readAt: at } : item);
+  // Only a report asks: a code that left does not ask by the clock alone.
+  const still = several || event.type !== "seen" ? undefined
+    : seen.find((item) => item.code === event.code && !item.asked && item.readAt !== null && at - item.readAt > askQuantityAfterMs);
+  if (still) seen = seen.map((item) => item === still ? { ...item, asked: true } : item);
+  return { state: { seen, several }, read: due?.code ?? null, held: still?.code ?? null };
 }
 
 /** Android's `data` is formatted for people, so the raw value comes first; it sends the text `null` when there is none. */

@@ -8,7 +8,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 /** A sheet from the bottom with its title; back and a tap outside close it. */
-export function Sheet({ title, onClose, children }: Readonly<{ title: string; onClose: () => void; children: ReactNode }>) {
+export function Sheet({ title, closeLabel, onClose, children }: Readonly<{ title: string; closeLabel?: string; onClose: () => void; children: ReactNode }>) {
   const { t } = useTranslation();
   const theme = useTheme();
   return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
@@ -17,7 +17,7 @@ export function Sheet({ title, onClose, children }: Readonly<{ title: string; on
       <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
         <View style={styles.header}>
           <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{title}</ThemedText>
-          <Button variant="ghost" onPress={onClose}>{t("inStoreSale.close")}</Button>
+          <Button variant="ghost" onPress={onClose}>{closeLabel ?? t("inStoreSale.close")}</Button>
         </View>
         {children}
       </SafeAreaView>
