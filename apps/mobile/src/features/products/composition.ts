@@ -14,8 +14,9 @@ export const variants = createVariantOperations(api);
 export const productPrinting = createProductPrintingOperations({
   loadProduct: products.loadProduct,
   renderProductLabel,
-  printDocument: async (request, execution) => {
-    const reserved = await printing.withPrinter((session) => session.printDocument(request, execution));
+  phonePrinter: printing.phonePrinter,
+  printDocument: async (target, request, execution) => {
+    const reserved = await printing.withPrinter(target, (session) => session.printDocument(request, execution));
     return reserved.success ? reserved.data : reserved;
   },
 });

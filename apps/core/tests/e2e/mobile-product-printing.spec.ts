@@ -5,7 +5,7 @@ import { productDetailResponseSchema } from "@shared/contracts/products";
 import { createProductApi } from "@mobile/features/products/infrastructure/product-api";
 import { createProductPrintingOperations, type ProductPrintingDependencies } from "@mobile/features/products/application/product-printing";
 import type { ProductId } from "@mobile/features/products/domain/product";
-import { makeCopyCount } from "@mobile/features/printing/domain/printing";
+import { makeCopyCount, type AdapterId, type PrinterId, type PrinterLocator } from "@mobile/features/printing/domain/printing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { expect, prepareVerifiedCompany, test } from "./fixtures";
 
@@ -37,14 +37,16 @@ test("mobile prepares only the core-generated variant QR and rejects foreign or 
     if (!copies.success) throw new Error("Invalid test copy count");
     let activeProducts = ownerProducts;
     const renderProductLabel = vi.fn(async () => ok({ uri: "file:///label.png", widthPx: 696, heightPx: 271 }));
-    const printDocument = vi.fn(async ({ render }: Parameters<ProductPrintingDependencies["printDocument"]>[0]) => {
+    const printer = { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" };
+    const printDocument = vi.fn(async (...[, { render }]: Parameters<ProductPrintingDependencies["printDocument"]>) => {
       await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
-      return ok({ status: "selection-required" as const });
+      return ok({ status: "completed" as const, printer, receipt: { confirmation: "sdk" as const } });
     });
-    const printing = createProductPrintingOperations({ loadProduct: (productId) => activeProducts.get(productId), renderProductLabel, printDocument });
+    const phonePrinter = async () => ok({ printer, locator: "locator" as PrinterLocator });
+    const printing = createProductPrintingOperations({ loadProduct: (productId) => activeProducts.get(productId), renderProductLabel, phonePrinter, printDocument });
     const execution = { isSessionCurrent: () => true, onStage: () => {} };
     expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution))
-      .toMatchObject({ success: true, data: { status: "selection-required" } });
+      .toMatchObject({ success: true, data: { status: "completed" } });
     const raw = await page.request.get(`/api/products/${id}`);
     expect(raw.status()).toBe(200);
     const detail = productDetailResponseSchema.parse(await raw.json());

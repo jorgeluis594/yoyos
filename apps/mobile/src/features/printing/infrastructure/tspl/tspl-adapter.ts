@@ -8,7 +8,7 @@ import type { DiscoveryProblem, PrinterAdapter, SendError } from "@mobile/featur
 import { localAddressSchema, parseLocalPrinterAddress, type LocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import type { AdapterId, LabelPaper, PrinterId, PrinterLocator, PrinterSelection, PrintReceipt } from "@mobile/features/printing/domain/printing";
 import { parseBrotherSelection } from "@mobile/features/printing/infrastructure/brother-adapter";
-import { canConnectBluetooth, requestBluetoothAccess } from "@mobile/features/printing/infrastructure/tspl/bluetooth-access";
+import { canConnectBluetooth, requestBluetoothAccess, requestBluetoothConnect } from "@mobile/features/printing/infrastructure/tspl/bluetooth-access";
 import { readLabelPixels } from "@mobile/features/printing/infrastructure/tspl/label-pixels";
 import { encodeLabelJob, modelIn, modelQuery, parseModel, parseStatus, statusQuery, type TsplModel } from "@mobile/features/printing/infrastructure/tspl/tspl-protocol";
 
@@ -65,12 +65,17 @@ export function parseTsplSelection(selection: Readonly<{ printer: Readonly<{ id:
   return parsed.success && selection.printer.id === idFor(parsed.data.connection) ? parsed.data : null;
 }
 
+/** Bluetooth addresses reached in this run of the app: some printers connect without ever showing as paired. */
+const reached = new Set<string>();
+
 /** Runs on a connection of its own, with a new id, and always closes it. */
 async function connected<T>(connection: Connection, timeoutMs: number, run: (id: string) => Promise<T>) {
   const id = randomUUID();
   try {
     const opened = await open(id, targetOf(connection), timeoutMs);
-    return opened.success ? ok(await run(id)) : opened;
+    if (!opened.success) return opened;
+    if (connection.kind === "bluetooth") reached.add(connection.address.toUpperCase());
+    return ok(await run(id));
   } finally {
     await close(id);
   }
@@ -227,6 +232,29 @@ export const tsplAdapter: PrinterAdapter = {
     const asked = await connected(connection, timeouts.pairing, async (id) => model ? null : askModel(id, queryLimit));
     if (asked.success) return withModel(asked.data);
     return asked.error.code === "PERMISSION_DENIED" ? denied() : err({ code: "BLUETOOTH_CONNECTION_FAILED", message: asked.error.message });
+  },
+  canConnect(selection) {
+    const connection = parseTsplSelection(selection)?.connection;
+    return connection?.kind === "network" || (connection?.kind === "bluetooth" && Platform.OS === "android");
+  },
+  async connect(selection, onPairing) {
+    const connection = parseTsplSelection(selection)?.connection;
+    // A network printer needs nothing, and a bad selection is told by the label itself.
+    if (connection?.kind !== "bluetooth") return ok(undefined);
+    const denied = () => err({ code: "BLUETOOTH_PERMISSION_DENIED" as const, message: "Bluetooth permission was denied" });
+    if (!(await requestBluetoothConnect())) return denied();
+    const paired = await scanBluetooth({ durationMs: 0 });
+    if (!paired.success) {
+      if (paired.error.code === "BLUETOOTH_OFF") return err({ code: "BLUETOOTH_OFF", message: paired.error.message });
+      // Any other failure to read the list leaves the label's own connection to decide.
+      return paired.error.code === "PERMISSION_DENIED" ? denied() : ok(undefined);
+    }
+    const address = connection.address.toUpperCase();
+    if (reached.has(address) || paired.data.some((device) => device.address.toUpperCase() === address)) return ok(undefined);
+    onPairing();
+    // Opening makes Android show its pairing dialog.
+    const opened = await connected(connection, timeouts.pairing, async () => undefined);
+    return opened.success ? ok(undefined) : err({ code: "BLUETOOTH_PAIRING_FAILED", message: opened.error.message });
   },
   async resolve(selection, purpose) {
     if (!parseTsplSelection(selection)) return err({ code: "PRINTER_IDENTITY_MISMATCH", message: "Saved printer identity is invalid" });

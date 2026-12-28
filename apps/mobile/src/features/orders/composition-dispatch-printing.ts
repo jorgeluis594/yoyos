@@ -5,6 +5,7 @@ import { createDispatchLabelFit, renderDispatchLabel } from "@mobile/features/or
 export const dispatchPrinting = {
   /** Fresh read of the configured sender on every call; a failure is never replaced by the company name. */
   readSender: orders.getDispatchSender,
+  phonePrinter: printing.phonePrinter,
   reserve: printing.withPrinter,
   render: renderDispatchLabel,
   createFit: createDispatchLabelFit,
