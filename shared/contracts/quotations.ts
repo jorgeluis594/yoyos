@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { moneySchema } from "@shared/contracts/money";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
-import { deliveryDistrictSchema } from "@shared/contracts/location";
+import { deliveryDistrictSchema, districtCodeSchema } from "@shared/contracts/location";
 import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
 import { agencyLevelSchema, offeredDispatchSchema } from "@shared/contracts/delivery-dispatch";
 import { locationCountry } from "@shared/locations";
@@ -17,7 +17,7 @@ export const createQuotationRequestSchema = z.strictObject({
   }),
 });
 export const quotationDestinationSchema = z.strictObject({
-  country: z.literal(locationCountry), districtCode: z.string().regex(/^\d{6}$/),
+  country: z.literal(locationCountry), districtCode: districtCodeSchema,
   address: z.string().min(1).max(500).nullable(), instructions: z.string().min(1).max(1000).nullable(),
 });
 const ratePriceSchema = moneySchema.extend({ amount: z.number().finite().min(0).max(9999999999999.99).multipleOf(0.01) });
