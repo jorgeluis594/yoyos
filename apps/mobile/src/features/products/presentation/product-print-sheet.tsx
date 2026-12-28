@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
@@ -10,7 +10,7 @@ import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@mobile/components/ui/field";
 import { ThemedText } from "@mobile/components/themed-text";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { makeCopyCount, type CopyCount } from "@mobile/features/printing/composition";
+import { makeCopyCount, type CopyCount, type ProductPrinterChoice } from "@mobile/features/printing/composition";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import type { Product, VariantId } from "@mobile/features/products/domain/product";
@@ -42,11 +42,8 @@ export function ProductPrintSheet({ visible, product, initialVariantId, unsavedC
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const { showPrinterPicker, printer, paperFor } = usePrint();
-  // Product labels have their own size, which only some printers have.
+  // Product labels print from Android only.
   const android = Platform.OS === "android";
-  const incompatible = android && !!printer && !paperFor("product");
-  const printerName = printer ? printerSummary(printer) : null;
   const single = product.variants.length === 1 ? product.variants[0] : undefined;
   const [variantId, setVariantId] = useState<VariantId | null>(single?.id ?? initialVariantId ?? null);
   const [copies, setCopies] = useState("1");
@@ -99,21 +96,46 @@ export function ProductPrintSheet({ visible, product, initialVariantId, unsavedC
               accessibilityLabel={t('labelCopies')} decreaseLabel={t('decreaseCopies')} increaseLabel={t('increaseCopies')} />
             {copiesError ? <FieldError>{copiesError}</FieldError> : null}
           </Field>
-          {android ? <View style={[styles.printer, { borderColor: theme.border }]}>
-            <View style={styles.optionText}>
-              <ThemedText type="small" themeColor="textSecondary">{t('printer')}</ThemedText>
-              <ThemedText type="small" style={styles.heading}>{printerName ?? t('noPrinterSelected')}</ThemedText>
-              {incompatible ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.warning }}>{t('printerLabelNeedsBrother')}</ThemedText> : null}
-            </View>
-            <Button variant="secondary" onPress={showPrinterPicker}>{printerName ? t('changePrinter') : t('choosePrinterAction')}</Button>
-          </View> : <ThemedText type="small" themeColor="textSecondary">{t('printerLabelNeedsBrotherAndroid')}</ThemedText>}
+          {android ? <SheetPrinter open={visible} />
+            : <ThemedText type="small" themeColor="textSecondary">{t('printerLabelNeedsBrotherAndroid')}</ThemedText>}
         </ScrollView>
         <View style={styles.actions}>
-          <Button onPress={print} disabled={!variantId || !android || incompatible}>{t('print')}</Button>
+          <Button onPress={print} disabled={!variantId || !android}>{t('print')}</Button>
         </View>
       </SafeAreaView>
     </View>
   </Modal>;
+}
+
+/** Which printer the label would come out on; only the phone's can be changed from here. */
+function SheetPrinter({ open }: Readonly<{ open: boolean }>) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const { chooseProductPrinter, showPrinterPicker, describe, phoneChooser } = usePrint();
+  const [choice, setChoice] = useState<ProductPrinterChoice | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const phonePrinter = phoneChooser.known;
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void chooseProductPrinter().then((chosen) => { if (current) setChoice(chosen); });
+    return () => { current = false; setChoice(null); };
+  }, [open, chooseProductPrinter, phonePrinter, attempt]);
+
+  const target = choice?.success ? choice.data : null;
+  const description = target ? describe(target.selection) : null;
+  const unread = choice?.success === false && choice.error.code === "STORE_PRINTER_UNREADABLE";
+  const name = description ? printerSummary(description) : null;
+  return <View style={[styles.printer, { borderColor: theme.border }]}>
+    <View style={styles.optionText}>
+      <ThemedText type="small" themeColor="textSecondary">{t(target?.source === "store" ? 'storePrinter' : 'printer')}</ThemedText>
+      {unread ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.warning }}>{t('storePrinterUnreadable')}</ThemedText>
+        : <ThemedText type="small" style={styles.heading}>{choice === null ? t('storePrinterReading') : name ?? t('noPrinterSelected')}</ThemedText>}
+    </View>
+    {unread ? <Button variant="secondary" onPress={() => setAttempt((count) => count + 1)}>{t('retry')}</Button>
+      : choice === null || target?.source === "store" ? null
+        : <Button variant="secondary" onPress={showPrinterPicker}>{name ? t('changePrinter') : t('choosePrinterAction')}</Button>}
+  </View>;
 }
 
 const styles = StyleSheet.create({

@@ -1,5 +1,5 @@
 import "@mobile/i18n";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { ProductPrintSheet } from "@mobile/features/products/presentation/product-print-sheet";
 import type { OptionId, OptionValueId, Product, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
@@ -7,8 +7,14 @@ import type { OptionId, OptionValueId, Product, VariantId, VariantQrCode } from 
 jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/products/composition", () => ({ productPrinting: {} }));
-let mockPaper: object | null = {};
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ showPrinterPicker: jest.fn(), paperFor: () => mockPaper, printer: { model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" } }) }));
+const brother = { printer: { id: "serial:1", adapterId: "brother", displayName: "Brother", model: "QL-810W" }, locator: "l" };
+const mockChoose = jest.fn();
+const mockShowPicker = jest.fn();
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({
+  showPrinterPicker: mockShowPicker, chooseProductPrinter: mockChoose, phoneChooser: { known: null },
+  describe: () => ({ model: "Brother QL-810W", connection: { kind: "wifi", address: "192.168.1.40" }, completion: "printed" }),
+}) }));
+const chooses = (data: object | null) => mockChoose.mockResolvedValue({ success: true, data });
 
 const talla = "talla" as OptionId;
 const sizes = { S: "s" as OptionValueId, L: "l" as OptionValueId };
@@ -22,10 +28,10 @@ const product: Product = { id: "p" as Product["id"], name: "Polo", currency: "PE
 
 const originalPlatform = Platform.OS;
 // Product labels print from Android only.
-beforeEach(() => { Platform.OS = "android"; mockPaper = {}; });
+beforeEach(() => { Platform.OS = "android"; jest.clearAllMocks(); chooses({ source: "phone", selection: brother }); });
 afterEach(() => { Platform.OS = originalPlatform; });
 
-test("opened from a variant preselects it and lists inactive ones marked", () => {
+test("opened from a variant preselects it and lists inactive ones marked", async () => {
   const onPrint = jest.fn();
   render(<ProductPrintSheet visible product={product} initialVariantId={"v2" as VariantId} unsavedChanges={false} onClose={jest.fn()} onPrint={onPrint} />);
   expect(screen.getByRole("radio", { name: "L · Desactivada" }).props.accessibilityState.checked).toBe(true);
@@ -33,26 +39,54 @@ test("opened from a variant preselects it and lists inactive ones marked", () =>
   expect(screen.getByText("Desactivada")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Imprimir" }));
   expect(onPrint).toHaveBeenCalledWith("v2", 1);
+  await act(async () => {});
 });
 
-test("without a preselected variant nothing is chosen until the seller picks one", () => {
+test("without a preselected variant nothing is chosen until the seller picks one", async () => {
   render(<ProductPrintSheet visible product={product} unsavedChanges={false} onClose={jest.fn()} onPrint={jest.fn()} />);
   expect(screen.getByRole("button", { name: "Imprimir" }).props.accessibilityState.disabled).toBe(true);
+  await act(async () => {});
 });
 
-test("the product sheet disables Imprimir with a new printer and on iPhone", () => {
-  const sheet = <ProductPrintSheet visible product={product} initialVariantId={"v1" as VariantId} unsavedChanges={false} onClose={jest.fn()} onPrint={jest.fn()} />;
-  const printDisabled = () => screen.getByRole("button", { name: "Imprimir" }).props.accessibilityState.disabled;
-  mockPaper = null;
+const sheet = <ProductPrintSheet visible product={product} initialVariantId={"v1" as VariantId} unsavedChanges={false} onClose={jest.fn()} onPrint={jest.fn()} />;
+const printDisabled = () => screen.getByRole("button", { name: "Imprimir" }).props.accessibilityState.disabled;
+
+test("uses the store's printer when it can print product labels, without offering to change it", async () => {
+  chooses({ source: "store", branchId: null, selection: brother });
+  render(sheet);
+  expect(await screen.findByText("Impresora de la tienda")).toBeTruthy();
+  expect(screen.getByText("Brother QL-810W · 192.168.1.40")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Cambiar" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Elegir impresora" })).toBeNull();
+});
+
+test("the phone's printer can be changed, and chosen when there is none", async () => {
   const view = render(sheet);
-  expect(screen.getByText("Esta etiqueta necesita la Brother QL-810W.")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Cambiar" })).toBeTruthy();
-  expect(printDisabled()).toBe(true);
+  fireEvent.press(await screen.findByRole("button", { name: "Cambiar" }));
+  expect(mockShowPicker).toHaveBeenCalled();
   view.unmount();
 
+  chooses(null);
+  render(sheet);
+  expect(await screen.findByRole("button", { name: "Elegir impresora" })).toBeTruthy();
+  expect(screen.getByText("Sin impresora elegida")).toBeTruthy();
+});
+
+test("without a Brother on the phone and with the store unread, offers Reintentar and no chooser", async () => {
+  mockChoose.mockResolvedValue({ success: false, error: { code: "STORE_PRINTER_UNREADABLE", message: "x" } });
+  render(sheet);
+  expect(await screen.findByText("No pudimos leer la impresora de la tienda.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Elegir impresora" })).toBeNull();
+  chooses({ source: "store", branchId: null, selection: brother });
+  fireEvent.press(screen.getByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByText("Impresora de la tienda")).toBeTruthy();
+});
+
+test("on iPhone the sheet cannot print and asks for no printer", () => {
   Platform.OS = "ios";
   render(sheet);
   expect(screen.getByText("Esta etiqueta necesita la Brother QL-810W y un teléfono Android.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Cambiar" })).toBeNull();
   expect(printDisabled()).toBe(true);
+  expect(mockChoose).not.toHaveBeenCalled();
 });
