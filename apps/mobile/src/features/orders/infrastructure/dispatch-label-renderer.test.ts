@@ -9,6 +9,7 @@ import type { DispatchLabel } from "@shared/dispatch-label/types";
 let mockSkia: typeof Skia;
 let mockPng: Uint8Array | null = null;
 const mockDeleted: string[] = [];
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("@shopify/react-native-skia", () => ({ get Skia() { return mockSkia; } }));
 // Jest gives every asset the same module; name the bold one so both weights load their own file.
 jest.mock("../../../../assets/fonts/Inter-Bold.ttf", () => "bold");

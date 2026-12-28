@@ -2,6 +2,8 @@ import { randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import { bluetoothAddressPattern, bluetoothNameMaxLength, checkLabelPrinter, type LabelPrinter } from "@shared/label-printer";
+import { parseLocalNetworkAddress } from "@shared/local-network-address";
 import type { Result } from "@shared/result";
 import { close, exchange, finish, open, scanBluetooth, scanNetwork, write, type BluetoothDevice, type LinkTarget } from "@mobile/modules/printer-link";
 import type { DiscoveryProblem, PrinterAdapter, SendError } from "@mobile/features/printing/application/contracts";
@@ -155,6 +157,24 @@ export const tsplAdapter: PrinterAdapter = {
     return { model: locator?.model ? brands[locator.model] : null, connection: locator?.connection ?? { kind: "network", address: "" }, completion: "sent" };
   },
   paperFor: (purpose) => purpose === "dispatch" ? dispatchPaper : null,
+  toLabelPrinter(selection) {
+    const locator = parseTsplSelection(selection);
+    if (!locator) return null;
+    const { connection, model } = locator;
+    if (connection.kind === "bluetooth") {
+      const address = connection.address.toUpperCase();
+      return bluetoothAddressPattern.test(address)
+        ? { adapter: "tspl", model, connection: { kind: "bluetooth", address, name: connection.name?.slice(0, bluetoothNameMaxLength) ?? null } } : null;
+    }
+    const address = parseLocalNetworkAddress(connection.address);
+    return address.success ? { adapter: "tspl", model, connection: { kind: "network", address: address.data } } : null;
+  },
+  fromLabelPrinter(printer: LabelPrinter) {
+    const { connection } = printer;
+    if (printer.adapter !== "tspl" || connection.kind === "wifi" || !checkLabelPrinter(printer).success) return null;
+    return selectionFor(connection.kind === "network" ? { kind: "network", address: connection.address }
+      : { kind: "bluetooth", address: connection.address, name: connection.name }, printer.model as TsplModel | null);
+  },
   async discover({ inUse, onUpdate }) {
     const printers = new Map<PrinterId, PrinterSelection>();
     const problems: DiscoveryProblem[] = [];

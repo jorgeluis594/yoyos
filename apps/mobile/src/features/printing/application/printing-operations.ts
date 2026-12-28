@@ -1,9 +1,10 @@
 import { err, ok } from "@shared/functional";
+import type { LabelPrinter } from "@shared/label-printer";
 import type { Result } from "@shared/result";
 import { localAddressSchema, parseLocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import { makeCopyCount } from "@mobile/features/printing/domain/printing";
 import type { LabelPaper, LabelPurpose, PrinterConnection, PrinterDescription, PrinterSelection } from "@mobile/features/printing/domain/printing";
-import type { ConnectError, FindPrinterError, PrintExecution, PrintFailure, PrintOutcome, PrinterDiscovery, PrintingDiagnostic, PrinterSession, PrintRequest, PrintTarget, PrinterAdapter, PrintingDependencies, PreferenceReadError, SelectPrinterError, SelectionResult } from "@mobile/features/printing/application/contracts";
+import type { ConnectError, FindPrinterError, PrintExecution, PrintFailure, PrintOutcome, PrinterDiscovery, PrintingDiagnostic, PrinterSession, PrintRequest, PrintTarget, PrinterAdapter, PrintingDependencies, PreferenceReadError, PrinterUsability, SelectPrinterError, SelectionResult } from "@mobile/features/printing/application/contracts";
 import { mergeDiscoveries, type AdapterDiscovery } from "@mobile/features/printing/application/discovery";
 
 const cancelled: PrintFailure = { code: "OPERATION_CANCELLED", message: "Printing session ended", outcome: "not-sent" };
@@ -17,8 +18,9 @@ const isPublic = (connection: PrinterConnection) =>
 /** The single printer reservation; a print keeps in it the printer it started with. */
 type Reservation = { printer: PrinterSelection | null };
 
-export function createPrintingOperations({ adapters, preferences, temporaryDocuments, refreshStoreAddress, reportDiagnostic }: PrintingDependencies) {
-  if (new Set(adapters.map((adapter) => adapter.id)).size !== adapters.length) throw new Error("Duplicate printer adapter ID");
+export function createPrintingOperations({ adapters, describeOnly = [], preferences, temporaryDocuments, refreshStoreAddress, reportDiagnostic }: PrintingDependencies) {
+  const known = [...adapters, ...describeOnly];
+  if (new Set(known.map((adapter) => adapter.id)).size !== known.length) throw new Error("Duplicate printer adapter ID");
   let selection: PrinterSelection | null = null;
   let loaded = false;
   let revision = 0;
@@ -30,6 +32,7 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return result;
   };
   const adapterFor = (value: PrinterSelection): PrinterAdapter | undefined => adapters.find((adapter) => adapter.id === value.printer.adapterId);
+  const describerFor = (value: PrinterSelection): PrinterAdapter | undefined => known.find((adapter) => adapter.id === value.printer.adapterId);
   const diagnostic = (entry: PrintingDiagnostic) => {
     try { reportDiagnostic(entry); } catch { /* Diagnostics cannot change a print outcome. */ }
   };
@@ -48,7 +51,7 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     try { execution.onStage(value); } catch { diagnostic({ event: "printing_observer_failed", code: "PROGRESS_OBSERVER_FAILED" }); }
   };
 
-  const loadPrinterPreference = async (): Promise<Result<PrinterSelection | null, PreferenceReadError>> => {
+  const loadPhonePrinter = async (): Promise<Result<PrinterSelection | null, PreferenceReadError>> => {
     const startedAt = revision;
     const result = await preferences.read();
     if (result.success && revision === startedAt) {
@@ -58,34 +61,33 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return result;
   };
 
-  const describe = (value: PrinterSelection): PrinterDescription | null => adapterFor(value)?.describe(value) ?? null;
-  const paperFor = (value: PrinterSelection, purpose: LabelPurpose): LabelPaper | null => adapterFor(value)?.paperFor(purpose) ?? null;
+  const describe = (value: PrinterSelection): PrinterDescription | null => describerFor(value)?.describe(value) ?? null;
+  const paperFor = (value: PrinterSelection, purpose: LabelPurpose): LabelPaper | null => describerFor(value)?.paperFor(purpose) ?? null;
+  const usability = (value: PrinterSelection): PrinterUsability => adapterFor(value)?.canConnect(value) ? "usable" : "not-on-this-phone";
+  const toLabelPrinter = (value: PrinterSelection): LabelPrinter | null => describerFor(value)?.toLabelPrinter(value) ?? null;
+  const fromLabelPrinter = (printer: LabelPrinter): PrinterSelection | null => known.find((adapter) => adapter.id === printer.adapter)?.fromLabelPrinter(printer) ?? null;
   /** The printer of this phone, as chosen in this run of the app or else as saved. */
   const phonePrinter = async (): Promise<Result<PrinterSelection | null, PreferenceReadError>> => {
     if (!loaded) {
-      const stored = await loadPrinterPreference();
+      const stored = await loadPhonePrinter();
       if (!stored.success && !loaded) return stored;
     }
     return ok(selection);
   };
-  const savedPrinter = async () => {
-    await phonePrinter();
-    return selection;
-  };
-
-  const discoverPrinters = async (onUpdate: (discovery: PrinterDiscovery) => void = () => undefined): Promise<PrinterDiscovery> => {
+  /** Searches for the printers that have paper for the purpose; `known` is the current one of whoever chooses. */
+  const discoverPrinters = async ({ purpose, known: current, onUpdate = () => undefined }: Readonly<{
+    purpose: LabelPurpose; known: PrinterSelection | null; onUpdate?: (discovery: PrinterDiscovery) => void;
+  }>): Promise<PrinterDiscovery> => {
     if (!adapters.length) return { printers: [], problems: [{ code: "PRINTING_UNAVAILABLE", message: "Printing is unavailable on this platform" }] };
-    const saved = await savedPrinter();
-    const results: AdapterDiscovery[] = adapters.map((adapter) => ({ adapter, discovery: { printers: [], problems: [] } }));
-    const merged = () => {
-      const description = saved && describe(saved);
-      return mergeDiscoveries(results, saved && description ? { selection: saved, description } : null);
-    };
+    const searching = adapters.filter((adapter) => adapter.paperFor(purpose));
+    const results: AdapterDiscovery[] = searching.map((adapter) => ({ adapter, discovery: { printers: [], problems: [] } }));
+    const description = current && describe(current);
+    const merged = () => mergeDiscoveries(results, current && description ? { selection: current, description } : null);
     const update = (index: number, discovery: PrinterDiscovery) => {
-      results[index] = { adapter: adapters[index], discovery };
+      results[index] = { adapter: searching[index], discovery };
       try { onUpdate(merged()); } catch { diagnostic({ event: "printing_observer_failed", code: "PROGRESS_OBSERVER_FAILED" }); }
     };
-    await Promise.all(adapters.map(async (adapter, index) => {
+    await Promise.all(searching.map(async (adapter, index) => {
       try {
         update(index, await adapter.discover({ inUse: reservation?.printer ?? null, onUpdate: (partial) => update(index, partial) }));
       } catch {
@@ -102,11 +104,12 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return discovery;
   };
 
-  const findPrinterAt = async ({ address, found }: Readonly<{ address: string; found: readonly PrinterSelection[] }>): Promise<Result<PrinterSelection, FindPrinterError>> => {
+  const findPrinterAt = async ({ address, found, known: current }: Readonly<{
+    address: string; found: readonly PrinterSelection[]; known: PrinterSelection | null;
+  }>): Promise<Result<PrinterSelection, FindPrinterError>> => {
     const parsed = parseLocalPrinterAddress(address);
     if (!parsed.success) return parsed;
-    const saved = await savedPrinter();
-    const taken = [...found, ...(saved ? [saved] : [])].some((candidate) => {
+    const taken = [...found, ...(current ? [current] : [])].some((candidate) => {
       const connection = describe(candidate)?.connection;
       return connection?.kind === "wifi" && connection.address === parsed.data;
     });
@@ -117,7 +120,8 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return located.busy ? err({ code: "PRINTER_BUSY", message: busyMessage }) : located.value;
   };
 
-  const selectPrinter = async (value: PrinterSelection, isCurrent: () => boolean): Promise<Result<SelectionResult, SelectPrinterError>> => {
+  /** Checks a printer the seller chose, without saving it anywhere, and returns it with its model. */
+  const prepareChoice = async (value: PrinterSelection, isCurrent: () => boolean): Promise<Result<PrinterSelection, SelectPrinterError>> => {
     const adapter = adapterFor(value);
     if (!adapter) return err({ code: "PRINTING_UNAVAILABLE", message: "Printer adapter is unavailable" });
     const validated = adapter.validateSelection(value);
@@ -130,12 +134,16 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     } else prepared = await adapter.prepare(value);
     if (!prepared.success) return prepared;
     if (!isCurrent()) return err({ code: "OPERATION_CANCELLED", message: "The choice was abandoned" });
-    const chosen = prepared.data;
+    return prepared;
+  };
+
+  /** Makes the printer the one of this phone; it works for this run of the app even when it could not be saved. */
+  const savePhonePrinter = async (chosen: PrinterSelection): Promise<SelectionResult> => {
     selection = chosen;
     loaded = true;
     revision++;
     const saved = await writePreference(chosen);
-    return ok({ selection: chosen, persistence: saved.success ? { status: "saved" } : { status: "session-only", error: saved.error } });
+    return { selection: chosen, persistence: saved.success ? { status: "saved" } : { status: "session-only", error: saved.error } };
   };
 
   /** A new address found while printing is kept where the printer came from. */
@@ -228,5 +236,8 @@ export function createPrintingOperations({ adapters, preferences, temporaryDocum
     return held.busy ? err({ code: "PRINTER_BUSY", message: busyMessage, outcome: "not-sent" }) : ok(held.value);
   };
 
-  return { loadPrinterPreference, phonePrinter, discoverPrinters, findPrinterAt, selectPrinter, withPrinter, describe, paperFor };
+  return {
+    loadPhonePrinter, phonePrinter, savePhonePrinter, discoverPrinters, findPrinterAt, prepareChoice, withPrinter,
+    describe, paperFor, usability, toLabelPrinter, fromLabelPrinter,
+  };
 }

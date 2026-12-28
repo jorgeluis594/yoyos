@@ -1,3 +1,4 @@
+import { choosePhonePrinter, findFromPhone, searchFromPhone } from "@mobile/features/printing/testing/phone-choice";
 import { PermissionsAndroid, Platform } from "react-native";
 import { ok } from "@shared/functional";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
@@ -144,10 +145,10 @@ test("the saved Bluetooth printer keeps the model it reported", async () => {
   const preferences = memory();
   const operations = operationsWith(preferences);
   mockNative.scanBluetooth.mockResolvedValue(data([device("BT Printer", "printer", "01")]));
-  const [found] = (await operations.discoverPrinters()).printers;
+  const [found] = (await searchFromPhone(operations)).printers;
   mockNative.exchange.mockResolvedValueOnce(ready()).mockResolvedValueOnce(reply("XP-420B\r\n"));
-  expect(await operations.selectPrinter(found, () => true)).toMatchObject({ success: true });
-  const again = (await operations.discoverPrinters()).printers;
+  expect(await choosePhonePrinter(operations, found, () => true)).toMatchObject({ success: true });
+  const again = (await searchFromPhone(operations)).printers;
   expect(again).toHaveLength(1);
   expect(again[0].printer.model).toBe("XP-420B");
 });
@@ -156,11 +157,11 @@ test("a TSPL printer added by address is still chosen after closing the app and 
   const preferences = memory();
   const operations = operationsWith(preferences);
   mockNative.exchange.mockResolvedValue(silence());
-  const found = await operations.findPrinterAt({ address: "192,168,1,50", found: [] });
+  const found = await findFromPhone(operations, { address: "192,168,1,50", found: [] });
   if (!found.success) throw new Error(found.error.message);
-  await operations.selectPrinter(found.data, () => true);
+  await choosePhonePrinter(operations, found.data, () => true);
   // The preference is the phone's: a new app start, whoever signs in, reads it.
-  const restarted = await operationsWith(preferences).loadPrinterPreference();
+  const restarted = await operationsWith(preferences).loadPhonePrinter();
   expect(restarted).toMatchObject({ success: true, data: { printer: { id: "tspl:network:192.168.1.50" } } });
 });
 

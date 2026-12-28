@@ -4,6 +4,7 @@ import { DispatchPrintProvider, useDispatchPrint } from "@mobile/features/orders
 import { PrintProvider } from "@mobile/features/printing/presentation/print-provider";
 
 // The review with the real chooser inside; dispatch-print-review.test.tsx replaces it with a stub.
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
@@ -13,7 +14,7 @@ jest.mock("@mobile/features/orders/composition-dispatch-printing", () => ({ disp
 } }));
 jest.mock("@mobile/features/printing/composition", () => ({
   printing: {
-    loadPrinterPreference: async () => ({ success: true, data: null }),
+    loadPhonePrinter: async () => ({ success: true, data: null }),
     discoverPrinters: async () => ({ printers: [], problems: [] }),
   },
   cleanOldPrintDocuments: async () => undefined,

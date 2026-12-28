@@ -4,6 +4,7 @@ import { Platform } from "react-native";
 import { ProductPrintSheet } from "@mobile/features/products/presentation/product-print-sheet";
 import type { OptionId, OptionValueId, Product, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
 
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/products/composition", () => ({ productPrinting: {} }));
 let mockPaper: object | null = {};

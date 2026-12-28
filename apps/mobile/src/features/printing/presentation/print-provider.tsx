@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { Modal, Platform, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { err, ok } from "@shared/functional";
 import { Button } from "@mobile/components/ui/button";
@@ -7,8 +7,8 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { cleanOldPrintDocuments, printing, type LabelPaper, type LabelPurpose, type PrintExecution, type PrinterDescription, type PrintStage, type PrinterSelection } from "@mobile/features/printing/composition";
-import { ChooserSessionContext, type ChooserSession } from "@mobile/features/printing/presentation/chooser-session";
-import { PrinterChooser, type PrinterChooserHandle } from "@mobile/features/printing/presentation/printer-chooser";
+import { createNoticeStore, NoticeStoreContext, PrintNoticeStack } from "@mobile/features/printing/presentation/print-notice-stack";
+import { PrinterChooser, type PrinterChooserHandle, type PrinterChooserTarget } from "@mobile/features/printing/presentation/printer-chooser";
 import translations from '@mobile/i18n';
 
 type AttemptResult =
@@ -31,6 +31,8 @@ type PrintContextValue = Readonly<{
   printer: PrinterDescription | null;
   /** Paper the chosen printer uses for the purpose; null without a printer or when it cannot print it. */
   paperFor: (purpose: LabelPurpose) => LabelPaper | null;
+  /** To show the chooser of this phone's printer somewhere else. */
+  phoneChooser: PrinterChooserTarget;
 }>;
 
 const PrintContext = createContext<PrintContextValue | null>(null);
@@ -57,11 +59,12 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
   const [selection, setSelection] = useState<PrinterSelection | null>(null);
   const [preferenceWarning, setPreferenceWarning] = useState<string | null>(null);
   const [confirmRetry, setConfirmRetry] = useState(false);
+  const [notices] = useState(createNoticeStore);
 
   useEffect(() => {
     if (!sessionKey) return;
     const startedAt = selectionRevision.current;
-    void printing.loadPrinterPreference().then((result) => {
+    void printing.loadPhonePrinter().then((result) => {
       if (sessionRef.current !== sessionKey || selectionRevision.current !== startedAt) return;
       if (result.success) setSelection(result.data);
       else setPreferenceWarning(translations.t('printerPreferenceError'));
@@ -107,15 +110,15 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
   };
   const showPrinterPicker = () => { if (sessionKey) setPicker("elsewhere"); };
   const dismissNotice = () => { sequence.current++; activeAttempt.current = null; setNotice({ status: "idle" }); setPicker(null); setDoubt(null); setConfirmRetry(false); };
-  const choose: ChooserSession["choose"] = async (candidate, isCurrent) => {
+  const save: PrinterChooserTarget["save"] = async (prepared) => {
     const revision = ++selectionRevision.current;
-    const isLatest = () => sessionRef.current !== null && selectionRevision.current === revision;
-    const result = await printing.selectPrinter(candidate, () => isCurrent() && isLatest());
-    if (!result.success) return result;
-    if (!isLatest()) return err({ code: "OPERATION_CANCELLED", message: "Another printer was chosen" });
-    setSelection(result.data.selection);
-    setPreferenceWarning(result.data.persistence.status === "session-only" ? translations.t('printerSessionOnly') : null);
-    return ok(result.data.selection);
+    const cancelled = () => err({ code: "OPERATION_CANCELLED", message: "The choice was abandoned" });
+    if (sessionRef.current === null) return cancelled();
+    const saved = await printing.savePhonePrinter(prepared);
+    if (sessionRef.current === null || selectionRevision.current !== revision) return cancelled();
+    setSelection(saved.selection);
+    setPreferenceWarning(saved.persistence.status === "session-only" ? translations.t('printerSessionOnly') : null);
+    return ok(saved.selection);
   };
   const closePicker = (chosen: PrinterSelection | null) => {
     setPicker(null);
@@ -143,11 +146,11 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
 
   const printer = selection ? printing.describe(selection) : null;
   const paperFor = (purpose: LabelPurpose) => selection ? printing.paperFor(selection, purpose) : null;
-  const chooserSession: ChooserSession = { selection, preferenceWarning, choose };
+  const phoneChooser: PrinterChooserTarget = { known: selection, warning: preferenceWarning, save };
 
-  return <PrintContext.Provider value={{ startAttempt, showPrinterPicker, dismissNotice, printer, paperFor }}><ChooserSessionContext.Provider value={chooserSession}>
+  return <PrintContext.Provider value={{ startAttempt, showPrinterPicker, dismissNotice, printer, paperFor, phoneChooser }}><NoticeStoreContext.Provider value={notices}>
     {children}
-    {sessionKey && notice.status !== "idle" ? <ThemedView type="backgroundElement" style={styles.notice} accessibilityLiveRegion="polite" testID="print-notice">
+    <PrintNoticeStack store={notices}>{sessionKey && notice.status !== "idle" ? <ThemedView type="backgroundElement" style={styles.notice} accessibilityLiveRegion="polite" testID="print-notice">
       <ThemedText type="smallBold">{notice.status === "succeeded" ? t('printSent') : notice.status === "incompatible" ? t('printerLabelNeedsBrother') : notice.status === "failed" ? t('printFailed') : notice.status === "selecting-printer" ? t('choosePrinter') : t('preparingPrint')}</ThemedText>
       {notice.status === "failed" ? <ThemedText>{notice.message}</ThemedText> : notice.status === "succeeded" ? <ThemedText>{t('sdkConfirmed')}</ThemedText> : notice.status === "incompatible" ? null : <ThemedText themeColor="textSecondary">{notice.status === "sending" ? t('sendingToPrinter') : t('pleaseWait')}</ThemedText>}
       {doubt !== null && (notice.status === "failed" || notice.status === "incompatible") ? <ThemedText>{t('duplicatePrintWarning')}</ThemedText> : null}
@@ -157,11 +160,12 @@ function PrintSession({ children, sessionKey }: { children: ReactNode; sessionKe
         {notice.status === "failed" || notice.status === "selecting-printer" || notice.status === "incompatible" ? <Button variant="secondary" onPress={() => setPicker("notice")}>{t('choosePrinterAction')}</Button> : null}
         <Button variant="ghost" onPress={dismissNotice}>{t('close')}</Button>
       </View>
-    </ThemedView> : null}
+    </ThemedView> : null}</PrintNoticeStack>
     <Modal visible={picker !== null} animationType="slide" onRequestClose={() => { if (!chooser.current?.goBack()) closePicker(null); }}>
-      {picker !== null ? <PrinterChooser ref={chooser} onClose={closePicker} /> : null}
+      {picker !== null ? <PrinterChooser ref={chooser} purpose="product" allowsAddress={false}
+        emptyText={t(Platform.OS === "ios" ? 'printerLabelNeedsBrother' : 'noBrotherFound')} {...phoneChooser} onClose={closePicker} /> : null}
     </Modal>
-  </ChooserSessionContext.Provider></PrintContext.Provider>;
+  </NoticeStoreContext.Provider></PrintContext.Provider>;
 }
 
 export function usePrint() {
@@ -171,6 +175,6 @@ export function usePrint() {
 }
 
 const styles = StyleSheet.create({
-  notice: { position: "absolute", left: 12, right: 12, bottom: 24, borderRadius: 16, padding: 16, gap: 8, elevation: 8, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 10 },
+  notice: { borderRadius: 16, padding: 16, gap: 8, elevation: 8, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 10 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

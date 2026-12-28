@@ -32,6 +32,7 @@ const branchesOff = { enabled: false, warehouses: [{ id: "w1", name: "Principal"
 const branchesOn = { enabled: true, warehouses: [{ id: "w1", name: "Principal" }, { id: "w2", name: "Surco" }] };
 let mockPlaces = branchesOff;
 const mockStockRead = jest.fn();
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
   state: { status: "ready", workplaces: { ...mockPlaces, branches: [] } }, refresh: jest.fn(),
 }) }));

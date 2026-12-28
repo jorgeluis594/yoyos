@@ -31,6 +31,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const renderScreen = () => render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
 // Branches off: every screen is the one of a business with one warehouse.
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
   state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
 }) }));

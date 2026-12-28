@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import { checkLabelPrinter, labelPrinterIdentityMaxLength, type LabelPrinter } from "@shared/label-printer";
+import { parseLocalNetworkAddress } from "@shared/local-network-address";
 import { discoverBrother, resolveBrother, sendBrother, type BrotherDevice } from "@mobile/modules/brother-printer";
 import type { DiscoveryProblem, PrinterAdapter } from "@mobile/features/printing/application/contracts";
 import type { AdapterId, LabelPaper, LabelPurpose, PrinterId, PrinterLocator, PrinterSelection } from "@mobile/features/printing/domain/printing";
@@ -17,14 +19,14 @@ const rolls = {
   product: { labelSize: "DK-1209", paper: { format: { widthMm: 62, heightMm: 29 }, profile: { widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 } } },
 } as const satisfies Record<LabelPurpose, Readonly<{ labelSize: string; paper: LabelPaper }>>;
 const idFor = (identity: Locator["identity"]) => `${identity.kind}:${identity.value}` as PrinterId;
-const identityFor = (device: BrotherDevice): Locator["identity"] | null => device.serial
+const identityFor = (device: Pick<BrotherDevice, "serial" | "mac">): Locator["identity"] | null => device.serial
   ? { kind: "serial", value: device.serial }
   : device.mac ? { kind: "mac", value: device.mac.toUpperCase() } : null;
 const sameIdentity = (device: BrotherDevice, identity: Locator["identity"]) => identity.kind === "serial"
   ? device.serial === identity.value
   : device.mac?.toUpperCase() === identity.value;
 
-function selectionFor(device: BrotherDevice): PrinterSelection | null {
+function selectionFor(device: Pick<BrotherDevice, "model" | "ip" | "serial" | "mac">): PrinterSelection | null {
   if (device.model !== "QL-810W") return null;
   const identity = identityFor(device);
   if (!identity) return null;
@@ -49,6 +51,19 @@ export const brotherAdapter: PrinterAdapter = {
     return { model: "Brother QL-810W", connection: { kind: "wifi", address: locator?.lastKnownIp ?? "" }, completion: "printed" };
   },
   paperFor: (purpose) => rolls[purpose].paper,
+  toLabelPrinter(selection) {
+    const locator = parseBrotherSelection(selection);
+    if (!locator || locator.identity.value.length > labelPrinterIdentityMaxLength) return null;
+    const address = parseLocalNetworkAddress(locator.lastKnownIp);
+    if (!address.success) return null;
+    return { adapter: "brother", model: locator.model, connection: { kind: "wifi", address: address.data, identity: locator.identity } };
+  },
+  fromLabelPrinter(printer: LabelPrinter) {
+    const { connection } = printer;
+    if (printer.adapter !== "brother" || connection.kind !== "wifi" || !checkLabelPrinter(printer).success) return null;
+    const { kind, value } = connection.identity;
+    return selectionFor({ model: "QL-810W", ip: connection.address, serial: kind === "serial" ? value : undefined, mac: kind === "mac" ? value : undefined });
+  },
   async prepare(selection) {
     return ok(selection);
   },

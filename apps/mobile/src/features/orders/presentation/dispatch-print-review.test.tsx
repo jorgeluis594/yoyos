@@ -1,3 +1,4 @@
+import { choosePhonePrinter } from "@mobile/features/printing/testing/phone-choice";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { Linking, Platform, StyleSheet } from "react-native";
 import { layoutDispatchLabel } from "@shared/dispatch-label/layout";
@@ -20,6 +21,9 @@ let mockSends: Result<PrintReceipt, SendError>[] = [];
 /** Order number of every label handed to a printer, with the printer that got it. */
 let mockSent: string[] = [];
 
+const mockChoose = (operations: Printing, selection: PrinterSelection) => choosePhonePrinter(operations, selection);
+
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("expo-symbols", () => ({ SymbolView: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
@@ -44,7 +48,7 @@ jest.mock("@mobile/features/printing/presentation/printer-chooser", () => ({
     const { Pressable, Text } = jest.requireActual("react-native");
     const choose = (adapterId: string) => {
       const selection = mockSelection(adapterId);
-      void mockPrinting.selectPrinter(selection, () => true).then(() => { mockChosen = selection; onClose(selection); });
+      void mockChoose(mockPrinting, selection).then(() => { mockChosen = selection; onClose(selection); });
     };
     return <>
       <Pressable accessibilityRole="button" onPress={() => choose("brother")}><Text>Elegir Brother</Text></Pressable>
@@ -60,7 +64,7 @@ const mockSelection = (adapterId: string): PrinterSelection => ({ printer: { id:
 function adapter(id: string, paper: LabelPaper, description: PrinterDescription): PrinterAdapter {
   return {
     id: id as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => description, paperFor: () => paper,
-    discover: async () => ({ printers: [], problems: [] }), prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined),
+    discover: async () => ({ printers: [], problems: [] }), toLabelPrinter: () => null, fromLabelPrinter: () => null, prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined),
     resolve: async (selection) => ok({ selection, profile: paper.profile }),
     send: async ({ document }) => {
       mockSent.push(`${id}:${document.uri.slice("file:///".length, -".png".length)}`);

@@ -1,10 +1,12 @@
+import { useRef, useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
-import { AccessibilityInfo, Alert, Linking, Platform, ScrollView, StyleSheet, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Modal, Platform, ScrollView, StyleSheet, type AlertButton } from "react-native";
 import { err, ok } from "@shared/functional";
 import { Button } from "@mobile/components/ui/button";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
 import type { PrinterAdapter, PrinterDiscovery } from "@mobile/features/printing/application/contracts";
-import type { AdapterId, CopyCount, PrinterConnection, PrinterId, PrinterLocator, PrinterSelection } from "@mobile/features/printing/domain/printing";
+import type { AdapterId, PrinterConnection, PrinterId, PrinterLocator, PrinterSelection } from "@mobile/features/printing/domain/printing";
+import { PrinterChooser, type PrinterChooserHandle } from "@mobile/features/printing/presentation/printer-chooser";
 import { PrintProvider, usePrint, type PrintWork } from "@mobile/features/printing/presentation/print-provider";
 import i18n from "@mobile/i18n";
 
@@ -45,6 +47,8 @@ function setup({ found = [brother, network, bluetooth], problems = [], tspl = {}
     prepare: async (selection) => ok(selection),
     canConnect: () => true,
     connect: async () => ok(undefined),
+    toLabelPrinter: () => null,
+    fromLabelPrinter: () => null,
     resolve: async (selection) => ok({ selection, profile: { widthPx: 1, heightPx: 1, dpiX: 1, dpiY: 1 } }),
     send: async () => ok({ confirmation: "sdk" }),
     ...overrides,
@@ -65,8 +69,13 @@ function setup({ found = [brother, network, bluetooth], problems = [], tspl = {}
 function renderProvider(work?: PrintWork) {
   function Controls() {
     const print = usePrint();
+    const [choosing, setChoosing] = useState(false);
+    const chooser = useRef<PrinterChooserHandle>(null);
     return <>
-      <Button onPress={print.showPrinterPicker}>Choose</Button>
+      <Button onPress={() => setChoosing(true)}>Choose</Button>
+      <Modal visible={choosing} onRequestClose={() => { if (!chooser.current?.goBack()) setChoosing(false); }}>
+        {choosing ? <PrinterChooser ref={chooser} purpose="dispatch" allowsAddress {...print.phoneChooser} onClose={() => setChoosing(false)} /> : null}
+      </Modal>
       {work ? <Button onPress={() => print.startAttempt({ purpose: "product", run: work })}>Print</Button> : null}
       {print.printer ? null : <Button onPress={() => {}}>No printer</Button>}
     </>;
@@ -87,9 +96,9 @@ const answer = async (alert: jest.SpyInstance, text: string) => {
   await act(async () => buttons.find((button) => button.text === text)!.onPress!());
 };
 /** A print on the Brother's product paper, so the chosen printer decides whether it can run. */
-const productWork = (outcomes: ("unknown" | "not-sent" | "completed")[]) => jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>(async () => {
+const productWork = (outcomes: ("unknown" | "not-sent" | "completed" | "selection-required")[]) => jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>(async () => {
   const outcome = outcomes.shift()!;
-  return outcome === "completed" ? { status: "completed" } : { status: "failed", message: "Falló", outcome };
+  return outcome === "completed" || outcome === "selection-required" ? { status: outcome } : { status: "failed", message: "Falló", outcome };
 });
 
 const originalPlatform = Platform.OS;
@@ -310,56 +319,25 @@ test("choosing a printer from another screen does not resume a failed product la
   expect(screen.getByText("Falló")).toBeTruthy();
 });
 
-const chooseFromNotice = async (name: RegExp) => {
-  fireEvent.press(screen.getByText("Elegir impresora"));
-  await screen.findByText("Buscar de nuevo");
-  fireEvent.press(await screen.findByRole("button", { name }));
-  await gone("Buscar de nuevo");
-};
-
-test("a product label waits when the chosen printer cannot print it and prints its 3 copies on the Brother", async () => {
+test("the chooser of a product label offers only the Brother and no address, and choosing it prints the label", async () => {
   setup();
-  const sent: CopyCount[] = [];
-  const work: PrintWork = async (execution) => {
-    const saved = await mockOperations.current!.phonePrinter();
-    if (!saved.success || !saved.data) return { status: "selection-required" };
-    const reserved = await mockOperations.current!.withPrinter({ source: "phone", selection: saved.data }, (session) => session.printDocument({
-      purpose: "product", copies: 3 as CopyCount,
-      render: async (profile) => { sent.push(3 as CopyCount); return ok({ uri: "file:///label.png", ...profile }); },
-    }, execution));
-    if (!reserved.success || !reserved.data.success) return { status: "failed", message: "Falló", outcome: "not-sent" };
-    return { status: "completed" };
-  };
+  const work = productWork(["selection-required", "completed"]);
   renderProvider(work);
   fireEvent.press(screen.getByText("Print"));
-  fireEvent.press(await screen.findByRole("button", { name: /^TPL/ }));
-  await screen.findByText("Esta etiqueta necesita la Brother QL-810W.");
-  expect(sent).toEqual([]);
-  expect(screen.queryByText("Reintentar")).toBeNull();
-  expect(screen.getByText("Cerrar")).toBeTruthy();
-  await chooseFromNotice(/^Brother/);
-  await screen.findByText("Impresión enviada");
-  expect(sent).toEqual([3]);
-});
-
-test("an uncertain product label still asks for confirmation after going through an incompatible printer", async () => {
-  setup();
-  const work = productWork(["unknown", "completed"]);
-  renderProvider(work);
-  await open();
-  fireEvent.press(row(/^Brother/));
-  await gone("No printer");
-  fireEvent.press(screen.getByText("Print"));
-  await screen.findByText("Falló");
-  await chooseFromNotice(/^TPL/);
-  await screen.findByText("Esta etiqueta necesita la Brother QL-810W.");
-  expect(screen.getByText("Es posible que hayan salido algunas etiquetas. Revisa la impresora antes de repetir.")).toBeTruthy();
-  await chooseFromNotice(/^Brother/);
-  await screen.findByText("Confirma que deseas repetir aunque podrían salir duplicados.");
-  expect(work).toHaveBeenCalledTimes(1);
-  fireEvent.press(screen.getByText("Confirmar repetición"));
+  await screen.findByRole("button", { name: /^Brother/ });
+  expect(screen.queryByRole("button", { name: /^TPL/ })).toBeNull();
+  expect(screen.queryByText("Escribir dirección IP")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: /^Brother/ }));
   await screen.findByText("Impresión enviada");
   expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("a product search without a Brother says so", async () => {
+  setup({ found: [network] });
+  renderProvider(productWork(["selection-required"]));
+  fireEvent.press(screen.getByText("Print"));
+  await screen.findByText("No se encontró una Brother QL-810W. Revisa que esté encendida y en la misma red que este teléfono.");
+  expect(screen.getByText("Buscar de nuevo")).toBeTruthy();
 });
 
 test("a label that answers it is not supported shows the incompatible notice", async () => {

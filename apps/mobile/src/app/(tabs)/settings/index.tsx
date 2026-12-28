@@ -9,6 +9,7 @@ import { isPaymentReaderOffered } from "@mobile/composition/payment-reader-contr
 import { appUpdates } from "@mobile/features/app-updates/composition";
 import { AppVersionLine } from "@mobile/features/app-updates/presentation/app-version-line";
 import { PaymentReaderSettingsRow } from "@mobile/features/payment-reader/presentation/payment-reader-settings-row";
+import { StorePrinterSettingsRow } from "@mobile/features/printing/presentation/store-printer-settings-row";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 
 export default function SettingsIndex() {
@@ -22,6 +23,7 @@ export default function SettingsIndex() {
       <ListRow title={t("deliverySettingsTitle")} onPress={() => router.push("/settings/delivery")} />
       <ListRow title={t("appearanceTitle")} description={t("appearanceMenuDescription")} onPress={() => router.push("/settings/appearance")} />
       <ListRow title={t("catalogSettingsTitle")} description={t("catalogSettingsDescription")} onPress={() => router.push("/settings/catalog")} />
+      <StorePrinterSettingsRow onPress={() => router.push("/label-printer")} />
       <PaymentReaderSettingsRow offered={readerOffered} onPress={() => router.push("/settings/payment-reader")} />
       <AppVersionLine version={appUpdates.currentVersion()} />
     </ScrollView>

@@ -44,7 +44,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
   const { t } = useTranslation();
   const router = useRouter();
   const theme = useTheme();
-  const { printer, paperFor } = usePrint();
+  const { printer, paperFor, phoneChooser } = usePrint();
   const printerName = printer ? printerSummary(printer) : null;
   const paper = paperFor("dispatch");
   const paperNotice = paper ? t(paper.format.widthMm === 100 ? 'dispatchSizeNotice' : 'dispatchRollNotice') : null;
@@ -211,7 +211,7 @@ function DispatchPrintSession({ children, ready }: { children: ReactNode; ready:
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <Pressable accessibilityRole="button" accessibilityLabel={t('close')} style={styles.dismiss} onPress={dismiss} />
         <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-          {choosing ? <PrinterChooser ref={chooser} embedded onClose={chosen} /> : <>
+          {choosing ? <PrinterChooser ref={chooser} embedded purpose="dispatch" allowsAddress {...phoneChooser} onClose={chosen} /> : <>
             <View style={styles.header}>
               <ThemedText type="subtitle" accessibilityRole="header" style={styles.grow}>{t('dispatchTitle')}</ThemedText>
               <Pressable accessibilityRole="button" accessibilityLabel={t('close')} onPress={close}
