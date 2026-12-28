@@ -41,13 +41,17 @@ function claimedTaxSubmission(row: ClaimedRow): Result<ClaimedTaxSubmission, Inv
   return submission;
 }
 
+/** A check's claim also records when an unsettled submission was last looked up. */
+const claimSet = (now: Date, leaseUntil: Date) => Prisma.sql`"checkClaimedUntil" = ${leaseUntil}::timestamptz,
+  "lastCheckedAt" = CASE WHEN s.status IN ('unconfirmed', 'issued') THEN ${now}::timestamptz ELSE s."lastCheckedAt" END`;
+
 /**
  * Claims the earliest due, unclaimed submission of the company in one statement (`FOR UPDATE SKIP LOCKED` inside), so overlapping runs never wait on each other.
  * `"companyId"` is repeated in the inner select so it is a plain range on the `(companyId, nextCheckAt)` index. The lease boundary matches the definer function (`<=`).
  */
 export async function claimNextDueTaxSubmission(companyId: CompanyId, now: Date, leaseUntil: Date): Promise<Result<ClaimedTaxSubmission | null, PersistenceUnavailable | InvalidStoredData>> {
   try {
-    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET "checkClaimedUntil" = ${leaseUntil}::timestamptz FROM "SaleDocument" d
+    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET ${claimSet(now, leaseUntil)} FROM "SaleDocument" d
       WHERE d."companyId" = s."companyId" AND d.id = s."saleDocumentId" AND s."companyId" = ${companyId}::uuid AND s."saleDocumentId" = (SELECT "saleDocumentId" FROM "TaxSubmission"
         WHERE "companyId" = ${companyId}::uuid AND "nextCheckAt" IS NOT NULL AND "nextCheckAt" <= ${now}::timestamptz
         AND ("checkClaimedUntil" IS NULL OR "checkClaimedUntil" <= ${now}::timestamptz) ORDER BY "nextCheckAt", "saleDocumentId" LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -79,7 +83,7 @@ export async function markSending(sending: UnconfirmedTaxSubmission): Promise<Re
   const companyId = getCompanyId();
   try {
     const updated = await prisma.taxSubmission.updateMany({ where: { saleDocumentId: sending.saleDocumentId, companyId, status: "queued" },
-      data: { status: "unconfirmed", lastSentAt: sending.lastSentAt, unconfirmedAt: sending.unconfirmedAt } });
+      data: { status: "unconfirmed", lastSentAt: sending.lastSentAt, unconfirmedAt: sending.unconfirmedAt, failureReason: null } });
     return ok(updated.count === 1);
   } catch (cause) {
     return failure("mark_sending", companyId, cause);
@@ -90,7 +94,7 @@ export async function markSending(sending: UnconfirmedTaxSubmission): Promise<Re
 export async function claimTaxSubmission(saleDocumentId: SaleDocumentId, orderId: OrderId, now: Date, leaseUntil: Date): Promise<Result<ClaimedTaxSubmission | "claimed_elsewhere" | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET "checkClaimedUntil" = ${leaseUntil}::timestamptz FROM "SaleDocument" d
+    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET ${claimSet(now, leaseUntil)} FROM "SaleDocument" d
       WHERE d."companyId" = s."companyId" AND d.id = s."saleDocumentId" AND s."companyId" = ${companyId}::uuid AND s."saleDocumentId" = ${saleDocumentId}::uuid AND d."orderId" = ${orderId}::uuid
         AND (s."checkClaimedUntil" IS NULL OR s."checkClaimedUntil" <= ${now}::timestamptz) RETURNING ${returned}`);
     if (rows[0]) return claimedTaxSubmission(rows[0]);

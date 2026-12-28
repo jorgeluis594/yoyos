@@ -7,8 +7,10 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { attachLinkQrSocket } from "@core/src/features/whatsapp-link/link-qr-socket";
+import { requireEmailConfiguration } from "@core/src/shared/emails/composition";
 
 export async function startServer() {
+  requireEmailConfiguration();
   warnIfSenderKeyMissing();
   const port = Number(process.env.PORT ?? 3000);
   const build = await import(new URL("../build/server/index.js", import.meta.url).href);

@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
-import { applyTaxAuthorityAnswer, changesLock, issue, lockFor, nextCheckAt, noteOverdue, reject, requeue, rescheduleCheck, type Cadence, type IssuedTaxSubmission, type TaxSubmission, type TaxSubmissionTransition } from "@core/src/features/invoicing/domain/tax-submission";
+import { applyTaxAuthorityAnswer, changesLock, isSendGivenUp, issue, lockFor, nextCheckAt, noteOverdue, reject, requeue, rescheduleCheck, type Cadence, type IssuedTaxSubmission, type SubmissionFailureReason, type TaxSubmission, type TaxSubmissionTransition } from "@core/src/features/invoicing/domain/tax-submission";
 import { type SaleDocumentId } from "@core/src/features/invoicing/domain/sale-document";
 import type { InvoicingLog, LookupOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
@@ -90,10 +90,12 @@ export async function checkTaxSubmission(input: CheckTaxSubmissionInput, signal:
 
   // Decide what is needed, without I/O.
   // A `queued` document is sent by the background send, never looked up: its check answers NOTHING_TO_CHECK and only moves the next due time.
+  // One whose sends were given up gets no due time: scheduling it again would send it.
   const needsLookup = submission.status === "unconfirmed" || (submission.status === "issued" && submission.taxAuthority.kind === "pending");
   const needsXml = submission.status === "issued" && submission.xmlStoredAt === null;
   if (!needsLookup && !needsXml) {
-    await deps.deferCheck(submission.saleDocumentId, nextCheckAt(submission, started, deps.cadence));
+    if (isSendGivenUp(submission)) await deps.releaseClaim(submission.saleDocumentId);
+    else await deps.deferCheck(submission.saleDocumentId, nextCheckAt(submission, started, deps.cadence));
     return err({ code: "NOTHING_TO_CHECK", message: "The submission needs no check" });
   }
 
@@ -150,7 +152,10 @@ function decide(submission: TaxSubmission, lookup: LookupOutcome, deps: CheckTax
   const now = deps.clock();
   const unsettled = (stage: string, providerStatusCode: number | null): Next => {
     // The 24-hour warning is logged once: the submission carries `overdueLoggedAt` into the write.
-    const { submission: noted, noted: overdueNoted } = noteOverdue(rescheduleCheck(submission, now, deps.cadence), now, deps.limits.overdueAfterMs);
+    const rescheduled = rescheduleCheck(submission, now, deps.cadence);
+    // The reason is the one that opened the doubt, so a later lookup only fills it when the send left none.
+    const doubted = rescheduled.status === "unconfirmed" ? { ...rescheduled, failureReason: rescheduled.failureReason ?? lookupFailureReason(stage) } : rescheduled;
+    const { submission: noted, noted: overdueNoted } = noteOverdue(doubted, now, deps.limits.overdueAfterMs);
     return { kind: "inconclusive", submission: noted, stage, providerStatusCode, overdueNoted };
   };
   // A number mismatch no longer stops the checks: the document stays unconfirmed and is looked up at the delivery cadence.
@@ -175,6 +180,12 @@ function decide(submission: TaxSubmission, lookup: LookupOutcome, deps: CheckTax
   const taxAuthority = state.kind === "answer" ? state.answer : state.fallback;
   const moved = submission.status === "issued" ? applyTaxAuthorityAnswer(submission, taxAuthority, now, deps.cadence) : issue(submission, { provider: lookup.provider, taxAuthority }, now, deps.cadence);
   return moved.success ? { kind: "transition", transition: moved.data } : unsettled("invalid_transition", null);
+}
+
+/** A «not found» within the grace period, or an unreadable token, says nothing new about a send that left no answer. */
+function lookupFailureReason(stage: string): SubmissionFailureReason {
+  if (stage === "http_status" || stage === "unreadable_body") return "error_response";
+  return stage === "number_mismatch" ? "other_number" : "no_response";
 }
 
 /** One transaction: the order row only when the lock changes, then the conditional submission write, then the lock. */

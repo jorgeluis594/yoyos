@@ -64,6 +64,7 @@ services:
       CATALOG_BASE_URL: ${CATALOG_BASE_URL:-http://localhost:${WEB_PORT:-3000}}
       # Local development never reaches a provider: a key that seals no real token and a Factpro address that answers nothing (the production host is dev.factpro.la). To use a real account, set INVOICING_TOKEN_KEY, FACTPRO_API_URL and FACTPRO_ACCOUNT_TOKEN in the root .env.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
+      INVOICING_REJECTED_LISTED_DAYS: ${INVOICING_REJECTED_LISTED_DAYS:-30}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-dGVzdC1vbmx5LWludm9pY2luZy10b2tlbi1rZXktMzI=}
       SOCIAL_ACCOUNT_TOKEN_KEY: ${SOCIAL_ACCOUNT_TOKEN_KEY:-dGVzdC1vbmx5LXNvY2lhbC1hY2NvdW50LXRva2VuLWs=}
       # TikTok: the client key and secret are read from apps/core/.env (env_file) and are not listed here, or an empty default would blank them. Without them connecting stays unconfigured.
@@ -133,6 +134,14 @@ services:
       FACTPRO_API_URL: ${FACTPRO_API_URL:-http://127.0.0.1:9/api/v2}
       FACTPRO_ACCOUNT_TOKEN: ${FACTPRO_ACCOUNT_TOKEN:-dev-account-token-unused}
       FACTPRO_API_VERSION: ${FACTPRO_API_VERSION:-v2}
+      # Only the worker emails the founder the boletas and facturas that failed; without an address the alerts stay pending. Set it in the root .env.
+      INVOICING_ALERT_EMAIL: ${INVOICING_ALERT_EMAIL:-}
+      INVOICING_ALERT_ATTEMPTS: ${INVOICING_ALERT_ATTEMPTS:-5}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
+      EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.test>}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: mailpit
+      SMTP_PORT: ${SMTP_PORT:-1025}
     volumes:
       - ./apps/core:/workspace/apps/core
       - /workspace/apps/core/node_modules
@@ -141,6 +150,8 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+      mailpit:
+        condition: service_started
 
 volumes:
   postgres_data:

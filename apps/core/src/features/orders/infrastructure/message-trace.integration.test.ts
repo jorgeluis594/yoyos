@@ -6,7 +6,7 @@ import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { deleteConfiguredExpiredMessageTraces, readMessageTraces } from "@core/src/features/orders/composition";
 import { findTraceQuotes, saveMessageTrace } from "@core/src/features/orders/infrastructure/message-trace-repository";
-import { hashToken, parseTraceReaders } from "@core/src/features/orders/presentation/trace-reader-token";
+import { hashToken, parseTraceReaders } from "@core/src/shared/infrastructure/reader-token";
 import { runTraceRead } from "@core/src/features/orders/presentation/trace-read-command";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 

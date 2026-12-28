@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { ReportVerdictLabelsInput, ReportVerdictLabelsOutput } from "@core/src/features/orders/application/report-verdict-labels";
-import { readerNameOf, type TraceReader } from "@core/src/features/orders/presentation/trace-reader-token";
+import { readerNameOf, type TraceReader } from "@core/src/shared/infrastructure/reader-token";
 
 const argumentsSchema = z.strictObject({ since: z.iso.date(), until: z.iso.date() });
 
