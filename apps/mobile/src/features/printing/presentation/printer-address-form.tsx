@@ -10,7 +10,6 @@ import { printing, type PrinterSelection } from "@mobile/features/printing/compo
 import { parseLocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import { selectionFailureText, type PrinterFailureText } from "@mobile/features/printing/presentation/printer-text";
 import { chooserContentStyle } from "@mobile/features/printing/presentation/chooser-layout";
-import type { ChooserSession } from "@mobile/features/printing/presentation/chooser-session";
 import translations from "@mobile/i18n";
 
 /** True for a printer that reported its model, or once the seller accepts that it is one of the supported ones. */
@@ -26,12 +25,15 @@ export function confirmUnidentified(candidate: PrinterSelection): Promise<boolea
   }));
 }
 
-export function PrinterAddressForm({ embedded, found, choose, onChosen, onBack }: Readonly<{
+export function PrinterAddressForm({ embedded, found, known, choose, saving, onBack }: Readonly<{
   embedded: boolean;
   /** Printers of the last search: the address of one of another kind is refused. */
   found: readonly PrinterSelection[];
-  choose: ChooserSession["choose"];
-  onChosen: (chosen: PrinterSelection) => void;
+  known: PrinterSelection | null;
+  /** Takes the printer found at the address; answers why it was not accepted. `isCurrent` turns false on leaving. */
+  choose: (located: PrinterSelection, isCurrent: () => boolean) => Promise<PrinterFailureText | null>;
+  /** While its printer is saved, the screen cannot be left. */
+  saving: boolean;
   onBack: () => void;
 }>) {
   const { t } = useTranslation();
@@ -45,18 +47,15 @@ export function PrinterAddressForm({ embedded, found, choose, onChosen, onBack }
   }, []);
 
   const connect = async () => {
-    const located = await printing.findPrinterAt({ address, found });
+    const located = await printing.findPrinterAt({ address, found, known });
     if (!mounted.current) return;
     if (!located.success) {
       const parsed = parseLocalPrinterAddress(address);
       setError(selectionFailureText(located.error, parsed.success ? parsed.data : address));
       return;
     }
-    if (!await confirmUnidentified(located.data) || !mounted.current) return;
-    const chosen = await choose(located.data, () => mounted.current);
-    if (!mounted.current) return;
-    if (chosen.success) onChosen(chosen.data);
-    else setError(selectionFailureText(chosen.error));
+    const failure = await choose(located.data, () => mounted.current);
+    if (mounted.current) setError(failure);
   };
   const submit = () => {
     setChecking(true);
@@ -78,6 +77,6 @@ export function PrinterAddressForm({ embedded, found, choose, onChosen, onBack }
     {error?.offersSettings ? <Button variant="secondary" onPress={() => void Linking.openSettings()}>{t("printerOpenSettings")}</Button> : null}
     {checking ? <ThemedText accessibilityLiveRegion="polite">{t("printerConnecting")}</ThemedText> : null}
     <Button onPress={submit} loading={checking}>{t("useThisPrinter")}</Button>
-    <Button variant="ghost" onPress={onBack}>{t("printerListBack")}</Button>
+    <Button variant="ghost" onPress={onBack} disabled={saving}>{t("printerListBack")}</Button>
   </ScrollView>;
 }

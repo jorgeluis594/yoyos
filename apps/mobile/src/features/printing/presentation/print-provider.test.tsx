@@ -10,7 +10,8 @@ import { Colors } from "@mobile/constants/theme";
 import i18n from '@mobile/i18n';
 
 const mockDiscover = jest.fn();
-const mockSelect = jest.fn();
+const mockPrepare = jest.fn();
+const mockSave = jest.fn();
 const mockLoad = jest.fn();
 const mockClean = jest.fn();
 const mockFind = jest.fn();
@@ -25,9 +26,10 @@ jest.mock("@mobile/features/users/presentation/access-provider", () => ({
 }));
 jest.mock("@mobile/features/printing/composition", () => ({
   printing: {
-    loadPrinterPreference: (...args: unknown[]) => mockLoad(...args),
+    loadPhonePrinter: (...args: unknown[]) => mockLoad(...args),
     discoverPrinters: (...args: unknown[]) => mockDiscover(...args),
-    selectPrinter: (...args: unknown[]) => mockSelect(...args),
+    prepareChoice: (...args: unknown[]) => mockPrepare(...args),
+    savePhonePrinter: (...args: unknown[]) => mockSave(...args),
     findPrinterAt: (...args: unknown[]) => mockFind(...args),
     describe: (selection: unknown) => mockDescribe(selection),
     paperFor: (...args: unknown[]) => mockPaperFor(...args),
@@ -44,7 +46,7 @@ const deferred = <T,>() => {
 const attempt = (run: PrintWork) => ({ purpose: "product" as const, run });
 
 const originalPlatform = Platform.OS;
-beforeEach(() => { Platform.OS = "android"; mockScheme = "light"; mockDiscover.mockReset(); mockSelect.mockReset(); mockLoad.mockReset().mockResolvedValue({ success: true, data: null }); mockClean.mockReset().mockResolvedValue({ success: true, data: undefined }); mockFind.mockReset(); mockDescribe.mockReset().mockImplementation((selection: PrinterSelection) => ({ ...mockPrinter, model: selection.printer.displayName })); mockPaperFor.mockReset().mockReturnValue({ format: { widthMm: 62, heightMm: 29 } }); mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } }; });
+beforeEach(() => { Platform.OS = "android"; mockScheme = "light"; mockDiscover.mockReset(); mockPrepare.mockReset().mockImplementation(async (value) => ({ success: true, data: value })); mockSave.mockReset().mockImplementation(async (selection) => ({ selection, persistence: { status: "saved" } })); mockLoad.mockReset().mockResolvedValue({ success: true, data: null }); mockClean.mockReset().mockResolvedValue({ success: true, data: undefined }); mockFind.mockReset(); mockDescribe.mockReset().mockImplementation((selection: PrinterSelection) => ({ ...mockPrinter, model: selection.printer.displayName })); mockPaperFor.mockReset().mockReturnValue({ format: { widthMm: 62, heightMm: 29 } }); mockAccessState = { status: "ready", user: { id: "user" }, company: { id: "company" } }; });
 afterEach(() => { Platform.OS = originalPlatform; });
 
 test("print failure notice uses the active card color", async () => {
@@ -151,7 +153,6 @@ test("navigation preserves a pending print and dismissing its notice ignores a l
 test("choosing a discovered printer resumes the pending print", async () => {
   const candidate = { printer: { id: "serial:1", displayName: "Brother QL-810W", adapterId: "brother", model: "QL-810W" }, locator: "locator" };
   mockDiscover.mockResolvedValue({ printers: [candidate], problems: [] });
-  mockSelect.mockResolvedValue({ success: true, data: { selection: candidate, persistence: { status: "saved" } } });
   const work = jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>()
     .mockResolvedValueOnce({ status: "selection-required" })
     .mockResolvedValueOnce({ status: "completed" });
@@ -170,7 +171,6 @@ test("choosing a discovered printer resumes the pending print", async () => {
 test("changing printer after an uncertain failure waits for duplicate confirmation", async () => {
   const candidate = { printer: { id: "serial:1", displayName: "Brother QL-810W", adapterId: "brother", model: "QL-810W" }, locator: "locator" };
   mockDiscover.mockResolvedValue({ printers: [candidate], problems: [] });
-  mockSelect.mockResolvedValue({ success: true, data: { selection: candidate, persistence: { status: "saved" } } });
   const work = jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>()
     .mockResolvedValueOnce({ status: "failed", message: "Connection lost", outcome: "unknown" })
     .mockResolvedValueOnce({ status: "completed" });
@@ -201,17 +201,18 @@ test("selection and printer change preserve the label and copies while rendering
       ? err({ code: "COMMUNICATION_FAILED" as const, message: "Connection lost", outcome: "unknown" as const })
       : ok({ confirmation: "sdk" as const }));
   const dependencies: PrintingDependencies = {
-    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => mockPrinter, prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined),
+    adapters: [{ id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), describe: () => mockPrinter, prepare: async (value) => ok(value), canConnect: () => true, connect: async () => ok(undefined), toLabelPrinter: () => null, fromLabelPrinter: () => null,
       paperFor: () => ({ format: { widthMm: 62, heightMm: 29 }, profile: firstProfile }), discover: async () => ({ printers: [first, second], problems: [] }), resolve: async (selection) => ok({ selection, profile: selection.printer.id === first.printer.id ? firstProfile : secondProfile }), send }],
     preferences: { read: async () => ok(null), write: async () => ok(undefined) },
     temporaryDocuments: { remove: async () => ok(undefined) }, reportDiagnostic: jest.fn(), refreshStoreAddress: async () => undefined,
   };
   const operations = createPrintingOperations(dependencies);
-  mockLoad.mockImplementation(operations.loadPrinterPreference);
+  mockLoad.mockImplementation(operations.loadPhonePrinter);
   mockDescribe.mockImplementation((selection: PrinterSelection) => ({ ...mockPrinter, model: selection.printer.displayName }));
   mockPaperFor.mockImplementation(operations.paperFor);
   mockDiscover.mockImplementation(operations.discoverPrinters);
-  mockSelect.mockImplementation(operations.selectPrinter);
+  mockPrepare.mockImplementation(operations.prepareChoice);
+  mockSave.mockImplementation(operations.savePhonePrinter);
   const label = "saved variant QR";
   const renderDocument = jest.fn(async (_content: string, profile: RenderProfile) => ok({ uri: `file:///label-${profile.widthPx}.png`, widthPx: profile.widthPx, heightPx: profile.heightPx }));
   const work: PrintWork = async (execution) => {
@@ -247,7 +248,6 @@ test("a late preference read cannot replace a newly selected printer", async () 
   mockLoad.mockReturnValue(pending.promise);
   const candidate = { printer: { id: "serial:1", displayName: "Brother QL-810W", adapterId: "brother", model: "QL-810W" }, locator: "locator" };
   mockDiscover.mockResolvedValue({ printers: [candidate], problems: [] });
-  mockSelect.mockResolvedValue({ success: true, data: { selection: candidate, persistence: { status: "saved" } } });
   function Controls() {
     const print = usePrint();
     return <Button onPress={print.showPrinterPicker}>Choose</Button>;
@@ -255,7 +255,7 @@ test("a late preference read cannot replace a newly selected printer", async () 
   render(<PrintProvider><Controls /></PrintProvider>);
   fireEvent.press(screen.getByText("Choose"));
   fireEvent.press(await screen.findByText("Brother QL-810W"));
-  await waitFor(() => expect(mockSelect).toHaveBeenCalledWith(candidate, expect.any(Function)));
+  await waitFor(() => expect(mockSave).toHaveBeenCalledWith(candidate));
   await act(async () => { await Promise.resolve(); });
   await act(async () => pending.resolve({ success: false, error: { code: "PREFERENCE_READ_FAILED", message: "old read" } }));
   fireEvent.press(screen.getByText("Choose"));

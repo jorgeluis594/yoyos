@@ -1,5 +1,5 @@
 import i18n from "@mobile/i18n";
-import type { PrinterDescription } from "@mobile/features/printing/domain/printing";
+import type { LabelPaper, PrinterDescription } from "@mobile/features/printing/domain/printing";
 
 /** `list` names a printer offered in the chooser; `chosen` the one the seller already picked. */
 export const printerName = (printer: PrinterDescription, place: "list" | "chosen") =>
@@ -14,6 +14,10 @@ export function printerConnectionText({ connection }: PrinterDescription): strin
 /** The chosen printer in one line. */
 export const printerSummary = (printer: PrinterDescription) =>
   `${printerName(printer, "chosen")} · ${printer.connection.kind === "bluetooth" ? i18n.t("printerConnectionBluetooth") : printer.connection.address}`;
+
+/** Which labels to load for a printer; the app cannot detect their size. */
+export const printerLabelsText = (paper: LabelPaper | null) =>
+  paper ? i18n.t(paper.format.widthMm === 100 ? "printerLabelsSheet" : "printerLabelsRoll") : null;
 
 export type PrinterFailureText = Readonly<{ text: string; offersSettings: boolean }>;
 const plain = (text: string): PrinterFailureText => ({ text, offersSettings: false });
@@ -54,6 +58,8 @@ export function selectionFailureText(failure: Readonly<{ code: string }>, addres
     case "BLUETOOTH_CONNECTION_FAILED": return plain(i18n.t("printerBluetoothFailed"));
     case "BLUETOOTH_PERMISSION_DENIED": return withSettings(i18n.t("printerBluetoothPermission"));
     case "PRINTING_UNAVAILABLE": return plain(i18n.t("printingUnavailableDevice"));
+    case "STORE_PRINTER_NOT_SAVED": return plain(i18n.t("storePrinterNotSaved"));
+    case "BRANCH_NOT_ALLOWED": return plain(i18n.t("saleBranch.noLongerThere"));
     default: return plain(i18n.t("printerSelectionError"));
   }
 }

@@ -13,7 +13,7 @@ const entries = (...ids: string[]): DispatchPrintEntry[] => ids.map((orderId) =>
 const paper = { format: { widthMm: 62, heightMm: 100 }, profile } as const;
 const shared = { id: "brother" as AdapterId, maxCopies: 99, reservesToPrepare: false, validateSelection: () => ok(undefined), paperFor: () => paper,
   describe: () => ({ model: "Brother QL-810W", connection: { kind: "wifi" as const, address: "192.168.1.40" }, completion: "printed" as const }), prepare: async (value: PrinterSelection) => ok(value),
-  canConnect: () => true, connect: async () => ok(undefined) } as const;
+  canConnect: () => true, toLabelPrinter: () => null, fromLabelPrinter: () => null, connect: async () => ok(undefined) } as const;
 const target = { source: "phone" as const, selection: chosen };
 const execution = { isSessionCurrent: () => true, onStage: () => undefined };
 const failure = (outcome: SendError["outcome"]): SendError => ({ code: "DEVICE_ERROR", message: "boom", outcome });

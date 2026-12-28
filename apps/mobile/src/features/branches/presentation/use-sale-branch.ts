@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { selectedBranch, useSignedInAccount } from "@mobile/composition/branches";
+import { currentBranch, type BranchOption } from "@mobile/features/branches/domain/current-branch";
 import { useWorkplaces } from "@mobile/features/branches/presentation/use-workplaces";
 import { useCan } from "@mobile/features/users/ui-composition";
 
-export type SaleBranchOption = Readonly<{ id: string; name: string }>;
+export type SaleBranchOption = BranchOption;
 
 export type SaleBranch = Readonly<{
   /**
@@ -46,6 +47,8 @@ export function useSaleBranch(inSale: boolean): SaleBranch {
   const options = sellsHere.map(({ id, name }) => ({ id, name }));
   const [remembered, setRemembered] = useState<Readonly<{ account: string; id: string | null }> | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
+  // Counts the resets: each one reads the remembered branch again.
+  const [readings, setReadings] = useState(0);
   const known = remembered?.account === account ? remembered : null;
   const current = held?.account === account ? held : null;
 
@@ -54,7 +57,7 @@ export function useSaleBranch(inSale: boolean): SaleBranch {
     let active = true;
     void selectedBranch.read(account).then((id) => { if (active) setRemembered({ account, id }); });
     return () => { active = false; };
-  }, [account]);
+  }, [account, readings]);
 
   // A remembered branch the person no longer sells in is forgotten.
   const stale = !!places && enabled && !!known?.id && !options.some((option) => option.id === known.id);
@@ -62,8 +65,8 @@ export function useSaleBranch(inSale: boolean): SaleBranch {
 
   const gone = !!places && enabled && !!current?.branch && !options.some((option) => option.id === current.branch!.id);
   const only = options.length === 1 ? options[0]! : null;
-  const main = everyBranch ? sellsHere.find((branch) => branch.isMain) : undefined;
-  const start = options.find((option) => option.id === known?.id) ?? only ?? (main ? { id: main.id, name: main.name } : null);
+  const rule = places ? currentBranch(places, known?.id ?? null, everyBranch) : null;
+  const start = rule?.kind === "at" ? rule.branch : null;
   // Set while rendering, as React allows for state that follows what was just read.
   if (gone && !inSale) setHeld(null);
   else if (gone && !current!.lost) setHeld({ ...current!, lost: true });
@@ -87,7 +90,12 @@ export function useSaleBranch(inSale: boolean): SaleBranch {
     if (refused) void refresh();
     return branch?.id;
   };
-  const reset = useCallback(() => setHeld(null), []);
+  // The branch answered elsewhere meanwhile, as while printing, is where the new sale starts.
+  const reset = useCallback(() => {
+    setHeld(null);
+    setRemembered(null);
+    setReadings((count) => count + 1);
+  }, []);
   const retry = () => { void refresh(); };
   const shared = { options, choose, refuse, reset, review, retry };
 

@@ -1,3 +1,4 @@
+import type { LabelPrinter } from "@shared/label-printer";
 import type { Result } from "@shared/result";
 import type { LocalPrinterAddress } from "@mobile/features/printing/domain/printer-address";
 import type { AdapterId, CopyCount, LabelFormat, LabelPaper, LabelPurpose, Printer, PrinterConnection, PrinterDescription, PrinterSelection, RenderedDocument, RenderProfile, ResolvedPrinter, PrintReceipt } from "@mobile/features/printing/domain/printing";
@@ -30,7 +31,7 @@ export type PrinterPreferenceStore = Readonly<{
 export type PrinterAdapter = Readonly<{
   id: AdapterId;
   maxCopies: number;
-  /** True when `prepare` talks to the printer: `selectPrinter` then takes the reservation around it. */
+  /** True when `prepare` talks to the printer: `prepareChoice` then takes the reservation around it. */
   reservesToPrepare: boolean;
   validateSelection: (selection: PrinterSelection) => Result<void, ResolveError>;
   describe: (selection: PrinterSelection) => PrinterDescription;
@@ -50,6 +51,9 @@ export type PrinterAdapter = Readonly<{
   canConnect: (selection: PrinterSelection) => boolean;
   /** Permission and pairing before a print. A network printer answers ok at once. */
   connect: (selection: PrinterSelection, onPairing: () => void) => Promise<Result<void, ConnectError>>;
+  /** Its value for the store and back; null when the value is not one of this adapter. */
+  toLabelPrinter: (selection: PrinterSelection) => LabelPrinter | null;
+  fromLabelPrinter: (printer: LabelPrinter) => PrinterSelection | null;
   resolve: (selection: PrinterSelection, purpose: LabelPurpose) => Promise<Result<ResolvedPrinter, ResolveError>>;
   send: (input: Readonly<{ printer: ResolvedPrinter; purpose: LabelPurpose; document: RenderedDocument; copies: CopyCount }>) => Promise<Result<PrintReceipt, SendError>>;
 }>;
@@ -71,13 +75,18 @@ export type PrinterSession = Readonly<{
 }>;
 export type PrintOutcome = Readonly<{ status: "completed"; printer: Printer; receipt: PrintReceipt }>;
 export type SelectionResult = Readonly<{ selection: PrinterSelection; persistence: Readonly<{ status: "saved" }> | Readonly<{ status: "session-only"; error: PreferenceWriteError }> }>;
+/** `not-on-this-phone`: it can be named but not reached from here. */
+export type PrinterUsability = "usable" | "not-on-this-phone";
 /** What may be logged: never label content, image path, order, buyer, printer address or native exception text. */
 export type PrintingDiagnostic =
   | Readonly<{ event: "printer_discovery_failed"; code: DiscoveryProblem["code"]; adapterId: AdapterId }>
   | Readonly<{ event: "label_send_failed"; code: PrintFailure["code"]; outcome: "not-sent" | "unknown"; adapterId: AdapterId; connectionKind: PrinterConnection["kind"]; durationMs: number; source: PrintTarget["source"] }>
+  | Readonly<{ event: "store_printer_request_failed"; operation: "read" | "save" | "refresh_address"; code: string }>
   | Readonly<{ event: "print_document_cleanup_failed" | "printer_preference_write_failed" | "printing_observer_failed"; code: string }>;
 export type PrintingDependencies = Readonly<{
   adapters: readonly PrinterAdapter[];
+  /** Printers this phone can name but not reach: they only describe and convert, never search or print. */
+  describeOnly?: readonly PrinterAdapter[];
   preferences: PrinterPreferenceStore;
   temporaryDocuments: TemporaryDocuments;
   /** Tells that the store's printer was found at a new address. Nobody waits for it and its failure changes nothing. */
