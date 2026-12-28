@@ -64,6 +64,7 @@ describe("terms of use", () => {
     for (const { text, page } of [minimal, full]) {
       expect(text).toContain("gratis hasta 50 pedidos al mes. Al pasar de 50, cuesta S/ 50 al mes + IGV");
       expect(text).toContain("sin comisión por pedido");
+      expect(text).toContain("Para los 50 cuentan todos los pedidos que creas en el mes, también los que después canceles.");
       expect(page.querySelector('article a[href="/privacidad"]')).not.toBeNull();
       expect(text.replace(/gratis hasta 50 pedidos al mes/g, "")).not.toMatch(/gratis|prueba|piloto/i);
     }
