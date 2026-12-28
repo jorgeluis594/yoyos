@@ -14,13 +14,13 @@ export const paymentMethodRoutes = express.Router();
 type Locals = Response<unknown, PrivateLocals>;
 const idParam = z.uuid();
 
-/** The contract shape of a method; a wallet whose image URL is unknown cannot be shown and fails the output check. */
-function toResponse(method: PaymentMethod, urls: ReadonlyMap<ImageId, string>): unknown {
+/** The contract shape of a method; a wallet whose image URL is unknown cannot be shown and fails the output check. `withPhone` is off for a client that does not know the wallet number and would refuse it. */
+function toResponse(method: PaymentMethod, urls: ReadonlyMap<ImageId, string>, withPhone = true): unknown {
   const image = (id: ImageId | null) => id === null ? null : { id, url: urls.get(id) };
   switch (method.kind) {
     case "digital_wallet":
       return { id: method.id, version: method.version, kind: method.kind, name: method.name, visibleToBuyers: method.visibleToBuyers, provider: method.provider,
-        walletProvider: method.walletProvider, holder: method.holder, image: image(method.qrImageId) };
+        walletProvider: method.walletProvider, holder: method.holder, ...(withPhone && method.phone ? { phone: method.phone } : {}), image: image(method.qrImageId) };
     case "bank_transfer":
       return { id: method.id, version: method.version, kind: method.kind, name: method.name, visibleToBuyers: method.visibleToBuyers, bank: method.bank, holder: method.holder,
         accountNumber: method.accountNumber, cci: method.cci, image: image(method.imageId) };
@@ -29,15 +29,15 @@ function toResponse(method: PaymentMethod, urls: ReadonlyMap<ImageId, string>): 
   }
 }
 
-function sendMethod(response: Locals, status: number, shown: PaymentMethodWithImages) {
-  const output = webPaymentMethodResponseSchema.safeParse({ method: toResponse(shown.method, shown.imageUrls) });
+function sendMethod(response: Locals, status: number, shown: PaymentMethodWithImages, withPhone = true) {
+  const output = webPaymentMethodResponseSchema.safeParse({ method: toResponse(shown.method, shown.imageUrls, withPhone) });
   return output.success ? response.status(status).json(output.data) : apiError(response, 500, "INTERNAL_ERROR", "Invalid payment method");
 }
 
-/** `schema` is the web one, with cards, except for the list that installed apps also read. */
+/** `schema` is the web one, with cards and wallet numbers, except for the list that installed apps also read. */
 function sendList(response: Locals, listed: Readonly<{ methods: readonly PaymentMethod[]; imageUrls: ReadonlyMap<ImageId, string>; limit: number }>,
   schema: typeof paymentMethodsResponseSchema | typeof webPaymentMethodsResponseSchema = webPaymentMethodsResponseSchema) {
-  const output = schema.safeParse({ methods: listed.methods.map((method) => toResponse(method, listed.imageUrls)), limit: listed.limit });
+  const output = schema.safeParse({ methods: listed.methods.map((method) => toResponse(method, listed.imageUrls, schema === webPaymentMethodsResponseSchema)), limit: listed.limit });
   return output.success ? response.json(output.data) : apiError(response, 500, "INTERNAL_ERROR", "Invalid payment methods");
 }
 
@@ -64,7 +64,7 @@ paymentMethodRoutes.get("/", requireApiPermission("orders.view"), async (request
   const { company, user } = response.locals.auth;
   const listed = await companyPaymentMethods.list(company.id, user.id);
   if (!listed.success) return unavailable(response);
-  // Cards only on request (the web): an installed app rejects the whole list if it holds a kind it does not know.
+  // Cards and wallet numbers only on request (the web): an installed app rejects the whole list if it holds a kind or a field it does not know.
   if (request.query.include === "card") return sendList(response, listed.data);
   return sendList(response, { ...listed.data, methods: listed.data.methods.filter((method) => method.kind !== "card") }, paymentMethodsResponseSchema);
 });
@@ -123,7 +123,8 @@ paymentMethodRoutes.put("/:id", requireApiPermission("settings.manage"), async (
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment method");
   const { company, user } = response.locals.auth;
   const updated = await companyPaymentMethods.update(company.id, user.id, id.data, input.data);
-  return updated.success ? sendMethod(response, 200, updated.data) : commonError(response, updated.error.code);
+  const knowsPhone = input.data.kind !== "digital_wallet" || input.data.phone !== undefined;
+  return updated.success ? sendMethod(response, 200, updated.data, knowsPhone) : commonError(response, updated.error.code);
 });
 
 paymentMethodRoutes.delete("/:id", requireApiPermission("settings.manage"), async (request, response: Locals) => {

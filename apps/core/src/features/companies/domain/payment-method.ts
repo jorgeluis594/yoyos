@@ -11,7 +11,7 @@ export type PaymentMethodId = string & { readonly __brand: "PaymentMethodId" };
 export type PaymentMethodName = string & { readonly __brand: "PaymentMethodName" };
 
 type Common = Readonly<{ id: PaymentMethodId; name: PaymentMethodName; position: number; version: number }>;
-export type DigitalWalletMethod = Common & Readonly<{ kind: "digital_wallet"; visibleToBuyers: boolean; provider: string; walletProvider: WalletProvider | null; holder: string; qrImageId: ImageId }>;
+export type DigitalWalletMethod = Common & Readonly<{ kind: "digital_wallet"; visibleToBuyers: boolean; provider: string; walletProvider: WalletProvider | null; holder: string; phone?: string; qrImageId: ImageId }>;
 export type BankTransferMethod = Common & Readonly<{ kind: "bank_transfer"; visibleToBuyers: boolean; bank: string; holder: string; accountNumber: string; cci: string | null; imageId: ImageId | null }>;
 export type CashMethod = Common & Readonly<{ kind: "cash" }>;
 export type CardMethod = Common & Readonly<{ kind: "card" }>;
@@ -35,7 +35,7 @@ export function parsePaymentMethodName(value: unknown): Result<PaymentMethodName
 const name = z.string().trim().min(1).max(paymentMethodNameMaxLength);
 const text80 = z.string().trim().min(1).max(paymentMethodTextMaxLength);
 const text40 = z.string().trim().min(1).max(paymentMethodNumberMaxLength);
-const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boolean(), provider: text80, holder: text80, imageId: z.uuid() };
+const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boolean(), provider: text80, holder: text80, phone: text40.nullable().optional(), imageId: z.uuid() };
 const transfer = { kind: z.literal("bank_transfer"), name, visibleToBuyers: z.boolean(), bank: text80, holder: text80, accountNumber: text40, cci: text40.nullable(), imageId: z.uuid().nullable() };
 const cash = { kind: z.literal("cash"), name };
 const card = { kind: z.literal("card"), name };
@@ -51,7 +51,7 @@ function methodOfBody(id: PaymentMethodId, body: Body): NewPaymentMethod {
   switch (body.kind) {
     case "digital_wallet":
       return { id, kind: body.kind, name, visibleToBuyers: body.visibleToBuyers, provider: body.provider, walletProvider: walletProviderOfName(body.provider),
-        holder: body.holder, qrImageId: body.imageId as ImageId };
+        holder: body.holder, ...(body.phone ? { phone: body.phone } : {}), qrImageId: body.imageId as ImageId };
     case "bank_transfer":
       return { id, kind: body.kind, name, visibleToBuyers: body.visibleToBuyers, bank: body.bank, holder: body.holder, accountNumber: body.accountNumber,
         cci: body.cci, imageId: body.imageId as ImageId | null };
@@ -80,12 +80,15 @@ export function parsePaymentMethodChange(current: PaymentMethod, value: unknown)
   if (!parsed.success) return invalid();
   if (parsed.data.kind !== current.kind) return err({ code: "PAYMENT_METHOD_KIND_CHANGED", message: "The kind of a payment method cannot change" });
   if (parsed.data.version !== current.version) return err({ code: "PAYMENT_METHOD_CHANGED", message: "The payment method changed since it was read" });
-  return ok(withPlace(methodOfBody(current.id, parsed.data), current.position, current.version + 1));
+  // A client that does not know the number sends no key: the stored number stays. `null` clears it.
+  const body = parsed.data.kind === "digital_wallet" && parsed.data.phone === undefined && current.kind === "digital_wallet"
+    ? { ...parsed.data, phone: current.phone } : parsed.data;
+  return ok(withPlace(methodOfBody(current.id, body), current.position, current.version + 1));
 }
 
 const text = z.string().min(1);
 const details = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("digital_wallet"), provider: text, holder: text }),
+  z.strictObject({ kind: z.literal("digital_wallet"), provider: text, holder: text, phone: text.optional() }),
   z.strictObject({ kind: z.literal("bank_transfer"), bank: text, holder: text, accountNumber: text, cci: text.nullable() }),
   z.strictObject({ kind: z.literal("cash") }),
   z.strictObject({ kind: z.literal("card") }),
@@ -96,7 +99,7 @@ const storedRow = z.object({ id: z.uuid(), kind: z.enum(["digital_wallet", "bank
 /** The text data of a kind as stored in `details`. */
 export function paymentMethodDetails(method: PaymentMethod | NewPaymentMethod): Readonly<Record<string, string | null>> & Readonly<{ kind: PaymentMethod["kind"] }> {
   switch (method.kind) {
-    case "digital_wallet": return { kind: method.kind, provider: method.provider, holder: method.holder };
+    case "digital_wallet": return { kind: method.kind, provider: method.provider, holder: method.holder, ...(method.phone ? { phone: method.phone } : {}) };
     case "bank_transfer": return { kind: method.kind, bank: method.bank, holder: method.holder, accountNumber: method.accountNumber, cci: method.cci };
     case "cash":
     case "card": return { kind: method.kind };
@@ -117,7 +120,7 @@ export function parseStoredPaymentMethod(value: unknown): Result<PaymentMethod, 
     case "digital_wallet":
       return row.data.imageId === null ? storedInvalid()
         : ok({ ...common, kind: stored.kind, visibleToBuyers: row.data.visibleToBuyers, provider: stored.provider, walletProvider: row.data.walletProvider, holder: stored.holder,
-          qrImageId: row.data.imageId as ImageId });
+          ...(stored.phone ? { phone: stored.phone } : {}), qrImageId: row.data.imageId as ImageId });
     case "bank_transfer":
       return row.data.walletProvider !== null ? storedInvalid()
         : ok({ ...common, kind: stored.kind, visibleToBuyers: row.data.visibleToBuyers, bank: stored.bank, holder: stored.holder, accountNumber: stored.accountNumber,
@@ -130,7 +133,7 @@ export function parseStoredPaymentMethod(value: unknown): Result<PaymentMethod, 
 
 /** What the checkout and the store show of a method; the id and name let the buyer tell several wallets or transfers apart. */
 export type BuyerPaymentMethod =
-  | Readonly<{ id: PaymentMethodId; name: PaymentMethodName; method: "digital_wallet"; provider: string; holder: string; imageUrl: string }>
+  | Readonly<{ id: PaymentMethodId; name: PaymentMethodName; method: "digital_wallet"; provider: string; holder: string; phone?: string; imageUrl: string }>
   | Readonly<{ id: PaymentMethodId; name: PaymentMethodName; method: "bank_transfer"; bank: string; holder: string; accountNumber: string; cci: string | null; imageUrl: string | null }>;
 
 /** Visible wallets and transfers in list order; a wallet whose QR image URL did not resolve is left out, a transfer keeps a null image URL. */
@@ -143,7 +146,8 @@ export function buyerPaymentMethods(methods: readonly PaymentMethod[], urls: Rea
         imageUrl: method.imageId ? urls.get(method.imageId) ?? null : null }];
     }
     const imageUrl = urls.get(method.qrImageId);
-    return imageUrl ? [{ id: method.id, name: method.name, method: method.kind, provider: method.provider, holder: method.holder, imageUrl }] : [];
+    return imageUrl ? [{ id: method.id, name: method.name, method: method.kind, provider: method.provider, holder: method.holder,
+      ...(method.phone ? { phone: method.phone } : {}), imageUrl }] : [];
   });
 }
 

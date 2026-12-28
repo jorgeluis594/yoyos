@@ -256,7 +256,7 @@ export const buyerPaymentViewSchema = z.strictObject({ orderId: z.uuid(), total:
   availability: z.enum(["available", "delivery_quote_pending", "checkout_pending", "cancelled"]).default("available"),
   paidAmount: moneySchema, balanceDue: moneySchema, paymentStatus: z.enum(["pending", "paid"]),
   methods: z.array(z.discriminatedUnion("method", [
-    z.strictObject({ id: z.uuid(), name: z.string().min(1), method: z.literal("digital_wallet"), provider: z.string(), holder: z.string(), imageUrl: z.url() }),
+    z.strictObject({ id: z.uuid(), name: z.string().min(1), method: z.literal("digital_wallet"), provider: z.string(), holder: z.string(), phone: z.string().optional(), imageUrl: z.url() }),
     z.strictObject({ id: z.uuid(), name: z.string().min(1), method: z.literal("bank_transfer"), bank: z.string(), holder: z.string(), accountNumber: z.string(), cci: z.string().nullable(), imageUrl: z.url().nullable() }),
   ])),
   payments: z.array(z.strictObject({ id: z.uuid(), status: z.enum(["reported", "confirmed", "voided", "rejected"]),

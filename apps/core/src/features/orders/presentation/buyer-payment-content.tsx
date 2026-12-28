@@ -61,8 +61,8 @@ export function BuyerPaymentContent({ screen, onReportSettled, destinationDelive
   const cardRows = amountRows(view, "amounts_card");
   useEffect(() => { if (recorded) recordedMessage.current?.focus(); }, [recorded]);
 
-  async function copy(value: string, label: string) {
-    try { await navigator.clipboard.writeText(value); setCopied(t("buyerPaymentContent.copied", { label })); }
+  async function copy(value: string, done: string) {
+    try { await navigator.clipboard.writeText(value); setCopied(done); }
     catch { setCopied(t("buyerPaymentContent.copyFailed")); }
   }
 
@@ -123,8 +123,8 @@ export function BuyerPaymentContent({ screen, onReportSettled, destinationDelive
     } finally { setSubmitting(false); }
   }
 
-  const copyButton = (value: string, label: string, text: string) =>
-    <Button size="sm" variant="ghost" className="h-7 px-2 text-[var(--link)]" onClick={() => void copy(value, label)}>{text}</Button>;
+  const copyButton = (value: string, label: string, text: string, done: string = t("buyerPaymentContent.copied", { label })) =>
+    <Button size="sm" variant="ghost" className="h-7 px-2 text-[var(--link)]" onClick={() => void copy(value, done)}>{text}</Button>;
 
   return <div className="flex flex-col gap-4">
     {screen.kind !== "payment" && cardRows.kind !== "none" && <section data-store-part="card" aria-label={t("buyerPaymentContent.summary")} className={card}><AmountRows rows={cardRows} money={money} /></section>}
@@ -136,7 +136,7 @@ export function BuyerPaymentContent({ screen, onReportSettled, destinationDelive
             {selected.imageUrl && <a href={selected.imageUrl} target="_blank" rel="noreferrer" aria-label={t("buyerPaymentContent.openImage")} data-store-part="payment-image" className="block size-[8.5rem] shrink-0"><img src={selected.imageUrl} alt={t("buyerPaymentContent.instructions", { method: selected.name })} className="size-full rounded-md object-contain" /></a>}
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <h3 className="text-sm font-semibold break-words">{selected.name}</h3>
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-1">{selected.method === "digital_wallet" ? <><Field label={t("buyerPaymentContent.provider")}>{selected.provider}</Field><Field label={t("buyerPaymentContent.holder")}>{selected.holder}</Field></> : <><Field label={t("buyerPaymentContent.bank")}>{selected.bank}</Field><Field label={t("buyerPaymentContent.holder")}>{selected.holder}</Field><Field className="col-span-2" label={t("buyerPaymentContent.account")}><span className="tabular-nums break-all">{selected.accountNumber}</span> {copyButton(selected.accountNumber, t("buyerPaymentContent.account"), t("buyerPaymentContent.copyAccount"))}</Field>{selected.cci && <Field className="col-span-2" label="CCI"><span className="tabular-nums break-all">{selected.cci}</span> {copyButton(selected.cci, "CCI", t("buyerPaymentContent.copyCci"))}</Field>}</>}</dl>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1">{selected.method === "digital_wallet" ? <><Field label={t("buyerPaymentContent.provider")}>{selected.provider}</Field><Field label={t("buyerPaymentContent.holder")}>{selected.holder}</Field>{selected.phone && <Field className="col-span-2" label={t("buyerPaymentContent.phone")}><span className="tabular-nums break-all">{selected.phone}</span> {copyButton(selected.phone, t("buyerPaymentContent.phone"), t("buyerPaymentContent.copyPhone"), t("buyerPaymentContent.phoneCopied"))}</Field>}</> : <><Field label={t("buyerPaymentContent.bank")}>{selected.bank}</Field><Field label={t("buyerPaymentContent.holder")}>{selected.holder}</Field><Field className="col-span-2" label={t("buyerPaymentContent.account")}><span className="tabular-nums break-all">{selected.accountNumber}</span> {copyButton(selected.accountNumber, t("buyerPaymentContent.account"), t("buyerPaymentContent.copyAccount"))}</Field>{selected.cci && <Field className="col-span-2" label="CCI"><span className="tabular-nums break-all">{selected.cci}</span> {copyButton(selected.cci, "CCI", t("buyerPaymentContent.copyCci"))}</Field>}</>}</dl>
               <AmountRows rows={amountRows(view, "payment_box")} money={money} />
             </div>
           </article>}</div>}
