@@ -41,8 +41,9 @@ export function DispatchPrintSheet({ session, asked, fromList, actions }: Readon
   const description = "printer" in session && session.printer ? printing.describe(session.printer) : null;
   const discardButton = <Button variant="ghost" onPress={actions.discard}>{t("dispatchDiscard")}</Button>;
 
+  /** The uncertain rows come first so their buttons are in view; labels are still sent in the order of the batch. */
   const labels = (batch: DispatchPrintBatch) => <BoundedList>
-    {batch.entries.map((entry, index) => <View key={entry.orderId} style={[styles.row, index ? [styles.separator, { borderColor: theme.border }] : null]}>
+    {[...batch.entries].sort((a, b) => Number(b.state.status === "unknown") - Number(a.state.status === "unknown")).map((entry, index) => <View key={entry.orderId} style={[styles.row, index ? [styles.separator, { borderColor: theme.border }] : null]}>
       <View>
         <ThemedText type="smallBold">{number(entry.orderId)} · {entry.label.recipient.name}</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
@@ -179,14 +180,16 @@ export function DispatchPrinterSetup({ session, actions, onChangeBranch, chooser
   return <StorePrinterPicker key={branch?.id ?? "store"} ref={chooser} embedded
     branch={{ branchId: branch?.id ?? null, name: branch?.name ?? null }} current={session.printer}
     onSaved={() => undefined} onClose={(chosen) => (chosen ? actions.printerChosen(chosen) : actions.close())}
-    notice={<View style={styles.notice}>
+    said={session.reason === "permission" ? reason.text : null}
+    notice={(savePending) => <View style={styles.notice}>
       {branch ? <View style={styles.line}>
         <ThemedText type="smallBold">{t("saleBranch.current", { branch: branch.name })}</ThemedText>
         {options.some((option) => option.id !== branch.id) ? <Button variant="link" onPress={onChangeBranch}>{t("saleBranch.change")}</Button> : null}
       </View> : null}
       <ThemedText accessibilityRole="alert">{reason.text}</ThemedText>
       {reason.offersSettings ? <Button variant="secondary" onPress={() => void Linking.openSettings()}>{t("dispatchOpenSettings")}</Button> : null}
-      {retries ? <Button onPress={actions.retry}>{t("retry")}</Button> : null}
+      {/* While a chosen printer waits to be saved, the only Reintentar is the one that saves it. */}
+      {retries && !savePending ? <Button onPress={actions.retry}>{t("retry")}</Button> : null}
     </View>} />;
 }
 

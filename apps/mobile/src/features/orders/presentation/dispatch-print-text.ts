@@ -7,9 +7,9 @@ import type { PrinterDescription } from "@mobile/features/printing/composition";
 const allPrinted = (batch: DispatchPrintBatch) => batch.entries.every(({ state }) =>
   state.status !== "confirmed-by-user" && (state.status !== "confirmed" || state.receipt.confirmation === "sdk"));
 
-/** «5 de 12 rótulos enviados», over the labels that fit the paper. */
+/** «5 de 12 rótulos enviados», over the labels that fit the paper. «Impresos» needs a printer known to confirm it. */
 export const progressText = (t: TFunction, batch: DispatchPrintBatch, printer: PrinterDescription | null) =>
-  t(allPrinted(batch) && printer?.completion !== "sent" ? "dispatchProgress" : "dispatchProgressSent", { done: sentCount(batch), count: fitCount(batch) });
+  t(allPrinted(batch) && printer?.completion === "printed" ? "dispatchProgress" : "dispatchProgressSent", { done: sentCount(batch), count: fitCount(batch) });
 
 /** What was sent, when the batch ends. */
 export function doneText(t: TFunction, batch: DispatchPrintBatch): string {

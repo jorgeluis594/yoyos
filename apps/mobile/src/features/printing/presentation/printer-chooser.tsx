@@ -40,8 +40,10 @@ export type PrinterChooserProps = PrinterChooserTarget & Readonly<{
   title?: string;
   /** Said when the search finds nothing. */
   emptyText?: string;
-  /** Read before choosing, above the list. */
-  intro?: ReactNode;
+  /** Read before choosing, above the list. Told whether a chosen printer is waiting to be saved. */
+  intro?: (savePending: boolean) => ReactNode;
+  /** A problem the screen that shows the chooser already tells, with its own button: the search does not repeat it. */
+  said?: string | null;
   /** A printer offered first, without searching for it. */
   offered?: Readonly<{ selection: PrinterSelection; title: string; action: string }>;
   rowNote?: (selection: PrinterSelection) => string | null;
@@ -57,7 +59,7 @@ export type PrinterChooserProps = PrinterChooserTarget & Readonly<{
  * It searches as soon as it appears.
  */
 export function PrinterChooser({
-  purpose, known, save, warning = null, allowsAddress, onClose, title, emptyText, intro, offered, rowNote, confirmChoice, embedded = false, ref,
+  purpose, known, save, warning = null, allowsAddress, onClose, title, emptyText, intro, said = null, offered, rowNote, confirmChoice, embedded = false, ref,
 }: PrinterChooserProps) {
   const { t } = useTranslation();
   const mounted = useRef(true);
@@ -165,7 +167,7 @@ export function PrinterChooser({
   const { printers, problems } = discovery;
   const noneFound = !searching && !error && printers.length === 0 && problems.length === 0;
   const noneFoundText = emptyText ?? t(Platform.OS === "ios" ? 'noPrintersFoundIos' : 'noPrintersFoundAndroid');
-  const problemTexts = problems.map((problem) => ({ code: problem.code, ...discoveryProblemText(problem) }));
+  const problemTexts = problems.map((problem) => ({ code: problem.code, ...discoveryProblemText(problem) })).filter(({ text }) => text !== said);
   const searchResult = searching ? t('searchingPrinters')
     : [printers.length ? t('printersFound', { count: printers.length }) : noneFound ? noneFoundText : null, ...problemTexts.map(({ text }) => text)].filter(Boolean).join(' ');
   const announcement = error?.text ?? searchResult;
@@ -195,7 +197,7 @@ export function PrinterChooser({
 
   return <ScrollView contentContainerStyle={chooserContentStyle(embedded)}>
     <ThemedText type="subtitle">{title ?? t('labelPrinter')}</ThemedText>
-    {intro}
+    {intro?.(unsaved !== null)}
     {current ? <ThemedText>{t('currentPrinter', { name: printerSummary(current) })}</ThemedText> : null}
     {warning ? <ThemedText accessibilityRole="alert">{warning}</ThemedText> : null}
     {error ? <ThemedText accessibilityRole="alert">{error.text}</ThemedText> : null}

@@ -4,6 +4,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { Modal } from "@mobile/components/ui/modal";
 import { DispatchPrintProvider, useDispatchPrint, type OpenDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-provider";
+import { progressText } from "@mobile/features/orders/presentation/dispatch-print-text";
 import { translations } from "@mobile/features/orders/presentation/translations";
 import { createPrintingOperations } from "@mobile/features/printing/application/printing-operations";
 import type { PrinterAdapter, SendError } from "@mobile/features/printing/application/contracts";
@@ -45,9 +46,9 @@ jest.mock("@mobile/features/printing/ui-composition", () => {
   return {
     ...jest.requireActual("@mobile/features/printing/presentation/printer-text"),
     PrintNoticeSlot: ({ children }: { children: unknown }) => children,
-    StorePrinterPicker: ({ notice, onClose, branch }: { notice: React.ReactNode; onClose: (chosen: PrinterSelection | null) => void; branch: { name: string | null } }) => <View>
+    StorePrinterPicker: ({ notice, onClose, branch }: { notice: (savePending: boolean) => React.ReactNode; onClose: (chosen: PrinterSelection | null) => void; branch: { name: string | null } }) => <View>
       <Text>Impresora de la tienda{branch.name ? ` de ${branch.name}` : ""}</Text>
-      {notice}
+      {notice(false)}
       <Pressable accessibilityRole="button" onPress={() => onClose(mockPrinter("b"))}><Text>Elegir otra</Text></Pressable>
       <Pressable accessibilityRole="button" onPress={() => onClose(null)}><Text>Cancelar</Text></Pressable>
     </View>,
@@ -443,6 +444,44 @@ test.each([
   expect(screen.getByText("Resultado incierto")).toBeTruthy();
   expect(screen.getByText(/Revisa la salida de la impresora/)).toBeTruthy();
   expect(screen.queryByText(/No se imprimió|No enviado/)).toBeNull();
+});
+
+test("while reading and after a stop without a known printer, no label is called «impreso»", async () => {
+  select(2);
+  mockSends = [fail("COVER_OPEN")];
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => screen.getByText("Continuar"));
+  mockDeps.readStorePrinter.mockImplementationOnce(() => new Promise(() => undefined));
+  await press("Continuar");
+  expect(screen.getByText("0 de 2 rótulos enviados")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByTestId("dispatch-sheet-close")); });
+  expect(card()).toHaveTextContent(/0 de 2 rótulos enviados/);
+  expect(screen.queryByText(/impresos/)).toBeNull();
+  await press("Detener tanda");
+  expect(screen.getByText("0 de 2 rótulos enviados")).toBeTruthy();
+  expect(screen.queryByText(/impresos/)).toBeNull();
+});
+
+test("a printer known to confirm the print keeps «impresos»", () => {
+  const batch = { entries: [], left: [], touched: false };
+  const printer = { model: "Brother QL-810W", connection: { kind: "network" as const, address: "192.168.1.40" } };
+  expect(progressText(i18n.t, batch, { ...printer, completion: "printed" })).toBe("0 de 0 rótulos impresos");
+  expect(progressText(i18n.t, batch, { ...printer, completion: "sent" })).toBe("0 de 0 rótulos enviados");
+  expect(progressText(i18n.t, batch, null)).toBe("0 de 0 rótulos enviados");
+});
+
+test("the uncertain row comes first, and Continuar sends the pending labels in their order and never that one", async () => {
+  select(4);
+  mockSends = [ok({ confirmation: "delivered" }), fail("CONNECTION_LOST", "unknown")];
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => screen.getByText("Resultado incierto"));
+  const rows = () => screen.getAllByText(/^#\d · Cliente/).map((title) => [title.props.children].flat(2).join("").slice(0, 2));
+  expect(rows()).toEqual(["#2", "#1", "#3", "#4"]);
+  await press("Ya salió");
+  await press("Continuar");
+  await waitFor(() => expect(mockSent).toEqual(["a:1", "a:3", "a:4"]));
 });
 
 test("every new text exists in Spanish and Portuguese", () => {

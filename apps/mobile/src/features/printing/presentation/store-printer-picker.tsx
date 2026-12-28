@@ -17,7 +17,9 @@ type Props = Readonly<{
   onSaved: (state: StorePrinterState) => void;
   onClose: (chosen: PrinterSelection | null) => void;
   /** Why the picker is shown, and what else can be done, above the list. */
-  notice?: ReactNode;
+  notice?: (savePending: boolean) => ReactNode;
+  /** A problem the notice already tells. */
+  said?: string | null;
   embedded?: boolean;
   ref?: Ref<PrinterChooserHandle>;
 }>;
@@ -28,7 +30,7 @@ const summaryOf = (selection: PrinterSelection) => {
 };
 
 /** The chooser that saves the printer of the whole store, with the same rules wherever it is shown. */
-export function StorePrinterPicker({ branch, current, onSaved, onClose, notice, embedded, ref }: Props) {
+export function StorePrinterPicker({ branch, current, onSaved, onClose, notice, said, embedded, ref }: Props) {
   const { t } = useTranslation();
   const toast = useToast();
   const { known: phonePrinter } = usePrint().phoneChooser;
@@ -55,10 +57,10 @@ export function StorePrinterPicker({ branch, current, onSaved, onClose, notice, 
   };
 
   return <PrinterChooser ref={ref} embedded={embedded} purpose="dispatch" allowsAddress known={current} save={save} onClose={onClose}
-    title={t("storePrinter")} offered={offered} confirmChoice={confirmChoice}
+    title={t("storePrinter")} said={said} offered={offered} confirmChoice={confirmChoice}
     rowNote={(selection) => printerLabelsText(printing.paperFor(selection, "dispatch"))}
-    intro={<>
-      {notice}
+    intro={(savePending) => <>
+      {notice?.(savePending)}
       <ThemedText>{branch.name ? t("storePrinterForBranch", { branch: branch.name }) : t("storePrinterForStore")}</ThemedText>
       <ThemedText>{t("storePrinterLoadLabels")}</ThemedText>
     </>} />;
