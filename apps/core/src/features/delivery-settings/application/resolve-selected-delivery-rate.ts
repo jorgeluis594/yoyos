@@ -2,7 +2,7 @@ import { err } from "@shared/functional";
 import { salesCalendarDay } from "@shared/orders-date";
 import type { CompanyId } from "@shared/identity";
 import type { Result } from "@shared/result";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import type { QuotationStorageError } from "@core/src/features/delivery-settings/application/create-quotation";
 import type { DeliveryConfiguration, DeliveryRateId, RateWithQuotation } from "@core/src/features/delivery-settings/domain/quotation";
 import { validateSelectedDeliveryRate, type ResolvedDeliveryRate, type ResolveSelectedRateInput, type SelectedRateError } from "@core/src/features/delivery-settings/domain/selected-delivery-rate";

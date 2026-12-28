@@ -6,8 +6,8 @@ import resources from "@core/app/locales";
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
-import { PeruDistrictSelect, PeruLocationFields } from "@core/app/components/peru-district-select";
-import { filterPeruDistricts, getPeruDistrict, getPeruDistricts, type PeruArea, type PeruProvinceCode } from "@shared/peru-geography";
+import { PeruDistrictSelect, PeruLocationFields } from "@core/app/components/district-selector";
+import { filterPeruDistricts, getPeruDistrict, getPeruDistricts, type PeruArea, type PeruProvinceCode } from "@shared/locations";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

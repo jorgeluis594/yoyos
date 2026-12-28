@@ -5,7 +5,7 @@ import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
 import {
   getPeruDistrict, getPeruDistricts, getPeruProvince, getPeruProvinces, offeredPeruDepartments, offeredPeruDistricts, offeredPeruProvinces, peruDepartments,
   type PeruArea, type PeruAreaSelection, type PeruDepartmentCode, type PeruDistrictCode, type PeruProvinceCode,
-} from "@shared/peru-geography";
+} from "@shared/locations";
 
 // The catalog names are uppercase and the ubigeo stays out of the options: codes only travel through the callbacks.
 const named = (items: readonly { code: string; name: string }[], label: (code: string, name: string) => string = (_, name) => titleCase(name)) =>

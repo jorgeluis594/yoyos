@@ -4,7 +4,7 @@ import { billingDocumentNumberValid, maxBillingAddress, maxBillingName } from "@
 import { customerDocumentSchema } from "@shared/contracts/customers";
 import { agencyDeliverySnapshotSchema, homeDeliverySnapshotSchema, ratedDeliverySelectionSchema, storeDeliverySnapshotSchema } from "@shared/contracts/orders";
 import { moneySchema } from "@shared/contracts/money";
-import { peruAreaSelectionSchema } from "@shared/contracts/peru-location";
+import { peruAreaSelectionSchema } from "@shared/contracts/location";
 import { storeDeliverySettingsSchema } from "@shared/contracts/delivery-settings";
 import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";
 

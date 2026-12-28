@@ -1,4 +1,4 @@
-import { parsePeruAreaSelection } from "@shared/peru-geography";
+import { parsePeruAreaSelection } from "@shared/locations";
 import { createDeliveryOptionSchema, deliveryOptionsApiErrorSchema, deliveryOptionsSchema, deliverySettingsApiErrorSchema, deliverySettingsSchema,
   saveDeliveryOptionSchema, saveDeliverySettingsSchema, saveDeliveryZoneSchema, type CreateDeliveryOptionRequest, type DeliveryOptionsResponse,
   type DeliverySettingsResponse, type SaveDeliveryOptionRequest, type SaveDeliverySettingsRequest, type SaveDeliveryZoneRequest } from "@shared/contracts/delivery-settings";

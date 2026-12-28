@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/locations";
 import type { Money } from "@shared/money";
 import { savedPhoneForForm } from "@shared/phone";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
-import { PeruDistrictSelect } from "@mobile/components/peru-district-select";
+import { PeruDistrictSelect } from "@mobile/components/district-selector";
 import { provinceLabel, titleCase } from "@mobile/components/zone-entries";
 import { deliverySettings, type DeliveryQuotation } from "@mobile/features/delivery-settings";
 import { AgencyList } from "@mobile/features/orders/presentation/delivery-form/agency-list";

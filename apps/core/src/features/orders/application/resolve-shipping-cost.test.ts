@@ -7,7 +7,7 @@ import { validateSelectedDeliveryRate } from "@core/src/features/delivery-settin
 import { parseDeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { UserId } from "@shared/identity";
 import type { DispatchDate } from "@shared/dispatch-date";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { CourierId } from "@core/src/features/delivery-settings";
 import { initialDeliverySettings, type CourierCatalogId } from "@core/src/features/delivery-settings/domain/delivery-settings";

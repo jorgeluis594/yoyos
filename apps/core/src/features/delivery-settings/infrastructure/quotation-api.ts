@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
 import type { Result } from "@shared/result";
-import { parsePeruDistrictCode } from "@shared/peru-geography";
+import { parsePeruDistrictCode } from "@shared/locations";
 import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, type BuyerQuotationResponse } from "@shared/contracts/quotations";
 
 export type QuotationRequestError = Readonly<{

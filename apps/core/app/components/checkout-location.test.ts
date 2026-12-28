@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canonicalPeruArea, type PeruArea, type PeruAreaSelection } from "@shared/peru-geography";
+import { canonicalPeruArea, type PeruArea, type PeruAreaSelection } from "@shared/locations";
 import { chooseUpperLevel, enterLocationMethod } from "@core/app/components/checkout-location";
 
 const area = (codes: Partial<{ departmentCodes: string[]; provinceCodes: string[]; districtCodes: string[] }>): PeruAreaSelection =>

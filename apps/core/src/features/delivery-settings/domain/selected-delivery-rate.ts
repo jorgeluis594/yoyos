@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compare, type Money } from "@shared/money";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
 import type { Result } from "@shared/result";

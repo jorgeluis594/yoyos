@@ -1,4 +1,4 @@
-import { isCompletePeruLocation, keepCoveredPeruPlace, settlePeruLocation, type PeruArea, type PeruAreaSelection } from "@shared/peru-geography";
+import { isCompletePeruLocation, keepCoveredPeruPlace, settlePeruLocation, type PeruArea, type PeruAreaSelection } from "@shared/locations";
 
 type Filled = "none" | "partial" | "complete";
 export type LocationNotice =

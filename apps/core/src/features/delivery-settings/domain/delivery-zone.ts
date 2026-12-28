@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { getPeruDistrict, parsePeruAreaSelection, peruAreaIncludes, type PeruAreaSelection, type PeruDistrictCode } from "@shared/peru-geography";
+import { getPeruDistrict, parsePeruAreaSelection, peruAreaIncludes, type PeruAreaSelection, type PeruDistrictCode } from "@shared/locations";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";

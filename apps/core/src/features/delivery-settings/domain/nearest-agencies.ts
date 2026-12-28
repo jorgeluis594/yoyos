@@ -1,4 +1,4 @@
-import { getPeruDistrict, type PeruDistrictCode } from "@shared/peru-geography";
+import { getPeruDistrict, type PeruDistrictCode } from "@shared/locations";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 
 export type AgencyLevel = "district" | "province" | "department";

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { walletProviderFitsMethod, walletProviderSchema, type WalletProvider } from "@shared/wallet-providers";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getPeruDistrict } from "@shared/locations";
 import { currencies } from "@shared/money";
 import { add, multiply, subtract, type Money } from "@shared/money";
 import { checkPaymentAmount } from "@shared/orders-payment";

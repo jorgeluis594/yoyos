@@ -3,13 +3,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useFetcher, useLocation } from "react-router";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { PeruDistrictSelect } from "@core/app/components/peru-district-select";
+import { PeruDistrictSelect } from "@core/app/components/district-selector";
 import { fiscalProfileFormSchema, toSaveRequest, type FiscalProfileFormValues, type FiscalProfileResponse, type SaveFiscalProfileRequest } from "@core/src/features/invoicing/presentation/schemas";
 
 type Profile = FiscalProfileResponse["profile"];

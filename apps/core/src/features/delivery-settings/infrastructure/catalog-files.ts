@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getPeruDistrict } from "@shared/locations";
 import type { AppError, Result } from "@shared/result";
 
 /** System catalog files (`prisma/catalog/`) loaded by `scripts/seed-courier-catalog.ts` and `scripts/load-catalog.ts`. */

@@ -1,5 +1,5 @@
 import { agencyCatalogSchema } from "@shared/contracts/delivery-settings";
-import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { peruDeliveryDistrict } from "@shared/locations";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 
 export function parseAgencyCatalogResponse(agencies: readonly DeliveryAgency[]) {

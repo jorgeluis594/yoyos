@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import { nearestAgencies } from "@core/src/features/delivery-settings/domain/nearest-agencies";
 
 const agency = (name: string, districtCode: string) => ({ name, districtCode: districtCode as PeruDistrictCode });

@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { getPeruDepartment, getPeruDistrict, getPeruProvince } from "@shared/peru-geography";
+import { getPeruDepartment, getPeruDistrict, getPeruProvince } from "@shared/locations";
 import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
 import { browserExpect } from "@core/tests/e2e/fixtures";
 

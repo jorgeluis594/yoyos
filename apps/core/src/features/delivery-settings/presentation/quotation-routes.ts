@@ -6,7 +6,7 @@ import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
-import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { peruDeliveryDistrict } from "@shared/locations";
 import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { quotationMetrics } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";

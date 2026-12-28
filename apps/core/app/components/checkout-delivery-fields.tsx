@@ -7,7 +7,7 @@ import { Input } from "@core/app/components/ui/input";
 import { Button } from "@core/app/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Field, FieldDescription, FieldLabel, controlClass } from "@core/app/components/ui/field";
-import { PeruLocationFields } from "@core/app/components/peru-district-select";
+import { PeruLocationFields } from "@core/app/components/district-selector";
 import { districtPlaceNames, titleCase } from "@core/app/components/zone-entries";
 import { chooseUpperLevel, enterLocationMethod, type LocationNotice, type LocationStep } from "@core/app/components/checkout-location";
 import { formatCurrency } from "@core/app/format-currency";
@@ -18,7 +18,7 @@ import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-
 import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
 import { DispatchDayField, formatDispatchDay } from "@core/app/components/dispatch-day-field";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { getPeruDistrict, isNewUpperPeruPlace, peruDeliveryDistrict, type PeruArea } from "@shared/peru-geography";
+import { getPeruDistrict, isNewUpperPeruPlace, peruDeliveryDistrict, type PeruArea } from "@shared/locations";
 import { subtract, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { checkoutDeliveryChangeSchema, type CheckoutDeliveryOptions, type ConfirmCheckoutDeliveryRequest, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";

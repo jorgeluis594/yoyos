@@ -3,7 +3,7 @@ import { compare, type Currency, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { DeliverySettings, ResolveSelectedRateInput, ResolvedDeliveryRate, ResolveRateError } from "@core/src/features/delivery-settings";
 import type { CompanyId } from "@shared/identity";
-import type { PeruDistrictError } from "@shared/peru-geography";
+import type { PeruDistrictError } from "@shared/locations";
 import { buildRatedDeliverySnapshot, parseRatedDeliverySelection, parseDeliverySnapshot, validateDeliveryCost,
   type DeliveryAuthor, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { SetDeliveryError } from "@core/src/features/orders/application/set-delivery";

@@ -7,7 +7,7 @@ import { orders } from "@mobile/features/orders/composition";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import OrderDeliveryScreen from "@mobile/features/orders/presentation/order-delivery-screen";
 import i18n from "@mobile/i18n";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/locations";
 const mockId = "00000000-0000-4000-8000-000000000003";
 const mockBack = jest.fn();
 const mockPush = jest.fn();

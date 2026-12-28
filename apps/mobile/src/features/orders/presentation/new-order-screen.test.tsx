@@ -2,7 +2,7 @@ import { SymbolView } from "expo-symbols";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/locations";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
 import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";

@@ -1,4 +1,4 @@
-import { canonicalPeruArea, peruCodesWithinDepartments, type PeruAreaSelection } from "@shared/peru-geography";
+import { canonicalPeruArea, peruCodesWithinDepartments, type PeruAreaSelection } from "@shared/locations";
 
 /** A courier that can be shipped with, and the departments where it has active agencies. */
 export type CoverageCourier = Readonly<{ id: string; departmentCodes: readonly string[] }>;

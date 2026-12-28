@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { formatCurrency } from "@core/app/format-currency";
 import type { CustomerDetailJson, CustomerDetailLoaderJson } from "@shared/contracts/customer-detail";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getPeruDistrict } from "@shared/locations";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";

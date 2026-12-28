@@ -9,7 +9,7 @@ import { Button } from "@mobile/components/ui/button";
 import { StatusPill } from "@mobile/features/orders/presentation/order-payment-parts";
 import { deliveryBadgeLabel, deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { getPeruDistrict, getPeruProvince } from "@shared/peru-geography";
+import { getPeruDistrict, getPeruProvince } from "@shared/locations";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Symbol = Readonly<{ ios: string; android: string }>;

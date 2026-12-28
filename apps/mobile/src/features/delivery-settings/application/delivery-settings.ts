@@ -2,7 +2,7 @@ import type { DispatchWeekday, TransitDays } from "@shared/dispatch-days";
 import type { CreateDeliveryOptionRequest, DeliveryOptionsApiError, DeliveryOptionsResponse, DeliverySettingsResponse, SaveDeliveryOptionRequest,
   SaveDeliverySettingsRequest, SaveDeliveryZoneRequest, ZoneOptionContract, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
 import { courierCoverage } from "@shared/delivery-coverage";
-import { parsePeruAreaSelection, type PeruAreaSelection } from "@shared/peru-geography";
+import { parsePeruAreaSelection, type PeruAreaSelection } from "@shared/locations";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 export type DeliverySettingsError = Readonly<{

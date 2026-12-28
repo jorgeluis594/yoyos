@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fireEvent, render } from "@testing-library/react-native";
-import { PeruDistrictSelect } from "@mobile/components/peru-district-select";
-import { getPeruDistrict, getPeruProvinces, peruDepartments, type PeruDistrictCode } from "@shared/peru-geography";
+import { PeruDistrictSelect } from "@mobile/components/district-selector";
+import { getPeruDistrict, getPeruProvinces, peruDepartments, type PeruDistrictCode } from "@shared/locations";
 import "@mobile/i18n";
 
 jest.mock("@expo/ui/community/menu", () => {

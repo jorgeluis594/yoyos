@@ -1,6 +1,6 @@
 import { deliveryZonesSchema, type DeliveryOptionContract } from "@shared/contracts/delivery-settings";
 import type { DeliveryZonesState } from "@core/src/features/delivery-settings/application/delivery-zones";
-import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { peruDeliveryDistrict } from "@shared/locations";
 import type { DeliveryOption } from "@core/src/features/delivery-settings/domain/delivery-zone";
 
 // Installed apps still read the chosen agencies of an option: it answers every active agency of its courier, as if all were chosen.

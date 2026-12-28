@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parsePeruAreaSelection } from "@shared/peru-geography";
+import { parsePeruAreaSelection } from "@shared/locations";
 
 export const peruDepartmentCodeSchema = z.string().regex(/^\d{2}$/);
 export const peruProvinceCodeSchema = z.string().regex(/^\d{4}$/);

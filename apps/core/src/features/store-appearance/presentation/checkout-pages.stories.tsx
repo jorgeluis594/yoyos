@@ -6,7 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
 import { CheckoutDeliveryFields } from "@core/app/components/checkout-delivery-fields";
 import { CheckoutBuyerDetails, CheckoutOrderSummary, CheckoutShell, checkoutCard } from "@core/app/components/checkout-sections";
-import type { PeruAreaSelection } from "@shared/peru-geography";
+import type { PeruAreaSelection } from "@shared/locations";
 import { storeThemes, type StoreThemeId } from "@shared/store-themes";
 import { CheckoutPreviewPage } from "@core/src/features/store-appearance/presentation/checkout-preview-page";
 import { previewCheckout, previewOrderId, type PreviewState } from "@core/src/features/store-appearance/presentation/preview-fixtures";

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
 import { dispatchPlanSchema } from "@shared/contracts/delivery-dispatch";
-import { peruDeliveryDistrictSchema, peruDepartmentCodeSchema, peruProvinceCodeSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
+import { peruDeliveryDistrictSchema, peruDepartmentCodeSchema, peruProvinceCodeSchema, peruDistrictCodeSchema } from "@shared/contracts/location";
 
 export const pickupPointSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),

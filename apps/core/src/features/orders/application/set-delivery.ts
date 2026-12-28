@@ -8,7 +8,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import type { CompanyId, OrderDiscountError, OrderId } from "@core/src/features/orders/domain/order";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
-import type { PeruDistrictError } from "@shared/peru-geography";
+import type { PeruDistrictError } from "@shared/locations";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { OrderDeliveryChanged } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";

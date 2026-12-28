@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { getPeruDepartment, getPeruDistricts, getPeruProvince, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
-import { searchPeruPlaces } from "@shared/peru-place-search";
+import { getPeruDepartment, getPeruDistricts, getPeruProvince, getPeruProvinces, peruDepartments } from "@shared/locations";
+import { searchPeruPlaces } from "@shared/place-search";
 
 const codes = (query) => searchPeruPlaces(query, 6).map(area => area.code);
 const provinceName = (province) => province.code === "1501" ? "Lima" : province.name;

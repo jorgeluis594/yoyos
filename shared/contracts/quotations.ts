@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { moneySchema } from "@shared/contracts/money";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
-import { peruDeliveryDistrictSchema } from "@shared/contracts/peru-location";
+import { peruDeliveryDistrictSchema } from "@shared/contracts/location";
 import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
 import { agencyLevelSchema, offeredDispatchSchema } from "@shared/contracts/delivery-dispatch";
 

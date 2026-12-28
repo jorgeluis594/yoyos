@@ -3,7 +3,7 @@ import { initialDeliverySettings, type Courier, type DeliverySettings } from "@c
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { parseDeliveryZone, type DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import { applicableDeliveryOptions, buildQuotationWithRates, checkoutCoverage, parseQuotationDestination, offeredZones, parseRateWithQuotation, type CoverageConfiguration, type DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const settings: DeliverySettings = { ...initialDeliverySettings(), version: 3, home: { enabled: true } };

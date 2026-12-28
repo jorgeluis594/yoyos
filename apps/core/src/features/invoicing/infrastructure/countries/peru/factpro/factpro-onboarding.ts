@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { getPeruDepartment, getPeruDistrict, getPeruProvince } from "@shared/peru-geography";
+import { getPeruDepartment, getPeruDistrict, getPeruProvince } from "@shared/locations";
 import type { ProviderToken, SealedToken, TokenSealUnavailable } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { OnboardingFailure, OnboardingIssuer, OnboardingSeries, ProviderOnboarding } from "@core/src/features/invoicing/application/provider-onboarding";

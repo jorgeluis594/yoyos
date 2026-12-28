@@ -2,7 +2,7 @@ import { arrivalDate, clearsDispatchDay, type OfferedDispatch, type TransitDays 
 import type { DispatchDate } from "@shared/dispatch-date";
 import { deliveryAmendmentSchema, ratedDeliverySelectionSchema, type ChangeOrderDeliveryRequest, type OrderAggregateResponse, type SetRatedOrderDeliveryRequest } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getPeruDistrict } from "@shared/locations";
 import type { Money } from "@shared/money";
 import type { AgencyLevel, DeliveryQuotation, QuotedAgency, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";
 

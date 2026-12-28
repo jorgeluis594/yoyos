@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compareOptionalPrice, type Currency, type Money } from "@shared/money";
 import { salesCalendarDay } from "@shared/orders-date";
-import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
+import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/locations";
 import { offeredDispatchDays, transitDaysSchema, type OfferedDispatch, type TransitDays } from "@shared/dispatch-days";
 import { courierCoverage, type CoverageCourier, type DeliveryCoverage } from "@shared/delivery-coverage";
 import type { Result } from "@shared/result";

@@ -5,7 +5,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
 import { expect, test } from "vitest";
 import { CheckoutDeliveryFields } from "@core/app/components/checkout-delivery-fields";
-import type { PeruAreaSelection } from "@shared/peru-geography";
+import type { PeruAreaSelection } from "@shared/locations";
 import type { CheckoutDeliveryOptions, PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 
 const i18n = createInstance();

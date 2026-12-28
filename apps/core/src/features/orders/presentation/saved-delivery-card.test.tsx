@@ -13,7 +13,7 @@ import { invalidFields, type OrderViewState } from "@core/src/features/orders/pr
 import { homeDelivery, order1042, pen, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { withQueries } from "@core/tests/render-with-queries";
 
-vi.mock("@core/app/components/peru-district-select", () => ({
+vi.mock("@core/app/components/district-selector", () => ({
   PeruDistrictSelect: ({ value }: { value: string | null }) => <button type="button" data-testid="district" data-value={value ?? ""}>Distrito</button>,
 }));
 

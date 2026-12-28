@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
 import type { Currency, Money } from "@shared/money";
-import { parsePeruAreaSelection, type PeruAreaSelection } from "@shared/peru-geography";
+import { parsePeruAreaSelection, type PeruAreaSelection } from "@shared/locations";
 import type { Result } from "@shared/result";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
 import { parseDeliveryExtraFee, type DeliveryExtraFee, type DeliveryMethodWithRate, type DeliveryOption, type DeliveryOptionId, type DeliveryPayment,

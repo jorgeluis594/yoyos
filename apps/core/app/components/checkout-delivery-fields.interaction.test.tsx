@@ -10,7 +10,7 @@ import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/co
 import { enterLocationMethod } from "@core/app/components/checkout-location";
 import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { err, ok } from "@shared/functional";
-import { canonicalPeruArea } from "@shared/peru-geography";
+import { canonicalPeruArea } from "@shared/locations";
 import type { CheckoutDeliveryOptions, PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 
 vi.mock("@core/app/components/checkout-location", async importOriginal => {

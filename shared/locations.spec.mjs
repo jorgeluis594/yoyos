@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { peruDepartments, getPeruProvinces, getPeruDistricts, getPeruDistrict, parsePeruDistrictCode, parsePeruAreaSelection, peruAreaDistricts, peruAreaIncludes, peruAreaEntries, selectPeruArea,
   canonicalPeruArea, peruCodesWithinDepartments, peruDepartmentOfDistrict, offeredPeruDepartments, offeredPeruProvinces, offeredPeruDistricts,
-  keepCoveredPeruPlace, isNewUpperPeruPlace, isCompletePeruLocation, settlePeruLocation } from "@shared/peru-geography";
-import { peruAreaSelectionSchema } from "@shared/contracts/peru-location";
+  keepCoveredPeruPlace, isNewUpperPeruPlace, isCompletePeruLocation, settlePeruLocation } from "@shared/locations";
+import { peruAreaSelectionSchema } from "@shared/contracts/location";
 
 test("official catalog preserves every geographic level, unique district and parent relationship", () => {
   const provinces = peruDepartments.flatMap(department => getPeruProvinces(department.code));

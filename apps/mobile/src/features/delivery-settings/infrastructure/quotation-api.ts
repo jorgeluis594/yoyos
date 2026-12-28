@@ -4,7 +4,7 @@ import { orderDiscountsHeader } from "@shared/contracts/order-discounts";
 import { deliveryDispatchHeader, type OfferedDispatchContract } from "@shared/contracts/delivery-dispatch";
 import type { OfferedDispatch } from "@shared/dispatch-days";
 import { err, ok } from "@shared/functional";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getPeruDistrict } from "@shared/locations";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { CreateDeliveryQuotation, QuotationError, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";

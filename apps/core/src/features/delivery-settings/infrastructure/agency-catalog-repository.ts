@@ -1,5 +1,5 @@
 import { err, ok } from "@shared/functional";
-import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { peruDeliveryDistrict } from "@shared/locations";
 import type { Result } from "@shared/result";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
+import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/locations";
 import type { Result } from "@shared/result";
 import type { CourierCatalogId, DeliverySettingsReadError } from "@core/src/features/delivery-settings/domain/delivery-settings";
 

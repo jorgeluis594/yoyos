@@ -1,4 +1,4 @@
-import { getPeruDepartment, getPeruDistricts, getPeruProvince, getPeruProvinces, peruDepartments, type PeruArea } from "./peru-geography";
+import { getPeruDepartment, getPeruDistricts, getPeruProvince, getPeruProvinces, peruDepartments, type PeruArea } from "./locations";
 
 type Place = Readonly<{ area: PeruArea; name: string; words: readonly string[] }>;
 

@@ -10,7 +10,7 @@ import { app } from "@core/src/app";
 import { releasedQuotationResponseSchema, releasedDeliveryZonesSchema } from "@core/src/features/delivery-settings/presentation/released-app-contracts.fixture";
 import type { DeliveryRateId } from "@core/src/features/delivery-settings";
 import type { CompanyId } from "@shared/identity";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";

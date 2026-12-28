@@ -5,7 +5,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { salesTimeZone as timeZone } from "@shared/orders-date";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getPeruDistrict } from "@shared/locations";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
 import { titleCase } from "@core/app/components/zone-entries";
 import { Button } from "@core/app/components/ui/button";

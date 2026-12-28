@@ -1,4 +1,4 @@
-import { peruLocations } from "@shared/data/peru-geography-2026";
+import { peruLocations } from "@shared/countries/peru/geography-2026";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 

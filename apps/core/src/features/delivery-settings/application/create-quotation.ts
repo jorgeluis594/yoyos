@@ -4,7 +4,7 @@ import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
 import { salesCalendarDay } from "@shared/orders-date";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import { applicableDeliveryOptions, buildQuotationWithRates, parseQuotationCompanyId, parseQuotationDestination,
   type DeliveryConfiguration, type QuotationError, type QuotationWithRates } from "@core/src/features/delivery-settings/domain/quotation";
 

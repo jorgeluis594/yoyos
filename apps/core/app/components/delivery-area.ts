@@ -1,4 +1,4 @@
-import { getPeruProvinces, type PeruDistrict } from "@shared/peru-geography";
+import { getPeruProvinces, type PeruDistrict } from "@shared/locations";
 import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
 
 /** «Miraflores, Lima»: the catalog's names as the product shows them. */

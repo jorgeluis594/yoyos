@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { courierCoverage } from "@shared/delivery-coverage";
 import { canonicalPeruArea, getPeruProvinces, getPeruDistricts, keepCoveredPeruPlace, offeredPeruDepartments, offeredPeruDistricts,
-  offeredPeruProvinces, peruDepartments, settlePeruLocation } from "@shared/peru-geography";
+  offeredPeruProvinces, peruDepartments, settlePeruLocation } from "@shared/locations";
 
 const home = (enabled = true) => ({ enabled, method: "home" });
 const agencyOption = (courierId, enabled = true) => ({ enabled, method: "agency", courierId });

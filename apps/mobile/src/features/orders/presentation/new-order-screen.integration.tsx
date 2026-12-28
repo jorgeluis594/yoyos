@@ -16,7 +16,7 @@ import NewOrderScreen from "@mobile/features/orders/presentation/new-order-scree
 import "@mobile/i18n";
 import type { ChoosablePaymentMethod } from "@mobile/features/orders/domain/payment-method-choice";
 import { deliveryZonesSchema } from "@shared/contracts/delivery-settings";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/locations";
 
 const mockReplace = jest.fn();
 let mockOrders: ReturnType<typeof createOrderOperations>;

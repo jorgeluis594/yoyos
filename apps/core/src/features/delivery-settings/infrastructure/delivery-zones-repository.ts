@@ -10,7 +10,7 @@ import type { QuotationStorageError } from "@core/src/features/delivery-settings
 import { readDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
 import { readCourierAgencies, readCourierDepartments } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-repository";
 import { courierIdsOf } from "@core/src/features/delivery-settings/application/delivery-zones";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { PeruDistrictCode } from "@shared/locations";
 import { extraFeeFromColumns, extraFeeToColumns } from "@core/src/features/delivery-settings/infrastructure/extra-fee-columns";
 import { dispatchFromColumns } from "@core/src/features/delivery-settings/infrastructure/dispatch-columns";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";

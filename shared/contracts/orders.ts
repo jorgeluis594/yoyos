@@ -5,7 +5,7 @@ import { freeDeliveryLossSchema, freeDeliveryLostDetails, lineDiscountRequestSch
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
-import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
+import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/location";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema, pickupPointSchema } from "@shared/contracts/delivery-settings";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
 import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";

@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { getPeruDistrict, parsePeruAreaSelection, peruAreaDistricts, peruAreaEntries, type PeruAreaSelection } from "@shared/peru-geography";
+import { getPeruDistrict, parsePeruAreaSelection, peruAreaDistricts, peruAreaEntries, type PeruAreaSelection } from "@shared/locations";
 
 type CodeLists = Readonly<{ departmentCodes: readonly string[]; provinceCodes: readonly string[]; districtCodes: readonly string[] }>;
 type PeruEntry = ReturnType<typeof peruAreaEntries>[number];
