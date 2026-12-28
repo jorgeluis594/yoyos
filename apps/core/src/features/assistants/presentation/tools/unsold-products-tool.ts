@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import { maxProductName, type Display } from "@core/src/features/assistants/domain/order-projection";
@@ -21,7 +21,7 @@ import {
 type Failure = ToolRunError;
 type Read<T> = Promise<Result<T, Failure>>;
 
-/** The period as whole Lima days, narrowed by an optional phrase. */
+/** The period as whole sales days, narrowed by an optional phrase. */
 export type UnsoldProductsRequest = Readonly<{ period: SalesPeriod; text?: string; branch?: string }>;
 /**
  * The checked products (existing by the end of the period, with stock today) and, for each of their variants, whether it sold in the period and its
@@ -68,7 +68,7 @@ export function createUnsoldProductsTool(deps: UnsoldProductsDependencies, optio
     name: "productos_sin_ventas", title: "Productos sin ventas", description: unsoldProductsDescription, inputSchema, outputSchema,
     sampleOutputs: [sampleUnsold()],
     async run(input, access): Promise<ToolRun<UnsoldProductsOutput>> {
-      const today = limaCalendarDay(deps.clock());
+      const today = salesCalendarDay(deps.clock());
       const resolved = resolveSalesPeriod({ ...input.desde === undefined ? {} : { desde: input.desde }, ...input.hasta === undefined ? {} : { hasta: input.hasta } }, today);
       if (!resolved.success) return err(invalid(periodRefusalMessage(resolved.error)));
       const period = resolved.data;
@@ -104,7 +104,7 @@ export function createUnsoldProductsTool(deps: UnsoldProductsDependencies, optio
             fechas: [
               lastSaleLine(lastBefore === null ? null : display.date(lastBefore)),
               ...firstAfter === null ? [] : [soldAgainLine(display.date(firstAfter))],
-              ...limaCalendarDay(product.createdAt) >= period.from ? [createdLine(display.date(product.createdAt))] : [],
+              ...salesCalendarDay(product.createdAt) >= period.from ? [createdLine(display.date(product.createdAt))] : [],
             ].join(" · "),
             enlace: deps.appLink(product.id),
           })),

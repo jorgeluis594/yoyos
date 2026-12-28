@@ -3,7 +3,7 @@ import type { CompanyId } from "@shared/identity";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 import { applicableDeliveryOptions, buildQuotationWithRates, parseQuotationCompanyId, parseQuotationDestination,
   type DeliveryConfiguration, type QuotationError, type QuotationWithRates } from "@core/src/features/delivery-settings/domain/quotation";
@@ -44,6 +44,6 @@ export async function createQuotation(input: CreateQuotationInput, deps: CreateQ
     const inserted = await deps.insertQuotationWithRates(quotation.data, configuration.currency);
     if (!inserted.success) return inserted;
     const saved = configuration.zones.flatMap(zone => zone.options).find(option => option.id === input.savedOptionId?.toLowerCase());
-    return ok({ ...quotation.data, savedOption: saved ? { dispatch: saved.dispatch && offeredDispatchDays(saved.dispatch, limaCalendarDay(now)) } : null });
+    return ok({ ...quotation.data, savedOption: saved ? { dispatch: saved.dispatch && offeredDispatchDays(saved.dispatch, salesCalendarDay(now)) } : null });
   });
 }

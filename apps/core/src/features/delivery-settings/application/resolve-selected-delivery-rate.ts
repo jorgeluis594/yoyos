@@ -1,5 +1,5 @@
 import { err } from "@shared/functional";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { CompanyId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import type { PeruDistrictCode } from "@shared/peru-geography";
@@ -22,5 +22,5 @@ export async function resolveSelectedDeliveryRate(input: ResolveSelectedRateInpu
   if (configuration.country !== "PE" || configuration.currency !== "PEN")
     return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
   const found = await deps.findRateWithQuotation(input.companyId, input.rateId);
-  return found.success ? validateSelectedDeliveryRate(input, found.data, configuration, limaCalendarDay(deps.clock())) : found;
+  return found.success ? validateSelectedDeliveryRate(input, found.data, configuration, salesCalendarDay(deps.clock())) : found;
 }

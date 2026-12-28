@@ -2,7 +2,7 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { randomUUID } from "node:crypto";
 import { err, ok } from "@shared/functional";
 import { offeredDispatchDays } from "@shared/dispatch-days";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { readOptionDispatchPlan } from "@core/src/features/delivery-settings/infrastructure/option-dispatch-repository";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -74,7 +74,7 @@ export const deliverySettings = {
   /** The days an option of the company offers now, enabled or not; null without dispatch days or without that option. */
   readOptionDispatch: (companyId: string, optionId: string) => quotationTransaction(companyId, async () => {
     const read = await readOptionDispatchPlan(companyId, optionId);
-    return read.success ? ok(read.data?.plan ? offeredDispatchDays(read.data.plan, limaCalendarDay(new Date())) : null) : read;
+    return read.success ? ok(read.data?.plan ? offeredDispatchDays(read.data.plan, salesCalendarDay(new Date())) : null) : read;
   }),
   getZones: (context: DeliverySettingsAccess) => settingsTransaction(context, "get_delivery_zones", undefined,
     () => getDeliveryZones(context, companyId => readDeliveryConfiguration(companyId, "shared"))),

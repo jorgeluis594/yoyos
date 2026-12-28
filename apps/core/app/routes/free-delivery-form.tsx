@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { z } from "zod";
 import { countryCurrencies, type Country } from "@shared/country";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { companyPath } from "@core/app/locale";
 import { requireActionPermission, requirePagePermission } from "@core/app/page-access";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -35,7 +35,7 @@ export async function loader({ request, context, params }: LoaderFunctionArgs) {
   if (!zones.success) throw unavailable();
   return { page: {
     freeDelivery: found?.freeDelivery ?? null, state: found?.state ?? null, zones: zones.data,
-    newId: crypto.randomUUID(), today: limaCalendarDay(new Date()), currency: countryCurrencies[company.country as Country],
+    newId: crypto.randomUUID(), today: salesCalendarDay(new Date()), currency: countryCurrencies[company.country as Country],
     listPath: companyPath(url.pathname, company.country, "/discounts"), formPath: url.pathname.replace(/\.data$/, ""),
     deliveryPath: companyPath(url.pathname, company.country, "/settings/delivery"),
   } };

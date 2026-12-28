@@ -140,14 +140,19 @@ features/invoicing/infrastructure/
         └── factpro/                 # Adapters of a provider that serves only this country
 
 shared/countries/                    # Country data several features or both apps use
-├── index.ts                         # Selects a country's shared data
+├── index.ts                         # Chooses the country: code, time zone and wallets
+├── locations.ts                     # Chooses its place catalog, apart so pages without places do not load it
 └── peru/
-    └── geography.ts
+    ├── geography.ts                 # Place catalog
+    ├── settings.ts                  # Country code and time zone
+    └── wallets.ts
 ```
 
 A country module is infrastructure: it implements contracts declared by `domain/` and `application/` and may import their types, general `shared/` code and `shared/countries/` of the same country. The files that hold rules stay pure, with no I/O, so they are tested as plain functions; the provider adapters under the country do the remote calls. A provider that serves several countries stays directly under `infrastructure/`. Root `shared/` has no layers, so country data with no single owner (geography, dial codes, time zone, wallets) lives in `shared/countries/<country>/`, behind a general interface declared in `shared/`.
 
-Composition is the single place where the country is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Nothing else imports a country folder, and `shared/countries/<country>/` is reached only through `shared/countries/index.ts`, from composition or from a feature's country module. Supporting one country today is no exception: there is one implementation, selected in one place.
+Composition is the single place where a feature's country module is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Supporting one country today is no exception: there is one implementation, selected in one place.
+
+Data in root `shared/countries/` is different: it has one choice for the whole product, made in `shared/countries/`, and general `shared/` modules read it (`orders-date.ts`, `phone.ts`, `wallet-providers.ts`). Only general `shared/` modules, composition files and a feature's country module import `shared/countries/`, and browser code imports the general modules. `department`, `province` and `district` are the general names of the three place levels, whatever a country calls them. A second country requires choosing the shared data by company.
 
 ### Application Entry Points and Composition
 
@@ -173,7 +178,7 @@ The arrows describe allowed source dependencies, not runtime flow (entry point �
 - Application may depend on domain.
 - Infrastructure implements application contracts and may use domain types for mapping.
 - Presentation consumes application operations and their data contracts.
-- A country module (`infrastructure/countries/<country>/`) implements domain and application contracts. Domain and application never import a country module or `shared/countries/`; only composition files import a country folder.
+- A country module (`infrastructure/countries/<country>/`) implements domain and application contracts. Domain and application never import a country module or `shared/countries/`; only composition files import a feature's country folder.
 - A feature must not import another feature's internal files. Cross-feature access goes through the feature's `composition.ts` or a capability supplied from `src/composition/`. `index.ts` barrels that re-export internals are debt to remove, not a pattern to extend.
 - Feature dependencies must remain acyclic. The feature owning an operation coordinates its dependencies.
 
@@ -215,7 +220,7 @@ Use a root-level `shared/`, alongside `apps/`, for types and code shared across 
 
 In both `apps/core` and `apps/mobile`, shared authentication infrastructure and client setup belong in `src/shared/infrastructure/`. Core keeps Better Auth and Prisma there; mobile keeps its auth client, secure storage setup, and shared HTTP transport there. Feature-specific adapters remain in `features/<feature>/infrastructure/`. The `User` entity belongs in its own `features/users/` module.
 
-Country data used by several features or by both apps lives in `shared/countries/<country>/`, behind a general interface in `shared/` and selected in `shared/countries/index.ts` (see "Country Modules"). A general `shared/` module or contract carries no country name.
+Country data used by several features or by both apps lives in `shared/countries/<country>/`, behind a general interface in `shared/` and chosen in `shared/countries/` (see "Country Modules"). A general `shared/` module or contract carries no country name.
 
 Do not use shared folders as a destination for unclassified code. Result types live in the root `shared/result.ts`; both apps import them with `import type { Result } from "@shared/result"`. Shared types use `import type` and must not depend on an application's framework or persistence models. Neither app imports the other's source. Feature entities remain in their owning feature.
 

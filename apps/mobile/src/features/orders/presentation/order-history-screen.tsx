@@ -27,12 +27,13 @@ import { orderLanguage, deliveryStatusLabel } from "@mobile/features/orders/pres
 import type { OrderListCriteria } from "@mobile/features/orders/application/order-operations";
 import translations from "@mobile/i18n";
 import { useWorkplaces } from "@mobile/features/branches/ui-composition";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Summary = ListOrderAggregatesResponse["items"][number];
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 const notify = (message: string) => Platform.OS === "android" ? ToastAndroid.show(message, ToastAndroid.SHORT) : Alert.alert(message);
-const yearOf = (value: string | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric" }).format(new Date(value));
-const dateTimeLabel = (value: string, locale: string, now: Date) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(yearOf(value) !== yearOf(now) ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(value));
+const yearOf = (value: string | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric" }).format(new Date(value));
+const dateTimeLabel = (value: string, locale: string, now: Date) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(yearOf(value) !== yearOf(now) ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit", timeZone: salesTimeZone }).format(new Date(value));
 
 export default function OrderHistoryScreen() {
   const router = useRouter();

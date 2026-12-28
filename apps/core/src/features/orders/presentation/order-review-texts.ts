@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Review = OrderReviewResponse;
 export type ReviewChange = Review["messageRows"][number]["changes"][number];
@@ -84,14 +85,13 @@ export function meanwhileText(changes: readonly ReviewChange[], total: string, t
   return t("orderReview.meanwhile", { changes: changes.map((change) => lowerFirst(changeSummary(change, t))).filter(Boolean).join(", "), total });
 }
 
-/** «15:42» for a message of today and «30/10 15:42» for another day, in Lima time. */
+/** «15:42» for a message of today and «30/10 15:42» for another day, in sales time. */
 export function rowTime(at: string, now: Date, locale: string): string {
-  const zone = "America/Lima";
   const date = new Date(at);
-  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }).format(date);
-  const day = (value: Date) => new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: zone }).format(value);
+  const clock = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: salesTimeZone }).format(date);
+  const day = (value: Date) => new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: salesTimeZone }).format(value);
   if (day(date) === day(now)) return clock;
-  return `${new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", timeZone: zone }).format(date)} ${clock}`;
+  return `${new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", timeZone: salesTimeZone }).format(date)} ${clock}`;
 }
 
 /** «1 cambio con duda · 2 por resolver»: the counts of the link card and of Revisar pedido, or null with neither. */
