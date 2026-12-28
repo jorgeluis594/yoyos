@@ -108,7 +108,6 @@ export function PrinterChooser({
   const saveChoice = async (prepared: PrinterSelection) => {
     saving.current = true;
     setIsSaving(true);
-    setConnecting(prepared.printer.id);
     setError(null);
     try {
       const saved = await save(prepared);
@@ -122,19 +121,24 @@ export function PrinterChooser({
       if (mounted.current) setIsSaving(false);
     }
   };
+  /** What the seller is asked before connecting; false once they said no or left. */
+  const confirmed = async (candidate: PrinterSelection, isCurrent: () => boolean) => {
+    if (!await confirmUnidentified(candidate) || !isCurrent()) return false;
+    return !confirmChoice || (await confirmChoice(candidate) && isCurrent());
+  };
   /** Answers why the printer was not accepted; null when it was saved, left unsaved or abandoned. */
-  const accept = async (candidate: PrinterSelection): Promise<PrinterFailureText | null> => {
-    if (!await confirmUnidentified(candidate) || !mounted.current) return null;
-    if (confirmChoice && (!await confirmChoice(candidate) || !mounted.current)) return null;
-    setConnecting(candidate.printer.id);
+  const prepareAndSave = async (candidate: PrinterSelection, isCurrent: () => boolean): Promise<PrinterFailureText | null> => {
     setError(null);
     setUnsaved(null);
-    const prepared = await printing.prepareChoice(candidate, () => mounted.current);
-    if (!mounted.current) return null;
+    const prepared = await printing.prepareChoice(candidate, isCurrent);
+    if (!isCurrent()) return null;
     if (!prepared.success) return selectionFailureText(prepared.error);
     await saveChoice(prepared.data);
     return null;
   };
+  /** The choice of the address screen, which shows its own progress and can be left meanwhile. */
+  const acceptTyped = async (located: PrinterSelection, isCurrent: () => boolean) =>
+    await confirmed(located, isCurrent) ? prepareAndSave(located, isCurrent) : null;
   /** One choice at a time. */
   const exclusively = (run: () => Promise<void>) => {
     if (choosing.current) return;
@@ -146,9 +150,16 @@ export function PrinterChooser({
         if (mounted.current) setConnecting(null);
       });
   };
+  const isMounted = () => mounted.current;
   const choose = (candidate: PrinterSelection) => exclusively(async () => {
-    const failure = await accept(candidate);
+    if (!await confirmed(candidate, isMounted)) return;
+    setConnecting(candidate.printer.id);
+    const failure = await prepareAndSave(candidate, isMounted);
     if (failure && mounted.current) setError(failure);
+  });
+  const saveAgain = (prepared: PrinterSelection) => exclusively(async () => {
+    setConnecting(prepared.printer.id);
+    await saveChoice(prepared);
   });
 
   const { printers, problems } = discovery;
@@ -160,7 +171,7 @@ export function PrinterChooser({
   const announcement = error?.text ?? searchResult;
   useEffect(() => { if (announcement) AccessibilityInfo.announceForAccessibility(announcement); }, [announcement]);
 
-  if (typingAddress) return <PrinterAddressForm embedded={embedded} found={printers} known={known} choose={accept} onBack={() => setTypingAddress(false)} />;
+  if (typingAddress) return <PrinterAddressForm embedded={embedded} found={printers} known={known} choose={acceptTyped} saving={isSaving} onBack={() => setTypingAddress(false)} />;
 
   const current = known ? printing.describe(known) : null;
   const rows = printers.flatMap((selection) => {
@@ -189,7 +200,7 @@ export function PrinterChooser({
     {warning ? <ThemedText accessibilityRole="alert">{warning}</ThemedText> : null}
     {error ? <ThemedText accessibilityRole="alert">{error.text}</ThemedText> : null}
     {error?.offersSettings ? settingsButton : null}
-    {unsaved ? <Button loading={busy} onPress={() => exclusively(() => saveChoice(unsaved))}>{t('retry')}</Button> : null}
+    {unsaved ? <Button loading={busy} onPress={() => saveAgain(unsaved)}>{t('retry')}</Button> : null}
     {problemTexts.map((problem) => <View key={problem.code} style={styles.problem}>
       <ThemedText accessibilityRole="alert">{problem.text}</ThemedText>
       {problem.offersSettings ? settingsButton : null}
@@ -205,7 +216,9 @@ export function PrinterChooser({
     {offered ? <View style={styles.problem}>
       <ThemedText>{offered.title}</ThemedText>
       {offeredNote ? <ThemedText type="small" themeColor="textSecondary">{offeredNote}</ThemedText> : null}
-      <Button variant="secondary" disabled={busy} onPress={() => choose(offered.selection)}>{offered.action}</Button>
+      <Button variant="secondary" disabled={busy} busy={connecting === offered.selection.printer.id} onPress={() => choose(offered.selection)}>
+        {connecting === offered.selection.printer.id ? t('printerConnecting') : offered.action}
+      </Button>
     </View> : null}
     <View>
       {rows.map((row) => {

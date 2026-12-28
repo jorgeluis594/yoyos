@@ -25,13 +25,15 @@ export function confirmUnidentified(candidate: PrinterSelection): Promise<boolea
   }));
 }
 
-export function PrinterAddressForm({ embedded, found, known, choose, onBack }: Readonly<{
+export function PrinterAddressForm({ embedded, found, known, choose, saving, onBack }: Readonly<{
   embedded: boolean;
   /** Printers of the last search: the address of one of another kind is refused. */
   found: readonly PrinterSelection[];
   known: PrinterSelection | null;
-  /** Takes the printer found at the address; answers why it was not accepted. */
-  choose: (located: PrinterSelection) => Promise<PrinterFailureText | null>;
+  /** Takes the printer found at the address; answers why it was not accepted. `isCurrent` turns false on leaving. */
+  choose: (located: PrinterSelection, isCurrent: () => boolean) => Promise<PrinterFailureText | null>;
+  /** While its printer is saved, the screen cannot be left. */
+  saving: boolean;
   onBack: () => void;
 }>) {
   const { t } = useTranslation();
@@ -52,7 +54,7 @@ export function PrinterAddressForm({ embedded, found, known, choose, onBack }: R
       setError(selectionFailureText(located.error, parsed.success ? parsed.data : address));
       return;
     }
-    const failure = await choose(located.data);
+    const failure = await choose(located.data, () => mounted.current);
     if (mounted.current) setError(failure);
   };
   const submit = () => {
@@ -75,6 +77,6 @@ export function PrinterAddressForm({ embedded, found, known, choose, onBack }: R
     {error?.offersSettings ? <Button variant="secondary" onPress={() => void Linking.openSettings()}>{t("printerOpenSettings")}</Button> : null}
     {checking ? <ThemedText accessibilityLiveRegion="polite">{t("printerConnecting")}</ThemedText> : null}
     <Button onPress={submit} loading={checking}>{t("useThisPrinter")}</Button>
-    <Button variant="ghost" onPress={onBack}>{t("printerListBack")}</Button>
+    <Button variant="ghost" onPress={onBack} disabled={saving}>{t("printerListBack")}</Button>
   </ScrollView>;
 }

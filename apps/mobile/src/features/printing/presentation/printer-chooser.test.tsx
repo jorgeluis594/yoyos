@@ -349,3 +349,61 @@ test("a label that answers it is not supported shows the incompatible notice", a
   fireEvent.press(screen.getByText("Cerrar"));
   expect(screen.queryByText("Esta etiqueta necesita la Brother QL-810W.")).toBeNull();
 });
+
+/** Types the address of the unidentified printer and waits for the question about it. */
+async function typeAddress() {
+  fireEvent.press(screen.getByText("Escribir dirección IP"));
+  fireEvent.changeText(screen.getByLabelText("Dirección IP de la impresora"), "192.168.1.50");
+  await act(async () => { fireEvent.press(screen.getByText("Usar esta impresora")); });
+}
+const answerQuestion = async () => {
+  const buttons = alert.mock.calls.at(-1)![2] as AlertButton[];
+  await act(async () => { buttons.find(({ text }) => text === "Usar esta impresora")!.onPress!(); });
+};
+const leaveWith = {
+  "Volver a la lista": () => fireEvent.press(screen.getByText("Volver a la lista")),
+  "Android back": () => fireEvent(screen.getByLabelText("Dirección IP de la impresora"), "requestClose"),
+};
+const listUsable = () => {
+  expect(row(/^Brother/).props.accessibilityState).toMatchObject({ disabled: false });
+  expect(screen.getByRole("button", { name: "Buscar de nuevo" }).props.accessibilityState).toMatchObject({ disabled: false });
+  expect(screen.getByRole("button", { name: "Escribir dirección IP" }).props.accessibilityState).toMatchObject({ disabled: false });
+};
+
+test("a typed printer that cannot be prepared leaves the list usable", async () => {
+  setup();
+  renderProvider();
+  await open();
+  await typeAddress();
+  // Another print takes the reservation while the question is on screen.
+  void mockOperations.current!.withPrinter({ source: "phone", selection: brother }, () => new Promise(() => {}));
+  await answerQuestion();
+  await screen.findByText("La impresora está ocupada con otra impresión.");
+  leaveWith["Volver a la lista"]();
+  listUsable();
+});
+
+test.each(["Volver a la lista", "Android back"] as const)("%s during the question about a typed printer saves nothing", async (way) => {
+  const { write, prepare } = setup();
+  renderProvider();
+  await open();
+  await typeAddress();
+  leaveWith[way]();
+  await answerQuestion();
+  expect(prepare).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+  listUsable();
+});
+
+test.each(["Volver a la lista", "Android back"] as const)("%s while a typed printer is prepared saves nothing", async (way) => {
+  let finish!: () => void;
+  const { write } = setup({ tspl: { prepare: (selection) => new Promise((resolve) => { finish = () => resolve(ok(selection)); }) } });
+  renderProvider();
+  await open();
+  await typeAddress();
+  await answerQuestion();
+  leaveWith[way]();
+  await act(async () => finish());
+  expect(write).not.toHaveBeenCalled();
+  listUsable();
+});

@@ -40,15 +40,15 @@ const xprinter: LabelPrinter = { adapter: "tspl", model: "XP-420B", connection: 
 const tpl: LabelPrinter = { adapter: "tspl", model: "TD402S", connection: { kind: "bluetooth", address: "00:11:22:33:AA:BB", name: null } };
 
 /** Printers of the branches in the server, and the phone with what it saved and what its search finds. */
-function setup({ stored = {}, saved = null, found = [xprinter], ios = false, api = {} }: {
-  stored?: Record<string, LabelPrinter>; saved?: LabelPrinter | null; found?: LabelPrinter[]; ios?: boolean; api?: Partial<StorePrinterApi>;
+function setup({ stored = {}, saved = null, found = [xprinter], ios = false, api = {}, locate }: {
+  stored?: Record<string, LabelPrinter>; saved?: LabelPrinter | null; found?: LabelPrinter[]; ios?: boolean; api?: Partial<StorePrinterApi>; locate?: typeof tsplAdapter.locate;
 } = {}) {
   const prepare = jest.fn(async (selection: PrinterSelection) => ok(selection));
   const send = jest.fn();
   const write = jest.fn(async () => ok(undefined));
   const real = [brotherAdapter, tsplAdapter];
   const fakes = real.map((adapter) => ({
-    ...adapter, prepare, send,
+    ...adapter, prepare, send, ...(locate && adapter.id === "tspl" ? { locate } : {}),
     discover: async () => ({ printers: found.filter(({ adapter: id }) => id === adapter.id).map((printer) => adapter.fromLabelPrinter(printer)!), problems: [] }),
   }));
   const savedSelection = saved ? real.find(({ id }) => id === saved.adapter)!.fromLabelPrinter(saved) : null;
@@ -201,4 +201,60 @@ test("the Settings row is described by the store's printer", async () => {
   await screen.findByText("Xprinter XP-420B");
   render(<StorePrinterSettingsRow onPress={jest.fn()} />);
   await screen.findByText("Xprinter XP-420B · 192.168.1.50");
+});
+
+/** Opens the picker and types the address of the printer the search finds. */
+async function typeXprinter() {
+  await screen.findByText("Elegir impresora");
+  await press("Elegir impresora");
+  await screen.findByRole("button", { name: /^Xprinter XP-420B/ });
+  await press("Escribir dirección IP");
+  fireEvent.changeText(screen.getByLabelText("Dirección IP de la impresora"), "192.168.1.50");
+  await press("Usar esta impresora");
+}
+const located = async () => ok(tsplAdapter.fromLabelPrinter(xprinter)!);
+
+test("a typed printer whose save fails returns to the list, and Reintentar saves the same one", async () => {
+  const save = jest.fn().mockResolvedValueOnce(err({ code: "NETWORK_ERROR", message: "offline" }))
+    .mockResolvedValue(ok({ branch: { id: surco.id, name: "Surco" }, printer: xprinter }));
+  const { prepare } = setup({ api: { save }, found: [brother, xprinter], locate: located });
+  await typeXprinter();
+  await screen.findByText("No se pudo guardar la impresora de la tienda.");
+  expect(screen.getByRole("button", { name: "Buscar de nuevo" }).props.accessibilityState).toMatchObject({ disabled: false });
+  expect(screen.getByRole("button", { name: /^Brother/ }).props.accessibilityState).toMatchObject({ disabled: false });
+  await press("Reintentar");
+  await screen.findByText("Impresora guardada para Surco.");
+  expect(save.mock.calls).toEqual([[surco.id, xprinter], [surco.id, xprinter]]);
+  expect(prepare).toHaveBeenCalledTimes(1);
+});
+
+test("the address form stays open while its printer is being saved", async () => {
+  let finish!: () => void;
+  const save = jest.fn(() => new Promise<Awaited<ReturnType<StorePrinterApi["save"]>>>((resolve) => {
+    finish = () => resolve(ok({ branch: { id: surco.id, name: "Surco" }, printer: xprinter }));
+  }));
+  setup({ api: { save }, found: [brother], locate: located });
+  await screen.findByText("Elegir impresora");
+  await press("Elegir impresora");
+  await screen.findByRole("button", { name: /^Brother/ });
+  await press("Escribir dirección IP");
+  fireEvent.changeText(screen.getByLabelText("Dirección IP de la impresora"), "192.168.1.50");
+  await press("Usar esta impresora");
+  expect(screen.getByRole("button", { name: "Volver a la lista" }).props.accessibilityState).toMatchObject({ disabled: true });
+  await press("Volver a la lista");
+  await act(async () => { fireEvent(screen.getByLabelText("Dirección IP de la impresora"), "requestClose"); });
+  expect(screen.getByLabelText("Dirección IP de la impresora")).toBeTruthy();
+  await act(async () => finish());
+  await screen.findByText("Impresora guardada para Surco.");
+});
+
+test("the offered printer says that it is connecting", async () => {
+  setup({ saved: brother });
+  await screen.findByText("Elegir impresora");
+  await press("Elegir impresora");
+  await screen.findByRole("button", { name: "Usar en la tienda" });
+  // Never resolves: the phone stays connecting.
+  jest.spyOn(mockPrinting.current!, "prepareChoice").mockReturnValue(new Promise(() => {}));
+  await press("Usar en la tienda");
+  expect(screen.getByRole("button", { name: "Conectando…" }).props.accessibilityState).toMatchObject({ disabled: true });
 });
