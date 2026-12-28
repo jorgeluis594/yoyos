@@ -1,6 +1,6 @@
 # Country-independent locations: technical design
 
-**Status:** design closed, pending implementation. Questions decided by the review gate (section 17). Based on [refactor-sacar-las-localidades-de-peru-d.md](refactor-sacar-las-localidades-de-peru-d.md). Base: `main` at `af31b05e6`.
+**Status:** design closed and ready to implement; approved by the review gate in round 2 (section 17). Based on [refactor-sacar-las-localidades-de-peru-d.md](refactor-sacar-las-localidades-de-peru-d.md). Base: `main` at `af31b05e6`.
 
 ## 1. Technical goal
 
@@ -243,6 +243,8 @@ How a term matches the first rule:
 
 A name written with no separation, such as `perudistrict`, is not caught.
 
+Both rules read `.ts`, `.tsx` and `.mjs` files, content and path. They read no other type, so data and snapshots are left out. That includes `orders/infrastructure/chat-reader.model-text.json`, which contains `PEN`: it is the text sent to the model and is not reworded. If the check reads JSON one day, that file joins the exceptions.
+
 Not checked by either rule: tests, stories, fixtures, fakes and `countries/` folders. The first rule also skips composition files (`composition.ts`, `*-composition.ts`), which may name a country because they select its modules. `app/storefront/` is outside its folders: its texts are the store's own copy («Envíos a todo el Perú»).
 
 Listed exceptions, each with its reason in the script:
@@ -301,6 +303,7 @@ Existing checkout, orders and delivery zones tests change only imported names an
 - `test("a company outside the catalog's country opens delivery settings without options")`
 - `test("adding a department in the area selector absorbs its provinces and districts")`
 - `test("removing a chip removes only that place")`
+- `test("typing in the district field finds names without accents or case, only in the chosen province and never by code")`
 
 **CI check** (`node --test`)
 
@@ -499,13 +502,16 @@ Tests that import a renamed name:
 7. Emulator screenshots show both selectors open with the keyboard visible.
 8. On web, the zone editor adds «Cusco» as a department, absorbs its provinces and removes its chip as before, and its list still shows «Miraflores · 150122».
 
-**Tests:** the mobile titles, the two area selector titles for core, `new-order-screen.test.tsx`, `order-delivery-screen.test.tsx`, `delivery-settings-screen.test.tsx` and `new-order-screen.integration.tsx`.
+**Tests:** the mobile titles, the two area selector titles and the district field title for core, `new-order-screen.test.tsx`, `order-delivery-screen.test.tsx`, `delivery-settings-screen.test.tsx` and `new-order-screen.integration.tsx`.
 
 **Files:**
 
 - Mobile, modifies: `components/district-selector.tsx`, `components/zone-entries.ts`, `delivery-settings/presentation/delivery-zone-editor.tsx` and `translations.ts`, `orders/presentation/delivery-form/delivery-form.tsx`, and the tests above.
 - Mobile, creates: `components/ui/location-combobox.tsx` and `components/area-selector.tsx`, with their tests.
 - Web, modifies `app/components/delivery-zone-editor.tsx` and creates `app/components/area-selector.tsx` with its test.
+- Web, modifies `app/components/district-selector.test.tsx`, the name T2 gives to `peru-district-select.test.tsx`. Its test «district search ignores accents and case and supports official codes within the selected province» asserts `filterDistricts`, which this task removes.
+  - The district field title of section 14 replaces it, on the real component. In the province of Lima, typing «míRAflores» lists «Miraflores» and «San Juan de Miraflores», typing `150122` shows the empty text, and clearing the text lists every district of the province again.
+  - The name match itself stays covered in `ui/location-combobox.test.tsx`.
 - Shared: `shared/locations.ts` and its test. Documents: `docs/delivery.md`.
 - Pattern to follow: the web `ui/location-combobox.tsx` for behavior and mobile `components/ui/option-selector.tsx` for style.
 
@@ -519,10 +525,18 @@ The emulator checks of section 14, the bundle comparison of section 15 and the i
 
 ## 17. Questions decided by the review gate
 
-1. **Is the country a single choice for the whole product, or does each company's country decide?** A single choice in `shared/countries/`. Decided by the design reviewer and confirmed by the coordinator. Reason: the definition asks for one point of selection and one time zone, nothing today needs another country, and it matches the recorded decision to defer the choice by company until a second country exists. Rejected option: passing the country from composition to each use case and screen, which changes most delivery and order functions and leaves stores outside Peru without a time zone.
-2. **Do `department`, `province` and `district` stay as the general names of the levels?** Yes. Decided by the design reviewer and confirmed by the coordinator. Reason: columns and JSON use them, and installed apps depend on them. Rejected option: neutral names in code only, which adds a translation at every boundary with no visible gain.
+1. **Is the country a single choice for the whole product, or does each company's country decide?**
+   - **Answer:** a single choice in `shared/countries/`.
+   - **Decided by:** the design reviewer, confirmed by the coordinator.
+   - **Reason:** the definition asks for one point of selection and one time zone, and no second country exists.
+   - **Discarded:** passing each company's country from composition to every use case and screen. It changes most delivery and order functions, contracts cannot receive it, and stores outside Peru would have no time zone.
+2. **Do `department`, `province` and `district` stay as the general names of the levels?**
+   - **Answer:** yes.
+   - **Decided by:** the design reviewer, confirmed by the coordinator.
+   - **Reason:** columns, JSON and installed apps use them.
+   - **Discarded:** neutral names in code only (level 1, 2 and 3). It adds a translation at every boundary with no visible gain.
 
-Both answers contradict rule 5.7 of the architecture guide. The founder sees it in the final pull request (section 12).
+Both answers contradict rule 5.7 of the architecture guide. The final pull request asks the founder to confirm them and to update the rule (section 12).
 
 **Decided without objection:**
 
