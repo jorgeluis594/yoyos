@@ -431,6 +431,20 @@ test("a send that fails unexpectedly ends as a stop, and a label without a resul
   expect(mockSent).toEqual([]);
 });
 
+test.each([
+  ["PAPER_EMPTY", "La impresora no tiene etiquetas."],
+  ["COVER_OPEN", "Cierra la tapa de la impresora."],
+  ["PAPER_MISMATCH", "Coloca el rollo de 62 × 100 mm (DK-11202)."],
+] as const)("an uncertain %s names its cause and asks to check whether the label came out", async (code, cause) => {
+  mockSends = [fail(code, "unknown")];
+  render(tree());
+  await press("imprimir");
+  await waitFor(() => screen.getByText(cause));
+  expect(screen.getByText("Resultado incierto")).toBeTruthy();
+  expect(screen.getByText(/Revisa la salida de la impresora/)).toBeTruthy();
+  expect(screen.queryByText(/No se imprimió|No enviado/)).toBeNull();
+});
+
 test("every new text exists in Spanish and Portuguese", () => {
   const keys = (language: object) => Object.keys(language).filter((key) => key.startsWith("dispatch")).sort();
   expect(keys(translations["pt-BR"])).toEqual(keys(translations.es));
