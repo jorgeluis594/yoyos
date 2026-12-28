@@ -14,7 +14,7 @@ import { deliveryModel, emptyDeliveryValues, missingData, ratedAssignment, short
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { savedPhoneForForm } from "@shared/phone";
 import { deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
-import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
+import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-provider";
 import { DeliveryBadge, DeliveryRow, OptionSheet, deliveryRowSymbols, useShippingSummary } from "@mobile/features/orders/presentation/order-delivery-parts";
 import type { Result } from "@shared/result";
 import { add, subtract, type Money } from "@shared/money";
@@ -284,8 +284,8 @@ function CompanyOrderScreen() {
     leaveAllowed.current = true;
     setDirty(false);
     show({ id: outcome.order.id, shownTotal: outcome.shownTotal });
-    if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }]);
     router.replace(`/orders/${outcome.order.id}`);
+    if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }], { origin: `/orders/${outcome.order.id}` });
   };
   // What was said about the previous branch goes when another one is chosen.
   const branchLine = { ...saleBranch, choose: (next: string) => { setError(""); saleBranch.choose(next); } };
@@ -533,7 +533,7 @@ function CompanyOrderScreen() {
                 <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setDeliveryAsked(false); }}>{t('removeShippingDetails')}</Button>
               </> : null}
             </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'orderDeliveryDisabledAskAdmin')}</ThemedText>}
-            {dispatchApplies && Platform.OS === "android" ? <>
+            {dispatchApplies ? <>
               <View style={[styles.divider, { borderColor: theme.border }]} />
               <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={sending === "label" ? t('dispatchPreparing') : t('rowLabelPrint')}
                 muted={!dispatchable} disabled={!!sending || !dispatchable || saveBlocked} onPress={() => complete(true)} />

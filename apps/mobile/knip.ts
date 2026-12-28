@@ -10,6 +10,8 @@ const config: KnipConfig = {
     "tests/whatsapp-native-app/index.js",
     // Built by .github/workflows/notification-reader-native.yml.
     "tests/notification-reader-native-app/index.js",
+    // Built by .github/workflows/printer-link-native.yml; the fake printer is run by hand beside it.
+    "tests/printer-link-native-app/{index,fake-printer}.js",
   ],
   project: ["src/**/*.{ts,tsx,js,css}", "tests/**/*.{ts,tsx,js}"],
   ignoreDependencies: [

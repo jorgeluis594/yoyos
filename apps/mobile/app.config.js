@@ -29,13 +29,16 @@ module.exports = {
   ios: {
     ...expo.ios,
     deploymentTarget: '16.4',
-    infoPlist: development ? {
-      NSAppTransportSecurity: {
-        NSExceptionDomains: {
-          localhost: { NSExceptionAllowsInsecureHTTPLoads: true },
+    infoPlist: {
+      NSLocalNetworkUsageDescription: 'Yoyos usa tu red local para encontrar tu impresora de etiquetas e imprimir.',
+      ...(development ? {
+        NSAppTransportSecurity: {
+          NSExceptionDomains: {
+            localhost: { NSExceptionAllowsInsecureHTTPLoads: true },
+          },
         },
-      },
-    } : undefined,
+      } : {}),
+    },
   },
   plugins: [
     ...expo.plugins,

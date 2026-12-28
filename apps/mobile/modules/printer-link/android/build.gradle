@@ -1,0 +1,27 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.15.0'
+  testImplementation 'junit:junit:4.13.2'
+}
+
+group = 'expo.modules.printerlink'
+version = '0.1.0'
+
+android {
+  namespace 'expo.modules.printerlink'
+  compileSdkVersion 36
+  buildToolsVersion '36.0.0'
+  if (rootProject.ext.has('ndkVersion')) ndkVersion rootProject.ext.ndkVersion
+  defaultConfig {
+    minSdkVersion 24
+    versionCode 1
+    versionName '0.1.0'
+  }
+  externalNativeBuild {
+    cmake { path 'src/main/cpp/CMakeLists.txt' }
+  }
+}

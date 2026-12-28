@@ -50,7 +50,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | --- | --- | --- | --- | --- | --- |
 | `orders.view` | Yes | No | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
 | `orders.sell` | Yes | No | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message` | New sale; saving an order; [in-store sale and register](cash-register.md) |
-| `orders.dispatch` | Yes | No | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
+| `orders.dispatch` | Yes | No | Shipping, delivering, labels, courier files, the [store's label printer](dispatch-preparation.md#stores-printer) | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files`, `label-printer` | Ship and deliver of an order |
 | `payments.record` | Yes | No | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
 | `sale_documents.issue` | Yes | No | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
 | `customers.manage` | Yes | No | Seeing and editing customers | `customers` | Customer list and detail |
@@ -111,7 +111,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 | Order | Without **Cancelar pedido** and **Anular pago**, also on a cancelled order. With a confirmed payment it says «Si un pago tiene un error, pide a quien administra la tienda que lo anule.» |
 | Links from an order to settings or to creating a product | Not shown. Where the link was the remedy, the text says «Pídeselo a quien administra la tienda.» |
 | WhatsApp link screen | Its hints about missing products or photos, without **Ir a Productos** and with «Pídeselo a quien administra la tienda.» |
-| Label printing | Without **Cambiar remitente**; prints with the current sender |
+| Label printing | Without **Cambiar remitente**; prints with the current sender. Sets up the store's printer of their branches from the Productos header or during a print |
 
 | Rule | Reason |
 | --- | --- |
@@ -123,7 +123,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 
 ### Warehouse keeper's version
 
-Web menu Inicio and Productos; app tabs Inicio and Productos, with an Inicio without orders. Products open read-only, without purchase price, with **Nuevo ajuste** in the stock movements, and only their warehouses' stock. They see no order, customer, payment, register or chat, type no stock count and print product labels. The web menu shows Ventas only with `orders.view` and Clientes only with `customers.manage`.
+Web menu Inicio and Productos; app tabs Inicio and Productos, with an Inicio without orders. Products open read-only, without purchase price, with **Nuevo ajuste** in the stock movements, and only their warehouses' stock. They see no order, customer, payment, register or chat, type no stock count and print product labels on the printer chosen on their phone. The web menu shows Ventas only with `orders.view` and Clientes only with `customers.manage`.
 
 ## Team
 

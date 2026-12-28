@@ -1,10 +1,18 @@
-import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Modal } from "@mobile/components/ui/modal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
+
+/** One button per place, the current one highlighted; for a sheet or a screen that lists them itself. */
+export function PlaceOptions({ options, value, onPress }: {
+  options: readonly Readonly<{ id: string; name: string }>[]; value: string | null; onPress: (id: string) => void;
+}) {
+  return options.map((option) => <Button key={option.id} variant={option.id === value ? "default" : "outline"} onPress={() => onPress(option.id)}>{option.name}</Button>);
+}
 
 /** Floating sheet that picks one place of a short list. */
 export function PlaceSheet({ visible, title, options, value, onSelect, onClose }: {
@@ -21,8 +29,7 @@ export function PlaceSheet({ visible, title, options, value, onSelect, onClose }
           <Button variant="ghost" onPress={onClose}>{t("detailClose")}</Button>
         </View>
         <ScrollView contentContainerStyle={styles.options}>
-          {options.map((option) => <Button key={option.id} variant={option.id === value ? "default" : "outline"}
-            onPress={() => { onClose(); if (option.id !== value) onSelect(option.id); }}>{option.name}</Button>)}
+          <PlaceOptions options={options} value={value} onPress={(id) => { onClose(); if (id !== value) onSelect(id); }} />
         </ScrollView>
       </SafeAreaView>
     </View>

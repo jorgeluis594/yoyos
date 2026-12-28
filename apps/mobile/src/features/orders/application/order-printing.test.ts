@@ -16,8 +16,8 @@ const agency = { method: "agency" as const, recipient, destination: district, pr
 const store = { method: "store" as const, recipient, pickupPoint: {}, settingsVersion: 1, recordedBy };
 
 const order = (patch: Record<string, unknown>) => ({ id, number: 1042, status: "active", cancelled: false, deliveryStatus: "pending", scheduledDispatchDate: "2026-10-20", delivery: home, ...patch }) as unknown as OrderAggregateResponse;
-const prepare = (orders: Record<string, OrderAggregateResponse | "fail">, fits = () => true) => prepareDispatchLabels(Object.keys(orders), {
-  sender: { name: "Yoyos", phone: "977000111" }, fits,
+const prepare = (orders: Record<string, OrderAggregateResponse | "fail">) => prepareDispatchLabels(Object.keys(orders), {
+  sender: { name: "Yoyos", phone: "977000111" },
   readOrder: async (orderId) => orders[orderId] === "fail" ? err({ message: "network" }) : ok(orders[orderId] as OrderAggregateResponse),
 });
 
@@ -44,10 +44,6 @@ test("names the missing fields of incomplete home and agency data", async () => 
   expect(agencyResult).toMatchObject({ status: "excluded", exclusion: { code: "MISSING_DATA", fields: ["recipientDocument", "courier"] } });
 });
 
-test("excludes a label whose content does not fit", async () => {
-  expect(await prepare({ a: order({}) }, () => false)).toEqual([{ status: "excluded", orderId: "a", exclusion: { code: "LABEL_CONTENT_OVERFLOW" } }]);
-});
-
 test("a failed read is a read error and does not stop the rest of a mixed selection", async () => {
   const results = await prepare({ a: "fail", b: order({}), c: order({ delivery: store }), d: order({ delivery: agency }) });
   expect(results.map((result) => result.status)).toEqual(["read-error", "ready", "excluded", "ready"]);
@@ -57,7 +53,7 @@ test("a failed read is a read error and does not stop the rest of a mixed select
 test("reads with bounded concurrency", async () => {
   let active = 0, peak = 0;
   const ids = Array.from({ length: 12 }, (_, index) => `o${index}`);
-  await prepareDispatchLabels(ids, { sender: { name: "Yoyos", phone: null }, fits: () => true, readOrder: async () => {
+  await prepareDispatchLabels(ids, { sender: { name: "Yoyos", phone: null }, readOrder: async () => {
     peak = Math.max(peak, ++active); await new Promise((resolve) => setTimeout(resolve, 1)); active--; return ok(order({}));
   } });
   expect(peak).toBeLessThanOrEqual(4);

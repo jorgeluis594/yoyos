@@ -1,4 +1,5 @@
 import type { WorkplacesResponse } from "@shared/contracts/branches";
+import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@/shared/application/transport-error";
 
@@ -16,7 +17,7 @@ const loading: WorkplacesState = { status: "loading" };
 export function createWorkplacesStore(read: () => Promise<Result<WorkplacesResponse, TransportError>>) {
   const listeners = new Set<() => void>();
   let held: Readonly<{ account: string; state: WorkplacesState }> | null = null;
-  let reading: Readonly<{ account: string; done: Promise<void> }> | null = null;
+  let reading: Readonly<{ account: string; done: Promise<Result<WorkplacesResponse, TransportError>> }> | null = null;
 
   const show = (account: string, state: WorkplacesState) => {
     held = { account, state };
@@ -28,25 +29,25 @@ export function createWorkplacesStore(read: () => Promise<Result<WorkplacesRespo
     if (snapshot(account).status !== "ready") show(account, { status: "failed" });
   };
 
-  /** Reads again; callers meanwhile wait for the same answer. */
-  function refresh(account: string): Promise<void> {
+  /** Reads again and answers this read, failure included; callers meanwhile wait for the same answer. */
+  function readNow(account: string): Promise<Result<WorkplacesResponse, TransportError>> {
     if (reading?.account === account) return reading.done;
     if (snapshot(account).status !== "ready") show(account, loading);
-    const request = { account, done: Promise.resolve() };
+    const request: { account: string; done: Promise<Result<WorkplacesResponse, TransportError>> } = { account, done: undefined as never };
     reading = request;
-    request.done = read().then((result) => {
-      // Another account asked meanwhile: this answer is nobody's.
-      if (reading !== request) return;
+    request.done = read().catch(() => err<TransportError>({ code: "NETWORK_ERROR", message: "Could not read the places" })).then((result) => {
+      // Another account asked meanwhile: this answer is not shown.
+      if (reading !== request) return result;
       reading = null;
       if (result.success) show(account, { status: "ready", workplaces: result.data });
       else fail(account);
-    }, () => {
-      if (reading !== request) return;
-      reading = null;
-      fail(account);
+      return result;
     });
     return request.done;
   }
+
+  /** Reads again for the screens; a failure keeps what was read. */
+  const refresh = (account: string): Promise<void> => readNow(account).then(() => undefined);
 
   /** Forgets what was read and any answer on its way: a new session reads again, also for the same account. */
   function clear(): void {
@@ -58,6 +59,7 @@ export function createWorkplacesStore(read: () => Promise<Result<WorkplacesRespo
   return {
     snapshot,
     refresh,
+    readNow,
     clear,
     subscribe(listener: () => void) {
       listeners.add(listener);

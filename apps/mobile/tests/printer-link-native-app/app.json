@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Printer Link Native Test",
+    "slug": "printer-link-native-test",
+    "version": "0.1.0",
+    "android": { "package": "com.yoyos.printerlinktest", "minSdkVersion": 24 },
+    "ios": {
+      "bundleIdentifier": "com.yoyos.printerlinktest",
+      "deploymentTarget": "16.4",
+      "infoPlist": { "NSLocalNetworkUsageDescription": "Test of the printer connection." }
+    },
+    "plugins": [["expo-build-properties", { "android": { "buildArchs": ["arm64-v8a", "x86_64"] } }]]
+  }
+}
