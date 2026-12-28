@@ -1,4 +1,4 @@
-// Generated from the pinned INEI workbook; see peru-geography-source.md.
+// Generated from the pinned INEI workbook; see geography-source.md.
 // Source SHA-256: 9436df29b883fd4a9db3705040a6668ff4efe7047c2643249b6b6bedd90d5c8b
 export const peruLocations: readonly (readonly [string, string])[] = [
   ["010000", "AMAZONAS"],

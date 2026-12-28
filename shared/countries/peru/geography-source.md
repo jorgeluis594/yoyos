@@ -12,6 +12,6 @@ The workbook is a population projection table; only its geographic identifiers a
 Reproduce from the downloaded workbook:
 
 ```sh
-python3 shared/data/import-peru-geography.py /path/to/inei-workbook.xlsx
-pnpm --silent --dir apps/core test:unit ../../shared/peru-geography.spec.mjs
+python3 shared/countries/peru/import-geography.py /path/to/inei-workbook.xlsx
+pnpm --silent --dir apps/core test:unit ../../shared/locations.spec.mjs
 ```

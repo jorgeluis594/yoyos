@@ -53,6 +53,16 @@ export const countryNamesRule = (folders) => ({
   find: findCountryTerms,
 });
 
+// Features whose every layer is general; of the others, only the domain and the application are checked.
+const generalFeatures = /\/features\/(?:delivery-settings|orders|courier-upload-files|customers)\//;
+const inCountryScope = (file) => !file.includes("/features/") || generalFeatures.test(file) || /\/features\/[^/]+\/(?:domain|application)\//.test(file);
+const everywhere = countryNamesRule([
+  "shared", "apps/core/app/components", "apps/core/app/lib", "apps/core/app/routes", "apps/core/src/features",
+  "apps/mobile/src/components", "apps/mobile/src/app", "apps/mobile/src/features",
+]);
+/** @type {Rule} */
+export const generalCodeRule = { ...everywhere, checks: (file) => inCountryScope(file) && everywhere.checks(file) };
+
 /** @type {Rule} */
 export const timeZoneRule = {
   name: "hand-written time zone",
@@ -72,10 +82,14 @@ export const invoicingRule = {
   findInPath: (path) => path.match(invoicingPath) ?? [],
 };
 
-export const rules = [timeZoneRule, invoicingRule];
+export const rules = [generalCodeRule, timeZoneRule, invoicingRule];
 
 /** Files that may name a country, each with the reason. One that no longer does fails the check. */
 export const exceptions = [
+  { file: "shared/country.ts", reason: "The list of countries." },
+  { file: "shared/money.ts", reason: "The list of currencies." },
+  { file: "shared/orders-billing.ts", reason: "Buyer document formats: billing rules that have not moved to a country folder." },
+  { file: "apps/core/src/features/orders/infrastructure/chat-reader-schema.ts", reason: "Tells the model which words name each currency." },
   {
     file: "apps/core/src/features/invoicing/application/sale-document-test-support.ts",
     reason: "The in-memory stand-in for the country rules: a company in that country selects it, the way composition does.",

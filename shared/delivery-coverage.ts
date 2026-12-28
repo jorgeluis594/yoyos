@@ -1,4 +1,4 @@
-import { canonicalPeruArea, peruCodesWithinDepartments, type PeruAreaSelection } from "@shared/peru-geography";
+import { canonicalArea, codesWithinDepartments, type AreaSelection } from "@shared/locations";
 
 /** A courier that can be shipped with, and the departments where it has active agencies. */
 export type CoverageCourier = Readonly<{ id: string; departmentCodes: readonly string[] }>;
@@ -7,7 +7,7 @@ export type CourierCoverageZone = Readonly<{
   options: readonly (Readonly<{ enabled: boolean; method: "home" }> | Readonly<{ enabled: boolean; method: "agency"; courierId: string | null }>)[];
 }>;
 /** `null` means the method covers no place; it is never an empty selection. */
-export type DeliveryCoverage = Readonly<{ home: PeruAreaSelection | null; agency: PeruAreaSelection | null }>;
+export type DeliveryCoverage = Readonly<{ home: AreaSelection | null; agency: AreaSelection | null }>;
 
 type Collector = { departmentCodes: string[]; provinceCodes: string[]; districtCodes: string[] };
 const collector = (): Collector => ({ departmentCodes: [], provinceCodes: [], districtCodes: [] });
@@ -16,7 +16,7 @@ const addCodes = (target: Collector, codes: Readonly<{ departmentCodes: Iterable
   for (const code of codes.provinceCodes) target.provinceCodes.push(code);
   for (const code of codes.districtCodes) target.districtCodes.push(code);
 };
-const orNull = (area: PeruAreaSelection): PeruAreaSelection | null =>
+const orNull = (area: AreaSelection): AreaSelection | null =>
   area.departmentCodes.length + area.provinceCodes.length + area.districtCodes.length > 0 ? area : null;
 
 /**
@@ -46,7 +46,7 @@ function coverageOf<Option extends CoveredOption>(zones: readonly CoveredZone<Op
       if (!option.enabled || option.method !== "agency") continue;
       for (const department of departmentsOfOption(option as Extract<Option, { method: "agency" }>)) departments.add(department);
     }
-    if (departments.size > 0) addCodes(agency, peruCodesWithinDepartments(zone, departments));
+    if (departments.size > 0) addCodes(agency, codesWithinDepartments(zone, departments));
   }
-  return { home: orNull(canonicalPeruArea(home)), agency: orNull(canonicalPeruArea(agency)) };
+  return { home: orNull(canonicalArea(home)), agency: orNull(canonicalArea(agency)) };
 }

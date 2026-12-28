@@ -10,7 +10,7 @@ import { type DispatchDate } from "@shared/dispatch-date";
 import { z } from "zod";
 import { buildOrder, type RegisterShiftId, orderShareOf, regularUnitPriceOf, type LineDiscounts, type ManualDiscount, type OrderDiscounts, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
 import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
-import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, type PeruDistrictError } from "@shared/peru-geography";
+import { locationCountry, parseDistrictCode, deliveryDistrict, type DeliveryDistrict, type DistrictCode, type DistrictError } from "@shared/locations";
 import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryExtraFee, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
 import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -31,17 +31,16 @@ export type HomeDestination = Readonly<{ address: string; district: string; inst
 export type DeliveryAuthor = Readonly<{ kind: "seller"; userId: UserId }> | Readonly<{ kind: "buyer" }>;
 export type RatedDeliverySelection =
   | Readonly<{ method: "home"; recipient: Recipient; rateId: DeliveryRateId;
-      destination: Readonly<{ districtCode: PeruDistrictCode; address: string; instructions: string | null }> }>
-  | Readonly<{ method: "agency"; recipient: AgencyRecipient; rateId: DeliveryRateId; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>
+      destination: Readonly<{ districtCode: DistrictCode; address: string; instructions: string | null }> }>
+  | Readonly<{ method: "agency"; recipient: AgencyRecipient; rateId: DeliveryRateId; districtCode: DistrictCode; agencyId: DeliveryAgencyId }>
   | Readonly<{ method: "store"; recipient: Recipient }>;
 export type { DeliveryPayment, DeliveryExtraFee } from "@core/src/features/delivery-settings";
 export type DeliveryPricing = Readonly<{ quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; settingsVersion: DeliverySettingsVersion;
   deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>;
-export type PeruDeliveryDistrict = Readonly<{ country: "PE"; districtCode: PeruDistrictCode; district: string; province: string; department: string }>;
-export type SnapshotAgency = Readonly<{ id: DeliveryAgencyId; name: string; address: string; location: PeruDeliveryDistrict }>;
+export type SnapshotAgency = Readonly<{ id: DeliveryAgencyId; name: string; address: string; location: DeliveryDistrict }>;
 export type DeliverySnapshot = Readonly<{ recordedBy: DeliveryAuthor }> & (
-  | Readonly<{ method: "home"; recipient: Recipient; destination: HomeDestination & PeruDeliveryDistrict; pricing: DeliveryPricing }>
-  | Readonly<{ method: "agency"; recipient: AgencyRecipient; destination: PeruDeliveryDistrict; pricing: DeliveryPricing;
+  | Readonly<{ method: "home"; recipient: Recipient; destination: HomeDestination & DeliveryDistrict; pricing: DeliveryPricing }>
+  | Readonly<{ method: "agency"; recipient: AgencyRecipient; destination: DeliveryDistrict; pricing: DeliveryPricing;
       courier: Readonly<{ id: CourierId; name: string }>; agency: SnapshotAgency }>
   | Readonly<{ method: "store"; recipient: Recipient; pickupPoint: PickupPoint; settingsVersion: DeliverySettingsVersion }>
 );
@@ -195,32 +194,32 @@ const ratedSelection = z.discriminatedUnion("method", [
     agencyId: z.uuid().transform(value => value as DeliveryAgencyId) }),
   z.strictObject({ method: z.literal("store"), recipient }),
 ]);
-export function parseRatedDeliverySelection(value: unknown): Result<RatedDeliverySelection, OrderDomainError | PeruDistrictError> {
+export function parseRatedDeliverySelection(value: unknown): Result<RatedDeliverySelection, OrderDomainError | DistrictError> {
   const parsed = ratedSelection.safeParse(value);
   if (!parsed.success) return err({ code: "INVALID_ORDER", message: "Invalid rated delivery selection" });
   const selection = parsed.data;
   if (selection.method === "store") return ok(selection);
-  const district = parsePeruDistrictCode(selection.method === "home" ? selection.destination.districtCode : selection.districtCode);
+  const district = parseDistrictCode(selection.method === "home" ? selection.destination.districtCode : selection.districtCode);
   if (!district.success) return district;
   return selection.method === "home" ? ok({ ...selection, destination: { ...selection.destination, districtCode: district.data } })
     : ok({ ...selection, districtCode: district.data });
 }
 
 export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelection, { method: "store" }>, rate: ResolvedDeliveryRate,
-  author: DeliveryAuthor): Result<DeliverySnapshot, OrderDomainError | PeruDistrictError> {
+  author: DeliveryAuthor): Result<DeliverySnapshot, OrderDomainError | DistrictError> {
   if (rate.method !== selection.method || rate.rateId !== selection.rateId)
     return err({ code: "INVALID_ORDER", message: "Resolved rate differs from delivery selection" });
   const code = selection.method === "home" ? selection.destination.districtCode : selection.districtCode;
-  const destination = peruDeliveryDistrict(code);
-  if (!destination) return err({ code: "INVALID_DISTRICT", message: "Select a district from the Peru catalog" });
+  const destination = deliveryDistrict(code);
+  if (!destination) return err({ code: "INVALID_DISTRICT", message: "Select a district from the catalog" });
   const pricing: DeliveryPricing = { quotationId: rate.quotationId, rateId: rate.rateId, optionId: rate.optionId, settingsVersion: rate.settingsVersion,
     deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee };
   if (selection.method === "home")
     return parseDeliverySnapshot({ method: "home", recipient: selection.recipient, destination: { ...destination, address: selection.destination.address, instructions: selection.destination.instructions }, pricing, recordedBy: author });
   if (rate.method !== "agency" || rate.agency.id !== selection.agencyId)
     return err({ code: "INVALID_ORDER", message: "Resolved agency differs from delivery selection" });
-  const location = peruDeliveryDistrict(rate.agency.districtCode);
-  if (!location) return err({ code: "INVALID_DISTRICT", message: "Select a district from the Peru catalog" });
+  const location = deliveryDistrict(rate.agency.districtCode);
+  if (!location) return err({ code: "INVALID_DISTRICT", message: "Select a district from the catalog" });
   return parseDeliverySnapshot({ method: "agency", recipient: selection.recipient, destination, courier: rate.courier,
     agency: { id: rate.agency.id, name: rate.agency.name, address: rate.agency.address, location }, pricing, recordedBy: author });
 }
@@ -230,14 +229,14 @@ const pricing = z.strictObject({ quotationId: z.uuid().transform(value => value 
   rateId: z.uuid().transform(value => value as DeliveryRateId), optionId: z.uuid().transform(value => value as DeliveryOptionId), settingsVersion,
   deliveryPayment: z.enum(["prepaid", "at_destination"]),
   extraFee: z.strictObject({ name: requiredText.max(40), amount: z.strictObject({ amount: z.number().positive(), currency: z.enum(currencies) }), payment: z.enum(["prepaid", "at_destination"]) }).nullable() });
-const peruDistrict = z.strictObject({ country: z.literal("PE"),
-  districtCode: z.string().refine(value => parsePeruDistrictCode(value).success).transform(value => value as PeruDistrictCode),
+const districtSnapshot = z.strictObject({ country: z.literal(locationCountry),
+  districtCode: z.string().refine(value => parseDistrictCode(value).success).transform(value => value as DistrictCode),
   district: requiredText.max(120), province: requiredText.max(120), department: requiredText.max(120) });
-const ratedAgency = { method: z.literal("agency"), recipient: documentedRecipient, destination: peruDistrict, pricing, recordedBy,
+const ratedAgency = { method: z.literal("agency"), recipient: documentedRecipient, destination: districtSnapshot, pricing, recordedBy,
   courier: z.strictObject({ id: z.uuid().transform(value => value as CourierId), name: requiredText.max(120) }),
-  agency: z.strictObject({ id: z.uuid().transform(value => value as DeliveryAgencyId), name: requiredText.max(120), address: requiredText.max(500), location: peruDistrict }) };
+  agency: z.strictObject({ id: z.uuid().transform(value => value as DeliveryAgencyId), name: requiredText.max(120), address: requiredText.max(500), location: districtSnapshot }) };
 const delivery = z.discriminatedUnion("method", [
-  z.strictObject({ method: z.literal("home"), recipient, destination: homeDestination.extend(peruDistrict.shape), pricing, recordedBy }),
+  z.strictObject({ method: z.literal("home"), recipient, destination: homeDestination.extend(districtSnapshot.shape), pricing, recordedBy }),
   z.strictObject(ratedAgency),
   z.strictObject({ method: z.literal("store"), recipient, pickupPoint, settingsVersion, recordedBy }),
 ]);

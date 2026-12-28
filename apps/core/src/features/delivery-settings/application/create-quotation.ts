@@ -1,11 +1,11 @@
-import { err, ok } from "@shared/functional";
+import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
 import { salesCalendarDay } from "@shared/orders-date";
-import type { PeruDistrictCode } from "@shared/peru-geography";
-import { applicableDeliveryOptions, buildQuotationWithRates, parseQuotationCompanyId, parseQuotationDestination,
+import type { DistrictCode } from "@shared/locations";
+import { checkDeliveryCountry, applicableDeliveryOptions, buildQuotationWithRates, parseQuotationCompanyId, parseQuotationDestination,
   type DeliveryConfiguration, type QuotationError, type QuotationWithRates } from "@core/src/features/delivery-settings/domain/quotation";
 
 export type CreateQuotationInput = Readonly<{
@@ -19,7 +19,7 @@ export type QuotationStorageError = Readonly<{ code: "SERVICE_UNAVAILABLE" | "IN
 export type CreateQuotationError = QuotationError | QuotationStorageError;
 export type CreateQuotationDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateQuotationError>>) => Promise<Result<T, CreateQuotationError>>;
-  readConfigurationForShare: (companyId: CompanyId, districtCode: PeruDistrictCode) => Promise<Result<DeliveryConfiguration, QuotationStorageError>>;
+  readConfigurationForShare: (companyId: CompanyId, districtCode: DistrictCode) => Promise<Result<DeliveryConfiguration, QuotationStorageError>>;
   insertQuotationWithRates: (value: QuotationWithRates, currency: Currency) => Promise<Result<null, QuotationStorageError>>;
   generateId: () => string;
   clock: () => Date;
@@ -34,8 +34,8 @@ export async function createQuotation(input: CreateQuotationInput, deps: CreateQ
     const loaded = await deps.readConfigurationForShare(company.data, destination.data.districtCode);
     if (!loaded.success) return loaded;
     const configuration = loaded.data;
-    if (configuration.country !== "PE") return err({ code: "UNSUPPORTED_COUNTRY", message: "Delivery zones are available only for Peru businesses" });
-    if (configuration.currency !== "PEN") return err({ code: "INVALID_DELIVERY_SETTINGS", message: "Peru delivery settings must use PEN" });
+    const supported = checkDeliveryCountry(configuration);
+    if (!supported.success) return supported;
     const applicable = applicableDeliveryOptions(configuration, destination.data.districtCode);
     const now = deps.clock();
     const quotation = buildQuotationWithRates({ id: deps.generateId(), companyId: company.data, createdAt: now, destination: destination.data,

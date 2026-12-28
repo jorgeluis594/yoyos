@@ -17,7 +17,7 @@ const intentLine = ({ id, kind, quote }: RequestIntent) =>
 /** The languages of the buyers the reader serves (Spanish and Portuguese): the shop's currency is named in each, from the platform's locale data and not from a word list. */
 const currencyLocales = ["es", "pt"] as const;
 
-/** The currency's names, singular and plural, in each buyer language and without repeats: «sol peruano», «soles peruanos». */
+/** The currency's names, singular and plural, in each buyer language and without repeats: «peso colombiano», «pesos colombianos». */
 export function currencyNames(currency: string): readonly string[] {
   const names = currencyLocales.flatMap((locale) => [1, 2].map((amount) => {
     try {

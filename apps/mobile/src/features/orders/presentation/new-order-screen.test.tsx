@@ -2,7 +2,7 @@ import { SymbolView } from "expo-symbols";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getDistrict, getProvinces, departments } from "@shared/locations";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
 import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
@@ -105,9 +105,9 @@ const allMethods: DeliverySettingsResponse = { version: 1, home: { enabled: true
 function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
   const edit = screen.queryByRole("button", { name: /^Distrito:/ });
   if (edit) fireEvent.press(edit);
-  const district = getPeruDistrict(code)!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
+  const district = getDistrict(code)!;
+  fireEvent(screen.getByTestId("delivery-department"), "valueChange", departments.findIndex(value => value.code === district.departmentCode));
+  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
 }

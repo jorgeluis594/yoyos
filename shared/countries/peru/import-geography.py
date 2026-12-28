@@ -1,4 +1,4 @@
-"""Extract the pinned INEI workbook: python3 shared/data/import-peru-geography.py file.xlsx."""
+"""Extract the pinned INEI workbook: python3 shared/countries/peru/import-geography.py file.xlsx."""
 import hashlib
 import json
 from pathlib import Path
@@ -28,10 +28,10 @@ assert len(codes) == len(locations) == 2113, "Expected 25 departments, 196 provi
 assert all(name and not re.search(r"\d|/", name) for _, name in locations)
 assert all(code[:2] + "0000" in codes and (code.endswith("0000") or code[:4] + "00" in codes) for code in codes)
 digest = hashlib.sha256(source.read_bytes()).hexdigest()
-output = "// Generated from the pinned INEI workbook; see peru-geography-source.md.\n"
+output = "// Generated from the pinned INEI workbook; see geography-source.md.\n"
 output += f"// Source SHA-256: {digest}\n"
 output += "export const peruLocations: readonly (readonly [string, string])[] = [\n"
 output += "".join("  " + json.dumps(item, ensure_ascii=False) + ",\n" for item in locations)
 output += "];\n"
-Path(__file__).with_name("peru-geography-2026.ts").write_text(output, encoding="utf-8")
+Path(__file__).with_name("geography-2026.ts").write_text(output, encoding="utf-8")
 print(f"Imported {len(locations)} locations; SHA-256 {digest}")

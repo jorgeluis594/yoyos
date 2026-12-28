@@ -24,7 +24,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
   requirePagePermission(context, "settings.manage");
   const seller = sellerOf(context);
   const result = await invoicing.getFiscalProfile(seller);
-  // A company outside Peru has no such page: the app's usual not-found.
+  // A company of a country without invoicing has no such page: the app's usual not-found.
   if (!result.success) throw result.error.code === "INVOICING_UNAVAILABLE" ? new Response("Not found", { status: 404 }) : new Response("Unable to load the fiscal profile", { status: 503 });
   const series = await invoicing.getSalesNoteSeries(seller);
   if (!series.success) throw new Response("Unable to load the sales note series", { status: 503 });
@@ -33,7 +33,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
 
 export async function action({ context, request }: ActionFunctionArgs): Promise<SaveAnswer> {
   requireActionPermission(context, request, "settings.manage");
-  // Not available (outside Peru, or invoicing switched off): not found before the body is even read.
+  // Not available (a country without invoicing, or invoicing switched off): not found before the body is even read.
   if (!invoicingCountryOf(sellerOf(context).country)) throw new Response("Not found", { status: 404 });
   const raw: unknown = await request.json().catch(() => null);
   const parsed = settingsActionRequestSchema.safeParse(raw);

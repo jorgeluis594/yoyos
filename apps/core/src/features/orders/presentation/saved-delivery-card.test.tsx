@@ -13,8 +13,8 @@ import { invalidFields, type OrderViewState } from "@core/src/features/orders/pr
 import { homeDelivery, order1042, pen, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { withQueries } from "@core/tests/render-with-queries";
 
-vi.mock("@core/app/components/peru-district-select", () => ({
-  PeruDistrictSelect: ({ value }: { value: string | null }) => <button type="button" data-testid="district" data-value={value ?? ""}>Distrito</button>,
+vi.mock("@core/app/components/district-selector", () => ({
+  DistrictSelector: ({ value }: { value: string | null }) => <button type="button" data-testid="district" data-value={value ?? ""}>Distrito</button>,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

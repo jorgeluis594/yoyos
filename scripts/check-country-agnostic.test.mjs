@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { checkTree, countryNamesRule, findCountryTerms, findTimeZoneTerms, invoicingRule, timeZoneRule } from "./check-country-agnostic.mjs";
+import { checkTree, countryNamesRule, generalCodeRule, findCountryTerms, findTimeZoneTerms, invoicingRule, timeZoneRule } from "./check-country-agnostic.mjs";
 
 const trees = [];
 after(() => { for (const tree of trees) rmSync(tree, { recursive: true, force: true }); });
@@ -52,6 +52,37 @@ test("a hand-written time zone is rejected in any feature", () => {
     "hand-written time zone: apps/core/src/features/any/presentation/row.ts:2 (limaParts)",
     "hand-written time zone in the path: apps/mobile/src/features/any/presentation/lima-time.ts (lima_time)",
   ]);
+});
+
+test("a Peru name is rejected in every checked folder of both apps and shared", () => {
+  const named = "export const peruDistrict = 1;\n";
+  const checked = [
+    "apps/core/app/components/any.tsx",
+    "apps/core/app/lib/any.ts",
+    "apps/core/app/routes/any.tsx",
+    "apps/core/src/features/courier-upload-files/presentation/any.ts",
+    "apps/core/src/features/customers/infrastructure/any.ts",
+    "apps/core/src/features/delivery-settings/presentation/any.ts",
+    "apps/core/src/features/orders/infrastructure/any.ts",
+    "apps/core/src/features/other/application/any.ts",
+    "apps/core/src/features/other/domain/any.ts",
+    "apps/mobile/src/app/any.tsx",
+    "apps/mobile/src/components/any.tsx",
+    "apps/mobile/src/features/delivery-settings/infrastructure/any.ts",
+    "apps/mobile/src/features/orders/presentation/any.tsx",
+    "apps/mobile/src/features/other/domain/any.ts",
+    "shared/any.ts",
+    "shared/contracts/any.ts",
+  ];
+  const unchecked = [
+    "apps/core/app/storefront/any.tsx",
+    "apps/core/src/features/other/infrastructure/any.ts",
+    "apps/core/src/features/other/presentation/any.ts",
+    "apps/mobile/src/features/other/presentation/any.tsx",
+    "shared/countries/peru/any.ts",
+  ];
+  const root = treeOf(Object.fromEntries([...checked, ...unchecked].map((file) => [file, named])));
+  assert.deepEqual(checkTree(root, [generalCodeRule], []).sort(), checked.map((file) => `country name: ${file}:1 (peru)`).sort());
 });
 
 test("tests, country folders and composition files may name a country", () => {

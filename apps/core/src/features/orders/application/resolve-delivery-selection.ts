@@ -3,13 +3,13 @@ import { compare, type Currency, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { DeliverySettings, ResolveSelectedRateInput, ResolvedDeliveryRate, ResolveRateError } from "@core/src/features/delivery-settings";
 import type { CompanyId } from "@shared/identity";
-import type { PeruDistrictError } from "@shared/peru-geography";
+import type { DistrictError } from "@shared/locations";
 import { buildRatedDeliverySnapshot, parseRatedDeliverySelection, parseDeliverySnapshot, validateDeliveryCost,
   type DeliveryAuthor, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { SetDeliveryError } from "@core/src/features/orders/application/set-delivery";
 
 /** Resolving a rate decides nothing about the free delivery, so it never refuses for losing it. */
-export type ResolveShippingError = Exclude<SetDeliveryError, { code: "FREE_DELIVERY_LOST" }> | ResolveRateError | PeruDistrictError;
+export type ResolveShippingError = Exclude<SetDeliveryError, { code: "FREE_DELIVERY_LOST" }> | ResolveRateError | DistrictError;
 export type ResolveShippingDependencies = Readonly<{
   getStoreSettings: (companyId: CompanyId) => Promise<Result<DeliverySettings, ResolveShippingError>>;
   resolveSelectedDeliveryRate: (input: ResolveSelectedRateInput) => Promise<Result<ResolvedDeliveryRate, ResolveShippingError>>;

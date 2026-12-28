@@ -1,5 +1,5 @@
 import { err, ok } from "@shared/functional";
-import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { deliveryDistrict } from "@shared/locations";
 import type { Result } from "@shared/result";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -48,7 +48,7 @@ export async function readCourierAgencies(courierIds: readonly CourierCatalogId[
 
 // Sorted in memory: department and district order is by catalog name, not by the numeric code the database sorts by.
 const byLocation = (a: DeliveryAgency, b: DeliveryAgency) => {
-  const left = peruDeliveryDistrict(a.districtCode), right = peruDeliveryDistrict(b.districtCode);
+  const left = deliveryDistrict(a.districtCode), right = deliveryDistrict(b.districtCode);
   return (left?.department ?? "").localeCompare(right?.department ?? "", "es") || (left?.district ?? "").localeCompare(right?.district ?? "", "es")
     || a.name.localeCompare(b.name, "es") || a.id.localeCompare(b.id);
 };

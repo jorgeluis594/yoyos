@@ -10,7 +10,7 @@ import type { QuotationStorageError } from "@core/src/features/delivery-settings
 import { readDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
 import { readCourierAgencies, readCourierDepartments } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-repository";
 import { courierIdsOf } from "@core/src/features/delivery-settings/application/delivery-zones";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import { departmentOfDistrict, type DistrictCode } from "@shared/locations";
 import { extraFeeFromColumns, extraFeeToColumns } from "@core/src/features/delivery-settings/infrastructure/extra-fee-columns";
 import { dispatchFromColumns } from "@core/src/features/delivery-settings/infrastructure/dispatch-columns";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -73,11 +73,11 @@ export async function readDeliveryConfiguration(companyId: string, lockMode: "sh
 }
 
 /** For quoting a district: only the agencies of the enabled options' couriers in its department, since proximity never needs another one. */
-export async function readDeliveryConfigurationForDistrict(companyId: string, districtCode: PeruDistrictCode, lockMode: "shared" | "exclusive")
+export async function readDeliveryConfigurationForDistrict(companyId: string, districtCode: DistrictCode, lockMode: "shared" | "exclusive")
   : Promise<Result<DeliveryConfiguration, QuotationStorageError>> {
   return withAgencies(await readStoredZones(companyId, lockMode),
     zones => zones.filter(zone => zone.enabled).map(zone => ({ ...zone, options: zone.options.filter(option => option.enabled) })),
-    districtCode.slice(0, 2));
+    departmentOfDistrict(districtCode) ?? undefined);
 }
 
 /** For coverage, which needs no agency rows, only the departments where each courier has some. */

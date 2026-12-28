@@ -3,10 +3,10 @@ import { useTranslation } from "react-i18next";
 import { filterAgencies } from "@shared/agency-search";
 import type { AgencyLevelContract } from "@shared/contracts/delivery-dispatch";
 import { splitAgencyAddress } from "@core/app/agency-address";
-import { titleCase } from "@core/app/components/zone-entries";
 import { FieldDescription, FieldError } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
+import { titleCase } from "@shared/locations";
 
 export type ListedAgency = Readonly<{ id: string; name: string; address: string; location: Readonly<{ district: string; province: string }> }>;
 

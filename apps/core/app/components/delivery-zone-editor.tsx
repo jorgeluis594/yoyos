@@ -3,20 +3,20 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import type { DeliveryOptionsResponse, SaveDeliveryZoneRequest, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
-import { getPeruDepartment, getPeruDistrict, getPeruProvince, peruAreaEntries, selectPeruArea, type PeruArea, type PeruAreaSelection } from "@shared/peru-geography";
-import { searchPeruPlaces } from "@shared/peru-place-search";
+import { getDepartment, getDistrict, getProvince, areaEntries, selectArea, type Area, type AreaSelection, provinceLabel, titleCase } from "@shared/locations";
+import { searchPlaces } from "@shared/place-search";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@core/app/components/ui/combobox";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Switch } from "@core/app/components/ui/switch";
-import { provinceLabel, titleCase, toSelection, zoneOverlaps } from "@core/app/components/zone-entries";
+import { toSelection, zoneOverlaps } from "@core/app/components/zone-entries";
 import type { SaveStatus } from "@core/app/components/use-instant-delivery-settings";
 
 /** What a save of one zone sends, without the version it edits. */
 export type ZoneInput = Omit<SaveDeliveryZoneRequest, "expectedVersion">;
-type ZoneDraft = Readonly<{ name: string; enabled: boolean; places: PeruAreaSelection }>;
+type ZoneDraft = Readonly<{ name: string; enabled: boolean; places: AreaSelection }>;
 type ZoneErrors = Readonly<{ name?: "nameRequired"; places?: "placesRequired" }>;
 
 export function zoneDraft(zone: ZoneWithOptionsContract | null): ZoneDraft {
@@ -32,15 +32,15 @@ export function zoneInput(draft: ZoneDraft): Readonly<{ input: ZoneInput } | { e
   return { input: { name, enabled: draft.enabled, departmentCodes: [...departmentCodes], provinceCodes: [...provinceCodes], districtCodes: [...districtCodes] } };
 }
 
-/** What a search result and a chip say: «Miraflores · distrito, Lima». */
-export function placeLabel(area: PeruArea, t: TFunction): string {
-  if (area.kind === "department") return t("deliveryZones.placeDepartment", { name: titleCase(getPeruDepartment(area.code)?.name ?? area.code) });
+/** What a search result and a chip say: «Miraflores · distrito, Arequipa». */
+export function placeLabel(area: Area, t: TFunction): string {
+  if (area.kind === "department") return t("deliveryZones.placeDepartment", { name: titleCase(getDepartment(area.code)?.name ?? area.code) });
   if (area.kind === "province") {
-    const province = getPeruProvince(area.code);
-    return t("deliveryZones.placeProvince", { name: provinceLabel(area.code, province?.name ?? area.code), department: titleCase(getPeruDepartment(province?.departmentCode ?? "")?.name ?? "") });
+    const province = getProvince(area.code);
+    return t("deliveryZones.placeProvince", { name: provinceLabel(area.code, province?.name ?? area.code), department: titleCase(getDepartment(province?.departmentCode ?? "")?.name ?? "") });
   }
-  const district = getPeruDistrict(area.code);
-  const province = district && getPeruProvince(district.provinceCode);
+  const district = getDistrict(area.code);
+  const province = district && getProvince(district.provinceCode);
   return t("deliveryZones.placeDistrict", { name: titleCase(district?.name ?? area.code), province: province ? provinceLabel(province.code, province.name) : "" });
 }
 
@@ -55,23 +55,23 @@ export function EditorStatus({ status, onRetry, fieldsMarked }: Readonly<{ statu
 }
 
 const maxResults = 6;
-const placeKey = (area: PeruArea) => `${area.kind}-${area.code}`;
-const samePlace = (a: PeruArea, b: PeruArea) => placeKey(a) === placeKey(b);
+const placeKey = (area: Area) => `${area.kind}-${area.code}`;
+const samePlace = (a: Area, b: Area) => placeKey(a) === placeKey(b);
 
 /** One search over departments, provinces and districts; the chosen places are chips above it. */
-function PlaceSearch({ id, invalid, onAdd }: Readonly<{ id: string; invalid: boolean; onAdd: (area: PeruArea) => void }>) {
+function PlaceSearch({ id, invalid, onAdd }: Readonly<{ id: string; invalid: boolean; onAdd: (area: Area) => void }>) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const results = [...searchPeruPlaces(query, maxResults)];
+  const results = [...searchPlaces(query, maxResults)];
   return <Combobox items={results} filteredItems={results} value={null} inputValue={query} open={open && query.trim().length >= 2} onOpenChange={setOpen} autoHighlight
-    itemToStringLabel={(area: PeruArea) => placeLabel(area, t)} isItemEqualToValue={samePlace}
+    itemToStringLabel={(area: Area) => placeLabel(area, t)} isItemEqualToValue={samePlace}
     onInputValueChange={(text, details) => { setQuery(details.reason === "input-change" ? text : ""); if (details.reason === "input-change") setOpen(true); }}
-    onValueChange={(area: PeruArea | null) => { if (area) { onAdd(area); setQuery(""); setOpen(false); } }}>
+    onValueChange={(area: Area | null) => { if (area) { onAdd(area); setQuery(""); setOpen(false); } }}>
     <ComboboxInput id={id} showTrigger={false} placeholder={t("deliveryZones.placeSearch")} aria-invalid={invalid || undefined} />
     <ComboboxContent>
       <ComboboxEmpty>{t("deliveryZones.placeNoResults")}</ComboboxEmpty>
-      <ComboboxList aria-label={t("deliveryZones.places")}>{(area: PeruArea) =>
+      <ComboboxList aria-label={t("deliveryZones.places")}>{(area: Area) =>
         <ComboboxItem key={placeKey(area)} value={area}>{placeLabel(area, t)}</ComboboxItem>}</ComboboxList>
     </ComboboxContent>
   </Combobox>;
@@ -109,12 +109,12 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
     </Field>
     <Field invalid={!!errors.places} disabled={locked}>
       <FieldLabel htmlFor={`${id}-places`}>{t("deliveryZones.places")}</FieldLabel>
-      <ul className="flex flex-wrap gap-2 empty:hidden">{peruAreaEntries(draft.places).map(entry => {
+      <ul className="flex flex-wrap gap-2 empty:hidden">{areaEntries(draft.places).map(entry => {
         const label = placeLabel(entry, t);
         return <li key={placeKey(entry)} className="min-w-0"><Button type="button" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal text-left max-md:min-h-touch" disabled={locked}
-          aria-label={t("deliveryZones.removePlace", { name: label })} onClick={() => change({ places: selectPeruArea(draft.places, entry, false) })}>{label}<X aria-hidden="true" /></Button></li>;
+          aria-label={t("deliveryZones.removePlace", { name: label })} onClick={() => change({ places: selectArea(draft.places, entry, false) })}>{label}<X aria-hidden="true" /></Button></li>;
       })}</ul>
-      <PlaceSearch id={`${id}-places`} invalid={!!errors.places} onAdd={area => change({ places: selectPeruArea(draft.places, area, true) })} />
+      <PlaceSearch id={`${id}-places`} invalid={!!errors.places} onAdd={area => change({ places: selectArea(draft.places, area, true) })} />
       {errors.places && <FieldError>{t(`deliveryZones.errors.${errors.places}`)}</FieldError>}
     </Field>
     {overlaps.length > 0 && <Alert variant="info"><AlertDescription>{t("deliveryZones.overlap", {

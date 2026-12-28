@@ -4,6 +4,7 @@ import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import { saveIsInDoubt, settingsRequest, type DeliverySettingsError, type SettingsChange } from "@mobile/features/delivery-settings/application/delivery-settings";
+import { isLocationCountry } from "@shared/locations";
 
 /** Where the state of a save shows: under a method switch, or inside the open editor. */
 export type SaveTarget = "store" | "home" | "agency" | "editor";
@@ -35,7 +36,7 @@ export function useDeliverySettings(companyId: string, country: string) {
     if (!companyId || reading.current) return;
     reading.current = true;
     setLoading(true);
-    const [next, zones] = await Promise.all([deliverySettings.get(), country === "PE" ? deliverySettings.getOptions() : Promise.resolve(ok(null))]);
+    const [next, zones] = await Promise.all([deliverySettings.get(), isLocationCountry(country) ? deliverySettings.getOptions() : Promise.resolve(ok(null))]);
     const read = next.success && zones.success;
     if (read) { setSettings(next.data); setOptions(zones.data); setLoadFailed(false); }
     else setLoadFailed(true);

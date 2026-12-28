@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
 import type { Result } from "@shared/result";
-import { parsePeruDistrictCode } from "@shared/peru-geography";
+import { locationCountry, locationCurrency, parseDistrictCode } from "@shared/locations";
 import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, type BuyerQuotationResponse } from "@shared/contracts/quotations";
 
 export type QuotationRequestError = Readonly<{
@@ -16,10 +16,10 @@ const errorStatuses = { INVALID_INPUT: 400, INVALID_DISTRICT: 422, INVALID_DESTI
 /** The buyer's quotation of an order: each rate also carries the order total core computes for it. The seller's is in the order view. */
 export async function requestBuyerDeliveryQuotation(input: Readonly<{ districtCode: string; orderId: string; trigger?: "picked" | "automatic" }>, signal?: AbortSignal,
   fetcher: typeof fetch = fetch): Promise<Result<BuyerQuotationResponse, QuotationRequestError>> {
-  const district = parsePeruDistrictCode(input.districtCode);
+  const district = parseDistrictCode(input.districtCode);
   if (!district.success) return district;
   const request = createQuotationRequestSchema.safeParse({ orderId: input.orderId,
-    destination: { country: "PE", districtCode: district.data }, ...(input.trigger === undefined ? {} : { trigger: input.trigger }) });
+    destination: { country: locationCountry, districtCode: district.data }, ...(input.trigger === undefined ? {} : { trigger: input.trigger }) });
   if (!request.success) return err({ code: "INVALID_INPUT", message: "Invalid quotation request" });
   const cancelled = () => err<QuotationRequestError>({ code: "CANCELLED", message: "Quotation request cancelled" });
   if (signal?.aborted) return cancelled();
@@ -39,7 +39,7 @@ export async function requestBuyerDeliveryQuotation(input: Readonly<{ districtCo
     }
     const parsed = buyerQuotationResponseSchema.safeParse(body);
     if (!parsed.success || parsed.data.destination.districtCode !== district.data ||
-      parsed.data.rates.some(rate => rate.price !== null && rate.price.currency !== "PEN") || new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length)
+      parsed.data.rates.some(rate => rate.price !== null && rate.price.currency !== locationCurrency) || new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length)
       return err({ code: "INVALID_RESPONSE", message: "Invalid quotation response" });
     return ok(parsed.data);
   } catch {
