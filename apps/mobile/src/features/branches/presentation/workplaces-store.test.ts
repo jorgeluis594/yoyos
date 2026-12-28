@@ -47,3 +47,11 @@ test("a new session reads again, also for the same account, and drops the answer
   await store.refresh("kira:rosa");
   expect(store.snapshot("kira:rosa")).toEqual({ status: "ready", workplaces: { ...places, enabled: false } });
 });
+
+test("a failed fresh read of the places is a failure even when an older answer is on screen", async () => {
+  const read = jest.fn().mockResolvedValueOnce(ok(places)).mockResolvedValue(offline);
+  const store = createWorkplacesStore(read);
+  await store.refresh("kira:rosa");
+  expect(await store.readNow("kira:rosa")).toEqual(offline);
+  expect(store.snapshot("kira:rosa")).toEqual({ status: "ready", workplaces: places });
+});
