@@ -5,19 +5,18 @@ import type { PrintAttempt, PrintWork } from "@mobile/features/printing/presenta
 import i18n from '@mobile/i18n';
 
 export function productPrintWork(source: ProductLabelSource, copies: CopyCount): PrintAttempt {
-  return { purpose: "product", run: productRun(source, copies) };
+  return { run: productRun(source, copies) };
 }
 
 function productRun(source: ProductLabelSource, copies: CopyCount): PrintWork {
   let retry: ProductLabelRetry | null = null;
-  return async (execution) => {
+  return async (execution, choosePrinter) => {
     const result = retry
-      ? await productPrinting.retryProductLabel(retry, execution)
-      : await productPrinting.printProductLabel(source, copies, execution);
+      ? await productPrinting.retryProductLabel(retry, execution, choosePrinter)
+      : await productPrinting.printProductLabel(source, copies, execution, choosePrinter);
     if (!result.success) {
       retry = result.error.retry;
       const cause = result.error.cause;
-      if (cause.code === "LABEL_NOT_SUPPORTED_BY_PRINTER") return { status: "incompatible" };
       const outcome = "outcome" in cause ? cause.outcome : "not-sent";
       const message = cause.code === "VARIANT_SELECTION_REQUIRED" ? i18n.t('chooseVariantToPrint')
         : cause.code === "VARIANT_NOT_FOUND" ? i18n.t('noVariantsToPrint')
@@ -30,9 +29,10 @@ function productRun(source: ProductLabelSource, copies: CopyCount): PrintWork {
                       : cause.code === "PAPER_MISMATCH" ? i18n.t('paperMismatch')
                         : cause.code === "COVER_OPEN" ? i18n.t('coverOpen')
                           : cause.code === "PRINTING_UNAVAILABLE" ? i18n.t('printingAndroidOnly')
+                            : cause.code === "STORE_PRINTER_UNREADABLE" ? i18n.t('storePrinterUnreadable')
                             : "outcome" in cause ? i18n.t('printCheckPrinter')
                               : i18n.t('productPrintLookupError');
-      return { status: "failed", message, outcome };
+      return { status: "failed", message, outcome, printerSource: result.error.printerSource };
     }
     if (result.data.status === "selection-required") {
       retry = result.data.retry;

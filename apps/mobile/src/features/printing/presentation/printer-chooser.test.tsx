@@ -15,6 +15,8 @@ jest.mock("@mobile/features/printing/composition", () => ({
   printing: new Proxy({}, { get: (_, key) => (mockOperations.current as unknown as Record<string | symbol, unknown>)[key] }),
   cleanOldPrintDocuments: async () => undefined,
 }));
+jest.mock("@mobile/composition/branches", () => ({ useSignedInAccount: () => "company:user" }));
+jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => true }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({
   useAccess: () => ({ state: { status: "ready", user: { id: "user" }, company: { id: "company" } } }),
 }));
@@ -76,7 +78,7 @@ function renderProvider(work?: PrintWork) {
       <Modal visible={choosing} onRequestClose={() => { if (!chooser.current?.goBack()) setChoosing(false); }}>
         {choosing ? <PrinterChooser ref={chooser} purpose="dispatch" allowsAddress {...print.phoneChooser} onClose={() => setChoosing(false)} /> : null}
       </Modal>
-      {work ? <Button onPress={() => print.startAttempt({ purpose: "product", run: work })}>Print</Button> : null}
+      {work ? <Button onPress={() => print.startAttempt({ run: work })}>Print</Button> : null}
       {print.printer ? null : <Button onPress={() => {}}>No printer</Button>}
     </>;
   }
@@ -95,10 +97,10 @@ const answer = async (alert: jest.SpyInstance, text: string) => {
   const buttons = alert.mock.calls.at(-1)![2] as AlertButton[];
   await act(async () => buttons.find((button) => button.text === text)!.onPress!());
 };
-/** A print on the Brother's product paper, so the chosen printer decides whether it can run. */
+/** A product label of the phone's printer. */
 const productWork = (outcomes: ("unknown" | "not-sent" | "completed" | "selection-required")[]) => jest.fn<ReturnType<PrintWork>, Parameters<PrintWork>>(async () => {
   const outcome = outcomes.shift()!;
-  return outcome === "completed" || outcome === "selection-required" ? { status: outcome } : { status: "failed", message: "Falló", outcome };
+  return outcome === "completed" || outcome === "selection-required" ? { status: outcome } : { status: "failed", message: "Falló", outcome, printerSource: "phone" };
 });
 
 const originalPlatform = Platform.OS;
@@ -338,16 +340,6 @@ test("a product search without a Brother says so", async () => {
   fireEvent.press(screen.getByText("Print"));
   await screen.findByText("No se encontró una Brother QL-810W. Revisa que esté encendida y en la misma red que este teléfono.");
   expect(screen.getByText("Buscar de nuevo")).toBeTruthy();
-});
-
-test("a label that answers it is not supported shows the incompatible notice", async () => {
-  setup();
-  renderProvider(async () => ({ status: "incompatible" }));
-  fireEvent.press(screen.getByText("Print"));
-  await screen.findByText("Esta etiqueta necesita la Brother QL-810W.");
-  expect(screen.queryByText("Reintentar")).toBeNull();
-  fireEvent.press(screen.getByText("Cerrar"));
-  expect(screen.queryByText("Esta etiqueta necesita la Brother QL-810W.")).toBeNull();
 });
 
 /** Types the address of the unidentified printer and waits for the question about it. */

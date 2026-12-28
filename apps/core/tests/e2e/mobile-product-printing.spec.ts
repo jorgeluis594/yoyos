@@ -42,10 +42,10 @@ test("mobile prepares only the core-generated variant QR and rejects foreign or 
       await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
       return ok({ status: "completed" as const, printer, receipt: { confirmation: "sdk" as const } });
     });
-    const phonePrinter = async () => ok({ printer, locator: "locator" as PrinterLocator });
-    const printing = createProductPrintingOperations({ loadProduct: (productId) => activeProducts.get(productId), renderProductLabel, phonePrinter, printDocument });
+    const choosePrinter = async () => ok({ source: "phone" as const, selection: { printer, locator: "locator" as PrinterLocator } });
+    const printing = createProductPrintingOperations({ loadProduct: (productId) => activeProducts.get(productId), renderProductLabel, printDocument });
     const execution = { isSessionCurrent: () => true, onStage: () => {} };
-    expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution))
+    expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution, choosePrinter))
       .toMatchObject({ success: true, data: { status: "completed" } });
     const raw = await page.request.get(`/api/products/${id}`);
     expect(raw.status()).toBe(200);
@@ -59,10 +59,10 @@ test("mobile prepares only the core-generated variant QR and rejects foreign or 
     sessionGeneration++;
     renderProductLabel.mockClear();
     printDocument.mockClear();
-    expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution))
+    expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution, choosePrinter))
       .toMatchObject({ success: false, error: { cause: { code: "PRODUCT_NOT_FOUND" } } });
     activeProducts = mobileProducts(request, () => sessionGeneration);
-    expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution))
+    expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution, choosePrinter))
       .toMatchObject({ success: false, error: { cause: { code: "UNAUTHENTICATED" } } });
     expect(renderProductLabel).not.toHaveBeenCalled();
     expect(printDocument).not.toHaveBeenCalled();
