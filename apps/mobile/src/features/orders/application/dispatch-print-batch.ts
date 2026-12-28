@@ -2,7 +2,6 @@ import type { Result } from "@shared/result";
 import { makeCopyCount } from "@mobile/features/printing/domain/printing";
 import type { PrintReceipt } from "@mobile/features/printing/domain/printing";
 import type { PrintExecution, PrintFailure, PrinterSession, PrintTarget, RenderDocument, SendError } from "@mobile/features/printing/application/contracts";
-import type { SetupReason } from "@mobile/features/orders/application/dispatch-print-session";
 import type { DispatchLabel } from "@shared/dispatch-label/types";
 
 type NotSent = PrintFailure & Readonly<{ outcome: "not-sent" }>;
@@ -23,6 +22,9 @@ export type DispatchPrintEntry = Readonly<{ orderId: string; label: DispatchLabe
 
 export type PrinterReservation = <T>(target: PrintTarget, run: (session: PrinterSession) => Promise<T>) => Promise<Result<T, PrintFailure>>;
 export type RenderDispatchLabel = (label: DispatchLabel, ...args: Parameters<RenderDocument>) => ReturnType<RenderDocument>;
+
+/** Why the setup dialog opens. */
+export type SetupReason = "no-printer" | "not-on-this-phone" | "not-responding" | "permission" | "bluetooth-off" | "pairing";
 
 export type DispatchBatchEnd =
   | Readonly<{ kind: "completed" | "stopped" | "needs-decision" }>

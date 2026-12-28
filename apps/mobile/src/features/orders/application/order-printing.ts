@@ -1,7 +1,7 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { AppError, Result } from "@shared/result";
 import { classifyDispatchLabel } from "@shared/dispatch-label/build";
-import type { DispatchLabel, DispatchLabelPreparation, DispatchLabelSender } from "@shared/dispatch-label/types";
+import type { DispatchLabelPreparation, DispatchLabelSender } from "@shared/dispatch-label/types";
 
 export type PrepareDispatchLabelsDependencies<ReadError extends AppError> = Readonly<{
   /** Existing order detail endpoint; a failure is a read error, never missing data. */

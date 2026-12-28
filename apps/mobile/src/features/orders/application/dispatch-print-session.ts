@@ -2,7 +2,7 @@ import type { DispatchLabel, DispatchLabelExclusion } from "@shared/dispatch-lab
 import type { BranchOption } from "@mobile/features/branches/domain/current-branch";
 import type { PrintFailure } from "@mobile/features/printing/application/contracts";
 import type { PrinterSelection } from "@mobile/features/printing/domain/printing";
-import type { DispatchBatchEnd, DispatchPrintEntry } from "@mobile/features/orders/application/dispatch-print-batch";
+import type { DispatchBatchEnd, DispatchPrintEntry, SetupReason } from "@mobile/features/orders/application/dispatch-print-batch";
 
 export type DispatchPrintPlace = Readonly<{ branch: BranchOption | null; options: readonly BranchOption[] }>;
 export type DispatchPrintLeft = Readonly<{ orderId: string; reason: DispatchLabelExclusion | "unreadable" }>;
@@ -13,7 +13,6 @@ export type DispatchPrintBatch = Readonly<{
   /** A label was sent or left uncertain at some moment, even if it was resolved with Reenviar. */
   touched: boolean;
 }>;
-export type SetupReason = "no-printer" | "not-on-this-phone" | "not-responding" | "permission" | "bluetooth-off" | "pairing";
 type StopCause = Readonly<{ kind: "requested" | "setup-closed" | "decision" }> | Readonly<{ kind: "failure"; error: PrintFailure }>;
 
 export type DispatchPrintSession =

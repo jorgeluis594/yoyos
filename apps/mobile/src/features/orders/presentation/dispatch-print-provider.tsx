@@ -14,16 +14,15 @@ import { useSignedInAccount } from "@mobile/composition/branches";
 import { PlaceOptions } from "@mobile/features/branches/ui-composition";
 import { runDispatchBatch } from "@mobile/features/orders/application/dispatch-print-batch";
 import {
-  attention, batchEnded, chooseBranch, close, continueBatch, discard, dismiss, fitCount, pairing, printerChosen, progress, readingEnded, resolve, retry, startPrint, stop,
+  attention, batchEnded, chooseBranch, close, continueBatch, discard, dismiss, pairing, printerChosen, progress, readingEnded, resolve, retry, startPrint, stop,
   type DispatchPrintSession, type Reading,
 } from "@mobile/features/orders/application/dispatch-print-session";
 import { prepareDispatchPrint, resumeDispatchPrint, startOnPrinter } from "@mobile/features/orders/application/prepare-dispatch-print";
 import { dispatchPrinting } from "@mobile/features/orders/composition-dispatch-printing";
 import { DispatchPrintCard } from "@mobile/features/orders/presentation/dispatch-print-card";
 import { DispatchPrinterSetup, DispatchPrintSheet, type AskedOrder, type DispatchPrintActions } from "@mobile/features/orders/presentation/dispatch-print-sheet";
-import { doneText, progressText, summaryLine } from "@mobile/features/orders/presentation/dispatch-print-text";
-import { printing } from "@mobile/features/printing/composition";
-import { PrintNoticeSlot, printerName, printerSummary, type PrinterChooserHandle } from "@mobile/features/printing/ui-composition";
+import { doneText } from "@mobile/features/orders/presentation/dispatch-print-text";
+import { PrintNoticeSlot, type PrinterChooserHandle } from "@mobile/features/printing/ui-composition";
 import { useCan } from "@mobile/features/users/ui-composition";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -67,6 +66,7 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
   const [session, setSession] = useState<DispatchPrintSession>({ kind: "idle" });
   const [shown, setShown] = useState(false);
   const [changingBranch, setChangingBranch] = useState(false);
+  const [closed, setClosed] = useState<DispatchPrintSession | null>(null);
   const [orders, setOrders] = useState<readonly AskedOrder[]>([]);
   const [fromList, setFromList] = useState(false);
   const job = useRef<Job | null>(null);
@@ -147,7 +147,7 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
   const closeSheet = () => {
     setShown(false);
     setChangingBranch(false);
-    apply(close);
+    setClosed(apply(close) ?? current.current);
   };
   /** Android back and a tap outside: they return from the address screen and never close over a save in flight. */
   const back = () => {
@@ -193,34 +193,6 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
   const show = () => setShown(true);
   const visible = shown && session.kind !== "idle";
 
-  const card = () => {
-    if (visible || session.kind === "idle") return null;
-    const view = { label: t("dispatchViewShort"), onPress: show };
-    const stopAction = { label: t("dispatchStop"), onPress: actions.stop };
-    if (session.kind === "reading") {
-      const several = session.batch && fitCount(session.batch) > 1;
-      return <DispatchPrintCard text={t("dispatchPreparing")} detail={session.batch ? progressText(t, session.batch, null) : null}
-        view={several ? view : undefined} stop={several ? stopAction : undefined} />;
-    }
-    if (session.kind === "running") {
-      const description = printing.describe(session.printer);
-      const several = fitCount(session.batch) > 1;
-      const branch = session.place.branch?.name;
-      const text = session.stopping ? t("dispatchStopping") : session.pairing && description
-        ? t("dispatchPairing", { printer: printerName(description, "chosen") }) : progressText(t, session.batch, description);
-      return <DispatchPrintCard text={text} detail={[branch, description && printerSummary(description)].filter(Boolean).join(" · ")}
-        view={several ? view : undefined} stop={several && !session.stopping ? stopAction : undefined} />;
-    }
-    const stoppedText = () => {
-      if (session.kind !== "stopped") return "";
-      const description = session.printer ? printing.describe(session.printer) : null;
-      return `${t("dispatchStopped")} ${progressText(t, session.batch, description)}.`;
-    };
-    const text = session.kind === "summary" ? summaryLine(t, session.batch) : attention(session) ? t("dispatchAttention") : stoppedText();
-    return <DispatchPrintCard text={text} view={view} />;
-  };
-  const placed = card();
-
   const content = () => {
     if (session.kind === "idle") return null;
     if (session.kind !== "setup") return <DispatchPrintSheet session={session} asked={orders} fromList={fromList} actions={actions} />;
@@ -235,7 +207,8 @@ function DispatchPrintScope({ children, account }: { children: ReactNode; accoun
 
   return <DispatchPrintContext.Provider value={{ open, active: session.kind !== "idle", show }}>
     {children}
-    {placed ? <PrintNoticeSlot>{placed}</PrintNoticeSlot> : null}
+    {!visible && session.kind !== "idle"
+      ? <PrintNoticeSlot><DispatchPrintCard session={session} closedByPerson={closed === session} onView={show} onStop={actions.stop} /></PrintNoticeSlot> : null}
     {/* One modal for the sheet and the dialog: iOS does not reliably present a modal over another. */}
     <Modal visible={visible} transparent animationType="slide" onRequestClose={back}>
       <KeyboardAvoidingView style={styles.scrim} behavior={Platform.OS === "ios" ? "padding" : "height"}>

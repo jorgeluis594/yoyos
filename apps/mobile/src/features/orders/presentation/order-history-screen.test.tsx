@@ -270,6 +270,15 @@ test("Android prints labels for the selected orders", async () => {
   expect(mockOpenDispatchPrint).toHaveBeenCalledWith([expect.objectContaining({ number: 1003 })], expect.anything());
 });
 
+test("the selection is cleared when the print says that its first label left, not on the tap", async () => {
+  const screen = await selectedOn("android");
+  fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));
+  expect(screen.getByRole("button", { name: "Imprimir rótulos" })).toBeTruthy();
+  const [, { onFirstLabel }] = mockOpenDispatchPrint.mock.calls[0];
+  act(() => onFirstLabel());
+  expect(screen.queryByRole("button", { name: "Imprimir rótulos" })).toBeNull();
+});
+
 test("iPhone offers label printing for the selected orders", async () => {
   const screen = await selectedOn("ios");
   fireEvent.press(screen.getByRole("button", { name: "Imprimir rótulos" }));

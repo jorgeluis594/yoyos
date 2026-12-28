@@ -1,5 +1,4 @@
 import { ok } from "@shared/functional";
-import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DispatchLabel, DispatchLabelSender } from "@shared/dispatch-label/types";
 import type { AppError, Result } from "@shared/result";
 import type { CurrentBranchAccess } from "@mobile/features/branches/application/read-current-branch";
@@ -8,7 +7,7 @@ import type { PrinterUsability } from "@mobile/features/printing/application/con
 import type { StorePrinterReadError, StorePrinterState } from "@mobile/features/printing/application/store-printer";
 import type { LabelPaper, PrinterSelection } from "@mobile/features/printing/domain/printing";
 import { applyPaper, finished, type DispatchPrintBatch, type DispatchPrintPlace, type DispatchPrintSession } from "@mobile/features/orders/application/dispatch-print-session";
-import { prepareDispatchLabels } from "@mobile/features/orders/application/order-printing";
+import { prepareDispatchLabels, type PrepareDispatchLabelsDependencies } from "@mobile/features/orders/application/order-printing";
 
 export type DispatchPrintDependencies = Readonly<{
   readCurrentBranch: (access: CurrentBranchAccess) => Promise<Result<CurrentBranch, AppError>>;
@@ -16,7 +15,7 @@ export type DispatchPrintDependencies = Readonly<{
   readStorePrinter: (branchId: string | null) => Promise<Result<StorePrinterState, StorePrinterReadError>>;
   /** Fresh read of the configured sender on every call; a failure is never replaced by the company name. */
   readSender: () => Promise<Result<DispatchLabelSender, AppError>>;
-  readOrder: (orderId: string) => Promise<Result<OrderAggregateResponse, AppError>>;
+  readOrder: PrepareDispatchLabelsDependencies<AppError>["readOrder"];
   usability: (printer: PrinterSelection) => PrinterUsability;
   paperFor: (printer: PrinterSelection) => LabelPaper | null;
   createFit: (paper: LabelPaper) => Promise<(label: DispatchLabel) => boolean>;
