@@ -1,6 +1,6 @@
 # Store printer and direct label printing on mobile: technical design
 
-**Status:** draft in review; the three questions are answered (section 17). Based on [the product definition](app-movil-imprimir-rotulos-en-xprinter-x.md). Base: branch `app-movil-imprimir-rotulos-en-xprinter-x`, commit `16650ac73`. It designs only the change over the code of that branch; what it does not mention stays as [dispatch-preparation.md](../dispatch-preparation.md) describes.
+**Status:** design closed, pending implementation. The review gate answered the questions (section 17). Based on [the product definition](app-movil-imprimir-rotulos-en-xprinter-x.md). Base: branch `app-movil-imprimir-rotulos-en-xprinter-x`, commit `16650ac73`. It designs only the change over the code of that branch; what it does not mention stays as [dispatch-preparation.md](../dispatch-preparation.md) describes.
 
 ## 1. Technical goal
 
@@ -279,7 +279,7 @@ export type DispatchPrintSession =
 
 - `DispatchPrintState` gains `does-not-fit`. Such an entry keeps its label, so a change of printer checks it again: a label left out for 62 × 100 mm prints on 100 × 150 mm.
 - `applyPaper(batch, fits)` replaces `applyDispatchFit` and runs before every start. Each label that is `pending`, `not-sent` or `does-not-fit` becomes `pending` if it fits and `does-not-fit` if not. `confirmed`, `confirmed-by-user` and `unknown` never change. So a label stopped by an open cover is also checked against the paper of a new printer.
-- Only `stopped` can hold an `unknown` label: resuming is refused until the person resolves it.
+- No state that can send holds an `unknown` label: a batch that has one waits in `stopped`, and **Continuar** is refused until the person resolves it. **Descartar tanda** takes such labels to `summary`, which lists them as «Resultado incierto» and cannot send.
 - The count «5 de 12» is over the entries that fit.
 - The orders asked for, the origin and `onFirstLabel` live next to the session, from the tap until `idle`; **Reintentar** without a batch prepares from them.
 
@@ -635,7 +635,7 @@ Wave 3   T4 product labels                   ┐ in parallel, disjoint files
          T5 order labels                     ┘
 ```
 
-5 tasks in 3 waves, two workers at most at once. Expected lines, code and tests: T1 900, T2 700, T3 1,300, T4 600, T5 1,500. Why not fewer: T1 is another application; T2 and T3 are two flows and together go over the 1,500 lines, and T2 needs nothing of T1, so it does not lengthen the plan; T4 and T5 run in parallel in different features, and either of them with T3 goes over the limit. Why no contract task before T1: only T3 waits for it.
+5 tasks in 3 waves, two workers at most at once. T5 is at the size limit and says what moves out if it grows. Expected lines, code and tests: T1 900, T2 700, T3 1,300, T4 600, T5 1,500. Why not fewer: T1 is another application; T2 and T3 are two flows and together go over the 1,500 lines, and T2 needs nothing of T1, so it does not lengthen the plan; T4 and T5 run in parallel in different features, and either of them with T3 goes over the limit. Why no contract task before T1: only T3 waits for it.
 
 **Owners of what is shared**
 
@@ -752,6 +752,7 @@ If a task needs a change in the files of another of its wave, it asks the coordi
 - `apps/mobile/.dependency-cruiser-known-violations.json`.
 
 Pattern to follow: `dispatch-print-review.tsx` for the sheet and `dispatch-print-batch.test.ts` for the session.
+**If it goes over some 1,500 lines:** what moves out, to a T6 that follows T5 with `Review: final`, is not covering what the person is doing: `components/ui/modal.tsx` with its nine imports, `isAnotherSheetOpen()`, the origin of the print and criterion 4. Until T6 the sheet opens by itself wherever the person is. The session, resuming, the batch, the discard and the summary stay together in T5, because they decide what is sent again.
 **Review:** own — it decides which labels are sent again, so a mistake duplicates a label or sends one nobody asked for.
 **Depends on:** T3.
 
@@ -769,7 +770,7 @@ The founder confirms them in the final pull request.
 | What happens to the final summary when a row is tapped | The print ends and the order opens | Design reviewer, confirmed by the coordinator | Another print cannot start until the summary is closed, and the row exists to complete the order and print it | Keeping the card with **Ver tanda** |
 | Which branch the printer screen shows to a seller with several and none remembered | It asks «¿De qué sucursal es la impresora?», without remembering the answer | Design reviewer, confirmed by the coordinator | Nobody is assumed to be in a branch, and a wrong guess changes another store's printer | Starting in the first of their branches |
 
-**Decided unless objected**
+**Decided without objections from the review gate**
 
 - The printer of a store without branches is the main branch's row.
 - The last save stays; there is no conflict warning between two phones.
