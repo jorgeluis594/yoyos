@@ -13,7 +13,9 @@ export const eventBusDatabaseUrl = () => process.env.EVENT_BUS_DATABASE_URL ?? p
  * so this reads the whole job table once and then deletes by job id.
  */
 export async function deleteCompanyJobs(companyId: string): Promise<Result<number, Readonly<{ code: "EVENT_BUS_UNAVAILABLE"; message: string }>>> {
-  const client = new pg.Client({ connectionString: eventBusDatabaseUrl() });
+  const client = new pg.Client({ connectionString: eventBusDatabaseUrl(), connectionTimeoutMillis: 5_000 });
+  // Empty on purpose: the failed query already reports the cause, and without a listener a dropped connection ends the process.
+  client.on("error", () => undefined);
   try {
     await client.connect();
     const { rows } = await client.query<{ name: string; id: string }>(

@@ -3,10 +3,11 @@ import { deleteCompanyJobs } from "@core/src/shared/events/infrastructure/compan
 import { log } from "@core/src/shared/infrastructure/logger";
 
 const { cause, created } = vi.hoisted(() => ({ cause: new Error("down"), created: vi.fn() }));
-vi.mock("pg", () => ({ default: { Client: class {
-  constructor(options: unknown) { created(options); }
+vi.mock("pg", async () => ({ default: { Client: class extends (await import("node:events")).EventEmitter {
+  constructor(options: unknown) { super(); created(options); }
   connect = async () => undefined;
-  query = () => Promise.reject(cause);
+  // As pg does when the connection drops: the client emits `error` and the query rejects.
+  query = async () => { this.emit("error", new Error("Connection terminated unexpectedly")); throw cause; };
   end = async () => undefined;
 } } }));
 
@@ -27,5 +28,5 @@ test("reaches the jobs where the event bus stores them", async () => {
 
   await deleteCompanyJobs("company-a");
 
-  expect(created).toHaveBeenCalledWith({ connectionString: "postgresql://jobs/yoyos" });
+  expect(created).toHaveBeenCalledWith({ connectionString: "postgresql://jobs/yoyos", connectionTimeoutMillis: 5_000 });
 });
