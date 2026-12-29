@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { personNameText } from "@core/src/features/users/presentation/person-name-text";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -126,8 +127,8 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
   const customer = savedCustomerName(order, t);
   // Core sends an in-store sale as a manual one, for installed apps: the web knows it from its own loader.
   const facts = [customer, format.date(order.createdAt), ...(order.place ? [order.place.branch.name] : []), t(`orderSaved.header.from.${inStore ? "in_store" : order.source}`),
-    ...(inStore?.sellerName ? [t("orderSaved.header.soldBy", { name: inStore.sellerName })] : []),
-    ...(inStore?.cashierName ? [t("orderSaved.header.chargedBy", { name: inStore.cashierName })] : [])];
+    ...(typeof inStore?.sellerName === "string" ? [t("orderSaved.header.soldBy", { name: personNameText(t, inStore.sellerName) })] : []),
+    ...(typeof inStore?.cashierName === "string" ? [t("orderSaved.header.chargedBy", { name: personNameText(t, inStore.cashierName) })] : [])];
   const parts: ReactNode[] = [...facts,
     ...(saleDocument?.number ? [<span key="sale-document" className="text-foreground" data-testid="header-sale-document-number">{saleDocument.number}</span>] : []),
     ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />,

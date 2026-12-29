@@ -60,3 +60,9 @@ test("looks up orders and users once for the page, never per row", async () => {
     findUserNames: async () => { userCalls++; return ok(new Map()); } });
   expect([orderCalls, userCalls]).toEqual([1, 1]);
 });
+
+test("shows a deleted account instead of an empty name", async () => {
+  const result = await run([row("adjustment", { userId: "u1" as UserId }), row("sale", { orderId: orderId(1) })],
+    { [orderId(1)]: { number: 1, source: "in_store", sellerId: "seller" as UserId } }, { u1: "", seller: "" });
+  expect(result.success && result.data.items.map((item) => item.actor)).toEqual([{ kind: "deleted_account" }, { kind: "deleted_account" }]);
+});

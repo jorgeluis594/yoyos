@@ -2,6 +2,7 @@ import type { Resource } from "i18next";
 import { checkoutCustomerTextsEs, checkoutCustomerTextsPt } from "@core/app/checkout-customer-texts";
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
+import { deletedPersonTextsEs, deletedPersonTextsPt } from "@core/src/features/users/presentation/person-name-text";
 import { cashRegisterTextsEs, cashRegisterTextsPt } from "@core/src/features/cash-register/presentation/cash-register-texts";
 import { inStoreSaleTextsEs, inStoreSaleTextsPt } from "@core/src/features/in-store-sales/presentation/in-store-sale-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
@@ -124,6 +125,7 @@ const es = {
   checkoutRecipient: {"other": "Otra persona recibe el pedido", "otherHint": "Si no lo marcas, entregamos a tu nombre y celular.", "name": "Nombre de quien recibe", "phone": "Celular de quien recibe", "nameRequired": "Ingresa el nombre de quien recibe.", "phoneInvalid": "Ingresa el celular de quien recibe, por ejemplo 977 909 427.", "documentType": "Tipo de documento de quien recibe", "document": "Documento de quien recibe", "documentHint": "Quien recibe en la agencia lo presenta al recoger el pedido."},
   checkoutCustomer: checkoutCustomerTextsEs,
   cashRegister: cashRegisterTextsEs,
+  deletedPerson: deletedPersonTextsEs,
   inStoreSale: inStoreSaleTextsEs,
   phoneField: {"country": "País del teléfono", "placeholder": "977 909 427"},
   peruDistrict: {"department": "Departamento", "selectDepartment": "Selecciona", "province": "Provincia", "selectProvince": "Selecciona", "help": "Escribe para buscar y elige tu distrito en la misma lista.", "noResults": "No hay resultados. Prueba con otro nombre.", "searchPlaceholder": "Nombre o código de distrito", "pickParents": "Elige provincia", "noMatches": "No hay distritos con esa búsqueda. Prueba otro nombre o código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecciona", "zoneTitle": "Distritos de la zona", "allDepartment": "Todos los distritos de {{name}}", "allProvince": "Todos los distritos de la provincia {{name}}", "departmentComplete": "{{name}} ya está completo en la zona.", "provinceComplete": "{{name}} (provincia) ya está completa en la zona.", "districts": "Distritos", "selected_one": "{{count}} distrito seleccionado", "selected_other": "{{count}} distritos seleccionados"},
@@ -1038,6 +1040,7 @@ const pt = {
   checkoutRecipient: {"other": "Outra pessoa recebe o pedido", "otherHint": "Se você não marcar, entregamos no seu nome e celular.", "name": "Nome de quem recebe", "phone": "Celular de quem recebe", "nameRequired": "Informe o nome de quem recebe.", "phoneInvalid": "Informe o celular de quem recebe, por exemplo 977 909 427.", "documentType": "Tipo de documento de quem recebe", "document": "Documento de quem recebe", "documentHint": "Quem recebe na agência o apresenta ao retirar o pedido."},
   checkoutCustomer: checkoutCustomerTextsPt,
   cashRegister: cashRegisterTextsPt,
+  deletedPerson: deletedPersonTextsPt,
   inStoreSale: inStoreSaleTextsPt,
   phoneField: {"country": "País do telefone", "placeholder": "977 909 427"},
   peruDistrict: {"department": "Departamento", "selectDepartment": "Selecione", "province": "Província", "selectProvince": "Selecione", "help": "Digite para buscar e escolha seu distrito na mesma lista.", "noResults": "Nenhum resultado. Tente outro nome.", "searchPlaceholder": "Nome ou código do distrito", "pickParents": "Escolha província", "noMatches": "Nenhum distrito com essa busca. Tente outro nome ou código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecione", "zoneTitle": "Distritos da zona", "allDepartment": "Todos os distritos de {{name}}", "allProvince": "Todos os distritos da província {{name}}", "departmentComplete": "{{name}} já está completo na zona.", "provinceComplete": "{{name}} (província) já está completa na zona.", "districts": "Distritos", "selected_one": "{{count}} distrito selecionado", "selected_other": "{{count}} distritos selecionados"},

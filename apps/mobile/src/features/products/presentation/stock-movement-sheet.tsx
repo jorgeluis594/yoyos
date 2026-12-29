@@ -20,7 +20,7 @@ export function useKindText() {
 
 export function useActorText() {
   const { t } = useTranslation();
-  return (actor: StockMovement["actor"]) => actor.kind === "customer" ? t("stockActorCustomer") : actor.kind === "user" && actor.name ? actor.name : t("stockActorNone");
+  return (actor: StockMovement["actor"]) => actor.kind === "customer" ? t("stockActorCustomer") : actor.kind === "deleted_account" ? t("stockActorDeleted") : actor.kind === "user" && actor.name ? actor.name : t("stockActorNone");
 }
 
 /** Full detail of one movement: date and time, note, user and, for an order, the way to open it. */

@@ -1,3 +1,4 @@
+import { deletedPersonTextsEs, deletedPersonTextsPt } from "@core/src/features/users/presentation/person-name-text";
 /** The texts of the in-store sale (`inStoreSale.*`). */
 export const inStoreSaleTextsEs = {
   title: "Venta en tienda",
@@ -62,7 +63,7 @@ export const inStoreSaleTextsEs = {
   },
   ticket: {
     sale: "Venta #{{number}}", date: "Fecha", quantity: "Cant.", description: "Descripción", unitPrice: "P. unit.", amount: "Importe", total: "Total",
-    notReceipt: "Este documento no es un comprobante de pago.", payments: "Pagos", attendedBy: "Atendido por {{name}}",
+    notReceipt: "Este documento no es un comprobante de pago.", payments: "Pagos", attendedBy: "Atendido por {{name}}", deletedAccount: deletedPersonTextsEs.name,
     kinds: { cash: "Efectivo", card: "Tarjeta", digital_wallet: "Billetera digital", bank_transfer: "Transferencia" },
   },
   done: { sale: "Venta #{{number}} cobrada", newSale: "Nueva venta", view: "Ver pedido", print: "Imprimir ticket", printFailed: "No se pudo preparar el ticket. Inténtalo de nuevo." },
@@ -136,7 +137,7 @@ export const inStoreSaleTextsPt: typeof inStoreSaleTextsEs = {
   },
   ticket: {
     sale: "Venda #{{number}}", date: "Data", quantity: "Qtd.", description: "Descrição", unitPrice: "P. unit.", amount: "Valor", total: "Total",
-    notReceipt: "Este documento não é um comprovante de pagamento.", payments: "Pagamentos", attendedBy: "Atendido por {{name}}",
+    notReceipt: "Este documento não é um comprovante de pagamento.", payments: "Pagamentos", attendedBy: "Atendido por {{name}}", deletedAccount: deletedPersonTextsPt.name,
     kinds: { cash: "Dinheiro", card: "Cartão", digital_wallet: "Carteira digital", bank_transfer: "Transferência" },
   },
   done: { sale: "Venda #{{number}} cobrada", newSale: "Nova venda", view: "Ver pedido", print: "Imprimir ticket", printFailed: "Não foi possível preparar o ticket. Tente novamente." },
