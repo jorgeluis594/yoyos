@@ -299,13 +299,13 @@ One document in Spanish, with each text next to the field where it is pasted. It
 
 20. The final release app does not ask for display over other apps (`SYSTEM_ALERT_WINDOW`) or microphone (`RECORD_AUDIO`).
 21. Starting with the phone (`RECEIVE_BOOT_COMPLETED`), biometrics and fingerprint, and the launcher badge permissions come from libraries. Each leaves if notices, the saved session and printing still work without it; otherwise it stays with its reason.
-22. The check is on the merged manifest of the release app, not on the source, and it fails if a permission outside the approved list appears. The pull request lists each remaining permission with its reason.
+22. Building the release app checks its merged manifest, not the source, without anybody running a check: the build fails, naming it, if a permission outside the approved list appears. The pull request lists each remaining permission with its reason.
 23. Taking and choosing product photos, notices with the app closed, WhatsApp in the background, the payment reader and Bluetooth printing work as before.
 24. The app does not hand its chats and session to Android's automatic backup. The last release build has it allowed.
 
 **16 KB**
 
-25. Every native library of `arm64-v8a` and `x86_64` in the final app supports 16 KB pages, and an automatic check fails naming the library that does not.
+25. Every native library of `arm64-v8a` and `x86_64` in the final app supports 16 KB pages, and building the release app fails, naming the library, if one does not.
 26. On an emulator or phone that reports 16,384-byte pages, the app opens, links WhatsApp and receives a message. If it could not be tested, the pull request says so.
 
 **Material**
