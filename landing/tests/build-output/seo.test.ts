@@ -47,6 +47,7 @@ describe("indexing modes", () => {
           `${siteUrl}/`,
           `${siteUrl}/blog`,
           `${siteUrl}/blog/por-que-tiktok-bloquea-tu-live`,
+          `${siteUrl}/blog/vender-por-tiktok-en-peru-sin-tiktok-shop`,
           `${siteUrl}/boleta-electronica-celular`,
           `${siteUrl}/eliminar-cuenta`,
           `${siteUrl}/enviar-por-shalom-y-olva`,

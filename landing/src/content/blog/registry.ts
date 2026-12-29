@@ -1,7 +1,7 @@
 import type { ContentSlug } from "@landing/src/content/pages/registry";
 import type { PagePath } from "@landing/src/lib/seo";
 
-export type BlogSlug = "por-que-tiktok-bloquea-tu-live";
+export type BlogSlug = "vender-por-tiktok-en-peru-sin-tiktok-shop" | "por-que-tiktok-bloquea-tu-live";
 
 export type BlogPost = Readonly<{
   slug: BlogSlug;
@@ -15,10 +15,24 @@ export type BlogPost = Readonly<{
   updatedOn: string;
   /** Content pages linked from the post; each of them links back to it. */
   relatedPages: readonly ContentSlug[];
+  /** The post carries its own WhatsApp button, so the shared closing block is left out. */
+  ownCta?: boolean;
 }>;
 
 /** Newest first: the index lists them in this order. */
 export const blogPosts: readonly BlogPost[] = [
+  {
+    slug: "vender-por-tiktok-en-peru-sin-tiktok-shop",
+    title: "Cómo vender por TikTok en Perú sin TikTok Shop | Yoyos",
+    description:
+      "En Perú no hay TikTok Shop, pero sí puedes vender. Paso a paso: del live al WhatsApp, el adelanto por Yape, el envío y la boleta.",
+    heading: "Cómo vender por TikTok en Perú sin TikTok Shop",
+    label: "Vender por TikTok sin TikTok Shop",
+    publishedOn: "2026-12-29",
+    updatedOn: "2026-12-29",
+    relatedPages: ["plantilla-control-de-pedidos", "sistema-de-pedidos-por-whatsapp"],
+    ownCta: true,
+  },
   {
     slug: "por-que-tiktok-bloquea-tu-live",
     title: "Por qué TikTok bloquea tu live de ventas y cómo evitarlo",
