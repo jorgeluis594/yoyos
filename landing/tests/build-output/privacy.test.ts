@@ -75,7 +75,7 @@ describe("privacy policy", () => {
       const [data, recipients] = page.querySelectorAll("article table").slice(2).map((table) => table.querySelectorAll("tbody tr").map((row) => normalize(row.text)));
       for (const [index, shown] of [
         ["Cuenta:", "30 días sin uso"], ["Conversaciones con tus compradores", "No se leen grupos, audios, documentos ni estados"],
-        ["inteligencia artificial", "90 días"], ["Compradores:", "7 días"], ["Yape", "1 hora"], ["Comprobantes de pago", "Mientras exista el negocio"],
+        ["inteligencia artificial", "90 días"], ["Compradores:", "7 días"], ["Yape", "el pedido guarda el monto, la billetera, el código si lo hay y la hora"], ["Comprobantes de pago", "Mientras exista el negocio"],
         ["Fotos", "productos y logo"], ["Identificador de avisos", "Hasta que cierras sesión"], ["Bluetooth", "No se guarda"],
       ].entries()) for (const part of shown) expect(data![index]).toContain(part);
       for (const [index, name] of ["OpenAI", "Cloudflare", "Expo y Google", "Resend", "New Relic", "Factpro y SUNAT", "TikTok", "El asistente de IA", "Contabo"].entries()) {
@@ -84,6 +84,8 @@ describe("privacy policy", () => {
       expect(page.querySelector('article a[href="https://app.example.test/delete-account"]')).not.toBeNull();
       expect(sections[12]).toContain("sistema de ventas (Twenty)");
       expect(sections[12]).toContain("un máximo de 30 días");
+      expect(text).not.toContain("almacenamiento desactivado");
+      expect(text).not.toContain("plazo de la sección 5");
       expect(text).not.toContain("tiene sus propias condiciones");
     }
   });

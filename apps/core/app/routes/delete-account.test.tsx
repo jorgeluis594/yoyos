@@ -17,6 +17,7 @@ const route = await import("@core/app/routes/delete-account");
 const { default: ForgotPassword } = await import("@core/app/routes/forgot-password");
 const { default: ResetPassword } = await import("@core/app/routes/reset-password");
 const { AuthForm } = await import("@core/app/components/auth-form");
+const { default: CheckEmail } = await import("@core/app/routes/check-email");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -32,7 +33,7 @@ async function render(routes: Parameters<typeof createRoutesStub>[0], entry: str
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={[entry]} /></I18nextProvider>));
 }
-const ready = (preview: Record<string, unknown>) => ({ state: "ready", userId: "user-1", preview: { email: "rosa@example.com", ...preview } });
+const ready = (preview: Record<string, unknown>) => ({ state: "ready", userId: "user-1", preview: { email: "rosa@example.com", ...preview }, whatsapp: "+51 993 585 722" });
 const business = { scope: "company", companyName: "Kira Store", otherPeople: true, taxDocuments: { any: true, unconfirmed: 2 } };
 /** The page with the route's own `shouldRevalidate`, so a loaded text changes only when the route asks for it. */
 const page = (path: string, loader: () => unknown, action?: () => unknown) =>
@@ -74,6 +75,9 @@ test("tells each case only the lines that apply, with the count in singular and 
   expect(container.textContent).toContain("1 boleta o factura todavía no está confirmada.");
   expect(container.textContent).toContain("También se eliminarán las cuentas de tu equipo");
   expect(button("Eliminar cuenta y negocio")).toBeDefined();
+  // «Escríbenos» comes with where to write.
+  expect(link("administracion@yoyos.lat").getAttribute("href")).toBe("mailto:administracion@yoyos.lat");
+  expect(link("+51 993 585 722").getAttribute("href")).toBe("https://wa.me/51993585722");
 });
 
 test("the public page and its confirmation are in Portuguese under its language", async () => {
@@ -174,4 +178,9 @@ test("recovering the password from the page returns to it after signing in", asy
   await type("#password", "new-password-123");
   await click(button("Entrar"));
   expect(container.textContent).toBe("deletion page");
+});
+
+test("recovering the password from the unverified email page keeps the way back", async () => {
+  await render([{ path: "/check-email", Component: CheckEmail }], "/check-email?from=account-deletion");
+  expect(link("Recuperar contraseña").getAttribute("href")).toBe("/forgot-password?from=account-deletion");
 });

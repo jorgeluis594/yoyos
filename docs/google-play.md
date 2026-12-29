@@ -6,7 +6,7 @@ Los nombres de campos y opciones en inglés son los de las páginas de ayuda de 
 
 ## Antes de enviar
 
-- [ ] Si Plin no está probado con notificaciones reales antes del release, quita «y Plin» de la descripción corta, de la completa y de los textos del lector en la app ([Payment reader](payment-reader.md#operation)).
+- [ ] Probar con una notificación real el Plin de cada banco: el de Interbank ya sigue un texto real; los de BCP y BBVA son provisionales. Quitar de la descripción completa, del aviso y del lector el banco cuyo Plin no esté probado; si no queda ninguno, quitar también «y Plin» ([Payment reader](payment-reader.md#operation)).
 - [ ] La política publicada en `https://yoyos.lat/privacidad` y la página `https://app.yoyos.lat/delete-account` abren sin iniciar sesión.
 - [ ] El bundle es `bundleRelease` del release, que revisa sus propios permisos, copia de seguridad y páginas de 16 KB ([App updates](app-updates.md)).
 
@@ -38,7 +38,7 @@ Con Yoyos puedes:
 - Organizar envíos a agencias Shalom y Olva, o recojo en tienda.
 - Imprimir los rótulos de tus envíos en lote desde la app.
 
-Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, las usa únicamente para confirmar tus pedidos y las borra en 1 hora. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.
+Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, y las usa únicamente para confirmar tus pedidos. Los pagos leídos se borran en 1 hora; en el pedido quedan el monto, la billetera, el código si lo hay y la hora, sin el nombre leído. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.
 
 Puedes eliminar tu cuenta desde la app o desde https://app.yoyos.lat/delete-account
 
@@ -78,7 +78,7 @@ Capturas a tomar, con su texto alternativo (hasta 140 caracteres):
 | Pregunta | Respuesta |
 | --- | --- |
 | ¿La app recoge o comparte datos de usuario? | Sí recoge. No comparte |
-| ¿Todos los datos recogidos se cifran en tránsito? | Sí |
+| ¿Todos los datos recogidos se cifran en tránsito? | Sí, hacia Yoyos. Los rótulos que van a la impresora de red de quien vende no van cifrados y Yoyos no los recoge |
 | ¿Los usuarios pueden pedir que se borren sus datos? | Sí |
 | Métodos de creación de cuenta | Correo y contraseña |
 | URL para eliminar la cuenta y sus datos | `https://app.yoyos.lat/delete-account` |
@@ -91,9 +91,10 @@ Ningún dato se procesa solo en memoria («ephemerally»: No) y ninguno se usa p
 | Personal info → Name | De quien tiene cuenta, de compradores y de quien envía un pago | Recogido / no | Obligatorio | App functionality; Account management; Fraud prevention, security, and compliance |
 | Personal info → Email address | Correo de la cuenta | Recogido / no | Obligatorio | App functionality; Account management; Developer communications |
 | Personal info → User IDs | Identificador de la cuenta; número y usuario de WhatsApp de los chats | Recogido / no | Obligatorio | App functionality; Account management |
-| Personal info → Phone number | Teléfonos de compradores | Recogido / no | Opcional | App functionality |
+| Personal info → Phone number | Teléfonos de compradores y el teléfono de despacho del negocio | Recogido / no | Opcional | App functionality |
 | Personal info → Address | Direcciones de entrega y facturación | Recogido / no | Opcional | App functionality |
 | Personal info → Other info | Documento de identidad del comprador | Recogido / no | Opcional | App functionality |
+| Financial info → User payment info | Cuentas de los medios de cobro del negocio: titular, banco, número y CCI. Se registran y se ven en la web; la app Android solo lee el nombre y el tipo de cada medio de cobro | Recogido / no | Opcional | App functionality |
 | Financial info → Purchase history | Pedidos de los compradores | Recogido / no | Obligatorio | App functionality |
 | Financial info → Other financial info | Montos, medios y comprobantes de pago; pagos de Yape y Plin leídos (monto, código y hora) | Recogido / no | Opcional | App functionality; Fraud prevention, security, and compliance |
 | Messages → Other in-app messages | Texto de los chats de WhatsApp vinculados | Recogido / no | Opcional | App functionality |
@@ -112,6 +113,7 @@ No se recoge: ubicación (el permiso de Android 11 o anterior solo busca impreso
 | TikTok | Lo autoriza quien vende al conectar su cuenta |
 | Asistente de IA | Lo autoriza quien administra, en una pantalla que dice qué podrá ver |
 | WhatsApp | Los mensajes los envía quien vende desde su propia cuenta |
+| Compradores en el checkout | Quien vende publica las cuentas de sus medios de cobro para que le paguen |
 
 ## WhatsApp en segundo plano (servicio en primer plano)
 
@@ -148,7 +150,7 @@ No tiene un formulario propio: la revisión se apoya en la ficha, el aviso dentr
 **Aviso destacado** que la app muestra antes de abrir el acceso de Android, para pegar si lo piden:
 
 ```text
-Para hacerlo, Yoyos lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin. De cada pago toma el monto, el nombre de quien pagó, el código si lo hay y la hora, y los envía a Yoyos solo para confirmar tus pedidos. Se borran en 1 hora o al confirmar el pago. Las demás notificaciones se ignoran y no salen de tu teléfono.
+Para hacerlo, Yoyos lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin. De cada pago toma el monto, el nombre de quien pagó, el código si lo hay y la hora, y los envía a Yoyos solo para confirmar tus pedidos. El nombre de quien pagó se borra en 1 hora o al confirmar el pago. Las demás notificaciones se ignoran y no salen de tu teléfono.
 ```
 
 **Explicación de la pantalla:**

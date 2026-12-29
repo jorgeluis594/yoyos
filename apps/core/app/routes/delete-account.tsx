@@ -35,7 +35,7 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<DeletionP
   const userId = access.data.user.id as UserId;
   const preview = await accountDeletion.preview({ userId });
   if (!preview.success) return preview.error.code === "ACCOUNT_NOT_FOUND" ? signedOut : { state: "unavailable" };
-  return { state: "ready", userId, preview: preview.data };
+  return { state: "ready", userId, preview: preview.data, whatsapp: whatsappNumber() };
 }
 
 const intentSchema = z.enum(["delete", "switch_account"]);

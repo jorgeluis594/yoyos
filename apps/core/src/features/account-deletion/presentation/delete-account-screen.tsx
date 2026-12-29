@@ -16,7 +16,7 @@ import type { DeletionPreview } from "@core/src/features/account-deletion/domain
 export type DeletionPage =
   | Readonly<{ state: "signed_out"; whatsapp: string | null }>
   | Readonly<{ state: "unavailable" }>
-  | Readonly<{ state: "ready"; userId: string; preview: DeletionPreview }>;
+  | Readonly<{ state: "ready"; userId: string; preview: DeletionPreview; whatsapp: string | null }>;
 
 /** `in_doubt`: the request left and no answer says what happened, so only the check is offered. */
 export type DeletionAnswer =
@@ -41,14 +41,22 @@ function Frame({ children }: { children: ReactNode }) {
 
 const text = "text-base";
 
+/** Where to write: the privacy email, and the WhatsApp number when one is configured. */
+function Contact({ whatsapp }: { whatsapp: string | null }) {
+  const { t } = useTranslation();
+  return <>
+    <p className={text}>{t("deleteAccount.email")}<TextLink href={`mailto:${privacyEmail}`}>{privacyEmail}</TextLink></p>
+    {whatsapp && <p className={text}>{t("deleteAccount.whatsapp")}<TextLink href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>{whatsapp}</TextLink></p>}
+  </>;
+}
+
 function Explanation({ whatsapp }: { whatsapp: string | null }) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const paragraphs = ["whoCanAsk", "whatAccount", "whatBusiness", "storeDeleted", "keptRecords", "keptElsewhere", "keptSales", "cannotSignIn"] as const;
   return <Frame>
     {paragraphs.map((name) => <p key={name} className={text}>{t(`deleteAccount.${name}`)}</p>)}
-    <p className={text}>{t("deleteAccount.email")}<TextLink href={`mailto:${privacyEmail}`}>{privacyEmail}</TextLink></p>
-    {whatsapp && <p className={text}>{t("deleteAccount.whatsapp")}<TextLink href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}>{whatsapp}</TextLink></p>}
+    <Contact whatsapp={whatsapp} />
     <Button asChild className="min-h-touch"><Link to={localizedPath(pathname, withOrigin("/login", "account-deletion"))}>{t("deleteAccount.signIn")}</Link></Button>
   </Frame>;
 }
@@ -65,7 +73,7 @@ function LoadError() {
 }
 
 /** Plain paragraphs, the base one of the case and then only the lines that apply. */
-function Consequences({ preview }: { preview: DeletionPreview }) {
+function Consequences({ preview, whatsapp }: { preview: DeletionPreview; whatsapp: string | null }) {
   const { t } = useTranslation();
   if (preview.scope === "account") return <p className={text}>{t("deleteAccount.onlyAccount")}</p>;
   const store = preview.companyName;
@@ -85,7 +93,11 @@ function Consequences({ preview }: { preview: DeletionPreview }) {
         preview.taxDocuments.any && t("deleteAccount.taxDocuments"),
         preview.taxDocuments.unconfirmed > 0 && t("deleteAccount.unconfirmed", { count: preview.taxDocuments.unconfirmed }),
       ];
-  return <>{lines.filter((line): line is string => Boolean(line)).map((line) => <p key={line} className={text}>{line}</p>)}</>;
+  return <>
+    {lines.filter((line): line is string => Boolean(line)).map((line) => <p key={line} className={text}>{line}</p>)}
+    {/* The line about unconfirmed documents, the last one, asks to write. */}
+    {preview.scope === "company" && preview.taxDocuments.unconfirmed > 0 && <Contact whatsapp={whatsapp} />}
+  </>;
 }
 
 function Deleted({ scope, store }: { scope: DeletionScope; store: string }) {
@@ -121,8 +133,8 @@ function InDoubt({ userId, onGone, onStillThere }: { userId: string; onGone: () 
   </Frame>;
 }
 
-function Confirm({ preview, error, pending, onDelete, onSwitchAccount }: {
-  preview: DeletionPreview; error: Extract<DeletionAnswer, { error: string }>["error"] | null; pending: boolean;
+function Confirm({ preview, whatsapp, error, pending, onDelete, onSwitchAccount }: {
+  preview: DeletionPreview; whatsapp: string | null; error: Extract<DeletionAnswer, { error: string }>["error"] | null; pending: boolean;
   onDelete: Props["onDelete"]; onSwitchAccount: Props["onSwitchAccount"];
 }) {
   const { t } = useTranslation();
@@ -139,7 +151,7 @@ function Confirm({ preview, error, pending, onDelete, onSwitchAccount }: {
       <p className={text}>{t("deleteAccount.notYours")} <Button type="button" variant="link" className="min-h-touch p-0" disabled={pending} onClick={onSwitchAccount}>{t("deleteAccount.signOut")}</Button></p>
     </div>
     {error === "changed" && <Alert variant="destructive" role="alert"><AlertDescription>{t("deleteAccount.changed")}</AlertDescription></Alert>}
-    <Consequences preview={preview} />
+    <Consequences preview={preview} whatsapp={whatsapp} />
     <form onSubmit={submit} className="flex flex-col gap-4">
       <Field>
         <FieldLabel htmlFor="password">{t("deleteAccount.password")}</FieldLabel>
@@ -177,7 +189,7 @@ export function DeleteAccountScreen({ page, answer, pending, onDelete, onSwitchA
   return <Confirm
     // A new case starts with an empty password.
     key={`${page.userId}:${page.preview.scope}`}
-    preview={page.preview} error={current && "error" in current ? current.error : null} pending={pending} onSwitchAccount={onSwitchAccount}
+    preview={page.preview} whatsapp={page.whatsapp} error={current && "error" in current ? current.error : null} pending={pending} onSwitchAccount={onSwitchAccount}
     onDelete={(password, scope) => {
       setSent({ userId: page.userId, store: page.preview.scope === "account" ? "" : page.preview.companyName, scope });
       onDelete(password, scope);

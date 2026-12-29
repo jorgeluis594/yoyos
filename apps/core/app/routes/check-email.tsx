@@ -37,6 +37,6 @@ export default function CheckEmail() {
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <Button type="submit" disabled={pending}>{pending ? t("common.sending") : t("auth.resendVerification")}</Button>
     </form>
-    <AuthLayoutFooter><TextLink asChild><Link to={path(keepingOrigin("/login", location.search))}>{t("common.login")}</Link></TextLink><TextLink asChild><Link to={path("/forgot-password")}>{t("common.forgotPassword")}</Link></TextLink></AuthLayoutFooter>
+    <AuthLayoutFooter><TextLink asChild><Link to={path(keepingOrigin("/login", location.search))}>{t("common.login")}</Link></TextLink><TextLink asChild><Link to={path(keepingOrigin("/forgot-password", location.search))}>{t("common.forgotPassword")}</Link></TextLink></AuthLayoutFooter>
   </AuthLayout>;
 }

@@ -235,7 +235,7 @@ const deletionUrl = siteConfig.accountDeletionUrl;
   <li>acceso al CRM solo para las personas de Yoyos que atienden demos;</li>
   <li>protección contra spam;</li>
   <li>
-    en la app, los datos viajan cifrados, los chats guardados en el teléfono van cifrados y cada negocio solo puede ver sus
+    en la app, los datos viajan cifrados hacia Yoyos, los chats guardados en el teléfono van cifrados y cada negocio solo puede ver sus
     propios datos.
   </li>
 </ul>
@@ -294,7 +294,7 @@ const deletionUrl = siteConfig.accountDeletionUrl;
       <tr>
         <td><strong>Pagos leídos de las notificaciones</strong> de Yape y de las apps de BCP, Interbank y BBVA: monto, quién envía, código si lo hay y hora. Solo con el lector de pagos activado; las demás notificaciones se ignoran en el teléfono</td>
         <td>Confirmar los pedidos</td>
-        <td>1 hora, o menos si confirma un pedido</td>
+        <td>1 hora. Si el pago confirma un pedido, el nombre leído se borra al momento y el pedido guarda el monto, la billetera, el código si lo hay y la hora mientras exista el negocio. Si el nombre coincide pero el monto no, esos mismos datos, sin el nombre leído, quedan en el pago reportado hasta que se apruebe o se rechace</td>
       </tr>
       <tr>
         <td><strong>Comprobantes de pago</strong>, montos y medios de pago, que sube el comprador o el vendedor</td>
@@ -324,8 +324,8 @@ const deletionUrl = siteConfig.accountDeletionUrl;
   dirección puede abrir la foto.
 </p>
 <p>
-  Yoyos no muestra anuncios, no vende datos, los envía cifrados y no lee los contactos, el micrófono ni la ubicación del
-  teléfono.
+  Yoyos no muestra anuncios, no vende datos y no lee los contactos, el micrófono ni la ubicación del teléfono. Lo que la app
+  envía a Yoyos viaja cifrado; lo que manda a tu impresora de rótulos por la red local no va cifrado.
 </p>
 
 <h2>12. Con quién comparte datos la app</h2>
@@ -338,7 +338,7 @@ const deletionUrl = siteConfig.accountDeletionUrl;
     <tbody>
       <tr>
         <td><strong>OpenAI</strong></td>
-        <td>El texto y las fotos de los mensajes de compradores, con el contexto reciente del chat, y los productos; se envían con el almacenamiento desactivado</td>
+        <td>El texto y las fotos de los mensajes de compradores, con el contexto reciente del chat, y el nombre y las fotos de los productos</td>
         <td>Leer pedidos y reconocer productos</td>
       </tr>
       <tr>
@@ -373,7 +373,7 @@ const deletionUrl = siteConfig.accountDeletionUrl;
       </tr>
       <tr>
         <td><strong>El asistente de IA que conecta quien administra</strong></td>
-        <td>Pedidos, nombres de compradores, los últimos 3 dígitos del teléfono y productos</td>
+        <td>Pedidos con sus productos, montos, pagos, entrega y fechas; el nombre de los compradores y de quien recibe; los últimos 3 dígitos del teléfono y el distrito de entrega; y tus productos con sus variantes, precios de venta, precio de compra, stock, fotos y si están en el catálogo</td>
         <td>Solo si lo autoriza</td>
       </tr>
       <tr>
@@ -410,7 +410,7 @@ const deletionUrl = siteConfig.accountDeletionUrl;
   <li>lo que otros teléfonos guardaron, que se quita al desinstalar la app;</li>
   <li>
     lo que Yoyos guarda como tu proveedor: tu registro en el sistema de ventas (Twenty) y las conversaciones de venta
-    contigo por WhatsApp y TikTok, que siguen el plazo de la sección 5.
+    contigo por WhatsApp y TikTok.
   </li>
 </ul>
 <p>
