@@ -2,10 +2,13 @@ import type { AuthClientBoundary } from "@mobile/features/users/infrastructure/a
 import { createAuthOperations } from "./create-auth-operations";
 import { authClient } from "@mobile/shared/infrastructure/auth-client";
 import * as SecureStore from "expo-secure-store";
-import { cleanNotices } from "./notice-cleanup";
+import { Platform } from "react-native";
 import { readerAccountHooks } from "./reader-account-hooks";
-import { forgetPaymentMethods, rememberPaymentMethodsCompany } from "./payment-methods-session";
+import { rememberPaymentMethodsCompany } from "./payment-methods-session";
 import { forgetWorkplaces } from "./workplaces-session";
+import { deviceSteps, signOutCleanups } from "./device-cleanup";
+import { createDeletionMarkerStore } from "@mobile/features/account-deletion/infrastructure/deletion-marker";
+import { createAccountExistsCheck } from "@mobile/features/account-deletion/infrastructure/account-deletion-api";
 import { coreUrl } from "@mobile/shared/infrastructure/core-url";
 import { pendingOrderStore } from "@mobile/features/orders/composition-pending-sales";
 
@@ -24,10 +27,13 @@ const operations = createAuthOperations(
   SecureStore,
   fetch,
   coreUrl,
-  async (revocation) => { forgetWorkplaces(); await Promise.allSettled([cleanNotices(revocation), forgetPaymentMethods(), Promise.resolve().then(() => readerAccountHooks.onSignedOut())]); },
+  async (revocation) => { await signOutCleanups(revocation); },
   (access) => { forgetWorkplaces(); rememberPaymentMethodsCompany(access.user.companyId); return readerAccountHooks.onSignedIn(access); },
+  readerAccountHooks.onAccessLost,
+  // The web build keeps nothing of this and has no secure storage to hold a marker.
+  Platform.OS === "web" ? undefined : { ...deviceSteps, markers: createDeletionMarkerStore(SecureStore), accountExists: createAccountExistsCheck(fetch, coreUrl) },
 );
-export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset, refreshAccess, subscribeAccessRefused } = operations;
+export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset, refreshAccess, subscribeAccessRefused, settleDeletionAtStart, clearDeletedAccount } = operations;
 /** Awaited before the deactivated screen is shown: the unsent sales are held so none is sent by itself. */
 export const onDeactivated = async (companyId: string): Promise<void> => {
   const held = await pendingOrderStore.hold(companyId);
