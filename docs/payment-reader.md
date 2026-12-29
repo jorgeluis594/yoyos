@@ -153,29 +153,7 @@ The parser is TypeScript in the country module `payment-reader/infrastructure/co
 
 ### Google Play
 
-Notification access is declared through the store listing, the in-app disclosure and Data safety, and the app is distributed only through Play. Notification access has no Play permission declaration form of its own, so the review relies on these three; this is checked when the submission is prepared. The texts below are pasted into the Play Console as they are.
-
-**Short description (80 characters at most):** «Vende por WhatsApp e Instagram y confirma tus pagos de Yape y Plin al instante.»
-
-**Full description, paragraph to add:** «Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, las usa únicamente para confirmar tus pedidos y las borra en 1 hora. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.»
-
-**Reader screen explanation** (mobile, «Confirmación automática de pagos»): «Cuando un comprador reporta su pago, Yoyos busca entre los Yape y Plin que llegaron a este teléfono uno del mismo monto enviado por alguien con el nombre completo del pedido. Si encuentra uno solo, confirma el pedido por ti.» (pt-BR: «Quando um comprador informa seu pagamento, o Yoyos procura entre os Yape e Plin que chegaram a este telefone um do mesmo valor enviado por alguém com o nome completo do pedido. Se encontrar apenas um, confirma o pedido por você.»). The in-app disclosure says «el código si lo hay y la hora» («o código, se houver, e o horário»).
-
-**Screenshots:** the reader screen while active, and an order with «Confirmado automáticamente».
-
-**In-app prominent disclosure:** the disclosure text of the reader screen, shown before Android's notification access opens.
-
-**Data safety answers:**
-
-| Question | Answer |
-| --- | --- |
-| Data collected | Personal info → Name (the sender of the payment); Financial info → Other financial info (amount, code and time of a received payment) |
-| Shared with third parties | No |
-| Processed ephemerally | No (kept up to 1 hour) |
-| Required or optional | Optional: only when the seller turns on the reader |
-| Purpose | App functionality (confirming the seller's order payments) and fraud prevention |
-| Encrypted in transit | Yes |
-| Deletion | Deleted automatically within 1 hour. The seller can stop the collection by turning the reader off |
+Notification access is declared through the store listing, the in-app disclosure and Data safety, and the app is distributed only through Play. The texts and answers of the whole app, the reader included, are in [Google Play](google-play.md#acceso-a-las-notificaciones-lector-de-pagos).
 
 ## Decisions
 
