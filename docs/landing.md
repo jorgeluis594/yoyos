@@ -62,7 +62,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 Pages written for searches, listed in `content/pages/registry.ts`: the free orders spreadsheet (`/plantilla-control-de-pedidos`), the Shalom and Olva shipping guide (`/enviar-por-shalom-y-olva`) and the electronic boleta guide (`/boleta-electronica-celular`).
 
-- A page with `status: "draft"` is rendered only by `astro dev`, with a visible notice and `noindex`: the build does not emit it, link it or list it. Publishing it is changing that word. The boleta guide stays a draft until an accountant reviews it; no text says one did.
+- A page with `status: "draft"` is rendered only by `astro dev`, with a visible notice and `noindex`: the build does not emit it, link it or list it. Publishing it is changing that word. The boleta guide was published after an accountant's review (founder, 2026-12-29); no page says an accountant reviewed it or names anyone.
 - Published pages are linked from the footer of every page and from each other, and are listed in the sitemap and `/llms.txt`.
 - Each has visible breadcrumbs with `BreadcrumbList`, guides add `Article`, and none carries ratings or reviews. Each ends in the WhatsApp call to action.
 - Every external fact comes from the authority or the courier itself, is linked on the page and carries the day it was checked. A figure that source does not publish is left out.

@@ -11,6 +11,7 @@ export const pages = [
   "terminos.html",
   "plantilla-control-de-pedidos.html",
   "enviar-por-shalom-y-olva.html",
+  "boleta-electronica-celular.html",
   "404.html",
 ] as const;
 export type PageFile = (typeof pages)[number];
