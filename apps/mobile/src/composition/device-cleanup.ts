@@ -1,7 +1,11 @@
 import * as SecureStore from "expo-secure-store";
 import type { DeviceSteps, StepOutcome } from "@mobile/features/account-deletion/application/clear-device";
 import { createSelectedBranchStore } from "@mobile/features/branches/infrastructure/selected-branch";
+import { dismissShownNotices } from "@mobile/features/notifications/infrastructure/expo-notifications-gateway";
+import { eraseNoticeRegistration } from "@mobile/features/notifications/infrastructure/push-registration-store";
 import { pendingAdditionStore, pendingOrderStore } from "@mobile/features/orders/composition-pending-sales";
+import { readerOwnerKey } from "@mobile/features/payment-reader/domain/reader-owner";
+import { eraseReaderState } from "@mobile/features/payment-reader/infrastructure/reader-state-store";
 import { forgetPrinterPreference } from "@mobile/features/printing/infrastructure/printer-preference";
 import { temporaryDocuments } from "@mobile/features/printing/infrastructure/temporary-documents";
 import type { RemoteRevocation } from "@mobile/features/users/application/sign-out";
@@ -20,6 +24,9 @@ export async function signOutCleanups(revocation: RemoteRevocation): Promise<Ste
 }
 
 const selectedBranch = createSelectedBranchStore(SecureStore);
+const checked = (result: Readonly<{ success: true } | { success: false; error: Readonly<{ message: string }> }>) => {
+  if (!result.success) throw new Error(result.error.message);
+};
 
 export const deviceSteps: DeviceSteps = {
   unlinkWhatsApp: whatsAppCleanup.unlink,
@@ -31,18 +38,23 @@ export const deviceSteps: DeviceSteps = {
   },
   // Core ended the session and forgot the phone's notices with the account.
   runSignOutCleanups: () => signOutCleanups("confirmed"),
+  // The clean-ups of a sign-out hide some failures: what matters here is deleted again, and checked, by the marker's keys.
   deleteAccountData: async ({ userId, companyId }) => {
-    const results = await Promise.allSettled([
-      (async () => {
-        if (companyId === null) return;
-        const [sales, additions] = [await pendingOrderStore.removeAll(companyId), await pendingAdditionStore.removeAll(companyId)];
-        await paymentMethodsCache.clear(companyId);
-        await selectedBranch.erase(`${companyId}:${userId}`);
-        if (!sales.success || !additions.success) throw new Error("Unable to delete the unsent sales");
-      })(),
-      forgetPrinterPreference(SecureStore),
-      temporaryDocuments.removeOrphans().then((removed) => { if (!removed.success) throw new Error(removed.error.message); }),
-    ]);
+    const deletions: (() => Promise<unknown>)[] = [
+      () => eraseNoticeRegistration(SecureStore),
+      dismissShownNotices,
+      () => forgetPrinterPreference(SecureStore),
+      async () => checked(await temporaryDocuments.removeOrphans()),
+    ];
+    if (companyId !== null) deletions.push(
+      async () => checked(await pendingOrderStore.removeAll(companyId)),
+      async () => checked(await pendingAdditionStore.removeAll(companyId)),
+      () => paymentMethodsCache.clear(companyId),
+      () => selectedBranch.erase(`${companyId}:${userId}`),
+      () => eraseReaderState(SecureStore, readerOwnerKey(userId, companyId)),
+    );
+    // Each one is settled on its own, so a failure does not skip the rest.
+    const results = await Promise.allSettled(deletions.map(async (deletion) => deletion()));
     return results.every((result) => result.status === "fulfilled") ? "done" : "failed";
   },
 };
