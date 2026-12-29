@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next';
 import { Platform } from 'react-native';
 import { translations as appTranslations } from '@mobile/home-translations';
 import { translations as commonTranslations } from '@mobile/components/translations';
+import { translations as accountDeletionTranslations } from '@mobile/features/account-deletion/presentation/translations';
 import { translations as userTranslations } from '@mobile/features/users/presentation/translations';
 import { translations as orderTranslations } from '@mobile/features/orders/presentation/translations';
 import { orderDetailTranslations } from '@mobile/features/orders/presentation/order-detail-translations';
@@ -28,6 +29,7 @@ const resources = {
     ...commonTranslations.es,
     ...appTranslations.es,
     ...userTranslations.es,
+    ...accountDeletionTranslations.es,
     ...orderTranslations.es,
     ...orderDetailTranslations.es,
     ...customerTranslations.es,
@@ -48,6 +50,7 @@ const resources = {
     ...commonTranslations['pt-BR'],
     ...appTranslations['pt-BR'],
     ...userTranslations['pt-BR'],
+    ...accountDeletionTranslations['pt-BR'],
     ...orderTranslations['pt-BR'],
     ...orderDetailTranslations['pt-BR'],
     ...customerTranslations['pt-BR'],

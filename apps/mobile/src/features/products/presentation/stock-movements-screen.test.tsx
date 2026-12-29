@@ -100,3 +100,12 @@ test("choosing a type filters the history by it", async () => {
   await fireEvent.press(screen.getByRole("button", { name: "Ajustes" }));
   await waitFor(() => expect(mockList).toHaveBeenLastCalledWith({ page: 1, kind: "adjustment" }));
 });
+
+test("a movement of a deleted account says so, also in Portuguese", async () => {
+  mockList.mockResolvedValue(page([movement(1, { actor: { kind: "deleted_account" } })]));
+  await render(<StockMovementsScreen />);
+  await fireEvent.press(await screen.findByRole("button", { name: /Cuenta eliminada/ }));
+  expect(screen.getByText("Cuenta eliminada")).toBeTruthy();
+  await i18n.changeLanguage("pt-BR");
+  expect(await screen.findByText("Conta excluída")).toBeTruthy();
+});

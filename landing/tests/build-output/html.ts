@@ -8,7 +8,7 @@ import type { VariantName } from "./variants";
 export const pages = [
   "index.html",
   "privacidad.html",
-  "terminos.html",
+  "terminos.html", "eliminar-cuenta.html",
   "plantilla-control-de-pedidos.html",
   "enviar-por-shalom-y-olva.html",
   "404.html",
