@@ -20,7 +20,7 @@ export type ProjectableSalesSummary = Readonly<{
 }>;
 export type SalesSummaryContext = Readonly<{
   display: Display; period: SalesPeriod; previous: PreviousPeriod;
-  today: string;               // `AAAA-MM-DD` in Lima
+  today: string;               // `AAAA-MM-DD` in `salesTimeZone`
   storeCurrency: string;
 }>;
 

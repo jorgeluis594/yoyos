@@ -5,7 +5,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
 import { expect, test } from "vitest";
 import { CheckoutDeliveryFields } from "@core/app/components/checkout-delivery-fields";
-import type { PeruAreaSelection } from "@shared/peru-geography";
+import type { AreaSelection } from "@shared/locations";
 import type { CheckoutDeliveryOptions, PublicCheckoutResponse } from "@shared/contracts/order-checkout";
 
 const i18n = createInstance();
@@ -16,7 +16,7 @@ const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
   deliveryCost: { amount: 0, currency: "PEN" }, itemsTotal: total, total,
   items: [{ productName: "Product", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: total, subtotal: total }], state: { kind: "pending" } };
-const places = { departmentCodes: ["15"], provinceCodes: [], districtCodes: [] } as unknown as PeruAreaSelection;
+const places = { departmentCodes: ["15"], provinceCodes: [], districtCodes: [] } as unknown as AreaSelection;
 const offered = { offered: true as const, places };
 const notOffered = { offered: false as const };
 const options = { home: offered, agency: notOffered, store: { enabled: false as const, pickupPoint: null } };

@@ -10,7 +10,7 @@ import { Check, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { orderBuyerLabel } from "@shared/order-buyer-label";
 import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { orderListCountSchema, orderListLoaderSchema, type OrderListFilters } from "@shared/contracts/orders";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { DeliveryState, listDateTime, listDay, PaymentState } from "@core/app/components/order-list-cells";
 import { privateUserContext } from "@core/app/private-user-context";
 import { orders } from "@core/src/features/orders/composition";
@@ -53,7 +53,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const workplaces = withBranches ? await branchPlaces.loadWorkplaces({ ...access, permissions, features }) : null;
   if (workplaces && !workplaces.success) throw new Response(workplaces.error.message, { status: 503 });
   const filters = withBranches ? parsed.data : { ...parsed.data, branch: undefined };
-  const today = limaCalendarDay(new Date());
+  const today = salesCalendarDay(new Date());
   const criteria = orderListCriteria(filters, today);
   /** A toggle's counter is what the list would hold with it on; with it on, that is the list's own total. */
   const countWith = (toggle: "unpaid" | "undelivered") => filters[toggle] ? null : orders.countAggregates({ ...criteria, page: 1, [toggle]: true }, access);

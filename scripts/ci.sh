@@ -99,6 +99,12 @@ if [ $((core + mobile + landing)) -gt 0 ]; then
   step "shared: install" shared pnpm install --frozen-lockfile
 fi
 
+# The check reads both apps and shared/.
+if [ $((core + mobile)) -gt 0 ]; then
+  step "country-agnostic check tests" . node --test scripts/check-country-agnostic.test.mjs
+  step "country-agnostic general code" . node scripts/check-country-agnostic.mjs
+fi
+
 if [ "$core" = 1 ]; then
   echo "core"
   mapfile -t core_lint < <(sources apps/core apps/core/ | grep -v "^\.dependency-cruiser")
@@ -112,7 +118,6 @@ if [ "$core" = 1 ]; then
   step "core: lint (${#core_lint[@]} files)" apps/core lint "${core_lint[@]}"
   step "core: typecheck" apps/core pnpm typecheck
   step "core: dependency rules (${#core_deps[@]} files)" apps/core deps "${core_deps[@]}"
-  step "core: country-agnostic domain and application" . scripts/check-country-agnostic.sh
   step "core: unused files and dependencies" apps/core pnpm knip --no-progress
   step "core: unit tests" apps/core sh scripts/run-tests.sh unit --changed "$base" --maxWorkers="${CI_MAX_WORKERS:-50%}"
   if [ "$fast" = 1 ]; then

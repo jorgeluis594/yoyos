@@ -3,13 +3,13 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { useFetcher, useLocation } from "react-router";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { DistrictCode } from "@shared/locations";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { PeruDistrictSelect } from "@core/app/components/peru-district-select";
+import { DistrictSelector } from "@core/app/components/district-selector";
 import { fiscalProfileFormSchema, toSaveRequest, type FiscalProfileFormValues, type FiscalProfileResponse, type SaveFiscalProfileRequest } from "@core/src/features/invoicing/presentation/schemas";
 
 type Profile = FiscalProfileResponse["profile"];
@@ -165,7 +165,7 @@ export function InvoicingSettingsForm({ profile: loaded, onUnsavedChange }: Read
           {input("issuer.tradeName", t("invoicingSettings.tradeName"), { maxLength: 200 })}
           {input("issuer.address", t("invoicingSettings.address"), { maxLength: 200 })}
         </div>
-        <div id="issuer.districtCode-field"><PeruDistrictSelect title={t("invoicingSettings.addressTitle")} value={(district || null) as PeruDistrictCode | null} invalid={!!districtError}
+        <div id="issuer.districtCode-field"><DistrictSelector title={t("invoicingSettings.addressTitle")} value={(district || null) as DistrictCode | null} invalid={!!districtError}
           onChange={(code) => { setValue("issuer.districtCode", code ?? "", { shouldDirty: true, shouldValidate: submitCount > 0 }); }} /></div>
         {districtError && <FieldError id={districtError.id}>{districtError.message}</FieldError>}
         <div className="sm:max-w-xs">{input("issuer.establishmentCode", t("invoicingSettings.establishmentCode"), { inputMode: "numeric", maxLength: 4 })}

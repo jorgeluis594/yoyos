@@ -39,7 +39,7 @@ function legacyOrderSource(source: ReturnType<typeof orderSource>) {
 
 /**
  * What installed apps parse: they know no cash nor card, so such a payment is sent as a wallet payment without provider, which they label «Billetera digital»
- * (never «Yape», «Plin» or «Transferencia bancaria»). The copied method name and data are never part of this JSON.
+ * (never a wallet's name or «Transferencia bancaria»). The copied method name and data are never part of this JSON.
  */
 export function legacyPaymentKind(kind: PaymentKind): "digital_wallet" | "bank_transfer" {
   return kind === "cash" || kind === "card" ? "digital_wallet" : kind;

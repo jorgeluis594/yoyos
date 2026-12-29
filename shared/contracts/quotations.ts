@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { moneySchema } from "@shared/contracts/money";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
-import { peruDeliveryDistrictSchema } from "@shared/contracts/peru-location";
+import { deliveryDistrictSchema, districtCodeSchema } from "@shared/contracts/location";
 import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
 import { agencyLevelSchema, offeredDispatchSchema } from "@shared/contracts/delivery-dispatch";
+import { locationCountry } from "@shared/locations";
 
 export const createQuotationRequestSchema = z.strictObject({
   orderId: z.uuid().optional(),
@@ -16,7 +17,7 @@ export const createQuotationRequestSchema = z.strictObject({
   }),
 });
 export const quotationDestinationSchema = z.strictObject({
-  country: z.literal("PE"), districtCode: z.string().regex(/^\d{6}$/),
+  country: z.literal(locationCountry), districtCode: districtCodeSchema,
   address: z.string().min(1).max(500).nullable(), instructions: z.string().min(1).max(1000).nullable(),
 });
 const ratePriceSchema = moneySchema.extend({ amount: z.number().finite().min(0).max(9999999999999.99).multipleOf(0.01) });
@@ -30,7 +31,7 @@ const rateFields = {
 };
 export const quotedAgencySchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500),
-  location: peruDeliveryDistrictSchema, courier: z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) }),
+  location: deliveryDistrictSchema, courier: z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) }),
 });
 /** How near the district the agencies of the rate are. Sent only to a client that reads dispatch days. */
 const agencyRateFields = { method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1), level: agencyLevelSchema.optional() };

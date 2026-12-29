@@ -50,6 +50,13 @@ module.exports = {
       to: { path: "(^|/)countries/[^/]+/" },
     },
     {
+      name: "shared-countries-imported-outside-general-modules",
+      comment: "shared/countries/ holds the country choice: only general shared/ modules, composition files and country folders read it.",
+      severity: "error",
+      from: { pathNot: ["^\\.\\./\\.\\./shared/[^/]+\\.ts$", "(^|/)countries/", "(^|/)[a-z-]*composition\\.ts$", "^src/composition/", TEST_FILE] },
+      to: { path: "^\\.\\./\\.\\./shared/countries/" },
+    },
+    {
       name: "inner-layer-imports-package",
       comment: "Domain and application must not import frameworks, database clients or SDKs; Zod is allowed.",
       severity: "error",

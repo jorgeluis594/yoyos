@@ -16,7 +16,7 @@ import NewOrderScreen from "@mobile/features/orders/presentation/new-order-scree
 import "@mobile/i18n";
 import type { ChoosablePaymentMethod } from "@mobile/features/orders/domain/payment-method-choice";
 import { deliveryZonesSchema } from "@shared/contracts/delivery-settings";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
 
 const mockReplace = jest.fn();
 let mockOrders: ReturnType<typeof createOrderOperations>;
@@ -154,6 +154,17 @@ async function review() {
   return screen;
 }
 
+const pickPlace = (screen: ReturnType<typeof render>, level: "department" | "province" | "district", name: string) => {
+  fireEvent(screen.getByTestId(`delivery-${level}`), "focus");
+  fireEvent.press(screen.getByRole("menuitem", { name }));
+};
+function pickDistrict(screen: ReturnType<typeof render>, district: District) {
+  // Emptying first makes a repeated choice clear the levels below, so it quotes again.
+  fireEvent.changeText(screen.getByTestId("delivery-department"), "");
+  pickPlace(screen, "department", titleCase(departments.find(item => item.code === district.departmentCode)!.name));
+  pickPlace(screen, "province", provinceLabel(district.provinceCode, getProvinces(district.departmentCode).find(item => item.code === district.provinceCode)!.name));
+  pickPlace(screen, "district", titleCase(district.name));
+}
 test("mobile interface creates a pending order without payments or stock changes", async () => {
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
@@ -211,11 +222,8 @@ async function chooseOption(screen: ReturnType<typeof render>, name: RegExp) {
 async function ratedReview(method: "home" | "agency" = "home", option = /^Journey home/) {
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  const district = getPeruDistrict("150122")!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), district.code);
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+  const district = getDistrict("150122")!;
+  pickDistrict(screen, district);
   await chooseOption(screen, method === "home" ? option : /^Journey agency/);
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Journey recipient");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999123456");
@@ -317,11 +325,8 @@ test("a refused saved sale opens on its page, reviews a current rate and saves t
   const screen = render(<NewOrderScreen />);
   fireEvent.press(await screen.findByRole("button", { name: "Revisar venta" }));
   await screen.findByTestId("delivery-department");
-  const district = getPeruDistrict("150122")!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), district.code);
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+  const district = getDistrict("150122")!;
+  pickDistrict(screen, district);
   await chooseOption(screen, /^Overlapping home/);
   expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Recovery street");
   expect(screen.getAllByText(/S\/\s22\.00/).length).toBeGreaterThan(0);
@@ -355,11 +360,8 @@ test("a restarted rated attempt with a real HTTP price conflict saves a fresh ra
   const screen = render(<NewOrderScreen />);
   fireEvent.press(await screen.findByRole("button", { name: "Revisar venta" }));
   await screen.findByTestId("delivery-department");
-  const district = getPeruDistrict("150122")!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), district.code);
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+  const district = getDistrict("150122")!;
+  pickDistrict(screen, district);
   await chooseOption(screen, /^Overlapping home/);
   expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Restart street");
   expect(screen.getAllByText(/S\/\s22\.00/).length).toBeGreaterThan(0);

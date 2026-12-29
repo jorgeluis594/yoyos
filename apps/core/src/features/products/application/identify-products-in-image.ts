@@ -116,7 +116,7 @@ export async function identifyProductsInImage(input: IdentifyInput, deps: Identi
   // Una imagen ilegible se omite: reintentar no cambia el resultado.
   if (!decoded.success) return decoded.error.code === "QR_READER_UNAVAILABLE" ? err({ code: decoded.error.code, message: decoded.error.message }) : notFound("unreadable_image");
   const selection = selectProductCode(decoded.data);
-  if (selection.kind === "skip" && selection.reason === "unrecognized_qr_code") return ok({ kind: "not_product" }); // Yape/Plin, URLs; visual is not attempted
+  if (selection.kind === "skip" && selection.reason === "unrecognized_qr_code") return ok({ kind: "not_product" }); // wallet QR codes, URLs; visual is not attempted
   if (selection.kind === "skip") return deps.visual ? readScreenshot(input, deps.visual, signal) : notFound("visual_search_disabled");
   const variants = await deps.findVariantsByCodes(selection.codes);
   if (!variants.success) return variants;

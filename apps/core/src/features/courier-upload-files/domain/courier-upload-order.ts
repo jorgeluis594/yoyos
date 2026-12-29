@@ -1,12 +1,13 @@
 import type { DispatchDate } from "@shared/dispatch-date";
+import type { PlaceNames } from "@shared/locations";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 
 /** Neutral view of an order for any upload format. It hides the snapshot shapes and the buyer fallback from the country formats. */
 export type CourierUploadOrder = Readonly<{
   recipient: Readonly<{ name: string | null; phone: string | null; document: string | null }>;
   destination:
-    | Readonly<{ kind: "home"; address: string; reference: string | null; district: string; province: string; department: string }>
-    | Readonly<{ kind: "agency"; agencyName: string; district: string; province: string; department: string }>
+    | (PlaceNames & Readonly<{ kind: "home"; address: string; reference: string | null }>)
+    | (PlaceNames & Readonly<{ kind: "agency"; agencyName: string }>)
     | Readonly<{ kind: "none" }>;
   scheduledDispatchDate: DispatchDate | null;
 }>;

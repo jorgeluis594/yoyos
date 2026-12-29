@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compare, type Money } from "@shared/money";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import { isLocationCountry, type DistrictCode } from "@shared/locations";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
 import type { Result } from "@shared/result";
@@ -11,8 +11,8 @@ import type { CourierId } from "@core/src/features/delivery-settings/domain/deli
 import { applicableDeliveryOptions, type DeliveryConfiguration, type DeliveryRateId, type DeliverySettingsVersion, type QuotationId, type RateWithQuotation } from "@core/src/features/delivery-settings/domain/quotation";
 
 export type ResolveSelectedRateInput =
-  | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "home"; districtCode: PeruDistrictCode }>
-  | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "agency"; districtCode: PeruDistrictCode; agencyId: DeliveryAgencyId }>;
+  | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "home"; districtCode: DistrictCode }>
+  | Readonly<{ companyId: CompanyId; rateId: DeliveryRateId; method: "agency"; districtCode: DistrictCode; agencyId: DeliveryAgencyId }>;
 type ResolvedRateBase = Readonly<{
   quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null;
   settingsVersion: DeliverySettingsVersion;
@@ -26,7 +26,7 @@ export type ResolvedDeliveryRate =
   | ResolvedRateBase & Readonly<{
       method: "agency";
       courier: Readonly<{ id: CourierId; name: string }>;
-      agency: Readonly<{ id: DeliveryAgencyId; name: string; address: string; districtCode: PeruDistrictCode }>;
+      agency: Readonly<{ id: DeliveryAgencyId; name: string; address: string; districtCode: DistrictCode }>;
     }>;
 export type SelectedRateError = Readonly<{ code: "RATE_UNAVAILABLE"; message: string }>
   | Readonly<{ code: "TOTAL_CHANGED"; message: string; currentPrice: Money }>;
@@ -44,7 +44,7 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
   const { quotation, rate } = value;
   if (rate.id !== input.rateId || rate.companyId !== input.companyId || quotation.companyId !== input.companyId ||
     rate.quotationId !== quotation.id || rate.method !== input.method || rate.districtCode !== input.districtCode ||
-    quotation.destination.districtCode !== input.districtCode || quotation.destination.country !== "PE" || (rate.price !== null && rate.price.currency !== configuration.currency))
+    quotation.destination.districtCode !== input.districtCode || !isLocationCountry(quotation.destination.country) || (rate.price !== null && rate.price.currency !== configuration.currency))
     return unavailable();
   const applicable = applicableDeliveryOptions(configuration, input.districtCode).find(entry => entry.option.id === rate.optionId && entry.option.method === input.method);
   if (!applicable || (applicable.option.price !== null && applicable.option.price.currency !== configuration.currency)) return unavailable();

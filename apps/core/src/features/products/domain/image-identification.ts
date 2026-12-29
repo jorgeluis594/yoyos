@@ -21,7 +21,7 @@ export type ScanSelection =
   | Readonly<{ kind: "codes"; codes: readonly [VariantQrCode, ...VariantQrCode[]] }>
   | Readonly<{ kind: "skip"; reason: "no_qr_code" | "unrecognized_qr_code" }>;
 
-const productCodeSchema = z.uuid(); // QR de pago (Yape/Plin) o URLs no son productos
+const productCodeSchema = z.uuid(); // QR de pago de billeteras o URLs no son productos
 
 export function selectProductCode(decoded: readonly string[]): ScanSelection {
   if (!decoded.length) return { kind: "skip", reason: "no_qr_code" };

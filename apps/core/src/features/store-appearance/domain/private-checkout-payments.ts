@@ -9,7 +9,7 @@ export type PrivateCheckoutPayments = Readonly<{ firstTimeMethodId: string; favo
 
 /** `null`: the design's checkout shows every visible method, like the public themes. */
 const byTheme: Readonly<Record<PrivateStoreThemeId, PrivateCheckoutPayments | null>> = {
-  // Bah import's «Yape» (first time) and «Yape 2» (favorite).
+  // Bah import's «Billetera» (first time) and «Billetera 2» (favorite).
   rosa: { firstTimeMethodId: "c19606b7-b98c-4543-88c7-170eae6e9607", favoriteMethodId: "c22af8c3-f1f5-4415-870c-51bdd3cd5b00" },
 };
 

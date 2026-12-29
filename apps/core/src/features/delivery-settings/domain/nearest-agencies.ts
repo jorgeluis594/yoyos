@@ -1,4 +1,4 @@
-import { getPeruDistrict, type PeruDistrictCode } from "@shared/peru-geography";
+import { getDistrict, type DistrictCode } from "@shared/locations";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 
 export type AgencyLevel = "district" | "province" | "department";
@@ -9,13 +9,13 @@ export type NearestAgencies<Agency> = Readonly<{ level: AgencyLevel; agencies: r
  * Null when there is none in the department. Order is kept.
  */
 export function nearestAgencies<Agency extends Pick<DeliveryAgency, "districtCode">>(agencies: readonly Agency[],
-  districtCode: PeruDistrictCode): NearestAgencies<Agency> | null {
-  const destination = getPeruDistrict(districtCode);
+  districtCode: DistrictCode): NearestAgencies<Agency> | null {
+  const destination = getDistrict(districtCode);
   if (!destination) return null;
   const within: readonly (readonly [AgencyLevel, (code: string) => boolean])[] = [
     ["district", code => code === destination.code],
-    ["province", code => getPeruDistrict(code)?.provinceCode === destination.provinceCode],
-    ["department", code => getPeruDistrict(code)?.departmentCode === destination.departmentCode],
+    ["province", code => getDistrict(code)?.provinceCode === destination.provinceCode],
+    ["department", code => getDistrict(code)?.departmentCode === destination.departmentCode],
   ];
   for (const [level, matches] of within) {
     const [first, ...rest] = agencies.filter(agency => matches(agency.districtCode));

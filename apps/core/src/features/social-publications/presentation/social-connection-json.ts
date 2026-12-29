@@ -22,7 +22,7 @@ export const socialConnectionJsonSchema = z.discriminatedUnion("state", [
 
 export type SocialConnectionJson = z.infer<typeof socialConnectionJsonSchema>;
 
-/** The domain state as the loader's JSON: instants travel as ISO text and the screen formats them in America/Lima. `unreadable` never comes from the domain. */
+/** The domain state as the loader's JSON: instants travel as ISO text and the screen formats them in `salesTimeZone`. `unreadable` never comes from the domain. */
 export function toSocialConnectionJson(state: SocialConnectionState): SocialConnectionJson {
   if (state.kind === "not_connected") return { state: "not_connected" };
   if (state.kind === "reconnect") return { state: "reconnect", displayName: state.displayName };

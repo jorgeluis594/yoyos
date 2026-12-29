@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { limaCalendarDay, limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay, salesMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import type { ToolModule } from "@core/src/features/assistants/presentation/tool-module";
@@ -106,8 +106,8 @@ function chooseCourier(name: string, couriers: readonly Readonly<{ id: string; n
 type Range = Result<Readonly<{ from?: string; through?: string }>, Failure>;
 const rangeOf = (label: string, from: string | undefined, through: string | undefined): Range =>
   from !== undefined && through !== undefined && through < from ? err(invalid(reversedRangeMessage(label, from, through))) : ok({ from, through });
-const startOf = (value: string | undefined) => (value === undefined ? undefined : new Date(limaMidnightUtc(value)));
-const endOf = (value: string | undefined) => (value === undefined ? undefined : new Date(limaMidnightUtc(nextCalendarDay(value))));
+const startOf = (value: string | undefined) => (value === undefined ? undefined : new Date(salesMidnightUtc(value)));
+const endOf = (value: string | undefined) => (value === undefined ? undefined : new Date(salesMidnightUtc(nextCalendarDay(value))));
 
 const hasMore = (current: number, total: number) => (current * pageSize < total ? moreLine(current + 1) : undefined);
 const withMore = (current: number, total: number) => { const more = hasMore(current, total); return more ? { hay_mas: more } : {}; };
@@ -151,7 +151,7 @@ export type OrderToolsOptions = Readonly<{ display?: Display }>;
 export function createOrderToolsModule(deps: OrderToolsDependencies, options: OrderToolsOptions = {}): ToolModule {
   const display = options.display ?? defaultDisplay;
   const context: ProjectionContext = { display, link: deps.link, readinessText };
-  const today = () => display.day(limaCalendarDay(deps.clock()));
+  const today = () => display.day(salesCalendarDay(deps.clock()));
 
   /** The «por cobrar» summary covers every order the filters match, not the page; no line without a payment filter or without debt. */
   async function owedLine(input: SearchInput, query: SearchOrdersQuery, access: AssistantAccess): Read<string | undefined> {
@@ -209,7 +209,7 @@ export function createOrderToolsModule(deps: OrderToolsDependencies, options: Or
       if (input.sin_fecha_de_despacho && (input.despacho_programado_desde || input.despacho_programado_hasta)) {
         return err(invalid("sin_fecha_de_despacho no se combina con un rango de despacho programado."));
       }
-      const day = limaCalendarDay(deps.clock());
+      const day = salesCalendarDay(deps.clock());
       const forDispatch = input.orden === "despacho";
       const conflict = forDispatch ? dispatchConflict(input, day) : undefined;
       if (conflict) return err(invalid(dispatchConflictMessage(conflict)));

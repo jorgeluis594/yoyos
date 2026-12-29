@@ -4,7 +4,7 @@ import { listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrder
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { WalletProvider } from "@shared/wallet-providers";
-import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { salesMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
 import { addDraftItem, catalogVariantPricing, withDraftDiscount, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type DraftPayment, type OrderDraft, type OrderSubmission } from "@mobile/features/orders/domain/order-draft";
 import type { FreeDeliveryLoss, SellerDiscountLimit } from "@mobile/features/orders/domain/order-discounts";
@@ -157,8 +157,8 @@ function listRequest(criteria: OrderListCriteria): Result<ListOrdersRequest, Ord
       (criteria.fromDay && criteria.throughDay && criteria.fromDay > criteria.throughDay))
     return err({ code: "INVALID_INPUT", message: "Invalid order days" });
   const parsed = listOrdersSchema.safeParse({ page: criteria.page, customer: criteria.customer.kind,
-    ...(criteria.fromDay ? { completedFrom: limaMidnightUtc(criteria.fromDay) } : {}),
-    ...(criteria.throughDay ? { completedBefore: limaMidnightUtc(nextCalendarDay(criteria.throughDay)) } : {}),
+    ...(criteria.fromDay ? { completedFrom: salesMidnightUtc(criteria.fromDay) } : {}),
+    ...(criteria.throughDay ? { completedBefore: salesMidnightUtc(nextCalendarDay(criteria.throughDay)) } : {}),
   });
   return parsed.success ? ok(parsed.data) : err({ code: "INVALID_INPUT", message: "Invalid order filters" });
 }
@@ -172,14 +172,14 @@ function mixedListRequest(criteria: OrderListCriteria): Result<ListOrderAggregat
     return err({ code: "INVALID_INPUT", message: "Invalid order days" });
   const parsed = listOrderAggregatesSchema.safeParse({ page: criteria.page, customer: criteria.customer.kind,
     ...(criteria.search ? { search: criteria.search.trim() } : {}), ...(criteria.view ? { view: criteria.view } : {}),
-    ...(criteria.fromDay ? { createdFrom: limaMidnightUtc(criteria.fromDay) } : {}),
-    ...(criteria.throughDay ? { createdBefore: limaMidnightUtc(nextCalendarDay(criteria.throughDay)) } : {}),
+    ...(criteria.fromDay ? { createdFrom: salesMidnightUtc(criteria.fromDay) } : {}),
+    ...(criteria.throughDay ? { createdBefore: salesMidnightUtc(nextCalendarDay(criteria.throughDay)) } : {}),
     ...(criteria.deliveryStatus ? { deliveryStatus: criteria.deliveryStatus } : {}), ...(criteria.courierId ? { courierId: criteria.courierId } : {}),
     ...(criteria.branchIds?.length ? { branchIds: criteria.branchIds.join(",") } : {}),
     ...(criteria.scheduledFrom ? { scheduledFrom: criteria.scheduledFrom } : {}), ...(criteria.scheduledThrough ? { scheduledThrough: criteria.scheduledThrough } : {}),
     ...(criteria.unscheduled ? { unscheduled: "true" } : {}),
-    ...(criteria.shippedFromDay ? { shippedFrom: limaMidnightUtc(criteria.shippedFromDay) } : {}),
-    ...(criteria.shippedThroughDay ? { shippedBefore: limaMidnightUtc(nextCalendarDay(criteria.shippedThroughDay)) } : {}),
+    ...(criteria.shippedFromDay ? { shippedFrom: salesMidnightUtc(criteria.shippedFromDay) } : {}),
+    ...(criteria.shippedThroughDay ? { shippedBefore: salesMidnightUtc(nextCalendarDay(criteria.shippedThroughDay)) } : {}),
   });
   return parsed.success ? ok(parsed.data) : err({ code: "INVALID_INPUT", message: "Invalid order filters" });
 }

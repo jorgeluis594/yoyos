@@ -4,7 +4,7 @@ import {
   discountMaximum, discountState, freeDeliveryFor, orderDiscountAmount, priceLine, promotionPrice, spreadOrderDiscount,
 } from "./discounts.ts";
 import { multiply } from "./money.ts";
-import { limaCalendarDay } from "./orders-date.ts";
+import { salesCalendarDay } from "./orders-date.ts";
 import { resolveUnitPrice } from "./volume-prices.ts";
 
 const pen = (amount) => ({ amount, currency: "PEN" });
@@ -58,7 +58,7 @@ test("a promotion that reaches the price or rounds it to zero does not apply", (
 
 test("a promotion is active from its first day to its last, both included", () => {
   const period = { startsOn: "2026-12-20", endsOn: "2026-12-27", switchedOff: false };
-  const at = (instant) => discountState(period, limaCalendarDay(new Date(instant)));
+  const at = (instant) => discountState(period, salesCalendarDay(new Date(instant)));
   assert.equal(at("2026-12-20T04:59:00.000Z"), "scheduled");
   assert.equal(at("2026-12-20T05:00:00.000Z"), "active");
   assert.equal(at("2026-12-28T04:59:00.000Z"), "active");

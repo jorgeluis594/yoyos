@@ -1,10 +1,12 @@
+import { country } from "./countries/index.js";
+
 /** The project's canonical international phone format (E.164-shaped). */
 export const internationalPhonePattern = /^\+[1-9]\d{7,14}$/;
 
 export type PhoneCountry = Readonly<{ iso: string; dial: string }>;
 export type SplitPhone = Readonly<{ country: string; national: string }>;
 
-export const defaultPhoneCountry = "PE";
+export const defaultPhoneCountry: string = country.code;
 
 /**
  * ISO 3166-1 alpha-2 and calling code without the "+". When several countries share a code the
@@ -31,7 +33,7 @@ export const phoneCountries: readonly PhoneCountry[] = countryDialCodes.trim().s
 
 const dialByIso = new Map(phoneCountries.map(country => [country.iso, country.dial]));
 const mainCountryByDial = new Map<string, string>();
-for (const country of phoneCountries) if (!mainCountryByDial.has(country.dial)) mainCountryByDial.set(country.dial, country.iso);
+for (const entry of phoneCountries) if (!mainCountryByDial.has(entry.dial)) mainCountryByDial.set(entry.dial, entry.iso);
 
 const longestDial = Math.max(...phoneCountries.map(country => country.dial.length));
 const digitsOf = (text: string) => text.replace(/\D/g, "");
@@ -53,8 +55,8 @@ export function splitPhone(phone: string): SplitPhone | null {
   if (!text.startsWith("+")) return null;
   const digits = digitsOf(text);
   for (let length = Math.min(longestDial, digits.length); length > 0; length--) {
-    const country = mainCountryByDial.get(digits.slice(0, length));
-    if (country) return { country, national: digits.slice(length) };
+    const iso = mainCountryByDial.get(digits.slice(0, length));
+    if (iso) return { country: iso, national: digits.slice(length) };
   }
   return null;
 }

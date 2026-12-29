@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { peruWalletProviders } from "@shared/wallet-providers/peru";
+import { wallets } from "@shared/countries/index";
 import { comparableText } from "@shared/comparable-text";
 
 /** The digital wallets a country offers, with the name each one is shown under. */
 export type WalletProviderCatalog<Id extends string> = Readonly<{ ids: readonly [Id, ...Id[]]; labels: Readonly<Record<Id, string>> }>;
 
-/** The one place where the country's wallets are chosen. */
-const catalog: WalletProviderCatalog<(typeof peruWalletProviders.ids)[number]> = peruWalletProviders;
+/** The wallets of the chosen country. */
+const catalog: WalletProviderCatalog<(typeof wallets.ids)[number]> = wallets;
 
 export type WalletProvider = (typeof catalog.ids)[number];
 export const walletProviders: readonly WalletProvider[] = catalog.ids;

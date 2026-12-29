@@ -10,7 +10,7 @@ import { Badge } from "@core/app/components/ui/badge";
 import { Card } from "@core/app/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import { formatLimaDate, formatLimaTime, isLimaToday } from "@core/app/lib/assistant-display";
+import { formatSalesDate, formatSalesTime, isSalesToday } from "@core/app/lib/assistant-display";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { mcpResourceUrl } from "@core/src/shared/infrastructure/auth";
 import { assistantConnections } from "@core/src/features/assistants/composition";
@@ -124,7 +124,7 @@ function Connections({ connections }: { connections: ConnectionRow[] }) {
     if (asking === null) return;
     const index = connections.findIndex((row) => row.id === asking.id);
     focusAfter.current = { removedId: asking.id, nextId: connections[index + 1]?.id ?? null };
-    setLastAsked({ name: nameOf(asking), date: formatLimaDate(asking.connectedAt) });
+    setLastAsked({ name: nameOf(asking), date: formatSalesDate(asking.connectedAt) });
     void fetcher.submit({ intent: "disconnect", connectionId: asking.id }, { method: "post" });
   };
 
@@ -150,8 +150,8 @@ function Connections({ connections }: { connections: ConnectionRow[] }) {
   }, [connections]);
 
   const lastUse = (row: ConnectionRow) => row.lastUsedAt === null ? t("assistants.neverUsed")
-    : isLimaToday(row.lastUsedAt, new Date()) ? t("assistants.lastUsedToday", { time: formatLimaTime(row.lastUsedAt) })
-      : t("assistants.lastUsedOn", { date: formatLimaDate(row.lastUsedAt), time: formatLimaTime(row.lastUsedAt) });
+    : isSalesToday(row.lastUsedAt, new Date()) ? t("assistants.lastUsedToday", { time: formatSalesTime(row.lastUsedAt) })
+      : t("assistants.lastUsedOn", { date: formatSalesDate(row.lastUsedAt), time: formatSalesTime(row.lastUsedAt) });
 
   return <>
     <div className="flex flex-col gap-1 p-4 sm:p-5">
@@ -175,7 +175,7 @@ function Connections({ connections }: { connections: ConnectionRow[] }) {
               <p className="flex flex-col text-sm text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-2">
                 <span>{row.domain ?? t("assistants.thisDevice")}</span>
                 <span aria-hidden className="hidden sm:inline">·</span>
-                <span>{t("assistants.connectedOn", { date: formatLimaDate(row.connectedAt) })}</span>
+                <span>{t("assistants.connectedOn", { date: formatSalesDate(row.connectedAt) })}</span>
                 <span aria-hidden className="hidden sm:inline">·</span>
                 <span>{lastUse(row)}</span>
               </p>
@@ -192,7 +192,7 @@ function Connections({ connections }: { connections: ConnectionRow[] }) {
     <Dialog open={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }}>
       <DialogContent onCloseAutoFocus={(event) => { if (focusAfter.current !== null) event.preventDefault(); }}>
         <DialogHeader>
-          <DialogTitle>{asking && t("assistants.disconnectTitle", { name: nameOf(asking), date: formatLimaDate(asking.connectedAt) })}</DialogTitle>
+          <DialogTitle>{asking && t("assistants.disconnectTitle", { name: nameOf(asking), date: formatSalesDate(asking.connectedAt) })}</DialogTitle>
           <DialogDescription>{t(asking?.permission === "read_write" ? "assistants.disconnectBodyWriter" : "assistants.disconnectBody")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>

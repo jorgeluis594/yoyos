@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import { periodDays, previousPeriod, resolveSalesPeriod, windowOf } from "@core/src/features/assistants/domain/sales-period";
@@ -13,7 +13,7 @@ import { branchParameter } from "@core/src/features/assistants/presentation/tool
 import { periodRefusalMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
 
 type Window = Readonly<{ from: Date; before: Date }>;
-/** The read the tool needs: both windows as Lima midnights, and the days of the period read (the guard decides the too-many-orders text from them). */
+/** The read the tool needs: both windows as sales-time-zone midnights, and the days of the period read (the guard decides the too-many-orders text from them). */
 /** `branch`: the name the agent wrote; the read answers it as the store writes it. */
 export type SalesSummaryRequest = Readonly<{ current: Window; previous: Window; periodDays: number; branch?: string }>;
 export type SalesSummaryRead = Readonly<{ summary: ProjectableSalesSummary; storeCurrency: string; branch?: string }>;
@@ -80,7 +80,7 @@ export function createSalesSummaryTool(deps: SalesSummaryToolDependencies): Regi
   return {
     name: "resumen_de_ventas", title: "Resumen de ventas", description: salesSummaryDescription, inputSchema: input, outputSchema: output, sampleOutputs: [sampleOutput()],
     async run(raw, access): Promise<ToolRun<SalesSummaryAnswer>> {
-      const today = limaCalendarDay(deps.clock());
+      const today = salesCalendarDay(deps.clock());
       const period = resolveSalesPeriod(raw, today);
       if (!period.success) return err({ code: "INVALID_INPUT", message: periodRefusalMessage(period.error) });
       const previous = previousPeriod(period.data);

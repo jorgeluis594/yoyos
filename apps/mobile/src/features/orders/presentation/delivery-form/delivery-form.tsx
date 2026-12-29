@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getDistrict, getProvinces, departments, provinceLabel, titleCase } from "@shared/locations";
 import type { Money } from "@shared/money";
 import { savedPhoneForForm } from "@shared/phone";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
-import { PeruDistrictSelect } from "@mobile/components/peru-district-select";
-import { provinceLabel, titleCase } from "@mobile/components/zone-entries";
+import { DistrictSelector } from "@mobile/components/district-selector";
 import { deliverySettings, type DeliveryQuotation } from "@mobile/features/delivery-settings";
 import { AgencyList } from "@mobile/features/orders/presentation/delivery-form/agency-list";
 import { DeliveryOptionList, type DeliveryOptionItem } from "@mobile/features/orders/presentation/delivery-form/delivery-option-list";
@@ -67,9 +66,9 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
   const canConfigure = useCan("settings.manage");
   const [editingDistrict, setEditingDistrict] = useState(false);
   const { settings, saved, quotation } = context;
-  const district = getPeruDistrict(values.districtCode);
-  const province = district ? getPeruProvinces(district.departmentCode).find(item => item.code === district.provinceCode) : undefined;
-  const department = district ? peruDepartments.find(item => item.code === district.departmentCode) : undefined;
+  const district = getDistrict(values.districtCode);
+  const province = district ? getProvinces(district.departmentCode).find(item => item.code === district.provinceCode) : undefined;
+  const department = district ? departments.find(item => item.code === district.departmentCode) : undefined;
   const districtLabel = district ? `${district.name} · ${province?.name} · ${department?.name}` : "";
   const money = (value: Money) => new Intl.NumberFormat(locale, { style: "currency", currency: value.currency }).format(value.amount);
   // The amount alone goes on the right of the row; how it is paid goes under the name.
@@ -129,7 +128,7 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
       <ThemedText type="subtitle" accessibilityRole="header">{t("orderDeliveryDistrict")}</ThemedText>
       {district && !editingDistrict ? <Field><Button variant="secondary" accessibilityLabel={`${t("orderDeliveryDistrict")}: ${districtLabel}`} disabled={busy}
         onPress={() => setEditingDistrict(true)}>{districtLabel}</Button></Field>
-        : <PeruDistrictSelect value={district?.code ?? null} disabled={busy} onChange={code => changeDistrict(code ?? "")} />}
+        : <DistrictSelector value={district?.code ?? null} disabled={busy} onChange={code => changeDistrict(code ?? "")} />}
       {errors.districtCode ? <ThemedText accessibilityRole="alert">{t(errors.districtCode)}</ThemedText> : null}
     </View>
     <View style={styles.section}>

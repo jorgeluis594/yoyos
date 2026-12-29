@@ -9,6 +9,7 @@ import { DetailNote } from "@mobile/features/orders/presentation/order-detail-ca
 import { OrderBuyerName } from "@mobile/features/orders/presentation/order-buyer";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Order = OrderAggregateResponse;
 export type StateLabel = Readonly<{ key: string; text: string; tone: "warning" | "info" | "neutral" | "done" }>;
@@ -39,8 +40,8 @@ export function OrderDetailSummary({ order, locale, format, confirmation, action
   const theme = useTheme();
   const labels = orderStateLabels(order, t, format);
   const created = new Date(order.createdAt);
-  const shortDate = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Lima" }).format(created);
-  const longDate = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(created);
+  const shortDate = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: salesTimeZone }).format(created);
+  const longDate = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: salesTimeZone }).format(created);
   return <View style={styles.summary}>
     <View accessible accessibilityLabel={t("orderDetail.labels.name", { labels: labels.map(label => label.text).join(", ") })} style={styles.labels}>
       {labels.map(label => label.tone === "done" ? <View key={label.key} style={styles.done}>

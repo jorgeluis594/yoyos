@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { afterAll, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { app } from "@core/src/app";
-import { limaCalendarDay, nextCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay, nextCalendarDay } from "@shared/orders-date";
 import type { CompanyId, UserId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -276,7 +276,7 @@ test("never returns another store's order for the same number", async () => {
 });
 
 test("answers the product's examples through tools/call without any phone, street or document", async () => {
-  const today = limaCalendarDay(new Date());
+  const today = salesCalendarDay(new Date());
   const daysAgo = (days: number) => { let day: string = today; for (let i = 0; i < days; i += 1) day = new Date(new Date(`${day}T00:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10); return day; };
   const rosa = await createOwner("Rosa");
   const empty = await createOwner("Vacía");
@@ -364,7 +364,7 @@ test("never returns a complete phone in a customer name and never finds a custom
 });
 
 test("answers agency orders, unassigned delivery, short stock, cancelled orders and a disabled courier through tools/call", async () => {
-  const today = limaCalendarDay(new Date());
+  const today = salesCalendarDay(new Date());
   const rosa = await createOwner("Rosa");
   const [shalom, olva] = await Promise.all(["shalom", "olva"].map((code) => systemPrisma.courier.findUniqueOrThrow({ where: { code } })));
   const [shalomId, olvaId] = [randomUUID(), randomUUID()];

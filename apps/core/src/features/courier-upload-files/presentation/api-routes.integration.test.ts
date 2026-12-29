@@ -4,7 +4,7 @@ import { afterAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const server = app.listen(0, "127.0.0.1");
@@ -90,7 +90,7 @@ test("returns an xlsx attachment with the format's file name and one row per ord
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   expect(response.headers.get("cache-control")).toBe("no-store");
-  expect(response.headers.get("content-disposition")).toBe(`attachment; filename="CargaMasiva_Olva_${limaCalendarDay(new Date())}.xlsx"`);
+  expect(response.headers.get("content-disposition")).toBe(`attachment; filename="CargaMasiva_Olva_${salesCalendarDay(new Date())}.xlsx"`);
   const { name, rows } = await readSheet(response);
   expect(name).toBe("InputData");
   const [headers, ...data] = rows;

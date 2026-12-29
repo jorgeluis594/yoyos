@@ -147,7 +147,7 @@ The web panel exports the selected orders as one `.xlsx` that the seller uploads
   - It is its own feature that reads orders through the orders composition. Reason: orders stays unaware of upload formats.
   - The formats live in the module of the company's country; the contract lists no courier names, so a new country adds formats without changing the contract. Reason: couriers and their file layouts are country-specific.
   - The spreadsheet is written with `exceljs`, server only. Rejected: `xlsx@0.18.5` from npm, because it is unmaintained and has unpatched vulnerabilities. `exceljs` stays although the audit flags its dependency `unzipper` (a flaw on archive extraction). Reason: the writer only writes workbooks and never extracts an archive; revisit if the library is ever used to read uploaded files.
-  - The geography levels (district, province, department) are accepted in this feature's domain as plain strings, reusing what the orders snapshot already stores. Reason: it avoids duplicating orders' geography now; they leave the domain with the country-agnostic geography refactor, and until then the feature is not covered by the country-agnostic check.
+  - This feature's domain takes the place names (district, province, department) as the general `PlaceNames` of `shared/locations.ts`, as the orders snapshot stores them, so the country-agnostic check covers the whole feature. Reason: the three levels are the general names of the places.
 
 ## Printers and batch
 

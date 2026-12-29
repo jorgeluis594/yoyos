@@ -5,7 +5,7 @@ import { freeDeliveryLossSchema, freeDeliveryLostDetails, lineDiscountRequestSch
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
-import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
+import { deliveryDistrictSchema, districtCodeSchema } from "@shared/contracts/location";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema, pickupPointSchema } from "@shared/contracts/delivery-settings";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
 import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";
@@ -51,10 +51,10 @@ const deliveryAuthorSchema = z.discriminatedUnion("kind", [
 ]);
 export const ratedDeliverySelectionSchema = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("home"), recipient: recipientSchema, rateId: z.uuid(), destination: z.strictObject({
-    districtCode: peruDistrictCodeSchema, address: z.string().trim().min(1).max(500), instructions: z.string().trim().max(1000).nullable(),
+    districtCode: districtCodeSchema, address: z.string().trim().min(1).max(500), instructions: z.string().trim().max(1000).nullable(),
   }) }),
   z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema, rateId: z.uuid(),
-    districtCode: peruDistrictCodeSchema, agencyId: z.uuid() }),
+    districtCode: districtCodeSchema, agencyId: z.uuid() }),
   z.strictObject({ method: z.literal("store"), recipient: recipientSchema }),
 ]);
 export const setRatedOrderDeliverySchema = z.strictObject({ delivery: ratedDeliverySelectionSchema, expectedPrice: moneySchema.nullable() });
@@ -133,12 +133,12 @@ const settingsVersionSchema = z.number().int().min(0).max(2147483647);
 const deliveryPricingSchema = z.strictObject({ quotationId: z.uuid(), rateId: z.uuid(), optionId: z.uuid(), settingsVersion: settingsVersionSchema,
   deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable() });
 export const homeDeliverySnapshotSchema = z.strictObject({ method: z.literal("home"), recipient: recipientSchema,
-  destination: homeDestinationSchema.extend(peruDeliveryDistrictSchema.shape), pricing: deliveryPricingSchema, recordedBy: deliveryAuthorSchema });
+  destination: homeDestinationSchema.extend(deliveryDistrictSchema.shape), pricing: deliveryPricingSchema, recordedBy: deliveryAuthorSchema });
 const snapshotCourierSchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) });
 const snapshotAgencySchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120),
-  address: z.string().trim().min(1).max(500), location: peruDeliveryDistrictSchema });
+  address: z.string().trim().min(1).max(500), location: deliveryDistrictSchema });
 export const agencyDeliverySnapshotSchema = z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema,
-  destination: peruDeliveryDistrictSchema, pricing: deliveryPricingSchema, courier: snapshotCourierSchema, agency: snapshotAgencySchema, recordedBy: deliveryAuthorSchema });
+  destination: deliveryDistrictSchema, pricing: deliveryPricingSchema, courier: snapshotCourierSchema, agency: snapshotAgencySchema, recordedBy: deliveryAuthorSchema });
 export const storeDeliverySnapshotSchema = z.strictObject({ method: z.literal("store"), recipient: recipientSchema,
   pickupPoint: pickupPointSchema, settingsVersion: settingsVersionSchema, recordedBy: deliveryAuthorSchema });
 export const deliverySnapshotSchema = z.discriminatedUnion("method",

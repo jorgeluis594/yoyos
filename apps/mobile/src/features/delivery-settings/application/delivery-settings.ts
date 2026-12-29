@@ -2,7 +2,7 @@ import type { DispatchWeekday, TransitDays } from "@shared/dispatch-days";
 import type { CreateDeliveryOptionRequest, DeliveryOptionsApiError, DeliveryOptionsResponse, DeliverySettingsResponse, SaveDeliveryOptionRequest,
   SaveDeliverySettingsRequest, SaveDeliveryZoneRequest, ZoneOptionContract, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
 import { courierCoverage } from "@shared/delivery-coverage";
-import { parsePeruAreaSelection, type PeruAreaSelection } from "@shared/peru-geography";
+import { parseAreaSelection, type AreaSelection } from "@shared/locations";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 export type DeliverySettingsError = Readonly<{
@@ -115,12 +115,12 @@ export function optionInput(draft: OptionDraft, context: Readonly<{ zone: ZoneWi
 }
 
 export type CreateOptionInput = Omit<CreateDeliveryOptionRequest, "expectedVersion">;
-export type ZoneDraft = Readonly<{ name: string; enabled: boolean; places: PeruAreaSelection }>;
+export type ZoneDraft = Readonly<{ name: string; enabled: boolean; places: AreaSelection }>;
 export type ZoneInput = Omit<SaveDeliveryZoneRequest, "expectedVersion">;
 export type ZoneErrors = Readonly<{ name?: "nameRequired"; places?: "placesRequired" }>;
 
 export function zoneDraft(zone: ZoneWithOptionsContract | null): ZoneDraft {
-  const places = zone ? parsePeruAreaSelection(zone) : null;
+  const places = zone ? parseAreaSelection(zone) : null;
   return { name: zone?.name ?? "", enabled: zone?.enabled ?? true, places: places?.success ? places.data : { departmentCodes: [], provinceCodes: [], districtCodes: [] } };
 }
 

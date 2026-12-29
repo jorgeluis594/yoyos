@@ -140,14 +140,39 @@ features/invoicing/infrastructure/
         └── factpro/                 # Adapters of a provider that serves only this country
 
 shared/countries/                    # Country data several features or both apps use
-├── index.ts                         # Selects a country's shared data
+├── index.ts                         # Chooses the country: code, time zone and wallets
+├── locations.ts                     # Chooses its place catalog, apart so pages without places do not load it
 └── peru/
-    └── geography.ts
+    ├── geography.ts                 # Place catalog
+    ├── settings.ts                  # Country code and time zone
+    └── wallets.ts
 ```
 
 A country module is infrastructure: it implements contracts declared by `domain/` and `application/` and may import their types, general `shared/` code and `shared/countries/` of the same country. The files that hold rules stay pure, with no I/O, so they are tested as plain functions; the provider adapters under the country do the remote calls. A provider that serves several countries stays directly under `infrastructure/`. Root `shared/` has no layers, so country data with no single owner (geography, dial codes, time zone, wallets) lives in `shared/countries/<country>/`, behind a general interface declared in `shared/`.
 
-Composition is the single place where the country is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Nothing else imports a country folder, and `shared/countries/<country>/` is reached only through `shared/countries/index.ts`, from composition or from a feature's country module. Supporting one country today is no exception: there is one implementation, selected in one place.
+Composition is the single place where a feature's country module is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Supporting one country today is no exception: there is one implementation, selected in one place.
+
+Data in root `shared/countries/` is designed to be selected by the company's country too, as invoicing already does: places would be read through something like `locationsFor(country)`, picked in composition, returning nothing for a country without a catalog. **Temporary shortcut:** places, time zone, phone default and wallets are today fixed to Peru for every company, chosen once in `shared/countries/` and read by general `shared/` modules (`locations.ts`, `phone.ts`, `orders-date.ts`, `wallet-providers.ts`). Reason: Peru is the only country with this data. Adding a second country requires selecting them by the company's country. Only general `shared/` modules, composition files and country folders import `shared/countries/`, and browser code imports the general modules.
+
+- **Two choice files:** `index.ts` is light and `locations.ts` carries the place catalog; a type ties both to the same country. Reason: pages that show no places, and the landing, read the time zone or phone default without loading the catalog, and the catalog is loaded only once on web and in the app.
+- **One time zone per country,** read as `salesTimeZone` from [`shared/orders-date.ts`](../shared/orders-date.ts) and never written by hand. Reason: every store today sells in that zone, so a zone per store is not modeled.
+- **Place levels:** `department`, `province` and `district` are the permanent uniform names of the three place levels in every country (in Chile `district` would hold the comuna); only the label shown on screen varies. A country may use only two levels, leaving the third absent; that is not built yet. Reason: columns, JSON and installed apps use them (rejected: level 1, 2 and 3 in code only, a translation at every boundary with no visible gain).
+- **Place codes:** general code reads a place's parents from the catalog and does not cut them out of a code. The exception is the delivery settings persistence, which takes a courier agency's department from the first two characters of its district code, the size of the stored column.
+- **Contracts:** country data lives behind the general modules while the JSON between server and apps keeps its field names, stored codes and country values. Reason: installed apps keep working without an update.
+
+### Country-agnostic check
+
+[`scripts/check-country-agnostic.mjs`](../scripts/check-country-agnostic.mjs) runs in CI and keeps country names out of the general code. It splits names into words, so `peruDistrict` is caught and `superuser` is not; it is a script of its own because `grep` cannot express that.
+
+| Rule | Where |
+| --- | --- |
+| Country names (including wallet names and `PEN`/`PE` literals), in code, comments, texts and paths | `shared/`; core `app/components/`, `app/lib/` and `app/routes/`; mobile `components/` and `app/`; every layer of `delivery-settings`, `orders`, `courier-upload-files` and `customers` in both apps, and `domain/` and `application/` of every other feature |
+| Hand-written time zone | All production code of core `app/` and `src/` and mobile `src/` |
+| Invoicing's own legal terms | Invoicing's `domain/` and `application/` |
+
+- Not checked: tests, stories, fixtures, fakes and `countries/` folders. The country names rule also skips composition files, which select country modules, and `app/storefront/`, whose texts are a store's own copy.
+- Known limits: a name written with no separation (`perudistrict`) is not caught, and only `.ts`, `.tsx` and `.mjs` files are read, so data files such as the message reader's model text are not.
+- Listed exceptions, each with its reason in the script: the lists of countries and currencies, the buyer document formats in `shared/orders-billing.ts`, the message reader's currency words and invoicing's test stand-in for country rules. An exception that no longer matches anything fails the check.
 
 ### Application Entry Points and Composition
 
@@ -173,7 +198,7 @@ The arrows describe allowed source dependencies, not runtime flow (entry point �
 - Application may depend on domain.
 - Infrastructure implements application contracts and may use domain types for mapping.
 - Presentation consumes application operations and their data contracts.
-- A country module (`infrastructure/countries/<country>/`) implements domain and application contracts. Domain and application never import a country module or `shared/countries/`; only composition files import a country folder.
+- A country module (`infrastructure/countries/<country>/`) implements domain and application contracts. Domain and application never import a country module or `shared/countries/`; only composition files import a feature's country folder.
 - A feature must not import another feature's internal files. Cross-feature access goes through the feature's `composition.ts` or a capability supplied from `src/composition/`. `index.ts` barrels that re-export internals are debt to remove, not a pattern to extend.
 - Feature dependencies must remain acyclic. The feature owning an operation coordinates its dependencies.
 
@@ -215,7 +240,7 @@ Use a root-level `shared/`, alongside `apps/`, for types and code shared across 
 
 In both `apps/core` and `apps/mobile`, shared authentication infrastructure and client setup belong in `src/shared/infrastructure/`. Core keeps Better Auth and Prisma there; mobile keeps its auth client, secure storage setup, and shared HTTP transport there. Feature-specific adapters remain in `features/<feature>/infrastructure/`. The `User` entity belongs in its own `features/users/` module.
 
-Country data used by several features or by both apps lives in `shared/countries/<country>/`, behind a general interface in `shared/` and selected in `shared/countries/index.ts` (see "Country Modules"). A general `shared/` module or contract carries no country name.
+Country data used by several features or by both apps lives in `shared/countries/<country>/`, behind a general interface in `shared/` and chosen in `shared/countries/` (see "Country Modules"). A general `shared/` module or contract carries no country name.
 
 Do not use shared folders as a destination for unclassified code. Result types live in the root `shared/result.ts`; both apps import them with `import type { Result } from "@shared/result"`. Shared types use `import type` and must not depend on an application's framework or persistence models. Neither app imports the other's source. Feature entities remain in their owning feature.
 

@@ -1,17 +1,17 @@
 import { expect, test } from "vitest";
-import { getPeruDepartment, getPeruDistricts, getPeruProvince, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
-import { searchPeruPlaces } from "@shared/peru-place-search";
+import { getDepartment, getDistricts, getProvince, getProvinces, departments } from "@shared/locations";
+import { searchPlaces } from "@shared/place-search";
 
-const codes = (query) => searchPeruPlaces(query, 6).map(area => area.code);
+const codes = (query) => searchPlaces(query, 6).map(area => area.code);
 const provinceName = (province) => province.code === "1501" ? "Lima" : province.name;
 
 test("every place of the catalog appears among six results by its name and the place it belongs to", () => {
-  const provinces = peruDepartments.flatMap(department => getPeruProvinces(department.code));
+  const provinces = departments.flatMap(department => getProvinces(department.code));
   const searches = [
-    ...peruDepartments.map(({ code, name }) => [code, name]),
-    ...provinces.map(province => [province.code, `${provinceName(province)} ${getPeruDepartment(province.departmentCode).name}`]),
-    ...provinces.flatMap(province => getPeruDistricts(province.code))
-      .map(district => [district.code, `${district.name} ${provinceName(getPeruProvince(district.provinceCode))}`]),
+    ...departments.map(({ code, name }) => [code, name]),
+    ...provinces.map(province => [province.code, `${provinceName(province)} ${getDepartment(province.departmentCode).name}`]),
+    ...provinces.flatMap(province => getDistricts(province.code))
+      .map(district => [district.code, `${district.name} ${provinceName(getProvince(district.provinceCode))}`]),
   ];
   expect(searches.filter(([code, query]) => !codes(query).includes(code))).toEqual([]);
 });

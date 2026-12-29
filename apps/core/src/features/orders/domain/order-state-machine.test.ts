@@ -1,10 +1,11 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { describe, expect, test } from "vitest";
-import { buildPendingCatalogOrder, buildPendingOrder, orderForSaleDocumentOf, orderSource, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
+import { buildPendingCatalogOrder, buildPendingOrder, orderForSaleDocumentOf, orderSource, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing } from "@core/src/features/orders/domain/order-state-machine";
 import type { ConfirmedPayment, RejectedPayment, ReportedPayment, RejectionReason } from "@core/src/features/orders/domain/payment";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { testBranchId } from "@core/tests/support/test-branch";
+import type { DeliveryDistrict } from "@shared/locations";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const createdAt = new Date("2026-09-29T12:00:00Z");
@@ -29,7 +30,7 @@ const worth = (amount: number, payments: OrderAggregate["payments"] = []): Order
   items: [{ ...order().items[0]!, unitPrice: money(amount), subtotal: money(amount) }] });
 const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const catalogAgency = { id: id(9), name: "Branch", address: "Av. Test 123", location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } } as unknown as Extract<DeliverySnapshot, { method: "agency" }>["agency"];
-const limaDistrict = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
+const limaDistrict = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as DeliveryDistrict;
 const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
   destination: { ...limaDistrict, address: "Av. Lima 123", instructions: null }, pricing, recordedBy: { kind: "seller", userId: "seller" as UserId } };
 

@@ -77,7 +77,7 @@ export function useZoneOptionSaves(loaded: DeliveryOptionsResponse | null) {
   const { mutateAsync: write } = useMutation({
     mutationFn: ({ url, method, body }: ZoneOptionWrite) => requestJson(url, deliveryOptionsSchema, jsonBody(method, body)),
   });
-  // Only Peru has zones and options: elsewhere there are none to read.
+  // Only the catalog's country has zones and options: elsewhere there are none to read.
   const hasOptions = loaded !== null;
   const { mutateAsync: fetchStored } = useMutation({
     mutationFn: () => Promise.all([requestJson("/api/delivery-settings", deliverySettingsSchema),

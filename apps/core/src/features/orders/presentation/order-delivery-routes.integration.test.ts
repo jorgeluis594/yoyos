@@ -6,7 +6,7 @@ import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
 import { orderAggregateSchema } from "@shared/contracts/orders";
 import { quotationResponseSchema } from "@shared/contracts/quotations";
 import { offeredDispatchDays } from "@shared/dispatch-days";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { app } from "@core/src/app";
 import { branchesFeature } from "@core/src/features/business-features/composition";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
@@ -17,7 +17,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import type { OrderId, CompanyId, UserId } from "@core/src/features/orders/domain/order";
 
 const shalomId = (await seededCourier("shalom")).id;
-const everyDay = offeredDispatchDays({ weekdays: [1, 2, 3, 4, 5, 6, 7], transitDays: 2 }, limaCalendarDay(new Date())).days;
+const everyDay = offeredDispatchDays({ weekdays: [1, 2, 3, 4, 5, 6, 7], transitDays: 2 }, salesCalendarDay(new Date())).days;
 const [firstDay, secondDay] = [everyDay[0], everyDay[1]!];
 const district = "150122";
 

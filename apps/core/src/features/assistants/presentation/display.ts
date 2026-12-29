@@ -10,10 +10,10 @@ const timeFormat = lima({ day: "2-digit", month: "2-digit", year: "numeric", hou
 export const formatMoney = (money: Readonly<{ amount: number; currency: string }>): string =>
   formatCurrency(money.amount, money.currency, "es").replace(/\u00a0/g, " ");
 
-/** «30/10/2026» in America/Lima. */
+/** «30/10/2026» in `salesTimeZone`. */
 export const formatDate = (date: Date): string => dayFormat.format(date);
 
-/** «30/10/2026 10:42» in America/Lima. */
+/** «30/10/2026 10:42» in `salesTimeZone`. */
 export const formatDateTime = (date: Date): string => timeFormat.format(date).replace(",", "");
 
 /** A calendar day «2026-10-30» as «30/10/2026». */

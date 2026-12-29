@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 import { initialDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { parseDeliveryZone, type DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
-import { applicableDeliveryOptions, buildQuotationWithRates, checkoutCoverage, parseQuotationDestination, offeredZones, parseRateWithQuotation, type CoverageConfiguration, type DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import { checkDeliveryCountry, applicableDeliveryOptions, buildQuotationWithRates, checkoutCoverage, parseQuotationDestination, offeredZones, parseRateWithQuotation, type CoverageConfiguration, type DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
+import type { DistrictCode } from "@shared/locations";
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const settings: DeliverySettings = { ...initialDeliverySettings(), version: 3, home: { enabled: true } };
@@ -23,7 +23,7 @@ const input = (zones: readonly DeliveryZone[], rateIds: readonly string[], overr
 });
 const courier = { id: id(50), catalogId: id(51), name: "Courier", enabled: true, catalogEnabled: true } as unknown as Courier;
 const catalogAgency = (enabled = true, courierEnabled = true) => ({ id: id(60), courierId: courier.catalogId, name: "Agency", address: "Street",
-  districtCode: "150122" as PeruDistrictCode, enabled, courierEnabled }) as DeliveryAgency;
+  districtCode: "150122" as DistrictCode, enabled, courierEnabled }) as DeliveryAgency;
 const agencySettings = (overrides: Partial<Courier> = {}): DeliverySettings => ({ ...settings, agency: { enabled: true }, couriers: [{ ...courier, ...overrides }] });
 
 test("every applicable option generates its own rate named after the option, even with equal prices", () => {
@@ -49,14 +49,14 @@ test("copies the option's paid-at-destination flag into each quoted rate", () =>
 });
 
 test("home options apply only when home delivery, the zone, the option and the district are all active", () => {
-  const district = "150122" as PeruDistrictCode;
+  const district = "150122" as DistrictCode;
   const zones = [zone(1, [{ id: 11, amount: 0 }, { id: 12, amount: 5, enabled: false }]), zone(2, [{ id: 13, amount: 8 }], "040110"), zone(3, [{ id: 14, amount: 8 }], "150122", false)];
   expect(applicableDeliveryOptions(configuration(zones), district).map(value => value.option.id)).toEqual([id(11)]);
   expect(applicableDeliveryOptions(configuration(zones, { settings: { ...settings, home: { enabled: false } } }), district)).toEqual([]);
 });
 
 test("agency options require agency delivery, a courier of the company that the catalog offers and an active agency", () => {
-  const district = "150122" as PeruDistrictCode;
+  const district = "150122" as DistrictCode;
   const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }, { id: 12, amount: 8 }])];
   const base = { settings: agencySettings(), agencies: [catalogAgency()] };
   const options = applicableDeliveryOptions(configuration(zones, base), district);
@@ -72,14 +72,14 @@ test("agency options require agency delivery, a courier of the company that the 
 
 test("an option whose company courier is off is still offered", () => {
   const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }])];
-  expect(applicableDeliveryOptions(configuration(zones, { settings: agencySettings({ enabled: false }), agencies: [catalogAgency()] }), "150122" as PeruDistrictCode))
+  expect(applicableDeliveryOptions(configuration(zones, { settings: agencySettings({ enabled: false }), agencies: [catalogAgency()] }), "150122" as DistrictCode))
     .toHaveLength(1);
 });
 
 test("an option whose courier has no agency in the department is not offered", () => {
   const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }], "080101")];
   const offered = { settings: agencySettings(), agencies: [catalogAgency()] };
-  expect(applicableDeliveryOptions(configuration(zones, offered), "080101" as PeruDistrictCode)).toEqual([]);
+  expect(applicableDeliveryOptions(configuration(zones, offered), "080101" as DistrictCode)).toEqual([]);
 });
 
 test("each rate offers the days of its option from the day it was quoted, and an agency rate says how near its agencies are", () => {
@@ -143,7 +143,7 @@ const unitZone = (value: number, units: object, name = "Zona sur") => {
   return parsed.data;
 };
 const applicableIds = (zones: readonly DeliveryZone[], district: string) =>
-  applicableDeliveryOptions(configuration(zones), district as PeruDistrictCode).map(value => value.option.id);
+  applicableDeliveryOptions(configuration(zones), district as DistrictCode).map(value => value.option.id);
 
 test("applicableDeliveryOptions applies a zone to a district of its complete department", () => {
   const zones = [unitZone(1, { departmentCodes: ["04", "08"] })];
@@ -224,4 +224,13 @@ test("orders quotation rates by method, priced before unpriced, price and id", (
 test("copies a null price into the rate", () => {
   const result = buildQuotationWithRates(input([zone(1, [{ id: 11, amount: null, deliveryPayment: "at_destination" }])], [id(30)]));
   expect(result).toMatchObject({ success: true, data: { rates: [{ rate: { price: null, deliveryPayment: "at_destination" } }] } });
+});
+
+test("a company outside the catalog's country gets UNSUPPORTED_COUNTRY before its currency is checked", () => {
+  expect(checkDeliveryCountry({ country: "US", currency: "USD" })).toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
+});
+
+test("a company whose currency is not its country's gets INVALID_DELIVERY_SETTINGS", () => {
+  expect(checkDeliveryCountry({ country: "PE", currency: "USD" })).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_SETTINGS" } });
+  expect(checkDeliveryCountry({ country: "PE", currency: "PEN" })).toEqual({ success: true, data: null });
 });
