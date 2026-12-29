@@ -3,6 +3,7 @@ import type { GetStaticPaths } from "astro";
 import ContentLayout from "@landing/src/components/content-layout.astro";
 import { siteConfig } from "@landing/src/config/site";
 import LiveBlocked from "@landing/src/content/blog/live-blocked.astro";
+import SellWithoutShop from "@landing/src/content/blog/sell-without-shop.astro";
 import { blogIndex, blogPosts, postPath, type BlogPost, type BlogSlug } from "@landing/src/content/blog/registry";
 import { contentPath, publishedPages } from "@landing/src/content/pages/registry";
 import { contentTexts } from "@landing/src/content/pages/shared-texts";
@@ -14,7 +15,10 @@ export const getStaticPaths = (() =>
 type Props = Readonly<{ post: BlogPost }>;
 
 const { post } = Astro.props;
-const bodies = { "por-que-tiktok-bloquea-tu-live": LiveBlocked } satisfies Record<BlogSlug, unknown>;
+const bodies = {
+  "vender-por-tiktok-en-peru-sin-tiktok-shop": SellWithoutShop,
+  "por-que-tiktok-bloquea-tu-live": LiveBlocked,
+} satisfies Record<BlogSlug, unknown>;
 const Body = bodies[post.slug];
 const related = publishedPages
   .filter((page) => post.relatedPages.includes(page.slug))
@@ -30,6 +34,7 @@ const related = publishedPages
   label={post.label}
   dateLine={contentTexts.published(post.publishedOn)}
   related={related}
+  cta={post.ownCta ? null : undefined}
   structuredData={buildBlogPostStructuredData(siteConfig, post)}
 >
   <Body />

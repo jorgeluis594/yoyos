@@ -15,6 +15,7 @@ export const pages = [
   "sistema-de-pedidos-por-whatsapp.html",
   "blog.html",
   "blog/por-que-tiktok-bloquea-tu-live.html",
+  "blog/vender-por-tiktok-en-peru-sin-tiktok-shop.html",
   "404.html",
 ] as const;
 export type PageFile = (typeof pages)[number];
