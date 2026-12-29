@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import { areaIncludes, isCompleteLocation, matchesPlaceName } from "@shared/locations";
 import { locationsFor } from "@shared/countries/locations";
-import { peruPlaces } from "@shared/countries/peru/places";
 import { twoLevelPlaces } from "@shared/two-level-places.fixture";
 import { areaSelectionSchema, deliveryDistrictSchema } from "@shared/contracts/location";
 import { searchPlaces } from "@shared/place-search";
 import { countries } from "@shared/country";
+
+const peruPlaces = locationsFor("PE");
 
 const { departments, getProvinces, getDistricts, getDistrict, parseDistrictCode, parseAreaSelection, areaDistricts, areaEntries, selectArea,
   canonicalArea, codesWithinDepartments, departmentOfDistrict, offeredDepartments, offeredProvinces, offeredDistricts,
@@ -188,7 +189,6 @@ test("a new department or province value is a new upper place, while a clear, th
 
 test("Peru has a catalog, and a country without one has no places at all", () => {
   expect(countries.filter(country => locationsFor(country))).toEqual(["PE"]);
-  expect(locationsFor("PE")).toBe(peruPlaces);
   expect({ country: peruPlaces.country, currency: peruPlaces.currency, usesDistricts: peruPlaces.usesDistricts })
     .toEqual({ country: "PE", currency: "PEN", usesDistricts: true });
   expect(locationsFor("US")).toBeNull();

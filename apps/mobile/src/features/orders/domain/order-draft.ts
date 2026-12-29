@@ -164,6 +164,9 @@ export function draftPaidAmount(draft: OrderDraft): Money | null {
 /** The submission of a draft, refusing one whose payments exceed what the sale leaves to collect. */
 export function prepareOrder(draft: OrderDraft): Result<{ request: OrderSubmission; shownTotal: Money }, CartError> {
   const prepared = prepareUnchecked(draft);
+  // The delivery price shown to the seller is in the currency of the sale.
+  const price = draft.ratedDelivery?.expectedPrice;
+  if (prepared.success && price && price.currency !== prepared.data.shownTotal.currency) return invalid();
   return prepared.success && draft.payments && paymentsOverLeft(draft.payments, prepared.data.shownTotal).length > 0 ? invalid() : prepared;
 }
 

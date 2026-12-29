@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
-import { peruPlaces } from "@shared/countries/peru/places";
+import { locationsFor } from "@shared/countries/locations";
 import { searchPlaces } from "@shared/place-search";
 
+const peruPlaces = locationsFor("PE");
 const { getDepartment, getDistricts, getProvince, getProvinces, departments } = peruPlaces;
 
 const codes = (query) => searchPlaces(peruPlaces, query, 6).map(area => area.code);

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { courierCoverage } from "@shared/delivery-coverage";
-import { peruPlaces } from "@shared/countries/peru/places";
+import { locationsFor } from "@shared/countries/locations";
 
+const peruPlaces = locationsFor("PE");
 const { canonicalArea, getProvinces, getDistricts, keepCoveredPlace, offeredDepartments, offeredDistricts,
   offeredProvinces, departments, settleLocation } = peruPlaces;
 
