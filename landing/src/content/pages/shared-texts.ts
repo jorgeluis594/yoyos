@@ -4,7 +4,7 @@ export const contentTexts = {
   breadcrumbLabel: "Migas de pan",
   home: "Inicio",
   reviewed: (isoDay: string) => `Información revisada el ${dateFormat.format(new Date(`${isoDay}T00:00:00Z`))}.`,
-  draft: "Borrador sin publicar: falta la revisión de un contador.",
+  draft: "Borrador sin publicar.",
   related: "También te puede servir",
   ctaTitle: "¿Quieres dejar de anotar pedido por pedido?",
   ctaText:

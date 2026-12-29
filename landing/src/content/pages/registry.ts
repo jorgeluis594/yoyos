@@ -48,9 +48,8 @@ export const contentPages: readonly ContentPage[] = [
     updatedOn: "2026-12-23",
   },
   {
-    // Draft until an accountant reviews it.
     slug: "boleta-electronica-celular",
-    status: "draft",
+    status: "published",
     kind: "article",
     title: "Cómo emitir boleta electrónica desde el celular | Yoyos",
     description:
@@ -58,8 +57,8 @@ export const contentPages: readonly ContentPage[] = [
     heading: "Cómo emitir boleta electrónica desde el celular si vendes por redes",
     label: "Boleta desde el celular",
     summary: "Con la app de SUNAT, paso a paso.",
-    publishedOn: "2026-12-23",
-    updatedOn: "2026-12-23",
+    publishedOn: "2026-12-29",
+    updatedOn: "2026-12-29",
   },
 ];
 
