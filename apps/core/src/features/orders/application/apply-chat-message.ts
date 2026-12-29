@@ -419,8 +419,9 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
     return fixed.success ? ok({ plan: fixed.data.plan, data: { ...data, answer: "fixed", actionKinds: fixed.data.data.actionKinds }, hasTextMiss: false }) : fixed;
   }
   if (primary.intent.kind === "no_intent") return ok({ plan: reportPlan({ kind: "no_intent" }, read.kind === "text" ? "text" : "photo"), data, hasTextMiss: false });
-  if (primary.intent.kind === "not_sales") return ok({ plan: reportPlan({ kind: "not_sales" }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "not_sales" }, hasTextMiss: false });
-  if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "doubt" }, hasTextMiss: false });
+  if (primary.intent.kind === "not_sales" && read.kind === "text") return ok({ plan: reportPlan({ kind: "not_sales" }), data: { ...data, answer: "not_sales" }, hasTextMiss: false });
+  // The photo may be of a product nobody recognized, so a caption that reads as not about sales is a doubt too.
+  if (primary.intent.kind === "not_sales" || primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "doubt" }, hasTextMiss: false });
   const chain = primary.chain;
   const language = primary.intent.language;
   const snapshotOf = (locked: Pick<Locked, "target" | "alive" | "memory">) => buildCheckSnapshot({ kind: read.kind, language, reading: context.input, products: primary.catalog.products, shown,

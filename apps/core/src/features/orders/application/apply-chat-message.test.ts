@@ -465,6 +465,12 @@ describe("applyChatMessage: the staged pipeline", () => {
     for (const h of [notSales, missed]) expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
   });
 
+  test("a photo that shows no product is a doubt with its notice when its caption reads as not about sales", async () => {
+    const h = harness({ message: photoMessage({ caption: "este en M" }), identification: { kind: "not_product" } as ImageIdentification, script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+
+    expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "reader_doubt", orderId: null }], trace: { answer: "doubt" } });
+  });
+
   test("a caption that declines the product photo adds nothing", async () => {
     const h = harness({ message: photoMessage({ caption: "no la quiero" }), identification: visual(productCap), script: { intent: requestsOf(intent("R1", "decline", "no la quiero")),
       extraction: [extracted("R1", "decline", { target: { kind: "photo_same_message" } })] } });
