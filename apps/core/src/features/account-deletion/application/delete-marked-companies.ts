@@ -44,13 +44,14 @@ type Step = Promise<Result<boolean, PurgeError>>;
 
 const storageFailed = (): PurgeError => ({ code: "IMAGE_STORAGE_UNAVAILABLE", message: "Unable to delete a file" });
 
-async function deleteFiles(files: readonly CompanyFile[], deps: Pick<DeleteMarkedCompaniesDeps, "deleteFile">, progress: Progress): Promise<Result<null, PurgeError>> {
+async function deleteFiles(files: readonly CompanyFile[], deps: Pick<DeleteMarkedCompaniesDeps, "deleteFile">, progress: Progress, outOfTime: () => boolean): Step {
   for (let start = 0; start < files.length; start += filesAtOnce) {
+    if (outOfTime()) return ok(false);
     const results = await Promise.all(files.slice(start, start + filesAtOnce).map((file) => deps.deleteFile(file.storageKey)));
     progress.files += results.filter((result) => result.success).length;
     if (results.some((result) => !result.success)) return err(storageFailed());
   }
-  return ok(null);
+  return ok(true);
 }
 
 /** So that photos stop being public first. Without messages a previous run got past this step, and the rows' step deletes what is left. */
@@ -62,19 +63,20 @@ async function deletePublicFiles<Table extends string>(companyId: string, deps: 
     if (outOfTime()) return ok(false);
     const files = await deps.readFiles(companyId, deps.fileCursors.get(companyId) ?? null, filePageSize);
     if (!files.success) return files;
-    const deleted = await deleteFiles(files.data, deps, progress);
-    if (!deleted.success) return deleted;
+    const deleted = await deleteFiles(files.data, deps, progress, outOfTime);
+    if (!deleted.success || !deleted.data) return deleted;
     if (files.data.length < filePageSize) return ok(true);
     deps.fileCursors.set(companyId, files.data[files.data.length - 1].id);
   }
 }
 
-/** The files of a batch go before its rows: the row is the only record of the file. */
-async function deleteImageBatch<Table extends string>(companyId: string, deps: DeleteMarkedCompaniesDeps<Table>, progress: Progress): Promise<Result<number, PurgeError>> {
+/** The files of a batch go before its rows: the row is the only record of the file. Null: out of time, with the rows kept. */
+async function deleteImageBatch<Table extends string>(companyId: string, deps: DeleteMarkedCompaniesDeps<Table>, progress: Progress, outOfTime: () => boolean): Promise<Result<number | null, PurgeError>> {
   const images = await deps.readFiles(companyId, null, rowBatchSize);
   if (!images.success) return images;
-  const files = await deleteFiles(images.data, deps, progress);
+  const files = await deleteFiles(images.data, deps, progress, outOfTime);
   if (!files.success) return files;
+  if (!files.data) return ok(null);
   return images.data.length === 0 ? ok(0) : deps.deleteImages(companyId, images.data.map((image) => image.id));
 }
 
@@ -83,8 +85,9 @@ async function deleteTables<Table extends string>(companyId: string, deps: Delet
     progress.table = table;
     for (;;) {
       if (outOfTime()) return ok(false);
-      const deleted = table === deps.imageTable ? await deleteImageBatch(companyId, deps, progress) : await deps.deleteRows(companyId, table, rowBatchSize);
+      const deleted = table === deps.imageTable ? await deleteImageBatch(companyId, deps, progress, outOfTime) : await deps.deleteRows(companyId, table, rowBatchSize);
       if (!deleted.success) return deleted;
+      if (deleted.data === null) return ok(false);
       progress.rows += deleted.data;
       if (deleted.data < rowBatchSize) break;
     }

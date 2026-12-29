@@ -78,7 +78,7 @@ Both require a session and an active company. Errors use the shared `{ code, err
 - A product may use up to 12 images as its photos ([Products · Photos](products.md#photos)); a photo may come from an upload or from a link import; the product's reference to an image restricts deleting that image, so a future cleanup cannot delete a photo in use.
 - Replacing an image saves the new association first. Removing an association (for example removing a product photo) does not delete the file, and its public URL keeps working for whoever already has it. There is no public delete endpoint and no automatic cleanup of unassociated images; a future cleanup must not expire bucket objects indiscriminately, because associated images live in the same bucket.
 
-- Deleting a business deletes its files and then its `Image` rows ([Persistence](persistence.md#retention-and-cross-company-reads)): first every file, so photos stop being public, and each row only after its file. A missing file counts as deleted. This is the only deletion of stored files.
+- Deleting a business deletes its files and then its `Image` rows ([Persistence](persistence.md#retention-and-cross-company-reads)): first every file, so photos stop being public, and each row only after its file. A business without messages skips that first pass, so its photos are deleted last, with their rows. A missing file counts as deleted. This is the only deletion of stored files.
 
 ## Link imports
 

@@ -7,6 +7,7 @@ import type { SendEmail } from "@core/src/shared/emails/application/send-email";
 import { sendEmailWithin } from "@core/src/shared/emails/application/send-email-within";
 import { EmailDetails, EmailText, EmailTitle } from "@core/src/shared/emails/components/email-content";
 import { EmailLayout, emailPlainText } from "@core/src/shared/emails/components/email-layout";
+import { log } from "@core/src/shared/infrastructure/logger";
 
 /** Initial value, adjustable: how long the alert email may take. */
 const sendTimeoutMs = 10_000;
@@ -30,7 +31,8 @@ export function createNotifyOverdueDeletions(sendEmail: SendEmail, to: string, t
         <EmailDetails rows={rows} />
       </EmailLayout>);
       message = { to, subject, html, text: emailPlainText(html), idempotencyKey };
-    } catch {
+    } catch (cause) {
+      log.warn({ event: "company_deletion_alert_render_failed", err: cause }, "company_deletion_alert_render_failed");
       return notSent("Unable to render the alert email");
     }
     const sent = await sendEmailWithin(sendEmail, message, timeoutMs);

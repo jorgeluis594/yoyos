@@ -59,14 +59,25 @@ test("starts no work after 240 seconds and leaves the company for the next run",
   expect(run.deleteCompany).not.toHaveBeenCalled();
 });
 
+test("stops between groups of files when the time is up and keeps their rows", async () => {
+  let elapsed = 0;
+  const images = Array.from({ length: 30 }, (_, index) => ({ id: String(index), storageKey: String(index) }));
+  const deleteFile = vi.fn(async () => { elapsed = 240_000; return ok(undefined); });
+  const run = deps({ listMarkedCompanies: async () => ok([marked("first")]), tables: ["Image"], readFiles: async () => ok(images), deleteFile,
+    deleteImages: vi.fn(async () => ok(30)), clock: () => new Date(Date.UTC(2026, 11, 2) + elapsed) });
+
+  expect(await deleteMarkedCompanies(signal, run)).toEqual(ok({ companies: 1, finished: 0, failed: 0 }));
+  expect(deleteFile).toHaveBeenCalledTimes(10);
+  expect(run.deleteImages).not.toHaveBeenCalled();
+});
+
 test("goes on from the last deleted file when the files of a company take more than one run", async () => {
   let elapsed = 0;
   const page = (start: number) => Array.from({ length: 100 }, (_, index) => ({ id: String(start + index), storageKey: String(start + index) }));
-  const readFiles = vi.fn(async (_company: string, after: string | null) => {
-    if (after === null) { elapsed += 240_000; return ok(page(0)); }
-    return ok([]);
-  });
-  const run = deps({ listMarkedCompanies: async () => ok([marked("first")]), hasMessages: async () => ok(true), readFiles, clock: () => new Date(Date.UTC(2026, 11, 2) + elapsed) });
+  const readFiles = vi.fn(async (_company: string, after: string | null) => ok(after === null ? page(0) : []));
+  // Time runs out with the last file of the first page.
+  const deleteFile = async (key: string) => { if (key === "99") elapsed += 240_000; return ok(undefined); };
+  const run = deps({ listMarkedCompanies: async () => ok([marked("first")]), hasMessages: async () => ok(true), readFiles, deleteFile, clock: () => new Date(Date.UTC(2026, 11, 2) + elapsed) });
 
   await deleteMarkedCompanies(signal, run);
   await deleteMarkedCompanies(signal, run);

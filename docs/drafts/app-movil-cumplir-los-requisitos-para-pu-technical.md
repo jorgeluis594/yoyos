@@ -139,7 +139,7 @@ Output `{ exists: boolean }`: a `user` row with that id and no `deletedAt`. It n
 5. In one transaction: delete the company's `user` rows and the `Company` row.
 6. A failure stops that company, is logged and leaves it for the next run; the next company continues. The run starts no work after 240 seconds or an aborted `signal`.
 
-Step 2 exists so that photos stop being public first. Deleting a missing file succeeds, so every step can repeat.
+Step 2 exists so that photos stop being public first. A business without messages skips it and deletes its photos last, with their `Image` rows. Deleting a missing file succeeds, so every step can repeat.
 
 ### 5.5 `alertOverdueCompanyDeletions(deps)` (worker)
 
@@ -403,6 +403,7 @@ Domain and contracts carry no country or agency name: `taxDocuments` and `readsP
 | `company_jobs_deletion_failed` | warn | `deleteCompanyJobs` | `["companyId","err"]` |
 | `company_deletion_overdue` | error | `alertOverdueCompanyDeletions` | `["companyId","markedDays"]` |
 | `company_deletion_alert_unconfigured` | error | Worker start | `["missing"]` |
+| `company_deletion_alert_render_failed` | warn | `createNotifyOverdueDeletions` | `["err"]` |
 | `event_skipped_company_closed` | info | pg-boss provider | `["companyId","handler","eventId"]` |
 
 Never logged: names, emails, passwords, subdomains, file keys.
