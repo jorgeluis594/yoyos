@@ -18,6 +18,8 @@ model User {
   company              Company?              @relation(fields: [companyId], references: [id])
   companyRole          CompanyRole?
   companyAccessActive  Boolean               @default(true)
+  // Set when the person deleted their account and the business continues: the row stays emptied (CHECK user_deleted_is_empty, migration add_account_deletion).
+  deletedAt            DateTime?             @db.Timestamptz(3)
   sessions             Session[]
   accounts             Account[]
   orders               Order[]               @relation("OrderSeller")
@@ -167,6 +169,7 @@ model Company {
   id                         String                      @id @db.Uuid
   name                       String
   country                    String
+  deletionRequestedAt        DateTime?                   @db.Timestamptz(3)
   users                      User[]
   images                     Image[]
   contacts                   Contact[]
@@ -244,6 +247,8 @@ model Company {
   unrecognizedPendings       UnrecognizedPending[]
   pendingResolutions         PendingResolution[]
   branchLabelPrinters        BranchLabelPrinter[]
+  // Built in SQL with WHERE deletionRequestedAt IS NOT NULL; Prisma cannot declare the WHERE, so it is a plain index here.
+  @@index([deletionRequestedAt])
 }
 
 model DeliveryZone {
