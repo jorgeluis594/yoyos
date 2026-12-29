@@ -4,7 +4,7 @@ import type { PromptRegistry } from "@core/src/features/orders/infrastructure/re
 import { testVersion } from "@core/src/features/orders/infrastructure/reader/runtime/runtime-test-support";
 
 const registry = {
-  intent: { "intent-v1": testVersion("intent", "intent-v1") },
+  intent: { "intent-v1": testVersion("intent", "intent-v1"), "intent-v2": testVersion("intent", "intent-v2") },
   extraction: { "extraction-v1": testVersion("extraction", "extraction-v1"), "extraction-v2": testVersion("extraction", "extraction-v2") },
   resolution: { "resolution-v1": testVersion("resolution", "resolution-v1"), "resolution-v2": testVersion("resolution", "resolution-v2") },
 } as unknown as PromptRegistry;
@@ -13,8 +13,8 @@ const config = (env: Record<string, string>, stage: "intent" | "extraction" | "r
   readStageConfig(env, stage, reading, registry);
 
 describe("stage configuration from the env", () => {
-  test("defaults every stage to OpenAI gpt-6-luna with its first prompt version and a 10 s timeout", () => {
-    expect(config({})).toEqual({ success: true, data: { stage: "intent", reading: "primary", provider: "openai", model: "gpt-6-luna", promptVersion: "intent-v1", timeoutMs: 10_000 } });
+  test("defaults every stage to OpenAI gpt-6-luna with its default prompt version and a 10 s timeout", () => {
+    expect(config({})).toEqual({ success: true, data: { stage: "intent", reading: "primary", provider: "openai", model: "gpt-6-luna", promptVersion: "intent-v2", timeoutMs: 10_000 } });
   });
 
   test("runs the extraction and the resolution on their tag-reading versions unless the env names another one", () => {

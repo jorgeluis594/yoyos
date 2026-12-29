@@ -15,6 +15,7 @@ import type { RegisterShiftId } from "@core/src/features/cash-register/domain/re
 import { closedShiftJson } from "@core/src/features/cash-register/presentation/register-json";
 import { momentOf } from "@core/src/features/cash-register/presentation/register-format";
 import { ShiftSummaryView } from "@core/src/features/cash-register/presentation/shift-summary";
+import { personNameText } from "@core/src/features/users/presentation/person-name-text";
 
 export async function loader({ params, request, context }: LoaderFunctionArgs) {
   requirePagePermission(context, "payments.void");
@@ -35,8 +36,8 @@ export default function CashRegisterShift() {
     <PageHeader>
       <PageHeader.Heading>
         <PageHeader.Title>{t("cashRegister.closedShift")}</PageHeader.Title>
-        <PageHeader.Description>{t("cashRegister.openedBy", { name: shift.openedByName, date: momentOf(shift.openedAt, i18n.language) })}
-          {" · "}{t("cashRegister.closedBy", { name: shift.closedByName, date: momentOf(shift.closedAt, i18n.language) })}</PageHeader.Description>
+        <PageHeader.Description>{t("cashRegister.openedBy", { name: personNameText(t, shift.openedByName), date: momentOf(shift.openedAt, i18n.language) })}
+          {" · "}{t("cashRegister.closedBy", { name: personNameText(t, shift.closedByName), date: momentOf(shift.closedAt, i18n.language) })}</PageHeader.Description>
       </PageHeader.Heading>
       <PageHeader.Actions><Button asChild variant="outline"><Link to={shiftsHref}>{t("cashRegister.earlierShifts")}</Link></Button></PageHeader.Actions>
     </PageHeader>

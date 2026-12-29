@@ -1,0 +1,130 @@
+---
+import CtaLink from "@landing/src/components/cta-link.astro";
+import Screenshot from "@landing/src/components/screenshot.astro";
+import WhatsappIcon from "@landing/src/components/whatsapp-icon.astro";
+import { siteConfig } from "@landing/src/config/site";
+import { orderListCapture, buyerLinkCapture } from "@landing/src/content/pages/whatsapp-orders-captures";
+import { ctaLabels } from "@landing/src/content/site";
+import { whatsappUrl } from "@landing/src/lib/contact";
+
+const shotSizes = "(min-width: 30em) 320px, 80vw";
+const shotWidths = [320, 480, 640, 780];
+---
+
+<p class="answer">
+  Un sistema de pedidos por WhatsApp junta en un solo lugar lo que hoy tienes regado en tus chats: qué te pidieron, quién
+  ya pagó y qué falta enviar. Yoyos hace eso para quienes muestran sus productos en TikTok, Instagram o Facebook y
+  cierran la venta por WhatsApp.
+</p>
+<p>Tus clientes te siguen escribiendo como siempre. Es gratis hasta 50 pedidos al mes.</p>
+<p>
+  <CtaLink href={whatsappUrl(siteConfig.whatsapp)} event="whatsapp_click" location="guia" newTab>
+    <WhatsappIcon />
+    {ctaLabels.whatsapp}
+  </CtaLink>
+</p>
+
+<div class="shot">
+  <Screenshot capture={orderListCapture} widths={shotWidths} sizes={shotSizes} />
+</div>
+
+<h2>Cómo funciona, del chat al envío</h2>
+<ol>
+  <li><strong>Tu cliente te manda la foto de lo que quiere.</strong> Yoyos arma el pedido desde esa foto.</li>
+  <li>
+    <strong>Le compartes un link.</strong> Ahí completa su dirección y elige Shalom, Olva, domicilio o recojo. No baja
+    ninguna app ni crea una cuenta.
+  </li>
+  <li>
+    <strong>Te paga por Yape, Plin o transferencia.</strong> Sube su comprobante en el mismo link y el pago queda junto a
+    su pedido.
+  </li>
+  <li><strong>Imprimes el rótulo y despachas.</strong> Ya no copias cada dirección a mano.</li>
+  <li><strong>Emites la boleta o factura</strong> electrónica con tu RUC, si la necesitas.</li>
+</ol>
+
+<div class="shot">
+  <Screenshot capture={buyerLinkCapture} widths={shotWidths} sizes={shotSizes} />
+</div>
+
+<h2>¿Cuaderno, Excel, WhatsApp Business o un sistema?</h2>
+<p>Depende de cuánto vendes y de cuánto tiempo pierdes copiando datos.</p>
+<div class="table-scroll compare" role="region" aria-label="Comparación">
+  <table>
+    <thead>
+      <tr>
+        <td></td>
+        <th scope="col">Te sirve si</th>
+        <th scope="col">Se complica cuando</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">Cuaderno</th>
+        <td>Tienes pocos pedidos a la semana</td>
+        <td>Buscas quién te debe o qué falta enviar</td>
+      </tr>
+      <tr>
+        <th scope="row">Excel</th>
+        <td>Quieres totales y saldos sin pagar nada</td>
+        <td>Pasas cada pedido del chat a mano</td>
+      </tr>
+      <tr>
+        <th scope="row">WhatsApp Business</th>
+        <td>Quieres mostrar tu catálogo y clasificar chats</td>
+        <td>Tienes que cruzar pedidos, pagos y envíos</td>
+      </tr>
+      <tr>
+        <th scope="row">Yoyos</th>
+        <td>Quieres pedido, pago, envío y boleta juntos</td>
+        <td>Buscas un robot que converse solo con tus clientes: Yoyos no hace eso</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  ¿Prefieres empezar con Excel? Descarga nuestra{" "}
+  <a href="/plantilla-control-de-pedidos">plantilla gratis de control de pedidos</a>.
+</p>
+
+<h2>¿Y si mis clientes quieren pedir solos?</h2>
+<p>
+  También tienes un catálogo con tu logo, buscador y carrito. Compartes el link, tu cliente elige, ve cuánto cuesta el
+  envío a su distrito y paga con Yape, Plin o transferencia.
+</p>
+
+<h2>Cuánto cuesta</h2>
+<ul>
+  <li><strong>Gratis</strong> hasta 50 pedidos al mes.</li>
+  <li><strong>S/ 50 al mes + IGV</strong> cuando pasas de 50.</li>
+  <li><strong>Sin comisión</strong> por pedido.</li>
+</ul>
+<p>Funciona en Android y en la web. La versión para iPhone llega próximamente.</p>
+
+<h2>Preguntas frecuentes</h2>
+<h3>¿Tengo que cambiar mi número de WhatsApp?</h3>
+<p>No. Yoyos se conecta a tu WhatsApp como un dispositivo vinculado, igual que WhatsApp Web. Puedes desvincularlo cuando quieras.</p>
+<h3>¿Yoyos le escribe solo a mis clientes?</h3>
+<p>No. Envía solo los mensajes que tú escribes o confirmas con un toque. No hace envíos masivos ni escribe en grupos.</p>
+<h3>¿Me pueden bloquear el número?</h3>
+<p>
+  Yoyos no es un servicio de WhatsApp ni de Meta, así que nadie puede garantizarte que nunca haya restricciones. Lo que sí
+  podemos decirte es que no hace spam ni mensajes masivos, que suelen motivarlas.
+</p>
+<h3>¿Sirve para enviar a provincia?</h3>
+<p>
+  Sí. Tu cliente elige agencia Shalom u Olva, y tú imprimes el rótulo. Si recién empiezas a enviar, lee la{" "}
+  <a href="/enviar-por-shalom-y-olva">guía de envíos por Shalom y Olva</a>.
+</p>
+<h3>¿Puedo emitir boletas?</h3>
+<p>
+  Sí, boletas y facturas electrónicas con tu RUC. Si quieres hacerlo por tu cuenta, mira{" "}
+  <a href="/boleta-electronica-celular">cómo emitir boleta electrónica desde el celular</a>.
+</p>
+
+<style>
+  .shot {
+    max-width: calc(var(--space-16) * 5);
+    margin: var(--space-6) auto;
+  }
+</style>

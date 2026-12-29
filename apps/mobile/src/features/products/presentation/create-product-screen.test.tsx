@@ -39,6 +39,7 @@ const productId = "00000000-0000-4000-8000-000000000001";
 const branchesOff = { enabled: false, branches: [] as unknown[], warehouses: [{ id: "w1", name: "Principal" }] };
 let mockPlaces = branchesOff;
 const mockRefresh = jest.fn();
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
   state: { status: "ready", workplaces: mockPlaces }, refresh: mockRefresh,
 }) }));

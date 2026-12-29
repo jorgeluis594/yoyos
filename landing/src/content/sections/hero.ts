@@ -10,8 +10,8 @@ export const heroContent = {
   lead: "Lleva el control de tu negocio y vende más por redes, sin cuaderno ni Excel.",
   proof: "Sabes qué vendiste, quién te pagó y qué falta entregar.",
   pillarsLabel: "Lo que incluye Yoyos",
-  price: { amount: "S/ 50", period: "al mes + IGV" },
-  commission: "Sin comisión por venta.",
+  price: { amount: "Gratis", period: "hasta 50 pedidos al mes" },
+  commission: "Al pasar de 50, S/ 50 al mes + IGV. Sin comisión por pedido.",
   callLink: "¿Prefieres hablar? Llámanos",
   stamp: "Pedido listo",
   /** The Yoyos screen on the phone: an illustration built in HTML with the app's colors, not a capture. */

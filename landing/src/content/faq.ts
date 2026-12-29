@@ -10,6 +10,13 @@ export const faqEntries: readonly FaqEntry[] = [
       "Para emprendedores que venden por redes sociales: muestran sus productos en TikTok, Instagram o Facebook y cierran la venta por WhatsApp.",
   },
   {
+    number: 14,
+    question: "¿Cuánto cuesta Yoyos?",
+    visibility: "published",
+    answer:
+      "Yoyos es gratis hasta 50 pedidos al mes. Al pasar de 50, cuesta S/ 50 al mes + IGV, sin comisión por pedido. Es igual si ya vendes o recién empiezas.",
+  },
+  {
     number: 1,
     question: "¿Puedo dejar el Excel y seguir vendiendo por WhatsApp?",
     visibility: "published",
@@ -31,10 +38,10 @@ export const faqEntries: readonly FaqEntry[] = [
   },
   {
     number: 4,
-    question: "¿Qué hace Yoyos que no hagan las herramientas gratis?",
+    question: "¿Qué hace Yoyos que no haga un catálogo o una lista de pedidos?",
     visibility: "published",
     answer:
-      "Hay opciones gratis que te dan un catálogo o una lista de pedidos. Yoyos va más allá: arma el pedido desde la foto que te manda tu cliente por WhatsApp, cotiza el envío por zona y distrito, te da un link para compartir con tu cliente donde elige agencia Shalom u Olva, domicilio o recojo y sube su comprobante de Yape o Plin, y te deja imprimir los rótulos. Te ahorra trabajo en todo el camino, del chat al despacho.",
+      "Un catálogo o una lista te sirven para mostrar tus productos y anotar. Yoyos va más allá: arma el pedido desde la foto que te manda tu cliente por WhatsApp, cotiza el envío por zona y distrito, te da un link para compartir con tu cliente donde elige agencia Shalom u Olva, domicilio o recojo y sube su comprobante de Yape o Plin, y te deja imprimir los rótulos. Te ahorra trabajo en todo el camino, del chat al despacho.",
   },
   {
     number: 5,

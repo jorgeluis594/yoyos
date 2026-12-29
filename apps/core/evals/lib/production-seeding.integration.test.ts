@@ -121,6 +121,15 @@ describe("seeding the start of a case", () => {
     expect(await variantStatus("campera", { Talla: "L" })).toBe("active");
   });
 
+  test("the earlier messages of both sides are in the chat, oldest first and before the message of the case", async () => {
+    const before = new Date();
+    const { chatId } = await seedChatStart(start({ earlier: [{ from: "seller", text: "¿Cómo va la impresora?" }, { from: "buyer", text: "sigue igual" }] }), "private");
+    const messages = await withTenantIsolation(privateCompanyId, async () => await prisma.chatMessage.findMany({ where: { chatId }, orderBy: { sentAt: "asc" } }));
+
+    expect(messages.map(({ direction, text }) => ({ direction, text }))).toEqual([{ direction: "outgoing", text: "¿Cómo va la impresora?" }, { direction: "incoming", text: "sigue igual" }]);
+    expect(messages.every(({ sentAt }) => sentAt !== null && sentAt < before)).toBe(true);
+  });
+
   test("a product a conversation deactivated is sellable again for the next one, and a variant the catalog marks inactive stays so", async () => {
     await withTenantIsolation(privateCompanyId, async () => {
       await prisma.productVariant.updateMany({ where: { id: { in: [variantIdOf("gorra", { Color: "Rojo" }, "private"), variantIdOf("gorra", { Color: "Azul" }, "private"), variantIdOf("campera", { Talla: "L" }, "private")] } }, data: { status: "inactive" } });

@@ -161,6 +161,9 @@ function withCandidates(mention: ProductMention, candidateIds: readonly ProductI
 /** A store with no tags (or no read): the message is searched by name alone. The domain constant lives in products; orders application code may only import its type. */
 const noVocabulary: TagVocabulary = { entries: [], timedOut: false };
 
+/** The input with the store's tags, absent when it has none. */
+export const withVocabulary = (input: ReadingInput, vocabulary: TagVocabulary): ReadingInput => (vocabulary.entries.length ? { ...input, tagVocabulary: vocabulary.entries } : input);
+
 /** The store's tag vocabulary; a failed read is logged and gives an empty one, because the message can still be searched by name. */
 async function readVocabulary(deps: RunReadingDependencies): Promise<TagVocabulary> {
   try {
@@ -168,7 +171,6 @@ async function readVocabulary(deps: RunReadingDependencies): Promise<TagVocabula
     if (read.success) return read.data;
     log.warn({ event: "reader_tag_vocabulary_failed", code: read.error.code }, "reader_tag_vocabulary_failed");
   } catch (cause) {
-    // The read starts before the intent is awaited: a rejection nobody awaits yet must not escape as an unhandled one.
     log.warn({ event: "reader_tag_vocabulary_failed", err: cause }, "reader_tag_vocabulary_failed");
   }
   return noVocabulary;
@@ -189,11 +191,12 @@ type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageE
  * (a retry decided by the handler); the confirming chain never fails the message: it only leaves its actions without a second opinion.
  */
 export async function runReading(deps: RunReadingDependencies, context: ReadingContextData, photoProductIds: readonly ProductId[], signal: AbortSignal,
-  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>>; /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). The extraction and the search read it. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
+  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>>; /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). Every stage and the search read it. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
   const { stages } = deps;
   const base: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
-  // The store's tags are read while the intent stage runs; a text with nothing to read, or a read that fails, leaves the message searched by name.
-  const vocabularyRead: Promise<TagVocabulary> = started.vocabulary ? Promise.resolve(started.vocabulary) : base.current.text === "" ? Promise.resolve(noVocabulary) : readVocabulary(deps);
+  // The store's tags are read before the intent, which reads from them what the shop sells; a text with nothing to read, or a read that fails, leaves the message searched by name.
+  const vocabulary = started.vocabulary ?? (base.current.text === "" ? noVocabulary : await readVocabulary(deps));
+  const input = withVocabulary(base, vocabulary);
   const records: StageRecord[] = [];
   const record: Recorder = (stage, result, summary, output) => {
     const call = result.success ? result.data.call : result.error.call;
@@ -203,15 +206,13 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   let read: IntentReading | null = null;
   const fail = (error: StageError | PersistenceError): Result<never, RunReadingError> => err({ ...error, records, intent: read });
 
-  const intentResult = await (started.intent ?? stages.readIntent(base, "primary", signal));
+  const intentResult = await (started.intent ?? stages.readIntent(input, "primary", signal));
   const addresses = intentResult.success ? intentResult.data.value.addresses : [];
   record("intent", intentResult, inputSummary(base), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses) : null);
   if (!intentResult.success) return fail(intentResult.error);
   const empty: ReadingCatalog = { products: [], searchMs: null, matchCount: null, timedOut: false };
   const said = intentResult.data.value;
   read = said;
-  const vocabulary = await vocabularyRead;
-  const input: ReadingInput = vocabulary.entries.length ? { ...base, tagVocabulary: vocabulary.entries } : base;
   // A caption of a product photo that the intent reads as a question may still carry values the shown product does not sell («¿la tienen en negro?»): the photo's
   // add is read for them. A reading the model returned unusable leaves that add unread (the shown product added with a doubt, as for any caption that cannot
   // be read); a transient failure is still an error the handler retries.

@@ -2,6 +2,8 @@
 
 Each person of a business enters with their own account and a role, and an administrator takes their access away in one step. Yoyos switches a feature on or off for one business. Both apply on the person's next action.
 
+A person can also ask Yoyos to [delete their account](#account-deletion) or their business.
+
 Features and roles are separate and neither knows the other: a feature says what the business has, a role what the person can do. If an action needs both, both must allow it.
 
 Accounts that Yoyos's sales agent creates from an email, and their activation, are in [Account signup by email](account-signup.md).
@@ -15,7 +17,9 @@ In other documents «seller» or «owner» may mean whoever uses Yoyos for the b
 | Role («Rol») | What the person can do: «Administrador» (`admin`), «Vendedor» (`seller`) or «Almacenero» (`warehouse_keeper`, «Estoquista» in Portuguese; the others are the same in both). One per person, decided by an administrator |
 | Permission | One thing that can be done, such as voiding a payment. A role is a set of permissions. Not shown in the interface |
 | Team («Equipo», «Equipe») | The people with access to a business |
-| Deactivate | Remove the access and keep the person and their records. Nobody is deleted |
+| Deactivate | Remove the access and keep the person and their records. It deletes nothing |
+| Delete the account («Eliminar la cuenta», «Excluir a conta») | The person's account stops existing. Its owner asks for it and Yoyos does it |
+| Delete the business («Eliminar el negocio», «Excluir o negócio») | Delete the business's accounts and everything of the business. The interface never says «cerrar», which next to «Cerrar sesión» reads as reversible |
 | Feature («función» in the interface) | A complete capability the seller recognizes that a business has or not. Not one customer's special case, nor an existing setting such as the delivery ones |
 
 Sources of truth: `users/domain/role-permissions.ts` (roles and permissions), `users/application/load-user-access.ts` (access of a person), `team/`, `business-features/`, all under `apps/core/src/features/`; contracts in `shared/contracts/{registration,invitations,team}.ts`; `User`, `TeamInvitation` and `BusinessFeature` in `apps/core/prisma/schema.prisma`.
@@ -50,7 +54,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | --- | --- | --- | --- | --- | --- |
 | `orders.view` | Yes | No | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
 | `orders.sell` | Yes | No | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message` | New sale; saving an order; [in-store sale and register](cash-register.md) |
-| `orders.dispatch` | Yes | No | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
+| `orders.dispatch` | Yes | No | Shipping, delivering, labels, courier files, the [store's label printer](dispatch-preparation.md#stores-printer) | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files`, `label-printer` | Ship and deliver of an order |
 | `payments.record` | Yes | No | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
 | `sale_documents.issue` | Yes | No | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
 | `customers.manage` | Yes | No | Seeing and editing customers | `customers` | Customer list and detail |
@@ -111,7 +115,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 | Order | Without **Cancelar pedido** and **Anular pago**, also on a cancelled order. With a confirmed payment it says «Si un pago tiene un error, pide a quien administra la tienda que lo anule.» |
 | Links from an order to settings or to creating a product | Not shown. Where the link was the remedy, the text says «Pídeselo a quien administra la tienda.» |
 | WhatsApp link screen | Its hints about missing products or photos, without **Ir a Productos** and with «Pídeselo a quien administra la tienda.» |
-| Label printing | Without **Cambiar remitente**; prints with the current sender |
+| Label printing | Without **Cambiar remitente**; prints with the current sender. Sets up the store's printer of their branches from the Productos header or during a print |
 
 | Rule | Reason |
 | --- | --- |
@@ -123,7 +127,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 
 ### Warehouse keeper's version
 
-Web menu Inicio and Productos; app tabs Inicio and Productos, with an Inicio without orders. Products open read-only, without purchase price, with **Nuevo ajuste** in the stock movements, and only their warehouses' stock. They see no order, customer, payment, register or chat, type no stock count and print product labels. The web menu shows Ventas only with `orders.view` and Clientes only with `customers.manage`.
+Web menu Inicio and Productos; app tabs Inicio and Productos, with an Inicio without orders. Products open read-only, without purchase price, with **Nuevo ajuste** in the stock movements, and only their warehouses' stock. They see no order, customer, payment, register or chat, type no stock count and print product labels on the printer chosen on their phone. The web menu shows Ventas only with `orders.view` and Clientes only with `customers.manage`.
 
 ## Team
 
@@ -210,6 +214,43 @@ The app keeps a sale made without connection or whose answer was lost, and sends
 
 **Accepted limit:** a phone that never learned of the deactivation (no connection, app not opened) sends its sale by itself after reactivation and can repeat one registered by hand. It is infrequent and the deactivation dialog asks to send pending sales first. An administrator corrects it by cancelling the repeated order while pending, voiding its payment and fixing stock by hand if needed.
 
+## Account deletion
+
+Deleting an account or a business is **on request**: nobody deletes anything with an action inside Yoyos. The person writes to Yoyos, Yoyos checks who they are and a person of Yoyos deletes it by hand. Reason: an administrator can deactivate the others, so a self-service deletion would let one person erase a whole business (founder, 2026-12-29). It is the only exception to never deleting people or payments, and to records keeping a person's name: in daily use payments are voided, people are deactivated and nobody deactivates themselves.
+
+| Surface | Rule |
+| --- | --- |
+| App | «Cuenta», opened from Configuración by whoever has it and from Inicio by everyone else, has «Solicitar eliminación de cuenta» and «Política de privacidad». A person without a business or with deactivated access has both under «Cerrar sesión». The link only opens the web page: no password, no call to the server, nothing deleted on the phone. Google Play requires a visible path inside an app that creates accounts, and accepts a link |
+| Web | [`yoyos.lat/eliminar-cuenta`](landing.md#account-deletion-page), public: how to ask, what to send, how identity is checked, what is deleted and by when |
+
+### The command
+
+Run on the server, or in the Coolify terminal of `yoyos-web`, after checking who asks. No route or assistant tool reaches it. It shows what will be deleted and deletes only after the account's email or the business's name is typed back, so it needs an interactive terminal.
+
+| Where | Command |
+| --- | --- |
+| Production | `docker exec -it <yoyos-web container> pnpm account:delete account <email>` or `pnpm account:delete business <companyId>` |
+| Local | `docker compose exec -e MIGRATION_DATABASE_URL=postgresql://core:core@db:5432/core web pnpm account:delete business <companyId>` |
+
+| Target | What happens |
+| --- | --- |
+| An account without a business | Deleted whole |
+| A person of a business that continues | The account is emptied: name, email, password, sessions, sign-ins, push devices, assistant connections and assigned places go; orders, payments, totals, stock and the others' access stay |
+| The only active administrator | Refused: the whole business is deleted instead, with `business` |
+| A business | Everything of it: every company table, its files, its queued jobs, its accounts and the business itself, boletas and facturas included. Another business is not touched |
+
+| Rule | Reason |
+| --- | --- |
+| Before a business is deleted, every administrator is told, the deactivated ones included. The preview shows each person's role, creation date and whether they are deactivated | An administrator can deactivate the others and then ask alone |
+| A business is deleted in one transaction, under a `FOR UPDATE` lock on its `Company` row; files and queued jobs go first, outside it | All or nothing, and running it again finishes what a failure left. No state «being deleted» is needed |
+| It uses the administrator connection `MIGRATION_DATABASE_URL`, like the features command; every statement names the company | The app role cannot delete stock history or business features |
+| An emptied `user` row keeps id, company, role, dates and `deletedAt`; its email becomes `deleted-<random uuid>@deleted.invalid` | Orders, stock and register reference it, and the real address can register again |
+| Deleted people are in no list or check of the team | They are not members any more |
+| Their name in records is stored empty and screens and tickets say «Cuenta eliminada» / «Conta excluída». A feature that copies a name adds its remover to `account-deletion/infrastructure/person-names.ts` | The copies are personal data too |
+| A new table goes into `account-deletion/infrastructure/company-tables.ts`, and a company table also needs a row in `tests/support/company-data-seed.ts` | Integration tests fail otherwise, so nothing is forgotten |
+
+Not deleted: boletas and facturas already sent to SUNAT and the invoicing provider; messages in WhatsApp and videos in TikTok; what phones saved until the app is uninstalled; files without an `Image` row (interrupted uploads) and copies still in Cloudflare's cache; database backups, until they expire; diagnostic logs, which hold internal identifiers only; and Yoyos' own sales record of the customer, unless they also ask for it.
+
 ## Business features
 
 The list of features is closed and declared in code (`business-features/domain/feature.ts`). A feature is off for every business until Yoyos switches it on; no screen and no request can do it, and a business cannot read another's. Off means not shown, its actions refused and nothing run for it in the background; its data stays and returns when switched on. Without a person (public catalog, webhooks, workers) only the feature counts.
@@ -244,5 +285,6 @@ The team repositories use the tenant client, so reads and writes of `user` (a ta
 - The daily invitation limit lives in the web process memory: it starts again on each deploy and multiplies with more instances. It only guards against abuse. Rejected: counting it in the database, a table and a write per email.
 - The sale document routes and the store appearance's catalog cards refuse with the page guards, not with the data routes' `403 PERMISSION_DENIED`. Both roles issue documents today and the cards fall back to samples; a role without the permission would read a generic failure instead of the notice.
 - An account with a business, or deactivated in one, joins another business only with a different email.
-- Deleting a company with linked people fails a database check: the foreign key clears `companyId` but not the role.
+- Deleting a `Company` row with linked people fails a database check: the foreign key clears `companyId` but not the role.
+- A sale with a manual discount, or a register closing, that read a person's name just before they deleted their account and is saved right after it keeps the name in that discount or that closing summary. Rejected: locking open shifts, which would make deletions compete with sales.
 - Not offered: a history of access changes, team management in the app, moving an account between businesses.

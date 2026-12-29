@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ok } from "@shared/functional";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
+import { adminSql } from "@core/tests/support/admin-sql";
 
 /** Test and benchmark support. Realistic store names built from type, connector, feature, color and style. */
 const types = ["Polera", "Polo", "Casaca", "Pantalón", "Short", "Falda", "Vestido", "Gorra", "Zapatilla", "Mochila", "Chompa", "Blusa"];
@@ -36,6 +37,9 @@ export async function insertProductNames(names: readonly string[], hidden: (inde
       return ok(null);
     });
     if (!result.success) throw new Error("Unable to insert products");
+    // With statistics from a near-empty "Product", PostgreSQL checks each variant's foreign key by reading every product of the
+    // company, so a large insert grows quadratically and outlives its transaction. Refresh them once the first chunk is committed.
+    if (from === 0 && names.length > chunk.length) await adminSql('ANALYZE "Product"');
   }
   return ids;
 }

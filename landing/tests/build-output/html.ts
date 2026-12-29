@@ -8,9 +8,14 @@ import type { VariantName } from "./variants";
 export const pages = [
   "index.html",
   "privacidad.html",
-  "terminos.html",
+  "terminos.html", "eliminar-cuenta.html",
   "plantilla-control-de-pedidos.html",
   "enviar-por-shalom-y-olva.html",
+  "boleta-electronica-celular.html",
+  "sistema-de-pedidos-por-whatsapp.html",
+  "blog.html",
+  "blog/por-que-tiktok-bloquea-tu-live.html",
+  "blog/vender-por-tiktok-en-peru-sin-tiktok-shop.html",
   "404.html",
 ] as const;
 export type PageFile = (typeof pages)[number];

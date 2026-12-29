@@ -20,6 +20,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   ],
   "orders.dispatch": [
     "POST /api/orders/:id/ship", "POST /api/orders/:id/deliver", "PATCH /api/orders/:id/shipping", "POST /api/dispatch-labels", "POST /api/courier-upload-files",
+    "GET /api/label-printer", "PUT /api/label-printer", "PATCH /api/label-printer/address",
   ],
   "orders.cancel": ["POST /api/orders/:id/cancel"],
   "payments.record": [

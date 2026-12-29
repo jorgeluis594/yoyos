@@ -1,6 +1,6 @@
 # Landing
 
-The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with `/`, `/privacidad`, `/terminos`, the [content pages](#content-pages) and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
+The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with `/`, `/privacidad`, `/terminos`, [`/eliminar-cuenta`](#account-deletion-page), the [content pages](#content-pages) and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
 
 The approved message (founder, 2026-12-04) is «El sistema para emprendedores que venden por redes sociales»: Yoyos is presented as the system that keeps the business under control, and its functions appear only as proof, grouped in five pillars (Pedidos, Cobros, Envíos, Facturación, Publicaciones). TikTok and WhatsApp are channels, never the headline.
 
@@ -33,8 +33,8 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 - **Photos only.** The only promise is that the order is built when the customer sends the photo of the product. No text promises orders from text messages, and no text states that as a limitation either.
 - **Nothing unimplemented.** What is not implemented is neither promised nor written as a limitation.
-- **No competitors** are named. Never "gratis", "prueba", "piloto" or "acceso anticipado" about Yoyos; there is no free trial or pilot. «Gratis» describes only the downloadable orders spreadsheet (founder, 2026-12-23).
-- **Price:** «S/ 50 al mes + IGV», monthly subscription, a single plan, no commission per sale, no one-time payments, with the note «Los precios no incluyen IGV.».
+- **No competitors** are named. About Yoyos, «gratis» is allowed only in «gratis hasta 50 pedidos al mes» (founder, 2026-12-28). Never a free trial («prueba»), «piloto», «acceso anticipado» or any other free claim. Besides that phrase, «gratis» describes only the downloadable orders spreadsheet (founder, 2026-12-23).
+- **Price:** gratis hasta 50 pedidos al mes; above 50, «S/ 50 al mes + IGV» as a monthly subscription; no commission per order, no one-time payments, with the note «Los precios no incluyen IGV.» (founder, 2026-12-28). It applies to every seller, new or established. Every order created in the month counts toward the 50, including those cancelled afterwards (founder, 2026-12-28); `/terminos` says so. Never «todo incluido», and never that the automatic Yape verification is part of the free use: it is not confirmed. The app neither counts orders nor charges yet.
 - **Platforms:** «Disponible para Android. iPhone próximamente.» The iPhone is never denied and the App Store is never mentioned.
 - **One seller.** Always address the seller in singular, informal Peruvian Spanish (tú). Never "equipo", "roles" or "varios vendedores".
 - **Forbidden wording:** the word «oficial»; "partner de Meta", "sin riesgo", "100 % seguro", "tu número nunca será bloqueado"; absolutes such as "cualquier mensaje" or "sin copiar un solo dato"; promises about audio, photo captions, sizes or groups.
@@ -48,7 +48,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 | Element | Rule |
 | --- | --- |
-| FAQ | Every entry except 6 is published, as native `<details>` with the question as H3, and every question is written as a real question (never as an objection statement). The number is a stable identifier for analytics, not the position: the page order is the order of the module. Question 6 («¿Qué pasa con mis datos y los de mis clientes?») is a hidden entry without answer: not rendered and not in the JSON-LD. Reason: its answer depends on the app's data policy, while `/privacidad` covers only the landing form. |
+| FAQ | Every entry except 6 is published, as native `<details>` with the question as H3, and every question is written as a real question (never as an objection statement). The number is a stable identifier for analytics, not the position: the page order is the order of the module. Question 6 («¿Qué pasa con mis datos y los de mis clientes?») is a hidden entry without answer: not rendered and not in the JSON-LD. Reason: `/privacidad` now covers the app, but writing and publishing this answer has not been done. |
 | Testimonials (`#testimonios`) | Not rendered while there are no real testimonials with permission. Each testimonial has quote, name, business, category, city and photo, without metrics. |
 | «Ingresar» (header and footer) | Rendered only when `PUBLIC_APP_LOGIN_URL` is set. |
 | Demo form | Rendered only when `PUBLIC_DEMO_FORM_ACTION` is set, together with the separator «o agenda una demo» and every «Agenda una demo» button (hero and pricing). Without it the final CTA keeps only WhatsApp and the call. |
@@ -62,7 +62,9 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 Pages written for searches, listed in `content/pages/registry.ts`: the free orders spreadsheet (`/plantilla-control-de-pedidos`), the Shalom and Olva shipping guide (`/enviar-por-shalom-y-olva`) and the electronic boleta guide (`/boleta-electronica-celular`).
 
-- A page with `status: "draft"` is rendered only by `astro dev`, with a visible notice and `noindex`: the build does not emit it, link it or list it. Publishing it is changing that word. The boleta guide stays a draft until an accountant reviews it; no text says one did.
+- `/sistema-de-pedidos-por-whatsapp` uses the same registry and layout with its own closing call to action and no review date. Its two captures are real app screens from a local test store with invented customers.
+- A page with `status: "draft"` is rendered only by `astro dev`, with a visible notice and `noindex`: the build does not emit it, link it or list it. Publishing it is changing that word. The boleta guide was published after an accountant's review (founder, 2026-12-29); no page says an accountant reviewed it or names anyone.
+- The blog lives at `/blog`, with its posts listed in `content/blog/registry.ts` and one body per post in `content/blog/`. A post names the content pages it links to, and each of those links back. Posts use the content-page layout and carry `BlogPosting` with Yoyos as author and publisher.
 - Published pages are linked from the footer of every page and from each other, and are listed in the sitemap and `/llms.txt`.
 - Each has visible breadcrumbs with `BreadcrumbList`, guides add `Article`, and none carries ratings or reviews. Each ends in the WhatsApp call to action.
 - Every external fact comes from the authority or the courier itself, is linked on the page and carries the day it was checked. A figure that source does not publish is left out.
@@ -72,25 +74,30 @@ Pages written for searches, listed in `content/pages/registry.ts`: the free orde
 
 The home is, in order: `#inicio` (hero, the only H1), `#problema`, `#incluye` (the five pillars as H3 cards with one line each), `#catalogo` (presented as part of Pedidos), `#testimonios` (hidden), `#precio` (one receipt, no monthly/annual switch), `#preguntas` and `#demo` (final CTA with the form as H3). The navigation anchors are `#catalogo`, `#precio` and `#preguntas`.
 
-The hero has one primary call to action, «Escríbenos por WhatsApp»; the call link (and «Agenda una demo» when the form is enabled) are quiet text links. Its scene is a phone drawn in HTML and CSS with the app's colors, showing illustrative figures of a week (sold, paid, to deliver), with the packed-box photo behind it and the five pillars on a paper slip below. The phone screen is an illustration, not a capture of the app. `/privacidad` has its own H1 and its twelve numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
+The hero has one primary call to action, «Escríbenos por WhatsApp»; the call link (and «Agenda una demo» when the form is enabled) are quiet text links. Its scene is a phone drawn in HTML and CSS with the app's colors, showing illustrative figures of a week (sold, paid, to deliver), with the packed-box photo behind it and the five pillars on a paper slip below. The phone screen is an illustration, not a capture of the app. `/privacidad` has its own H1 and its fifteen numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
 
 ## Privacy policy
 
-`/privacidad` holds the privacy policy (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS) for the demo form, the instant forms of TikTok ads, the numbers left by TikTok direct message and the sales conversations on TikTok and WhatsApp. It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
+`/privacidad` holds the privacy policy (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS) for the demo form, the instant forms of TikTok ads, the numbers left by TikTok direct message, the sales conversations on TikTok and WhatsApp, and the Yoyos app, Android and web. It is the policy Google Play asks for ([Google Play](google-play.md)), and the app links it. It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
 
 - The party responsible is a natural person without RUC. Name, address and privacy email live in `landing/src/content/legal-owner.ts`, shared with `/terminos`; they do not depend on `PUBLIC_CONTACT_EMAIL`. The WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
 - The policy does not state a registration of the personal data bank with the ANPD; add its name and code only once it exists.
-- The processors and countries in section 6 describe the deployment (Twenty on a Hetzner server in the United States, Cloudflare); update them when it changes.
+- Sections 11 to 13 describe the app: what it processes and for how long, who receives it, and how an account or a business is deleted, with a link to `/eliminar-cuenta`. They state only what the code does and what has been confirmed: a change to a data flow, a retention time or a provider of the app updates them, and the Data safety answers of [Google Play](google-play.md) with them.
+- The processors and countries in section 6 describe the deployment (Twenty on a Hetzner server in the United States, Cloudflare; the app on a Contabo server in the United States); update them when it changes.
 - Any change to the policy text changes `consent_text_version` of the demo form.
 - Choosing an analytics tool that uses cookies requires a consent notice and an update of section 10 («Cookies y analítica») of the policy.
+
+## Account deletion page
+
+`/eliminar-cuenta` says how to ask Yoyos to delete an account or a business: it is the address given to Play Console ([Google Play](google-play.md)), so it does not change, and the app and `/privacidad` link it. It only informs, with the contacts of the privacy policy: no form and no sign-in. What it states must match [Account deletion](access.md#account-deletion).
 
 ## Terms of use
 
 `/terminos` holds the terms of use of the service (Peruvian law), written as a draft pending the founder's review. It uses the same layout and reader style as `/privacidad`, is in the sitemap and is linked in the footer next to the privacy policy. The TikTok for Developers app requires a public Terms of Service URL.
 
-- Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims («S/ 50 al mes + IGV», monthly, no commission per sale); no free trial and no unpublished feature is mentioned.
+- Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims (gratis hasta 50 pedidos al mes, then «S/ 50 al mes + IGV» monthly, no commission per order); no free trial and no unpublished feature is mentioned.
 - Name, address and email come from `legal-owner.ts`. «Última actualización» carries the date the current text was published; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
-- It links `/privacidad` for the web, the TikTok forms and the sales conversations, and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
+- It links `/privacidad` for the web, the TikTok forms, the sales conversations and the app.
 
 ## Configuration
 
@@ -116,12 +123,12 @@ Astro's `astro:env` schema is not used. Reason: it validates fields one by one, 
 
 - Every page has `lang="es-PE"`, its own title and description, a self-referencing canonical without query parameters (`{SITE}/` for the home, `{SITE}/privacidad` or `{SITE}/terminos` without slash for subpages), hreflang `es-PE` and `x-default` to the same URL, Open Graph (`website`, `es_PE`, site name «Yoyos») and Twitter `summary_large_image` tags, both `theme-color` metas from the token background colors, favicon, apple-touch-icon and manifest.
 - **Indexing:** with `PUBLIC_INDEXING=true` pages carry `index, follow` and `robots.txt` allows all and names `{SITE}/sitemap-index.xml`; with `false` every page carries `noindex, nofollow` and `robots.txt` is `Disallow: /` with no sitemap line. The 404 is always `noindex, nofollow`.
-- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad`, `/terminos` and the published content pages, never the 404 or a draft, and is generated in both indexing modes.
+- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad`, `/terminos`, `/eliminar-cuenta` the published content pages, the blog and its posts, never the 404 or a draft, and is generated in both indexing modes.
 - **Open Graph image:** `public/og/yoyos-1200x630.png` (1200×630, under 300 KB) with the approved message, the five pillars, the logo and the packed box on kraft. Its source is the page `assets-src/og-image.html`, captured with headless Chromium (the command is at the top of the file) and shrunk by `assets-src/render-assets.mjs`, which also renders the 192/512 icons and the JSON-LD logo.
 - **`/llms.txt`:** plain text at the root in the llmstxt.org layout: the approved message as the summary, who Yoyos is for, the five pillars, the price, the contact (WhatsApp without prefilled text, phone, and email and social profiles only when configured) and the site links. It is generated from the content modules and the site configuration, in both indexing modes.
 - **JSON-LD of the home:** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
   - `FAQPage` is built from the same module as the visible FAQ, so its texts equal the page by construction; it holds only the published questions.
-  - The offer is 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false`, matching «S/ 50 al mes + IGV». No `aggregateRating` or `review`. The description names the five pillars and `featureList` lists them from `pillars.ts`; orders are still described as coming from photos.
+  - There are two offers: 0 PEN described as «Gratis hasta 50 pedidos al mes», and 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false` for the use above 50. No `aggregateRating` or `review`. The description names the five pillars and `featureList` lists them from `pillars.ts`; orders are still described as coming from photos.
   - `operatingSystem` is `"Android"`; it becomes `"Android, iOS"` when the iPhone app is published.
   - `email` is added to `Organization` only when the contact email is set; `sameAs` only with the configured social URLs.
   - It is serialized with `<` escaped so the JSON cannot close its script element. It has no Zod schema: nothing in Yoyos parses it.
@@ -139,7 +146,7 @@ The «Agenda una demo» form and the endpoint that creates the lead in the CRM (
 | `rubro` | Required: `ropa`, `zapatillas`, `joyeria_accesorios`, `mascotas`, `cosmeticos` or `otro`. |
 | `contacto_preferido` | Required: `whatsapp` (checked by default) or `llamada`. |
 | `consentimiento` | Required checkbox, unchecked by default, value `acepto`; absent means no consent. |
-| `consent_text_version` | Hidden, `privacidad-v2-2026-12`; changes when the privacy text changes. |
+| `consent_text_version` | Hidden, `privacidad-v3-2026-12`; changes when the privacy text changes. |
 | `website` | Honeypot, kept off-screen (not `display: none`), must be empty. If filled, the endpoint creates no lead and still answers success. |
 | Consent time | Recorded by the endpoint at reception with the server clock; the form sends no timestamp. |
 | Success | `303 See Other` to `{landing URL}/?demo=ok#demo-ok-whatsapp` or `#demo-ok-llamada`, matching `contacto_preferido`. |

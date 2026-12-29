@@ -9,6 +9,7 @@ let mockSkia: typeof Skia;
 let mockPng: Uint8Array | null = null;
 let mockWriteFailure = false;
 
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("@shopify/react-native-skia", () => ({ Skia: mockSkia }));
 jest.mock("expo-asset", () => ({ Asset: { fromModule: () => ({ downloadAsync: async () => ({ localUri: "file:///font.ttf" }) }) } }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000001" }));

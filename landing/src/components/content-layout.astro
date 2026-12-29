@@ -2,60 +2,80 @@
 import CtaLink from "@landing/src/components/cta-link.astro";
 import WhatsappIcon from "@landing/src/components/whatsapp-icon.astro";
 import { siteConfig } from "@landing/src/config/site";
-import { contentPath, publishedPages, type ContentPage } from "@landing/src/content/pages/registry";
 import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import { ctaLabels, pageSeo } from "@landing/src/content/site";
 import BaseLayout from "@landing/src/layouts/base-layout.astro";
 import { whatsappUrl } from "@landing/src/lib/contact";
-import { buildContentStructuredData } from "@landing/src/lib/json-ld";
-import type { PageSeo } from "@landing/src/lib/seo";
+import type { JsonLdGraph } from "@landing/src/lib/json-ld";
+import type { PagePath, PageSeo } from "@landing/src/lib/seo";
 
-type Props = Readonly<{ page: ContentPage }>;
+type Link = Readonly<{ label: string; href: PagePath; summary: string }>;
 
-const { page } = Astro.props;
+type Props = Readonly<{
+  path: PagePath;
+  title: string;
+  description: string;
+  heading: string;
+  /** Breadcrumb steps between the home page and this one. */
+  parents?: readonly Readonly<{ label: string; href: PagePath }>[];
+  label: string;
+  dateLine?: string;
+  draft?: boolean;
+  related: readonly Link[];
+  /** `null` when the body carries its own call to action. */
+  cta?: Readonly<{ title: string; text: string }> | null;
+  structuredData: JsonLdGraph;
+}>;
+
+const { path, title, description, heading, parents = [], label, dateLine, draft = false, related, structuredData, cta } = Astro.props;
+const closing = cta === null ? null : (cta ?? { title: contentTexts.ctaTitle, text: contentTexts.ctaText });
 const seo: PageSeo = {
-  path: contentPath(page),
-  title: page.title,
-  description: page.description,
-  socialTitle: page.title,
-  twitterTitle: page.title,
-  twitterDescription: page.description,
+  path,
+  title,
+  description,
+  socialTitle: title,
+  twitterTitle: title,
+  twitterDescription: description,
   image: pageSeo.home.image,
-  indexable: page.status === "published",
+  indexable: !draft,
 };
-const related = publishedPages.filter((other) => other.slug !== page.slug);
 ---
 
-<BaseLayout seo={seo} structuredData={buildContentStructuredData(siteConfig, page)}>
+<BaseLayout seo={seo} structuredData={structuredData}>
   <article class="section reader">
     <nav class="breadcrumbs" aria-label={contentTexts.breadcrumbLabel}>
       <ol>
         <li><a href="/">{contentTexts.home}</a></li>
-        <li aria-current="page">{page.label}</li>
+        {parents.map((parent) => (
+          <li><a href={parent.href}>{parent.label}</a></li>
+        ))}
+        <li aria-current="page">{label}</li>
       </ol>
     </nav>
-    {page.status === "draft" && <p class="draft">{contentTexts.draft}</p>}
-    <h1>{page.heading}</h1>
-    <p class="reviewed">{contentTexts.reviewed(page.updatedOn)}</p>
+    {draft && <p class="draft">{contentTexts.draft}</p>}
+    <h1>{heading}</h1>
+    {dateLine && <p class="reviewed">{dateLine}</p>}
     <div class="prose">
       <slot />
     </div>
 
-    <aside class="cta">
-      <h2>{contentTexts.ctaTitle}</h2>
-      <p>{contentTexts.ctaText}</p>
-      <CtaLink href={whatsappUrl(siteConfig.whatsapp)} event="whatsapp_click" location="guia" newTab>
-        <WhatsappIcon />
-        {ctaLabels.whatsapp}
-      </CtaLink>
-    </aside>
+    {closing && (
+      <aside class="cta">
+        <h2>{closing.title}</h2>
+        <p>{closing.text}</p>
+        <CtaLink href={whatsappUrl(siteConfig.whatsapp)} event="whatsapp_click" location="guia" newTab>
+          <WhatsappIcon />
+          {ctaLabels.whatsapp}
+        </CtaLink>
+      </aside>
+    )}
 
     {related.length > 0 && (
       <nav class="related" aria-label={contentTexts.related}>
         <h2>{contentTexts.related}</h2>
         <ul>
           {related.map((other) => (
-            <li><a href={contentPath(other)}>{other.label}</a>: {other.summary}</li>
+            <li><a href={other.href}>{other.label}</a>: {other.summary}</li>
           ))}
         </ul>
       </nav>
@@ -124,6 +144,18 @@ const related = publishedPages.filter((other) => other.slug !== page.slug);
     margin-block-start: var(--space-2);
   }
 
+  .prose :global(blockquote) {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-4);
+    border-inline-start: var(--focus-width) solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--card);
+  }
+
+  .prose :global(blockquote > :last-child) {
+    margin-block-end: 0;
+  }
+
   .prose :global(h2) {
     margin-block: var(--space-12) var(--space-4);
   }
@@ -162,6 +194,21 @@ const related = publishedPages.filter((other) => other.slug !== page.slug);
     color: var(--paper);
   }
 
+  /* Sentences, not figures: the cells wrap so the comparison fits a phone. */
+  .prose :global(.compare table) {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .prose :global(.compare th[scope="row"]) {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+
+  .prose :global(.compare td) {
+    vertical-align: top;
+  }
+
   .prose :global(.summary) {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-16) * 2), 1fr));
@@ -198,6 +245,7 @@ const related = publishedPages.filter((other) => other.slug !== page.slug);
     color: var(--kraft-ink);
   }
 
+  .prose :global(.button svg),
   .cta :global(svg) {
     width: var(--icon-action-size);
     height: var(--icon-action-size);

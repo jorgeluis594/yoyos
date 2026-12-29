@@ -52,6 +52,25 @@ describe("runReading", () => {
     expect(log.calls).toEqual(["intent:primary"]);
   });
 
+  test("skips the search, the extraction and the resolution when the message is not about sales", async () => {
+    const { deps, log } = fakes({ intent: { kind: "not_sales", language: "es", addresses: [] } });
+    const run = await runReading(deps, context, [], signal());
+
+    expect(run.success && run.data.primary).toMatchObject({ intent: { kind: "not_sales" }, chain: null });
+    expect(log).toMatchObject({ calls: ["intent:primary"], searches: 0 });
+  });
+
+  test("gives the intent what the shop sells, read once per message", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [request("R1", "add")] });
+    const seen: unknown[] = [];
+    let reads = 0;
+    await runReading({ ...deps, findTagVocabulary: async () => { reads += 1; return ok(vocabulary); },
+      stages: { ...deps.stages, readIntent: async (input, reading, stageSignal) => { seen.push(input.tagVocabulary); return deps.stages.readIntent(input, reading, stageSignal); } } }, context, [], signal());
+
+    expect(seen).toEqual([vocabulary.entries]);
+    expect(reads).toBe(1);
+  });
+
   test("starts the confirming extraction with the primary one for a high-risk intent and returns both chains", async () => {
     const { deps, log } = fakes();
     const run = await runReading(deps, context, [], signal());

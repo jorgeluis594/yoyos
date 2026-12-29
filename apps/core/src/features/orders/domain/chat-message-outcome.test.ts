@@ -40,6 +40,10 @@ describe("chatMessageOutcomesSchema", () => {
     expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);
   });
 
+  test("reads a message that is not about sales as an outcome of its own", () => {
+    expect(chatMessageOutcomesSchema.parse([{ kind: "not_sales" }])).toEqual([{ kind: "not_sales" }]);
+  });
+
   test("still reads the outcomes stored before pendings", () => {
     const outcomes = [{ kind: "no_intent" }, { kind: "ready", orderId: id(4) }];
     expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);

@@ -37,6 +37,9 @@ const transaction: TeamTransaction = async (companyId, work) => {
   }
 };
 
+/** The people of a business and the lock their changes wait on, for other features that change who is in it. */
+export const companyMembership = { transaction, lockCompany: team.lockCompany, findMembers: team.findMembers };
+
 // Per process: a deploy starts the day's count again.
 const emailsOfTheDay = createFixedWindowLimiter(teamConfig.invitationEmailsPerDay, 24 * 60 * 60 * 1000, Date.now,
   (companyId) => log.warn({ event: "team_invitation_limit_reached", companyId }, "team_invitation_limit_reached"));

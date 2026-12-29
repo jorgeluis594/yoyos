@@ -90,7 +90,7 @@ function reportDecision(checked: CheckedAction): ChangeDecision {
   const { action } = checked;
   if (action.kind !== "report") return { kind: "silent" };
   const { outcome } = action;
-  if (outcome.kind === "no_intent") return { kind: "silent" };
+  if (outcome.kind === "no_intent" || outcome.kind === "not_sales") return { kind: "silent" };
   if ((outcome.kind === "not_identified" || outcome.kind === "not_clear") && outcome.silent) return { kind: "silent" };
   return { kind: "urgent", problem: outcome.kind, question: checked.urgent?.question ?? null };
 }

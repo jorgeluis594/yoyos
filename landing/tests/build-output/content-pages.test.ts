@@ -61,3 +61,16 @@ describe("content pages", () => {
     expect(html.querySelectorAll("tbody tr")).toHaveLength(exampleOrders.length);
   });
 });
+
+describe("WhatsApp orders page", () => {
+  const path = "/sistema-de-pedidos-por-whatsapp";
+
+  test("shows both app captures with alternative text and is linked from the template and the shipping guide", () => {
+    const images = readPage("full", "sistema-de-pedidos-por-whatsapp.html").querySelectorAll(".screenshot img");
+    expect(images).toHaveLength(2);
+    for (const image of images) expect(image.getAttribute("alt")).toBeTruthy();
+    for (const file of ["plantilla-control-de-pedidos.html", "enviar-por-shalom-y-olva.html"] as const) {
+      expect(readPage("full", file).querySelector(`.prose a[href="${path}"]`)).not.toBeNull();
+    }
+  });
+});

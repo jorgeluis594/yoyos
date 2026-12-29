@@ -64,6 +64,12 @@ describe("IT-BLD-08 generated artifacts and tool output stay out of Git", () => 
     const tracked = execFileSync("git", ["ls-files", "android/libs", "ios/Frameworks", ".generated"], { cwd: moduleDir, encoding: "utf8" });
     expect(tracked).toBe("");
   });
+  test("the Go build refuses a library without 16 KB pages", () => {
+    const script = read("scripts/build-go.sh");
+    expect(script).toContain("android_ldflags='-extldflags=-Wl,-z,max-page-size=16384'");
+    expect(script.match(/-ldflags=\\?"\$android_ldflags/g)).toHaveLength(2); // the command and its recorded copy
+    expect(script).toMatch(/check-release\.js" --libs .* \|\| fail/);
+  });
   test("the build records the effective sources and tools, not a claim about the binaries", () => {
     const script = read("scripts/build-go.sh");
     for (const needle of ['echo "Go: $(go version)"', 'echo "whatsmeow: $expected_meow"', 'echo "x/mobile: $expected_mobile"', "source: $(git -C", 'echo "command: $android_bind"', "go version -m", "source-tree:"]) expect(script).toContain(needle);
@@ -132,7 +138,9 @@ describe("IT-BLD-07 an update never reaches an APK with another native part", ()
 
   test("the runtime covers every local native module and the resolved version of every native package", () => {
     const covered = baseline.fingerprintSources.map((source) => source.filePath);
-    for (const name of readdirSync(join(appDir, "modules"))) expect(covered).toContain(`modules/${name}/android`);
+    // A folder without a module config holds no native code.
+    const nativeModules = readdirSync(join(appDir, "modules")).filter((name) => existsSync(join(appDir, "modules", name, "expo-module.config.json")));
+    for (const name of nativeModules) expect(covered).toContain(`modules/${name}/android`);
     const autolinked = baseline.fingerprintSources.filter((source) => /autolinking/i.test(source.id ?? "")).map((source) => source.contents).join();
     for (const resolved of [/expo-updates@\d+\.\d+\.\d+/, /expo-sqlite@\d+\.\d+\.\d+/, /react-native-reanimated@\d+\.\d+\.\d+/]) expect(autolinked).toMatch(resolved);
   });

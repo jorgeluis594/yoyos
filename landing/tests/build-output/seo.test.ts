@@ -45,9 +45,15 @@ describe("indexing modes", () => {
       expect(urls.sort()).toEqual(
         [
           `${siteUrl}/`,
+          `${siteUrl}/blog`,
+          `${siteUrl}/blog/por-que-tiktok-bloquea-tu-live`,
+          `${siteUrl}/blog/vender-por-tiktok-en-peru-sin-tiktok-shop`,
+          `${siteUrl}/boleta-electronica-celular`,
+          `${siteUrl}/eliminar-cuenta`,
           `${siteUrl}/enviar-por-shalom-y-olva`,
           `${siteUrl}/plantilla-control-de-pedidos`,
           `${siteUrl}/privacidad`,
+          `${siteUrl}/sistema-de-pedidos-por-whatsapp`,
           `${siteUrl}/terminos`,
         ].sort(),
       );
@@ -98,7 +104,7 @@ describe("page structure", () => {
       const llms = readDist(variant, "llms.txt");
       expect(llms.startsWith("# Yoyos\n\n> El sistema para emprendedores que venden por redes sociales.")).toBe(true);
       for (const pillar of ["Pedidos", "Cobros", "Envíos", "Facturación", "Publicaciones"]) expect(llms).toContain(`- ${pillar}: `);
-      expect(llms).toContain("S/ 50 al mes + IGV");
+      expect(llms).toContain("Gratis hasta 50 pedidos al mes. Al pasar de 50, S/ 50 al mes + IGV. Sin comisión por pedido.");
       expect(llms).toContain(`https://wa.me/${whatsappNumber}`);
       expect(llms).toContain(`(${siteUrl}/)`);
       expect(llms).not.toContain("<");

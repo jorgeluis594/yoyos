@@ -1,0 +1,24 @@
+---
+import AccountDeletion from "@landing/src/content/account-deletion.astro";
+import { accountDeletionContent, pageSeo } from "@landing/src/content/site";
+import BaseLayout from "@landing/src/layouts/base-layout.astro";
+---
+
+<BaseLayout seo={pageSeo.accountDeletion}>
+  <article class="section reader">
+    <h1>{accountDeletionContent.title}</h1>
+    <AccountDeletion />
+  </article>
+</BaseLayout>
+
+<style>
+  .reader {
+    width: 100%;
+    max-width: calc(var(--reader-max-width) + 2 * var(--page-gutter-mobile));
+    margin-inline: auto;
+    padding-inline: var(--page-gutter-mobile);
+  }
+  h1 {
+    margin-block-end: var(--space-6);
+  }
+</style>

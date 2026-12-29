@@ -28,6 +28,7 @@ Code: `apps/core/src/features/branches/` (branches, assignments, where a person 
 | Warehouse of an order | Until its stock is deducted, the current warehouse of its branch. Once deducted, the warehouse it left from, for good: cancelling, lowering or removing returns units there, and units an edit adds are taken or waited for there. Reason: the goods are there, even if the branch changed warehouse |
 | Changing a branch's warehouse | Applies at once and rewrites no order. Orders not yet deducted, waiting ones included, use the new one, and a paid one that now fits is deducted within about a minute. No order waits on a warehouse its branch left. An open shift does not matter |
 | Shared warehouse | Gamarra and Surco on one warehouse with 3 units: Gamarra sells 2 and both see 1. Their sales and registers stay apart |
+| Label printer | Each branch has its own [store printer](dispatch-preparation.md#stores-printer) for order labels, set up by whoever prints them there. With the feature off it is the main branch's |
 | Waiting orders | Per warehouse: a restock serves at once the orders waiting on that warehouse, from every branch that uses it, oldest first ([Orders · Stock deduction](orders.md#stock-deduction)) |
 | Moving goods between warehouses | Two adjustments: one subtracts in the origin and one adds in the destination |
 
@@ -40,7 +41,7 @@ Code: `apps/core/src/features/branches/` (branches, assignments, where a person 
 | Warehouse keeper | None | The assigned ones |
 
 - Assignments are explicit and made in [«Equipo»](access.md#team). A seller who never had a branch chosen (who joins without one, or sold before the business used branches) belongs to the main one.
-- A person without an assignment is never assumed to have one. A seller without a branch works on orders and products, while «Nueva venta», «Venta en tienda» and «Caja» say «No tienes una sucursal asignada.», «Pídeselo a quien administra la tienda.». A warehouse keeper without a warehouse reads «No tienes un almacén asignado.» with no stock.
+- A person without an assignment is never assumed to have one. A seller without a branch works on orders and products, cannot print order labels, and «Nueva venta», «Venta en tienda» and «Caja» say «No tienes una sucursal asignada.», «Pídeselo a quien administra la tienda.». A warehouse keeper without a warehouse reads «No tienes un almacén asignado.» with no stock.
 - A change of assignment applies on the person's next action. A screen already open keeps the places it loaded until a refusal or a reload.
 - A branch or warehouse that does not exist, belongs to another business or is not the person's gets the same refusal, when reading and when writing, so the answer reveals nothing.
 
@@ -89,6 +90,7 @@ The stock is distributed, not added again, because the main warehouse still hold
 - «Venta en tienda», «Caja» and «Nueva venta» on web, and «Nueva venta» on mobile, show «Sucursal: Miraflores», with **Cambiar** only when the person has several.
 - The choice is remembered on that device for that account (web: a cookie, so the page opens in it; app: secure storage) and is not kept on the server. An administrator starts in the main branch; a seller with several is asked once: «¿En qué sucursal estás?».
 - Products, stock and stock warnings are those of the branch's warehouse. Changing branch keeps the products of the sale and reads their stock again; it cannot be changed while a charge or a save is unanswered. In «Nueva venta» it also keeps the delivery, its day and its quotation, and choosing a delivery keeps the branch: delivery options are the whole business's ([Delivery](delivery.md)).
+- On mobile the remembered branch also decides [where order labels come out](dispatch-preparation.md#stores-printer).
 - The action that records the sale names the branch («Cobrar en Miraflores»; «Sucursal: Miraflores» in the app's review). Reason: the branch is remembered and a delivered sale cannot be moved.
 - If the branches cannot be read, the sale does not start in an assumed one: «No pudimos cargar tus sucursales.» with **Reintentar**.
 - A seller who lost the branch records nothing, keeps the sale and reads «Ya no vendes en Miraflores. Elige otra sucursal.».

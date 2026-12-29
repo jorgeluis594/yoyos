@@ -11,7 +11,7 @@ Sources of truth:
 
 ## Scope
 
-- Android sellers whose company's country has a payment reader (Peru). iPhone cannot read other apps' notifications, so sellers on iPhone or web only keep validating by hand and the feature is not offered to them or to companies of other countries.
+- Android sellers whose company's country has a payment reader (Peru). iPhone cannot read other apps' notifications, so sellers on iPhone or web only keep validating by hand and the feature is not offered to them or to companies of other countries. An Android build compiled without the reader's native module does not offer it either (no Settings row, Home indicator or screen); installing a build with the module brings it back.
 - Only the Yape app and the Plin-receiving apps of BCP, Interbank and BBVA are read. Every other notification, including non-payment notifications of those apps, is ignored on the phone and never leaves it.
 - Bank transfers, other wallets (BIM, Lemon, Luqea, Plin through other banks), reading the buyer's receipt (OCR or any external processor), matching a one-word name or a name other than the order's buyer name, a per-store window and a push notice of automatic confirmations are not part of the feature. Reason for not reading the receipt: the real Yape notification carries no code and the receipt shows the recipient, not the payer, and no security code, so there is nothing on the receipt to compare. A new wallet needs a real notification text to build its fixture.
 
@@ -145,7 +145,7 @@ The parser is TypeScript in the country module `payment-reader/infrastructure/co
 
 - **Settings row** «Confirmación automática de pagos», only on Android and for a company with a reader; it opens the reader screen. The Home indicator shows only while the reader is on: «Lector de pagos activo · último pago hace 12 min» (or «· sin pagos aún»), «Lector de pagos: pagos sin enviar», or «Lector de pagos detenido» in the warning style. It is a row of at least 48 dp, announced as text and never by color alone; a deliberate turn-off hides it.
 - **Not active:** title, explanation, the prominent disclosure as its own block, the non-affiliation notice («Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA. Nunca te pediremos tus claves.»), then **Activar lector** and **Ahora no**. The content scrolls, the buttons come after the disclosure and are not fixed over it, and every block is plain text with no bullets. Android's notification access opens only after **Activar lector**; when it cannot open, Yoyos' own app page in Android settings opens with a guide text, so a button never does nothing. If access is already granted the reader turns on directly. On return the screen shows «Revisando el acceso…», then active, or «No se activó el acceso. Sin él, Yoyos no puede leer tus pagos.».
-- **Disclosure text:** Yoyos reads the notifications of Yape and of the BCP, Interbank and BBVA apps that receive Plin; from each payment it takes amount, sender's name, code if there is one and time, sends them to Yoyos only to confirm orders, and deletes them in 1 hour or on confirmation; other notifications are ignored and do not leave the phone.
+- **Disclosure text:** Yoyos reads the notifications of Yape and of the BCP, Interbank and BBVA apps that receive Plin; from each payment it takes amount, sender's name, code if there is one and time, sends them to Yoyos only to confirm orders; the sender's name is deleted in 1 hour or on confirmation; other notifications are ignored and do not leave the phone.
 - **Active:** «Lector activo» with «Último pago recibido por Yoyos hace 12 min · Yape», or before the first one «Aún no llega ningún pago a Yoyos desde este teléfono.» with the suggested S/ 1 test. Unsent payments replace the healthy status: «1 pago leído aún no llega a Yoyos. Se enviará cuando vuelva la conexión.» only when the phone has no connection; otherwise any failed or refused entry shows «Yoyos no pudo recibir 1 pago leído.» with **Reintentar**, which wins when both apply because it needs the seller; pending entries while online show no notice; entries older than one hour are not counted. The disclosure stays readable under «Qué lee Yoyos».
 - **Battery warning** when Android battery optimization applies: «Para que el lector no se detenga, permite que Yoyos funcione en segundo plano.» (plus an auto-start line on Xiaomi, Redmi and POCO), with **Permitir en segundo plano**, which opens the system battery optimization list (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is not requested). It disappears once Yoyos is allowed.
 - **Turning off:** **Desactivar lector** asks with the native confirmation «¿Desactivar el lector de pagos?» («Yoyos dejará de leer tus pagos de Yape y Plin en este teléfono.», buttons **Desactivar lector** and **Mantener activo**); it stops reading and sending at once, discards the queue, hides the indicator and offers «Si quieres, quita también el acceso de Yoyos en Android.» with **Abrir acceso a notificaciones**.
@@ -153,29 +153,7 @@ The parser is TypeScript in the country module `payment-reader/infrastructure/co
 
 ### Google Play
 
-Notification access is declared through the store listing, the in-app disclosure and Data safety, and the app is distributed only through Play. Notification access has no Play permission declaration form of its own, so the review relies on these three; this is checked when the submission is prepared. The texts below are pasted into the Play Console as they are.
-
-**Short description (80 characters at most):** «Vende por WhatsApp e Instagram y confirma tus pagos de Yape y Plin al instante.»
-
-**Full description, paragraph to add:** «Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, las usa únicamente para confirmar tus pedidos y las borra en 1 hora. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.»
-
-**Reader screen explanation** (mobile, «Confirmación automática de pagos»): «Cuando un comprador reporta su pago, Yoyos busca entre los Yape y Plin que llegaron a este teléfono uno del mismo monto enviado por alguien con el nombre completo del pedido. Si encuentra uno solo, confirma el pedido por ti.» (pt-BR: «Quando um comprador informa seu pagamento, o Yoyos procura entre os Yape e Plin que chegaram a este telefone um do mesmo valor enviado por alguém com o nome completo do pedido. Se encontrar apenas um, confirma o pedido por você.»). The in-app disclosure says «el código si lo hay y la hora» («o código, se houver, e o horário»).
-
-**Screenshots:** the reader screen while active, and an order with «Confirmado automáticamente».
-
-**In-app prominent disclosure:** the disclosure text of the reader screen, shown before Android's notification access opens.
-
-**Data safety answers:**
-
-| Question | Answer |
-| --- | --- |
-| Data collected | Personal info → Name (the sender of the payment); Financial info → Other financial info (amount, code and time of a received payment) |
-| Shared with third parties | No |
-| Processed ephemerally | No (kept up to 1 hour) |
-| Required or optional | Optional: only when the seller turns on the reader |
-| Purpose | App functionality (confirming the seller's order payments) and fraud prevention |
-| Encrypted in transit | Yes |
-| Deletion | Deleted automatically within 1 hour. The seller can stop the collection by turning the reader off |
+Notification access is declared through the store listing, the in-app disclosure and Data safety, and the app is distributed only through Play. The texts and answers of the whole app, the reader included, are in [Google Play](google-play.md#acceso-a-las-notificaciones-lector-de-pagos).
 
 ## Decisions
 

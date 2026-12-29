@@ -347,6 +347,7 @@ sh scripts/measure-go.sh               # Go-side cost snapshot (MEASUREMENTS.jso
 
 - Builds use `GOTOOLCHAIN=local` and `GOPROXY=off`; they never upgrade dependencies or install SDKs.
 - Android binds `arm64-v8a` and `x86_64` with Java prefix `expo.modules.whatsapp.go`; iOS binds device arm64 and simulator arm64/amd64 with Objective-C prefix `YYWhatsAppGo`.
+- The Android libraries are linked with `-Wl,-z,max-page-size=16384`, which Play requires, and `build-go.sh` publishes no `.aar` whose libraries are not aligned. It needs Node, for `apps/mobile/release/check-release.js`.
 - Any change to Go, a patch or a binding requires rebuilding the artifacts and the app; Expo Go cannot load the module.
 
 Testing conventions inside the module:

@@ -75,7 +75,7 @@ function stageCostsOf(trace: MessageTrace | null): Readonly<Record<string, numbe
   return costs;
 }
 
-const intentFromOutcomes = (outcomes: readonly string[]): IntentKind => outcomes.length > 0 && outcomes.every((kind) => kind === "no_intent" || kind === "questions") ? "no_intent" : "requests";
+const intentFromOutcomes = (outcomes: readonly string[]): IntentKind => outcomes.length > 0 && outcomes.every((kind) => kind === "not_sales") ? "not_sales" : outcomes.length > 0 && outcomes.every((kind) => kind === "no_intent" || kind === "questions") ? "no_intent" : "requests";
 
 export type StagedAnswerInput = Readonly<{
   /** The trace the run built; null when no reading ran (a text too long, a photo with no caption). */

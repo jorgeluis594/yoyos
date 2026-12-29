@@ -1,10 +1,21 @@
 ---
 import type { GetStaticPaths } from "astro";
+import { siteConfig } from "@landing/src/config/site";
+import { blogPosts, postPath } from "@landing/src/content/blog/registry";
 import ContentLayout from "@landing/src/components/content-layout.astro";
 import OrdersTemplate from "@landing/src/content/pages/orders-template.astro";
 import ReceiptGuide from "@landing/src/content/pages/receipt-guide.astro";
-import { visiblePages, type ContentPage, type ContentSlug } from "@landing/src/content/pages/registry";
+import {
+  contentPath,
+  publishedPages,
+  visiblePages,
+  type ContentPage,
+  type ContentSlug,
+} from "@landing/src/content/pages/registry";
+import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import ShippingGuide from "@landing/src/content/pages/shipping-guide.astro";
+import WhatsappOrders from "@landing/src/content/pages/whatsapp-orders.astro";
+import { buildContentStructuredData } from "@landing/src/lib/json-ld";
 
 export const getStaticPaths = (() =>
   visiblePages(import.meta.env.DEV === true).map((page) => ({ params: { slug: page.slug }, props: { page } }))) satisfies GetStaticPaths;
@@ -16,10 +27,30 @@ const bodies = {
   "plantilla-control-de-pedidos": OrdersTemplate,
   "enviar-por-shalom-y-olva": ShippingGuide,
   "boleta-electronica-celular": ReceiptGuide,
+  "sistema-de-pedidos-por-whatsapp": WhatsappOrders,
 } satisfies Record<ContentSlug, unknown>;
 const Body = bodies[page.slug];
+const related = [
+  ...publishedPages
+    .filter((other) => other.slug !== page.slug)
+    .map((other) => ({ label: other.label, href: contentPath(other), summary: other.summary })),
+  ...blogPosts
+    .filter((post) => post.relatedPages.includes(page.slug))
+    .map((post) => ({ label: post.heading, href: postPath(post), summary: post.description })),
+];
 ---
 
-<ContentLayout page={page}>
+<ContentLayout
+  path={contentPath(page)}
+  title={page.title}
+  description={page.description}
+  heading={page.heading}
+  label={page.label}
+  dateLine={page.undated ? undefined : contentTexts.reviewed(page.updatedOn)}
+  draft={page.status === "draft"}
+  related={related}
+  cta={page.cta}
+  structuredData={buildContentStructuredData(siteConfig, page)}
+>
   <Body />
 </ContentLayout>
