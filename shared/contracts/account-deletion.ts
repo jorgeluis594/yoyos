@@ -5,16 +5,16 @@ import type { ApiErrorCode } from "./registration";
 export const deletionScopeSchema = z.enum(["account", "membership", "company"]);
 
 const email = z.string().min(1);
-/** Answer of `GET /api/account-deletion`. Strict, so fields of one case never pass as part of another. */
+/** Answer of `GET /api/account-deletion`. Unknown fields are dropped, so an installed app keeps reading it when core adds one. */
 export const deletionPreviewSchema = z.discriminatedUnion("scope", [
-  z.strictObject({ scope: z.literal("account"), email }).readonly(),
-  z.strictObject({
+  z.object({ scope: z.literal("account"), email }).readonly(),
+  z.object({
     scope: z.literal("membership"), email, companyName: z.string(),
     otherAdministrator: z.boolean(), attendsChats: z.boolean(), readsPayments: z.boolean(), assistants: z.boolean(),
   }).readonly(),
-  z.strictObject({
+  z.object({
     scope: z.literal("company"), email, companyName: z.string(), otherPeople: z.boolean(),
-    taxDocuments: z.strictObject({ any: z.boolean(), unconfirmed: z.int().nonnegative() }).readonly(),
+    taxDocuments: z.object({ any: z.boolean(), unconfirmed: z.int().nonnegative() }).readonly(),
   }).readonly(),
 ]);
 
@@ -23,7 +23,7 @@ export const deleteAccountRequestSchema = z.object({ password: z.string().min(1)
 export const deleteAccountResponseSchema = z.object({ deleted: deletionScopeSchema }).readonly();
 
 /** `POST /api/account-deletion/check`, without a session: whether the account still exists, by id. */
-export const checkAccountDeletionRequestSchema = z.object({ userId: z.string().min(1) }).readonly();
+export const checkAccountDeletionRequestSchema = z.object({ userId: z.string().min(1).max(128) }).readonly();
 export const checkAccountDeletionResponseSchema = z.object({ exists: z.boolean() }).readonly();
 
 /** The HTTP status of each refusal of these routes. */

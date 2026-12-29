@@ -7,10 +7,11 @@ const account = { scope: "account", email: "luis@example.test" };
 const membership = { scope: "membership", email: "luis@example.test", companyName: "Kira Store", otherAdministrator: false, attendsChats: true, readsPayments: false, assistants: false };
 const company = { scope: "company", email: "rosa@example.test", companyName: "Kira Store", otherPeople: true, taxDocuments: { any: true, unconfirmed: 2 } };
 
-test("the preview accepts the three cases and refuses one that mixes fields of two", () => {
+test("the preview reads the three cases, drops the fields it does not know and needs those of its case", () => {
   for (const preview of [account, membership, company]) assert.deepEqual(deletionPreviewSchema.parse(preview), preview);
-  for (const mixed of [{ ...account, companyName: "Kira Store" }, { ...membership, otherPeople: true }, { ...company, attendsChats: true }, { ...membership, scope: "company" }])
-    assert(!deletionPreviewSchema.safeParse(mixed).success);
+  assert.deepEqual(deletionPreviewSchema.parse({ ...account, companyName: "Kira Store", addedLater: true }), account);
+  assert.deepEqual(deletionPreviewSchema.parse({ ...company, taxDocuments: { ...company.taxDocuments, addedLater: 1 } }), company);
+  assert(!deletionPreviewSchema.safeParse({ ...membership, scope: "company" }).success);
 });
 
 test("the requests and answers take the scope and a password of 1 to 128 characters", () => {
@@ -19,7 +20,7 @@ test("the requests and answers take the scope and a password of 1 to 128 charact
     assert(!deleteAccountRequestSchema.safeParse(body).success);
   assert.deepEqual(deleteAccountResponseSchema.parse({ deleted: "membership" }), { deleted: "membership" });
   assert(checkAccountDeletionRequestSchema.safeParse({ userId: "opaque-user" }).success);
-  assert(!checkAccountDeletionRequestSchema.safeParse({ userId: "" }).success);
+  for (const userId of ["", "x".repeat(129)]) assert(!checkAccountDeletionRequestSchema.safeParse({ userId }).success);
   assert.deepEqual(checkAccountDeletionResponseSchema.parse({ exists: false }), { exists: false });
 });
 
