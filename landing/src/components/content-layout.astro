@@ -22,10 +22,12 @@ type Props = Readonly<{
   dateLine?: string;
   draft?: boolean;
   related: readonly Link[];
+  cta?: Readonly<{ title: string; text: string }>;
   structuredData: JsonLdGraph;
 }>;
 
-const { path, title, description, heading, parents = [], label, dateLine, draft = false, related, structuredData } = Astro.props;
+const { path, title, description, heading, parents = [], label, dateLine, draft = false, related, structuredData, cta } = Astro.props;
+const closing = cta ?? { title: contentTexts.ctaTitle, text: contentTexts.ctaText };
 const seo: PageSeo = {
   path,
   title,
@@ -57,8 +59,8 @@ const seo: PageSeo = {
     </div>
 
     <aside class="cta">
-      <h2>{contentTexts.ctaTitle}</h2>
-      <p>{contentTexts.ctaText}</p>
+      <h2>{closing.title}</h2>
+      <p>{closing.text}</p>
       <CtaLink href={whatsappUrl(siteConfig.whatsapp)} event="whatsapp_click" location="guia" newTab>
         <WhatsappIcon />
         {ctaLabels.whatsapp}
@@ -177,6 +179,21 @@ const seo: PageSeo = {
     color: var(--paper);
   }
 
+  /* Sentences, not figures: the cells wrap so the comparison fits a phone. */
+  .prose :global(.compare table) {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .prose :global(.compare th[scope="row"]) {
+    background: var(--secondary);
+    color: var(--foreground);
+  }
+
+  .prose :global(.compare td) {
+    vertical-align: top;
+  }
+
   .prose :global(.summary) {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-16) * 2), 1fr));
@@ -213,6 +230,7 @@ const seo: PageSeo = {
     color: var(--kraft-ink);
   }
 
+  .prose :global(.button svg),
   .cta :global(svg) {
     width: var(--icon-action-size);
     height: var(--icon-action-size);

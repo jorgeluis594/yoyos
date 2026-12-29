@@ -52,6 +52,7 @@ describe("indexing modes", () => {
           `${siteUrl}/enviar-por-shalom-y-olva`,
           `${siteUrl}/plantilla-control-de-pedidos`,
           `${siteUrl}/privacidad`,
+          `${siteUrl}/sistema-de-pedidos-por-whatsapp`,
           `${siteUrl}/terminos`,
         ].sort(),
       );

@@ -62,6 +62,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 Pages written for searches, listed in `content/pages/registry.ts`: the free orders spreadsheet (`/plantilla-control-de-pedidos`), the Shalom and Olva shipping guide (`/enviar-por-shalom-y-olva`) and the electronic boleta guide (`/boleta-electronica-celular`).
 
+- `/sistema-de-pedidos-por-whatsapp` uses the same registry and layout with its own closing call to action and no review date. Its two captures are real app screens from a local test store with invented customers.
 - A page with `status: "draft"` is rendered only by `astro dev`, with a visible notice and `noindex`: the build does not emit it, link it or list it. Publishing it is changing that word. The boleta guide was published after an accountant's review (founder, 2026-12-29); no page says an accountant reviewed it or names anyone.
 - The blog lives at `/blog`, with its posts listed in `content/blog/registry.ts` and one body per post in `content/blog/`. A post names the content pages it links to, and each of those links back. Posts use the content-page layout and carry `BlogPosting` with Yoyos as author and publisher.
 - Published pages are linked from the footer of every page and from each other, and are listed in the sitemap and `/llms.txt`.
