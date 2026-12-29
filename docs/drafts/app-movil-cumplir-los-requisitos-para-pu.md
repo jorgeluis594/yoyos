@@ -218,7 +218,7 @@ The policy says that uploaded photos are served from public addresses that are n
 
 | Who receives it | What | Why |
 | --- | --- | --- |
-| OpenAI | Text and photos of buyers' messages, with recent chat context, and the name and photos of products | Reading orders and recognizing products |
+| OpenAI | Text and photos of buyers' messages, with recent chat context; of products, the name, photos, category and characteristics, options and variants, prices and whether they are for sale; and of the chat's open order, its products, variants, quantities and prices, and what is still to be defined | Reading orders and recognizing products |
 | Cloudflare | Photos | Storing and serving them |
 | Expo and Google | Notice identifier and text of the notice, without the buyer's message or phone; requests for app updates | Notices and updates |
 | Resend | Email and text of the emails | Verification, password and invitations |

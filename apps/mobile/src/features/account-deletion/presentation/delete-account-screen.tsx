@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { DeletionPreview } from '@shared/contracts/account-deletion';
+import { privacyEmail } from '@shared/privacy-contact';
 import { ThemedText } from '@mobile/components/themed-text';
 import { Button } from '@mobile/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@mobile/components/ui/field';
@@ -119,7 +120,7 @@ export function DeleteAccountScreen({ person, onClose, closesOnBack = false }: R
         lines.push(t('deletionBusinessText', { store }), t('deletionBusinessTerm'));
         if (preview.otherPeople) lines.push(t('deletionOtherPeople'));
         if (preview.taxDocuments.any) lines.push(t('deletionTaxDocuments'));
-        if (preview.taxDocuments.unconfirmed > 0) lines.push(t('deletionUnconfirmed', { count: preview.taxDocuments.unconfirmed }));
+        if (preview.taxDocuments.unconfirmed > 0) lines.push(t('deletionUnconfirmed', { count: preview.taxDocuments.unconfirmed }), t('deletionContact', { email: privacyEmail }));
       }
     }
     if (unsent) lines.push(t(deactivated ? 'deletionUnsentDeactivated' : 'deletionUnsent'));

@@ -81,6 +81,8 @@ describe("privacy policy", () => {
       for (const [index, name] of ["OpenAI", "Cloudflare", "Expo y Google", "Resend", "New Relic", "Factpro y SUNAT", "TikTok", "El asistente de IA", "Contabo"].entries()) {
         expect(recipients![index]).toContain(name);
       }
+      expect(recipients![0]).toContain("de los productos, el nombre, las fotos, la categoría y las características, las opciones y variantes, los precios y si están a la venta");
+      expect(recipients![0]).toContain("y del pedido abierto del chat, sus productos, variantes, cantidades y precios, y lo que falta definir");
       expect(page.querySelector('article a[href="https://app.example.test/delete-account"]')).not.toBeNull();
       expect(sections[12]).toContain("sistema de ventas (Twenty)");
       expect(sections[12]).toContain("un máximo de 30 días");
