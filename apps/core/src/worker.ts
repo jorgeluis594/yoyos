@@ -1,4 +1,5 @@
 import { workerEventBus } from "@core/src/composition/event-bus";
+import { warnIfCompanyDeletionAlertUnconfigured } from "@core/src/features/account-deletion/purge-composition";
 import { recoverStockDeductionsJob } from "@core/src/features/orders/composition";
 import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
 import { readMessageTraceSettings } from "@core/src/features/orders/infrastructure/message-trace-env";
@@ -38,6 +39,7 @@ if (!scheduled.success) {
   await provider.stop();
   throw new Error(scheduled.error.message);
 }
+warnIfCompanyDeletionAlertUnconfigured();
 if (invoicingEnabled) {
   warnIfTaxSubmissionChecksUnconfigured();
   warnIfTaxSubmissionAlertsUnconfigured();

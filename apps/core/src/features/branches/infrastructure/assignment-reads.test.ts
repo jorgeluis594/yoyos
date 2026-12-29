@@ -4,6 +4,8 @@ import { expect, test } from "vitest";
 
 const root = process.cwd();
 const owner = "src/features/branches/";
+/** The list of every table a deleted business is erased from: it names them to delete their rows and reads nothing of them. */
+const purgeList = "src/features/account-deletion/infrastructure/company-tables.ts";
 const assignmentTable = /\b(?:branchAssignments?|warehouseAssignments?)\b|"(?:Branch|Warehouse)Assignment"/;
 
 function sources(directory: string): string[] {
@@ -19,7 +21,7 @@ const naming = () => [...sources(join(root, "src")), ...sources(join(root, "app"
   .filter((path) => assignmentTable.test(readFileSync(join(root, path), "utf8")));
 
 test("no source outside branches reads an assignment table", () => {
-  expect(naming().filter((path) => !path.startsWith(owner))).toEqual([]);
+  expect(naming().filter((path) => !path.startsWith(owner) && path !== purgeList)).toEqual([]);
 });
 
 test("the readers of branches are found by the scan", () => {

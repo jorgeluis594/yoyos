@@ -7,6 +7,7 @@ import { STOCK_DEDUCTION_RECOVERY_CRON } from "@core/src/features/orders/applica
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { checkTaxSubmissionsJob } from "@core/src/features/invoicing/sale-document-composition";
 import { sendTaxSubmissionAlertsJob } from "@core/src/features/invoicing/tax-document-problems-composition";
+import { alertOverdueCompanyDeletionsJob, deleteMarkedCompaniesJob } from "@core/src/features/account-deletion/purge-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
@@ -147,6 +148,12 @@ export const taxSubmissionAlertsPolicy: ScheduledJobPolicy = { retryLimit: 0, ex
 /** Once a minute, no retry (the next minute is the retry), expiry below the slot, standard queue: the pattern of the stock recovery. */
 export const walletPaymentCleanupPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
 
+/** Every 5 minutes, no retry (the next run is the retry), expiry below the slot, standard queue. A run stops starting work at 240 s. */
+export const companyDeletionPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 290, queuePolicy: "standard" };
+
+/** Daily, no retry: a repeat could send the email twice, and the next day alerts again. */
+export const overdueCompanyDeletionAlertPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 300, queuePolicy: "standard" };
+
 export function scheduledJobs(
   catalogOrderTtl: number,
   blockedKeys: Readonly<{ reader: BlockedKeysReader; handlerIds: readonly string[] }>,
@@ -159,6 +166,8 @@ export function scheduledJobs(
   deleteWalletPayments: ScheduledJobHandler = deleteExpiredWalletPaymentsJob(),
   deleteScreenshotCases: ScheduledJobHandler = deleteExpiredScreenshotCasesJob(),
   sendTaxSubmissionAlerts: ScheduledJobHandler = sendTaxSubmissionAlertsJob,
+  deleteMarkedCompanies: ScheduledJobHandler = deleteMarkedCompaniesJob,
+  alertOverdueCompanyDeletions: ScheduledJobHandler = alertOverdueCompanyDeletionsJob,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: "America/Lima",
@@ -170,6 +179,8 @@ export function scheduledJobs(
     { name: "delete-expired-message-traces", cron: "0 * * * *", tz: "America/Lima", handler: deleteMessageTraces },
     { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: "America/Lima", handler: deleteScreenshotCases },
     { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: "America/Lima", handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
+    { name: "delete-marked-companies", cron: "*/5 * * * *", tz: "America/Lima", handler: deleteMarkedCompanies, policy: companyDeletionPolicy },
+    { name: "alert-overdue-company-deletions", cron: "0 9 * * *", tz: "America/Lima", handler: alertOverdueCompanyDeletions, policy: overdueCompanyDeletionAlertPolicy },
   ];
   // The daily TikTok import run is requested by the worker only, at the configured time in Lima.
   const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: "America/Lima", handler: requestSocialImports }];

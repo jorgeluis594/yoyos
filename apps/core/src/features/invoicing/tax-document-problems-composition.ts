@@ -19,6 +19,9 @@ const alertsEnv = readTaxSubmissionAlertsEnv(process.env);
 /** A send starts by 40 s and waits at most 10 s, so the run ends before the job's 58 s expiry. */
 const limits = { maxAttempts: alertsEnv.maxAttempts, perCompany: 20, startCutoffMs: 40_000 };
 
+/** The founder's address for the worker's alerts; other features send theirs there too. */
+export const workerAlertRecipient = alertsEnv.recipient;
+
 const unreadable = () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the company" });
 
 const findCompanyName = async (companyId: CompanyId) => {
