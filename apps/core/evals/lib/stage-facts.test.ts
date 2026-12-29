@@ -24,6 +24,12 @@ test("a problem outcome with no notice still expects the seller to be interrupte
   expect(decisionOf(expectation({ outcomes: ["unclear_item"], decision: "applied" }))).toBe("applied");
 });
 
+test("a doubt or a refused request with a stated null notice is expected silent, and another problem beside it still counts", () => {
+  for (const kind of ["reader_doubt", "request_not_allowed"] as const) expect(decisionOf(expectation({ notice: null, outcomes: [kind] })), kind).toBe("silent");
+  expect(decisionOf(expectation({ notice: null, outcomes: ["invalid_action"] }))).toBe("urgent");
+  expect(decisionOf(expectation({ notice: "variant_missing", outcomes: ["pending_created", "variant_missing", "reader_doubt"] }))).toBe("urgent");
+});
+
 test("derives the intent of a case and takes fields and product only where it states them", () => {
   expect(expectedStagesOf(expectation({ notice: null, outcomes: ["no_intent"] }))).toMatchObject({ intent: "no_intent", requested: false, fields: null, product: null });
   expect(expectedStagesOf(expectation({ notice: null, outcomes: ["added"] }))).toMatchObject({ intent: "requests", requested: true });

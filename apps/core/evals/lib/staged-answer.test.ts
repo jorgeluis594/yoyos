@@ -169,6 +169,13 @@ describe("the staged answer read from the reading trace", () => {
     }
   });
 
+  test("a doubt production stored silent is a silent decision, though the trace decided it urgent; without the mark it stays urgent", () => {
+    const expected = expectedStagesOf({ notice: null, outcomes: ["reader_doubt"] });
+    const answer = { ...base, outcomes: ["reader_doubt"], trace: traceOf({ decisions: [decision("urgent")] }), expected };
+    expect(scoreStages(expected, stagedAnswerOf({ ...answer, silentOutcomes: ["reader_doubt"] }))).toMatchObject({ decision: true, decisionActual: "silent" });
+    expect(scoreStages(expected, stagedAnswerOf(answer))).toMatchObject({ decision: false, decisionActual: "urgent" });
+  });
+
   test("a change the trace doubted stays doubtful when the outcomes say it was applied", () => {
     const expected = expectedStagesOf({ outcomes: ["added"] });
     expect(stagedAnswerOf({ ...base, outcomes: ["quantity_changed"], trace: traceOf({ decisions: [decision("doubtful")] }), expected }).decision).toBe("doubtful");

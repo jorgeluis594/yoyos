@@ -28,12 +28,17 @@ const noticeOutcomes: ReadonlySet<string> = new Set(["ready", "ready_with_pendin
 /** `pending_ended` is not one: a decline ends the pending as the buyer asked, so it is a change; a case that expects an interruption states its `decision`. */
 const noChangeOutcomes: ReadonlySet<string> = new Set(["no_intent", "questions", "caption_not_applied"]);
 
+/** The outcomes production stores as silent in a chat with no order and no pending: they are recorded and never interrupt the seller. */
+const silenceableOutcomes: readonly string[] = ["reader_doubt", "request_not_allowed"];
+
 const severity: readonly DecisionKind[] = ["urgent", "pending", "doubtful", "applied", "silent"];
 
 /** What a message left, as both sides state it: a case's labels and the reader's own result. Both go through `decisionFromEvidence`. */
 export type DecisionEvidence = Readonly<{
   notice: string | null;
   outcomes: readonly string[];
+  /** The kinds of `outcomes` that were stored silent: they are not problems. */
+  silentOutcomes?: readonly string[];
   /** The decisions of the reader's actions when the outcomes carry nothing to read them from, and `doubtful` (a decision the outcomes cannot tell). A case with an order states `applied`. */
   decisions?: readonly DecisionKind[];
 }>;
@@ -41,6 +46,7 @@ export type DecisionEvidence = Readonly<{
 /**
  * The ONE criterion of a message's decision, used for the expected side (`decisionOf`) and the actual one (lib/staged-answer.ts), so a label that
  * matches what the reader did can be scored as right. In order:
+ * 0. an outcome stored silent is left out; a message with nothing else is silent, whatever its trace decided.
  * 1. urgent: an urgent notice (the seller is interrupted, whatever else the message did) or a problem outcome; with no notice, a pending's own point
  *    (`pendingPoints`) beside a pending is the pending's, not a problem. So «pending created + not_clear» that sends «not_clear» is urgent, on both sides.
  * 2. notice: an informative notice, or «listo» / «only item kept» outcomes.
@@ -48,7 +54,9 @@ export type DecisionEvidence = Readonly<{
  *    mark, not lost behind its outcome). A completion is not one: it adds the item, so it is a change.
  * 4. else the change itself: `doubtful` when the reader marked it, `applied` when it changed the order, `silent` otherwise.
  */
-export function decisionFromEvidence({ notice, outcomes, decisions = [] }: DecisionEvidence): DecisionKind {
+export function decisionFromEvidence({ notice, outcomes: stored, silentOutcomes = [], decisions = [] }: DecisionEvidence): DecisionKind {
+  const outcomes = stored.filter((kind) => !silentOutcomes.includes(kind));
+  if (stored.length > 0 && outcomes.length === 0 && notice === null) return "silent";
   const pending = outcomes.some((kind) => pendingOutcomes.has(kind));
   const problems = outcomes.filter((kind) => urgentOutcomes.has(kind) && !(pending && pendingPoints.has(kind)));
   const noticeIsUrgent = notice !== null && urgentNotices.has(notice);
@@ -60,11 +68,14 @@ export function decisionFromEvidence({ notice, outcomes, decisions = [] }: Decis
   return decisions.includes("doubtful") ? "doubtful" : "applied";
 }
 
-/** The decision a case expects: its own `decision`, else the one its notice and outcomes give (`decisionFromEvidence`). */
+/**
+ * The decision a case expects: its own `decision`, else the one its notice and outcomes give (`decisionFromEvidence`). A case that states `notice: null` with a
+ * doubt or a refused request expects it silent; one that leaves the notice out still expects the interruption.
+ */
 export function decisionOf(expectation: MessageExpectation): DecisionKind {
   if (expectation.decision) return expectation.decision;
   const outcomes = expectation.outcomes ?? [];
-  return decisionFromEvidence({ notice: expectation.notice ?? null, outcomes, decisions: outcomes.length === 0 && expectation.order !== undefined ? ["applied"] : [] });
+  return decisionFromEvidence({ notice: expectation.notice ?? null, outcomes, silentOutcomes: expectation.notice === null ? silenceableOutcomes : [], decisions: outcomes.length === 0 && expectation.order !== undefined ? ["applied"] : [] });
 }
 
 export type ExpectedStages = Readonly<{

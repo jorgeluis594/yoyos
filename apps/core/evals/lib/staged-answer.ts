@@ -61,8 +61,8 @@ function fieldsOf(extraction: StageOutput<"extraction">, resolution: StageOutput
   return { fields, between };
 }
 
-function decisionKindOf(trace: MessageTrace | null, notice: string | null, outcomes: readonly string[]): DecisionKind {
-  return decisionFromEvidence({ notice, outcomes, decisions: trace?.decisions.map(({ decision }) => decision) ?? [] });
+function decisionKindOf(trace: MessageTrace | null, notice: string | null, outcomes: readonly string[], silentOutcomes: readonly string[]): DecisionKind {
+  return decisionFromEvidence({ notice, outcomes, silentOutcomes, decisions: trace?.decisions.map(({ decision }) => decision) ?? [] });
 }
 
 function stageCostsOf(trace: MessageTrace | null): Readonly<Record<string, number>> {
@@ -82,6 +82,8 @@ export type StagedAnswerInput = Readonly<{
   trace: MessageTrace | null;
   expected: ExpectedStages;
   outcomes: readonly string[];
+  /** The kinds of `outcomes` production stored silent; absent when none was. */
+  silentOutcomes?: readonly string[];
   notice: string | null;
   /** The order after the message equals the expected one; null when the case states none. */
   orderMatches: boolean | null;
@@ -105,7 +107,7 @@ export function stagedAnswerOf(input: StagedAnswerInput): StageAnswer {
   const decisions = trace?.decisions ?? [];
   const productId = decisions.find(({ action }) => action.productId !== null)?.action.productId
     ?? primaryOutput(trace, "resolution")?.resolutions.find((resolution) => resolution.kind === "chosen")?.productId ?? null;
-  const decision = decisionKindOf(trace, notice, outcomes);
+  const decision = decisionKindOf(trace, notice, outcomes, input.silentOutcomes ?? []);
   const kinds = decisions.map(({ decision: kind }) => kind);
   const read = extraction ? fieldsOf(extraction, primaryOutput(trace, "resolution"), expected.fields) : null;
   return {

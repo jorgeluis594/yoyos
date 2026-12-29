@@ -32,14 +32,15 @@ export function messageActualOf(applied: AppliedMessage): Readonly<MessageActual
   if (outcome.kind === "skipped") return { outcomes: [], notice: null, noticeProducts: [], order, error: null };
   if (outcome.kind === "already_processed") return { outcomes: ["failed"], notice: "failed", noticeProducts: [], order, error: "ALREADY_PROCESSED" };
   const notice = chooseSellerNotice(outcome.outcomes);
-  return { outcomes: outcome.outcomes.map(({ kind }) => kind as OutcomeKind), notice: notice?.kind ?? null, noticeProducts: noticeProductsOf(notice), order, error: null };
+  const silentOutcomes = outcome.outcomes.flatMap((stored): OutcomeKind[] => (stored.kind === "reader_doubt" || stored.kind === "request_not_allowed") && stored.silent ? [stored.kind] : []);
+  return { outcomes: outcome.outcomes.map(({ kind }) => kind as OutcomeKind), ...(silentOutcomes.length > 0 ? { silentOutcomes } : {}), notice: notice?.kind ?? null, noticeProducts: noticeProductsOf(notice), order, error: null };
 }
 
 const orderFieldNames = ["product", "variant", "quantity", "mentionedPrice"] as const;
 
 /** The staged reader's scoring of one message (lib/staged-answer.ts): the intent, fields, product and decision the reading trace states, against the case. */
 export function stageFactsOf(applied: AppliedMessage, trace: MessageTrace | null, actual: Readonly<MessageActual>, scored: MessageScored, expectation: MessageExpectation, initial: readonly OrderLine[]): StageFacts {
-  const answer = stagedAnswerOf({ trace, expected: expectedStagesOf(expectation), outcomes: actual.outcomes, notice: actual.notice,
+  const answer = stagedAnswerOf({ trace, expected: expectedStagesOf(expectation), outcomes: actual.outcomes, silentOutcomes: actual.silentOutcomes, notice: actual.notice,
     orderMatches: orderFieldNames.every((name) => scored.fields[name] !== false), changedLines: scoredLinesOf(applied.changedLines, expectedOrder(expectation, initial)), latencyMs: applied.latencyMs, productKeyOf: keyOf });
   return scoreStages(expectedStagesOf(expectation), answer);
 }

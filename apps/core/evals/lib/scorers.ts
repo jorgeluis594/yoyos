@@ -26,6 +26,8 @@ export type ActualLine = Readonly<{ product: ProductKey | null; variant: Readonl
 export type MessageActual = Readonly<{
   /** Outcome kinds; empty when the message was skipped, `["failed"]` when the use case returned an error. */
   outcomes: readonly OutcomeKind[];
+  /** The doubts and refused requests stored silent (a chat with no order and no pending); absent when none was. */
+  silentOutcomes?: readonly OutcomeKind[];
   /** The kind of the one notice of the message (`chooseSellerNotice(outcomes)?.kind`); null when the seller gets none. */
   notice: SellerNoticeKind | null;
   /** The products the notice names, as catalog keys (or ids outside the catalog). */

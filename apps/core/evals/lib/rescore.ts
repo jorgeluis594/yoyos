@@ -128,7 +128,7 @@ export function rescoreRecord(record: CaseRecord, context: RescoreContext): Read
   const expectation = expectations[scored.expectationIndex]!;
   const expected = expectedStagesOf(expectation);
   const lines = scoredLinesFor(scored, facts, expectation);
-  const answer = stagedAnswerOf({ trace: traceOf(scored.reading), expected, outcomes: actual.outcomes!, notice: actual.notice ?? null,
+  const answer = stagedAnswerOf({ trace: traceOf(scored.reading), expected, outcomes: actual.outcomes!, silentOutcomes: actual.silentOutcomes, notice: actual.notice ?? null,
     orderMatches: orderFieldNames.every((name) => scored.fields[name] !== false), ...(lines ? { changedLines: lines } : {}), latencyMs: facts.readingMs, productKeyOf: () => null });
   // The product the reader chose cannot be named again (the catalog ids are not stored), and the timings and costs are of the run.
   const computed: StageFacts = { ...scoreStages(expected, answer), resolution: facts.resolution, readingMs: facts.readingMs, queuedMs: facts.queuedMs, stageCostsUsd: facts.stageCostsUsd,
