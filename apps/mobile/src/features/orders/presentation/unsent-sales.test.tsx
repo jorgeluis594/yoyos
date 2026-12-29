@@ -17,6 +17,7 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: async (key: string) => { mockValues.delete(key); },
 }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
+jest.mock("@mobile/composition/account-deletion", () => ({ accountDeletion: {} }));
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1);

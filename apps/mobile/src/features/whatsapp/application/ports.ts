@@ -91,6 +91,8 @@ export type MessageStore = Readonly<{
   clearCoreImageId(id: NativeMessageId): Promise<Result<void, StoreError>>;
   markRejected(sent: SentCopy, code: RejectCode, at: Date): Promise<Result<void, StoreError>>;
   listConversations(companyId: CompanyId): Promise<Result<readonly ConversationSummary[], StoreError>>;
+  /** Whether a message of the company still waits to reach Yoyos, as `unsynced` counts them. */
+  hasUnsynced(companyId: CompanyId): Promise<Result<boolean, StoreError>>;
   listMessages(companyId: CompanyId, chatId: WhatsAppChatId, page: Page): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** The synced message core knows by this id, or null when the phone no longer has it. */
   findByCoreMessageId(companyId: CompanyId, coreMessageId: CoreMessageId): Promise<Result<StoredMessage | null, StoreError>>;

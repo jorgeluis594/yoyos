@@ -7,6 +7,7 @@ import { AccessScreen } from './access-screen';
 const mockList = jest.fn();
 const mockJoin = jest.fn();
 jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: () => mockList(), join: (id: string) => mockJoin(id) } }));
+jest.mock('@mobile/composition/account-deletion', () => ({ accountDeletion: {} }));
 beforeEach(() => { mockList.mockReset(); mockJoin.mockReset(); });
 
 const pending = { status: 'company_required' as const, user: { id: 'u', name: 'Ana', companyId: null }, company: null };

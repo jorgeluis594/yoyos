@@ -110,6 +110,7 @@ jest.mock('@mobile/components/root-stack', () => {
   };
 });
 jest.mock('@mobile/composition/invitations', () => ({ invitations: {} }));
+jest.mock('@mobile/composition/account-deletion', () => ({ accountDeletion: {} }));
 
 const company = '00000000-0000-4000-8000-000000000001';
 const otherCompany = '00000000-0000-4000-8000-000000000002';
@@ -405,12 +406,12 @@ test('the screens are gone before the clean-up starts', async () => {
   expect(mockPhone.events).toEqual(['screens gone', 'clean-up']);
 });
 
-test('a confirmation with a marker that cannot be read clears nothing and keeps the marker', async () => {
+test('a confirmation with a marker that cannot be read ends the session, clears nothing else and asks to uninstall', async () => {
   await usedPhone();
   mockPhone.secure.set(markerKey, '{');
-  expect(await app().clearDeletedAccount(luisDeletion, clearing)).toBeNull();
+  expect(await app().clearDeletedAccount(luisDeletion, clearing)).toMatchObject({ scope: 'membership', companyName: 'Kira Store', cleared: false });
   expect(mockPhone.secure.get(markerKey)).toBe('{');
-  expect(mockPhone.secure.has(cookieKey)).toBe(true);
+  expect(mockPhone.secure.has(cookieKey)).toBe(false);
   expect(await chats()).toEqual(['message-luis']);
 });
 

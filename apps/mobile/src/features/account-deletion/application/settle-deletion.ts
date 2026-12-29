@@ -72,13 +72,21 @@ export function createDeletionSettlement(dependencies: SettleDeletionDependencie
     /**
      * Core confirmed the deletion. Every sign-in removes the marker before its credentials, so the stored one of this
      * account is the proof that nobody signed in since. Without that proof nothing is touched and the answer is null.
+     * A marker that cannot be read ends the session like a sign-out and clears nothing else.
      * `onClearing` resolves once nothing on screen uses what is about to be deleted.
      */
     afterDeletion: (marker: DeletionMarker, onClearing: () => Promise<void>): Promise<DeletionOutcome | null> => exclusive(async () => {
       const stored = await markers.read();
-      if (!stored.success || !stored.data || stored.data.userId !== marker.userId) return null;
+      if (!stored.success) {
+        await onClearing();
+        await dependencies.runSignOutCleanups().catch(() => undefined);
+        await dependencies.clearSession().catch(() => undefined);
+        return { scope: marker.scope, companyName: marker.companyName, cleared: false, remoteLogoutUnconfirmed: false };
+      }
+      if (!stored.data || stored.data.userId !== marker.userId) return null;
       await onClearing();
-      return clear(stored.data);
+      // Core's answer names what was deleted: an account that was already gone is confirmed as an account.
+      return clear({ ...stored.data, scope: marker.scope });
     }),
   };
 }
