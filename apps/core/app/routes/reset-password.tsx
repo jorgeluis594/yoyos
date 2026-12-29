@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { localizedPath } from "@core/app/locale";
+import { keepingOrigin } from "@core/app/auth-origin";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { z } from "zod";
@@ -43,8 +44,8 @@ export default function ResetPassword() {
   }
   return <AuthLayout>
     <AuthLayoutHeader><AuthLayoutTitle>{t("auth.resetTitle")}</AuthLayoutTitle>{(invalidLink || completed) && <AuthLayoutDescription>{invalidLink ? t("auth.invalidResetLink") : t("auth.passwordChanged")}</AuthLayoutDescription>}</AuthLayoutHeader>
-    {invalidLink ? <TextLink asChild><Link to={path("/forgot-password")}>{t("auth.requestAnotherLink")}</Link></TextLink>
-      : completed ? <TextLink asChild><Link to={path("/login")}>{t("common.login")}</Link></TextLink>
+    {invalidLink ? <TextLink asChild><Link to={path(keepingOrigin("/forgot-password", location.search))}>{t("auth.requestAnotherLink")}</Link></TextLink>
+      : completed ? <TextLink asChild><Link to={path(keepingOrigin("/login", location.search))}>{t("common.login")}</Link></TextLink>
       : <form onSubmit={submit} className="flex flex-col gap-4">
         <Field><FieldLabel htmlFor="password">{t("auth.newPassword")}</FieldLabel><PasswordInput id="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} maxLength={128} required /></Field>
         {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}

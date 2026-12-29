@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { localizedPath } from "@core/app/locale";
-import { keepingOrigin } from "@core/app/invitation-origin";
+import { keepingOrigin } from "@core/app/auth-origin";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
