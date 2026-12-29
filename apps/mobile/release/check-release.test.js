@@ -1,4 +1,5 @@
 /** @jest-environment node */
+/* global __dirname, Buffer, expect, test */
 const { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
