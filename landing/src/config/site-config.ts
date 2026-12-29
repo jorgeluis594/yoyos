@@ -11,6 +11,7 @@ export const siteVariableNames = [
   "PUBLIC_PHONE_NUMBER",
   "PUBLIC_PHONE_DISPLAY",
   "PUBLIC_APP_LOGIN_URL",
+  "PUBLIC_ACCOUNT_DELETION_URL",
   "PUBLIC_DEMO_FORM_ACTION",
   "PUBLIC_CONTACT_EMAIL",
   "PUBLIC_TIKTOK_URL",
@@ -34,6 +35,8 @@ export type SiteConfig = Readonly<{
   whatsapp: Readonly<{ number: WhatsappNumber; demoText: string | null }>;
   phone: Readonly<{ number: CallNumber; display: string }>;
   appLoginUrl: string | null;
+  /** The public page of core where an account is deleted; the privacy policy links it. */
+  accountDeletionUrl: string;
   demoForm: DemoFormConfig;
   contactEmail: string | null;
   social: Readonly<{ tiktok: string | null; instagram: string | null }>;
@@ -74,6 +77,7 @@ function createSiteEnvSchema(allowLocalHttp: boolean) {
     PUBLIC_PHONE_NUMBER: z.string().regex(internationalPhonePattern).optional(),
     PUBLIC_PHONE_DISPLAY: z.string().optional(),
     PUBLIC_APP_LOGIN_URL: secureOrLocalUrl.optional(),
+    PUBLIC_ACCOUNT_DELETION_URL: secureOrLocalUrl,
     PUBLIC_DEMO_FORM_ACTION: secureOrLocalUrl.optional(),
     PUBLIC_CONTACT_EMAIL: z.email().optional(),
     PUBLIC_TIKTOK_URL: secureUrl.optional(),
@@ -107,6 +111,7 @@ function buildConfig(env: SiteEnv): SiteConfig {
     whatsapp: { number: env.PUBLIC_WHATSAPP_NUMBER, demoText: env.PUBLIC_WHATSAPP_DEMO_TEXT ?? null },
     phone: { number: callNumber, display: env.PUBLIC_PHONE_DISPLAY ?? callNumber },
     appLoginUrl: env.PUBLIC_APP_LOGIN_URL ?? null,
+    accountDeletionUrl: env.PUBLIC_ACCOUNT_DELETION_URL,
     demoForm: formAction ? { kind: "enabled", action: formAction } : { kind: "disabled" },
     contactEmail: env.PUBLIC_CONTACT_EMAIL ?? null,
     social: { tiktok: env.PUBLIC_TIKTOK_URL ?? null, instagram: env.PUBLIC_INSTAGRAM_URL ?? null },

@@ -48,7 +48,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 | Element | Rule |
 | --- | --- |
-| FAQ | Every entry except 6 is published, as native `<details>` with the question as H3, and every question is written as a real question (never as an objection statement). The number is a stable identifier for analytics, not the position: the page order is the order of the module. Question 6 («¿Qué pasa con mis datos y los de mis clientes?») is a hidden entry without answer: not rendered and not in the JSON-LD. Reason: its answer depends on the app's data policy, while `/privacidad` covers only the landing form. |
+| FAQ | Every entry except 6 is published, as native `<details>` with the question as H3, and every question is written as a real question (never as an objection statement). The number is a stable identifier for analytics, not the position: the page order is the order of the module. Question 6 («¿Qué pasa con mis datos y los de mis clientes?») is a hidden entry without answer: not rendered and not in the JSON-LD. Reason: `/privacidad` now covers the app, but writing and publishing this answer has not been done. |
 | Testimonials (`#testimonios`) | Not rendered while there are no real testimonials with permission. Each testimonial has quote, name, business, category, city and photo, without metrics. |
 | «Ingresar» (header and footer) | Rendered only when `PUBLIC_APP_LOGIN_URL` is set. |
 | Demo form | Rendered only when `PUBLIC_DEMO_FORM_ACTION` is set, together with the separator «o agenda una demo» and every «Agenda una demo» button (hero and pricing). Without it the final CTA keeps only WhatsApp and the call. |
@@ -72,15 +72,16 @@ Pages written for searches, listed in `content/pages/registry.ts`: the free orde
 
 The home is, in order: `#inicio` (hero, the only H1), `#problema`, `#incluye` (the five pillars as H3 cards with one line each), `#catalogo` (presented as part of Pedidos), `#testimonios` (hidden), `#precio` (one receipt, no monthly/annual switch), `#preguntas` and `#demo` (final CTA with the form as H3). The navigation anchors are `#catalogo`, `#precio` and `#preguntas`.
 
-The hero has one primary call to action, «Escríbenos por WhatsApp»; the call link (and «Agenda una demo» when the form is enabled) are quiet text links. Its scene is a phone drawn in HTML and CSS with the app's colors, showing illustrative figures of a week (sold, paid, to deliver), with the packed-box photo behind it and the five pillars on a paper slip below. The phone screen is an illustration, not a capture of the app. `/privacidad` has its own H1 and its twelve numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
+The hero has one primary call to action, «Escríbenos por WhatsApp»; the call link (and «Agenda una demo» when the form is enabled) are quiet text links. Its scene is a phone drawn in HTML and CSS with the app's colors, showing illustrative figures of a week (sold, paid, to deliver), with the packed-box photo behind it and the five pillars on a paper slip below. The phone screen is an illustration, not a capture of the app. `/privacidad` has its own H1 and its fifteen numbered sections as H2; `/terminos` has its own H1 and eleven numbered sections as H2. Every page has exactly one H1 and no skipped heading level.
 
 ## Privacy policy
 
-`/privacidad` holds the privacy policy (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS) for the demo form, the instant forms of TikTok ads, the numbers left by TikTok direct message and the sales conversations on TikTok and WhatsApp. It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
+`/privacidad` holds the privacy policy (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS) for the demo form, the instant forms of TikTok ads, the numbers left by TikTok direct message, the sales conversations on TikTok and WhatsApp, and the Yoyos app, Android and web. It is the policy Google Play asks for ([Google Play](google-play.md)), and the app links it. It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
 
-- The party responsible is a natural person without RUC. Name, address and privacy email live in `landing/src/content/legal-owner.ts`, shared with `/terminos`; they do not depend on `PUBLIC_CONTACT_EMAIL`. The WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
+- The party responsible is a natural person without RUC. Name and address live in `landing/src/content/legal-owner.ts`, shared with `/terminos`, and the privacy email in `shared/privacy-contact.ts`, shared also with the deletion page of core; they do not depend on `PUBLIC_CONTACT_EMAIL`. The WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
 - The policy does not state a registration of the personal data bank with the ANPD; add its name and code only once it exists.
-- The processors and countries in section 6 describe the deployment (Twenty on a Hetzner server in the United States, Cloudflare); update them when it changes.
+- Sections 11 to 13 describe the app: what it processes and for how long, who receives it, and how an account or a business is deleted, with a link to the deletion page (`PUBLIC_ACCOUNT_DELETION_URL`). They state only what the code does and what has been confirmed: a change to a data flow, a retention time or a provider of the app updates them, and the Data safety answers of [Google Play](google-play.md) with them.
+- The processors and countries in section 6 describe the deployment (Twenty on a Hetzner server in the United States, Cloudflare; the app on a Contabo server in the United States); update them when it changes.
 - Any change to the policy text changes `consent_text_version` of the demo form.
 - Choosing an analytics tool that uses cookies requires a consent notice and an update of section 10 («Cookies y analítica») of the policy.
 
@@ -90,11 +91,11 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 
 - Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims (gratis hasta 50 pedidos al mes, then «S/ 50 al mes + IGV» monthly, no commission per order); no free trial and no unpublished feature is mentioned.
 - Name, address and email come from `legal-owner.ts`. «Última actualización» carries the date the current text was published; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
-- It links `/privacidad` for the web, the TikTok forms and the sales conversations, and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
+- It links `/privacidad` for the web, the TikTok forms, the sales conversations and the app.
 
 ## Configuration
 
-Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. Public values that are not secrets can be committed in `landing/.env.production`; the build variables of the host win over it. No phone number or site domain is written in source code, except the privacy email of the legal pages (`legal-owner.ts`).
+Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. Public values that are not secrets can be committed in `landing/.env.production`; the build variables of the host win over it. No phone number or site domain is written in source code, except the privacy email (`shared/privacy-contact.ts`).
 
 | Variable | Required | When empty | Rule and use |
 | --- | --- | --- | --- |
@@ -105,6 +106,7 @@ Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once
 | `PUBLIC_PHONE_NUMBER` | No | `+` and the WhatsApp number | International format (`internationalPhonePattern` of `shared/phone.ts`) for the `tel:` link and the JSON-LD `telephone`. |
 | `PUBLIC_PHONE_DISPLAY` | No | The call number as is | Number shown on the page, in `/privacidad`, in `/terminos` and in the «Llámanos» aria-label. |
 | `PUBLIC_APP_LOGIN_URL` | No | «Ingresar» hidden | App login link. |
+| `PUBLIC_ACCOUNT_DELETION_URL` | Yes | — | Public page of the app where an account is deleted; `/privacidad` links it. Same URL rule as `PUBLIC_APP_LOGIN_URL`. |
 | `PUBLIC_DEMO_FORM_ACTION` | No | Form hidden (see visibility rules) | URL that receives the demo form `POST`. |
 | `PUBLIC_CONTACT_EMAIL` | No | Hidden | Footer, form notice and JSON-LD `email`. |
 | `PUBLIC_TIKTOK_URL`, `PUBLIC_INSTAGRAM_URL` | No | Hidden | `https` URLs for the footer and JSON-LD `sameAs`. |
@@ -139,7 +141,7 @@ The «Agenda una demo» form and the endpoint that creates the lead in the CRM (
 | `rubro` | Required: `ropa`, `zapatillas`, `joyeria_accesorios`, `mascotas`, `cosmeticos` or `otro`. |
 | `contacto_preferido` | Required: `whatsapp` (checked by default) or `llamada`. |
 | `consentimiento` | Required checkbox, unchecked by default, value `acepto`; absent means no consent. |
-| `consent_text_version` | Hidden, `privacidad-v2-2026-12`; changes when the privacy text changes. |
+| `consent_text_version` | Hidden, `privacidad-v3-2026-12`; changes when the privacy text changes. |
 | `website` | Honeypot, kept off-screen (not `display: none`), must be empty. If filled, the endpoint creates no lead and still answers success. |
 | Consent time | Recorded by the endpoint at reception with the server clock; the form sends no timestamp. |
 | Success | `303 See Other` to `{landing URL}/?demo=ok#demo-ok-whatsapp` or `#demo-ok-llamada`, matching `contacto_preferido`. |
@@ -177,7 +179,7 @@ Events have fixed names and props. No event or log carries the name, phone, free
 | Astro, `output: 'static'`, `trailingSlash: 'never'`, `build.format: 'file'`, inlined stylesheets | Fast, indexable static pages; `file` format gives `/privacidad` without slash, matching the canonical. |
 | No React or other UI framework, no islands | The pages have no interactive state that needs one. |
 | Zero client JavaScript by default; only two optional modules: the demo form enhancement (when the form is enabled) and the analytics listener (when analytics is enabled) | Performance budget and a page that works without scripts. The mobile menu and the FAQ use native `<details>`; the form outcome uses `:target`. |
-| Shared code through the `@shared` alias (`shared/result.ts`, `shared/phone.ts`), also `@docs` for the tokens | Reuse without installing `shared`: both files import nothing. |
+| Shared code through the `@shared` alias (`shared/result.ts`, `shared/phone.ts`, `shared/privacy-contact.ts`), also `@docs` for the tokens | Reuse without installing `shared`: these files import nothing. |
 | One token adapter (`landing/src/styles/design-theme.ts`) builds CSS custom properties from `docs/design-tokens.json`; light theme only: the landing has no dark mode (founder decision, 2026-10-21) | Single source of brand values; token values are never copied into CSS. |
 | Landing-only tokens (display and headline typography roles, spacing 64/96, pill radius, 1200 max width) added to the shared token file | Same token file and documentation rule as the apps; no existing key changed. |
 | Inter Variable from the lockfile-pinned `@fontsource-variable/inter`, latin `wght` file only, `font-display: swap`, preloaded, with a metric-adjusted local fallback | Same package as core; Astro's fonts API downloads from a remote CDN instead. The fallback avoids layout shift on swap. |

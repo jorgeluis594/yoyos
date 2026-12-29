@@ -9,6 +9,7 @@ export const phoneDisplay = "+51 912 345 678";
 const required = {
   PUBLIC_SITE_URL: siteUrl,
   PUBLIC_WHATSAPP_NUMBER: whatsappNumber,
+  PUBLIC_ACCOUNT_DELETION_URL: "https://app.example.test/delete-account",
 };
 
 /** Every variable is set explicitly, so the builds do not depend on a local .env file. */
