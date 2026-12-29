@@ -1,4 +1,4 @@
-import { createNoticeStore, type SecureValueStorage } from "./push-registration-store";
+import { createNoticeStore, eraseNoticeRegistration, type SecureValueStorage } from "./push-registration-store";
 
 function memoryStorage(): SecureValueStorage {
   const values = new Map<string, string>();
@@ -51,4 +51,8 @@ test("keeps the latest 50 opened taps, two quick ones included, and ignores inva
     await storage.setItemAsync("yoyos_notice_handled", raw);
     expect(await store.readHandledResponses()).toEqual([]);
   }
+});
+
+test("erasing the registration reports a failure", async () => {
+  await expect(eraseNoticeRegistration({ deleteItemAsync: async () => { throw new Error("locked"); } })).rejects.toThrow("locked");
 });

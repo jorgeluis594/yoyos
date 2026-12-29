@@ -1,7 +1,7 @@
 import * as Notifications from "expo-notifications";
-import { createExpoNotificationsGateway } from "./expo-notifications-gateway";
+import { createExpoNotificationsGateway, dismissShownNotices } from "./expo-notifications-gateway";
 
-jest.mock("expo-notifications", () => ({ addPushTokenListener: jest.fn() }));
+jest.mock("expo-notifications", () => ({ addPushTokenListener: jest.fn(), dismissAllNotificationsAsync: jest.fn() }));
 
 const addPushTokenListener = jest.mocked(Notifications.addPushTokenListener);
 
@@ -36,4 +36,10 @@ describe("push token changes", () => {
     unsubscribe();
     expect(remove).toHaveBeenCalledTimes(1);
   });
+});
+
+test("dismissing the notices for a deletion reports a failure", async () => {
+  jest.mocked(Notifications.dismissAllNotificationsAsync).mockRejectedValue(new Error("no"));
+  await expect(dismissShownNotices()).rejects.toThrow("no");
+  await expect(createExpoNotificationsGateway().dismissAll()).resolves.toBeUndefined();
 });

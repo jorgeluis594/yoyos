@@ -20,7 +20,7 @@ test("the requests and answers take the scope and a password of 1 to 128 charact
     assert(!deleteAccountRequestSchema.safeParse(body).success);
   assert.deepEqual(deleteAccountResponseSchema.parse({ deleted: "membership" }), { deleted: "membership" });
   assert(checkAccountDeletionRequestSchema.safeParse({ userId: "opaque-user" }).success);
-  for (const userId of ["", "x".repeat(129)]) assert(!checkAccountDeletionRequestSchema.safeParse({ userId }).success);
+  for (const userId of ["", "x".repeat(129), "a\0b"]) assert(!checkAccountDeletionRequestSchema.safeParse({ userId }).success);
   assert.deepEqual(checkAccountDeletionResponseSchema.parse({ exists: false }), { exists: false });
 });
 

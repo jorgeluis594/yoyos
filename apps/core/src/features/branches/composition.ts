@@ -13,7 +13,7 @@ import { listPlaces } from "@core/src/features/branches/application/list-places"
 import { createBranch, updateBranch, type BranchEdit, type BranchInput, type SaveBranchDependencies } from "@core/src/features/branches/application/save-branch";
 import type { Branch } from "@core/src/features/branches/domain/branch";
 import * as repository from "@core/src/features/branches/infrastructure/branch-repository";
-import { listBranchSellerIds, readTeamPlaces, replaceAssignments, type AssignedPlaces } from "@core/src/features/branches/infrastructure/assignment-repository";
+import { listBranchSellerIds, readTeamPlaces, removeAssignments, replaceAssignments, type AssignedPlaces } from "@core/src/features/branches/infrastructure/assignment-repository";
 import { productsWarehouses } from "@core/src/features/products/warehouses-composition";
 import { findMainBranch, findMainBranchWarehouseId, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
 import { readPlaces } from "@core/src/features/branches/infrastructure/workplaces-repository";
@@ -135,5 +135,6 @@ export const branches = {
   /** For «Equipo», which owns the changes of a person: both join its transaction. */
   readTeamPlaces,
   replaceAssignments,
+  removeAssignments,
   createMainPlaces: async (companyId: CompanyId) => (await createMainPlacesOf(companyId)).result,
 };

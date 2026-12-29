@@ -56,6 +56,11 @@ export interface WhatsAppClient {
   connect(): Promise<Result<void, WhatsAppError>>;
   disconnect(): Promise<Result<void, WhatsAppError>>;
   logout(): Promise<Result<void, WhatsAppError>>;
+  /**
+   * Deletes the session, inbox, images and keys kept on the phone, asking nothing of WhatsApp. `MODULE_UNAVAILABLE` when
+   * this build cannot (iOS). The client needs `initialize` again afterwards.
+   */
+  deleteLocalData(): Promise<Result<void, WhatsAppError>>;
   /** Oldest entries first. `limit` and array sizes outside 1..100 are `INVALID_INPUT` without a native call. */
   readInbox(limit: number): Promise<Result<readonly InboxEntry[], WhatsAppError>>;
   deleteInboxEntries(sequences: readonly number[]): Promise<Result<void, WhatsAppError>>;

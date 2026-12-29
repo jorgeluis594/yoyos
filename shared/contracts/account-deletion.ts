@@ -23,7 +23,8 @@ export const deleteAccountRequestSchema = z.object({ password: z.string().min(1)
 export const deleteAccountResponseSchema = z.object({ deleted: deletionScopeSchema }).readonly();
 
 /** `POST /api/account-deletion/check`, without a session: whether the account still exists, by id. */
-export const checkAccountDeletionRequestSchema = z.object({ userId: z.string().min(1).max(128) }).readonly();
+// PostgreSQL text cannot hold a NUL character.
+export const checkAccountDeletionRequestSchema = z.object({ userId: z.string().min(1).max(128).refine((value) => !value.includes("\0")) }).readonly();
 export const checkAccountDeletionResponseSchema = z.object({ exists: z.boolean() }).readonly();
 
 /** The HTTP status of each refusal of these routes. */

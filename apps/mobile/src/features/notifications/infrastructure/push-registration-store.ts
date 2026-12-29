@@ -50,3 +50,6 @@ export function createNoticeStore(storage: SecureValueStorage): NoticeStore {
     },
   };
 }
+
+/** Deletes the last registration. Unlike the store's `clearRegistration`, a failure is not hidden. */
+export const eraseNoticeRegistration = (storage: Pick<SecureValueStorage, "deleteItemAsync">): Promise<void> => storage.deleteItemAsync(registrationKey);

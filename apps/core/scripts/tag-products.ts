@@ -16,7 +16,7 @@ export async function tagProducts() {
     let published = 0;
     // Company has FORCE RLS for core_app, so companies are found through their users (auth tables have no RLS).
     // Complete by invariant: only a company user creates products, so a company without users has nothing to tag.
-    const users = await systemPrisma.user.findMany({ where: { companyId: { not: null } }, select: { companyId: true }, distinct: ["companyId"] });
+    const users = await systemPrisma.user.findMany({ where: { companyId: { not: null }, deletedAt: null }, select: { companyId: true }, distinct: ["companyId"] });
     for (const { companyId: id } of users) {
       const companyId = id as CompanyId;
       await withTenantIsolation(companyId, async () => {

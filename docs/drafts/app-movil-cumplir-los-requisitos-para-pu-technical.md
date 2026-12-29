@@ -192,7 +192,7 @@ export type PersonName = Readonly<{ kind: "known"; name: string } | { kind: "del
 | `CHECK user_deleted_is_empty` | With `deletedAt`: `name = ''`, `image IS NULL`, `companyAccessActive = false` and `companyId IS NOT NULL` |
 | `Company.deletionRequestedAt` | `timestamptz NULL`, with a partial index for the marked ones |
 
-Adding a nullable column rewrites nothing. The erased row's email is `deleted-<id>@deleted.invalid`: the column is unique and required, and `.invalid` can never receive mail.
+Adding a nullable column rewrites nothing. The erased row's email is `deleted-<random uuid>@deleted.invalid`: the column is unique and required, and `.invalid` can never receive mail. It is random so that nobody can register it beforehand and make the deletion fail on the unique column.
 
 **Migration `add_company_deletion_functions`** (T2)
 
@@ -316,6 +316,7 @@ If any step failed, the screen adds «No pudimos borrar los datos de este teléf
 | After that attempt, whatever its result | Remove the marker, and only then send the credentials | The same |
 
 - **A marker that cannot be read** (secure storage fails, or its content is not valid) never clears anything, because nobody knows whose it is. The app starts as if there were none, and the next sign-in removes it without clearing and goes on. Removing does not need to read or decrypt it, so a damaged value locks nobody out. The old data may stay on the phone, as when the clean-up gives up.
+  - If it becomes unreadable between sending the request and core's confirmation, the account is already deleted: the app ends its session as in a normal sign-out, clears nothing else and shows the confirmation with the sentence of a failed step, «No pudimos borrar los datos de este teléfono. Desinstala la app para quitarlos.» (decided by the coordinator during implementation). If the marker `sent` could not be written, the request is not sent and nothing is deleted.
 - If the marker cannot be removed either, that sign-in stops with the existing secure storage error, and each new attempt tries again. This blocks nothing that would have worked: the session is saved in the same storage. A session and a foreign marker can therefore never coexist.
 - Sign-in and clean-up share one queue: a sign-in waits for a clean-up in progress, and no clean-up starts once credentials are being sent.
 - The cost of giving up at sign-in is that old data may stay on the phone, encrypted and out of view, which the message already warned about. Losing an active account's data would be worse.
@@ -353,7 +354,7 @@ The native change alters the fingerprint, so it needs a new APK, as the product 
 
 Deleting the account of a person with a business, one transaction in the company's tenant (`lockTimeoutMs` 2000, `statementTimeoutMs` 8000, timeout 10000):
 
-1. Lock the `Company` row with `lockCompany`. It is missing or already marked: `ACCOUNT_NOT_FOUND`. The lock also holds back new sales, which number themselves on that row, so everything that needs no lock happens before.
+1. Lock the `Company` row with `lockCompany`: `FOR UPDATE` when the requested scope is `company`, because step 6 changes a unique key of the row and a sale in flight would deadlock with a weaker lock taken first; `FOR NO KEY UPDATE`, as in team changes, when it is `membership`. It is missing or already marked: `ACCOUNT_NOT_FOUND`. The lock also holds back new sales, which number themselves on that row, so everything that needs no lock happens before.
 2. Read the members without `deletedAt`; the person is not there: `ACCOUNT_NOT_FOUND`.
 3. Compute `deletionScopeOf`; it differs from `input.scope`: `DELETION_SCOPE_CHANGED`, with nothing written.
 4. `eraseAccounts` for the person or, with `company`, for every member. It takes `FOR UPDATE` on their rows in id order; deletes `session`, `account`, `verification` (by email and by user id), `PushDevice`, `AccountSignup`, their `oauthRefreshToken`, `oauthAccessToken` and `oauthConsent`, `AssistantConnection` and their branch and warehouse assignments; then empties the row and sets `deletedAt`. It never deletes an `oauthClient`, which is an assistant's registration and could serve other people: if one names the person, `userId` is cleared.
@@ -426,6 +427,8 @@ Never logged: names, emails, passwords, subdomains, file keys.
 
 - `test("a seller who deletes their account loses the session and the store keeps orders, totals and stock")`
 - `test("no table keeps the name or email of a deleted person")`
+- `test("an address registered beforehand never stops a deletion")`
+- `test("a new customer's order in flight finishes and then the business is deleted")`
 - `test("orders, movements, discounts, expenses, open and closed shifts and a reprinted ticket show the deleted account")`
 - `test("the same email registers again and gets an empty account")`
 - `test("deleting the business ends every member's session and closes the catalog and its checkout links")`
