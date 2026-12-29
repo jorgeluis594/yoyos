@@ -14,8 +14,14 @@ export type LockedCompany = Readonly<{ name: string; closing: boolean }>;
 /** One transaction in the company's tenant: a failed result rolls everything back. */
 export type TeamTransaction = <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | Unavailable>>;
 
+/**
+ * `team_changes` lets the business's sales go on. `closing` waits for them and holds new ones: the deletion of a business
+ * changes a unique key of `Company`, and taking the weaker lock first would deadlock with a sale in flight.
+ */
+export type CompanyLock = "team_changes" | "closing";
+
 export type ActorDependencies = Readonly<{
-  lockCompany: (companyId: CompanyId) => Promise<Result<LockedCompany | null, Unavailable>>;
+  lockCompany: (companyId: CompanyId, lock?: CompanyLock) => Promise<Result<LockedCompany | null, Unavailable>>;
   findMembers: (companyId: CompanyId) => Promise<Result<readonly Member[], Unavailable>>;
 }>;
 

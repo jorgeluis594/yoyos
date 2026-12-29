@@ -222,8 +222,9 @@ A person deletes their own account with their password; nobody deletes another's
 
 | Topic | Decision and reason |
 | --- | --- |
-| Emptied account | The `user` row keeps id, company, role, dates and `deletedAt`, because orders, stock and register reference it. Its email becomes `deleted-<id>@deleted.invalid`, so the real one can register again |
+| Emptied account | The `user` row keeps id, company, role, dates and `deletedAt`, because orders, stock and register reference it. Its email becomes `deleted-<random uuid>@deleted.invalid`, so the real one can register again and nobody can take the new one beforehand |
 | What goes with it | Sessions (an open one answers `401` on its next request), sign-ins, password resets, push devices, assistant connections and their tokens, branches and warehouses. An assistant's registration (`oauthClient`) stays without naming the person, because it can serve others |
+| Lock | Deleting a business takes `FOR UPDATE` on `Company` from the start: it waits for sales in flight and holds new ones until the commit. The other scopes lock like a team change |
 | Deleted people | They are in no list or check of the team, and neither is their access |
 | Attempts | 10 per person in 15 minutes (`ACCOUNT_DELETION_ATTEMPTS`), in the web process memory |
 

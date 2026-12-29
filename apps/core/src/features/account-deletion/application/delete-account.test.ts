@@ -39,6 +39,7 @@ test("the only active administrator erases every account and closes the business
   expect(result).toEqual(ok({ deleted: "company", companyId, accounts: 2 }));
   expect(deps.eraseAccounts).toHaveBeenCalledWith(companyId, ["rosa", "luis"], new Date("2026-12-28T12:00:00Z"));
   expect(deps.closeCompany).toHaveBeenCalled();
+  expect(deps.lockCompany).toHaveBeenCalledWith(companyId, "closing");
   expect(deps.removePersonName).not.toHaveBeenCalled();
 });
 

@@ -32,7 +32,7 @@ const scopeChanged = () => refuse("DELETION_SCOPE_CHANGED", "What the deletion c
 function deleteFromCompany(companyId: CompanyId, scope: DeletionScope, userId: UserId, deps: DeleteAccountDependencies):
   Promise<Result<DeletedAccount, DeleteAccountError>> {
   return deps.transaction(companyId, async (): Promise<Result<DeletedAccount, DeleteAccountError>> => {
-    const company = await deps.lockCompany(companyId);
+    const company = await deps.lockCompany(companyId, scope === "company" ? "closing" : "team_changes");
     if (!company.success) return company;
     if (!company.data || company.data.closing) return accountNotFound();
     const members = await deps.findMembers(companyId);

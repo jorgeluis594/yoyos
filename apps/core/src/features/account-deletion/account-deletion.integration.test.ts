@@ -130,7 +130,7 @@ test("a seller who deletes their account loses the session and the store keeps o
   expect(await answer(await call("/api/me", luis.cookie))).toEqual([401, "UNAUTHENTICATED"]);
   expect((await signIn(luis.email)).status).toBe(401);
   expect(await orderAndStock(id, orderId, variantId)).toEqual(before);
-  expect(await row(luis)).toMatchObject({ name: "", email: `deleted-${luis.userId}@deleted.invalid`, image: null, companyId: id, companyRole: "seller", companyAccessActive: false, deletedAt: expect.any(Date) });
+  expect(await row(luis)).toMatchObject({ name: "", email: expect.stringMatching(/^deleted-[0-9a-f-]{36}@deleted\.invalid$/), image: null, companyId: id, companyRole: "seller", companyAccessActive: false, deletedAt: expect.any(Date) });
   expect((await userRepository.findUser(luis.userId))).toEqual({ success: true, data: null });
   expect(await userRepository.isCompanyUser(luis.userId, id)).toEqual({ success: true, data: false });
 });
@@ -187,6 +187,38 @@ test("deleting the business ends every member's session and closes the catalog a
   expect(await inTenant(id, () => prisma.teamInvitation.count())).toBe(0);
   expect(await resolve()).toEqual([]);
   expect(await statusOnHost(host, `/api/buyer/orders/${orderId}/payment`)).toBe(404);
+});
+
+test("an address registered beforehand never stops a deletion", async () => {
+  const id = await company();
+  const rosa = await member(id, "Rosa", "admin");
+  // An account signup's id is lowercase, as the addresses Better Auth stores are; its own mixed-case ids would not collide.
+  const sellerId = randomUUID();
+  people.push(sellerId);
+  await systemPrisma.user.create({ data: { id: sellerId, name: "Luis", email: `gone-${sellerId}@example.test`, emailVerified: true, companyId: id, companyRole: "seller" } });
+  const taken = `deleted-${sellerId}@deleted.invalid`;
+  expect((await call("/api/auth/sign-up/email", "", { name: "Someone", email: taken, password })).status).toBe(200);
+  people.push((await systemPrisma.user.findUniqueOrThrow({ where: { email: taken } })).id);
+  expect((await remove(rosa, "company")).status).toBe(200);
+  expect((await systemPrisma.user.findUniqueOrThrow({ where: { id: sellerId } })).deletedAt).not.toBeNull();
+});
+
+test("a new customer's order in flight finishes and then the business is deleted", async () => {
+  const id = await company();
+  const rosa = await member(id, "Rosa", "admin");
+  await inTenant(id, () => prisma.company.update({ where: { id }, data: { catalogSubdomain: `kira-${randomUUID().slice(0, 8)}`, catalogPublished: true } }));
+  const deleted = await admin(async (client) => {
+    // As the first order of a chat's new customer: the customer references the company before the order takes its number.
+    await client.query("BEGIN");
+    await client.query(`INSERT INTO "Customer" ("id", "companyId", "createdAt", "name") VALUES ($1::uuid, $2::uuid, now(), 'Ana')`, [randomUUID(), id]);
+    const sent = remove(rosa, "company");
+    await expect.poll(async () => (await client.query(`SELECT pg_stat_clear_snapshot(), count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].waiting,
+      { interval: 20, timeout: 1500 }).toBe(1);
+    await client.query(`UPDATE "Company" SET "nextOrderNumber" = "nextOrderNumber" + 1 WHERE "id" = $1::uuid`, [id]);
+    await client.query("COMMIT");
+    return sent;
+  });
+  expect(deleted.status).toBe(200);
 });
 
 test("two last administrators confirming at once delete one account and refuse the other", async () => {

@@ -50,7 +50,8 @@ export async function eraseAccounts(actor: Actor, companyId: CompanyId, userIds:
     const unassigned = await branches.removeAssignments(companyId, userIds);
     if (!unassigned.success) return unassigned;
     stage = "rows";
-    await prisma.$executeRaw(Prisma.sql`UPDATE "user" SET "name" = '', "email" = 'deleted-' || "id" || '@deleted.invalid', "emailVerified" = false, "image" = NULL,
+    // Random, not the id: an address known beforehand could be registered first and break the unique email for good.
+    await prisma.$executeRaw(Prisma.sql`UPDATE "user" SET "name" = '', "email" = 'deleted-' || gen_random_uuid() || '@deleted.invalid', "emailVerified" = false, "image" = NULL,
       "companyAccessActive" = false, "deletedAt" = ${at}, "updatedAt" = ${at} WHERE "id" = ANY(${ids}) AND "companyId" = ${companyId}::uuid`);
     return ok(null);
   } catch (cause) { return failure(actor, stage, cause); }
