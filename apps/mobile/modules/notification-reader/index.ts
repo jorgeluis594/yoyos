@@ -84,6 +84,8 @@ const nothing = z.undefined().or(z.null()).transform(() => undefined);
 const idsInput = z.array(z.string().min(1));
 
 export const notificationReader = {
+  /** False on iPhone and in an Android build compiled without the module. */
+  isAvailable: () => Platform.OS === "android" && requireOptionalNativeModule("NotificationReader") !== null,
   configure(config: z.input<typeof configInput>) {
     const parsed = configInput.safeParse(config);
     if (!parsed.success) return Promise.resolve(failure("INVALID_INPUT", "Invalid notification reader configuration"));
