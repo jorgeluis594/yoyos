@@ -45,6 +45,8 @@ describe("indexing modes", () => {
       expect(urls.sort()).toEqual(
         [
           `${siteUrl}/`,
+          `${siteUrl}/blog`,
+          `${siteUrl}/blog/por-que-tiktok-bloquea-tu-live`,
           `${siteUrl}/boleta-electronica-celular`,
           `${siteUrl}/eliminar-cuenta`,
           `${siteUrl}/enviar-por-shalom-y-olva`,

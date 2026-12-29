@@ -2,41 +2,56 @@
 import CtaLink from "@landing/src/components/cta-link.astro";
 import WhatsappIcon from "@landing/src/components/whatsapp-icon.astro";
 import { siteConfig } from "@landing/src/config/site";
-import { contentPath, publishedPages, type ContentPage } from "@landing/src/content/pages/registry";
 import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import { ctaLabels, pageSeo } from "@landing/src/content/site";
 import BaseLayout from "@landing/src/layouts/base-layout.astro";
 import { whatsappUrl } from "@landing/src/lib/contact";
-import { buildContentStructuredData } from "@landing/src/lib/json-ld";
-import type { PageSeo } from "@landing/src/lib/seo";
+import type { JsonLdGraph } from "@landing/src/lib/json-ld";
+import type { PagePath, PageSeo } from "@landing/src/lib/seo";
 
-type Props = Readonly<{ page: ContentPage }>;
+type Link = Readonly<{ label: string; href: PagePath; summary: string }>;
 
-const { page } = Astro.props;
+type Props = Readonly<{
+  path: PagePath;
+  title: string;
+  description: string;
+  heading: string;
+  /** Breadcrumb steps between the home page and this one. */
+  parents?: readonly Readonly<{ label: string; href: PagePath }>[];
+  label: string;
+  dateLine?: string;
+  draft?: boolean;
+  related: readonly Link[];
+  structuredData: JsonLdGraph;
+}>;
+
+const { path, title, description, heading, parents = [], label, dateLine, draft = false, related, structuredData } = Astro.props;
 const seo: PageSeo = {
-  path: contentPath(page),
-  title: page.title,
-  description: page.description,
-  socialTitle: page.title,
-  twitterTitle: page.title,
-  twitterDescription: page.description,
+  path,
+  title,
+  description,
+  socialTitle: title,
+  twitterTitle: title,
+  twitterDescription: description,
   image: pageSeo.home.image,
-  indexable: page.status === "published",
+  indexable: !draft,
 };
-const related = publishedPages.filter((other) => other.slug !== page.slug);
 ---
 
-<BaseLayout seo={seo} structuredData={buildContentStructuredData(siteConfig, page)}>
+<BaseLayout seo={seo} structuredData={structuredData}>
   <article class="section reader">
     <nav class="breadcrumbs" aria-label={contentTexts.breadcrumbLabel}>
       <ol>
         <li><a href="/">{contentTexts.home}</a></li>
-        <li aria-current="page">{page.label}</li>
+        {parents.map((parent) => (
+          <li><a href={parent.href}>{parent.label}</a></li>
+        ))}
+        <li aria-current="page">{label}</li>
       </ol>
     </nav>
-    {page.status === "draft" && <p class="draft">{contentTexts.draft}</p>}
-    <h1>{page.heading}</h1>
-    <p class="reviewed">{contentTexts.reviewed(page.updatedOn)}</p>
+    {draft && <p class="draft">{contentTexts.draft}</p>}
+    <h1>{heading}</h1>
+    {dateLine && <p class="reviewed">{dateLine}</p>}
     <div class="prose">
       <slot />
     </div>
@@ -55,7 +70,7 @@ const related = publishedPages.filter((other) => other.slug !== page.slug);
         <h2>{contentTexts.related}</h2>
         <ul>
           {related.map((other) => (
-            <li><a href={contentPath(other)}>{other.label}</a>: {other.summary}</li>
+            <li><a href={other.href}>{other.label}</a>: {other.summary}</li>
           ))}
         </ul>
       </nav>

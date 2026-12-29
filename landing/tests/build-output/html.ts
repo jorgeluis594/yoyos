@@ -12,6 +12,8 @@ export const pages = [
   "plantilla-control-de-pedidos.html",
   "enviar-por-shalom-y-olva.html",
   "boleta-electronica-celular.html",
+  "blog.html",
+  "blog/por-que-tiktok-bloquea-tu-live.html",
   "404.html",
 ] as const;
 export type PageFile = (typeof pages)[number];
