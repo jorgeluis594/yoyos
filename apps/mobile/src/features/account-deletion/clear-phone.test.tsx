@@ -96,6 +96,8 @@ jest.mock('@mobile/composition/notice-opener', () => ({ NoticeOpener: () => null
 // The ready tree stands for the screen that confirms the deletion, which asks the access to clear the phone.
 jest.mock('@mobile/components/root-stack', () => {
   const { Pressable } = jest.requireActual('react-native');
+  // The provider of this registry: `requireActual` would give another context.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { useAccess } = require('@/features/users/presentation/access-provider');
   return function RootStack() {
     const { clearDeletedAccount } = useAccess();

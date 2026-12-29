@@ -141,7 +141,7 @@ export function AccessProvider({ operations, children }: { operations: Operation
   useEffect(() => {
     if (!marker) return;
     void operations.clearDeletedAccount?.(marker).then((outcome) => {
-      if (outcome) show({ status: 'account_deleted', outcome });
+      show(outcome ? { status: 'account_deleted', outcome } : { status: 'signed_out' });
     });
   }, [marker, operations]);
   const clearDeletedAccount: AccessContextValue['clearDeletedAccount'] = (deleted) => {
