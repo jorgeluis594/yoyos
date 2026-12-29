@@ -13,7 +13,7 @@ import { Input } from "@mobile/components/ui/input";
 import { cashRegister } from "@mobile/features/cash-register/composition";
 import type { CloseOutcome } from "../application/register-operations";
 import { amountOf, differenceOf } from "../domain/amount";
-import { differenceText, money } from "./format";
+import { differenceText, money, personNameText } from "./format";
 import { Notice } from "./notice";
 import { useRegisterFlow } from "./register-flow";
 import { RegisterTopBar } from "./top-bar";
@@ -69,7 +69,7 @@ export default function CloseScreen() {
         setDone(true);
         return;
       case "closed_by_other":
-        flow.setNotice(outcome.name ? t("cashRegister.closedByOther", { name: outcome.name }) : t("cashRegister.closedMeanwhile"));
+        flow.setNotice(outcome.name === null ? t("cashRegister.closedMeanwhile") : t("cashRegister.closedByOther", { name: personNameText(t, outcome.name) }));
         setDone(true);
         return;
       case "branch_lost":

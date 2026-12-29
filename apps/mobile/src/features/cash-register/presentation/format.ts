@@ -10,6 +10,9 @@ export const timeOf = (iso: string, language: string) => new Date(iso).toLocaleT
 export const dayOf = (iso: string, language: string) => new Date(iso).toLocaleDateString(locale(language), { day: "numeric", month: "short", year: "numeric", timeZone: salesTimeZone });
 export const momentOf = (iso: string, language: string) => `${dayOf(iso, language)}, ${timeOf(iso, language)}`;
 
+/** Core sends an empty name for a deleted account. */
+export const personNameText = (t: TFunction, name: string) => name === "" ? t("cashRegister.deletedAccount") : name;
+
 export function isToday(iso: string): boolean {
   const day = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: salesTimeZone });
   return day(new Date(iso)) === day(new Date());

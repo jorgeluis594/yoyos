@@ -8,7 +8,7 @@ import { ThemedView } from "@mobile/components/themed-view";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { cashRegister } from "@mobile/features/cash-register/composition";
 import type { ClosedShift } from "../domain/register";
-import { momentOf } from "./format";
+import { momentOf, personNameText } from "./format";
 import { ShiftSummaryView } from "./shift-summary";
 import { RegisterTopBar } from "./top-bar";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -40,7 +40,7 @@ export default function ShiftScreen() {
         : view.status === "failed" ? <ScreenState status="error" title={t("cashRegister.loadError")} onRetry={() => void read()} />
         : view.status === "not_found" ? <ScreenState status="empty" title={t("cashRegister.shifts.notFound")} />
         : <>
-          <ThemedText type="small" themeColor="textSecondary">{`${t("cashRegister.openedBy", { name: view.shift.openedByName, date: momentOf(view.shift.openedAt, i18n.language) })} · ${t("cashRegister.closedBy", { name: view.shift.closedByName, date: momentOf(view.shift.closedAt, i18n.language) })}`}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">{`${t("cashRegister.openedBy", { name: personNameText(t, view.shift.openedByName), date: momentOf(view.shift.openedAt, i18n.language) })} · ${t("cashRegister.closedBy", { name: personNameText(t, view.shift.closedByName), date: momentOf(view.shift.closedAt, i18n.language) })}`}</ThemedText>
           <ShiftSummaryView summary={view.shift.summary} closing={view.shift} />
         </>}
     </ScrollView>

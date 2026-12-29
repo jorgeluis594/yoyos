@@ -15,7 +15,7 @@ import { SaleBranchLine } from "@mobile/features/branches/sale-ui-composition";
 import { useAccess, useCan } from "@mobile/features/users/ui-composition";
 import type { Expense } from "../domain/register";
 import { ExpenseSheet } from "./expense-sheet";
-import { dayOf, isToday, momentOf, money, timeOf } from "./format";
+import { dayOf, isToday, momentOf, money, personNameText, timeOf } from "./format";
 import { Notice } from "./notice";
 import { useRegisterFlow } from "./register-flow";
 import { ShiftSummaryView } from "./shift-summary";
@@ -129,12 +129,12 @@ function BranchRegister({ branch, fromSaleBranchId }: { branch: ReturnType<typeo
       </>;
       case "open": return <>
         <ThemedText type="small" themeColor="textSecondary">{isToday(view.shift.openedAt)
-          ? t("cashRegister.openedToday", { name: view.shift.openedByName, time: timeOf(view.shift.openedAt, i18n.language) })
-          : t("cashRegister.openedOn", { name: view.shift.openedByName, date: dayOf(view.shift.openedAt, i18n.language), time: timeOf(view.shift.openedAt, i18n.language) })}</ThemedText>
+          ? t("cashRegister.openedToday", { name: personNameText(t, view.shift.openedByName), time: timeOf(view.shift.openedAt, i18n.language) })
+          : t("cashRegister.openedOn", { name: personNameText(t, view.shift.openedByName), date: dayOf(view.shift.openedAt, i18n.language), time: timeOf(view.shift.openedAt, i18n.language) })}</ThemedText>
         <ShiftSummaryView summary={view.summary} askAdmin={!canVoid} voiding={voiding} onVoid={canVoid ? voidExpense : undefined} />
       </>;
       case "final": return <>
-        <ThemedText type="small" themeColor="textSecondary">{`${t("cashRegister.openedBy", { name: view.shift.openedByName, date: momentOf(view.shift.openedAt, i18n.language) })} · ${t("cashRegister.closedBy", { name: view.shift.closedByName, date: momentOf(view.shift.closedAt, i18n.language) })}`}</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">{`${t("cashRegister.openedBy", { name: personNameText(t, view.shift.openedByName), date: momentOf(view.shift.openedAt, i18n.language) })} · ${t("cashRegister.closedBy", { name: personNameText(t, view.shift.closedByName), date: momentOf(view.shift.closedAt, i18n.language) })}`}</ThemedText>
         <ShiftSummaryView summary={view.shift.summary} closing={view.shift} />
       </>;
     }

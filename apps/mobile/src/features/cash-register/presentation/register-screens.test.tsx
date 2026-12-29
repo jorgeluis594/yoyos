@@ -138,6 +138,20 @@ test("earlier shifts load twenty more and are only for who may void", async () =
   expect(screen.queryByRole("button", { name: "Cargar más" })).toBeNull();
 });
 
+test("a shift of a deleted account says so wherever its name shows", async () => {
+  mockRegister.readRegister.mockResolvedValue(ok({ ...open, shift: { ...open.shift, openedByName: "" },
+    summary: { ...summary, bySeller: [{ userId: "gone", name: "", salesCount: 1, amount: money(10) }] } }));
+  mockRegister.closeRegister.mockResolvedValue({ status: "closed_by_other", name: "" });
+  renderRegister();
+  await go("/cash-register");
+  expect(screen.getByText(/^Abri.* Cuenta eliminada/)).toBeTruthy();
+  expect(screen.getByText("Cuenta eliminada")).toBeTruthy();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Cerrar caja" })); });
+  await act(async () => { fireEvent.changeText(screen.getByLabelText("Efectivo contado"), "174"); });
+  await act(async () => { fireEvent.press(screen.getAllByRole("button", { name: "Cerrar caja" }).at(-1)!); });
+  expect(screen.getByText("Cuenta eliminada ya cerró la caja.")).toBeTruthy();
+});
+
 const deferred = <T,>() => {
   let resolve: (value: T) => void = () => {};
   const promise = new Promise<T>((settle) => { resolve = settle; });

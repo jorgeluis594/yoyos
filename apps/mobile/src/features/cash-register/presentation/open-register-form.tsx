@@ -7,7 +7,7 @@ import { Field, FieldError, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { cashRegister } from "@mobile/features/cash-register/composition";
 import { amountOf } from "../domain/amount";
-import { money, timeOf } from "./format";
+import { money, personNameText, timeOf } from "./format";
 import { Notice } from "./notice";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -46,7 +46,7 @@ export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onBra
     switch (outcome.status) {
       case "opened": onOpened(); return;
       case "already_open": {
-        const text = t("cashRegister.open.alreadyOpen", { name: outcome.openedByName, time: timeOf(outcome.openedAt, i18n.language), amount: money(outcome.openingAmount, i18n.language) });
+        const text = t("cashRegister.open.alreadyOpen", { name: personNameText(t, outcome.openedByName), time: timeOf(outcome.openedAt, i18n.language), amount: money(outcome.openingAmount, i18n.language) });
         setSaid({ kind: "already_open", text });
         onAlreadyOpen?.(text);
         return;

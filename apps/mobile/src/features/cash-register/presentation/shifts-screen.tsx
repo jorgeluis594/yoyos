@@ -14,7 +14,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { cashRegister } from "@mobile/features/cash-register/composition";
 import { useWorkplaces } from "@mobile/features/branches/ui-composition";
 import type { ShiftListItem } from "../domain/register";
-import { differenceText, momentOf, money } from "./format";
+import { differenceText, momentOf, money, personNameText } from "./format";
 import { RegisterTopBar } from "./top-bar";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -95,8 +95,8 @@ export default function ShiftsScreen() {
         style={({ pressed }) => [styles.row, { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement, borderColor: theme.border }]}>
         <View style={styles.text}>
           {branches.length > 0 ? <ThemedText type="smallBold">{item.branch.name}</ThemedText> : null}
-          {who(t("cashRegister.shifts.opening"), item.openedAt, item.openedByName)}
-          {who(t("cashRegister.shifts.closing"), item.closedAt, item.closedByName)}
+          {who(t("cashRegister.shifts.opening"), item.openedAt, personNameText(t, item.openedByName))}
+          {who(t("cashRegister.shifts.closing"), item.closedAt, personNameText(t, item.closedByName))}
           <ThemedText type="small" themeColor="textSecondary">{differenceText(t, item.difference, i18n.language)}</ThemedText>
         </View>
         <View style={styles.amounts}>

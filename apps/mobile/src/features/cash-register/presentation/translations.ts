@@ -4,7 +4,7 @@ export const translations = {
       title: "Caja", loading: "Cargando la caja", loadError: "No pudimos cargar la caja.", retry: "Reintentar",
       openedToday: "Abierta por {{name}} hoy a las {{time}}", openedOn: "Abierta por {{name}} el {{date}} a las {{time}}",
       openAgain: "Abrir caja", closedShift: "Turno cerrado", openedBy: "Abrió {{name}}, {{date}}", closedBy: "Cerró {{name}}, {{date}}",
-      earlierShifts: "Turnos anteriores", closedByOther: "{{name}} ya cerró la caja.", closedMeanwhile: "La caja ya se cerró.",
+      earlierShifts: "Turnos anteriores", closedByOther: "{{name}} ya cerró la caja.", deletedAccount: "Cuenta eliminada", closedMeanwhile: "La caja ya se cerró.",
       notSent: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se guardó. Verificando…",
       unverified: "No sabemos si se guardó.", verify: "Verificar de nuevo", invalidAmount: "Escribe un importe de 0 o más, con hasta 2 decimales.",
       open: {
@@ -45,7 +45,7 @@ export const translations = {
       title: "Caixa", loading: "Carregando o caixa", loadError: "Não foi possível carregar o caixa.", retry: "Tentar novamente",
       openedToday: "Aberto por {{name}} hoje às {{time}}", openedOn: "Aberto por {{name}} em {{date}} às {{time}}",
       openAgain: "Abrir caixa", closedShift: "Turno fechado", openedBy: "Abriu {{name}}, {{date}}", closedBy: "Fechou {{name}}, {{date}}",
-      earlierShifts: "Turnos anteriores", closedByOther: "{{name}} já fechou o caixa.", closedMeanwhile: "O caixa já foi fechado.",
+      earlierShifts: "Turnos anteriores", closedByOther: "{{name}} já fechou o caixa.", deletedAccount: "Conta excluída", closedMeanwhile: "O caixa já foi fechado.",
       notSent: "Não foi possível salvar. Verifique sua conexão e tente novamente.", inDoubt: "Não sabemos se foi salvo. Verificando…",
       unverified: "Não sabemos se foi salvo.", verify: "Verificar novamente", invalidAmount: "Digite um valor de 0 ou mais, com até 2 casas decimais.",
       open: {

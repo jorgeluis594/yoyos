@@ -6,7 +6,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
 import type { Expense, ShiftSummary } from "../domain/register";
-import { differenceText, momentOf, money } from "./format";
+import { differenceText, momentOf, money, personNameText } from "./format";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
@@ -69,10 +69,10 @@ export function ShiftSummaryView({ summary, closing, onVoid, voiding = false, as
           <View style={styles.line}>
             <View style={styles.term}>
               <ThemedText type="smallBold">{expense.motive}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">{t("cashRegister.summary.recordedBy", { date: momentOf(expense.recordedAt, i18n.language), name: expense.recordedByName })}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">{t("cashRegister.summary.recordedBy", { date: momentOf(expense.recordedAt, i18n.language), name: personNameText(t, expense.recordedByName) })}</ThemedText>
               {expense.voided ? <>
                 <ThemedText type="smallBold">{t("cashRegister.summary.voided")}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">{t("cashRegister.summary.voidedBy", { name: expense.voided.byName, date: momentOf(expense.voided.at, i18n.language) })}</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">{t("cashRegister.summary.voidedBy", { name: personNameText(t, expense.voided.byName), date: momentOf(expense.voided.at, i18n.language) })}</ThemedText>
               </> : null}
             </View>
             <ThemedText type="small" themeColor={expense.voided ? "textSecondary" : "text"} style={[styles.amount, expense.voided ? styles.struck : null]}>{amount(expense.amount)}</ThemedText>
@@ -85,7 +85,7 @@ export function ShiftSummaryView({ summary, closing, onVoid, voiding = false, as
     </Block>
     <Block title={t("cashRegister.summary.bySeller")}>
       {summary.bySeller.length === 0 ? <Empty>{t("cashRegister.summary.noSales")}</Empty> : summary.bySeller.map((seller) =>
-        <Line key={seller.userId} term={seller.name} note={t("cashRegister.summary.sellerSales", { count: seller.salesCount })} value={amount(seller.amount)} />)}
+        <Line key={seller.userId} term={personNameText(t, seller.name)} note={t("cashRegister.summary.sellerSales", { count: seller.salesCount })} value={amount(seller.amount)} />)}
     </Block>
   </View>;
 }
