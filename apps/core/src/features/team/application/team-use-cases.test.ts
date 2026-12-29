@@ -16,7 +16,7 @@ function dependencies(overrides: Partial<InvitePersonDependencies> = {}) {
   const invitation: Invitation = { id: "i1" as InvitationId, email: "ana@gmail.com" as InvitationEmail, role: "seller", branchIds: ["main"], warehouseIds: [], expiresAt: new Date("2026-12-29T15:00:00Z"), sentAt: now };
   return {
     transaction: (_companyId, work) => work(),
-    lockCompany: vi.fn(async () => ok({ name: "Kira Store" })),
+    lockCompany: vi.fn(async () => ok({ name: "Kira Store", closing: false })),
     findMembers: vi.fn(async () => ok([rosa] as readonly Member[])),
     saveInvitation: vi.fn(async () => ok(invitation)),
     readPlaces: vi.fn(async () => ok({ catalog, assignments: new Map() })),
@@ -72,7 +72,7 @@ const eva: Member = { id: "eva" as UserId, name: "Eva", email: "eva@example.test
 function accessDependencies(stored = { branchIds: ["main"], warehouseIds: [] as string[] }) {
   return {
     transaction: (_companyId, work) => work(),
-    lockCompany: vi.fn(async () => ok({ name: "Kira Store" })),
+    lockCompany: vi.fn(async () => ok({ name: "Kira Store", closing: false })),
     findMembers: vi.fn(async () => ok([rosa, eva] as readonly Member[])),
     saveMember: vi.fn(async () => ok(null)),
     endAccountConnections: vi.fn(async () => ok([])),

@@ -210,6 +210,32 @@ The app keeps a sale made without connection or whose answer was lost, and sends
 
 **Accepted limit:** a phone that never learned of the deactivation (no connection, app not opened) sends its sale by itself after reactivation and can repeat one registered by hand. It is infrequent and the deactivation dialog asks to send pending sales first. An administrator corrects it by cancelling the repeated order while pending, voiding its payment and fixing stock by hand if needed.
 
+## Account deletion
+
+A person deletes their own account with their password; nobody deletes another's. What it covers follows from who else is there, and is computed again under the company's lock: a person who was shown one case and no longer is in it deletes nothing (`DELETION_SCOPE_CHANGED`).
+
+| Scope | Who | What happens at once |
+| --- | --- | --- |
+| `account` | No business | The account is deleted whole |
+| `membership` | Anyone in a business except its only active administrator, deactivated people included | The account is emptied and the business continues |
+| `company` | The only active administrator, whoever created the business | Every account of the business is emptied, deactivated ones included; pending invitations go, the catalog goes offline, its subdomain is free and the company is marked with `deletionRequestedAt` |
+
+| Topic | Decision and reason |
+| --- | --- |
+| Emptied account | The `user` row keeps id, company, role, dates and `deletedAt`, because orders, stock and register reference it. Its email becomes `deleted-<random uuid>@deleted.invalid`, so the real one can register again and nobody can take the new one beforehand |
+| What goes with it | Sessions (an open one answers `401` on its next request), sign-ins, password resets, push devices, assistant connections and their tokens, branches and warehouses. An assistant's registration (`oauthClient`) stays without naming the person, because it can serve others |
+| Lock | Deleting a business takes `FOR UPDATE` on `Company` from the start: it waits for sales in flight and holds new ones until the commit. The other scopes lock like a team change |
+| Deleted people | They are in no list or check of the team, and neither is their access |
+| Attempts | 10 per person in 15 minutes (`ACCOUNT_DELETION_ATTEMPTS`), in the web process memory |
+
+| Route (`/api`) | Who | Answers |
+| --- | --- | --- |
+| `GET account-deletion` | Any person with a verified email, with or without business, deactivated included | The scope and what to warn about |
+| `POST account-deletion` | The same | `{ deleted }`; refusals in `shared/contracts/account-deletion.ts` |
+| `POST account-deletion/check` | No session | Whether the account with that id still exists, for a client that lost the answer. 30 per minute per IP |
+
+Logs: `account_deleted`, `account_deletion_refused` and `account_deletion_failed`, with ids only.
+
 ## Business features
 
 The list of features is closed and declared in code (`business-features/domain/feature.ts`). A feature is off for every business until Yoyos switches it on; no screen and no request can do it, and a business cannot read another's. Off means not shown, its actions refused and nothing run for it in the background; its data stays and returns when switched on. Without a person (public catalog, webhooks, workers) only the feature counts.
@@ -244,5 +270,6 @@ The team repositories use the tenant client, so reads and writes of `user` (a ta
 - The daily invitation limit lives in the web process memory: it starts again on each deploy and multiplies with more instances. It only guards against abuse. Rejected: counting it in the database, a table and a write per email.
 - The sale document routes and the store appearance's catalog cards refuse with the page guards, not with the data routes' `403 PERMISSION_DENIED`. Both roles issue documents today and the cards fall back to samples; a role without the permission would read a generic failure instead of the notice.
 - An account with a business, or deactivated in one, joins another business only with a different email.
-- Deleting a company with linked people fails a database check: the foreign key clears `companyId` but not the role.
+- Deleting a `Company` row with linked people fails a database check: the foreign key clears `companyId` but not the role.
+- A sale with a manual discount that read a person's name just before they deleted their account keeps it in that discount.
 - Not offered: a history of access changes, team management in the app, moving an account between businesses.

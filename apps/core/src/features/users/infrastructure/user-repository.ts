@@ -6,7 +6,7 @@ import type { AccessLoadError } from "@core/src/features/users/application/load-
 export const userRepository = {
   async findUser(userId: string) {
     try {
-      return ok(await systemPrisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, emailVerified: true, companyId: true, companyRole: true, companyAccessActive: true } }));
+      return ok(await systemPrisma.user.findUnique({ where: { id: userId, deletedAt: null }, select: { id: true, name: true, emailVerified: true, companyId: true, companyRole: true, companyAccessActive: true } }));
     } catch (cause) {
       log.error({ event: "unable_to_load_authenticated_user", err: cause }, "unable_to_load_authenticated_user");
       return err<AccessLoadError>({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to load user" });
@@ -15,7 +15,7 @@ export const userRepository = {
   /** The user table has no company isolation: the filter by `companyId` is what keeps another company's person out. */
   async isCompanyUser(userId: string, companyId: string) {
     try {
-      return ok((await systemPrisma.user.count({ where: { id: userId, companyId } })) > 0);
+      return ok((await systemPrisma.user.count({ where: { id: userId, companyId, deletedAt: null } })) > 0);
     } catch (cause) {
       log.error({ event: "unable_to_check_company_user", err: cause }, "unable_to_check_company_user");
       return err<AccessLoadError>({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to load user" });
