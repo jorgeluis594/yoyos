@@ -530,7 +530,7 @@ Not fewer: joining T1 with T6 or T3 with T7 passes 1,500 lines, and T0 and T4 sh
 **Acceptance criteria:**
 1. An existing user and company keep their data, with both columns empty.
 2. The database refuses a row with `deletedAt` that keeps a name or an active access.
-3. The contract accepts the three previews and refuses one that mixes fields of two cases.
+3. The contract accepts the three previews, refuses one that lacks the fields of its case, and ignores fields it does not know, so an installed app keeps working when core adds one (changed by the coordinator after the review of T0).
 4. Every error of §8 passes the shared error schema, `ACCOUNT_NOT_FOUND` included.
 
 **Files:** modifies `apps/core/prisma/schema.prisma`, `shared/contracts/registration.ts`; creates `apps/core/prisma/migrations/<ts>_add_account_deletion/migration.sql`, `shared/contracts/account-deletion.ts`; pattern to follow: `shared/contracts/team.ts`.
