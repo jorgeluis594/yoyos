@@ -32,9 +32,13 @@ test("a person opens the public page, signs in, deletes the business and reads t
 
     // Rosa forgot her password: the email's link and signing in bring her back to the page.
     await page.getByRole("link", { name: "¿Olvidaste tu contraseña?" }).click();
+    await page.waitForURL("**/forgot-password?from=account-deletion");
+    // Before the page is interactive the browser would submit the form by itself and ask for nothing.
+    await page.waitForLoadState("networkidle");
     await page.getByLabel("Correo electrónico").fill(email);
+    const requested = page.waitForResponse((answer) => answer.url().includes("/api/auth/request-password-reset"));
     await page.getByRole("button", { name: "Enviar enlace" }).click();
-    await browserExpect(page.getByRole("button", { name: "Enviar enlace" })).toBeEnabled();
+    expect((await requested).status()).toBe(200);
     await page.goto(await emailLink(email, "/reset-password"));
     await page.getByLabel("Nueva contraseña", { exact: true }).fill(newPassword);
     await page.getByRole("button", { name: "Cambiar contraseña" }).click();

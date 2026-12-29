@@ -138,9 +138,7 @@ function Confirm({ preview, error, pending, onDelete, onSwitchAccount }: {
       <p className={`${text} font-semibold break-words`}>{t("deleteAccount.account", { email: preview.email })}</p>
       <p className={text}>{t("deleteAccount.notYours")} <Button type="button" variant="link" className="min-h-touch p-0" disabled={pending} onClick={onSwitchAccount}>{t("deleteAccount.signOut")}</Button></p>
     </div>
-    <div aria-live="polite" className="flex flex-col gap-3">
-      {error === "changed" && <Alert variant="destructive" role="alert"><AlertDescription>{t("deleteAccount.changed")}</AlertDescription></Alert>}
-    </div>
+    {error === "changed" && <Alert variant="destructive" role="alert"><AlertDescription>{t("deleteAccount.changed")}</AlertDescription></Alert>}
     <Consequences preview={preview} />
     <form onSubmit={submit} className="flex flex-col gap-4">
       <Field>
