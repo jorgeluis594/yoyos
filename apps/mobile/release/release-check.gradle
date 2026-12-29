@@ -1,0 +1,41 @@
+// Applied to the generated android/app/build.gradle by plugins/with-release-check.js. A release build checks
+// the permissions, backup and native libraries it is about to package, and writes no APK or bundle if one fails.
+abstract class CheckReleaseRequirements extends DefaultTask {
+    @InputFile abstract RegularFileProperty getManifest()
+    @InputDirectory abstract DirectoryProperty getLibraries()
+    @Internal abstract ConfigurableFileCollection getDeliverables()
+    @Internal abstract RegularFileProperty getScript()
+    @javax.inject.Inject abstract ExecOperations getExecOperations()
+    @javax.inject.Inject abstract FileSystemOperations getFileSystemOperations()
+
+    @TaskAction
+    void check() {
+        def result = execOperations.exec {
+            commandLine 'node', script.get().asFile, '--manifest', manifest.get().asFile, '--libs', libraries.get().asFile
+            ignoreExitValue = true
+        }
+        if (result.exitValue != 0) {
+            // A file left by an earlier build must not pass for this one.
+            fileSystemOperations.delete { delete deliverables }
+            throw new GradleException('The release does not meet its requirements, see "release check:" above and docs/app-updates.md')
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
+    // An applied script does not see the Android plugin's classes by name.
+    def artifact = { name ->
+        variant.getClass().classLoader.loadClass("com.android.build.api.artifact.SingleArtifact\$${name}").getField('INSTANCE').get(null)
+    }
+    def suffix = variant.name.capitalize()
+    def check = tasks.register("check${suffix}Requirements", CheckReleaseRequirements) {
+        manifest.set(variant.artifacts.get(artifact('MERGED_MANIFEST')))
+        libraries.set(variant.artifacts.get(artifact('MERGED_NATIVE_LIBS')))
+        script.set(new File(rootDir, '../release/check-release.js'))
+        deliverables.from(layout.buildDirectory.dir("outputs/apk/${variant.name}"), layout.buildDirectory.dir("outputs/bundle/${variant.name}"))
+    }
+    // packageRelease writes the APK; packageReleaseBundle comes before the signed bundle that Play receives.
+    tasks.configureEach { task ->
+        if (task.name == "package${suffix}" || task.name == "package${suffix}Bundle") task.dependsOn(check)
+    }
+}
