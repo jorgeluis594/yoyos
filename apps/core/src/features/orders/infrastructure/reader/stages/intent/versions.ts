@@ -22,6 +22,8 @@ const intentV2 = (maxChars: number): StageVersion<ReadingInput, IntentReading> =
   const v1 = intentV1(maxChars);
   return {
     ...v1, version: "intent-v2", instructions: intentInstructionsV2, jsonSchema: intentJsonSchemaV2,
+    // An order of many lines lists its words in saleWords besides its requests.
+    maxOutputTokens: 3000,
     renderInput: (input) => renderIntentInput(input, maxChars, true),
     parse: parseIntentAnswerV2,
     insteadFor: (input) => (canBeNotSales(input) ? null : v1),

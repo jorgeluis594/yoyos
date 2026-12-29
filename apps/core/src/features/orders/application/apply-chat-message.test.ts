@@ -479,6 +479,14 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification, readiness: "no_indexed_products" as CatalogSearchReadiness }).run())).toMatchObject({ noticeDue: false });
   });
 
+  test("still adds the product of a captioned photo when the store vocabulary read breaks", async () => {
+    const h = harness({ message: photoMessage({ caption: "dame la gorra" }), identification: visual(productCap), script: { intent: requestsOf(intent("R1", "add", "la gorra")) },
+      overrides: { findTagVocabulary: async () => { throw new Error("pool closed"); } } });
+
+    expect((await h.run()).success).toBe(true);
+    expect(h.identifyInputs).toEqual([expect.objectContaining({ vocabulary: { entries: [], timedOut: false } })]);
+  });
+
   test("reads the store vocabulary once for a captioned photo and shares it with the cascade", async () => {
     const vocabulary: TagVocabulary = { entries: [{ id: "cat" as never, kind: "category", label: "Ropa", attribute: null }], timedOut: false };
     const h = harness({ message: photoMessage({ caption: "dame la gorra" }), identification: visual(productCap), vocabulary, recent: [productPolo], script: { intent: requestsOf(intent("R1", "add", "la gorra")) } });
@@ -886,7 +894,7 @@ describe("applyChatMessage: persistence", () => {
 });
 
 describe("applyChatMessage: founder decision 5", () => {
-  const intentJson = { saleWords: [], outcome: "requests", noIntentReason: null, language: "es", addresses: [], requests: [{ kind: "add", quote: { message: "current", text: "el polo M" } }] };
+  const intentJson = { outcome: "requests", noIntentReason: null, language: "es", addresses: [], requests: [{ kind: "add", quote: { message: "current", text: "el polo M" } }] };
   const extractionJson = { requests: [{ request: "R1", target: { kind: "named", ref: null, named: { message: "current", text: "el polo" }, basis: null },
     values: [{ attribute: null, value: { message: "current", text: "M" } }], quantity: null, price: null, changeVerb: null, tags: [] }] };
   const resolutionJson = { results: [{ request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "Talla", value: "M", quote: "M" }] }] };

@@ -20,7 +20,7 @@ message_created ─▶ apply-chat-message (ordered per chat, 85 s attempt deadli
 ─▶ after commit: trace and masked texts (best effort), chat_message_processed when a notice is due
 ```
 
-On a captioned photo the intent stage starts concurrently with the photo cascade, as soon as the vocabulary both use is read, because intent reads only the message kind and the caption.
+On a captioned photo the intent stage starts concurrently with the photo cascade, as soon as the vocabulary both use is read, because intent does not need what the cascade finds in the photo.
 
 ## Decisions
 

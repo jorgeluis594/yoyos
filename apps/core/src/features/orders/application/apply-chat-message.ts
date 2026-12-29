@@ -493,9 +493,15 @@ const noVocabulary: TagVocabulary = { entries: [], timedOut: false };
 
 /** The store's tags for the cascade and the caption's reading; a failed read leaves them empty, like a timeout. */
 async function readVocabulary(message: ChatSourceMessage, deps: ApplyChatMessageDependencies): Promise<TagVocabulary> {
-  const read = await deps.findTagVocabulary();
-  if (read.success) return read.data;
-  log.warn({ event: "reader_tag_vocabulary_unavailable", companyId: message.companyId, messageId: message.id, errorCode: read.error.code }, "reader_tag_vocabulary_unavailable");
+  const ids = { event: "reader_tag_vocabulary_unavailable", companyId: message.companyId, messageId: message.id };
+  try {
+    const read = await deps.findTagVocabulary();
+    if (read.success) return read.data;
+    log.warn({ ...ids, errorCode: read.error.code }, ids.event);
+  } catch (cause) {
+    // It runs while the image is read, when nothing awaits it yet: a rejection would be unhandled.
+    log.warn({ ...ids, err: cause }, ids.event);
+  }
   return noVocabulary;
 }
 
@@ -511,7 +517,7 @@ async function readRecentProducts(message: ChatSourceMessage, deps: ApplyChatMes
 async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date): Promise<Result<Staged, RunFailure>> {
   const caption = hasReadableText(message.caption) && deps.stages ? message.caption : null;
   const readable = caption !== null && caption.length <= deps.limits.maxReaderTextChars;
-  // A captioned photo reads its intent while the cascade runs: intent reads only the message kind, the caption and what the shop sells.
+  // A captioned photo reads its intent while the cascade runs: intent does not need what the cascade finds in the photo.
   const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto);
   if (!context.success) return context;
   const vocabularyRead = readVocabulary(message, deps);
