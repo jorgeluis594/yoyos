@@ -24,6 +24,8 @@ export type NoIntentReason = "greeting" | "thanks" | "question" | "payment_repor
 export type IntentReading =
   | Readonly<{ kind: "requests"; requests: readonly RequestIntent[]; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
+  /** The message belongs to a conversation that is not about buying from the shop: it is silent, and stored apart from `no_intent`. */
+  | Readonly<{ kind: "not_sales"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "unsure"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>;
 export type RequestIntent = Readonly<{ id: RequestRef; kind: RequestKind; quote: Quote }>;
 /** Only for messages marked unmasked. */
@@ -97,6 +99,6 @@ export type ReadingInput = Readonly<{
   photo: Readonly<{ productId: ProductId | null }> | null;
   /** The currency of the shop's prices (from the company's country); the extraction names it to the model so that a price in it counts as the order's. */
   currency?: Currency;
-  /** The tags of the store's offered products, absent when empty. The extraction lists it to the model as refs T1...; the parser maps the refs back to ids. */
+  /** The tags of the store's offered products, absent when empty. The intent reads its categories as what the shop sells; the extraction lists it to the model as refs T1..., which the parser maps back to ids. */
   tagVocabulary?: readonly TagVocabularyEntry[];
 }>;

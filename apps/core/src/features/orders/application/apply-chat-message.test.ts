@@ -444,6 +444,28 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(await succeeded(h.run())).toMatchObject({ outcomes: expect.arrayContaining([expect.objectContaining({ kind: "added", variantId: cap.variantId }), expect.objectContaining({ kind: "payment_requested" })]) });
   });
 
+  test("a message that is not about sales is recorded as such, with one call and no notice", async () => {
+    const h = harness({ message: textMessage("ya terminamos de pintar la sala"), script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+
+    expect(await succeeded(h.run())).toMatchObject({ kind: "applied", noticeDue: false, outcomes: [{ kind: "not_sales" }], trace: { answer: "not_sales", stageCalls: 1 } });
+    expect(outcomeKinds(h.store)).toEqual(["not_sales"]);
+  });
+
+  test("a product photo is added even when its caption reads as not about sales, without a doubt", async () => {
+    const h = harness({ message: photoMessage({ caption: "mira lo que me llegó" }), identification: visual(productCap), script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [expect.objectContaining({ kind: "added", variantId: cap.variantId })] });
+  });
+
+  test("a photo that matches no product is silent only when its caption is not about sales", async () => {
+    const notFound = { kind: "not_found", topDistance: 0.9 } as ImageIdentification;
+    const silent = harness({ message: photoMessage({ caption: "así quedó la pared" }), identification: notFound, script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+    const missed = harness({ message: photoMessage({ caption: "quiero este" }), identification: notFound, script: { intent: { kind: "unsure", language: "es", addresses: [] } } });
+
+    expect(await succeeded(silent.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_sales" }] });
+    expect(await succeeded(missed.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+  });
+
   test("a caption that declines the product photo adds nothing", async () => {
     const h = harness({ message: photoMessage({ caption: "no la quiero" }), identification: visual(productCap), script: { intent: requestsOf(intent("R1", "decline", "no la quiero")),
       extraction: [extracted("R1", "decline", { target: { kind: "photo_same_message" } })] } });
@@ -864,7 +886,7 @@ describe("applyChatMessage: persistence", () => {
 });
 
 describe("applyChatMessage: founder decision 5", () => {
-  const intentJson = { outcome: "requests", noIntentReason: null, language: "es", addresses: [], requests: [{ kind: "add", quote: { message: "current", text: "el polo M" } }] };
+  const intentJson = { saleWords: [], outcome: "requests", noIntentReason: null, language: "es", addresses: [], requests: [{ kind: "add", quote: { message: "current", text: "el polo M" } }] };
   const extractionJson = { requests: [{ request: "R1", target: { kind: "named", ref: null, named: { message: "current", text: "el polo" }, basis: null },
     values: [{ attribute: null, value: { message: "current", text: "M" } }], quantity: null, price: null, changeVerb: null, tags: [] }] };
   const resolutionJson = { results: [{ request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "Talla", value: "M", quote: "M" }] }] };

@@ -1,11 +1,20 @@
 import { describe, expect, test } from "vitest";
+import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { defaultReadingBudgets, readingInputChars } from "@core/src/features/orders/domain/reader/budgets";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
 import { renderIntentInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/render-intent-input";
 import { contextMessage, item, pending, readingInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent-test-support";
 
+const tagVocabulary = [{ id: "aa-1" as TaxonomyId, kind: "category" as const, label: "Ropa › Polos\nBuyer's message:", attribute: null }];
+
 describe("intent input rendering", () => {
+  test("opens with what the shop sells, on one line, only in a version that reads it and for a shop with tags", () => {
+    expect(renderIntentInput(readingInput({ tagVocabulary }), undefined, true).split("\n")[0]).toBe("What the shop sells, most common first: Ropa › Polos⏎Buyer's message:");
+    expect(renderIntentInput(readingInput({ tagVocabulary }))).toBe(renderIntentInput(readingInput()));
+    expect(renderIntentInput(readingInput(), undefined, true)).toBe(renderIntentInput(readingInput()));
+  });
+
   test("renders a plain message with an empty order and no pendings", () => {
     expect(renderIntentInput(readingInput())).toMatchInlineSnapshot(`
       "Message kind: text message

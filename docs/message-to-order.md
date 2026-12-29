@@ -184,6 +184,7 @@ Changes to a pending carry no money, so they are low risk; a pending cannot hold
 | Removing the only item | The item stays; the outcome is `only_item_kept` and the seller decides whether to cancel. | The chat never cancels or closes an order. |
 | Product not sellable | An add, a pending completion or a variant change to a product deactivated, archived, hidden or deleted reports `product_not_available` («Producto no disponible») with a reason, `not_sold` or `hidden`, decided when the message is read. | The product left the catalog. The reason picks a true text for the seller (see [Notices](#notices)). |
 | No purchase intent | Greetings, thanks, questions about stock, price, sizes, delivery or payment methods, addresses, payment reports and receipts, and declining a product that is not in the order change nothing and send no notice, when the reader reads them as such without doubt. | — |
+| Not about sales | The buyer's message belongs to another matter: nothing changes, nothing is searched, no notice, and the outcome is `not_sales`. See [Conversations that are not about sales](#conversations-that-are-not-about-sales). | The seller uses the same chat for family, other businesses and errands. |
 | Payment request | «¿cómo te pago?», «pásame el link» are urgent, not silent. So is a question of whether the buyer can pay in some way, or where to send the payment. Only a general question about which methods or cards the shop accepts is silent. A product named with a price and nothing else is an add; when the order already has that variant, the price is the line's mentioned price, not another unit. | A buyer ready to pay is a sale. |
 | «Confirmo» | A confirmation after the seller listed the order («confirmo así nomás») is «listo». | A confirmation read as small talk leaves the buyer waiting. |
 | Intent that cannot be told | When the intent stage cannot say whether the message asks something of the order, nothing changes and the outcome is `reader_doubt` («Revisa el chat»). The same holds for a single request of the message the reader could not read (its quote is not in the message, or no extracted request answers it): that request reports `reader_doubt` and the rest still applies. | No message is lost silently. |
@@ -278,6 +279,24 @@ When there is no open order, the reason decides what a message does:
 
 Item requests resolve against the target as it was before the message: «agrega una gorra y quita el polo» after a closed order creates the new order with the gorra and reports `order_closed` for the removal. Reason: the removal refers to the order the buyer was looking at.
 
+### Conversations that are not about sales
+
+The seller's WhatsApp also carries talk with relatives, suppliers or customers of another business. The intent stage tells it apart, in the same model call, with a short idea of what the shop sells (its product categories) and the recent messages of both sides.
+
+| Case | Result |
+| --- | --- |
+| The recent messages show another matter and the message continues it («mensuales» after talking about a loan) | `not_sales`: silent. The message stays in the chat and the decision in its outcome. |
+| It could be a purchase but is confusing or cut off, also as the first message of a chat | Notice, as [any intent that cannot be told](#rules). A doubt between «not about sales» and a purchase is a possible purchase. |
+| The message continues another matter but carries a product, a size or colour, an order or a payment of its own («mejor en L nomás» after talking about a loan) | A possible purchase, never `not_sales`: it notifies. |
+| It asks for a product the shop does not have | A purchase: notice of product not found. |
+| The chat was about another matter and now asks for a product | A purchase, read by the usual rules. |
+| A request about a sale («cancela mi pedido», a discount, a refund), with or without an order | `request_not_allowed`, with its notice. |
+| A photo that shows a product of the catalog, whatever its caption | The product is added, as with a photo without caption. |
+| A photo that matches no product, with a caption about another matter | `not_sales`: silent. |
+| The shop has no categorized product yet | The answer does not exist: what cannot be told is `reader_doubt`. |
+
+It is decided message by message and a chat is never marked, so a later purchase is read like any other.
+
 ### Outcomes
 
 Each message that was read gets exactly one `ChatMessageOutcome` row (PK company and message) holding a non-empty list of outcomes, validated with a Zod schema on write and read, the suggested questions of its points as structured data, and `noticeSentAt`. The kinds are in `orders/domain/chat-message-outcome.ts`.
@@ -286,6 +305,7 @@ Each message that was read gets exactly one `ChatMessageOutcome` row (PK company
 | --- | --- | --- |
 | Added, removed, quantity changed, variant changed, mentioned price set, pending created/updated/completed/split/ended | Applied, or «Con duda», by the signals and risk | — |
 | `no_intent` | Silent | — |
+| `not_sales` | Silent | — |
 | `ready` | Applied; push «Pedido #N listo» | — |
 | `only_item_kept` | Applied; push «Revisa el pedido #N» | — |
 | `new_order_after_closed` | Applied; push «Pedido nuevo #N» | — |
@@ -422,7 +442,7 @@ The notice choice is pure (`chooseSellerNotice`). One message gets at most one n
 1. **Problems** (all urgent): non-silent `not_identified` and `not_clear`, `variant_missing`, `variant_not_available`, `quantity_above_limit`, `unclear_item`, `unnamed_add`, `variant_only`, `image_with_request`, `order_closed`, `no_open_order`, `reader_doubt`, `request_not_allowed`, `invalid_action`, `product_not_available`, `variant_for_several_pendings`, `payment_requested`, `failed`, and `ready_with_pendings`. Exactly one → its own notice. Two or more → «Revisa el chat» naming up to three identified products and counting the rest («Gorra y otra»), carrying the suggested question of the first problem in the message's order.
 2. **No problem:** «Pedido #N cambió» (after the link was taken, [order-review](order-review.md#after-the-link-was-taken)), then `only_item_kept` («Revisa el pedido #N»), then `ready` («Pedido #N listo»), then `new_order_after_closed` («Pedido nuevo #N»).
 3. When the chosen notice is a problem and the message also created a new order, its body ends with «Se creó el pedido nuevo #N.». When it is a problem and the order changed after the link was taken, its body ends with «El pedido cambió después de enviar el enlace.».
-4. Otherwise no notice: successful changes, marks, `no_intent` and every pending change are silent. With notices off, the mark, the point and the question still show the doubt.
+4. Otherwise no notice: successful changes, marks, `no_intent`, `not_sales` and every pending change are silent. With notices off, the mark, the point and the question still show the doubt.
 
 Reason for the order: a problem needs the chat before the seller charges, and the chat shows the whole message. The suggested question is appended to the body; the full question lives in the chat view, the order detail and the review, because the system truncates long bodies.
 

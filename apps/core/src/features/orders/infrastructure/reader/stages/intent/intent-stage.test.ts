@@ -14,7 +14,7 @@ const config = (() => {
 describe("intent stage with its registered version", () => {
   test("reads a scripted answer into an IntentReading and sends the instructions before the rendered input", async () => {
     const model = createFakeStructuredModel({ intent: [{ json: {
-      outcome: "requests", noIntentReason: null, language: "pt",
+      saleWords: [], outcome: "requests", noIntentReason: null, language: "pt",
       requests: [{ kind: "ready", quote: { message: "current", text: "confirmo" } }], addresses: [{ message: "current", text: "Rua das Flores 12" }],
     } }] });
     const run = createStage(config, promptRegistry, { openai: null, fake: model })!;
@@ -22,13 +22,13 @@ describe("intent stage with its registered version", () => {
     const result = await run(readingInput({ context: [contextMessage(1, { text: "confirmo" })] }), new AbortController().signal);
 
     expect(result).toMatchObject({ success: true, data: { value: { kind: "requests", language: "pt", requests: [{ id: "R1", kind: "ready" }], addresses: [{ message: "current", text: "Rua das Flores 12" }] },
-      call: { stage: "intent", promptVersion: "intent-v1", attempts: 1 } } });
-    expect(model.requests[0]).toMatchObject({ stage: "intent", schemaName: "intent_answer", instructions: promptRegistry.intent["intent-v1"]!.instructions });
+      call: { stage: "intent", promptVersion: "intent-v2", attempts: 1 } } });
+    expect(model.requests[0]).toMatchObject({ stage: "intent", schemaName: "intent_answer", instructions: promptRegistry.intent["intent-v2"]!.instructions });
     expect(model.requests[0]!.input).toContain("M1 (buyer, unmasked, text): confirmo");
   });
 
   test("retries once after an invalid answer and then fails as an invalid response", async () => {
-    const bad = { json: { outcome: "requests", noIntentReason: null, language: "es", requests: [{ kind: "cancel_everything", quote: { message: "current", text: "x" } }], addresses: [] } };
+    const bad = { json: { saleWords: [], outcome: "requests", noIntentReason: null, language: "es", requests: [{ kind: "cancel_everything", quote: { message: "current", text: "x" } }], addresses: [] } };
     const model = createFakeStructuredModel({ intent: [bad, bad] });
     const run = createStage(config, promptRegistry, { openai: null, fake: model })!;
 

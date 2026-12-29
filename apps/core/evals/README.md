@@ -281,12 +281,13 @@ true) and `variants` (non-empty list). A variant has `attributes` (an object who
 
 - A message case (`interpretation`, `end_to_end`) has `criterion` (integer 1 to 5), `input` and `expected` (a non-empty list of
   acceptable expectations), and optionally `ambiguous` (a string). `input` has either `text` or `photo`, plus `caption` only with a
-  photo, and the chat's starting state before the message, all optional: `order` (the open order: a list of order lines, default
+  photo, and the chat's starting state before the message, all optional: `earlier` (up to 12 messages the chat already had, oldest first, each
+  `{ from: "buyer" | "seller", text }`: context for the reader, never applied), `order` (the open order: a list of order lines, default
   empty), `pendings` (a list of pendings, default empty) and `orderState` (only `"closed"`). A `photo` is `{ shows }` with a product
   `key` of the catalog or `not_product`, plus optional `label` (an attributes object: the photo is a printed label of that variant).
 - A conversation has `steps`: a list with 2 to 4 message steps and any number of event steps. Next to `steps` it may have the same
-  starting state, applied before the first step: `order`, `pendings` and `orderState` (same fields and values as in a message
-  case's `input`). A message step has `input` (as above, with no `order`, `pendings` or `orderState`), `expected` and optionally
+  starting state, applied before the first step: `earlier`, `order`, `pendings` and `orderState` (same fields and values as in a message
+  case's `input`). A message step has `input` (as above, with no `earlier`, `order`, `pendings` or `orderState`), `expected` and optionally
   `expectsRepeatNotice` (only `true`). An event step has `event`, one of `advance_days` (with
   `days`, integer 1 to 60), `cancel_order`, `report_payment`, `confirm_payment` (optionally with `partial`, only `true`), `void_payment` and `deactivate_product` (with
   `product`, a product `key`).
@@ -311,7 +312,7 @@ true) and `variants` (non-empty list). A variant has `attributes` (an object who
   absent means unchanged) and `outcomes` (a list of outcome kinds, as a multiset). A message case needs `notice` or `outcomes`; a
   conversation step always has `notice`.
 - Seller notice kinds: `not_identified`, `not_clear`, `variant_missing`, `variant_not_available`, `quantity_above_limit`, `unclear_item`, `unnamed_add`, `variant_only`, `image_with_request`, `no_open_order`, `failed`, `order_closed`, `several_problems`, `only_item_kept`, `ready`, `new_order`, `not_applied`, `product_not_available`, `variant_for_several_pendings`, `ready_with_pendings`, `payment_request`, `order_changed_after_link`.
-- Outcome kinds: `added`, `removed`, `quantity_lowered`, `quantity_changed`, `variant_changed`, `mentioned_price_set`, `ready`, `only_item_kept`, `order_closed`, `no_intent`, `variant_only`, `unnamed_add`, `image_with_request`, `no_open_order`, `not_identified`, `not_clear`, `variant_missing`, `variant_not_available`, `quantity_above_limit`, `unclear_item`, `new_order_after_closed`, `failed`, `pending_created`, `pending_updated`, `pending_completed`, `pending_split`, `pending_ended`, `reader_doubt`, `request_not_allowed`, `invalid_action`, `product_not_available`, `variant_for_several_pendings`, `ready_with_pendings`, `caption_not_applied`, `payment_requested`, `changed_after_link`, `questions`.
+- Outcome kinds: `added`, `removed`, `quantity_lowered`, `quantity_changed`, `variant_changed`, `mentioned_price_set`, `ready`, `only_item_kept`, `order_closed`, `no_intent`, `not_sales`, `variant_only`, `unnamed_add`, `image_with_request`, `no_open_order`, `not_identified`, `not_clear`, `variant_missing`, `variant_not_available`, `quantity_above_limit`, `unclear_item`, `new_order_after_closed`, `failed`, `pending_created`, `pending_updated`, `pending_completed`, `pending_split`, `pending_ended`, `reader_doubt`, `request_not_allowed`, `invalid_action`, `product_not_available`, `variant_for_several_pendings`, `ready_with_pendings`, `caption_not_applied`, `payment_requested`, `changed_after_link`, `questions`.
 
 Every product named by a case must exist in `catalog.json`. A file inside the repository, or reached through a link into it, is refused.
 

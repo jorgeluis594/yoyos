@@ -1,6 +1,7 @@
+import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import { describe, expect, test } from "vitest";
 import type { RequestKind } from "@core/src/features/orders/domain/reader/readings";
-import { parseIntentAnswer, requestKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent-parser";
+import { parseIntentAnswer, parseIntentAnswerV2, requestKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent-parser";
 import { contextMessage, readingInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent-test-support";
 
 const input = readingInput({ context: [contextMessage(1), contextMessage(2, { masked: true })] });
@@ -86,5 +87,28 @@ describe("intent parser", () => {
     const parsed = parseIntentAnswer(answer({ requests: [{ kind: "SECRET-KIND", quote: { message: "current", text: "x" } }] }), input);
 
     expect(parsed.success ? "" : parsed.error.message).not.toContain("SECRET-KIND");
+  });
+
+  const shop = { ...input, tagVocabulary: [{ id: "aa-1" as TaxonomyId, kind: "category" as const, label: "Ropa › Polos", attribute: null }] };
+  const possiblePurchase = { success: true, data: { kind: "unsure", language: "es", addresses: [] } };
+
+  test("reads a message that is not about sales only in version 2 and only for a shop whose kinds are known", () => {
+    const notSales = answer({ outcome: "not_sales", requests: [], saleWords: [] });
+
+    expect(parseIntentAnswerV2(notSales, shop)).toEqual({ success: true, data: { kind: "not_sales", language: "es", addresses: [] } });
+    expect(parseIntentAnswerV2(notSales, input)).toEqual(possiblePurchase);
+    expect(parseIntentAnswer(answer({ outcome: "not_sales", requests: [] }), shop).success).toBe(false);
+  });
+
+  test.each(["product", "size_or_look", "order", "payment"])("reads an answer that is not about sales as a possible purchase when the message carries words of kind %s", (kind) => {
+    expect(parseIntentAnswerV2(answer({ outcome: "not_sales", requests: [], saleWords: [{ text: "eso", kind: "other_matter" }, { text: "x", kind }] }), shop)).toEqual(possiblePurchase);
+  });
+
+  test.each(["quantity", "unstated_size", "other_matter"])("keeps an answer that is not about sales when the message only carries words of kind %s", (kind) => {
+    expect(parseIntentAnswerV2(answer({ outcome: "not_sales", requests: [], saleWords: [{ text: "x", kind }] }), shop)).toMatchObject({ data: { kind: "not_sales" } });
+  });
+
+  test("reads an answer that is not about sales as a possible purchase when it also gives a request", () => {
+    expect(parseIntentAnswerV2(answer({ outcome: "not_sales", saleWords: [] }), shop)).toEqual(possiblePurchase);
   });
 });

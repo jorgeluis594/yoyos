@@ -78,7 +78,11 @@ test("the staged fake run scripts the three stages and the legacy one a single c
   const report = buildReport(legacy, meta);
   expect(report.runs.metrics.costPerMessageUsd!.mean).toBeCloseTo(0.0011);
   expect(report.runs.metrics.urgentRecall).toBeNull();
-  expect(report.runs.metrics.intentAccuracy!.mean).toBe(1);
+  // The legacy call has no answer for a message that is not about sales: only those cases miss.
+  const measured = legacy.filter(({ facts }) => facts!.intent !== null);
+  const notSales = cases.filter(({ kind, id }) => kind === "not-sales" && measured.some((record) => record.caseId === id));
+  expect(notSales.length).toBeGreaterThan(0);
+  expect(report.runs.metrics.intentAccuracy!.mean).toBeCloseTo(1 - notSales.length / measured.length);
   expect(report.runs.metrics.p95DecisionMs).not.toBeNull();
 });
 

@@ -34,7 +34,7 @@ import type { ReadChatMessage } from "@core/src/features/orders/application/read
 import { buildCheckSnapshot, type SnapshotInput } from "@core/src/features/orders/application/reader/build-check-snapshot";
 import { legacyAnswerFor, legacyReadingContextOf } from "@core/src/features/orders/application/reader/legacy-reading";
 import type { ReadingContextData, ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
-import { runReading, traceStagesOf, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
+import { runReading, traceStagesOf, withVocabulary, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { awaitShadow } from "@core/src/features/orders/application/reader/legacy-shadow-reader";
 import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/orders/application/reader/trace-ports";
@@ -78,7 +78,7 @@ export type PhotoCase = Readonly<{ reading: ScreenshotReading; identification: I
 
 /** What one reading did, for the handler's log (section 13). Never text. */
 export type ReadingTrace = Readonly<{
-  answer: "actions" | "no_intent" | "doubt" | "fixed";
+  answer: "actions" | "no_intent" | "not_sales" | "doubt" | "fixed";
   actionKinds: readonly string[];
   stageCalls: number;
   decisionKinds: readonly string[];
@@ -414,11 +414,12 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   for (const drop of primary.quoteDrops) log.debug({ event: "reader_quote_dropped", companyId: read.message.companyId, messageId: read.message.id, ...drop }, "reader_quote_dropped");
   const data: TraceData = { intent: primary.intent, context, photo: read.photo, started: started.data, records: started.data.records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] };
   if (read.kind === "photo_product" && (primary.intent.kind !== "requests" || !primary.chain)) {
-    // The photo is the request: a caption that reads as no intent, or that cannot be read, leaves the shown products added (or pending), with a doubt for the unreadable one.
-    const fixed = await fixedPhoto(read.message, shown, primary.intent.kind !== "no_intent", state, deps, read.signal, read.startedAt, read.photo!);
+    // The photo is the request: a caption that reads as no intent or as not about sales, or that cannot be read, leaves the shown products added (or pending), with a doubt for the unreadable one.
+    const fixed = await fixedPhoto(read.message, shown, primary.intent.kind !== "no_intent" && primary.intent.kind !== "not_sales", state, deps, read.signal, read.startedAt, read.photo!);
     return fixed.success ? ok({ plan: fixed.data.plan, data: { ...data, answer: "fixed", actionKinds: fixed.data.data.actionKinds }, hasTextMiss: false }) : fixed;
   }
   if (primary.intent.kind === "no_intent") return ok({ plan: reportPlan({ kind: "no_intent" }, read.kind === "text" ? "text" : "photo"), data, hasTextMiss: false });
+  if (primary.intent.kind === "not_sales") return ok({ plan: reportPlan({ kind: "not_sales" }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "not_sales" }, hasTextMiss: false });
   if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "doubt" }, hasTextMiss: false });
   const chain = primary.chain;
   const language = primary.intent.language;
@@ -510,14 +511,15 @@ async function readRecentProducts(message: ChatSourceMessage, deps: ApplyChatMes
 async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date): Promise<Result<Staged, RunFailure>> {
   const caption = hasReadableText(message.caption) && deps.stages ? message.caption : null;
   const readable = caption !== null && caption.length <= deps.limits.maxReaderTextChars;
-  // A captioned photo reads its intent while the cascade runs: intent reads only the message kind and the caption.
+  // A captioned photo reads its intent while the cascade runs: intent reads only the message kind, the caption and what the shop sells.
   const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto);
   if (!context.success) return context;
-  const intent = readable ? deps.stages!.readIntent({ ...context.data.input, photo: null }, "primary", signal) : undefined;
+  const vocabularyRead = readVocabulary(message, deps);
+  const intent = readable ? vocabularyRead.then((read) => deps.stages!.readIntent(withVocabulary({ ...context.data.input, photo: null }, read), "primary", signal)) : undefined;
   const cascadeStarted = performance.now();
   const image = await deps.readImage(imageId, signal);
   if (!image.success) return image;
-  const [vocabulary, recentProductIds] = await Promise.all([readVocabulary(message, deps), readRecentProducts(message, deps)]);
+  const [vocabulary, recentProductIds] = await Promise.all([vocabularyRead, readRecentProducts(message, deps)]);
   const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary }, signal);
   if (!identified.success) return identified;
   if (signal.aborted) return err({ code: "DEADLINE_EXCEEDED", message: "The attempt deadline passed" });
@@ -528,6 +530,9 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   const staged = async (): Promise<Result<Staged, RunFailure>> => {
     if (identified.data.kind === "between") return betweenPlan(identified.data.productIds, deps, startedAt, photo);
     if (identified.data.kind === "not_found" && identified.data.reason === "several_products") return ok({ plan: await missPlan(deps, "several_products"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
+    // The caption's intent is already being read: a photo of another matter is not a product the shop lacks.
+    const read = products === "not_found" ? await intent : undefined;
+    if (read?.success && read.data.value.kind === "not_sales") return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: "photo_not_product", shown: [], photo, intent, vocabulary });
     if (products === "not_found") return ok({ plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
     if (products === "not_product" && !caption) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
     const shown = products === "not_product" ? [] : products;
