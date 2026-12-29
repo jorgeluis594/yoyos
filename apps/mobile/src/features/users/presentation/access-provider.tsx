@@ -10,8 +10,8 @@ import type { DeletionOutcome } from '@mobile/features/account-deletion/applicat
 import type { DeletionMarker } from '@mobile/features/account-deletion/domain/deletion-marker';
 
 type AccessState = { status: 'checking' | 'signed_out' } | { status: 'check_email'; email: string } | UserAccess | { status: 'unavailable'; error: AccessError | StorageError }
-  // Both unmount the ready tree: nothing of it uses what is being deleted. With a marker, the clean-up starts here.
-  | { status: 'clearing_device'; marker?: DeletionMarker }
+  // Both unmount the ready tree: nothing of it uses what is being deleted.
+  | { status: 'clearing_device' }
   | { status: 'account_deleted'; outcome: DeletionOutcome };
 type Operations = Readonly<{
   restoreSession: () => Promise<Result<UserAccess | null, AccessError>>;
@@ -27,8 +27,8 @@ type Operations = Readonly<{
   onDeactivated?: (companyId: string) => Promise<void>;
   /** Finishes a deletion left pending, before the session is restored; null when there was none. */
   settleDeletionAtStart?: (onClearing: () => void) => Promise<DeletionOutcome | null>;
-  /** Clears the phone of an account that core says was deleted. */
-  clearDeletedAccount?: (marker: DeletionMarker) => Promise<DeletionOutcome | null>;
+  /** Clears the phone of an account that core says was deleted. Null, without calling `onClearing`, when it refuses. */
+  clearDeletedAccount?: (marker: DeletionMarker, onClearing: () => Promise<void>) => Promise<DeletionOutcome | null>;
 }>;
 
 type AccessContextValue = Readonly<{
@@ -46,7 +46,7 @@ type AccessContextValue = Readonly<{
   completeCompany: (input: CompanyDraft) => ReturnType<Operations['completeCompany']>;
   signOut: () => ReturnType<Operations['signOut']>;
   /** Core confirmed the deletion: shows the progress, clears the phone and then the confirmation. */
-  clearDeletedAccount: (marker: DeletionMarker) => void;
+  clearDeletedAccount: (marker: DeletionMarker) => Promise<void>;
   /** Leaves the confirmation. */
   leaveDeletion: () => void;
 }>;
@@ -136,19 +136,26 @@ export function AccessProvider({ operations, children }: { operations: Operation
     return () => { appState.remove(); unsubscribe?.(); };
   }, [operations]);
 
-  // An effect, so the ready tree is already unmounted when the clean-up starts.
-  const marker = state.status === 'clearing_device' ? state.marker : undefined;
+  // An effect runs after the cleanups of the tree it replaced: by then nothing of the ready tree is left.
+  const unmounted = useRef<(() => void) | null>(null);
   useEffect(() => {
-    if (!marker) return;
-    void operations.clearDeletedAccount?.(marker).then((outcome) => {
-      show(outcome ? { status: 'account_deleted', outcome } : { status: 'signed_out' });
-    });
-  }, [marker, operations]);
-  const clearDeletedAccount: AccessContextValue['clearDeletedAccount'] = (deleted) => {
-    generation.current++;
-    refreshing.current = null;
-    setCompanyDraft(null);
-    show({ status: 'clearing_device', marker: deleted });
+    if (state.status !== 'clearing_device') return;
+    unmounted.current?.();
+    unmounted.current = null;
+  }, [state]);
+  const clearDeletedAccount: AccessContextValue['clearDeletedAccount'] = async (deleted) => {
+    let accepted = false;
+    const outcome = await operations.clearDeletedAccount?.(deleted, () => new Promise<void>((resolve) => {
+      accepted = true;
+      generation.current++;
+      refreshing.current = null;
+      setCompanyDraft(null);
+      unmounted.current = resolve;
+      show({ status: 'clearing_device' });
+    }));
+    // Refused: whoever is signed in keeps their screens. Not `refreshAfterChange`, which would cancel a sign-in in progress.
+    if (!accepted) await refresh();
+    else show(outcome ? { status: 'account_deleted', outcome } : { status: 'signed_out' });
   };
   const leaveDeletion = () => show({ status: 'signed_out' });
 

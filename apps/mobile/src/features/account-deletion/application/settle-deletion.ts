@@ -34,6 +34,18 @@ export function createDeletionSettlement(dependencies: SettleDeletionDependencie
     return outcome;
   };
 
+  const settleBeforeCredentials = async (): Promise<Result<void, MarkerError>> => {
+    const stored = await markers.read();
+    if (stored.success && !stored.data) return ok(undefined);
+    if (stored.success && stored.data) {
+      const marker = stored.data;
+      const exists = marker.state === "sent" ? await accountExists(marker.userId) : ok(false);
+      // Without an answer nothing is cleared: losing an active account's data would be worse than leaving old data.
+      if (exists.success && !exists.data) await clear(marker);
+    }
+    return markers.remove();
+  };
+
   return {
     /** Before the session is restored. Null when there was nothing to clear. */
     atStart: (onClearing: () => void): Promise<DeletionOutcome | null> => exclusive(async () => {
@@ -50,22 +62,24 @@ export function createDeletionSettlement(dependencies: SettleDeletionDependencie
       return clear(marker);
     }),
     /**
-     * Before the credentials are sent: one attempt, whatever its result, and then the marker is gone, so it never
-     * coexists with the session of another account. Fails only when the marker cannot be removed.
+     * Settles the marker and sends the credentials in one turn: one attempt, whatever its result, and then the marker is
+     * gone, so it never coexists with the session of another account. They are not sent when it cannot be removed.
      */
-    beforeSignIn: (): Promise<Result<void, MarkerError>> => exclusive(async () => {
-      const stored = await markers.read();
-      if (stored.success && !stored.data) return ok(undefined);
-      if (stored.success && stored.data) {
-        const marker = stored.data;
-        const exists = marker.state === "sent" ? await accountExists(marker.userId) : ok(false);
-        // Without an answer nothing is cleared: losing an active account's data would be worse than leaving old data.
-        if (exists.success && !exists.data) await clear(marker);
-      }
-      return markers.remove();
+    signIn: <T>(send: () => Promise<T>): Promise<T | Result<never, MarkerError>> => exclusive(async () => {
+      const settled = await settleBeforeCredentials();
+      return settled.success ? send() : settled;
     }),
-    /** Core confirmed the deletion. */
-    afterDeletion: (marker: DeletionMarker): Promise<DeletionOutcome> => exclusive(() => clear(marker)),
+    /**
+     * Core confirmed the deletion. Every sign-in removes the marker before its credentials, so the stored one of this
+     * account is the proof that nobody signed in since. Without that proof nothing is touched and the answer is null.
+     * `onClearing` resolves once nothing on screen uses what is about to be deleted.
+     */
+    afterDeletion: (marker: DeletionMarker, onClearing: () => Promise<void>): Promise<DeletionOutcome | null> => exclusive(async () => {
+      const stored = await markers.read();
+      if (!stored.success || !stored.data || stored.data.userId !== marker.userId) return null;
+      await onClearing();
+      return clear(stored.data);
+    }),
   };
 }
 export type DeletionSettlement = ReturnType<typeof createDeletionSettlement>;

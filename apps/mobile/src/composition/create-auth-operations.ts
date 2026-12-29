@@ -79,14 +79,14 @@ export function createAuthOperations(
     completeCompany,
     /** A deletion left pending is settled first: the credentials are sent only once its marker is gone. */
     signIn: async (input: Parameters<typeof runSignIn>[0]) => notifyWhenReady(await runSignIn(input, {
-      signIn: async (credentials) => {
-        const settled = await settlement?.beforeSignIn();
-        return settled && !settled.success ? settled : auth.signIn(credentials);
+      signIn: (credentials) => {
+        const send = () => auth.signIn(credentials);
+        return settlement ? settlement.signIn(send) : send();
       },
       readAccess,
     })),
     settleDeletionAtStart: async (onClearing: () => void) => (await settlement?.atStart(onClearing)) ?? null,
-    clearDeletedAccount: async (marker: DeletionMarker) => (await settlement?.afterDeletion(marker)) ?? null,
+    clearDeletedAccount: async (marker: DeletionMarker, onClearing: () => Promise<void>) => (await settlement?.afterDeletion(marker, onClearing)) ?? null,
     restoreSession: async () => notifyWhenReady(await runRestoreSession({ restoreSession: auth.restoreSession, readAccess })),
     signOut: (clearPrivateState: () => void = () => {}) => {
       const dependencies: SignOutDependencies = {

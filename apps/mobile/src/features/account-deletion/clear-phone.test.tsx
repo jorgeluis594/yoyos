@@ -18,6 +18,8 @@ const mockPhone = {
   databases: new Map<string, { close(): void }>(),
   nativeWhatsApp: false,
   readPayments: 0,
+  events: [] as string[],
+  holdCredentials: null as Promise<void> | null,
   failures: new Set<'database' | 'markerRemove' | 'secureRead'>(),
 };
 
@@ -74,11 +76,11 @@ jest.mock('@mobile/modules/whatsapp', () => {
       disconnect: done,
       logout: done,
       readInbox: async () => ({ success: true, data: { entries: [] } }),
-      deleteLocalData: async () => { mockPhone.nativeWhatsApp = false; return { success: true }; },
+      deleteLocalData: async () => { mockPhone.events.push('clean-up'); mockPhone.nativeWhatsApp = false; return { success: true }; },
     })),
   };
 });
-jest.mock('@mobile/features/notifications/infrastructure/expo-notifications-gateway', () => ({ createExpoNotificationsGateway: () => ({ dismissAll: async () => undefined }) }));
+jest.mock('@mobile/features/notifications/infrastructure/expo-notifications-gateway', () => ({ createExpoNotificationsGateway: () => ({ dismissAll: async () => undefined }), dismissShownNotices: async () => undefined }));
 jest.mock('@mobile/composition/auth', () => ({
   request: async () => ({ success: false, error: { code: 'NETWORK_ERROR', message: 'offline' } }),
   sessionGeneration: () => 0,
@@ -101,6 +103,9 @@ jest.mock('@mobile/components/root-stack', () => {
   const { useAccess } = require('@/features/users/presentation/access-provider');
   return function RootStack() {
     const { clearDeletedAccount } = useAccess();
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { useEffect } = require('react');
+    useEffect(() => () => { mockPhone.events.push('screens gone'); }, [useEffect]);
     return <Pressable accessibilityRole="button" accessibilityLabel="Confirm deletion" onPress={() => clearDeletedAccount({ userId: 'luis', companyId: '00000000-0000-4000-8000-000000000001', scope: 'membership', companyName: 'Kira Store', state: 'deleted' })} />;
   };
 });
@@ -135,6 +140,7 @@ function app({ checkAnswers = true } = {}) {
     signUp: async () => ({ data: null, error: null }),
     signIn: async ({ email }: { email: string }) => {
       sent.push('credentials');
+      await mockPhone.holdCredentials;
       await SecureStore.setItemAsync(cookieKey, email);
       return { data: { user: { id: people[email as Email].userId } }, error: null };
     },
@@ -206,6 +212,8 @@ beforeEach(async () => {
   mockPhone.databases.clear();
   mockPhone.nativeWhatsApp = false;
   mockPhone.readPayments = 0;
+  mockPhone.events = [];
+  mockPhone.holdCredentials = null;
   existing = new Set(['marta', 'rosa-new']);
   online = true;
   sent = [];
@@ -216,6 +224,9 @@ beforeEach(async () => {
 test('clears chats, link, sales, read payments and session after deleting', async () => {
   await usedPhone();
   await render(<AccessProvider operations={app()}><AccessGate /></AccessProvider>);
+  await screen.findByRole('button', { name: 'Confirm deletion' });
+  // As the screen that confirms does: the marker is written before the request.
+  writeMarker('sent');
   await fireEvent.press(await screen.findByRole('button', { name: 'Confirm deletion' }));
   expect(await screen.findByText('Tu cuenta fue eliminada.')).toBeOnTheScreen();
   expect(screen.queryByText(/Desinstala la app/)).toBeNull();
@@ -343,4 +354,73 @@ test('sign-in stops when the marker cannot be removed, and works once it can', a
   expect(sent).not.toContain('credentials');
   mockPhone.failures.clear();
   expect(await signIn(operations, 'marta@example.com')).toMatchObject({ success: true });
+});
+
+const luisDeletion = { userId: 'luis', companyId: company, scope: 'membership', companyName: 'Kira Store', state: 'sent' } as const;
+const clearing = async () => { mockPhone.events.push('clearing'); };
+
+test('a confirmation that arrives after another account signed in clears nothing of it', async () => {
+  writeMarker('sent');
+  existing.add('luis');
+  const operations = app();
+  expect(await signIn(operations, 'marta@example.com')).toMatchObject({ success: true });
+  await linkWhatsApp(otherCompany, 'marta');
+  expect(await operations.clearDeletedAccount(luisDeletion, clearing)).toBeNull();
+  expect(mockPhone.events).toEqual([]);
+  expect(mockPhone.secure.get(cookieKey)).toBe('marta@example.com');
+  expect(await chats()).toEqual(['message-marta']);
+});
+
+test("a confirmation that arrives while another account's credentials are being sent waits and clears nothing", async () => {
+  writeMarker('sent');
+  existing.add('luis');
+  let release!: () => void;
+  mockPhone.holdCredentials = new Promise<void>((resolve) => { release = resolve; });
+  const operations = app();
+  const signingIn = signIn(operations, 'marta@example.com');
+  const confirmed = operations.clearDeletedAccount(luisDeletion, clearing);
+  release();
+  expect(await signingIn).toMatchObject({ success: true });
+  expect(await confirmed).toBeNull();
+  expect(mockPhone.events).toEqual([]);
+  expect(mockPhone.secure.get(cookieKey)).toBe('marta@example.com');
+});
+
+test("a refused clean-up leaves the other account's screens open", async () => {
+  mockPhone.secure.set(cookieKey, 'marta@example.com');
+  await render(<AccessProvider operations={app()}><AccessGate /></AccessProvider>);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Confirm deletion' }));
+  expect(screen.getByRole('button', { name: 'Confirm deletion' })).toBeOnTheScreen();
+  expect(mockPhone.events).toEqual([]);
+  expect(mockPhone.secure.has(cookieKey)).toBe(true);
+});
+
+test('the screens are gone before the clean-up starts', async () => {
+  mockPhone.secure.set(cookieKey, 'luis@example.com');
+  await render(<AccessProvider operations={app()}><AccessGate /></AccessProvider>);
+  await screen.findByRole('button', { name: 'Confirm deletion' });
+  writeMarker('sent');
+  await fireEvent.press(screen.getByRole('button', { name: 'Confirm deletion' }));
+  expect(await screen.findByText('Tu cuenta fue eliminada.')).toBeOnTheScreen();
+  expect(mockPhone.events).toEqual(['screens gone', 'clean-up']);
+});
+
+test('a confirmation with a marker that cannot be read clears nothing and keeps the marker', async () => {
+  await usedPhone();
+  mockPhone.secure.set(markerKey, '{');
+  expect(await app().clearDeletedAccount(luisDeletion, clearing)).toBeNull();
+  expect(mockPhone.secure.get(markerKey)).toBe('{');
+  expect(mockPhone.secure.has(cookieKey)).toBe(true);
+  expect(await chats()).toEqual(['message-luis']);
+});
+
+test('confirming again after a failed clean-up finishes it', async () => {
+  await usedPhone();
+  writeMarker('sent');
+  mockPhone.failures.add('database');
+  const operations = app();
+  expect(await operations.clearDeletedAccount(luisDeletion, clearing)).toMatchObject({ cleared: false });
+  mockPhone.failures.clear();
+  expect(await operations.clearDeletedAccount(luisDeletion, clearing)).toMatchObject({ cleared: true });
+  expect([...mockPhone.secure.keys()]).toEqual([]);
 });
