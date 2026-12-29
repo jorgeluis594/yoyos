@@ -14,6 +14,7 @@ import {
 } from "@landing/src/content/pages/registry";
 import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import ShippingGuide from "@landing/src/content/pages/shipping-guide.astro";
+import WhatsappOrders from "@landing/src/content/pages/whatsapp-orders.astro";
 import { buildContentStructuredData } from "@landing/src/lib/json-ld";
 
 export const getStaticPaths = (() =>
@@ -26,6 +27,7 @@ const bodies = {
   "plantilla-control-de-pedidos": OrdersTemplate,
   "enviar-por-shalom-y-olva": ShippingGuide,
   "boleta-electronica-celular": ReceiptGuide,
+  "sistema-de-pedidos-por-whatsapp": WhatsappOrders,
 } satisfies Record<ContentSlug, unknown>;
 const Body = bodies[page.slug];
 const related = [
@@ -44,9 +46,10 @@ const related = [
   description={page.description}
   heading={page.heading}
   label={page.label}
-  dateLine={contentTexts.reviewed(page.updatedOn)}
+  dateLine={page.undated ? undefined : contentTexts.reviewed(page.updatedOn)}
   draft={page.status === "draft"}
   related={related}
+  cta={page.cta}
   structuredData={buildContentStructuredData(siteConfig, page)}
 >
   <Body />
