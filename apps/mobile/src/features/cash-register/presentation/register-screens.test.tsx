@@ -144,7 +144,7 @@ test("a shift of a deleted account says so wherever its name shows", async () =>
   mockRegister.closeRegister.mockResolvedValue({ status: "closed_by_other", name: "" });
   renderRegister();
   await go("/cash-register");
-  expect(screen.getByText(/^Abri.* Cuenta eliminada/)).toBeTruthy();
+  expect(screen.getByText(/^Abierta por Cuenta eliminada /)).toBeTruthy();
   expect(screen.getByText("Cuenta eliminada")).toBeTruthy();
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Cerrar caja" })); });
   await act(async () => { fireEvent.changeText(screen.getByLabelText("Efectivo contado"), "174"); });
