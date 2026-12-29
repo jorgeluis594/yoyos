@@ -78,6 +78,8 @@ Both require a session and an active company. Errors use the shared `{ code, err
 - A product may use up to 12 images as its photos ([Products · Photos](products.md#photos)); a photo may come from an upload or from a link import; the product's reference to an image restricts deleting that image, so a future cleanup cannot delete a photo in use.
 - Replacing an image saves the new association first. Removing an association (for example removing a product photo) does not delete the file, and its public URL keeps working for whoever already has it. There is no public delete endpoint and no automatic cleanup of unassociated images; a future cleanup must not expire bucket objects indiscriminately, because associated images live in the same bucket.
 
+- Deleting a business deletes its files and then its `Image` rows ([Persistence](persistence.md#retention-and-cross-company-reads)): first every file, so photos stop being public, and each row only after its file. A missing file counts as deleted. This is the only deletion of stored files.
+
 ## Link imports
 
 `importLinkImage` (application) brings an image into the company's library from a link and returns the same `{ id, url }` as an upload. It is not an HTTP endpoint: a feature calls it through its own composition (today, the assistants' product writes). It downloads the link, validates the bytes with the upload rules and stores the file and the record like an upload, keeping the link in `Image.sourceUrl`.
