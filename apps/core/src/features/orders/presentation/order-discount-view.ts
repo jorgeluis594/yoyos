@@ -3,7 +3,7 @@ import { orderDiscountAmount, priceLine, type DiscountValue, type PricedLine, ty
 import { add, multiply, subtract, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { personNameText } from "@core/src/features/users/presentation/person-name-text";
+import { personNameText } from "@core/src/features/users/client-composition";
 import type { DraftDiscount } from "@core/src/features/orders/presentation/order-view-state";
 
 /** What the discount surfaces say and check. Pure; core decides on save. */

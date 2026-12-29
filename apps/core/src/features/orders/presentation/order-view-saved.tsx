@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { personNameText } from "@core/src/features/users/presentation/person-name-text";
+import { personNameText } from "@core/src/features/users/client-composition";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";

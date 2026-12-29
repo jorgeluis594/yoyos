@@ -16,7 +16,7 @@ import { momentOf, money, timeOf, dayOf } from "@core/src/features/cash-register
 import { registerQuery, registerRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import type { ClosedShiftJson, ExpenseJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
 import { ShiftSummaryView } from "@core/src/features/cash-register/presentation/shift-summary";
-import { personNameText } from "@core/src/features/users/presentation/person-name-text";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 type View = Readonly<{ status: "loading" } | { status: "failed" } | RegisterStateJson | { status: "final"; shift: ClosedShiftJson }>;
 

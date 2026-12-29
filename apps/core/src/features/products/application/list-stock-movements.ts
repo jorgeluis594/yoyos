@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { OrderId } from "@core/src/features/orders";
-import { personName } from "@core/src/features/users/domain/person-name";
+import { personName } from "@core/src/features/users/person-name-composition";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { StockMovementId, StockMovementKind } from "@core/src/features/products/domain/stock-movement";

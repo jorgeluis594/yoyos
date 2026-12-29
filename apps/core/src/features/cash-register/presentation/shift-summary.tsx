@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/u
 import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm } from "@core/app/components/ui/description-list";
 import { differenceText, momentOf, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ExpenseJson, MoneyJson, ShiftSummaryJson } from "@core/src/features/cash-register/presentation/schemas";
-import { personNameText } from "@core/src/features/users/presentation/person-name-text";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 function Block({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
   return <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent className="flex flex-col gap-3">{children}</CardContent></Card>;

@@ -1,5 +1,5 @@
 import { salesTimeZone } from "@shared/orders-date";
-import { personName } from "@core/src/features/users/domain/person-name";
+import { personName } from "@core/src/features/users/person-name-composition";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { PaymentKind } from "@core/src/features/orders/domain/payment";
 import type { PrintableSaleDocument } from "@core/src/features/invoicing/application/printable-sale-document";

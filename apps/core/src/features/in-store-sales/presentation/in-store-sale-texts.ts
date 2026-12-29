@@ -1,4 +1,4 @@
-import { deletedPersonTextsEs, deletedPersonTextsPt } from "@core/src/features/users/presentation/person-name-text";
+import { deletedPersonTextsEs, deletedPersonTextsPt } from "@core/src/features/users/client-composition";
 /** The texts of the in-store sale (`inStoreSale.*`). */
 export const inStoreSaleTextsEs = {
   title: "Venta en tienda",

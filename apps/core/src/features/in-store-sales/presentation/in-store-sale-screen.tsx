@@ -37,7 +37,7 @@ import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/p
 import { usePhone } from "@core/src/features/in-store-sales/presentation/use-phone";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
-import { personNameText } from "@core/src/features/users/presentation/person-name-text";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }>
   /** The register of the branch just chosen is being read: nothing is said about it and nothing can be charged yet. */
