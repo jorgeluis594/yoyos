@@ -138,8 +138,11 @@ export function AccessProvider({ operations, children }: { operations: Operation
 
   // An effect runs after the cleanups of the tree it replaced: by then nothing of the ready tree is left.
   const unmounted = useRef<(() => void) | null>(null);
+  /** The latest sign-in, whose ticket a clean-up starting meanwhile moves forward. */
+  const signingIn = useRef<{ ticket: number } | null>(null);
   useEffect(() => {
-    if (state.status !== 'clearing_device') return;
+    // Any state but the ready tree will do: a sign-out ending in the same render can replace the progress screen.
+    if (state.status === 'ready') return;
     unmounted.current?.();
     unmounted.current = null;
   }, [state]);
@@ -147,7 +150,10 @@ export function AccessProvider({ operations, children }: { operations: Operation
     let accepted = false;
     const outcome = await operations.clearDeletedAccount?.(deleted, () => new Promise<void>((resolve) => {
       accepted = true;
+      // A sign-in waits for the clean-up, so it is newer than what is being deleted and its answer still counts.
+      const waiting = signingIn.current?.ticket === generation.current ? signingIn.current : null;
       generation.current++;
+      if (waiting) waiting.ticket = generation.current;
       refreshing.current = null;
       setCompanyDraft(null);
       unmounted.current = resolve;
@@ -155,15 +161,17 @@ export function AccessProvider({ operations, children }: { operations: Operation
     }));
     // Refused: whoever is signed in keeps their screens. Not `refreshAfterChange`, which would cancel a sign-in in progress.
     if (!accepted) await refresh();
-    else show(outcome ? { status: 'account_deleted', outcome } : { status: 'signed_out' });
+    // Whoever signed in meanwhile stays in the app: the confirmation is not put over their session.
+    else if (!['ready', 'deactivated', 'company_required'].includes(current.current.status)) show(outcome ? { status: 'account_deleted', outcome } : { status: 'signed_out' });
   };
   const leaveDeletion = () => show({ status: 'signed_out' });
 
   const signIn: AccessContextValue['signIn'] = async (input) => {
-    const ticket = ++generation.current;
+    const attempt = { ticket: ++generation.current };
+    signingIn.current = attempt;
     const result = await operations.signIn(input);
-    if (ticket === generation.current) {
-      if (result.success) { setCompanyDraft(null); await apply(ticket, result.data); }
+    if (attempt.ticket === generation.current) {
+      if (result.success) { setCompanyDraft(null); await apply(attempt.ticket, result.data); }
       else if (result.error.step === 'access') void restore();
     }
     return result;
