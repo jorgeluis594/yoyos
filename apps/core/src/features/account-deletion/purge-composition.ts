@@ -1,33 +1,24 @@
 import { err, ok } from "@shared/functional";
 import { alertOverdueCompanyDeletions, type AlertOverdueCompanyDeletionsDeps } from "@core/src/features/account-deletion/application/alert-overdue-company-deletions";
 import { deleteMarkedCompanies, type DeleteMarkedCompaniesDeps } from "@core/src/features/account-deletion/application/delete-marked-companies";
-import { deleteCompany, deleteRows, hasMessages, listMarkedCompanies } from "@core/src/features/account-deletion/infrastructure/company-purge-repository";
+import { deleteCompany, deleteImages, deleteRows, hasMessages, listMarkedCompanies, readImages } from "@core/src/features/account-deletion/infrastructure/company-purge-repository";
 import { companyTables, type CompanyTable } from "@core/src/features/account-deletion/infrastructure/company-tables";
 import { createNotifyOverdueDeletions } from "@core/src/features/account-deletion/infrastructure/emails/overdue-deletion-email";
 import { workerAlertRecipient } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { configuredSender } from "@core/src/shared/emails/composition";
 import type { ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { deleteCompanyJobs } from "@core/src/shared/events/infrastructure/company-jobs";
-import { companyImages, deleteImageFile } from "@core/src/shared/images";
+import { deleteImageFile } from "@core/src/shared/images";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-
-async function images<T>(companyId: string, work: () => Promise<T>) {
-  try {
-    return ok(await withTenantIsolation(companyId, async () => await work()));
-  } catch {
-    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read or delete the company's images" });
-  }
-}
 
 const deps: DeleteMarkedCompaniesDeps<CompanyTable> = {
   listMarkedCompanies,
   tables: companyTables,
   imageTable: "Image",
   hasMessages,
-  readFiles: (companyId, afterId, limit) => images(companyId, () => companyImages.readAfter(afterId, limit)),
+  readFiles: readImages,
   deleteFile: deleteImageFile,
-  deleteImages: (companyId, ids) => images(companyId, () => companyImages.deleteRows(ids)),
+  deleteImages,
   deleteRows,
   deleteJobs: deleteCompanyJobs,
   deleteCompany,

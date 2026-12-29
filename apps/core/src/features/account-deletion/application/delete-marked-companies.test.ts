@@ -32,6 +32,14 @@ test("one failing company does not stop the deletion of the next one", async () 
   expect(run.log.error).toHaveBeenCalledWith({ event: "company_deletion_failed", companyId: "first", stage: "records", table: "Order", errorCode: "PERSISTENCE_UNAVAILABLE" }, "company_deletion_failed");
 });
 
+test("a thrown error is logged with its cause and the next company finishes", async () => {
+  const cause = new Error("boom");
+  const run = deps({ deleteRows: vi.fn(async (companyId) => { if (companyId === "first") throw cause; return ok(0); }) });
+
+  expect(await deleteMarkedCompanies(signal, run)).toEqual(ok({ companies: 2, finished: 1, failed: 1 }));
+  expect(run.log.error).toHaveBeenCalledWith({ event: "company_deletion_failed", companyId: "first", stage: "records", table: "Order", errorCode: "UNEXPECTED", err: cause }, "company_deletion_failed");
+});
+
 test("repeats a table until a batch comes back short", async () => {
   const batches = [500, 500, 3];
   const run = deps({ listMarkedCompanies: async () => ok([marked("first")]), deleteRows: vi.fn(async () => ok(batches.shift() ?? 0)) });

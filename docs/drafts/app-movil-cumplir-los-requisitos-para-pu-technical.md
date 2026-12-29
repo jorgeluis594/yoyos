@@ -399,7 +399,8 @@ Domain and contracts carry no country or agency name: `taxDocuments` and `readsP
 | `account_deletion_refused` | info | `deleteAccount` | `["userId","companyId","errorCode"]` |
 | `account_deletion_failed` | error | `account-eraser` | `["userId","companyId","stage","errorCode"]` |
 | `company_deletion_progress` | info | `deleteMarkedCompanies`, per company and run | `["companyId","rows","files","finished","durationMs"]` |
-| `company_deletion_failed` | error | `deleteMarkedCompanies` | `["companyId","stage","table","errorCode"]` |
+| `company_deletion_failed` | error | `deleteMarkedCompanies` | `["companyId","stage","table","errorCode"]`, plus `err` with `errorCode` `UNEXPECTED` when something was thrown |
+| `company_jobs_deletion_failed` | warn | `deleteCompanyJobs` | `["companyId","err"]` |
 | `company_deletion_overdue` | error | `alertOverdueCompanyDeletions` | `["companyId","markedDays"]` |
 | `company_deletion_alert_unconfigured` | error | Worker start | `["missing"]` |
 | `event_skipped_company_closed` | info | pg-boss provider | `["companyId","handler","eventId"]` |

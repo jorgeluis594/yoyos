@@ -3,6 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { MarkedCompany, PurgeError } from "@core/src/features/account-deletion/application/delete-marked-companies";
 import { protectedCompanyTables, type CompanyTable } from "@core/src/features/account-deletion/infrastructure/company-tables";
+import { companyImages } from "@core/src/shared/images";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 
@@ -28,6 +29,10 @@ export function listMarkedCompanies(): Promise<Result<readonly MarkedCompany[], 
 
 export const hasMessages = (companyId: string) => inCompany(companyId, async () =>
   await prisma.chatMessage.findFirst({ where: { companyId }, select: { id: true } }) !== null);
+
+export const readImages = (companyId: string, afterId: string | null, limit: number) => inCompany(companyId, async () => await companyImages.readAfter(afterId, limit));
+
+export const deleteImages = (companyId: string, ids: readonly string[]) => inCompany(companyId, () => companyImages.deleteRows(ids));
 
 export const deleteRows = (companyId: string, table: CompanyTable, limit: number) => inCompany(companyId, async () => {
   if (protectedCompanyTables.includes(table)) {

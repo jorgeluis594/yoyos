@@ -11,6 +11,7 @@ import { listCompaniesWithDueChecks } from "@core/src/features/invoicing/infrast
 import type { EventSubscription } from "@core/src/shared/events/application/contracts";
 import { createPgBossProvider } from "@core/src/shared/events/infrastructure/pg-boss-provider";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { companyImages } from "@core/src/shared/images";
 import { systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { markForDeletion, seedBusiness, type SeededBusiness } from "@core/tests/support/company-data-seed";
 
@@ -112,6 +113,21 @@ test("a run whose files cannot be deleted keeps their rows for the next one", as
 
   expect(await run([seeded.companyId])).toEqual(ok({ companies: 1, finished: 1, failed: 0 }));
   expect(seeded.storageKeys.filter((key) => storage.has(key))).toEqual([]);
+});
+
+test("a failed image read logs its cause", async () => {
+  const seeded = await business("Kira Store");
+  await markForDeletion(admin, seeded.companyId);
+  const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const read = vi.spyOn(companyImages, "readAfter").mockImplementation(() => Promise.reject(new Error("down")) as never);
+
+  expect(await run([seeded.companyId])).toEqual(ok({ companies: 1, finished: 0, failed: 1 }));
+  expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "company_deletion_statement_failed", err: expect.objectContaining({ message: "down" }) }), expect.any(String));
+  read.mockRestore();
+  warn.mockRestore();
+  error.mockRestore();
+  await run([seeded.companyId]);
 });
 
 type Catalog = Readonly<{ tables: readonly { name: string; hasCompanyId: boolean }[]; references: readonly { child: string; parent: string }[] }>;

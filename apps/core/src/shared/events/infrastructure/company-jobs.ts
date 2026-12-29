@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { log } from "@core/src/shared/infrastructure/logger";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 
 const batchSize = 500;
@@ -21,7 +22,8 @@ export async function deleteCompanyJobs(companyId: string): Promise<Result<numbe
       }
     }
     return ok(deleted);
-  } catch {
+  } catch (cause) {
+    log.warn({ event: "company_jobs_deletion_failed", companyId, err: cause }, "company_jobs_deletion_failed");
     return err({ code: "EVENT_BUS_UNAVAILABLE", message: "Could not delete the company's jobs" });
   }
 }

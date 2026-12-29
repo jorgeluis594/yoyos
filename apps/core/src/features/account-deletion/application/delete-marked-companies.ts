@@ -127,15 +127,18 @@ export async function deleteMarkedCompanies<Table extends string>(signal: AbortS
     const begun = deps.clock().getTime();
     const progress: Progress = { rows: 0, files: 0, stage: "files", table: undefined };
     let result: Result<boolean, PurgeError>;
+    let thrown: Readonly<{ cause: unknown }> | undefined;
     try {
       result = await purgeCompany(companyId, deps, progress, outOfTime);
-    } catch {
+    } catch (cause) {
+      thrown = { cause };
       result = err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unexpected failure" });
     }
     if (result.success) finished += result.data ? 1 : 0;
     else {
       failed += 1;
-      deps.log.error({ event: "company_deletion_failed", companyId, stage: progress.stage, table: progress.table, errorCode: result.error.code }, "company_deletion_failed");
+      deps.log.error({ event: "company_deletion_failed", companyId, stage: progress.stage, table: progress.table, errorCode: thrown ? "UNEXPECTED" : result.error.code,
+        ...(thrown ? { err: thrown.cause } : {}) }, "company_deletion_failed");
     }
     deps.log.info({ event: "company_deletion_progress", companyId, rows: progress.rows, files: progress.files,
       finished: result.success && result.data, durationMs: deps.clock().getTime() - begun }, "company_deletion_progress");
