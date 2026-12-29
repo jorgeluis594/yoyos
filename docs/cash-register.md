@@ -134,7 +134,7 @@ After charging, the browser's print dialog opens with it; on a touch device, whi
 | Amount sold | The confirmed payments of those sales, so methods, sellers and sales add up to the same figure. A sale left without confirmed payments is not counted |
 | Expected cash | Opening amount + cash of the shift's sales − expenses not voided. Only methods of type cash count, the only money in the drawer |
 | Voided payment, shift open | Leaves the amount sold and, if it was cash, the expected cash |
-| Closed shift | Its summary is fixed at closing, names included, and nothing changes it: no payment, void, expense, rename or deactivation. It is not reopened, because it is what was counted that day |
+| Closed shift | Its summary is fixed at closing, names included, and nothing changes it: no payment, void, expense, rename or deactivation. The only exception is a [deleted account](access.md#account-deletion), whose name is emptied; amounts stay. It is not reopened, because it is what was counted that day |
 | Later payment of an in-store sale | Counts in its sale's shift while that shift is open; afterwards it stays in the order only and enters no shift. Reason: it usually corrects the method of money that came in that day, and today's shift would look short (rejected: entering the shift open at that moment) |
 | Money returned after closing | Recorded as an expense of the open shift |
 | Expenses | Greater than S/ 0.00, with a motive of up to 100 characters. They may exceed the expected cash, which then shows negative, because money already taken out must be recorded |
@@ -175,6 +175,8 @@ After charging, the browser's print dialog opens with it; on a touch device, whi
 | Add a «Tarjeta» payment method | `settings.manage` | Required |
 
 Sellers see the expected cash before counting, since they see the shift's summary. Buyers see nothing of the register, the seller or the cashier. AI assistants read in-store sales as orders and cannot use the register. A business never sees or charges in another's register. A shift goes on when a person is deactivated or changes role: anyone else closes it, and their sales keep their name.
+
+When a person deletes their account, the shifts, expenses, sales by seller and «Atendido por» of a reprinted ticket say «Cuenta eliminada» / «Conta excluída», with the same amounts, and a shift they left open is closed by someone else. Their name is stored empty: an open shift resolves names on each read, and the deletion empties the copies in closed summaries in its own transaction.
 
 With the feature off, there are no menu entries, origin filter or «Tarjeta» to add, and core refuses selling in store and using the register. Existing in-store sales stay as orders with their origin, seller, cashier and ticket, and an open shift returns when the feature is switched on again.
 
