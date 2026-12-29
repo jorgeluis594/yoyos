@@ -1,5 +1,6 @@
 import { defaultReadingBudgets } from "@core/src/features/orders/domain/reader/budgets";
 import { photoLeftText, pendingLines } from "@core/src/features/orders/infrastructure/reader/stages/render-pending";
+import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
 import type { ReadingContextMessage, ReadingInput, ReadingItem } from "@core/src/features/orders/domain/reader/readings";
 
 /**
@@ -24,12 +25,13 @@ function photoLines(input: ReadingInput): string[] {
 }
 
 /**
- * What the intent stage reads after its fixed instructions: the photo facts, recent messages oldest first with direction, ref and mask
+ * What the intent stage reads after its fixed instructions: in a version that reads it, what the shop sells; the photo facts, recent messages oldest first with direction, ref and mask
  * flag, the order lines, the pendings and last the buyer's message. Only refs, never ids. The result stays within `maxChars` unless the frame alone exceeds it: the oldest
  * context messages go first, then what is left is filled by priority (current message, order lines newest first, pendings).
  */
-export function renderIntentInput(input: ReadingInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars): string {
-  const head = photoLines(input);
+export function renderIntentInput(input: ReadingInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars, withShop: boolean = false): string {
+  const kinds = withShop ? shopKinds(input) : [];
+  const head = [...(kinds.length ? [`What the shop sells, most common first: ${kinds.map(flat).join("; ")}`] : []), ...photoLines(input)];
   const tail = ["Buyer's message:", input.current.text === "" ? "(no text)" : flat(input.current.text)];
   const assemble = (context: readonly string[], items: readonly string[], pendings: readonly string[]) => [
     ...head,

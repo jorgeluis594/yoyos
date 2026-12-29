@@ -52,3 +52,11 @@ export const replaceAssignments = (companyId: CompanyId, userId: UserId, places:
     if (places.warehouseIds.length) await prisma.warehouseAssignment.createMany({ data: places.warehouseIds.map((warehouseId) => ({ companyId, userId, warehouseId })) });
     return null;
   });
+
+/** For people whose accounts are being erased: they keep no place. Run it inside the transaction of the erasure. */
+export const removeAssignments = (companyId: CompanyId, userIds: readonly UserId[]) => assignments("assignments_remove_failed", companyId, async () => {
+  const where = { companyId, userId: { in: [...userIds] } };
+  await prisma.branchAssignment.deleteMany({ where });
+  await prisma.warehouseAssignment.deleteMany({ where });
+  return null;
+});

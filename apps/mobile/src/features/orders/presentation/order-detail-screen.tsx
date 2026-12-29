@@ -44,7 +44,7 @@ import { orderLanguage } from "@mobile/features/orders/presentation/order-labels
 import { PaymentRegisterSheet } from "@mobile/features/orders/presentation/order-payment-parts";
 import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/orders/presentation/wallet-candidates";
 import { AmountMismatchNotice, type AmountMismatchView } from "@mobile/features/orders/presentation/amount-mismatch-notice";
-import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
+import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-provider";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
 import { OrderItemsEditor, estimateDraft, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, itemsDiscountCap, withItemsDiscount, withoutItemsDiscounts, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
 import { isWaitingDue, joinLabels, shortStockLines } from "@mobile/features/orders/presentation/order-stock";
@@ -72,9 +72,10 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import translations from "@mobile/i18n";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
 import tokens from "../../../../../../docs/design-tokens.json";
+import { salesTimeZone } from "@shared/orders-date";
 
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
-const date = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(value));
+const date = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: salesTimeZone }).format(new Date(value));
 
 const menuIcons = {
   copy: { ios: "doc.on.doc", android: "content_copy" }, share: { ios: "square.and.arrow.up", android: "share" }, open: { ios: "arrow.up.right.square", android: "open_in_new" },
@@ -686,7 +687,7 @@ function OrderDetail() {
   const counts = reviewShown ? countsText(reviewShown.status, t) : null;
   const reasonContext = { t, money: (amount: number) => money(amount, order.total.currency, locale) };
   // An in-store sale has its ticket first, also cancelled; otherwise the label when it can be printed (a batch in progress included).
-  const canPrint = Platform.OS === "android" && !order.cancelled && order.delivery !== null && order.delivery.method !== "store";
+  const canPrint = !order.cancelled && order.delivery !== null && order.delivery.method !== "store";
   const linkReady = !order.cancelled && checkoutLink.kind === "ready";
   const canSend = checkoutLink.kind === "ready" && checkoutLink.sendUrl !== null && !!order.buyerContact?.phone;
   const orderDocument: OrderDocument = order.inStore ? "ticket" : canPrint ? "label" : null;

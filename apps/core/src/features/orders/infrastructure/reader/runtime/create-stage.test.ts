@@ -7,7 +7,7 @@ import type { StructuredModel } from "@core/src/features/orders/infrastructure/r
 import type { ReadingInput } from "@core/src/features/orders/domain/reader/readings";
 
 const registry = {
-  intent: { "intent-v1": testVersion("intent", "intent-v1") },
+  intent: { "intent-v1": testVersion("intent", "intent-v1"), "intent-v2": testVersion("intent", "intent-v2") },
   extraction: { "extraction-v1": testVersion("extraction", "extraction-v1"), "extraction-v2": testVersion("extraction", "extraction-v2") },
   resolution: { "resolution-v1": testVersion("resolution", "resolution-v1"), "resolution-v2": testVersion("resolution", "resolution-v2") },
 } as unknown as PromptRegistry;

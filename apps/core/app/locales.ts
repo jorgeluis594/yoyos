@@ -1,4 +1,5 @@
 import type { Resource } from "i18next";
+import { deletedPersonTextsEs, deletedPersonTextsPt } from "@core/src/features/users/presentation/person-name-text";
 import { checkoutCustomerTextsEs, checkoutCustomerTextsPt } from "@core/app/checkout-customer-texts";
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
@@ -15,6 +16,7 @@ import { checkoutDeliveryTextsEs, checkoutDeliveryTextsPt } from "@core/app/chec
 import { orderDeliveryTextsEs, orderDeliveryTextsPt } from "@core/src/features/orders/presentation/order-delivery-texts";
 
 const es = {
+  deletedPerson: deletedPersonTextsEs,
   accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
   sectionRefused: { warehouse: "Ya no tienes acceso a este almacén.", forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", signedOut: "Tu sesión venció. Inicia sesión en otra pestaña y vuelve a intentarlo.", home: "Ir a Inicio" },
   team: {
@@ -126,7 +128,7 @@ const es = {
   cashRegister: cashRegisterTextsEs,
   inStoreSale: inStoreSaleTextsEs,
   phoneField: {"country": "País del teléfono", "placeholder": "977 909 427"},
-  peruDistrict: {"department": "Departamento", "selectDepartment": "Selecciona", "province": "Provincia", "selectProvince": "Selecciona", "help": "Escribe para buscar y elige tu distrito en la misma lista.", "noResults": "No hay resultados. Prueba con otro nombre.", "searchPlaceholder": "Nombre o código de distrito", "pickParents": "Elige provincia", "noMatches": "No hay distritos con esa búsqueda. Prueba otro nombre o código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecciona", "zoneTitle": "Distritos de la zona", "allDepartment": "Todos los distritos de {{name}}", "allProvince": "Todos los distritos de la provincia {{name}}", "departmentComplete": "{{name}} ya está completo en la zona.", "provinceComplete": "{{name}} (provincia) ya está completa en la zona.", "districts": "Distritos", "selected_one": "{{count}} distrito seleccionado", "selected_other": "{{count}} distritos seleccionados"},
+  districtSelector: {"department": "Departamento", "selectDepartment": "Selecciona", "province": "Provincia", "selectProvince": "Selecciona", "help": "Escribe para buscar y elige tu distrito en la misma lista.", "noResults": "No hay resultados. Prueba con otro nombre.", "searchPlaceholder": "Nombre o código de distrito", "pickParents": "Elige provincia", "noMatches": "No hay distritos con esa búsqueda. Prueba otro nombre o código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecciona", "zoneTitle": "Distritos de la zona", "allDepartment": "Todos los distritos de {{name}}", "allProvince": "Todos los distritos de la provincia {{name}}", "departmentComplete": "{{name}} ya está completo en la zona.", "provinceComplete": "{{name}} (provincia) ya está completa en la zona.", "districts": "Distritos", "selected_one": "{{count}} distrito seleccionado", "selected_other": "{{count}} distritos seleccionados"},
   deliveryZones: deliveryZonesTextsEs,
   deliverySettings: deliverySettingsTextsEs,
   dispatchSender: {
@@ -929,6 +931,7 @@ const es = {
 } as const;
 
 const pt = {
+  deletedPerson: deletedPersonTextsPt,
   accessDeactivated: { title: "Seu acesso à {{store}} está desativado", hint: "Se você acha que é um erro, fale com quem administra a loja.", retry: "Tentar novamente", retrying: "Verificando…", retryFailed: "Sem conexão. Tente novamente." },
   sectionRefused: { warehouse: "Você não tem mais acesso a este depósito.", forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", signedOut: "Sua sessão expirou. Entre em outra aba e tente de novo.", home: "Ir para o Início" },
   team: {
@@ -1040,7 +1043,7 @@ const pt = {
   cashRegister: cashRegisterTextsPt,
   inStoreSale: inStoreSaleTextsPt,
   phoneField: {"country": "País do telefone", "placeholder": "977 909 427"},
-  peruDistrict: {"department": "Departamento", "selectDepartment": "Selecione", "province": "Província", "selectProvince": "Selecione", "help": "Digite para buscar e escolha seu distrito na mesma lista.", "noResults": "Nenhum resultado. Tente outro nome.", "searchPlaceholder": "Nome ou código do distrito", "pickParents": "Escolha província", "noMatches": "Nenhum distrito com essa busca. Tente outro nome ou código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecione", "zoneTitle": "Distritos da zona", "allDepartment": "Todos os distritos de {{name}}", "allProvince": "Todos os distritos da província {{name}}", "departmentComplete": "{{name}} já está completo na zona.", "provinceComplete": "{{name}} (província) já está completa na zona.", "districts": "Distritos", "selected_one": "{{count}} distrito selecionado", "selected_other": "{{count}} distritos selecionados"},
+  districtSelector: {"department": "Departamento", "selectDepartment": "Selecione", "province": "Província", "selectProvince": "Selecione", "help": "Digite para buscar e escolha seu distrito na mesma lista.", "noResults": "Nenhum resultado. Tente outro nome.", "searchPlaceholder": "Nome ou código do distrito", "pickParents": "Escolha província", "noMatches": "Nenhum distrito com essa busca. Tente outro nome ou código.", "deliveryTitle": "Distrito de entrega", "district": "Distrito", "selectDistrict": "Selecione", "zoneTitle": "Distritos da zona", "allDepartment": "Todos os distritos de {{name}}", "allProvince": "Todos os distritos da província {{name}}", "departmentComplete": "{{name}} já está completo na zona.", "provinceComplete": "{{name}} (província) já está completa na zona.", "districts": "Distritos", "selected_one": "{{count}} distrito selecionado", "selected_other": "{{count}} distritos selecionados"},
   deliveryZones: deliveryZonesTextsPt,
   deliverySettings: deliverySettingsTextsPt,
   dispatchSender: {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { parsePeruDistrictCode } from "@shared/peru-geography";
+import { parseDistrictCode } from "@shared/locations";
 import { parseDocumentNumber, type DistrictCode, type EstablishmentCode, type TaxDocumentKind } from "@core/src/features/invoicing/domain/sale-document";
 import type { FieldRule, InvalidFiscalProfile, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { isTaxId } from "@core/src/features/invoicing/infrastructure/countries/peru/buyer";
@@ -28,7 +28,7 @@ const issuer = z.object({
   legalName: text(200),
   tradeName: z.string().trim().max(200, "format").transform((value) => value || null).nullish().transform((value) => value ?? null),
   address: text(200),
-  districtCode: z.string(required).trim().min(1, "required").refine((value) => parsePeruDistrictCode(value).success, "format")
+  districtCode: z.string(required).trim().min(1, "required").refine((value) => parseDistrictCode(value).success, "format")
     .transform((value) => value as DistrictCode),
   establishmentCode: z.string(required).trim().min(1, "required").regex(/^[0-9]{4}$/, "format").transform((value) => value as EstablishmentCode),
 });

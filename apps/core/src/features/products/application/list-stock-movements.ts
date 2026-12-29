@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { OrderId } from "@core/src/features/orders";
+import { personName } from "@core/src/features/users/person-name-composition";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { StockMovementId, StockMovementKind } from "@core/src/features/products/domain/stock-movement";
@@ -19,7 +20,7 @@ export type OrderReference = Readonly<{ number: number; source: OrderSource; sel
 export type ListStockMovementsInput = Readonly<{ variantId: VariantId | null; kind: StockMovementKind | null; page: number }>;
 export type ListStockMovementsError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
-export type MovementActor = Readonly<{ kind: "user"; userId: UserId; name: string }> | Readonly<{ kind: "customer" }> | Readonly<{ kind: "none" }>;
+export type MovementActor = Readonly<{ kind: "user"; userId: UserId; name: string }> | Readonly<{ kind: "deleted_account" }> | Readonly<{ kind: "customer" }> | Readonly<{ kind: "none" }>;
 export type StockMovementView = Readonly<{
   id: StockMovementId; createdAt: Date; kind: StockMovementKind; saleOrigin: OrderSource | null; variant: MovementVariant;
   quantity: number; resultingStock: number; note: string | null; actor: MovementActor; order: Readonly<{ id: OrderId; number: number }> | null;
@@ -44,7 +45,9 @@ const typedBySeller = (order: OrderReference) => order.source === "manual" || or
 export function describeMovementActor(row: Pick<StoredMovementRow, "kind" | "userId">, order: OrderReference | undefined, names: ReadonlyMap<UserId, string>): MovementActor {
   const user = (userId: UserId | null): MovementActor => {
     const name = userId ? names.get(userId) : undefined;
-    return userId && name !== undefined ? { kind: "user", userId, name } : { kind: "none" };
+    if (!userId || name === undefined) return { kind: "none" };
+    const person = personName(name);
+    return person.kind === "known" ? { kind: "user", userId, name: person.name } : { kind: "deleted_account" };
   };
   if (row.kind !== "sale") return user(row.userId);
   if (!order) return { kind: "none" };

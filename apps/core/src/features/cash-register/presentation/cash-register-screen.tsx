@@ -16,6 +16,7 @@ import { momentOf, money, timeOf, dayOf } from "@core/src/features/cash-register
 import { registerQuery, registerRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import type { ClosedShiftJson, ExpenseJson, RegisterStateJson } from "@shared/contracts/cash-register";
 import { ShiftSummaryView } from "@core/src/features/cash-register/presentation/shift-summary";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 type View = Readonly<{ status: "loading" } | { status: "failed" } | RegisterStateJson | { status: "final"; shift: ClosedShiftJson }>;
 
@@ -93,11 +94,11 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
       <PageHeader.Heading>
         <PageHeader.Title>{t(view.status === "final" ? "cashRegister.closedShift" : "cashRegister.title")}{branch && ` · ${branch.name}`}</PageHeader.Title>
         {view.status === "open" && <PageHeader.Description>{isToday(view.shift.openedAt)
-          ? t("cashRegister.openedToday", { name: view.shift.openedByName, time: timeOf(view.shift.openedAt, i18n.language) })
-          : t("cashRegister.openedOn", { name: view.shift.openedByName, date: dayOf(view.shift.openedAt, i18n.language), time: timeOf(view.shift.openedAt, i18n.language) })}</PageHeader.Description>}
+          ? t("cashRegister.openedToday", { name: personNameText(t, view.shift.openedByName), time: timeOf(view.shift.openedAt, i18n.language) })
+          : t("cashRegister.openedOn", { name: personNameText(t, view.shift.openedByName), date: dayOf(view.shift.openedAt, i18n.language), time: timeOf(view.shift.openedAt, i18n.language) })}</PageHeader.Description>}
         {view.status === "final" && <PageHeader.Description>
-          {t("cashRegister.openedBy", { name: view.shift.openedByName, date: momentOf(view.shift.openedAt, i18n.language) })}
-          {" · "}{t("cashRegister.closedBy", { name: view.shift.closedByName, date: momentOf(view.shift.closedAt, i18n.language) })}
+          {t("cashRegister.openedBy", { name: personNameText(t, view.shift.openedByName), date: momentOf(view.shift.openedAt, i18n.language) })}
+          {" · "}{t("cashRegister.closedBy", { name: personNameText(t, view.shift.closedByName), date: momentOf(view.shift.closedAt, i18n.language) })}
         </PageHeader.Description>}
       </PageHeader.Heading>
       <PageHeader.Actions>
@@ -122,7 +123,7 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
     {view.status === "closed" && !branchLost && <div className="max-w-form">
       <OpenRegisterForm branch={branch} onBranchRefused={loseBranch}
         onOpened={() => { setNotice(null); load(); }}
-        onAlreadyOpen={(details) => { setNotice(t("cashRegister.open.alreadyOpen", { name: details.openedByName, time: timeOf(details.openedAt, i18n.language),
+        onAlreadyOpen={(details) => { setNotice(t("cashRegister.open.alreadyOpen", { name: personNameText(t, details.openedByName), time: timeOf(details.openedAt, i18n.language),
           amount: money(details.openingAmount, i18n.language) }));
           // A register that is open cannot stay shown as closed when it cannot be read.
           void register.refetch().then((read) => { if (read.isError) setOutdated("failed"); }); }}
@@ -143,7 +144,7 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
       onVoided={() => { closeDialog(); setNotice(null); notify(t("cashRegister.expense.voided")); void reload(); }} />}
     {dialog?.kind === "close" && !branchLost && view.status === "open" && <CloseDialog onBranchRefused={loseBranch} shiftId={view.shift.id} expected={view.summary.cash.expected} verify={reload} onClose={closeDialog}
       onClosed={(shift) => { closeDialog(); setNotice(null); setFinal(shift); }}
-      onClosedByOther={(name) => closedElsewhere(name ? t("cashRegister.closedByOther", { name }) : t("cashRegister.closedMeanwhile"))} />}
+      onClosedByOther={(name) => closedElsewhere(name === null ? t("cashRegister.closedMeanwhile") : t("cashRegister.closedByOther", { name: personNameText(t, name) }))} />}
     {toast && <SuccessToast key={toast.id} open onOpenChange={(open) => { if (!open) setToast(null); }}>{toast.text}</SuccessToast>}
   </div>;
 }

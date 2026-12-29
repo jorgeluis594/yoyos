@@ -24,7 +24,7 @@ export const customerSearchDebounceMs = 250;
 
 const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
 
-/** «11 dic · 3:05 p. m.» in Lima time, with the year only when it is not the current one. Same text as «Ventas». */
+/** «11 dic · 3:05 p. m.» in sales time, with the year only when it is not the current one. Same text as «Ventas». */
 export function lastOrderText(iso: string, language: string, today: string): string {
   const date = new Date(iso);
   const year = new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric" }).format(date);

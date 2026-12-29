@@ -3,19 +3,19 @@ import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
 import { formatCurrency } from "@core/app/format-currency";
 import { Badge } from "@core/app/components/ui/badge";
-import { titleCase } from "@core/app/components/zone-entries";
 import { salesTimeZone } from "@shared/orders-date";
+import { titleCase } from "@shared/locations";
 
 const locale = (language: string) => language === "pt" ? "pt-BR" : "es-PE";
 
-/** «11 dic», with the year only when it is not the current one in Lima. */
+/** «11 dic», with the year only when it is not the current one in the sales time zone. */
 export function listDay(day: Date, language: string, today: string) {
   const year = new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric" }).format(day);
   const text = day.toLocaleDateString(locale(language), { day: "numeric", month: "short", timeZone: salesTimeZone, ...(year === today.slice(0, 4) ? {} : { year: "numeric" }) });
   return text.replace(/\./g, "").replace(/ de /g, " ");
 }
 
-/** «11 dic · 3:05 p. m.» in Lima time. */
+/** «11 dic · 3:05 p. m.» in sales time. */
 export function listDateTime(iso: string, language: string, today: string) {
   const date = new Date(iso);
   return `${listDay(date, language, today)} · ${date.toLocaleTimeString(locale(language), { hour: "numeric", minute: "2-digit", timeZone: salesTimeZone })}`;

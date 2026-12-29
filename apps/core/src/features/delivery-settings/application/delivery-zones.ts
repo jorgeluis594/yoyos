@@ -7,6 +7,7 @@ import type { DeliverySettingsAccess } from "@core/src/features/delivery-setting
 import type { QuotationStorageError } from "@core/src/features/delivery-settings/application/create-quotation";
 import type { DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import { checkDeliveryCountry } from "@core/src/features/delivery-settings/domain/quotation";
 
 export type DeliveryZonesState = Readonly<{
   home: DeliverySettings["home"]; agency: DeliverySettings["agency"]; version: number; currency: Currency; zones: readonly DeliveryZone[];
@@ -39,8 +40,8 @@ function zonesState(configuration: DeliveryConfiguration): DeliveryZonesState {
 export async function getDeliveryZones(context: DeliverySettingsAccess, read: ReadDeliveryConfiguration): Promise<Result<DeliveryZonesState, DeliveryZonesError>> {
   const loaded = await read(context.companyId);
   if (!loaded.success) return loaded;
-  if (loaded.data.country !== "PE") return err({ code: "UNSUPPORTED_COUNTRY", message: "Delivery zones are available only for Peru businesses" });
-  if (loaded.data.currency !== "PEN") return err({ code: "INVALID_DELIVERY_SETTINGS", message: "Peru delivery settings must use PEN" });
+  const supported = checkDeliveryCountry(loaded.data);
+  if (!supported.success) return supported;
   return ok(zonesState(loaded.data));
 }
 
@@ -52,8 +53,8 @@ export async function saveDeliveryZones(input: SaveDeliveryZonesInput, context: 
     const loaded = await deps.readForUpdate(context.companyId);
     if (!loaded.success) return loaded;
     const configuration = loaded.data;
-    if (configuration.country !== "PE") return err({ code: "UNSUPPORTED_COUNTRY", message: "Delivery zones are available only for Peru businesses" });
-    if (configuration.currency !== "PEN") return err({ code: "INVALID_DELIVERY_SETTINGS", message: "Peru delivery settings must use PEN" });
+    const supported = checkDeliveryCountry(configuration);
+    if (!supported.success) return supported;
     if (configuration.settings.version !== input.expectedVersion)
       return err({ code: "DELIVERY_SETTINGS_CONFLICT", reason: "stale_version", currentVersion: configuration.settings.version, message: "Settings changed since they were loaded" });
     const requested = [...new Set(input.zones.flatMap(zone => zone.options.flatMap(option => option.method === "agency" ? option.agencyIds : [])))];

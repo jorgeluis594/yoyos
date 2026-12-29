@@ -7,7 +7,7 @@ Couriers y agencias son datos del sistema, iguales para todas las empresas. La a
   - `id`: UUID de la agencia en Yoyos. Se genera una sola vez al agregar la fila y nunca cambia ni se reutiliza; la carga hace upsert por este valor.
   - `courier`: `code` de `couriers.json`.
   - `external_id`: identificador del courier (en Shalom, `ter_id`). Solo sirve para actualizar el CSV; no se guarda en la base.
-  - `district_code`: ubigeo de 6 dígitos que exista en `shared/peru-geography.ts`.
+  - `district_code`: ubigeo de 6 dígitos que exista en `shared/countries/peru/geography-2026.ts`.
   - Las filas nunca se borran: una agencia que cierra queda con `enabled` en `false`, porque opciones y pedidos la siguen referenciando.
 
 ## Cargar

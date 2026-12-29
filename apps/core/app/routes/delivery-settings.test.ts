@@ -50,6 +50,15 @@ test("the loader returns the sender state of the session company without touchin
   expect(read).toHaveBeenCalledWith(access.company.id);
 });
 
+test("a company outside the catalog's country opens delivery settings without options", async () => {
+  vi.spyOn(dispatchSender, "get").mockResolvedValue({ success: true, data: { configured: { name: null, phone: null }, effective: { name: "Store", phone: null } } });
+  vi.spyOn(deliverySettings, "get").mockResolvedValue({ success: true, data: { version: 0, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: false as const, pickupPoint: null } } });
+  const read = vi.spyOn(deliveryOptions, "read");
+  const abroad = { get: () => ({ ...access, company: { ...access.company, country: "US", name: "Store" } }) } as unknown as LoaderFunctionArgs["context"];
+  expect(await loader({ context: abroad, request: new Request("http://localhost/x") } as LoaderFunctionArgs)).toMatchObject({ options: null });
+  expect(read).not.toHaveBeenCalled();
+});
+
 test("the loader fails with 503 when the sender cannot be read instead of showing an empty card", async () => {
   vi.spyOn(dispatchSender, "get").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "down" } });
   vi.spyOn(deliverySettings, "get").mockResolvedValue({ success: true, data: { version: 3, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: false as const, pickupPoint: null } } });

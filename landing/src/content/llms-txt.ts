@@ -1,3 +1,4 @@
+import { blogIndex, blogPosts, postPath } from "@landing/src/content/blog/registry";
 import { contentPath, publishedPages } from "@landing/src/content/pages/registry";
 import { pillars } from "@landing/src/content/pillars";
 import { heroContent } from "@landing/src/content/sections/hero";
@@ -28,6 +29,13 @@ export const llmsTxtContent: LlmsTxtContent = {
   guides: {
     title: footerContent.guides.title,
     pages: publishedPages.map((page) => ({ label: page.label, path: contentPath(page), summary: page.summary })),
+  },
+  blog: {
+    title: blogIndex.label,
+    pages: [
+      { label: blogIndex.label, path: blogIndex.path, summary: blogIndex.description },
+      ...blogPosts.map((post) => ({ label: post.heading, path: postPath(post), summary: post.description })),
+    ],
   },
   links: {
     title: "Enlaces",

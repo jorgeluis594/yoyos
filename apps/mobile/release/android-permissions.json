@@ -1,0 +1,22 @@
+[
+  { "name": "android.permission.INTERNET", "reason": "Talks to core, WhatsApp and network printers" },
+  { "name": "android.permission.ACCESS_NETWORK_STATE", "reason": "Knows whether the phone is online" },
+  { "name": "android.permission.ACCESS_WIFI_STATE", "reason": "Finds label printers on the local network" },
+  { "name": "android.permission.CAMERA", "reason": "Takes product photos" },
+  { "name": "android.permission.READ_EXTERNAL_STORAGE", "maxSdkVersion": 32, "reason": "Picks photos up to Android 12" },
+  { "name": "android.permission.WRITE_EXTERNAL_STORAGE", "maxSdkVersion": 32, "reason": "Saves picked and taken photos up to Android 12" },
+  { "name": "android.permission.POST_NOTIFICATIONS", "reason": "Shows chat and order notices" },
+  { "name": "android.permission.VIBRATE", "reason": "Vibrates with a notice" },
+  { "name": "android.permission.WAKE_LOCK", "reason": "Keeps the phone awake while a push or WhatsApp message is received" },
+  { "name": "android.permission.FOREGROUND_SERVICE", "reason": "Keeps WhatsApp connected in the background" },
+  { "name": "android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING", "reason": "Type of the WhatsApp foreground service" },
+  { "name": "com.google.android.c2dm.permission.RECEIVE", "reason": "Firebase push notices" },
+  { "name": "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE", "reason": "Added by expo-application to read the Play install referrer" },
+  { "name": "${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "reason": "Added by AndroidX so no other app reaches the app's own receivers" },
+  { "name": "android.permission.BLUETOOTH_SCAN", "reason": "Finds Bluetooth printers" },
+  { "name": "android.permission.BLUETOOTH_CONNECT", "reason": "Prints through Bluetooth" },
+  { "name": "android.permission.BLUETOOTH", "maxSdkVersion": 30, "reason": "Prints through Bluetooth up to Android 11" },
+  { "name": "android.permission.BLUETOOTH_ADMIN", "maxSdkVersion": 30, "reason": "Finds Bluetooth printers up to Android 11" },
+  { "name": "android.permission.ACCESS_COARSE_LOCATION", "maxSdkVersion": 30, "reason": "Android up to 11 requires it to search for Bluetooth printers" },
+  { "name": "android.permission.ACCESS_FINE_LOCATION", "maxSdkVersion": 30, "reason": "Android up to 11 requires it to search for Bluetooth printers" }
+]

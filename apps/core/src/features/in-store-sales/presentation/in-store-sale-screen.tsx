@@ -41,6 +41,7 @@ import { createScanQueue } from "@shared/scan-queue";
 import { usePhone } from "@core/src/features/in-store-sales/presentation/use-phone";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }>
   /** The register of the branch just chosen is being read: nothing is said about it and nothing can be charged yet. */
@@ -436,7 +437,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
 
   const opened = (details: OpenedByOther | null) => {
     setBlockedScan(false);
-    if (details) setNotice(t("cashRegister.open.alreadyOpen", { name: details.openedByName,
+    if (details) setNotice(t("cashRegister.open.alreadyOpen", { name: personNameText(t, details.openedByName),
       time: new Date(details.openedAt).toLocaleTimeString(i18n.language === "pt" ? "pt-BR" : "es-PE", { hour: "numeric", minute: "2-digit", timeZone: salesTimeZone }),
       amount: formatCurrency(details.openingAmount.amount, details.openingAmount.currency, i18n.language) }));
     void reloadRegister();

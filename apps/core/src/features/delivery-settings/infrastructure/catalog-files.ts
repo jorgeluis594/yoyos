@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { districtCodeSchema } from "@shared/contracts/location";
 import { err, ok } from "@shared/functional";
-import { getPeruDistrict } from "@shared/peru-geography";
+import { getDistrict } from "@shared/locations";
 import type { AppError, Result } from "@shared/result";
 
 /** System catalog files (`prisma/catalog/`) loaded by `scripts/seed-courier-catalog.ts` and `scripts/load-catalog.ts`. */
@@ -29,7 +30,7 @@ const agencyRowSchema = z.strictObject({
   external_id: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().min(1).max(500),
-  district_code: z.string().regex(/^\d{6}$/).refine((code) => getPeruDistrict(code) !== null, "Unknown district"),
+  district_code: districtCodeSchema.refine((code) => getDistrict(code) !== null, "Unknown district"),
   enabled: z.enum(["true", "false"]),
 });
 

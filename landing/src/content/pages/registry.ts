@@ -1,6 +1,6 @@
 import type { PagePath } from "@landing/src/lib/seo";
 
-export type ContentSlug = "plantilla-control-de-pedidos" | "enviar-por-shalom-y-olva" | "boleta-electronica-celular";
+export type ContentSlug = "plantilla-control-de-pedidos" | "enviar-por-shalom-y-olva" | "boleta-electronica-celular" | "sistema-de-pedidos-por-whatsapp";
 
 export type ContentPage = Readonly<{
   slug: ContentSlug;
@@ -18,6 +18,10 @@ export type ContentPage = Readonly<{
   /** ISO days. `updatedOn` is also the day the sources were last checked. */
   publishedOn: string;
   updatedOn: string;
+  /** Pages without checked sources show no review date. */
+  undated?: boolean;
+  /** Replaces the closing call to action shared by the guides. */
+  cta?: Readonly<{ title: string; text: string }>;
 }>;
 
 export const contentPages: readonly ContentPage[] = [
@@ -48,9 +52,8 @@ export const contentPages: readonly ContentPage[] = [
     updatedOn: "2026-12-23",
   },
   {
-    // Draft until an accountant reviews it.
     slug: "boleta-electronica-celular",
-    status: "draft",
+    status: "published",
     kind: "article",
     title: "Cómo emitir boleta electrónica desde el celular | Yoyos",
     description:
@@ -58,8 +61,23 @@ export const contentPages: readonly ContentPage[] = [
     heading: "Cómo emitir boleta electrónica desde el celular si vendes por redes",
     label: "Boleta desde el celular",
     summary: "Con la app de SUNAT, paso a paso.",
-    publishedOn: "2026-12-23",
-    updatedOn: "2026-12-23",
+    publishedOn: "2026-12-29",
+    updatedOn: "2026-12-29",
+  },
+  {
+    slug: "sistema-de-pedidos-por-whatsapp",
+    status: "published",
+    kind: "page",
+    title: "Sistema de pedidos por WhatsApp para emprendedores | Yoyos",
+    description:
+      "Ordena los pedidos que te llegan por WhatsApp: quién pidió, quién pagó con Yape o Plin y qué falta enviar. Gratis hasta 50 pedidos al mes.",
+    heading: "Sistema de pedidos por WhatsApp para emprendedores en Perú",
+    label: "Sistema de pedidos",
+    summary: "Pedidos, pagos y envíos de tus chats en un solo lugar.",
+    publishedOn: "2026-12-29",
+    updatedOn: "2026-12-29",
+    undated: true,
+    cta: { title: "Tu próximo pedido, ya en orden", text: "En la demo te ayudamos a dejar Yoyos listo con tus productos." },
   },
 ];
 

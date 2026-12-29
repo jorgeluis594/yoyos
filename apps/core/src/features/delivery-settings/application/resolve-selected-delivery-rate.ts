@@ -1,15 +1,16 @@
 import { err } from "@shared/functional";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { CompanyId } from "@shared/identity";
 import type { Result } from "@shared/result";
-import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { DistrictCode } from "@shared/locations";
 import type { QuotationStorageError } from "@core/src/features/delivery-settings/application/create-quotation";
 import type { DeliveryConfiguration, DeliveryRateId, RateWithQuotation } from "@core/src/features/delivery-settings/domain/quotation";
 import { validateSelectedDeliveryRate, type ResolvedDeliveryRate, type ResolveSelectedRateInput, type SelectedRateError } from "@core/src/features/delivery-settings/domain/selected-delivery-rate";
+import { checkDeliveryCountry } from "@core/src/features/delivery-settings/domain/quotation";
 
 export type ResolveRateError = SelectedRateError | QuotationStorageError;
 export type ResolveSelectedRateDependencies = Readonly<{
-  readConfigurationForShare: (companyId: CompanyId, districtCode: PeruDistrictCode) => Promise<Result<DeliveryConfiguration, QuotationStorageError>>;
+  readConfigurationForShare: (companyId: CompanyId, districtCode: DistrictCode) => Promise<Result<DeliveryConfiguration, QuotationStorageError>>;
   findRateWithQuotation: (companyId: CompanyId, rateId: DeliveryRateId) => Promise<Result<RateWithQuotation | null, QuotationStorageError>>;
   clock: () => Date;
 }>;
@@ -19,8 +20,8 @@ export async function resolveSelectedDeliveryRate(input: ResolveSelectedRateInpu
   const loaded = await deps.readConfigurationForShare(input.companyId, input.districtCode);
   if (!loaded.success) return loaded;
   const configuration = loaded.data;
-  if (configuration.country !== "PE" || configuration.currency !== "PEN")
+  if (!checkDeliveryCountry(configuration).success)
     return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
   const found = await deps.findRateWithQuotation(input.companyId, input.rateId);
-  return found.success ? validateSelectedDeliveryRate(input, found.data, configuration, limaCalendarDay(deps.clock())) : found;
+  return found.success ? validateSelectedDeliveryRate(input, found.data, configuration, salesCalendarDay(deps.clock())) : found;
 }

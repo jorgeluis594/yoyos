@@ -1,8 +1,10 @@
 import type { SiteConfig } from "@landing/src/config/site-config";
+import { blogIndex, postPath, type BlogPost } from "@landing/src/content/blog/registry";
 import type { FaqEntry } from "@landing/src/content/faq";
 import { contentPath, type ContentPage } from "@landing/src/content/pages/registry";
 import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import { pillars, pillarSentence } from "@landing/src/content/pillars";
+import { pricingContent } from "@landing/src/content/sections/pricing";
 
 export type JsonLdGraph = Readonly<{ "@context": "https://schema.org"; "@graph": readonly Record<string, unknown>[] }>;
 
@@ -53,12 +55,24 @@ function softwareApplication(config: SiteConfig): Record<string, unknown> {
     inLanguage: "es-PE",
     areaServed: "PE",
     publisher: { "@id": `${config.siteUrl}/#organization` },
-    offers: {
-      "@type": "Offer",
+    offers: offers(config),
+  };
+}
+
+/** The free tier up to 50 orders a month, and the monthly subscription above it. */
+function offers(config: SiteConfig): readonly Record<string, unknown>[] {
+  const common = {
+    "@type": "Offer",
+    priceCurrency: "PEN",
+    availability: "https://schema.org/InStock",
+    url: `${config.siteUrl}/#precio`,
+  };
+  return [
+    { ...common, price: "0", description: `${pricingContent.price} ${pricingContent.period}` },
+    {
+      ...common,
       price: "50.00",
-      priceCurrency: "PEN",
-      availability: "https://schema.org/InStock",
-      url: `${config.siteUrl}/#precio`,
+      description: pricingContent.overLimit,
       priceSpecification: {
         "@type": "UnitPriceSpecification",
         price: "50.00",
@@ -68,7 +82,7 @@ function softwareApplication(config: SiteConfig): Record<string, unknown> {
         referenceQuantity: { "@type": "QuantitativeValue", value: 1, unitCode: "MON" },
       },
     },
-  };
+  ];
 }
 
 function faqPage(config: SiteConfig, faq: readonly FaqEntry[]): Record<string, unknown> {
@@ -90,35 +104,71 @@ export function buildHomeStructuredData(config: SiteConfig, faq: readonly FaqEnt
   };
 }
 
-/** Content pages: the breadcrumb trail shown on the page and, for guides, the Article. No ratings or reviews. */
-export function buildContentStructuredData(config: SiteConfig, page: ContentPage): JsonLdGraph {
-  const url = `${config.siteUrl}${contentPath(page)}`;
-  const publisher = { "@id": `${config.siteUrl}/#organization` };
-  const breadcrumbs = {
+function breadcrumbList(
+  config: SiteConfig,
+  trail: readonly Readonly<{ name: string; path: string }>[],
+): Record<string, unknown> {
+  const steps = [{ name: contentTexts.home, path: "/" }, ...trail];
+  return {
     "@type": "BreadcrumbList",
-    "@id": `${url}#breadcrumbs`,
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: contentTexts.home, item: `${config.siteUrl}/` },
-      { "@type": "ListItem", position: 2, name: page.label, item: url },
-    ],
+    "@id": `${config.siteUrl}${steps[steps.length - 1].path}#breadcrumbs`,
+    itemListElement: steps.map((step, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: step.name,
+      item: `${config.siteUrl}${step.path}`,
+    })),
   };
-  const article = {
-    "@type": "Article",
+}
+
+function article(
+  config: SiteConfig,
+  type: "Article" | "BlogPosting",
+  entry: Readonly<{ path: string; heading: string; description: string; publishedOn: string; updatedOn: string }>,
+): Record<string, unknown> {
+  const url = `${config.siteUrl}${entry.path}`;
+  const publisher = { "@id": `${config.siteUrl}/#organization` };
+  return {
+    "@type": type,
     "@id": `${url}#article`,
-    headline: page.heading,
-    description: page.description,
+    headline: entry.heading,
+    description: entry.description,
     inLanguage: "es-PE",
     mainEntityOfPage: url,
     image: `${config.siteUrl}/og/yoyos-1200x630.png`,
-    datePublished: page.publishedOn,
-    dateModified: page.updatedOn,
+    datePublished: entry.publishedOn,
+    dateModified: entry.updatedOn,
     author: publisher,
     publisher,
   };
-  return {
-    "@context": "https://schema.org",
-    "@graph": [organization(config), breadcrumbs, ...(page.kind === "article" ? [article] : [])],
-  };
+}
+
+const graph = (...nodes: readonly Record<string, unknown>[]): JsonLdGraph => ({ "@context": "https://schema.org", "@graph": nodes });
+
+/** Content pages: the breadcrumb trail shown on the page and, for guides, the Article. No ratings or reviews. */
+export function buildContentStructuredData(config: SiteConfig, page: ContentPage): JsonLdGraph {
+  const path = contentPath(page);
+  return graph(
+    organization(config),
+    breadcrumbList(config, [{ name: page.label, path }]),
+    ...(page.kind === "article" ? [article(config, "Article", { ...page, path })] : []),
+  );
+}
+
+export function buildBlogIndexStructuredData(config: SiteConfig): JsonLdGraph {
+  return graph(organization(config), breadcrumbList(config, [{ name: blogIndex.label, path: blogIndex.path }]));
+}
+
+export function buildBlogPostStructuredData(config: SiteConfig, post: BlogPost): JsonLdGraph {
+  const path = postPath(post);
+  return graph(
+    organization(config),
+    breadcrumbList(config, [
+      { name: blogIndex.label, path: blogIndex.path },
+      { name: post.label, path },
+    ]),
+    article(config, "BlogPosting", { ...post, path }),
+  );
 }
 
 /** Serializes for an inline script element: `<` is escaped so the JSON cannot close the tag. */

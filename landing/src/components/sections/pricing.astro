@@ -48,6 +48,7 @@ const demoEnabled = siteConfig.demoForm.kind === "enabled";
           <span class="amount">{pricingContent.price}</span>{" "}
           <span class="period">{pricingContent.period}</span>
         </p>
+        <p class="over-limit">{pricingContent.overLimit}</p>
         <p class="vat">{pricingContent.vatNote}</p>
         <span class="stamp" aria-hidden="true">{pricingContent.stamp}</span>
       </div>
@@ -274,6 +275,13 @@ const demoEnabled = siteConfig.demoForm.kind === "enabled";
     font-size: var(--text-page-title-size);
   }
 
+  .over-limit {
+    font-family: var(--font-display);
+    font-size: var(--text-section-title-size);
+    line-height: 1.3;
+    font-weight: 700;
+  }
+
   .vat {
     color: var(--kraft-ink-soft);
     font-size: var(--text-body-compact-size);
@@ -319,12 +327,6 @@ const demoEnabled = siteConfig.demoForm.kind === "enabled";
 
     .amount {
       font-size: var(--hero-title-size);
-    }
-
-    .stamp {
-      inset-block: auto 9%;
-      inset-inline-end: 6%;
-      rotate: -9deg;
     }
   }
 

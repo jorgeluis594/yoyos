@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FlatList, Modal, StyleSheet, View } from "react-native";
+import { FlatList, StyleSheet, View } from "react-native";
+import { Modal } from "@mobile/components/ui/modal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { filterAgencies } from "@shared/agency-search";

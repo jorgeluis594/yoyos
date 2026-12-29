@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import { AccountDeletionRequestButton, PrivacyPolicyButton } from '@mobile/features/account-deletion/ui-composition';
 import type { AccountInvitationsResponse } from '@shared/contracts/invitations';
 import { Button } from '@mobile/components/ui/button';
 import { FieldError } from '@mobile/components/ui/field';
@@ -91,6 +92,8 @@ export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => 
       {error ? <FieldError>{error}</FieldError> : null}
       {load.status === 'read' ? <Button variant="secondary" disabled={busy} onPress={onCreateCompany}>{t('invitationCreateOwn')}</Button> : null}
       <Button variant="ghost" disabled={busy} onPress={() => void signOut()}>{t('signOut')}</Button>
+      <AccountDeletionRequestButton />
+      <PrivacyPolicyButton />
     </ScrollView>
   </SafeAreaView>;
 }

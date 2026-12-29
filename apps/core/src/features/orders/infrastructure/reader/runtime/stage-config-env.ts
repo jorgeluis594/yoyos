@@ -24,8 +24,8 @@ export type StageConfigError = Readonly<{ code: "INVALID_STAGE_ENV" | "FAKE_IN_P
 
 const DEFAULT_MODEL = "gpt-6-luna";
 
-/** The version each stage runs with when `READER_<STAGE>_PROMPT` is not set: the extraction and the resolution read the store tags (v2). */
-const defaultPromptOf = (stage: ReaderStage): string => (stage === "intent" ? "intent-v1" : `${stage}-v2`);
+/** The version each stage runs with when `READER_<STAGE>_PROMPT` is not set: every stage reads the store tags (v2). */
+const defaultPromptOf = (stage: ReaderStage): string => `${stage}-v2`;
 const valueOf = (env: Env, key: string) => (env[key] === "" ? undefined : env[key]);
 const prefixOf = (stage: ReaderStage, reading: Reading) => `READER_${stage.toUpperCase()}${reading === "confirming" ? "_CONFIRM" : ""}`;
 

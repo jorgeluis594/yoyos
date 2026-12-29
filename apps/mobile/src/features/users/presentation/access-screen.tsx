@@ -11,6 +11,7 @@ import { useTheme } from '@mobile/hooks/use-theme';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
 import { Button } from '@mobile/components/ui/button';
 import { accessMessage } from '@mobile/features/users/presentation/access-message';
+import { AccountDeletionRequestButton, PrivacyPolicyButton } from '@mobile/features/account-deletion/ui-composition';
 import { InvitationsScreen } from '@mobile/features/users/presentation/invitations-screen';
 
 const countryKeys: Record<Country, string> = { PE: 'countryPE', US: 'countryUS', CO: 'countryCO', AR: 'countryAR', CL: 'countryCL', BR: 'countryBR' };
@@ -100,6 +101,8 @@ export function AccessScreen() {
     </FieldGroup>
     {state.status === 'signed_out' ? <Button variant="secondary" disabled={busy} onPress={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); setPassword(''); }} >{mode === 'login' ? t('createAnAccount') : t('alreadyHaveAccount')}</Button> : checkEmail ? <Button variant="ghost" disabled={busy} onPress={() => { void access.signOut(); setMode('login'); }} >{t('backToSignIn')}</Button> : <Button variant="ghost" disabled={busy} onPress={() => void access.signOut()} >{t('signOut')}</Button>}
     {state.status === 'signed_out' && mode === 'login' ? <View style={[styles.verification, { borderTopColor: theme.border }]}><Button variant="ghost" disabled={busy} onPress={() => void requestVerification()}>{t('resendVerification')}</Button></View> : null}
+    {onboarding ? <AccountDeletionRequestButton /> : null}
+    {state.status === 'signed_out' || onboarding ? <PrivacyPolicyButton /> : null}
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
 }
 

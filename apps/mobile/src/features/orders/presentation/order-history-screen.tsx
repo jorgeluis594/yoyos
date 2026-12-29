@@ -4,7 +4,8 @@ import { SymbolView } from "expo-symbols";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, BackHandler, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, FlatList, StyleSheet, ToastAndroid, View } from "react-native";
+import { Alert, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, FlatList, StyleSheet, ToastAndroid, View } from "react-native";
+import { Modal } from "@mobile/components/ui/modal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import type { ListOrderAggregatesResponse } from "@shared/contracts/orders";
@@ -18,7 +19,7 @@ import { Input } from "@mobile/components/ui/input";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { usePendingOrders } from "@mobile/features/orders/presentation/pending-order-sync-provider";
-import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
+import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-provider";
 import { useOrderSelection } from "@mobile/features/orders/presentation/use-order-selection";
 import { OrderBuyerName } from "@mobile/features/orders/presentation/order-buyer";
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
@@ -27,12 +28,13 @@ import { orderLanguage, deliveryStatusLabel } from "@mobile/features/orders/pres
 import type { OrderListCriteria } from "@mobile/features/orders/application/order-operations";
 import translations from "@mobile/i18n";
 import { useWorkplaces } from "@mobile/features/branches/ui-composition";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Summary = ListOrderAggregatesResponse["items"][number];
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 const notify = (message: string) => Platform.OS === "android" ? ToastAndroid.show(message, ToastAndroid.SHORT) : Alert.alert(message);
-const yearOf = (value: string | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Lima", year: "numeric" }).format(new Date(value));
-const dateTimeLabel = (value: string, locale: string, now: Date) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(yearOf(value) !== yearOf(now) ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(value));
+const yearOf = (value: string | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric" }).format(new Date(value));
+const dateTimeLabel = (value: string, locale: string, now: Date) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", ...(yearOf(value) !== yearOf(now) ? { year: "numeric" } : {}), hour: "2-digit", minute: "2-digit", timeZone: salesTimeZone }).format(new Date(value));
 
 export default function OrderHistoryScreen() {
   const router = useRouter();
@@ -70,6 +72,9 @@ export default function OrderHistoryScreen() {
   const dispatchPrint = useDispatchPrint();
   const selection = useOrderSelection(`${companyId}|${JSON.stringify({ ...criteria, page: 0 })}`);
   const clearSelection = selection.clear;
+  // The filters may change while a batch runs: the first label clears the selection on screen by then.
+  const latestClear = useRef(clearSelection);
+  useEffect(() => { latestClear.current = clearSelection; }, [clearSelection]);
   useFocusEffect(useCallback(() => {
     if (!selection.count) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => { clearSelection(); return true; });
@@ -181,9 +186,9 @@ export default function OrderHistoryScreen() {
     {selection.count ? <View style={styles.selectionBar}>
         <ThemedText type="small" accessibilityRole="summary">{t('orderListSelected', { count: selection.count, total: money(selection.total.amount, selection.total.currency, locale) })}</ThemedText>
         <Button variant="ghost" onPress={selection.clear}>{t('orderListClearSelection')}</Button>
-        {Platform.OS === "android" ? <Button disabled={dispatchPrint.active} onPress={() => dispatchPrint.open([...selection.orders.values()])}>{t('orderListPrintLabels')}</Button> : null}
+        <Button disabled={dispatchPrint.active} onPress={() => dispatchPrint.open([...selection.orders.values()], { onFirstLabel: () => latestClear.current() })}>{t('orderListPrintLabels')}</Button>
     </View> : null}
-    {Platform.OS === "android" && dispatchPrint.active ? <Button variant="secondary" onPress={dispatchPrint.show}>{t('dispatchViewBatch')}</Button> : null}
+    {dispatchPrint.active ? <Button variant="secondary" onPress={dispatchPrint.show}>{t('dispatchViewBatch')}</Button> : null}
     {waiting ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t('salesSending', { count: waiting })}</ThemedText> : null}
     {rejectedCount || (pending && !pending.success) ? <View style={[styles.notice, { backgroundColor: theme.backgroundElement }]}>
       <ThemedText type="smallBold">{pending && !pending.success ? t('pendingReadError') : t('rejectedSalesHint', { count: rejectedCount })}</ThemedText>

@@ -31,11 +31,12 @@ const promptFiles = [
   "src/features/orders/infrastructure/reader/stages/resolution/versions.ts",
 ];
 
-/** The buyer's words of every eval case, paraphrases and the messages of conversations included. */
+/** The buyer's words of every eval case, paraphrases and the messages of conversations included, and the earlier messages of a chat. */
 const evalInputs = [...new Set(allCases.flatMap((testCase) => {
   if (testCase.pass === "image") return [];
+  const earlier = (testCase.pass === "conversation" ? testCase.earlier : testCase.input.earlier).map(({ text }) => ({ text, caption: undefined }));
   const inputs = testCase.pass === "conversation" ? testCase.steps.flatMap((step) => "input" in step ? [step.input] : []) : [testCase.input];
-  return inputs.flatMap((input) => [input.text, input.caption]).filter((text): text is string => text !== undefined);
+  return [...earlier, ...inputs].flatMap((input) => [input.text, input.caption]).filter((text): text is string => text !== undefined);
 }))];
 
 /** Every string in a JSON schema (descriptions, enum labels), which reaches the model as well. */
@@ -94,7 +95,7 @@ describe("prompt overlap check", () => {
     const inputWords = new Set(evalInputs.flatMap(wordsIn));
     const singleWords = registeredExamples(promptRegistry).flatMap((example) => wordsIn(example.text).length === 1 ? wordsIn(example.text) : []);
 
-    expect([...new Set(singleWords.filter((word) => inputWords.has(word)))].sort()).toEqual(["agregame", "cambia", "color", "confirmo", "m", "q", "talla"]);
+    expect([...new Set(singleWords.filter((word) => inputWords.has(word)))].sort()).toEqual(["agregame", "cambia", "color", "confirmo", "m", "q", "talla", "varios"]);
   });
 
   test("flags an eval input copied into a registered version's instructions, whichever file the version lives in", () => {

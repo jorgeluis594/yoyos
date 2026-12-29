@@ -18,6 +18,8 @@ model User {
   company              Company?              @relation(fields: [companyId], references: [id])
   companyRole          CompanyRole?
   companyAccessActive  Boolean               @default(true)
+  // Set when the person deleted their account and the business continues: the row stays emptied (CHECK user_deleted_is_empty, migration add_account_deletion).
+  deletedAt            DateTime?             @db.Timestamptz(3)
   sessions             Session[]
   accounts             Account[]
   orders               Order[]               @relation("OrderSeller")
@@ -243,6 +245,7 @@ model Company {
   taxSubmissionXmls          TaxSubmissionXml[]
   unrecognizedPendings       UnrecognizedPending[]
   pendingResolutions         PendingResolution[]
+  branchLabelPrinters        BranchLabelPrinter[]
 }
 
 model DeliveryZone {
@@ -788,9 +791,22 @@ model Branch {
   register    CashRegister?
   orders      Order[]
   assignments BranchAssignment[]
+  labelPrinter BranchLabelPrinter?
 
   @@unique([companyId, id])
   @@unique([companyId, nameKey])
+}
+
+/// The label printer every phone of the branch uses. No row: none was set up.
+model BranchLabelPrinter {
+  companyId String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  branchId  String   @db.Uuid
+  branch    Branch   @relation(fields: [companyId, branchId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  printer   Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@id([companyId, branchId])
 }
 
 /// A seller's branches. No row means not assigned, never the main branch.

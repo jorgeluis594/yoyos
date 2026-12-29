@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
+import { err, ok } from "@shared/functional";
+import type { TransportError } from "@/shared/application/transport-error";
 import type { WorkplacesResponse } from "@shared/contracts/branches";
+import { readCurrentBranch, type CurrentBranchAccess } from "@mobile/features/branches/application/read-current-branch";
 import type { WorkplacesState } from "@mobile/features/branches/presentation/workplaces-store";
 
 const placeId = (n: number) => `00000000-0000-4000-8000-0000000000${n}`;
@@ -26,6 +29,9 @@ export function resetPlaces(): void {
   refreshPlaces.mockClear();
 }
 
+const readPlaces = async () => state.status === "ready" ? ok(state.workplaces)
+  : err<TransportError>({ code: "NETWORK_ERROR", message: "offline" });
+
 /** For `jest.mock` of `@mobile/composition/branches`: the account is fixed and the phone's memory is a map. */
 export const branchesComposition = {
   useSignedInAccount: () => "company:seller",
@@ -34,6 +40,9 @@ export const branchesComposition = {
     save: async (account: string, id: string) => { remembered.set(account, id); },
     forget: async (account: string) => { remembered.delete(account); },
   },
+  readCurrentBranch: (access: CurrentBranchAccess) => readCurrentBranch(access, {
+    readPlaces, readRemembered: branchesComposition.selectedBranch.read, forgetRemembered: branchesComposition.selectedBranch.forget,
+  }),
 };
 
 /** For `jest.mock` of the places hook. */

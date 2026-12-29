@@ -1,8 +1,9 @@
+import { Platform } from "react-native";
 import { SymbolView } from "expo-symbols";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
-import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
+import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
 import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
@@ -40,7 +41,7 @@ const mockShowConfirmation = jest.fn();
 const mockShow = jest.fn();
 jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/features/branches/testing/places-mock").branchesComposition);
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
-jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
+jest.mock("@mobile/features/orders/presentation/dispatch-print-provider", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), replace: mockReplace }),
   useNavigation: () => ({ dispatch: mockDispatch }) }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
@@ -102,14 +103,22 @@ const freeAgency = { ...firstRate, optionId: "00000000-0000-4000-8000-0000000000
 const quotation = { id: mockId(33), districtCode: "150122", rates: [firstRate, secondRate, freeAgency] };
 const allMethods: DeliverySettingsResponse = { version: 1, home: { enabled: true }, agency: { enabled: true }, couriers: [],
   store: { enabled: true, pickupPoint: { name: "Pickup", address: "Current pickup", instructions: null } } };
+const pickPlace = (screen: ReturnType<typeof render>, level: "department" | "province" | "district", name: string) => {
+  fireEvent(screen.getByTestId(`delivery-${level}`), "focus");
+  fireEvent.press(screen.getByRole("menuitem", { name }));
+};
+function pickDistrict(screen: ReturnType<typeof render>, district: District) {
+  // Emptying first makes a repeated choice clear the levels below, so it quotes again.
+  fireEvent.changeText(screen.getByTestId("delivery-department"), "");
+  pickPlace(screen, "department", titleCase(departments.find(item => item.code === district.departmentCode)!.name));
+  pickPlace(screen, "province", provinceLabel(district.provinceCode, getProvinces(district.departmentCode).find(item => item.code === district.provinceCode)!.name));
+  pickPlace(screen, "district", titleCase(district.name));
+}
 function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
   const edit = screen.queryByRole("button", { name: /^Distrito:/ });
   if (edit) fireEvent.press(edit);
-  const district = getPeruDistrict(code)!;
-  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
-  fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
-  fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
-  fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+  const district = getDistrict(code)!;
+  pickDistrict(screen, district);
 }
 const radio = (screen: ReturnType<typeof render>, name: RegExp) => screen.getByRole("radio", { name });
 const choose = (screen: ReturnType<typeof render>, name: RegExp) => fireEvent.press(radio(screen, name));
@@ -518,6 +527,16 @@ test("decimal comma in an initial payment updates the summary and allows saving"
   await waitFor(() => expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({
     payments: [expect.objectContaining({ amount: "5.50" })],
   }), mockId(1)));
+});
+
+test("iPhone offers label printing in the new sale review", async () => {
+  const platform = Platform.OS;
+  Platform.OS = "ios";
+  try {
+    const screen = await review();
+    fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+    expect(screen.getByRole("button", { name: /Rótulo/ })).toBeTruthy();
+  } finally { Platform.OS = platform; }
 });
 
 test("new order selects one overlapping home rate and reviews the full charge without manual pricing", async () => {

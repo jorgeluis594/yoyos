@@ -14,7 +14,7 @@ import { deliveryModel, emptyDeliveryValues, missingData, ratedAssignment, short
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { savedPhoneForForm } from "@shared/phone";
 import { deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
-import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
+import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-provider";
 import { DeliveryBadge, DeliveryRow, OptionSheet, deliveryRowSymbols, useShippingSummary } from "@mobile/features/orders/presentation/order-delivery-parts";
 import type { Result } from "@shared/result";
 import { add, subtract, type Money } from "@shared/money";
@@ -52,6 +52,7 @@ import { useOrderDraft } from "@mobile/features/orders/presentation/order-draft-
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
 import { useTheme } from "@mobile/hooks/use-theme";
 import translations from "@mobile/i18n";
+import { locationCountry, locationCurrency } from "@shared/locations";
 
 type Catalog = z.infer<typeof orderCatalogSchema>;
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
@@ -144,7 +145,7 @@ function CompanyOrderScreen() {
   const method = model?.method ?? null;
   const deliveryEnabled = !!method && !!settings?.[method].enabled;
   const selectedRate = model?.rate ?? null;
-  const currencyOfDelivery = productTotal.success ? productTotal.data.shownTotal.currency : "PEN";
+  const currencyOfDelivery = productTotal.success ? productTotal.data.shownTotal.currency : locationCurrency;
   const freeFor = (rate: DeliveryQuotation["rates"][number]) => !!productTotal.success && !!freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: null,
     products: productTotal.data.shownTotal, zoneId: rate.zoneId ?? null, cost: rate.price, payment: rate.deliveryPayment });
   const given = method !== "store" && deliveryEnabled && selectedRate && productTotal.success ? freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: null,
@@ -195,7 +196,7 @@ function CompanyOrderScreen() {
   };
   const currency = productTotal.success ? productTotal.data.shownTotal.currency : "";
   const orderTotal = reviewedTotal?.success ? reviewedTotal.data : productTotal.success ? productTotal.data.shownTotal : null;
-  const language = orderLanguage(state.status === "ready" ? state.company.country : "PE", i18n.language);
+  const language = orderLanguage(state.status === "ready" ? state.company.country : locationCountry, i18n.language);
   const deliveryState = draft.deliverImmediately ? "delivered" : "pending";
   const shippingSummary = useShippingSummary();
   const shippingChoice = !initialDelivery || !method ? null : method === "store" ? { method: "store" as const } : { method, districtCode: initialDelivery.districtCode };
@@ -284,8 +285,8 @@ function CompanyOrderScreen() {
     leaveAllowed.current = true;
     setDirty(false);
     show({ id: outcome.order.id, shownTotal: outcome.shownTotal });
-    if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }]);
     router.replace(`/orders/${outcome.order.id}`);
+    if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }], { origin: `/orders/${outcome.order.id}` });
   };
   // What was said about the previous branch goes when another one is chosen.
   const branchLine = { ...saleBranch, choose: (next: string) => { setError(""); saleBranch.choose(next); } };
@@ -533,7 +534,7 @@ function CompanyOrderScreen() {
                 <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setDeliveryAsked(false); }}>{t('removeShippingDetails')}</Button>
               </> : null}
             </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'orderDeliveryDisabledAskAdmin')}</ThemedText>}
-            {dispatchApplies && Platform.OS === "android" ? <>
+            {dispatchApplies ? <>
               <View style={[styles.divider, { borderColor: theme.border }]} />
               <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={sending === "label" ? t('dispatchPreparing') : t('rowLabelPrint')}
                 muted={!dispatchable} disabled={!!sending || !dispatchable || saveBlocked} onPress={() => complete(true)} />

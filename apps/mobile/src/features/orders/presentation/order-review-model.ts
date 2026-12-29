@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
+import { salesTimeZone } from "@shared/orders-date";
 
 type Review = OrderReviewResponse;
 export type ReviewLine = Review["removedSinceLastReview"][number];
@@ -140,13 +141,13 @@ export function countsText(status: Pick<Review["status"], "doubtfulCount" | "poi
   return null;
 }
 
-const limaParts = (value: Date, locale: string) => Object.fromEntries(new Intl.DateTimeFormat(locale, { timeZone: "America/Lima", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+const salesParts = (value: Date, locale: string) => Object.fromEntries(new Intl.DateTimeFormat(locale, { timeZone: salesTimeZone, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
   .formatToParts(value).map((part) => [part.type, part.value]));
 
-/** «15:42» for today (Lima), «30/10 15:42» for another day. */
+/** «15:42» for today in `salesTimeZone`, «30/10 15:42» for another day. */
 export function rowTimeLabel(at: string, now: Date, locale: string): string {
-  const row = limaParts(new Date(at), locale);
-  const today = limaParts(now, locale);
+  const row = salesParts(new Date(at), locale);
+  const today = salesParts(now, locale);
   const time = `${row.hour}:${row.minute}`;
   return row.day === today.day && row.month === today.month ? time : `${row.day}/${row.month} ${time}`;
 }

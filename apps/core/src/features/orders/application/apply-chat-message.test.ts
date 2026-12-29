@@ -444,6 +444,27 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(await succeeded(h.run())).toMatchObject({ outcomes: expect.arrayContaining([expect.objectContaining({ kind: "added", variantId: cap.variantId }), expect.objectContaining({ kind: "payment_requested" })]) });
   });
 
+  test("a message that is not about sales is recorded as such, with one call and no notice", async () => {
+    const h = harness({ message: textMessage("ya terminamos de pintar la sala"), script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+
+    expect(await succeeded(h.run())).toMatchObject({ kind: "applied", noticeDue: false, outcomes: [{ kind: "not_sales" }], trace: { answer: "not_sales", stageCalls: 1 } });
+    expect(outcomeKinds(h.store)).toEqual(["not_sales"]);
+  });
+
+  test("a product photo is added even when its caption reads as not about sales, without a doubt", async () => {
+    const h = harness({ message: photoMessage({ caption: "mira lo que me llegó" }), identification: visual(productCap), script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [expect.objectContaining({ kind: "added", variantId: cap.variantId })] });
+  });
+
+  test("a photo that matches no product notifies whatever its caption reads as", async () => {
+    const notFound = { kind: "not_found", topDistance: 0.9 } as ImageIdentification;
+    const notSales = harness({ message: photoMessage({ caption: "este en M" }), identification: notFound, script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+    const missed = harness({ message: photoMessage({ caption: "quiero este" }), identification: notFound, script: { intent: { kind: "unsure", language: "es", addresses: [] } } });
+
+    for (const h of [notSales, missed]) expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+  });
+
   test("a caption that declines the product photo adds nothing", async () => {
     const h = harness({ message: photoMessage({ caption: "no la quiero" }), identification: visual(productCap), script: { intent: requestsOf(intent("R1", "decline", "no la quiero")),
       extraction: [extracted("R1", "decline", { target: { kind: "photo_same_message" } })] } });
@@ -455,6 +476,14 @@ describe("applyChatMessage: the staged pipeline", () => {
   test("records not identified for a photo without a match and keeps it silent while the catalog cannot recognize photos", async () => {
     expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification }).run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
     expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification, readiness: "no_indexed_products" as CatalogSearchReadiness }).run())).toMatchObject({ noticeDue: false });
+  });
+
+  test("still adds the product of a captioned photo when the store vocabulary read breaks", async () => {
+    const h = harness({ message: photoMessage({ caption: "dame la gorra" }), identification: visual(productCap), script: { intent: requestsOf(intent("R1", "add", "la gorra")) },
+      overrides: { findTagVocabulary: async () => { throw new Error("pool closed"); } } });
+
+    expect((await h.run()).success).toBe(true);
+    expect(h.identifyInputs).toEqual([expect.objectContaining({ vocabulary: { entries: [], timedOut: false } })]);
   });
 
   test("reads the store vocabulary once for a captioned photo and shares it with the cascade", async () => {

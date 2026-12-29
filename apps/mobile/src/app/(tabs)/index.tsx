@@ -26,6 +26,8 @@ export default function HomeScreen() {
   const canManageProducts = useCan('products.manage');
   const canUseReader = useCan('payment_reader.use');
   const viewsOrders = useCan('orders.view');
+  // Whoever has the Configuración tab finds Cuenta there.
+  const canConfigure = useCan('settings.manage');
   const accountKey = state.status === 'ready' ? readerOwnerKey(state.user.id, state.company.id) : null;
   const country = state.status === 'ready' ? state.company.country : null;
   const readerController = useMemo(() => (canUseReader && accountKey && country ? paymentReaderControllerFor({ accountKey, country }) : null), [canUseReader, accountKey, country]);
@@ -62,6 +64,7 @@ export default function HomeScreen() {
           </View>
         </View>
         <View style={styles.account}>
+          {canConfigure ? null : <Button variant="ghost" onPress={() => router.push('/account')}>{t('deletionAccount')}</Button>}
           <Button variant="ghost" onPress={() => void signOut()}>{t('signOut')}</Button>
         </View>
       </ScrollView>

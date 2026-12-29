@@ -1,6 +1,6 @@
 import { deliveryZonesSchema, type DeliveryOptionContract } from "@shared/contracts/delivery-settings";
 import type { DeliveryZonesState } from "@core/src/features/delivery-settings/application/delivery-zones";
-import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { deliveryDistrict } from "@shared/locations";
 import type { DeliveryOption } from "@core/src/features/delivery-settings/domain/delivery-zone";
 
 // Installed apps still read the chosen agencies of an option: it answers every active agency of its courier, as if all were chosen.
@@ -12,7 +12,7 @@ function toOptionContract(option: DeliveryOption, agencies: DeliveryZonesState["
 export function parseDeliveryZonesResponse(state: DeliveryZonesState) {
   return deliveryZonesSchema.safeParse({ ...state, zones: state.zones.map(zone => ({ ...zone, options: zone.options.map(option => toOptionContract(option, state.agencies)) })),
     agencies: state.agencies.map(agency => ({ id: agency.id, courierId: agency.courierId, name: agency.name, address: agency.address,
-      location: peruDeliveryDistrict(agency.districtCode), enabled: agency.enabled && agency.courierEnabled })) });
+      location: deliveryDistrict(agency.districtCode), enabled: agency.enabled && agency.courierEnabled })) });
 }
 
 export function toDeliveryZonesResponse(state: DeliveryZonesState) {

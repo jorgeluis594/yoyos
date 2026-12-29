@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { AccessibilityInfo, Alert, type AlertButton } from "react-native";
+import { AccessibilityInfo, Alert, Platform, type AlertButton } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { err, ok } from "@shared/functional";
 import { applyBulk } from "@shared/product-variants";
@@ -10,14 +10,15 @@ import type { ProductLabel } from "@mobile/features/products/domain/product-labe
 import ProductManagementScreen from "@mobile/features/products/presentation/product-management-screen";
 import { ProductEditorProvider, useProductEditor } from "@mobile/features/products/presentation/product-editor-state";
 import i18n from '@mobile/i18n';
-import type { AdapterId, PrinterId } from "@mobile/features/printing/domain/printing";
-import type { PrintWork } from "@mobile/features/printing/presentation/print-provider";
+import type { AdapterId, PrinterId, PrinterLocator } from "@mobile/features/printing/domain/printing";
+import type { PrintAttempt } from "@mobile/features/printing/presentation/print-provider";
 
 const mockLoadProduct = jest.fn();
 const mockLoadCategories = jest.fn();
 const mockGuard = jest.fn();
 const mockSaveProduct = jest.fn();
 const mockStartAttempt = jest.fn();
+const mockChoosePrinter = async () => ({ success: true, data: null });
 const mockPrintProductLabel = jest.fn();
 const mockUpload = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
@@ -31,6 +32,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const renderScreen = () => render(<ProductEditorProvider upload={(...args) => mockUpload(...args)}><ProductManagementScreen /></ProductEditorProvider>);
 // Branches off: every screen is the one of a business with one warehouse.
+jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
   state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
 }) }));
@@ -45,14 +47,17 @@ jest.mock("@mobile/features/products/composition", () => ({
   products: { loadProduct: (...args: unknown[]) => mockLoadProduct(...args), loadCategories: (...args: unknown[]) => mockLoadCategories(...args), saveProduct: (...args: unknown[]) => mockSaveProduct(...args), uploadImage: (...args: unknown[]) => mockUpload(...args) },
   productPrinting: { printProductLabel: (...args: unknown[]) => mockPrintProductLabel(...args) },
 }));
-jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt }) }));
+jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: mockStartAttempt, chooseProductPrinter: mockChoosePrinter, phoneChooser: { known: null }, describe: () => null }) }));
 jest.mock("@mobile/features/products/presentation/use-product-navigation-guard", () => ({ useProductNavigationGuard: (dirty: boolean) => { mockGuard(dirty); return jest.fn(); } }));
 let mockDiscardVersion = 0;
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => ({ discardVersion: mockDiscardVersion }) }));
 
+const originalPlatform = Platform.OS;
+afterEach(() => { Platform.OS = originalPlatform; });
 beforeEach(() => { jest.clearAllMocks(); mockLoadCategories.mockResolvedValue(ok([])); mockOnline = true; mockDiscardVersion = 0; mockParams = { productId }; });
 
 test("printing with draft changes opens the print sheet and uses the saved product", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   mockLoadProduct.mockResolvedValue(ok(product));
   mockPrintProductLabel.mockResolvedValue(ok({ status: "completed", receipt: { confirmation: "sdk" } }));
   const alert = jest.spyOn(Alert, "alert");
@@ -65,14 +70,16 @@ test("printing with draft changes opens the print sheet and uses the saved produ
     fireEvent.press(screen.getByRole("button", { name: "Imprimir" }));
     expect(alert).not.toHaveBeenCalled();
     expect(mockStartAttempt).toHaveBeenCalledTimes(1);
-    const work = mockStartAttempt.mock.calls[0][0] as PrintWork;
+    const work = (mockStartAttempt.mock.calls[0][0] as PrintAttempt).run;
     const execution = { isSessionCurrent: () => true, onStage: jest.fn() };
-    expect(await work(execution)).toEqual({ status: "completed" });
-    expect(mockPrintProductLabel).toHaveBeenCalledWith({ kind: "saved-product", product, variantId: "variant-1" }, 1, execution);
+    const choosePrinter = jest.fn();
+    expect(await work(execution, choosePrinter)).toEqual({ status: "completed" });
+    expect(mockPrintProductLabel).toHaveBeenCalledWith({ kind: "saved-product", product, variantId: "variant-1" }, 1, execution, choosePrinter);
   } finally { alert.mockRestore(); }
 });
 
 test("an explicit variant prints saved data and copies while saving the draft does not print", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   const firstId = "00000000-0000-4000-8000-000000000002";
   const secondId = "00000000-0000-4000-8000-000000000003";
   const secondQr = "00000000-0000-4000-8000-000000000005";
@@ -94,10 +101,11 @@ test("an explicit variant prints saved data and copies while saving the draft do
   });
   const products = createProductOperations(createProductApi(request, () => 0));
   const renderProductLabel = jest.fn(async (_label: ProductLabel) => ok({ uri: "file:///label.png", widthPx: 696, heightPx: 271 }));
-  const printDocument = jest.fn(async ({ render }: Parameters<ProductPrintingDependencies["printDocument"]>[0]) => {
-    await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 });
+  const printDocument = jest.fn(async (...[, { render }]: Parameters<ProductPrintingDependencies["printDocument"]>) => {
+    await render({ widthPx: 696, heightPx: 271, dpiX: 300, dpiY: 300 }, { widthMm: 62, heightMm: 29 });
     return ok({ status: "completed" as const, printer: { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, receipt: { confirmation: "sdk" as const } });
   });
+  const choosePrinter = async () => ok({ source: "phone" as const, selection: { printer: { id: "printer" as PrinterId, adapterId: "brother" as AdapterId, displayName: "Brother", model: "QL-810W" }, locator: "locator" as PrinterLocator } });
   const printing = createProductPrintingOperations({ loadProduct: products.loadProduct, renderProductLabel, printDocument });
   mockLoadProduct.mockImplementation(products.loadProduct);
   mockSaveProduct.mockImplementation(products.saveProduct);
@@ -113,10 +121,10 @@ test("an explicit variant prints saved data and copies while saving the draft do
     expect(screen.getByLabelText("Copias de la etiqueta").props.value).toBe("1");
     fireEvent.changeText(screen.getByLabelText("Copias de la etiqueta"), "3");
     fireEvent.press(screen.getByRole("button", { name: "Imprimir" }));
-    const work = mockStartAttempt.mock.calls[0][0] as PrintWork;
-    expect(await work({ isSessionCurrent: () => true, onStage: jest.fn() })).toEqual({ status: "completed" });
+    const work = (mockStartAttempt.mock.calls[0][0] as PrintAttempt).run;
+    expect(await work({ isSessionCurrent: () => true, onStage: jest.fn() }, choosePrinter)).toEqual({ status: "completed" });
     expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", combination: "Azul", sku: "AZUL-1", qrCode: secondQr }, expect.anything());
-    expect(printDocument.mock.calls[0][0]).toMatchObject({ copies: 3 });
+    expect(printDocument.mock.calls[0][1]).toMatchObject({ copies: 3 });
 
     fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(savedName).toBe("Camisa editada"));
@@ -161,6 +169,7 @@ test("an edit sent whose answer is lost is in doubt, keeps the form and offers t
 });
 
 test("invalid copies are reported before starting a print attempt", async () => {
+  Platform.OS = "android"; // Product labels print from Android only.
   mockLoadProduct.mockResolvedValue(ok(product));
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {

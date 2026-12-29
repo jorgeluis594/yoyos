@@ -1,6 +1,6 @@
 import { err } from "@shared/functional";
 import type { Country } from "@shared/country";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { orders, type CompanyId, type OrderId } from "@core/src/features/orders";
 import { createCourierUploadFile, type CreateCourierUploadFileError, type CreateCourierUploadFileInput } from "@core/src/features/courier-upload-files/application/create-courier-upload-file";
@@ -32,7 +32,7 @@ export const courierUploadFiles = {
         return err(error);
       },
       writeSpreadsheet,
-      today: () => limaCalendarDay(new Date()),
+      today: () => salesCalendarDay(new Date()),
     });
     if (result.success) log.info({ event: "courier_upload_file_created", format: request.format, requested, exported: result.data.exported,
       notFound: result.data.notFound, durationMs: Math.round(performance.now() - startedAt) }, "courier_upload_file_created");

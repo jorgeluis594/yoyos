@@ -50,7 +50,7 @@ jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAcc
   status: "ready", permissions: jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions, user: { id: "seller" }, company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" },
 } }) }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNotices: () => ({ watchArrivals: () => jest.fn() }) }));
-jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
+jest.mock("@mobile/features/orders/presentation/dispatch-print-provider", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
 jest.mock("@mobile/features/orders/presentation/order-result", () => ({ useOrderResult: () => ({ notice: null, clear: mockClear }) }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 

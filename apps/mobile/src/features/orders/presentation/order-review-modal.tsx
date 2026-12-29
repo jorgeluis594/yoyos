@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, findNodeHandle, Modal, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, findNodeHandle, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { Modal } from "@mobile/components/ui/modal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import * as Crypto from "expo-crypto";

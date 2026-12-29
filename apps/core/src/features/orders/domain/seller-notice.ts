@@ -96,7 +96,7 @@ function withSuffixes<N extends SellerNotice>(notice: N, outcomes: ChatMessageOu
 
 /**
  * Chooses the single notice of a message, or null when the seller needs none. Precedence: problems (including «listo» with pendings and a
- * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `pending_*` and silent misses never notify.
+ * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `not_sales`, `pending_*` and silent misses never notify.
  */
 export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice | null {
   // A message that repeats the same refusal (an instruction and the action it asks for) is one problem.

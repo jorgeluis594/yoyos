@@ -1,4 +1,4 @@
-import { parsePeruAreaSelection } from "@shared/peru-geography";
+import { parseAreaSelection, locationCurrency } from "@shared/locations";
 import { createDeliveryOptionSchema, deliveryOptionsApiErrorSchema, deliveryOptionsSchema, deliverySettingsApiErrorSchema, deliverySettingsSchema,
   saveDeliveryOptionSchema, saveDeliverySettingsSchema, saveDeliveryZoneSchema, type CreateDeliveryOptionRequest, type DeliveryOptionsResponse,
   type DeliverySettingsResponse, type SaveDeliveryOptionRequest, type SaveDeliverySettingsRequest, type SaveDeliveryZoneRequest } from "@shared/contracts/delivery-settings";
@@ -38,8 +38,8 @@ function optionsResponse(raw: Result<unknown, TransportError>, saving: boolean):
   if (raw.success) {
     const parsed = deliveryOptionsSchema.safeParse(raw.data);
     const options = parsed.success ? parsed.data.zones.flatMap(zone => zone.options) : [];
-    if (!parsed.success || parsed.data.currency !== "PEN" || new Set(parsed.data.zones.map(zone => zone.id)).size !== parsed.data.zones.length ||
-      new Set(options.map(option => option.id)).size !== options.length || parsed.data.zones.some(zone => !parsePeruAreaSelection(zone).success) ||
+    if (!parsed.success || parsed.data.currency !== locationCurrency || new Set(parsed.data.zones.map(zone => zone.id)).size !== parsed.data.zones.length ||
+      new Set(options.map(option => option.id)).size !== options.length || parsed.data.zones.some(zone => !parseAreaSelection(zone).success) ||
       options.some(option => option.price !== null && (option.price.currency !== parsed.data.currency || option.price.amount < 0)))
       return err({ code: "INVALID_RESPONSE", message: "Invalid delivery options response" });
     return ok(parsed.data);

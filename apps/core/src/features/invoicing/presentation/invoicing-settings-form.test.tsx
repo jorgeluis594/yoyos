@@ -10,8 +10,8 @@ import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoi
 import type { FiscalProfileResponse, SaveFiscalProfileRequest } from "@core/src/features/invoicing/presentation/schemas";
 
 // The district picker is a combobox of its own: here it is a button that picks Miraflores.
-vi.mock("@core/app/components/peru-district-select", () => ({
-  PeruDistrictSelect: ({ onChange }: { onChange: (code: string) => void }) => <button type="button" onClick={() => onChange("150122")}>Elegir distrito</button>,
+vi.mock("@core/app/components/district-selector", () => ({
+  DistrictSelector: ({ onChange }: { onChange: (code: string) => void }) => <button type="button" onClick={() => onChange("150122")}>Elegir distrito</button>,
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

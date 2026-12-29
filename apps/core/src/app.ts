@@ -4,6 +4,7 @@ import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessD
 import { registerCompany } from "@core/src/features/companies/registration-composition";
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
 import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
+import { labelPrinterRoutes } from "@core/src/features/label-printer/presentation/api-routes";
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
 import { cashRegisterRoutes } from "@core/src/features/cash-register/presentation/api-routes";
 import { inStoreSaleRoutes } from "@core/src/features/in-store-sales/presentation/api-routes";
@@ -110,6 +111,7 @@ app.use("/api/team", (_request, response, next) => { response.set("Cache-Control
 app.use("/api/workplaces", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/places", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/invitations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/label-printer", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api", loadApiAccess);
 
 app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) => {
@@ -161,6 +163,7 @@ app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
 app.use("/api/company/payment-methods", paymentMethodRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
 app.use("/api/dispatch-labels", dispatchLabelRoutes);
+app.use("/api/label-printer", labelPrinterRoutes);
 app.use("/api/courier-upload-files", courierUploadFileRoutes);
 app.use("/api/stock", stockRoutes);
 app.use("/api/in-store-sales", inStoreSaleRoutes);
@@ -188,7 +191,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
     // What a seller does about one pending of a message.
     || /^\/api\/messages\/[^/]+\/pendings\//.test(pathname);
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")

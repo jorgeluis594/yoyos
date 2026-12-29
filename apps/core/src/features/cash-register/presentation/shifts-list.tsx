@@ -9,6 +9,7 @@ import { Pagination, PaginationContent, PaginationItem, PaginationLink } from "@
 import { TextLink } from "@core/app/components/ui/text-link";
 import { differenceText, momentOf, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ShiftListJson } from "@shared/contracts/cash-register";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 type Row = ShiftListJson["shifts"][number];
 
@@ -28,8 +29,8 @@ export function ShiftsList({ list, base, registerHref, branches = [], branch = n
   const who = (at: string, name: string) => <span className="flex flex-col"><span className="tabular-nums">{momentOf(at, i18n.language)}</span><span className="text-muted-foreground">{name}</span></span>;
   const columns: TableColumn<Row>[] = [
     ...branches.length ? [{ id: "branch", header: t("saleBranch.column"), mobile: "description" as const, cell: (shift: Row) => shift.branch.name }] : [],
-    { id: "opening", header: t("cashRegister.shifts.opening"), mobile: "title", cell: (shift) => who(shift.openedAt, shift.openedByName) },
-    { id: "closing", header: t("cashRegister.shifts.closing"), mobile: "description", cell: (shift) => who(shift.closedAt, shift.closedByName) },
+    { id: "opening", header: t("cashRegister.shifts.opening"), mobile: "title", cell: (shift) => who(shift.openedAt, personNameText(t, shift.openedByName)) },
+    { id: "closing", header: t("cashRegister.shifts.closing"), mobile: "description", cell: (shift) => who(shift.closedAt, personNameText(t, shift.closedByName)) },
     { id: "sold", header: t("cashRegister.shifts.sold"), mobile: "value", align: "right", cell: (shift) => money(shift.soldAmount, i18n.language) },
     { id: "difference", header: t("cashRegister.shifts.difference"), mobile: "description", align: "right", cell: (shift) => differenceText(t, shift.difference, i18n.language) },
     { id: "view", header: "", mobile: "description", cell: (shift) => <TextLink asChild>

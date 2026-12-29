@@ -107,8 +107,9 @@ describe("decideChange", () => {
     expect(decide(checked(payment), "not_run")).toEqual({ kind: "urgent", problem: "payment_requested", question: null });
   });
 
-  test("decides a report of no intent as silent and a pending creation as a pending", () => {
+  test("decides a report of no intent or not about sales as silent and a pending creation as a pending", () => {
     expect(decide(checked({ kind: "report", outcome: { kind: "no_intent" } }), "not_run")).toEqual({ kind: "silent" });
+    expect(decide(checked({ kind: "report", outcome: { kind: "not_sales" } }), "not_run")).toEqual({ kind: "silent" });
     const draft: ResolvedChatAction = { kind: "draft_pending", draft: { subject: { kind: "variant", productId }, known: {}, quantity: 1, price: null, problem: "variant_missing", identification: null } };
     expect(decide(checked(draft), "not_run")).toEqual({ kind: "pending" });
   });

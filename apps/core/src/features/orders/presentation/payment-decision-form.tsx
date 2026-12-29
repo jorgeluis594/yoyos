@@ -41,7 +41,7 @@ type FormProps = Readonly<{ kind: DecisionKind; paymentId: string; order: Pick<O
   heading: boolean; fetcher: FetcherWithComponents<unknown>; onSubmit: () => void; onCancel: () => void; methods: PaymentMethodsState;
   /** The method the form opens with; the list's preset when absent. */
   initialChoice?: PaymentChoiceFields;
-  /** The provider of the report's notice («Recibiste S/ 20.00 por Yape»): an approval presets the single wallet of that provider. */
+  /** The provider of the report's notice («Recibiste 20.00 por <billetera>»): an approval presets the single wallet of that provider. */
   noticeProvider?: WalletProvider | null;
   /** What the amount opens with instead of the balance: the amount received by a report with the notice. */
   prefill?: Money }>;

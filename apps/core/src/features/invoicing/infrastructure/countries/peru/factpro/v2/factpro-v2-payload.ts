@@ -1,3 +1,4 @@
+import { salesTimeZone } from "@shared/orders-date";
 import type { Currency, Money } from "@shared/money";
 import { netUnitPriceOf, type TaxBuyer, type TaxSnapshot, type SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
 
@@ -49,9 +50,9 @@ const itemOf = (line: SaleDocumentLine): FactproV2Item => ({
   valor_unitario: unitValueOf(line), precio_unitario: netUnitPriceOf(line), tipo_tax: "10", total_base_tax: amount(line.base), porcentaje_tax: 18, total_tax: amount(line.tax), total: amount(line.total),
 });
 
-/** `HH:mm:ss` in America/Lima: the document carries only the date, and v2 asks for the time as lorito-killer sends it. */
-export function limaTimeOf(now: Date): string {
-  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Lima", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now);
+/** `HH:mm:ss` in `salesTimeZone`: the document carries only the date, and v2 asks for the time as lorito-killer sends it. */
+export function salesTimeOf(now: Date): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: salesTimeZone, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now);
   const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "00";
   return `${part("hour")}:${part("minute")}:${part("second")}`;
 }
@@ -59,7 +60,7 @@ export function limaTimeOf(now: Date): string {
 export function factproV2BodyOf(document: TaxSnapshot, now: Date): FactproV2DocumentBody {
   return {
     tipo_documento: document.kind === "business" ? "01" : "03", serie: document.series, numero: String(document.number), tipo_operacion: "0101",
-    fecha_de_emision: document.issuedOn, hora_de_emision: limaTimeOf(now), moneda: document.currency, fecha_de_vencimiento: "", enviar_automaticamente_al_cliente: false,
+    fecha_de_emision: document.issuedOn, hora_de_emision: salesTimeOf(now), moneda: document.currency, fecha_de_vencimiento: "", enviar_automaticamente_al_cliente: false,
     datos_del_emisor: { codigo_establecimiento: document.issuer.establishmentCode },
     cliente: clientOf(document.buyer),
     totales: { total_exportacion: 0, total_gravadas: amount(document.totals.taxable), total_inafectas: 0, total_exoneradas: 0, total_gratuitas: 0,

@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { SuccessToast } from "@core/app/components/ui/toast";
-import { formatLimaDate } from "@core/app/lib/assistant-display";
+import { formatSalesDate } from "@core/app/lib/assistant-display";
 import { jsonBody, requestJson } from "@core/app/lib/request";
 import { languageForLocale } from "@core/app/locale";
 
@@ -162,7 +162,7 @@ export function TeamScreen({ store }: { store: string }) {
             <div className="flex min-w-0 flex-col gap-1">
               <p className="break-all text-base font-semibold">{invitation.email}</p>
               <p className="text-sm text-muted-foreground">{t(`team.roles.${invitation.role}`)}</p>
-              <p className="text-sm text-muted-foreground">{invitation.expired ? <Badge variant="secondary">{t("team.expired")}</Badge> : t("team.expiresOn", { date: formatLimaDate(invitation.expiresAt) })}</p>
+              <p className="text-sm text-muted-foreground">{invitation.expired ? <Badge variant="secondary">{t("team.expired")}</Badge> : t("team.expiresOn", { date: formatSalesDate(invitation.expiresAt) })}</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant="outline" className="min-h-touch" disabled={busy.has(invitation.id)} onClick={() => void resend(invitation)}>{t(busy.has(invitation.id) && open === null ? "team.sending" : "team.resend")}</Button>

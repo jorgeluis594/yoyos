@@ -33,7 +33,7 @@ export function parseDispatchPlan(input: unknown): Result<DispatchPlan, Dispatch
 const offeredWindowDays = 14;
 const isoWeekday = (day: string) => (new Date(`${day}T00:00:00.000Z`).getUTCDay() || 7) as DispatchWeekday;
 
-/** The days the plan dispatches on within the next 14, from tomorrow. `today` is the Lima calendar day. */
+/** The days the plan dispatches on within the next 14, from tomorrow. `today` is the sales calendar day. */
 export function offeredDispatchDays(plan: DispatchPlan, today: DispatchDate): OfferedDispatch {
   const days = Array.from({ length: offeredWindowDays }, (_, index) => addDays(today, index + 1))
     .filter((day) => plan.weekdays.includes(isoWeekday(day)));

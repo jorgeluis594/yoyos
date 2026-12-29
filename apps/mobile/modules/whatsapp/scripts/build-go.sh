@@ -32,6 +32,7 @@ test -f "$module_dir/patches/send-text.patch" || fail 'required send text patch 
 
 if test "$target" = android || test "$target" = all; then
   command -v javac >/dev/null 2>&1 || fail 'JDK required for Android'
+  command -v node >/dev/null 2>&1 || fail 'Node required to check the Android library'
   test -n "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}" || fail 'Android SDK required'
   android_sdk=${ANDROID_HOME:-$ANDROID_SDK_ROOT}
   test -d "$android_sdk/platforms/android-36" || fail 'Android API 36 required'
@@ -84,11 +85,15 @@ export GOMODCACHE="$(go env GOMODCACHE)"
 export GOPATH="$build_dir/gopath"
 mkdir -p "$GOPATH/pkg/gomobile"
 if test "$target" = android || test "$target" = all; then
-  android_bind='gomobile bind -target=android/arm64,android/amd64 -androidapi=24 -javapkg=expo.modules.whatsapp.go -o WhatsAppGo.aar ./bridge'
-  gomobile bind -target=android/arm64,android/amd64 -androidapi=24 -javapkg=expo.modules.whatsapp.go -o "$build_dir/WhatsAppGo.aar" ./bridge
+  # Play requires native libraries that load with 16 KB pages.
+  android_ldflags='-extldflags=-Wl,-z,max-page-size=16384'
+  android_bind="gomobile bind -target=android/arm64,android/amd64 -androidapi=24 -javapkg=expo.modules.whatsapp.go -ldflags=\"$android_ldflags\" -o WhatsAppGo.aar ./bridge"
+  gomobile bind -target=android/arm64,android/amd64 -androidapi=24 -javapkg=expo.modules.whatsapp.go -ldflags="$android_ldflags" -o "$build_dir/WhatsAppGo.aar" ./bridge
   test "$(unzip -Z1 "$build_dir/WhatsAppGo.aar" | awk -F/ '$1 == "jni" && $2 != "" { print $2 }' | sort -u)" = "$(printf 'arm64-v8a\nx86_64')" || fail 'unexpected Android ABI set'
   unzip -p "$build_dir/WhatsAppGo.aar" classes.jar > "$build_dir/classes.jar"
   jar tf "$build_dir/classes.jar" | grep -q '^expo/modules/whatsapp/go/bridge/Bridge.class$' || fail 'Java binding prefix missing'
+  unzip -q "$build_dir/WhatsAppGo.aar" 'jni/*' -d "$build_dir/aar"
+  node "$module_dir/../../release/check-release.js" --libs "$build_dir/aar/jni" || fail 'Android library without 16 KB pages'
 fi
 if test "$target" = ios || test "$target" = all; then
   ios_bind='gomobile bind -target=ios/arm64,iossimulator/arm64,iossimulator/amd64 -iosversion=16.4 -prefix=YYWhatsAppGo -o WhatsAppGo.xcframework ./bridge'

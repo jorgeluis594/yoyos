@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { factproV2BodyOf, limaTimeOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-payload";
+import { factproV2BodyOf, salesTimeOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-payload";
 import type { EstablishmentCode, TaxBuyer, TaxSnapshot, DocumentNumber, Series, TaxId } from "@core/src/features/invoicing/domain/sale-document";
 import { buildSaleDocumentLines } from "@core/src/features/invoicing/domain/sale-document-lines";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
@@ -51,7 +51,7 @@ describe("factproV2BodyOf", () => {
     expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }).cliente.cliente_direccion).toBe("-");
   });
   test("Lima time is UTC-5 across the UTC midnight", () => {
-    expect(limaTimeOf(new Date("2026-12-02T03:30:00Z"))).toBe("22:30:00");
-    expect(limaTimeOf(new Date("2026-12-02T05:00:00Z"))).toBe("00:00:00");
+    expect(salesTimeOf(new Date("2026-12-02T03:30:00Z"))).toBe("22:30:00");
+    expect(salesTimeOf(new Date("2026-12-02T05:00:00Z"))).toBe("00:00:00");
   });
 });

@@ -18,7 +18,7 @@ export type EvalPass = (typeof passes)[number];
 
 /** Outcome kinds of `orders/domain/chat-message-outcome.ts`. */
 export const outcomeKinds = ["added", "removed", "quantity_lowered", "quantity_changed", "variant_changed", "mentioned_price_set", "ready", "only_item_kept",
-  "order_closed", "no_intent", "variant_only", "unnamed_add", "image_with_request", "no_open_order", "not_identified", "not_clear",
+  "order_closed", "no_intent", "not_sales", "variant_only", "unnamed_add", "image_with_request", "no_open_order", "not_identified", "not_clear",
   "variant_missing", "variant_not_available", "quantity_above_limit", "unclear_item", "new_order_after_closed", "failed",
   "pending_created", "pending_updated", "pending_completed", "pending_split", "pending_ended", "reader_doubt", "request_not_allowed", "invalid_action",
   "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "caption_not_applied", "payment_requested", "changed_after_link", "questions"] as const;
@@ -69,9 +69,12 @@ export const pendingSeed = z.union([
 export type PendingSeed = z.output<typeof pendingSeed>;
 const pendingSeeds = z.array(pendingSeed).max(maxChatPendings).default([]);
 
-/** The state a chat starts in: the open order, its pendings and whether the order is already closed (paid in full, as `confirm_payment`). */
+/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings and whether the order is already closed (paid in full, as `confirm_payment`). */
 const orderState = z.literal("closed");
-const startState = { order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional() };
+/** A message the chat already had, from either side: only context for the reader, never applied. */
+const earlierMessage = z.strictObject({ from: z.enum(["buyer", "seller"]), text: z.string().min(1) });
+export type EarlierMessage = z.output<typeof earlierMessage>;
+const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional() };
 const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: "closed" }>) => start.orderState === undefined || start.order.length > 0;
 const mentionedPrice = z.strictObject({ amount: z.number().positive(), units: z.number().int().min(1) });
 export const finalLine = orderLine.extend({ mentionedPrice: mentionedPrice.nullable().default(null) });
@@ -96,7 +99,7 @@ const captionNeedsPhoto = (input: Readonly<{ photo?: unknown; caption?: string }
 
 export const messageInput = z.strictObject({
   ...messageContent,
-  /** The chat's open order before the message; empty means the chat has no order. `pendings` and `orderState` are the rest of the starting state. */
+  /** The chat's open order before the message; empty means the chat has no order. `earlier`, `pendings` and `orderState` are the rest of the starting state. */
   ...startState,
 }).refine(hasOneContent, "A message is a text or a photo").refine(captionNeedsPhoto, "Only a photo has a caption").refine(closedNeedsOrder, "A closed order needs order lines");
 export type MessageInput = z.output<typeof messageInput>;
@@ -108,7 +111,7 @@ const conversationInput = z.strictObject(messageContent).refine(hasOneContent, "
 export const decisionKinds = ["applied", "doubtful", "pending", "urgent", "silent", "notice"] as const;
 export type DecisionKind = (typeof decisionKinds)[number];
 /** The intent stage's answers a case can state. */
-export const intentKinds = ["requests", "no_intent", "unsure"] as const;
+export const intentKinds = ["requests", "no_intent", "not_sales", "unsure"] as const;
 export type IntentKind = (typeof intentKinds)[number];
 
 /** What the stages must read, stated only where a case needs it: the intent kind, the extracted fields (attribute or `quantity`, `price`) and the chosen product. */

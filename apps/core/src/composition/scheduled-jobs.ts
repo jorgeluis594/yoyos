@@ -15,6 +15,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import type {
   AnyEventSubscription, BlockedKeysReader, EventBusError, JobScheduler, ScheduledJobHandler, ScheduledJobPolicy, Unsubscribe,
 } from "@core/src/shared/events/application/contracts";
+import { salesTimeZone } from "@shared/orders-date";
 
 export type ScheduledJob = Readonly<{ name: string; cron: string; tz: string; handler: ScheduledJobHandler; policy?: ScheduledJobPolicy }>;
 
@@ -161,21 +162,21 @@ export function scheduledJobs(
   sendTaxSubmissionAlerts: ScheduledJobHandler = sendTaxSubmissionAlertsJob,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
-    { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: "America/Lima",
+    { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: salesTimeZone,
       handler: deleteExpiredCatalogOrdersJob(catalogOrderTtl) },
-    { name: "report-blocked-chat-keys", cron: "*/5 * * * *", tz: "America/Lima",
+    { name: "report-blocked-chat-keys", cron: "*/5 * * * *", tz: salesTimeZone,
       handler: reportBlockedChatKeysJob(blockedKeys.reader, blockedKeys.handlerIds) },
-    { name: "recover-due-stock-deductions", cron: STOCK_DEDUCTION_RECOVERY_CRON, tz: "America/Lima",
+    { name: "recover-due-stock-deductions", cron: STOCK_DEDUCTION_RECOVERY_CRON, tz: salesTimeZone,
       handler: recoverStockDeductions, policy: stockDeductionRecoveryPolicy },
-    { name: "delete-expired-message-traces", cron: "0 * * * *", tz: "America/Lima", handler: deleteMessageTraces },
-    { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: "America/Lima", handler: deleteScreenshotCases },
-    { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: "America/Lima", handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
+    { name: "delete-expired-message-traces", cron: "0 * * * *", tz: salesTimeZone, handler: deleteMessageTraces },
+    { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: salesTimeZone, handler: deleteScreenshotCases },
+    { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: salesTimeZone, handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
   ];
-  // The daily TikTok import run is requested by the worker only, at the configured time in Lima.
-  const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: "America/Lima", handler: requestSocialImports }];
+  // The daily TikTok import run is requested by the worker only, at the configured time of the sales time zone.
+  const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: salesTimeZone, handler: requestSocialImports }];
   // With invoicing off (INVOICING_ENABLED) there is nothing to check or to alert about, so neither job is registered.
-  return invoicing ? [...withImports, { name: "check-tax-submissions", cron: "* * * * *", tz: "America/Lima", handler: checkTaxSubmissions, policy: taxSubmissionChecksPolicy },
-    { name: "send-tax-submission-alerts", cron: "* * * * *", tz: "America/Lima", handler: sendTaxSubmissionAlerts, policy: taxSubmissionAlertsPolicy }] : withImports;
+  return invoicing ? [...withImports, { name: "check-tax-submissions", cron: "* * * * *", tz: salesTimeZone, handler: checkTaxSubmissions, policy: taxSubmissionChecksPolicy },
+    { name: "send-tax-submission-alerts", cron: "* * * * *", tz: salesTimeZone, handler: sendTaxSubmissionAlerts, policy: taxSubmissionAlertsPolicy }] : withImports;
 }
 
 /** Worker only; the web process never schedules. Registered jobs are released when a later one fails. */

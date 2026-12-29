@@ -9,7 +9,8 @@ import { paymentChoiceReady } from "@mobile/features/orders/domain/payment-metho
 import { presetSelection, selectionInList } from "@mobile/features/orders/domain/payment-selection";
 import { PaymentMethodPicker } from "@mobile/features/orders/presentation/payment-method-picker";
 import type { PaymentMethodChoices } from "@mobile/features/orders/presentation/use-payment-methods";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Modal } from "@mobile/components/ui/modal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { SymbolView } from "expo-symbols";
 import { useTranslation } from "react-i18next";

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { arrivalDate, clearsDispatchDay, offeredDispatchDays, parseDispatchPlan } from "@shared/dispatch-days";
-import { limaCalendarDay } from "@shared/orders-date";
+import { salesCalendarDay } from "@shared/orders-date";
 
 const tuesdayAndThursday = { weekdays: [2, 4], transitDays: 2 };
 
@@ -9,7 +9,7 @@ test("Tuesday and Thursday on 24/12/2026 offer 29/12, 31/12, 05/01 and 07/01", (
 });
 
 test("at 23:30 in Lima tomorrow is still the next Lima day", () => {
-  const today = limaCalendarDay(new Date("2026-12-25T04:30:00.000Z"));
+  const today = salesCalendarDay(new Date("2026-12-25T04:30:00.000Z"));
   expect(offeredDispatchDays({ weekdays: [1, 2, 3, 4, 5, 6, 7], transitDays: 0 }, today).days[0]).toBe("2026-12-25");
 });
 

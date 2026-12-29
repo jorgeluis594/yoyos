@@ -25,7 +25,7 @@ export type WriteAuditEntry = Readonly<{
   at: Date;
 }>;
 
-/** A price as the audit records it: the currency code and the decimal amount, `"PEN 59.90"`. Integer arithmetic, no floating point. */
+/** A price as the audit records it: the currency code and the decimal amount, `"<currency> 59.90"`. Integer arithmetic, no floating point. */
 export function formatAuditPrice(currency: string, cents: number): string {
   const whole = Math.trunc(cents / 100);
   const fraction = String(Math.abs(cents % 100)).padStart(2, "0");

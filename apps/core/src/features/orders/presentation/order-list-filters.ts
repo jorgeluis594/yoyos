@@ -2,7 +2,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { addDays, limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { addDays, salesMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import { orderListDatePresets, orderListDeliveryOptions, orderListDispatchOptions, orderListFiltersSchema, orderListMethodOptions, orderListPaymentOptions, orderListSourceOptions,
   type OrderListFilters } from "@shared/contracts/orders";
 import type { AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
@@ -78,7 +78,7 @@ export function withoutGroup(filters: OrderListFilters, group: DrawerGroup): Ord
   return { ...filters, page: 1, [group]: undefined };
 }
 
-/** First Lima day and the day after the last one of a date filter, relative to `today` (a Lima calendar day). */
+/** First sales day and the day after the last one of a date filter, relative to `today` (a sales calendar day). */
 export function dateBounds(filters: Pick<OrderListFilters, "date" | "from" | "to">, today: DispatchDate): { from?: string; before?: string } {
   const tomorrow = nextCalendarDay(today);
   switch (filters.date) {
@@ -99,13 +99,13 @@ function dispatchCriteria(picked: NonNullable<OrderListFilters["dispatch"]>, tod
   return { deliveryStatus: "pending", scheduled: overdue ? { kind: "through", through: addDays(today, -1) } : { kind: "between", from: today, through: today } };
 }
 
-/** The listing criteria of the filters; `today` is the Lima calendar day the list is read. */
+/** The listing criteria of the filters; `today` is the sales calendar day the list is read. */
 export function orderListCriteria(filters: OrderListFilters, today: DispatchDate): AggregateCriteria {
   const { from, before } = dateBounds(filters, today);
   return { page: filters.page, customer: { kind: filters.customer },
     ...(filters.search ? { search: filters.search } : {}),
     ...(filters.unpaid ? { unpaid: true as const } : {}), ...(filters.undelivered ? { undelivered: true as const } : {}),
-    ...(from ? { createdFrom: new Date(limaMidnightUtc(from)) } : {}), ...(before ? { createdBefore: new Date(limaMidnightUtc(before)) } : {}),
+    ...(from ? { createdFrom: new Date(salesMidnightUtc(from)) } : {}), ...(before ? { createdBefore: new Date(salesMidnightUtc(before)) } : {}),
     ...(filters.payment ? { payments: filters.payment } : {}), ...(filters.delivery ? { deliveries: filters.delivery } : {}),
     ...(filters.dispatch ? dispatchCriteria(filters.dispatch, today) : {}),
     ...(filters.method ? { methods: filters.method } : {}), ...(filters.source ? { sources: filters.source } : {}),

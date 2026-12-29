@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { nextCalendarDay, limaCalendarDay } from "@shared/orders-date";
+import { nextCalendarDay, salesCalendarDay } from "@shared/orders-date";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { discounts, type DiscountAccess } from "@core/src/features/discounts/composition";
 import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
@@ -11,7 +11,7 @@ type Store = Awaited<ReturnType<typeof createSalesStore>>;
 
 let mine: Store;
 let theirs: Store;
-const today = limaCalendarDay(new Date());
+const today = salesCalendarDay(new Date());
 const tomorrow = nextCalendarDay(today);
 
 const inStore = <T>(store: Store, work: () => Promise<T>) => withTenantIsolation(store.companyId, work);

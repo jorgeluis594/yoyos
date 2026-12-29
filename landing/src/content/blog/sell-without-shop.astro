@@ -1,0 +1,151 @@
+---
+import CtaLink from "@landing/src/components/cta-link.astro";
+import WhatsappIcon from "@landing/src/components/whatsapp-icon.astro";
+import { siteConfig } from "@landing/src/config/site";
+import { ctaLabels } from "@landing/src/content/site";
+import { whatsappUrl } from "@landing/src/lib/contact";
+
+const sellerRegistration = "https://seller.tiktok.com/";
+---
+
+<p class="answer">
+  En Perú todavía no puedes abrir una TikTok Shop: el 29 de diciembre de 2026, el país no figura en la{" "}
+  <a href={sellerRegistration} rel="noopener">página de registro de vendedores de TikTok</a>. Pero sí puedes vender.
+  Muestras tu producto en un video o en un live, el cliente te escribe por WhatsApp, te paga por Yape o Plin y tú le
+  envías el pedido.
+</p>
+<p>
+  Lo difícil no es que te escriban. Es que no se te pierda ningún pedido cuando te escriben veinte a la vez. Este es el
+  paso a paso.
+</p>
+
+<h2>1. Antes del live, ponle un código a cada producto</h2>
+<p>
+  Pega un número visible en cada prenda o producto: 01, 02, 03. Tu cliente te dirá «quiero el 07 en M» y no «el polo que
+  mostraste hace rato».
+</p>
+<p>Ten a la mano, para cada código:</p>
+<ul>
+  <li>Precio</li>
+  <li>Tallas y colores</li>
+  <li>Cuántas unidades te quedan</li>
+</ul>
+
+<h2>2. En el live, repite cómo comprar</h2>
+<p>La gente entra y sale todo el tiempo. Cada pocos minutos repite lo mismo, corto:</p>
+<blockquote>
+  <p>
+    «Este es el 07, está 45 soles, tengo M y L. Si lo quieres, mándame captura por WhatsApp. Se separa con adelanto.»
+  </p>
+</blockquote>
+<p>
+  Activa también la divulgación de contenido comercial antes de salir en vivo. Aquí te contamos{" "}
+  <a href="/blog/por-que-tiktok-bloquea-tu-live">por qué TikTok bloquea un live de ventas y cómo evitarlo</a>.
+</p>
+
+<h2>3. En WhatsApp, pide todo en un solo mensaje</h2>
+<p>Si preguntas dato por dato, cada venta toma diez mensajes. Guarda esta respuesta y cópiala:</p>
+<blockquote>
+  <p>¡Hola! Para separar tu pedido mándame:</p>
+  <ol>
+    <li>Captura o código del producto, talla y color</li>
+    <li>Tu nombre completo y celular</li>
+    <li>Distrito, o ciudad y agencia si eres de provincia</li>
+  </ol>
+  <p>Se separa con S/ __ de adelanto por Yape o Plin al número ______, a nombre de ______.</p>
+</blockquote>
+<p>Si va por agencia, pide también el DNI: lo necesitas para el rótulo de Shalom.</p>
+
+<h2>4. Separa solo con adelanto</h2>
+<p>
+  Define una regla y dila en el live: cuánto es el adelanto, hasta qué hora lo esperas y qué pasa si el cliente se
+  arrepiente. Así no guardas productos para quien no va a pagar.
+</p>
+<p>
+  <strong>No te confíes de la captura.</strong> Revisa en tu propio Yape o Plin que el dinero haya entrado antes de
+  marcar el pedido como pagado.
+</p>
+
+<h2>5. Anota cada pedido fuera del chat</h2>
+<p>
+  Por cada pedido apunta: cliente, producto, total, adelanto, saldo, envío y estado. Con eso respondes tres preguntas en
+  cualquier momento: qué vendiste, quién te debe y qué falta entregar.
+</p>
+<p>
+  Puedes empezar con nuestra{" "}
+  <a href="/plantilla-control-de-pedidos">plantilla gratis de control de pedidos</a>, que calcula sola el saldo.
+</p>
+
+<h2>6. Cobra el saldo y despacha</h2>
+<p>
+  Cobra lo que falta antes de enviar, o deja claro cómo lo vas a cobrar. Ojo: que el cliente pague el envío al recoger no
+  significa que la agencia cobre tu producto.
+</p>
+<p>
+  En la <a href="/enviar-por-shalom-y-olva">guía de envíos por Shalom y Olva</a> está cómo embalar, rotular y cotizar.
+</p>
+
+<h2>7. Entrega la boleta</h2>
+<p>
+  Si tienes RUC, puedes emitirla gratis desde el celular con la app de SUNAT. Mira{" "}
+  <a href="/boleta-electronica-celular">cómo emitir boleta electrónica desde el celular</a>.
+</p>
+
+<h2>Un ejemplo con números</h2>
+<p>Rosa vende un polo a S/ 45 en su live. El cliente le yapea S/ 20 para separarlo.</p>
+<div class="table-scroll compare" role="region" aria-label="Un ejemplo con números">
+  <table>
+    <thead>
+      <tr>
+        <td></td>
+        <th scope="col">Monto</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th scope="row">Total</th>
+        <td>S/ 45</td>
+      </tr>
+      <tr>
+        <th scope="row">Adelanto</th>
+        <td>S/ 20</td>
+      </tr>
+      <tr>
+        <th scope="row">Saldo</th>
+        <td><strong>S/ 25</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  Rosa apunta el saldo, lo cobra al día siguiente y recién ahí lleva el paquete a la agencia. <em>(Ejemplo inventado.)</em>
+</p>
+
+<h2>Preguntas frecuentes</h2>
+<h3>¿Cuándo llega TikTok Shop a Perú?</h3>
+<p>No encontramos una fecha oficial. Desconfía de quien te cobre por «entrar antes».</p>
+<h3>¿Puedo abrir una TikTok Shop con datos de otro país?</h3>
+<p>No te conviene. Si la cuenta está a nombre de otra persona, el dinero y los impuestos también.</p>
+<h3>¿Puedo vender por TikTok sin hacer lives?</h3>
+<p>
+  Sí. Muestra un solo producto por video, di el precio y termina con cómo pedirlo por WhatsApp. Los pasos 3 al 7 son los
+  mismos.
+</p>
+
+<h2>Cuando ya no te alcance el Excel</h2>
+<p>
+  Si después de cada live pasas horas copiando pedidos, prueba Yoyos. Tu cliente te manda la foto por WhatsApp y Yoyos
+  arma el pedido. Luego él completa su dirección, elige el envío y sube su comprobante en un link. Tú sabes qué vendiste,
+  quién te pagó y qué falta entregar.
+</p>
+<p>
+  Es gratis hasta 50 pedidos al mes. Mira cómo funciona el{" "}
+  <a href="/sistema-de-pedidos-por-whatsapp">sistema de pedidos por WhatsApp</a>.
+</p>
+<p>
+  <CtaLink href={whatsappUrl(siteConfig.whatsapp)} event="whatsapp_click" location="guia" newTab>
+    <WhatsappIcon />
+    {ctaLabels.whatsapp}
+  </CtaLink>
+</p>
+<p><em>Fuente: página de registro de vendedores de TikTok Shop. Revisado el 29 de diciembre de 2026.</em></p>

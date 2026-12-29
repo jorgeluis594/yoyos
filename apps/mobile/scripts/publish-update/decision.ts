@@ -70,3 +70,8 @@ export async function waitForPublication(waiting: Waiting): Promise<Exclude<Publ
     await waiting.pause();
   }
 }
+
+/** What eas-cli builds the update with: it reads no .env file, so every public variable of the app goes by hand. */
+export function publicEnvironment(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
+  return { ...Object.fromEntries(Object.entries(env).filter(([name]) => name.startsWith("EXPO_PUBLIC_"))), NODE_ENV: "production" };
+}

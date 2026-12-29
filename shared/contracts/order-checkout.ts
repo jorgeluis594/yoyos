@@ -4,7 +4,7 @@ import { billingDocumentNumberValid, maxBillingAddress, maxBillingName } from "@
 import { customerDocumentSchema } from "@shared/contracts/customers";
 import { agencyDeliverySnapshotSchema, homeDeliverySnapshotSchema, ratedDeliverySelectionSchema, storeDeliverySnapshotSchema } from "@shared/contracts/orders";
 import { moneySchema } from "@shared/contracts/money";
-import { peruAreaSelectionSchema } from "@shared/contracts/peru-location";
+import { areaSelectionSchema } from "@shared/contracts/location";
 import { storeDeliverySettingsSchema } from "@shared/contracts/delivery-settings";
 import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";
 
@@ -45,7 +45,7 @@ export type ConfirmCheckoutDeliveryRequest = z.infer<typeof confirmCheckoutDeliv
 export const checkoutLinkSchema = z.strictObject({ url: z.url() });
 const checkoutLocationMethodSchema = z.discriminatedUnion("offered", [
   z.strictObject({ offered: z.literal(false) }),
-  z.strictObject({ offered: z.literal(true), places: peruAreaSelectionSchema }),
+  z.strictObject({ offered: z.literal(true), places: areaSelectionSchema }),
 ]);
 export const checkoutDeliveryOptionsSchema = z.strictObject({
   home: checkoutLocationMethodSchema, agency: checkoutLocationMethodSchema, store: storeDeliverySettingsSchema,

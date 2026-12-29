@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/u
 import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm } from "@core/app/components/ui/description-list";
 import { differenceText, momentOf, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ExpenseJson, MoneyJson, ShiftSummaryJson } from "@shared/contracts/cash-register";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 function Block({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
   return <Card><CardHeader><CardTitle>{title}</CardTitle></CardHeader><CardContent className="flex flex-col gap-3">{children}</CardContent></Card>;
@@ -57,7 +58,7 @@ export function ShiftSummaryView({ summary, closing, onVoid, askAdmin }: Readonl
     </Block>
     <Block title={t("cashRegister.summary.bySeller")}>
       {summary.bySeller.length === 0 ? <p className="text-sm text-muted-foreground">{t("cashRegister.summary.noSales")}</p> : <DescriptionList>
-        {summary.bySeller.map((seller) => <Line key={seller.userId} term={seller.name} note={t("cashRegister.summary.sellerSales", { count: seller.salesCount })}>{amount(seller.amount)}</Line>)}
+        {summary.bySeller.map((seller) => <Line key={seller.userId} term={personNameText(t, seller.name)} note={t("cashRegister.summary.sellerSales", { count: seller.salesCount })}>{amount(seller.amount)}</Line>)}
       </DescriptionList>}
     </Block>
     <div className="md:col-span-2">
@@ -66,9 +67,9 @@ export function ShiftSummaryView({ summary, closing, onVoid, askAdmin }: Readonl
           {summary.expenses.map((expense) => <li key={expense.id} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
             <div className="flex min-w-0 flex-col items-start gap-1">
               <span className="break-words font-medium">{expense.motive}</span>
-              <span className="text-xs text-muted-foreground">{t("cashRegister.summary.recordedBy", { date: momentOf(expense.recordedAt, i18n.language), name: expense.recordedByName })}</span>
+              <span className="text-xs text-muted-foreground">{t("cashRegister.summary.recordedBy", { date: momentOf(expense.recordedAt, i18n.language), name: personNameText(t, expense.recordedByName) })}</span>
               {expense.voided && <><Badge variant="secondary">{t("cashRegister.summary.voided")}</Badge>
-                <span className="text-xs text-muted-foreground">{t("cashRegister.summary.voidedBy", { name: expense.voided.byName, date: momentOf(expense.voided.at, i18n.language) })}</span></>}
+                <span className="text-xs text-muted-foreground">{t("cashRegister.summary.voidedBy", { name: personNameText(t, expense.voided.byName), date: momentOf(expense.voided.at, i18n.language) })}</span></>}
               {!expense.voided && onVoid && <Button type="button" variant="link" size="inline" aria-label={t("cashRegister.expense.voidNamed", { motive: expense.motive })}
                 onClick={() => onVoid(expense)}>{t("cashRegister.expense.void")}</Button>}
             </div>

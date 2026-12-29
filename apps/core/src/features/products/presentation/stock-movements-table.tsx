@@ -87,7 +87,7 @@ export function StockMovementsTable({ list, base, filters, canAdjust = true, war
     { id: "stock", header: t("stock.columnStock"), mobile: "description", align: "right", cell: (item) => item.resultingStock },
     ...(warehouses ? [{ id: "warehouse", header: t("warehouseStock.warehouse"), mobile: "description", cell: (item: Item) => item.warehouse?.name ?? "—" } as const] : []),
     { id: "note", header: t("stock.columnNote"), mobile: "description", className: "min-w-40 whitespace-normal break-words", cell: (item) => item.note ?? "—" },
-    { id: "user", header: t("stock.columnUser"), mobile: "description", cell: (item) => item.actor.kind === "user" ? item.actor.name ?? "—" : item.actor.kind === "customer" ? t("stock.customer") : "—" },
+    { id: "user", header: t("stock.columnUser"), mobile: "description", cell: (item) => item.actor.kind === "user" ? item.actor.name ?? "—" : item.actor.kind === "customer" ? t("stock.customer") : item.actor.kind === "deleted_account" ? t("deletedPerson.name") : "—" },
     { id: "reference", header: t("stock.columnReference"), mobile: "description", cell: (item) => item.order
       ? canViewOrders ? <TextLink asChild><Link to={`${orders}/${item.order.id}`}>{t("stock.orderLink", { number: item.order.number })}</Link></TextLink> : t("stock.orderLink", { number: item.order.number })
       : "" },
