@@ -57,7 +57,7 @@ import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { metered, type ModelCall } from "@core/evals/lib/model-meter";
 import { changedLinesOf, type ChangedLine } from "@core/evals/lib/changed-lines";
 import { catalogOf, describeVariantId, findVariant, productById, productIdOf, variantIdOf, type CatalogScope, type ProductKey } from "@core/evals/fixtures/catalog";
-import type { EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
+import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
 import { evalCompanyId, privateCompanyId, readRegisteredImage, registerImageFile, scopeOfCompany, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
@@ -171,7 +171,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
 }
 
 /** The state a chat starts in (cases/schema.ts `startState`): applied before the first message or step. */
-export type ChatStart = Readonly<{ order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" }>;
+export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" }>;
 const noStart: ChatStart = { order: [], pendings: [] };
 
 type ConversationStepInput = Parameters<typeof runConversationSteps>[0][number];
@@ -366,11 +366,25 @@ async function seedPendings(chat: Chat, pendings: readonly PendingSeed[], compan
   if (!saved.success) throw new Error(`Seeding the pendings failed: ${saved.error.code}`);
 }
 
+const minuteMs = 60_000;
+
+/** Writes the messages the chat already had, one minute apart and before `before`, as the sync stores them: nothing reads or applies them. */
+async function seedEarlier(chat: Chat, earlier: readonly EarlierMessage[], company: EvalCompany, before: Date): Promise<void> {
+  if (!earlier.length) return;
+  await inTenant(company, () => prisma.chatMessage.createMany({ data: earlier.map(({ from, text }, index) => {
+    const id = randomUUID();
+    const at = new Date(before.getTime() - (earlier.length - index) * minuteMs);
+    const side = from === "buyer" ? { direction: "incoming" as const, source: "contact" as const } : { direction: "outgoing" as const, source: "seller" as const };
+    return { id, chatId: chat.chatId, externalId: `ext-${id}`, whatsappMessageId: `wa-${id}`, ...side, type: "text" as const, text, uploadedByUserId: company.sellerId, sentAt: at, receivedAt: at };
+  }) }));
+}
+
 /**
- * Seeds the chat's start: the order lines, then the pendings, then the closing. `closed` is the order paid in full by hand, the same
+ * Seeds the chat's start: its earlier messages, the order lines, then the pendings, then the closing. `closed` is the order paid in full by hand, the same
  * path as the `confirm_payment` event without a report, so the chat's target is a closed order. Returns the payment it made.
  */
 async function seedStart(chat: Chat, start: ChatStart, wiring: SeedWiring, company: EvalCompany, clock: () => Date = () => new Date()): Promise<PaymentState> {
+  await seedEarlier(chat, start.earlier ?? [], company, clock());
   await seedOrder(chat, start.order, wiring, company);
   await seedPendings(chat, start.pendings, company);
   return start.orderState === "closed" ? applyEvent({ event: "confirm_payment" }, chat, company, clock, null) : null;

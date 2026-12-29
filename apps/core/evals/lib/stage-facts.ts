@@ -26,7 +26,7 @@ const pendingOutcomes: ReadonlySet<string> = new Set(["pending_created", "pendin
 /** `ready_with_pendings` is one: an informative notice (see `urgentNotices`). */
 const noticeOutcomes: ReadonlySet<string> = new Set(["ready", "ready_with_pendings", "only_item_kept"]);
 /** `pending_ended` is not one: a decline ends the pending as the buyer asked, so it is a change; a case that expects an interruption states its `decision`. */
-const noChangeOutcomes: ReadonlySet<string> = new Set(["no_intent", "questions", "caption_not_applied"]);
+const noChangeOutcomes: ReadonlySet<string> = new Set(["no_intent", "not_sales", "questions", "caption_not_applied"]);
 
 const severity: readonly DecisionKind[] = ["urgent", "pending", "doubtful", "applied", "silent"];
 
@@ -83,7 +83,8 @@ const onlySilent = (expectation: MessageExpectation): boolean =>
 export function expectedStagesOf(expectation: MessageExpectation): ExpectedStages {
   const outcomes = expectation.outcomes ?? [];
   const asksNothing = onlySilent(expectation) || (expectation.outcomes !== undefined && outcomes.every((kind) => kind === "no_intent" || kind === "questions"));
-  const intent: IntentKind = expectation.stages?.intent ?? (asksNothing ? "no_intent" : "requests");
+  const notSales = outcomes.length > 0 && outcomes.every((kind) => kind === "not_sales");
+  const intent: IntentKind = expectation.stages?.intent ?? (notSales ? "not_sales" : asksNothing ? "no_intent" : "requests");
   return { intent, requested: intent === "requests", fields: expectation.stages?.fields ?? null, product: expectation.stages?.product ?? null, decision: decisionOf(expectation) };
 }
 

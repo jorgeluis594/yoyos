@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { allCases } from "@core/evals/cases";
 import { newDevInterpretationCases } from "@core/evals/cases/interpretation";
+import { notSalesCases } from "@core/evals/cases/not-sales";
 import { newDevConversationCases } from "@core/evals/cases/conversations";
 import { splitOf, splitOfCase } from "@core/evals/cases/split";
 import { isMessageStep, type EvalCase } from "@core/evals/cases/schema";
 
-const newIds = [...newDevInterpretationCases, ...newDevConversationCases].map(({ id }) => id);
+const newIds = [...newDevInterpretationCases, ...notSalesCases, ...newDevConversationCases].map(({ id }) => id);
 const newCases = allCases.filter(({ id }) => newIds.includes(id));
 
 /** The notices and outcomes of every expectation of a case, one entry per alternative. */

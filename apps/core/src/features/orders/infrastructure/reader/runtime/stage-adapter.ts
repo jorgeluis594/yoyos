@@ -37,8 +37,9 @@ function costOf(provider: string, model: string, usage: ModelUsage | null): numb
  * failures and deadlines are not retried here (the event bus retries the message). The stage's timeout is capped by what is left of the
  * reading budget, and the stage does not start with less than two seconds left.
  */
-export function createStageAdapter<Input, Output>({ config, version, model, now = Date.now }: StageAdapterDependencies<Input, Output>): StageRunner<Input, Output> {
+export function createStageAdapter<Input, Output>({ config, version: configured, model, now = Date.now }: StageAdapterDependencies<Input, Output>): StageRunner<Input, Output> {
   return async (input, signal) => {
+    const version = configured.insteadFor?.(input) ?? configured;
     const started = now();
     const fields = { ...logMetaOf(signal), stage: config.stage, reading: config.reading, model: config.model, promptVersion: config.promptVersion };
     let usage: ModelUsage | null = null;

@@ -60,6 +60,10 @@ describe("maskStageOutput", () => {
     expect(maskStageOutput("intent", reading, reading.addresses)).toEqual({ stage: "intent", kind: "unsure", language: "pt", addressSpans: [{ message: "current", count: 1 }] });
     const noIntent: IntentReading = { kind: "no_intent", reason: "greeting", language: "es", addresses: [] };
     expect(maskStageOutput("intent", noIntent, [])).toEqual({ stage: "intent", kind: "no_intent", reason: "greeting", language: "es", addressSpans: [] });
+    const notSales: IntentReading = { kind: "not_sales", language: "es", addresses: [address("current", "Jr. Cusco 45")] };
+    const storedNotSales = maskStageOutput("intent", notSales, notSales.addresses);
+    expect(storedNotSales).toEqual({ stage: "intent", kind: "not_sales", language: "es", addressSpans: [{ message: "current", count: 1 }] });
+    expect(storedStageOutputSchema.parse(storedNotSales)).toEqual(storedNotSales);
 
     const extraction: readonly ExtractedRequest[] = [{ request: request("R1"), kind: "add", target: { kind: "named", words: current("polo de Rua das Flores 99") },
       values: [{ attributeWords: current("talla"), valueWords: fromContext("M2", "M, tel 987 654 312") }],
