@@ -11,7 +11,7 @@ Sources of truth:
 
 ## Scope
 
-- Android sellers whose company's country has a payment reader (Peru). iPhone cannot read other apps' notifications, so sellers on iPhone or web only keep validating by hand and the feature is not offered to them or to companies of other countries.
+- Android sellers whose company's country has a payment reader (Peru). iPhone cannot read other apps' notifications, so sellers on iPhone or web only keep validating by hand and the feature is not offered to them or to companies of other countries. An Android build compiled without the reader's native module does not offer it either (no Settings row, Home indicator or screen); installing a build with the module brings it back.
 - Only the Yape app and the Plin-receiving apps of BCP, Interbank and BBVA are read. Every other notification, including non-payment notifications of those apps, is ignored on the phone and never leaves it.
 - Bank transfers, other wallets (BIM, Lemon, Luqea, Plin through other banks), reading the buyer's receipt (OCR or any external processor), matching a one-word name or a name other than the order's buyer name, a per-store window and a push notice of automatic confirmations are not part of the feature. Reason for not reading the receipt: the real Yape notification carries no code and the receipt shows the recipient, not the payer, and no security code, so there is nothing on the receipt to compare. A new wallet needs a real notification text to build its fixture.
 
