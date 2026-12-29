@@ -147,7 +147,9 @@ signed with the same key.
 
 `assembleRelease` and `bundleRelease` check what they are about to package and, when something fails,
 write no APK or bundle and delete the ones an earlier build left. Nobody runs anything else, debug
-builds are not checked and no CI workflow builds the app. The task is
+builds are not checked and no CI workflow builds the app, because the native build is too slow for pull
+requests; so a permission added by an updated library is found on release day. The app asks only for
+the permissions it uses. The task is
 `apps/mobile/release/release-check.gradle`, added to the generated project by
 `apps/mobile/plugins/with-release-check.js`; its messages start with `release check:`.
 
