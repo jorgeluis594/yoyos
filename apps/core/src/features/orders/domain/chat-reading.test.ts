@@ -224,18 +224,18 @@ describe("checkReaderAnswer: the answer as a whole", () => {
     expect(chat.items()).toEqual(["Gorra trucker · Negro · ×1"]);
   });
 
-  test("carries the open order's id in reader doubt, request not allowed and invalid action, and null without an order", () => {
+  test("carries the open order's id in reader doubt, request not allowed and invalid action, and a silent null without an order", () => {
     const chat = createChat({ items: [["gorra", { Color: "Negro" }, 1]] });
     const orderId = chat.order?.id;
     expect(orderId).toBeDefined();
     expect(chat.say({ kind: "doubt" }).outcomes).toEqual([{ kind: "reader_doubt", orderId }]);
     expect(chat.say(say({ kind: "not_allowed" })).outcomes).toEqual([{ kind: "request_not_allowed", orderId }]);
     expect(chat.say(say({ kind: "malformed" })).outcomes).toEqual([{ kind: "invalid_action", orderId, reason: "unknown_reference" }]);
-    expect(createChat().say({ kind: "doubt" }).outcomes).toEqual([{ kind: "reader_doubt", orderId: null }]);
+    expect(createChat().say({ kind: "doubt" }).outcomes).toEqual([{ kind: "reader_doubt", orderId: null, silent: true }]);
   });
 
   test("reports request not allowed for a cancel request", () => {
-    expect(createChat().say(say({ kind: "not_allowed" })).outcomes).toEqual([{ kind: "request_not_allowed", orderId: null }]);
+    expect(createChat().say(say({ kind: "not_allowed" })).outcomes).toEqual([{ kind: "request_not_allowed", orderId: null, silent: true }]);
   });
 
   test("reports a generic invalid action for a malformed action and applies the others", () => {

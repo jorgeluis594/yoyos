@@ -82,9 +82,13 @@ test("GET /api/seller-notices/:messageId returns the order of an order notice an
 test("GET /api/seller-notices/:messageId opens the message for a problem notice and finds nothing for a silent message", async () => {
   const user = await seller();
   const problem = await user.messageWith([{ kind: "variant_missing", productId: randomUUID() as never, identification: null }]);
+  const storedDoubt = await user.messageWith([{ kind: "reader_doubt", orderId: null }]);
   const silent = await user.messageWith([{ kind: "no_intent" }]);
+  const silentDoubt = await user.messageWith([{ kind: "reader_doubt", orderId: null, silent: true }]);
   expect(await (await get(user.cookie, problem)).json()).toEqual({ version: 1, target: { kind: "message" } });
+  expect(await (await get(user.cookie, storedDoubt)).json()).toEqual({ version: 1, target: { kind: "message" } });
   expect((await get(user.cookie, silent)).status).toBe(404);
+  expect((await get(user.cookie, silentDoubt)).status).toBe(404);
   expect((await get(user.cookie, randomUUID())).status).toBe(404);
 });
 

@@ -64,7 +64,8 @@ function problemOf(outcome: ChatMessageOutcome): ProblemNotice | null {
     case "unnamed_add": case "variant_only": case "image_with_request": case "no_open_order": return { kind: outcome.kind };
     case "order_closed": return { kind: "order_closed", orderId: outcome.orderId };
     case "failed": return { kind: "failed" };
-    case "reader_doubt": case "request_not_allowed": case "invalid_action": return { kind: "not_applied", orderId: outcome.orderId };
+    case "reader_doubt": case "request_not_allowed": return outcome.silent ? null : { kind: "not_applied", orderId: outcome.orderId };
+    case "invalid_action": return { kind: "not_applied", orderId: outcome.orderId };
     case "payment_requested": return { kind: "payment_request", order: outcome.order, productIds: [...new Set(outcome.productIds)], unnamed: outcome.unnamed };
     case "product_not_available": return { kind: "product_not_available", productId: outcome.productId, reason: outcome.reason };
     case "variant_for_several_pendings": return { kind: "variant_for_several_pendings", productIds: [...new Set(outcome.productIds)], unnamed: outcome.unnamed };
@@ -96,7 +97,7 @@ function withSuffixes<N extends SellerNotice>(notice: N, outcomes: ChatMessageOu
 
 /**
  * Chooses the single notice of a message, or null when the seller needs none. Precedence: problems (including «listo» with pendings and a
- * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `pending_*` and silent misses never notify.
+ * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `pending_*`, silent misses and silent doubts never notify.
  */
 export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice | null {
   // A message that repeats the same refusal (an instruction and the action it asks for) is one problem.

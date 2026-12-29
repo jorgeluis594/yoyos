@@ -40,6 +40,11 @@ describe("chatMessageOutcomesSchema", () => {
     expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);
   });
 
+  test("accepts a doubt stored as silent and one stored without the field", () => {
+    const outcomes = [{ kind: "reader_doubt", orderId: null, silent: true }, { kind: "request_not_allowed", orderId: null }];
+    expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);
+  });
+
   test("still reads the outcomes stored before pendings", () => {
     const outcomes = [{ kind: "no_intent" }, { kind: "ready", orderId: id(4) }];
     expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);

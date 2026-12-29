@@ -162,12 +162,24 @@ export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings
     if (!step.success) return step;
   }
   finishPendings(state, now);
+  if (hasNoSale(target, pendings, state)) state.outcomes = state.outcomes.map(silencedDoubt);
   const [first, ...rest] = state.outcomes;
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
   const next: ChatOrderTarget = state.target.kind === "open" ? { ...state.target, productIds: state.productIds } : state.target;
   return ok({ target: next, createdOrder: state.createdOrder, changes: diffItems(target, state), pendings: state.pendings, outcomes: [first, ...rest],
     unrecognizedId: state.unrecognizedId, answered: state.answered });
 }
+
+/**
+ * The chat had no order in any state and no pending before the message, and the message created no order. A pending the message itself leaves does not
+ * count: it already sends its own notice. `orderId: null` cannot tell this, because a closed or cancelled order leaves it null too.
+ */
+const hasNoSale = (target: ChatOrderTarget, before: ChatPendings, state: State): boolean =>
+  target.kind === "none" && before.pendings.length === 0 && state.createdOrder === null;
+
+/** Without a sale, a message the reader could not tell or that asks what the chat never does is recorded without interrupting the seller. */
+const silencedDoubt = (outcome: ChatMessageOutcome): ChatMessageOutcome =>
+  outcome.kind === "reader_doubt" || outcome.kind === "request_not_allowed" ? { ...outcome, silent: true } : outcome;
 
 function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
   switch (action.kind) {

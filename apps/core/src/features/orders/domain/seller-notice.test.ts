@@ -89,6 +89,13 @@ describe("chooseSellerNotice with the single reader", () => {
     expect(chooseSellerNotice(outcomes({ kind: "reader_doubt", orderId: null }))).toEqual({ kind: "not_applied", orderId: null, newOrderId: null });
   });
 
+  test("sends no notice for a silent doubt or refusal and leaves it out of another problem's notice", () => {
+    const doubt: ChatMessageOutcome = { kind: "reader_doubt", orderId: null, silent: true };
+    const refused: ChatMessageOutcome = { kind: "request_not_allowed", orderId: null, silent: true };
+    expect(chooseSellerNotice(outcomes(doubt, refused))).toBeNull();
+    expect(chooseSellerNotice(outcomes(doubt, missing(31), refused))).toEqual({ kind: "variant_missing", productId: product(31), newOrderId: null });
+  });
+
   test("counts a refusal the message repeats as one problem", () => {
     const refused: ChatMessageOutcome = { kind: "request_not_allowed", orderId: order(1) };
     expect(chooseSellerNotice(outcomes(refused, refused))).toEqual({ kind: "not_applied", orderId: order(1), newOrderId: null });

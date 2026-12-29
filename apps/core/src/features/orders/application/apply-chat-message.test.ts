@@ -12,6 +12,7 @@ import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-orde
 import { recognizedPendings, type AskId, type ChatPending, type ChatPendingId, type ChatPendings, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { LiveResolution, PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { ChatMessageOutcomes, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
+import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { MessageChanges, OrderItemChange, OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
@@ -280,10 +281,43 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(h.store.memory.lastRequestAt).toBeNull();
   });
 
-  test("records reader_doubt for an unsure intent and notifies the seller", async () => {
-    const h = harness({ message: textMessage("mmm"), script: { intent: { kind: "unsure", language: "es", addresses: [] } } });
+  describe("a message the reader does not understand or that asks what the chat never does", () => {
+    const unsure: Script = { intent: { kind: "unsure", language: "es", addresses: [] } };
+    const notAllowed = (quote: string): Script => ({ intent: requestsOf(intent("R1", "not_allowed", quote)), extraction: [extracted("R1", "not_allowed")] });
+    const messages: readonly (readonly [string, "reader_doubt" | "request_not_allowed", Script])[] = [
+      ["mensuales", "reader_doubt", unsure],
+      ["ahora ustedes", "reader_doubt", unsure],
+      ["avances me hacen de su billetera", "request_not_allowed", notAllowed("avances me hacen de su billetera")],
+      ["me ayudas con eso, dónde compro", "reader_doubt", unsure],
+    ];
+    const orderless = (): ChatPendings => pendingSet(pointOf({ doubt: null, order: null }));
 
-    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "reader_doubt" }], noticeDue: true });
+    test.each(messages)("«%s» is recorded as %s without a notice when the chat has no order and no pending", async (text, kind, script) => {
+      const h = harness({ message: textMessage(text), script });
+
+      expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind, silent: true }], noticeDue: false });
+      expect(h.store.outcomes.get(messageId)).toEqual([{ kind, orderId: null, silent: true }]);
+    });
+
+    test.each(messages)("«%s» notifies the seller when the chat has an open, closed or cancelled order, or a pending", async (text, kind, script) => {
+      const chats: readonly Readonly<{ target?: ChatOrderTarget; pendings?: ChatPendings }>[] = [
+        { target: poloTarget() }, { target: { kind: "closed", orderId: id(9) as OrderId, number: 1007 as OrderNumber } }, { target: { kind: "cancelled" } }, { pendings: orderless() },
+      ];
+      for (const chat of chats) {
+        const applied = await succeeded(harness({ message: textMessage(text), script, ...chat }).run());
+        expect(applied).toMatchObject({ outcomes: [{ kind }], noticeDue: true });
+      }
+    });
+
+    test("a missing variant of the same message sends its own notice, without counting the doubt", async () => {
+      const h = harness({ message: textMessage("dame el polo y una casaca roja"), script: { intent: requestsOf(intent("R1", "add", "el polo"), intent("R2", "add", "una casaca verde")),
+        extraction: [extracted("R1", "add", { target: { kind: "named", words: current("el polo") } })], resolutions: [chosen("R1", productPolo)] } });
+      await succeeded(h.run());
+
+      const stored = h.store.outcomes.get(messageId)!;
+      expect(stored).toContainEqual({ kind: "reader_doubt", orderId: null, silent: true });
+      expect(chooseSellerNotice(stored)).toMatchObject({ kind: "variant_missing", productId: productPolo });
+    });
   });
 
   test("skips texts when no stages are configured", async () => {
