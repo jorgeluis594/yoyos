@@ -11,7 +11,7 @@ import { PrivacyPolicyButton } from './privacy-policy-button';
 export function AccountOptions({ person, children }: Readonly<{ person: DeletingPerson | null; children: (options: ReactNode) => ReactNode }>) {
   const { t } = useTranslation();
   const [deleting, setDeleting] = useState(false);
-  if (deleting && person) return <DeleteAccountScreen person={person} onClose={() => setDeleting(false)} />;
+  if (deleting && person) return <DeleteAccountScreen person={person} closesOnBack onClose={() => setDeleting(false)} />;
   return children(<>
     {person ? <Button variant="ghost" onPress={() => setDeleting(true)}>{t('deletionDelete')}</Button> : null}
     <PrivacyPolicyButton />

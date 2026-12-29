@@ -41,3 +41,19 @@ export async function pendingDeletion(userId: string, markers: DeletionMarkerSto
   const stored = await markers.read();
   return stored.success && stored.data?.userId === userId && stored.data.state === "sent" ? stored.data : null;
 }
+
+/** Knows the deletion this app is still sending: its marker is not asked about until it has an answer. */
+export function createDeletionRequests(dependencies: DeleteAccountDependencies) {
+  let running: Promise<unknown> = Promise.resolve();
+  return {
+    send: (input: DeleteAccountRequest): Promise<DeletionAttempt> => {
+      const next = deleteAccount(input, dependencies);
+      running = next.catch(() => undefined);
+      return next;
+    },
+    pending: async (userId: string): Promise<DeletionMarker | null> => {
+      await running;
+      return pendingDeletion(userId, dependencies.markers);
+    },
+  };
+}

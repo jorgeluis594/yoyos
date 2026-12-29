@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,6 @@ import { ThemedText } from '@mobile/components/themed-text';
 import { useTheme } from '@mobile/hooks/use-theme';
 import { invitations } from '@mobile/composition/invitations';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
-import { AccountOptions } from '@mobile/features/account-deletion/ui-composition';
 import { accessMessage } from './access-message';
 import tokens from '../../../../../../docs/design-tokens.json';
 
@@ -18,11 +17,15 @@ type Invitation = AccountInvitationsResponse['invitations'][number];
 type Load = Readonly<{ status: 'checking' }> | Readonly<{ status: 'failed' }> | Readonly<{ status: 'read'; invitations: readonly Invitation[] }>;
 
 /** What a verified account without a company sees first: its invitations, so it does not create a company by mistake. */
-export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => void }) {
+export function InvitationsScreen({ onCreateCompany, options }: {
+  onCreateCompany: () => void;
+  /** What goes under **Cerrar sesión**. */
+  options?: ReactNode;
+}) {
   const { t } = useTranslation();
   const theme = useTheme();
   const toast = useToast();
-  const { state, refreshAfterChange, signOut } = useAccess();
+  const { refreshAfterChange, signOut } = useAccess();
   const [load, setLoad] = useState<Load>({ status: 'checking' });
   const [joining, setJoining] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -76,9 +79,7 @@ export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => 
   } as const;
   const role = (invitation: Invitation) => ({ name: t(roles[invitation.role].name), description: t(roles[invitation.role].description) });
 
-  const person = state.status === 'company_required' ? { userId: state.user.id, companyId: null } : null;
-
-  return <AccountOptions person={person}>{(options) => <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}>
+  return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}>
     <ScrollView contentContainerStyle={styles.content}>
       {load.status === 'checking' ? <ThemedText accessibilityRole="progressbar">{t('invitationsChecking')}</ThemedText> : null}
       {load.status === 'failed' ? <>
@@ -96,7 +97,7 @@ export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => 
       <Button variant="ghost" disabled={busy} onPress={() => void signOut()}>{t('signOut')}</Button>
       {options}
     </ScrollView>
-  </SafeAreaView>}</AccountOptions>;
+  </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({

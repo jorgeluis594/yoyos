@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Linking, Text } from 'react-native';
+import { BackHandler, Linking, Text } from 'react-native';
 import type { DeletionPreview } from '@shared/contracts/account-deletion';
 import { err, ok } from '@shared/functional';
 import HomeScreen from '@mobile/app/(tabs)/index';
@@ -21,6 +21,9 @@ const mockRequest = jest.fn();
 const mockOnline = jest.fn(async () => true);
 const mockSales = jest.fn(async (): Promise<unknown> => ({ success: true, data: [] }));
 const mockMessages = jest.fn(async () => ({ success: true, data: false }));
+type Invitations = Readonly<{ success: true; data: Readonly<{ email: string; currentCompanyName: null; invitations: never[] }> }>;
+const noInvitations: Invitations = { success: true, data: { email: 'ana@example.com', currentCompanyName: null, invitations: [] } };
+const mockInvitations = jest.fn(async (): Promise<Invitations> => noInvitations);
 const mockSecure = new Map<string, string>();
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, navigate: jest.fn(), back: jest.fn() }), useFocusEffect: jest.fn() }));
@@ -33,7 +36,7 @@ jest.mock('expo-secure-store', () => ({
 jest.mock('@mobile/composition/auth', () => ({ request: (path: string, init?: RequestInit) => mockRequest(path, init) }));
 jest.mock('@mobile/composition/whatsapp-runtime', () => ({ getWhatsAppRuntime: async () => ({ store: { hasUnsynced: () => mockMessages() } }) }));
 jest.mock('@mobile/features/orders/composition-pending-sales', () => ({ pendingOrderStore: { list: () => mockSales() } }));
-jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: async () => ({ success: true, data: { email: 'ana@example.com', currentCompanyName: null, invitations: [] } }) } }));
+jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: () => mockInvitations() } }));
 jest.mock('@mobile/shared/infrastructure/is-online', () => ({ isOnline: () => mockOnline() }));
 jest.mock('@mobile/shared/infrastructure/core-url', () => ({ coreUrl: 'http://core' }));
 jest.mock('@mobile/composition/payment-reader-controller', () => ({ paymentReaderControllerFor: () => null, isPaymentReaderOffered: () => false }));
@@ -67,6 +70,7 @@ beforeEach(async () => {
   mockOnline.mockResolvedValue(true);
   mockSales.mockResolvedValue({ success: true, data: [] });
   mockMessages.mockResolvedValue({ success: true, data: false });
+  mockInvitations.mockImplementation(async () => noInvitations);
   preview = membership;
   confirmation = () => ok({ deleted: 'membership' });
   exists = true;
@@ -305,4 +309,95 @@ test('opens the policy, and says so when it cannot', async () => {
   opened.mockRejectedValue(new Error('no browser'));
   await press();
   expect(screen.getByText(/No se pudo abrir la política/)).toBeTruthy();
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  return { promise: new Promise<T>((done) => { resolve = done; }), resolve };
+}
+
+test('leaving while the deletion is being sent and coming back still clears the phone', async () => {
+  const answer = deferred<unknown>();
+  confirmation = () => answer.promise;
+  const composed = operations();
+  const view = open(composed);
+  await confirm();
+  // Left and opened again under the same access, while core has not committed yet.
+  view.rerender(<AccessProvider operations={composed}><Text>Elsewhere</Text></AccessProvider>);
+  view.rerender(<AccessProvider operations={composed}><Gate person={{ companyId: 'c1' }} /></AccessProvider>);
+  await screen.findByText('Cargando tu cuenta…');
+  expect(screen.queryByRole('button', { name: 'Comprobar' })).toBeNull();
+  await act(async () => { answer.resolve(ok({ deleted: 'membership' })); });
+  await screen.findByText('Tu cuenta fue eliminada.');
+  expect(cleared).toContain('session');
+});
+
+test('a confirmed deletion never stays on Eliminando when the access cannot be read', async () => {
+  const composed = {
+    ...operations(), clearDeletedAccount: async () => null,
+  };
+  composed.refreshAccess.mockImplementation(async () => err({ code: 'NETWORK_ERROR', message: 'offline' } as never));
+  open(composed);
+  await confirm();
+  await screen.findByRole('button', { name: 'Comprobar' });
+  expect(screen.queryByText('Eliminando…')).toBeNull();
+});
+
+test('an empty invitations answer keeps the deletion screen and the typed password', async () => {
+  const invitations = deferred<Invitations>();
+  mockInvitations.mockImplementation(() => invitations.promise);
+  access = { status: 'company_required', user: { id: 'u1', name: 'Ana', companyId: null }, company: null };
+  preview = { scope: 'account', email };
+  render(<AccessProvider operations={operations()}><Form /></AccessProvider>);
+  fireEvent.press(await screen.findByRole('button', { name: 'Eliminar mi cuenta' }));
+  fireEvent.changeText(await screen.findByLabelText('Tu contraseña *'), 'secret');
+  await act(async () => { invitations.resolve(noInvitations); });
+  expect(screen.getByLabelText('Tu contraseña *').props.value).toBe('secret');
+});
+
+test('Android back closes the in-place deletion screen, except while the deletion is being sent', async () => {
+  const handlers = new Set<() => unknown>();
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, handler) => {
+    const press = () => handler({} as never);
+    handlers.add(press);
+    return { remove: () => { handlers.delete(press); } };
+  });
+  const back = async () => {
+    let handled = false;
+    await act(async () => { handled = [...handlers].some((handler) => handler() === true); });
+    return handled;
+  };
+  access = { status: 'company_required', user: { id: 'u1', name: 'Ana', companyId: null }, company: null };
+  preview = { scope: 'account', email };
+  const answer = deferred<unknown>();
+  confirmation = () => answer.promise;
+  render(<AccessProvider operations={operations()}><Form /></AccessProvider>);
+  const enter = async () => fireEvent.press(await screen.findByRole('button', { name: 'Eliminar mi cuenta' }));
+  await enter();
+  await screen.findByLabelText('Tu contraseña *');
+  expect(await back()).toBe(true);
+  expect(screen.queryByLabelText('Tu contraseña *')).toBeNull();
+  await enter();
+  await confirm();
+  expect(await back()).toBe(true);
+  expect(screen.getByRole('button', { name: 'Eliminando…' })).toBeTruthy();
+  // Answered, so that no later test waits on this request.
+  await act(async () => { answer.resolve(refusal(422)); });
+});
+
+test.each([
+  ['es', 'Tu contraseña *', 'Eliminar mi cuenta', 'Comprobar', /^Sin conexión/],
+  ['pt-BR', 'Sua senha *', 'Excluir minha conta', 'Verificar', /^Sem conexão/],
+] as const)('Comprobar without connection says why nothing changed (%s)', async (language, field, button, checking, reason) => {
+  await i18n.changeLanguage(language);
+  confirmation = () => refusal(503);
+  open({ ...operations() });
+  fireEvent.changeText(await screen.findByLabelText(field), 'secret');
+  await act(async () => { fireEvent.press(screen.getByRole('button', { name: button })); });
+  jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline'));
+  mockOnline.mockResolvedValue(false);
+  const press = await screen.findByRole('button', { name: checking });
+  await act(async () => { fireEvent.press(press); });
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(screen.getByRole('button', { name: checking })).toBeTruthy();
 });

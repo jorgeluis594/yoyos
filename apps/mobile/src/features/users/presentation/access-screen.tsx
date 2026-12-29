@@ -85,7 +85,6 @@ export function AccessScreen() {
   if (state.status === 'checking') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText accessibilityRole="progressbar">{t('checkingSession')}</ThemedText></SafeAreaView>;
   if (state.status === 'unavailable') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText type="subtitle">{t('accessUnavailable')}</ThemedText><ThemedText>{accessMessage(state.error.code)}</ThemedText><Button onPress={() => void (state.error.code === 'SECURE_STORAGE_ERROR' ? access.signOut() : access.restore())} >{state.error.code === 'SECURE_STORAGE_ERROR' ? t('retryCleanup') : t('retry')}</Button></SafeAreaView>;
   if (state.status === 'ready' || state.status === 'deactivated') return null;
-  if (onboarding && !createOwn) return <InvitationsScreen onCreateCompany={() => setCreateOwn(true)} />;
   const person = onboarding ? { userId: state.user.id, companyId: null } : null;
   const form = (options: ReactNode) => <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     <ThemedText type="title" accessibilityRole="header">{checkEmail ? t('checkEmail') : onboarding ? t('completeCompany') : mode === 'login' ? t('welcome') : t('createAccount')}</ThemedText>
@@ -106,7 +105,9 @@ export function AccessScreen() {
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
   // Before an account exists only the policy is offered.
   if (state.status === 'signed_out') return form(<PrivacyPolicyButton />);
-  return onboarding ? <AccountOptions person={person}>{form}</AccountOptions> : form(null);
+  if (!onboarding) return form(null);
+  // One for the invitations and the form, so the open deletion screen survives the change from one to the other.
+  return <AccountOptions person={person}>{(options) => createOwn ? form(options) : <InvitationsScreen options={options} onCreateCompany={() => setCreateOwn(true)} />}</AccountOptions>;
 }
 
 const styles = StyleSheet.create({

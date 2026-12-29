@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import { checkDeletion, deleteAccount, pendingDeletion, type DeleteAccountDependencies, type DeleteAccountRequest } from "@mobile/features/account-deletion/application/delete-account";
+import { checkDeletion, createDeletionRequests, type DeleteAccountDependencies } from "@mobile/features/account-deletion/application/delete-account";
 import type { DeletionMarker } from "@mobile/features/account-deletion/domain/deletion-marker";
 import { createAccountDeletionApi, createAccountExistsCheck } from "@mobile/features/account-deletion/infrastructure/account-deletion-api";
 import { createDeletionMarkerStore } from "@mobile/features/account-deletion/infrastructure/deletion-marker";
@@ -17,6 +17,8 @@ const dependencies: DeleteAccountDependencies = {
   accountExists: (userId) => createAccountExistsCheck(fetch, coreUrl)(userId),
 };
 
+const requests = createDeletionRequests(dependencies);
+
 /** A store that cannot be read may hold something, so it warns. */
 const hasUnsentSales = async (companyId: string) => {
   const sales = await pendingOrderStore.list(companyId);
@@ -32,8 +34,8 @@ const hasUnsentMessages = async (companyId: string) => {
 export const accountDeletion = {
   preview: api.preview,
   isOnline,
-  pending: (userId: string) => pendingDeletion(userId, markers),
-  send: (input: DeleteAccountRequest) => deleteAccount(input, dependencies),
+  pending: requests.pending,
+  send: requests.send,
   check: (marker: DeletionMarker) => checkDeletion(marker, dependencies),
   /** A deactivated person's messages are no longer read: only their sales are kept to be shown. */
   hasUnsent: async (companyId: string, deactivated: boolean) =>

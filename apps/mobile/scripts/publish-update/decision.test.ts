@@ -1,4 +1,4 @@
-import { decidePublication, matchingAnswersNeeded, readServedCommit, serverCoversCommit, waitForPublication, type IsAncestor, type PublicationFacts, type Waiting } from "./decision";
+import { decidePublication, matchingAnswersNeeded, publicEnvironment, readServedCommit, serverCoversCommit, waitForPublication, type IsAncestor, type PublicationFacts, type Waiting } from "./decision";
 
 const commit = "b".repeat(40);
 const older = "a".repeat(40);
@@ -61,4 +61,9 @@ test("gives up at the deadline when git fetch never answers", async () => {
 test("gives up on the server when git answers and the commit never shows", async () => {
   let looks = 0;
   expect(await waitForPublication(waiting({ serverCoversCommit: async () => false, timedOut: () => ++looks === 3 }))).toBe("server_timeout");
+});
+
+test("every public variable of the app reaches the published update, and the token does not", () => {
+  const loaded = { EXPO_PUBLIC_CORE_URL: "https://app.example", EXPO_PUBLIC_PRIVACY_POLICY_URL: "https://example/privacidad", EXPO_TOKEN: "secret", HOME: "/home" };
+  expect(publicEnvironment(loaded)).toEqual({ EXPO_PUBLIC_CORE_URL: "https://app.example", EXPO_PUBLIC_PRIVACY_POLICY_URL: "https://example/privacidad", NODE_ENV: "production" });
 });

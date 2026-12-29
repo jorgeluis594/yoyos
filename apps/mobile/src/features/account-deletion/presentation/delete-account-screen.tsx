@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { DeletionPreview } from '@shared/contracts/account-deletion';
 import { ThemedText } from '@mobile/components/themed-text';
@@ -25,7 +25,12 @@ const refusalKeys = {
   scope_changed: 'deletionTeamChanged', email_unverified: 'emailNotVerified', other: 'operationError',
 } as const satisfies Record<RefusalReason, string>;
 
-export function DeleteAccountScreen({ person, onClose }: Readonly<{ person: DeletingPerson; onClose: () => void }>) {
+export function DeleteAccountScreen({ person, onClose, closesOnBack = false }: Readonly<{
+  person: DeletingPerson;
+  onClose: () => void;
+  /** Where the screen is not a route, so Android's back would leave the app. */
+  closesOnBack?: boolean;
+}>) {
   const { userId, companyId, deactivated = false } = person;
   const access = useAccess();
   const theme = useTheme();
@@ -34,6 +39,7 @@ export function DeleteAccountScreen({ person, onClose }: Readonly<{ person: Dele
   const [attempt, setAttempt] = useState<DeletionAttempt>({ status: 'idle' });
   const [password, setPassword] = useState('');
   const [checking, setChecking] = useState(false);
+  const [unreachable, setUnreachable] = useState(false);
   const [recovery, setRecovery] = useState<Readonly<{ sent: boolean; message: string }> | null>(null);
   const working = useRef(false);
   const latest = useRef(access);
@@ -56,9 +62,22 @@ export function DeleteAccountScreen({ person, onClose }: Readonly<{ person: Dele
     void accountDeletion.pending(userId).then((marker) => marker ? setAttempt({ status: 'in_doubt', marker }) : read());
   }, [userId, read]);
 
+  const sending = attempt.status === 'sending';
+  useEffect(() => {
+    if (!closesOnBack) return;
+    // While it is being sent the press is kept, so neither the screen nor the app is left.
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { if (!sending) onClose(); return true; });
+    return () => subscription.remove();
+  }, [closesOnBack, sending, onClose]);
+
   const reload = () => { setLoad({ status: 'loading' }); void read(); };
   const follow = async (next: DeletionAttempt) => {
-    if (next.status === 'deleted') return latest.current.clearDeletedAccount(next.marker);
+    if (next.status === 'deleted') {
+      await latest.current.clearDeletedAccount(next.marker);
+      // Still on screen only when the phone was not cleared: **Comprobar** tries again.
+      setAttempt({ status: 'in_doubt', marker: next.marker });
+      return;
+    }
     setAttempt(next);
     if (next.status === 'refused' && next.reason === 'scope_changed') reload();
   };
@@ -72,8 +91,9 @@ export function DeleteAccountScreen({ person, onClose }: Readonly<{ person: Dele
   };
   const check = async (marker: Extract<DeletionAttempt, { status: 'in_doubt' }>['marker']) => {
     if (working.current) return;
-    working.current = true; setChecking(true);
+    working.current = true; setChecking(true); setUnreachable(false);
     const next = await accountDeletion.check(marker);
+    if (next.status === 'in_doubt') setUnreachable(!await accountDeletion.isOnline());
     if (next.status === 'idle') reload();
     await follow(next);
     working.current = false; setChecking(false);
@@ -84,7 +104,6 @@ export function DeleteAccountScreen({ person, onClose }: Readonly<{ person: Dele
     setRecovery(result.success ? { sent: true, message: t('resetSent') } : { sent: false, message: accessMessage(result.error.code) });
   };
 
-  const sending = attempt.status === 'sending';
   const paragraphs = (preview: DeletionPreview, unsent: boolean) => {
     const lines: string[] = [];
     if (preview.scope === 'account') lines.push(t('deletionAccountText'));
@@ -110,6 +129,7 @@ export function DeleteAccountScreen({ person, onClose }: Readonly<{ person: Dele
   const content = () => {
     if (attempt.status === 'in_doubt') return <>
       <ThemedText accessibilityRole="alert">{t('deletionInDoubt')}</ThemedText>
+      {unreachable ? <FieldError>{t('networkError')}</FieldError> : null}
       <Button loading={checking} onPress={() => void check(attempt.marker)}>{t('deletionCheck')}</Button>
     </>;
     if (load.status === 'loading') return <ThemedText accessibilityRole="progressbar">{t('deletionLoading')}</ThemedText>;
