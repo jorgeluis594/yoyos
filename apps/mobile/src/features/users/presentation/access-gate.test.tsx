@@ -37,6 +37,7 @@ function LogoutTrigger() {
 }
 
 jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: jest.fn(async () => ({ success: true, data: { email: 'a@example.com', currentCompanyName: null, invitations: [] } })), join: jest.fn() } }));
+jest.mock('@mobile/composition/account-deletion', () => ({ accountDeletion: {} }));
 
 const ready = { status: 'ready' as const, user: { id: 'u', name: 'A', companyId: 'c' }, company: { id: 'c', name: 'Shop', country: 'PE' as const }, permissions: [], features: [] };
 const operations = {

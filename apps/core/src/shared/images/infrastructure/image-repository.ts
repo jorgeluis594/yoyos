@@ -45,3 +45,12 @@ export const imageRepository: ImageRepository = {
     }
   },
 };
+
+/** For the deletion of a whole business, in its tenant context: failures throw and the caller handles them. */
+export const companyImages = {
+  /** By id, so that a caller can go through every image without deleting any. */
+  readAfter: (afterId: string | null, limit: number) => prisma.image.findMany({
+    where: afterId === null ? {} : { id: { gt: afterId } }, orderBy: { id: "asc" }, take: limit, select: { id: true, storageKey: true },
+  }),
+  deleteRows: async (ids: readonly string[]) => (await prisma.image.deleteMany({ where: { id: { in: [...ids] } } })).count,
+};

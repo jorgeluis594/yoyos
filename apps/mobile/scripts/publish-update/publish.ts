@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { readServedCommit, serverCoversCommit, waitForPublication, type Publication } from "./decision.ts";
+import { publicEnvironment, readServedCommit, serverCoversCommit, waitForPublication, type Publication } from "./decision.ts";
 
 const appDir = join(import.meta.dirname, "../..");
 // The same paths that start the workflow.
@@ -64,7 +64,7 @@ async function main(): Promise<number> {
   }
   // Expo's CLI does not load .env files when it publishes. Variables already set win.
   process.loadEnvFile(join(appDir, ".env.production"));
-  Object.assign(envWithoutToken, { EXPO_PUBLIC_CORE_URL: process.env.EXPO_PUBLIC_CORE_URL, NODE_ENV: "production" });
+  Object.assign(envWithoutToken, publicEnvironment(process.env));
   const coreUrl = z.url().parse(process.env.EXPO_PUBLIC_CORE_URL).replace(/\/$/, "");
   const channel = process.env.ANDROID_APPLICATION_ID ? "test" : "production";
   const commit = git("rev-parse", "HEAD");

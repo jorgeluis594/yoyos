@@ -67,6 +67,8 @@ export interface EventSubscriber<Events extends object> {
   ): Promise<Result<Unsubscribe, EventBusError>>;
 }
 export interface EventBusProvider<Events extends object> extends EventPublisher<Events>, EventSubscriber<Events> {}
+/** Asked before every handler and dead-letter handler: a company that is closed or missing runs nothing. */
+export type CompanyOpenCheck = (companyId: string) => Promise<boolean>;
 export interface BlockedKeysReader {
   /** Ordering keys held by a failed job of the handler's queue. A queue that does not exist yet has none. */
   listBlockedKeys(handlerId: string): Promise<Result<readonly string[], EventBusError>>;

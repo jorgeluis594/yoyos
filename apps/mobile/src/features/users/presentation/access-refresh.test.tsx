@@ -19,6 +19,7 @@ jest.mock('@mobile/composition/notifications', () => ({
 jest.mock('@mobile/features/notifications/presentation/notice-responses', () => ({ NoticeResponseCapture: () => null }));
 jest.mock('@mobile/composition/notice-opener', () => ({ NoticeOpener: () => null }));
 jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: jest.fn(async () => ({ success: true, data: { email: 'a@example.com', currentCompanyName: null, invitations: [] } })), join: jest.fn() } }));
+jest.mock('@mobile/composition/account-deletion', () => ({ accountDeletion: {} }));
 
 const mockMounted = jest.fn();
 jest.mock('@mobile/components/root-stack', () => {

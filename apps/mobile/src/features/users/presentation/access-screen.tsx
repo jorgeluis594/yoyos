@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { useTheme } from '@mobile/hooks/use-theme';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
 import { Button } from '@mobile/components/ui/button';
 import { accessMessage } from '@mobile/features/users/presentation/access-message';
+import { AccountOptions, PrivacyPolicyButton } from '@mobile/features/account-deletion/ui-composition';
 import { InvitationsScreen } from '@mobile/features/users/presentation/invitations-screen';
 
 const countryKeys: Record<Country, string> = { PE: 'countryPE', US: 'countryUS', CO: 'countryCO', AR: 'countryAR', CL: 'countryCL', BR: 'countryBR' };
@@ -84,8 +85,8 @@ export function AccessScreen() {
   if (state.status === 'checking') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText accessibilityRole="progressbar">{t('checkingSession')}</ThemedText></SafeAreaView>;
   if (state.status === 'unavailable') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText type="subtitle">{t('accessUnavailable')}</ThemedText><ThemedText>{accessMessage(state.error.code)}</ThemedText><Button onPress={() => void (state.error.code === 'SECURE_STORAGE_ERROR' ? access.signOut() : access.restore())} >{state.error.code === 'SECURE_STORAGE_ERROR' ? t('retryCleanup') : t('retry')}</Button></SafeAreaView>;
   if (state.status === 'ready' || state.status === 'deactivated') return null;
-  if (onboarding && !createOwn) return <InvitationsScreen onCreateCompany={() => setCreateOwn(true)} />;
-  return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+  const person = onboarding ? { userId: state.user.id, companyId: null } : null;
+  const form = (options: ReactNode) => <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     <ThemedText type="title" accessibilityRole="header">{checkEmail ? t('checkEmail') : onboarding ? t('completeCompany') : mode === 'login' ? t('welcome') : t('createAccount')}</ThemedText>
     <ThemedText themeColor="textSecondary">{checkEmail ? t('checkEmailDescription') : onboarding ? t('companyDescription') : t('welcomeDescription')}</ThemedText>
     <FieldGroup style={styles.fields}>
@@ -100,7 +101,13 @@ export function AccessScreen() {
     </FieldGroup>
     {state.status === 'signed_out' ? <Button variant="secondary" disabled={busy} onPress={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); setPassword(''); }} >{mode === 'login' ? t('createAnAccount') : t('alreadyHaveAccount')}</Button> : checkEmail ? <Button variant="ghost" disabled={busy} onPress={() => { void access.signOut(); setMode('login'); }} >{t('backToSignIn')}</Button> : <Button variant="ghost" disabled={busy} onPress={() => void access.signOut()} >{t('signOut')}</Button>}
     {state.status === 'signed_out' && mode === 'login' ? <View style={[styles.verification, { borderTopColor: theme.border }]}><Button variant="ghost" disabled={busy} onPress={() => void requestVerification()}>{t('resendVerification')}</Button></View> : null}
+    {options}
   </ScrollView></KeyboardAvoidingView></SafeAreaView>;
+  // Before an account exists only the policy is offered.
+  if (state.status === 'signed_out') return form(<PrivacyPolicyButton />);
+  if (!onboarding) return form(null);
+  // One for the invitations and the form, so the open deletion screen survives the change from one to the other.
+  return <AccountOptions person={person}>{(options) => createOwn ? form(options) : <InvitationsScreen options={options} onCreateCompany={() => setCreateOwn(true)} />}</AccountOptions>;
 }
 
 const styles = StyleSheet.create({
