@@ -691,6 +691,28 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     } finally { GLOBAL_LOCK.unlock() }
   }
 
+  /**
+   * Deletes everything this store keeps: images, state, creation record and Keystore entries. It reads nothing, so it
+   * also clears a damaged or half-deleted store, and it can be repeated. The store starts empty on its next use.
+   */
+  fun deleteLocalData() {
+    GLOBAL_LOCK.lock()
+    try {
+      registeredGeneration = null
+      registeredAccount = null
+      closeDatabase()
+      dataKey = null
+      current = null
+      publication++
+      val images = imagesDirectory()
+      if (existsChecked(images) && !images.deleteRecursively()) throw StateFailure("STORAGE_FAILED")
+      for (file in listOf(published, File(published.path + "-journal"), temporary, File(temporary.path + "-journal"), recordFile, recordNext)) removeTemp(file)
+      val prefixes = listOf(markerPrefix, readyPrefix, "$keySpace.key.")
+      keys.aliases().toList().filter { name -> name == recordAlias || prefixes.any(name::startsWith) }.forEach(keys::deleteEntry)
+      if (existsChecked(directory) && !directory.deleteRecursively()) throw StateFailure("STORAGE_FAILED")
+    } finally { GLOBAL_LOCK.unlock() }
+  }
+
   private fun create(): JSONObject {
     storeId = newId(); recoveryId = newId(); readBudget = DEFAULT_BUFFER
     val record = JSONObject().put("status", "creating").put("storeId", storeId)

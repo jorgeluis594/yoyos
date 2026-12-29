@@ -119,6 +119,8 @@ type NativeWhatsApp = {
   connect(): Promise<unknown>;
   disconnect(): Promise<unknown>;
   logout(): Promise<unknown>;
+  /** Absent in the iOS module. */
+  deleteLocalData?(): Promise<unknown>;
   readInbox(limit: number): Promise<unknown>;
   deleteInboxEntries(sequences: number[]): Promise<unknown>;
   completeMessages(request: string): Promise<unknown>;
@@ -196,10 +198,10 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
     }
     return native;
   }
-  async function call<T>(method: keyof Pick<NativeWhatsApp, "initialize" | "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage" | "newOutgoingMessage" | "sendText">, args: unknown[], parse: (data: unknown) => T | null): Promise<Result<T, WhatsAppError>> {
+  async function call<T>(method: keyof Pick<NativeWhatsApp, "initialize" | "connect" | "disconnect" | "logout" | "deleteLocalData" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage" | "newOutgoingMessage" | "sendText">, args: unknown[], parse: (data: unknown) => T | null): Promise<Result<T, WhatsAppError>> {
     const target = module();
     if (!target) return failureResult("MODULE_UNAVAILABLE");
-    if (typeof target[method] !== "function") return failureResult(method === "sendText" || method === "newOutgoingMessage" ? "MODULE_UNAVAILABLE" : "NATIVE_CALL_FAILED");
+    if (typeof target[method] !== "function") return failureResult(method === "sendText" || method === "newOutgoingMessage" || method === "deleteLocalData" ? "MODULE_UNAVAILABLE" : "NATIVE_CALL_FAILED");
     try {
       const raw = await (target[method] as (...args: unknown[]) => Promise<unknown>)(...args);
       const result = nativeResult.safeParse(raw);
@@ -277,8 +279,20 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
     }
     return result;
   }
+  async function deleteLocalData(): Promise<Result<void, WhatsAppError>> {
+    if (!module()) return failureResult("MODULE_UNAVAILABLE");
+    if (initializing) await initializing;
+    const result = await call("deleteLocalData", [], empty);
+    if (!result.success && result.error.code === "MODULE_UNAVAILABLE") return result;
+    // Native may have deleted part of its state even when it failed, so the next initialize must reach it.
+    prepared = localReady = sessionInvalid = false;
+    activeOptions = "";
+    receive("connectionChanged", { state: "disconnected" });
+    return result;
+  }
   return {
     initialize,
+    deleteLocalData,
     connect: () => operation("connect"), disconnect: () => operation("disconnect"), logout: () => operation("logout"),
     readInbox: async (limit) => {
       if (!Number.isInteger(limit) || limit < 1 || limit > INBOX_LIMIT) return failureResult("INVALID_INPUT");

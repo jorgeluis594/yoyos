@@ -10,12 +10,17 @@ import { bindReaderAccountHooks } from "./reader-account-hooks";
 export const paymentReader = createPaymentReader({ request, storage: SecureStore });
 
 if (Platform.OS === "android") {
+  const release = async () => { await paymentReader.releaseOnSignOut(); };
   bindReaderAccountHooks({
     // Without the permission the reader is released as on sign-out: what it had not sent is dropped.
     onSignedIn: (access) => can(access, "payment_reader.use")
       ? paymentReader.reconcileOnSignIn(readerOwnerKey(access.user.id, access.user.companyId))
-      : paymentReader.releaseOnSignOut(),
-    onSignedOut: () => paymentReader.releaseOnSignOut(),
-    onAccessLost: () => paymentReader.releaseOnSignOut(),
+      : release(),
+    // A sign-out, and the clean-up of a deleted account, have to know when what was read is still on the phone.
+    onSignedOut: async () => {
+      const released = await paymentReader.releaseOnSignOut();
+      if (!released.success) throw new Error(released.error.message);
+    },
+    onAccessLost: release,
   });
 }
