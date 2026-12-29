@@ -10,7 +10,10 @@ import { after, kept, line, L_NEGRO, M_NEGRO } from "@core/evals/cases/builders"
 const buyer = (text: string) => ({ from: "buyer" as const, text });
 const seller = (text: string) => ({ from: "seller" as const, text });
 const notSales = [{ outcomes: ["not_sales" as const], notice: null }];
+const noIntent = [{ outcomes: ["no_intent" as const], notice: null }];
 const polo = line("polo-basico", M_NEGRO);
+/** The chat is already a sales one: with earlier messages and shop categories, the version that may answer `not_sales` reads the question. */
+const shopTalk = [buyer("hola buenas, hasta qué hora atienden"), seller("Hola, hasta las 8 de la noche"), buyer("ah ya perfecto")];
 
 /** The chat is about a digital wallet the seller helps to open: paperwork, not products. */
 const walletHelp = [buyer("buenas, me dijeron que usted ayuda con las cuentas"), seller("Hola, sí. ¿Qué necesita, abrir la billetera o recuperar la clave?"),
@@ -64,6 +67,19 @@ export const notSalesCases: readonly EvalCaseInput[] = [
     input: { text: "pásame el link que ya te pago", earlier: familyTalk }, expected: [{ notice: "payment_request" }] },
   { id: "ns-turn-size-only", pass: "interpretation", criterion: 1, kind: "purchase-after-other",
     input: { text: "mejor en L nomás", earlier: loanTalk }, expected: [{ notice: "not_applied" }, { notice: "unnamed_add" }] },
+
+  // A question of a sales chat only asks: nothing is added or changed and nobody is notified, with an open order or without one.
+  { id: "ns-ask-size-order", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "tienes el polo en L?", order: [polo], earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-size-slang-order", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "hay el polito en L causa", order: [polo], earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-size-1", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "hay el polito en L causa", earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-colour-order-1", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "y en blanco hay?", order: [polo], earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-stock-order", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "te queda stock de la chompa?", order: [polo], earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-stock", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "te queda stock de la chompa?", earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-price-size-order", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "cuánto sale el polo básico en M", order: [polo], earlier: shopTalk }, expected: noIntent },
+  { id: "ns-ask-sizes-order-1", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "qué tallas te quedan del polo", order: [polo], earlier: shopTalk }, expected: noIntent },
+  // The same question with a wish is a request.
+  { id: "ns-ask-and-want", pass: "interpretation", criterion: 1, kind: "question-in-talk", input: { text: "tienes el polo básico negro en L? si hay dame uno", earlier: shopTalk },
+    expected: [{ notice: null, order: [after("polo-basico", L_NEGRO)] }] },
 
   // Requests about a sale notify, with the order open or without one.
   { id: "ns-cancel-with-order", pass: "interpretation", criterion: 1, kind: "purchase-request", input: { text: "cancela mi pedido por favor", order: [polo], earlier: familyTalk },
