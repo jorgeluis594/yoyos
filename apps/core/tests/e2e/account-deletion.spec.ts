@@ -2,7 +2,6 @@ import { browserExpect, expect, prepareVerifiedCompany, test } from "./fixtures"
 import { prisma, systemPrisma, withTenantIsolation } from "../../src/shared/infrastructure/persistance";
 
 const mailpit = process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
-const password = "test-password-123";
 const newPassword = "new-password-456";
 
 /** The link of the newest email to this address whose path holds `part`. */
