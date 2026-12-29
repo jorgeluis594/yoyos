@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { localizedPath } from "@core/app/locale";
-import { keepingOrigin } from "@core/app/invitation-origin";
+import { keepingOrigin } from "@core/app/auth-origin";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { Link, useLocation, useSearchParams } from "react-router";

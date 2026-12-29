@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { localizedPath } from "@core/app/locale";
+import { keepingOrigin } from "@core/app/auth-origin";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
@@ -21,7 +22,7 @@ export default function ForgotPassword() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setError(""); setMessage("");
     try {
-      const result = await authClient.requestPasswordReset({ email, redirectTo: `${window.location.origin}${path("/reset-password")}` });
+      const result = await authClient.requestPasswordReset({ email, redirectTo: `${window.location.origin}${path(keepingOrigin("/reset-password", location.search))}` });
       if (result.error) setError(t("auth.requestError"));
       else setMessage(t("auth.emailSent"));
     } catch { setError(t("auth.requestError")); }
@@ -35,6 +36,6 @@ export default function ForgotPassword() {
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <Button type="submit" disabled={pending}>{pending ? t("common.sending") : t("auth.sendLink")}</Button>
     </form>
-    <AuthLayoutFooter><TextLink asChild><Link to={path("/login")}>{t("auth.backToLogin")}</Link></TextLink></AuthLayoutFooter>
+    <AuthLayoutFooter><TextLink asChild><Link to={path(keepingOrigin("/login", location.search))}>{t("auth.backToLogin")}</Link></TextLink></AuthLayoutFooter>
   </AuthLayout>;
 }

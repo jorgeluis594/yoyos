@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { localizedPath } from "@core/app/locale";
-import { cameFromInvitation, keepingOrigin } from "@core/app/invitation-origin";
+import { afterSignIn, keepingOrigin } from "@core/app/auth-origin";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutFooter, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { TextLink } from "@core/app/components/ui/text-link";
@@ -80,7 +80,7 @@ export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "logi
         if (agentRequest && continuation.success && isWebUrl(continuation.data.url)) { redirectBrowser(continuation.data.url); return; }
       }
       // The company form also lives on `/invitations`, so only signing in goes back to it.
-      navigate(path(mode === "login" && cameFromInvitation(location.search) ? "/invitations" : "/dashboard"));
+      navigate(path(mode === "login" ? afterSignIn(location.search) : "/dashboard"));
     } catch {
       setError(t("auth.connectionError"));
     } finally { setPending(false); }
@@ -113,7 +113,7 @@ export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "logi
     </form>
     {!pendingCompany && <AuthLayoutFooter>
       <p>{isRegister ? t("auth.hasAccount") : t("auth.noAccount")}<TextLink asChild><Link to={path(keepingOrigin(isRegister ? "/login" : "/register", location.search))}>{isRegister ? t("auth.loginLink") : t("auth.register")}</Link></TextLink></p>
-      {!isRegister && <TextLink asChild><Link to={path("/forgot-password")}>{t("auth.forgotLink")}</Link></TextLink>}
+      {!isRegister && <TextLink asChild><Link to={path(keepingOrigin("/forgot-password", location.search))}>{t("auth.forgotLink")}</Link></TextLink>}
     </AuthLayoutFooter>}
   </AuthLayout>;
 }

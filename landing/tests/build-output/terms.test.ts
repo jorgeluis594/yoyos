@@ -70,6 +70,13 @@ describe("terms of use", () => {
     }
   });
 
+  test("the terms no longer limit the policy to the web", () => {
+    for (const variant of ["minimal", "full"] as const) {
+      const text = readPage(variant, "terminos.html").querySelector("article")?.text.replace(/\s+/g, " ");
+      expect(text).toContain("y a la app de Yoyos para Android y su versión web");
+    }
+  });
+
   test("the footer of every page links /terminos next to /privacidad", () => {
     for (const file of ["index.html", "privacidad.html", "terminos.html", "404.html"] as const) {
       for (const variant of ["minimal", "full"] as const) {

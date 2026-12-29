@@ -4,10 +4,11 @@ import { legalOwner } from "@landing/src/content/legal-owner";
 
 const phone = siteConfig.phone.display;
 const email = legalOwner.privacyEmail;
+const deletionUrl = siteConfig.accountDeletionUrl;
 ---
 
 {/* Literal text approved by the founder (rules in docs/landing.md, "Privacy policy"). */}
-<p><strong>Última actualización:</strong> 22 de diciembre de 2026</p>
+<p><strong>Última actualización:</strong> 28 de diciembre de 2026</p>
 
 <p>
   En Yoyos cuidamos tus datos. Esta política explica qué datos recogemos, para qué los usamos, con quién los compartimos,
@@ -19,9 +20,13 @@ const email = legalOwner.privacyEmail;
   <li>esta página web y su formulario «Agenda una demo»;</li>
   <li>nuestros formularios en anuncios de TikTok;</li>
   <li>el número que nos dejas por mensaje directo de TikTok;</li>
-  <li>las conversaciones con nosotros por TikTok y WhatsApp sobre Yoyos.</li>
+  <li>las conversaciones con nosotros por TikTok y WhatsApp sobre Yoyos;</li>
+  <li>la app Yoyos para Android y su versión web.</li>
 </ul>
-<p>El uso de la app de Yoyos tiene sus propias condiciones.</p>
+<p>
+  Las secciones 2 a 5 y 8 hablan de la web, los formularios y las conversaciones con nosotros. Los datos de la app están en
+  las secciones 11 y 12, y la forma de eliminarlos en la sección 13.
+</p>
 
 <h2>1. ¿Quién es responsable de tus datos?</h2>
 <p>El titular del banco de datos personales y responsable del tratamiento es:</p>
@@ -207,6 +212,11 @@ const email = legalOwner.privacyEmail;
   Salvo el de información, estos plazos pueden ampliarse una vez por el mismo plazo si se justifica, y te lo avisaríamos.
 </p>
 <p>
+  Si eliminas tu cuenta desde la app o la web (sección 13), pierdes el acceso al momento y, si se elimina el negocio, sus
+  datos se borran en un máximo de 30 días. Si nos lo pides por escrito, te respondemos en los plazos de esta sección: 10
+  días hábiles para la cancelación.
+</p>
+<p>
   Si no te respondemos o no estás de acuerdo con la respuesta, puedes presentar un reclamo ante la
   {" "}<strong>Autoridad Nacional de Protección de Datos Personales</strong> (ANPD) del Ministerio de Justicia y Derechos
   Humanos.
@@ -223,7 +233,11 @@ const email = legalOwner.privacyEmail;
 <ul>
   <li>conexión cifrada (HTTPS);</li>
   <li>acceso al CRM solo para las personas de Yoyos que atienden demos;</li>
-  <li>protección contra spam.</li>
+  <li>protección contra spam;</li>
+  <li>
+    en la app, los datos viajan cifrados hacia Yoyos, los chats guardados en el teléfono van cifrados y cada negocio solo puede ver sus
+    propios datos.
+  </li>
 </ul>
 
 <h2>10. Cookies y analítica</h2>
@@ -233,6 +247,7 @@ const email = legalOwner.privacyEmail;
     Para saber cuántas personas la visitan podemos usar una herramienta de analítica <strong>sin cookies</strong>, que no
     identifica quién eres.
   </li>
+  <li>La versión web de la app usa cookies necesarias para mantener tu sesión.</li>
   <li>El proveedor de alojamiento puede usar cookies técnicas, necesarias para la seguridad del sitio.</li>
   <li>
     Si en el futuro usamos cookies de analítica o publicidad, te pediremos permiso con un aviso antes de activarlas y
@@ -240,14 +255,178 @@ const email = legalOwner.privacyEmail;
   </li>
 </ul>
 
-<h2>11. Cambios a esta política</h2>
+<h2>11. La app de Yoyos: qué datos trata</h2>
+<p>
+  Yoyos responde por los datos de quien tiene una cuenta. Los datos de los compradores de una tienda los trata por encargo
+  de esa tienda.
+</p>
+<p>
+  Además de lo de la tabla, Yoyos guarda lo que registras de tu negocio, como productos, stock, pedidos y caja, mientras
+  exista el negocio.
+</p>
+{/* eslint-disable-next-line astro/jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard-focusable (axe scrollable-region-focusable) */}
+<div class="table-scroll" role="region" aria-label="La app de Yoyos: qué datos trata" tabindex="0">
+  <table>
+    <thead>
+      <tr><th scope="col">Dato</th><th scope="col">Para qué</th><th scope="col">Cuánto tiempo</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Cuenta:</strong> tu nombre, correo y contraseña (guardada solo de forma protegida), y la dirección IP y el navegador o equipo de cada sesión</td>
+        <td>Crear tu cuenta, iniciar sesión y protegerla</td>
+        <td>Mientras exista la cuenta. Una sesión vence a los 30 días sin uso</td>
+      </tr>
+      <tr>
+        <td><strong>Conversaciones con tus compradores</strong> del WhatsApp que vinculas: texto y fotos de los chats individuales, número y nombre de usuario, enviados y recibidos. Al vincular, entran al teléfono hasta 30 días anteriores; llegan a Yoyos solo en los negocios que tienen activada esa función. No se leen grupos, audios, documentos ni estados</td>
+        <td>Mostrarte los chats y armar pedidos</td>
+        <td>Mientras exista el negocio</td>
+      </tr>
+      <tr>
+        <td><strong>Lo que la inteligencia artificial leyó</strong> de cada mensaje, con los teléfonos ocultos en parte</td>
+        <td>Revisar por qué un pedido se armó así</td>
+        <td>90 días</td>
+      </tr>
+      <tr>
+        <td><strong>Compradores:</strong> nombre, teléfono, documento, dirección, datos de facturación y compras, que escribe el comprador en el checkout, registra el vendedor o llegan por WhatsApp</td>
+        <td>Gestionar pedidos, envíos y comprobantes</td>
+        <td>Mientras exista el negocio. Un pedido del catálogo sin confirmar, 7 días</td>
+      </tr>
+      <tr>
+        <td><strong>Pagos leídos de las notificaciones</strong> de Yape y de las apps de BCP, Interbank y BBVA: monto, quién envía, código si lo hay y hora. Solo con el lector de pagos activado; las demás notificaciones se ignoran en el teléfono</td>
+        <td>Confirmar los pedidos</td>
+        <td>1 hora. Si el pago confirma un pedido, el nombre leído se borra al momento y el pedido guarda el monto, la billetera, el código si lo hay y la hora mientras exista el negocio. Si el nombre coincide pero el monto no, esos mismos datos, sin el nombre leído, quedan en el pago reportado hasta que se apruebe o se rechace</td>
+      </tr>
+      <tr>
+        <td><strong>Comprobantes de pago</strong>, montos y medios de pago, que sube el comprador o el vendedor</td>
+        <td>Registrar el pago</td>
+        <td>Mientras exista el negocio</td>
+      </tr>
+      <tr>
+        <td><strong>Fotos</strong> de la cámara o la galería: solo las que tomas o eliges para productos y logo</td>
+        <td>Mostrar tus productos y tu tienda</td>
+        <td>Mientras exista el negocio</td>
+      </tr>
+      <tr>
+        <td><strong>Identificador de avisos</strong> del teléfono</td>
+        <td>Enviarte avisos, si das permiso</td>
+        <td>Hasta que cierras sesión</td>
+      </tr>
+      <tr>
+        <td><strong>Bluetooth y red local.</strong> En Android 11 o anterior, Android llama ubicación al permiso de Bluetooth: Yoyos no calcula ni envía tu ubicación</td>
+        <td>Encontrar la impresora de rótulos</td>
+        <td>No se guarda</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  Las fotos que se suben se sirven desde direcciones públicas que no aparecen listadas en ningún sitio: quien tenga la
+  dirección puede abrir la foto.
+</p>
+<p>
+  Yoyos no muestra anuncios, no vende datos y no lee los contactos, el micrófono ni la ubicación del teléfono. Lo que la app
+  envía a Yoyos viaja cifrado; lo que manda a tu impresora de rótulos por la red local no va cifrado.
+</p>
+
+<h2>12. Con quién comparte datos la app</h2>
+{/* eslint-disable-next-line astro/jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard-focusable (axe scrollable-region-focusable) */}
+<div class="table-scroll" role="region" aria-label="Con quién comparte datos la app" tabindex="0">
+  <table>
+    <thead>
+      <tr><th scope="col">Quién</th><th scope="col">Qué recibe</th><th scope="col">Para qué</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>OpenAI</strong></td>
+        <td>El texto y las fotos de los mensajes de compradores, con el contexto reciente del chat; de los productos, el nombre, las fotos, la categoría y las características, las opciones y variantes, los precios y si están a la venta; y del pedido abierto del chat, sus productos, variantes, cantidades y precios, y lo que falta definir</td>
+        <td>Leer pedidos y reconocer productos</td>
+      </tr>
+      <tr>
+        <td><strong>Cloudflare</strong></td>
+        <td>Las fotos</td>
+        <td>Guardarlas y mostrarlas</td>
+      </tr>
+      <tr>
+        <td><strong>Expo y Google</strong></td>
+        <td>El identificador de avisos y el texto del aviso, sin el mensaje ni el teléfono del comprador; las consultas de actualizaciones de la app</td>
+        <td>Avisos y actualizaciones</td>
+      </tr>
+      <tr>
+        <td><strong>Resend</strong></td>
+        <td>Tu correo y el texto de los correos</td>
+        <td>Verificación, contraseña e invitaciones</td>
+      </tr>
+      <tr>
+        <td><strong>New Relic</strong></td>
+        <td>Registros técnicos con identificadores internos</td>
+        <td>Diagnosticar fallas</td>
+      </tr>
+      <tr>
+        <td><strong>Factpro y SUNAT</strong></td>
+        <td>Los datos de la boleta o factura, con los del comprador</td>
+        <td>Solo cuando el vendedor emite una</td>
+      </tr>
+      <tr>
+        <td><strong>TikTok</strong></td>
+        <td>La conexión que autoriza el vendedor</td>
+        <td>Leer la lista de sus videos</td>
+      </tr>
+      <tr>
+        <td><strong>El asistente de IA que conecta quien administra</strong></td>
+        <td>Pedidos con sus productos, montos, pagos, entrega y fechas; el nombre de los compradores y de quien recibe; los últimos 3 dígitos del teléfono y el distrito de entrega; y tus productos con sus variantes, precios de venta, precio de compra, stock, fotos y si están en el catálogo</td>
+        <td>Solo si lo autoriza</td>
+      </tr>
+      <tr>
+        <td><strong>Contabo</strong> (servidor en Estados Unidos)</td>
+        <td>Todo lo que guarda Yoyos, salvo los archivos de fotos</td>
+        <td>Alojar la app</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<h2>13. Cómo eliminar tu cuenta y tu negocio</h2>
+<p>
+  Puedes pedirlo desde la app, en <strong>Cuenta</strong> (desde Configuración si administras, o desde Inicio), con
+  <strong>Eliminar mi cuenta</strong>, o sin instalarla en la página para
+  {" "}<a href={deletionUrl}>eliminar tu cuenta de Yoyos</a>. Para comprobar que la cuenta es tuya se pide iniciar sesión
+  y la contraseña.
+</p>
+<p>
+  Tu nombre, correo, contraseña, sesiones, avisos y asistentes de IA conectados se borran al momento. Si la tienda sigue
+  abierta, lo que registraste se queda sin tu nombre. Si eres la única persona que administra el negocio, se elimina todo
+  el negocio con las cuentas de su equipo: el acceso termina al confirmar y los datos se borran en un máximo de 30 días. No
+  hay forma de recuperarlos.
+</p>
+<p>
+  Al eliminar la cuenta desde la app, se borra lo que Yoyos guarda en ese teléfono. Lo que otros teléfonos guardaron, o el
+  tuyo si lo pediste desde la web, se quita al desinstalar la app.
+</p>
+<p>No se elimina con la cuenta:</p>
+<ul>
+  <li>lo que registraste en una tienda que sigue abierta, que queda sin tu nombre;</li>
+  <li>las copias de las boletas y facturas que tienen la SUNAT y el proveedor de facturación, según sus reglas;</li>
+  <li>los mensajes en WhatsApp y los videos en TikTok, que siguen en esas cuentas;</li>
+  <li>lo que otros teléfonos guardaron, que se quita al desinstalar la app;</li>
+  <li>
+    lo que Yoyos guarda como tu proveedor: tu registro en el sistema de ventas (Twenty) y las conversaciones de venta
+    contigo por WhatsApp y TikTok.
+  </li>
+</ul>
+<p>
+  Para pedir que borremos tu registro de venta o esas conversaciones, o si no puedes iniciar sesión, escríbenos a
+  {" "}<a href={`mailto:${email}`}>{email}</a> o por WhatsApp al {phone}. Si no puedes entrar, comprobaremos quién eres
+  antes de borrar nada.
+</p>
+
+<h2>14. Cambios a esta política</h2>
 <p>
   Podemos actualizar esta política, por ejemplo si cambiamos de proveedor o si cambia la ley. Publicaremos la versión
   nueva en esta página con su fecha de actualización. Si el cambio afecta las finalidades para las que nos diste tu
   consentimiento, te lo pediremos de nuevo.
 </p>
 
-<h2>12. Contacto</h2>
+<h2>15. Contacto</h2>
 <p>
   Para cualquier duda sobre tus datos: <a href={`mailto:${email}`}>{email}</a> o WhatsApp
   {" "}{phone}.

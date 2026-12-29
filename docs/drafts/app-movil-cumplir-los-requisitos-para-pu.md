@@ -190,7 +190,7 @@ The 30 days are an initial value, adjustable. The term leaves room to repeat wha
 | Records of a store that a deleted person made | While the store exists, without the person's name or email |
 | Diagnostic logs | They hold internal identifiers, never names, phones or messages. Their term is a [point for the founder](#open-items) |
 | Database copies | None may outlive the 30 days. Three copies and an old volume of 2026-12-12 are still on the server: see [Open items](#open-items) |
-| What Yoyos holds as the seller's vendor: their record in the sales system (Twenty) and the sales conversations by WhatsApp and TikTok | Deleting the account does not touch it: it is not data of the app. It keeps the term `/privacidad` states, and is deleted by asking at the privacy email or WhatsApp |
+| What Yoyos holds as the seller's vendor: their record in the sales system (Twenty) and the sales conversations by WhatsApp and TikTok | Deleting the account does not touch it: it is not data of the app. Is deleted by asking at the privacy email or WhatsApp. The term of a customer's record is not confirmed, so the policy states none |
 | Boletas and facturas already sent | SUNAT and the invoicing provider keep their own copy under their rules. Yoyos deletes its own |
 | Messages in WhatsApp, videos in TikTok | They stay in those accounts: Yoyos never deletes there |
 | What is on the phone used to ask in the app | Cleared at once: chats, WhatsApp link, read payments, unsent sales and session |
@@ -208,7 +208,7 @@ What it must declare, checked in the code of 2026-12-28:
 | Chats with buyers: text and photos of individual chats, number and username, sent and received | The WhatsApp the seller links; showing the chats and building orders. On linking, up to 30 days back enter the phone, and reach Yoyos only for businesses with that feature on. Groups, audio, documents and statuses are not read | While the business exists |
 | What the AI read of each message, with phones partly hidden | Reviewing why an order was built that way | 90 days |
 | Buyers: name, phone, document, address, billing data, purchases | What the buyer writes in the checkout, the seller records or WhatsApp reports | While the business exists. An unconfirmed catalog order, 7 days |
-| Payments read from the notifications of Yape and of the BCP, Interbank and BBVA apps: amount, sender, code if there is one, time | Only with the reader on; confirming orders. Other notifications are ignored on the phone | 1 hour, or less if it confirms an order |
+| Payments read from the notifications of Yape and of the BCP, Interbank and BBVA apps: amount, sender, code if there is one, time | Only with the reader on; confirming orders. Other notifications are ignored on the phone | 1 hour. When it confirms an order the read sender is deleted at once, and the order keeps amount, wallet, code and time while the business exists. When the name matches and the amount does not, the reported payment keeps them until it is approved or rejected |
 | Payment receipts, amounts and methods | Buyer or seller; recording the payment | While the business exists |
 | Photos from the camera or the gallery | Only the ones the seller takes or picks for products and the logo | While the business exists |
 | Notice identifier of the phone | Sending notices, with permission | Until signing out |
@@ -218,7 +218,7 @@ The policy says that uploaded photos are served from public addresses that are n
 
 | Who receives it | What | Why |
 | --- | --- | --- |
-| OpenAI | Text and photos of buyers' messages, with recent chat context, and products | Reading orders and recognizing products; sent with storage off |
+| OpenAI | Text and photos of buyers' messages, with recent chat context; of products, the name, photos, category and characteristics, options and variants, prices and whether they are for sale; and of the chat's open order, its products, variants, quantities and prices, and what is still to be defined | Reading orders and recognizing products |
 | Cloudflare | Photos | Storing and serving them |
 | Expo and Google | Notice identifier and text of the notice, without the buyer's message or phone; requests for app updates | Notices and updates |
 | Resend | Email and text of the emails | Verification, password and invitations |
