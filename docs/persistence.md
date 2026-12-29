@@ -101,6 +101,8 @@ A read that is only useful across companies (counts of seller verdicts for evalu
 
 Strict Zod schemas parse every JSON column on read and write; invalid stored data is a persistence error, never a guess.
 
+Deleting a business on request is a command run by hand, and a new table must be classified for it ([Account deletion](access.md#account-deletion)).
+
 ## Error Handling
 
 Translate known technical failures into stable failures defined by the application contract, such as a uniqueness conflict or unavailable data source. Keep the translation local to the adapter and preserve diagnostic information without exposing credentials or sensitive records.

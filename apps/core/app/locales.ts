@@ -1,4 +1,5 @@
 import type { Resource } from "i18next";
+import { deletedPersonTextsEs, deletedPersonTextsPt } from "@core/src/features/users/presentation/person-name-text";
 import { checkoutCustomerTextsEs, checkoutCustomerTextsPt } from "@core/app/checkout-customer-texts";
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
@@ -15,6 +16,7 @@ import { checkoutDeliveryTextsEs, checkoutDeliveryTextsPt } from "@core/app/chec
 import { orderDeliveryTextsEs, orderDeliveryTextsPt } from "@core/src/features/orders/presentation/order-delivery-texts";
 
 const es = {
+  deletedPerson: deletedPersonTextsEs,
   accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
   sectionRefused: { warehouse: "Ya no tienes acceso a este almacén.", forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", signedOut: "Tu sesión venció. Inicia sesión en otra pestaña y vuelve a intentarlo.", home: "Ir a Inicio" },
   team: {
@@ -929,6 +931,7 @@ const es = {
 } as const;
 
 const pt = {
+  deletedPerson: deletedPersonTextsPt,
   accessDeactivated: { title: "Seu acesso à {{store}} está desativado", hint: "Se você acha que é um erro, fale com quem administra a loja.", retry: "Tentar novamente", retrying: "Verificando…", retryFailed: "Sem conexão. Tente novamente." },
   sectionRefused: { warehouse: "Você não tem mais acesso a este depósito.", forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", signedOut: "Sua sessão expirou. Entre em outra aba e tente de novo.", home: "Ir para o Início" },
   team: {

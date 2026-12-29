@@ -64,6 +64,12 @@ describe("IT-BLD-08 generated artifacts and tool output stay out of Git", () => 
     const tracked = execFileSync("git", ["ls-files", "android/libs", "ios/Frameworks", ".generated"], { cwd: moduleDir, encoding: "utf8" });
     expect(tracked).toBe("");
   });
+  test("the Go build refuses a library without 16 KB pages", () => {
+    const script = read("scripts/build-go.sh");
+    expect(script).toContain("android_ldflags='-extldflags=-Wl,-z,max-page-size=16384'");
+    expect(script.match(/-ldflags=\\?"\$android_ldflags/g)).toHaveLength(2); // the command and its recorded copy
+    expect(script).toMatch(/check-release\.js" --libs .* \|\| fail/);
+  });
   test("the build records the effective sources and tools, not a claim about the binaries", () => {
     const script = read("scripts/build-go.sh");
     for (const needle of ['echo "Go: $(go version)"', 'echo "whatsmeow: $expected_meow"', 'echo "x/mobile: $expected_mobile"', "source: $(git -C", 'echo "command: $android_bind"', "go version -m", "source-tree:"]) expect(script).toContain(needle);

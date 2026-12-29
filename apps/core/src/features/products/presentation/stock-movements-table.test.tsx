@@ -83,3 +83,8 @@ test("quantities carry their sign and dates use the business time zone", () => {
   expect([signedQuantity(12), signedQuantity(-2)]).toEqual(["+12", "−2"]);
   expect(movementDate("2026-12-19T03:30:00.000Z")).toBe("18/12/2026 22:30");
 });
+
+test("a movement of a deleted account says so", async () => {
+  await open(list([item({ actor: { kind: "deleted_account" } })]), { variantId: null, kind: null, page: 1 });
+  expect([...document.querySelectorAll("tbody td")].map((cell) => cell.textContent)).toContain("Cuenta eliminada");
+});

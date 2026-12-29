@@ -18,6 +18,7 @@ import type { CashRegisterId, RegisterShiftId } from "@core/src/features/cash-re
 import { ensureBranchRegister, findOpenShift, findPeopleNames, findShift, insertShift, listClosedShifts, lockOpenShift, lockShift, openedAfter, shiftExists, storeClosure } from "@core/src/features/cash-register/infrastructure/shift-repository";
 import { findExpense, insertExpense, listExpenses, markVoided } from "@core/src/features/cash-register/infrastructure/expense-repository";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { removeRegisterPersonName } from "@core/src/features/cash-register/infrastructure/person-name-remover";
 
 const unavailable: RegisterFailure = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to access the register" };
 const limits: TransactionOptions = { lockTimeoutMs: 2000, statementTimeoutMs: 3000 };
@@ -70,6 +71,8 @@ const mayUseShiftBranch = (access: Parameters<typeof workplacesOf>[0]) => async 
 
 /** The capabilities of the register. They run inside the company's tenant context. */
 export const cashRegister = {
+  /** Only inside a transaction: empties a deleted person's name in the summaries of closed shifts. */
+  removePersonName: removeRegisterPersonName,
   openRegister: async (input: Omit<OpenRegisterInput, "branchId"> & Readonly<{ branchId: BranchId | null }>, access: OpenRegisterAccess & RegisterActor) => {
     const branch = await branchOf(input.branchId, companyOf(access));
     if (!branch.success) return branch;

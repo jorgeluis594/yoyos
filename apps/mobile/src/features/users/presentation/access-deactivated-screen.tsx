@@ -6,6 +6,7 @@ import { ThemedText } from '@mobile/components/themed-text';
 import { Button } from '@mobile/components/ui/button';
 import { FieldError } from '@mobile/components/ui/field';
 import { useTheme } from '@mobile/hooks/use-theme';
+import { AccountDeletionRequestButton, PrivacyPolicyButton } from '@mobile/features/account-deletion/ui-composition';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
 
 /** A deactivated person sees no menu and no data of the business, except their own unsent sales. */
@@ -35,6 +36,8 @@ export function AccessDeactivatedScreen({ companyName, unsentSales }: Readonly<{
     {failure ? <FieldError>{t(failure)}</FieldError> : null}
     <Button disabled={retrying} onPress={() => void retry()}>{retrying ? t('accessDeactivatedRetrying') : t('accessDeactivatedRetry')}</Button>
     <Button variant="ghost" onPress={() => void access.signOut()}>{t('signOut')}</Button>
+    <AccountDeletionRequestButton />
+    <PrivacyPolicyButton />
   </ScrollView></SafeAreaView>;
 }
 

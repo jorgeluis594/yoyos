@@ -31,7 +31,9 @@ export function lineMark({ regularUnitPrice, unitPrice, promotion, manual }: Mar
 
 /** «10 % · Rosa Díaz · Cliente frecuente». */
 export const manualDetail = (manual: NonNullable<Mark["manual"]>, t: TFunction, format: FormatMoney, perUnit: boolean) =>
-  [discountValueText(manual.value, t, format, perUnit), manual.givenBy?.name, manual.reason].filter(Boolean).join(" · ");
+  [discountValueText(manual.value, t, format, perUnit),
+    // An empty stored name is a deleted account; a discount without giver shows none.
+    manual.givenBy && (manual.givenBy.name || t("orderDiscounts.deletedAccount")), manual.reason].filter(Boolean).join(" · ");
 
 export type DiscountTarget =
   | Readonly<{ kind: "line"; regularUnitPrice: Money; quantity: number; promotion: Promotion | null;
