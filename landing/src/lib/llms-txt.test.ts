@@ -22,6 +22,7 @@ const llmsTxtContent: LlmsTxtContent = {
   audience: { title: "Para quién es", text: "Emprendedores de Perú." },
   includes: { title: "Qué incluye", pillars },
   guides: { title: "Guías", pages: [{ label: "Guía de prueba", path: "/guia", summary: "Resumen." }] },
+  blog: { title: "Blog", pages: [{ label: "Entrada de prueba", path: "/blog/entrada", summary: "Resumen." }] },
   price: { title: "Precio", text: "Gratis hasta 50 pedidos al mes. Al pasar de 50, S/ 50 al mes + IGV." },
   contact: { title: "Contacto", whatsapp: "WhatsApp", phone: "Teléfono", email: "Correo", tiktok: "TikTok", instagram: "Instagram" },
   links: { title: "Enlaces", home: "Sitio web", faq: "Preguntas frecuentes", terms: "Términos de uso", privacy: "Política de privacidad" },

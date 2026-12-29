@@ -1,0 +1,36 @@
+---
+import type { GetStaticPaths } from "astro";
+import ContentLayout from "@landing/src/components/content-layout.astro";
+import { siteConfig } from "@landing/src/config/site";
+import LiveBlocked from "@landing/src/content/blog/live-blocked.astro";
+import { blogIndex, blogPosts, postPath, type BlogPost, type BlogSlug } from "@landing/src/content/blog/registry";
+import { contentPath, publishedPages } from "@landing/src/content/pages/registry";
+import { contentTexts } from "@landing/src/content/pages/shared-texts";
+import { buildBlogPostStructuredData } from "@landing/src/lib/json-ld";
+
+export const getStaticPaths = (() =>
+  blogPosts.map((post) => ({ params: { slug: post.slug }, props: { post } }))) satisfies GetStaticPaths;
+
+type Props = Readonly<{ post: BlogPost }>;
+
+const { post } = Astro.props;
+const bodies = { "por-que-tiktok-bloquea-tu-live": LiveBlocked } satisfies Record<BlogSlug, unknown>;
+const Body = bodies[post.slug];
+const related = publishedPages
+  .filter((page) => post.relatedPages.includes(page.slug))
+  .map((page) => ({ label: page.label, href: contentPath(page), summary: page.summary }));
+---
+
+<ContentLayout
+  path={postPath(post)}
+  title={post.title}
+  description={post.description}
+  heading={post.heading}
+  parents={[{ label: blogIndex.label, href: blogIndex.path }]}
+  label={post.label}
+  dateLine={contentTexts.published(post.publishedOn)}
+  related={related}
+  structuredData={buildBlogPostStructuredData(siteConfig, post)}
+>
+  <Body />
+</ContentLayout>

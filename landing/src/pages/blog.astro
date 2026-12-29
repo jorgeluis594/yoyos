@@ -1,0 +1,25 @@
+---
+import ContentLayout from "@landing/src/components/content-layout.astro";
+import { siteConfig } from "@landing/src/config/site";
+import { blogIndex, blogPosts, postPath } from "@landing/src/content/blog/registry";
+import { contentTexts } from "@landing/src/content/pages/shared-texts";
+import { buildBlogIndexStructuredData } from "@landing/src/lib/json-ld";
+---
+
+<ContentLayout
+  path={blogIndex.path}
+  title={blogIndex.title}
+  description={blogIndex.description}
+  heading={blogIndex.heading}
+  label={blogIndex.label}
+  related={[]}
+  structuredData={buildBlogIndexStructuredData(siteConfig)}
+>
+  {blogPosts.map((post) => (
+    <article>
+      <h2><a href={postPath(post)}>{post.heading}</a></h2>
+      <p>{contentTexts.published(post.publishedOn)}</p>
+      <p>{post.description}</p>
+    </article>
+  ))}
+</ContentLayout>
