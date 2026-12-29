@@ -226,6 +226,7 @@ A person deletes their own account with their password; nobody deletes another's
 | What goes with it | Sessions (an open one answers `401` on its next request), sign-ins, password resets, push devices, assistant connections and their tokens, branches and warehouses. An assistant's registration (`oauthClient`) stays without naming the person, because it can serve others |
 | Lock | Deleting a business takes `FOR UPDATE` on `Company` from the start: it waits for sales in flight and holds new ones until the commit. The other scopes lock like a team change |
 | Deleted people | They are in no list or check of the team, and neither is their access |
+| Their name in records | Stored empty, and screens and tickets say «Cuenta eliminada» / «Conta excluída»: in orders, discounts, stock movements and the register. The copies kept inside stored data (discounts, their undo records and closed shift summaries) are emptied in the deletion's transaction; a feature that copies a name adds its remover to `account-deletion/infrastructure/person-names.ts`. Two deleted people cannot be told apart. A discount or a shift closing that read the name right before the deletion and is written after it keeps it |
 | Attempts | 10 per person in 15 minutes (`ACCOUNT_DELETION_ATTEMPTS`), in the web process memory |
 
 | Route (`/api`) | Who | Answers |

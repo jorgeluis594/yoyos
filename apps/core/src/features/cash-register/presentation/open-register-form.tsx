@@ -9,6 +9,7 @@ import { Input } from "@core/app/components/ui/input";
 import { openRegisterMutation, registerRefusal, type RegisterRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, money, timeOf } from "@core/src/features/cash-register/presentation/register-format";
 import type { OpenShiftJson, ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
+import { personNameText } from "@core/src/features/users/client-composition";
 
 type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unverified" | "shift_closed" }> | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
   | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;
@@ -72,7 +73,7 @@ export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onInD
 
   return <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
     <h2 className="text-lg font-semibold">{t("cashRegister.open.title")}</h2>
-    {said?.kind === "already_open" && <Alert><AlertDescription>{t("cashRegister.open.alreadyOpen", { name: said.details.openedByName,
+    {said?.kind === "already_open" && <Alert><AlertDescription>{t("cashRegister.open.alreadyOpen", { name: personNameText(t, said.details.openedByName),
       time: timeOf(said.details.openedAt, i18n.language), amount: money(said.details.openingAmount, i18n.language) })}</AlertDescription></Alert>}
     {said?.kind === "refused_access" && <Alert variant="destructive"><AlertDescription>{t(accessRefusalKeys[said.reason])}</AlertDescription></Alert>}
     {(said?.kind === "not_sent" || said?.kind === "in_doubt" || said?.kind === "unverified" || said?.kind === "shift_closed") && <Alert variant="destructive"><AlertDescription>

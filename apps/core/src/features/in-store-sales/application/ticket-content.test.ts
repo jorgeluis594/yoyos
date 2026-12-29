@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { inStoreSaleTextsEs } from "@core/src/features/in-store-sales/presentation/in-store-sale-texts";
+import { inStoreSaleTextsEs, inStoreSaleTextsPt } from "@core/src/features/in-store-sales/presentation/in-store-sale-texts";
 import { plainDocument, ticketContent, type TicketWording } from "@core/src/features/in-store-sales/application/ticket-content";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -39,4 +39,11 @@ test("the ticket omits the empty lines of the branch", () => {
     .toEqual(["Miraflores", "Av. Larco 345", "987654321"]);
   expect(ticketContent(order, { ...sale, branch: { name: "Miraflores", address: null, phone: "" } }, wording).branchLines).toEqual(["Miraflores"]);
   expect(ticketContent(order, { ...sale, branch: null }, wording).branchLines).toEqual([]);
+});
+
+test("a ticket reprinted after the seller deleted their account names the deleted account", () => {
+  const sale = { document: plainDocument(order, "Kira Store", wording), sellerName: "" };
+  expect(ticketContent(order, sale, wording).attendedBy).toBe("Atendido por Cuenta eliminada");
+  expect(ticketContent(order, sale, { ...wording, texts: inStoreSaleTextsPt.ticket }).attendedBy).toBe("Atendido por Conta excluída");
+  expect(ticketContent(order, { ...sale, sellerName: null }, wording).attendedBy).toBeNull();
 });

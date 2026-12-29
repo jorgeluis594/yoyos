@@ -212,7 +212,7 @@ test("a new customer's order in flight finishes and then the business is deleted
     await client.query("BEGIN");
     await client.query(`INSERT INTO "Customer" ("id", "companyId", "createdAt", "name") VALUES ($1::uuid, $2::uuid, now(), 'Ana')`, [randomUUID(), id]);
     const sent = remove(rosa, "company");
-    await expect.poll(async () => (await client.query(`SELECT pg_stat_clear_snapshot(), count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rows[0].waiting,
+    await expect.poll(async () => (await client.query(`SELECT pg_stat_clear_snapshot(), count(*)::int AS waiting FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%"Company"%FOR UPDATE%'`)).rows[0].waiting,
       { interval: 20, timeout: 1500 }).toBe(1);
     await client.query(`UPDATE "Company" SET "nextOrderNumber" = "nextOrderNumber" + 1 WHERE "id" = $1::uuid`, [id]);
     await client.query("COMMIT");
