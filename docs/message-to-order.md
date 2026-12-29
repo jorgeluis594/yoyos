@@ -293,7 +293,7 @@ The seller's WhatsApp also carries talk with relatives, suppliers or customers o
 | A request about a sale («cancela mi pedido», a discount, a refund), with or without an order | `request_not_allowed`, with its notice. |
 | A photo that shows a product of the catalog, whatever its caption | The product is added, as with a photo without caption. |
 | A photo that matches no product, with a caption about another matter | `not_sales`: silent. |
-| The shop has no categorized product yet | The answer does not exist: what cannot be told is `reader_doubt`. |
+| The chat has no earlier message, or the shop has no categorized product yet | The answer does not exist, since nothing shows another matter or tells it from a purchase: what cannot be told is `reader_doubt`. |
 
 It is decided message by message and a chat is never marked, so a later purchase is read like any other.
 

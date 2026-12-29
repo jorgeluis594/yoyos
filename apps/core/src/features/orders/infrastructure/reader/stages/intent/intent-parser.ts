@@ -2,7 +2,6 @@ import type { z } from "zod";
 import type { Result } from "@shared/result";
 import type { AddressSpan, ContextMessageRef, IntentReading, Quote, ReadingInput, RequestIntent, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import { intentAnswerSchemaV2, purchaseWordKinds, type IntentAnswerV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
-import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
 import { intentAnswerSchema } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 
 export { requestKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
@@ -26,8 +25,8 @@ const parseWith = (schema: typeof intentAnswerSchema | typeof intentAnswerSchema
     .map(({ message, text }) => ({ message: message === "current" ? "current" : (message as ContextMessageRef), text }));
 
   if (outcome === "not_sales") {
-    // Silent only on sure ground: next to a request, with words that tell of one in the message, or without knowing what the shop sells, it stays a possible purchase.
-    const sure = requests.length === 0 && !namesAPurchase(parsed.data) && shopKinds(input).length > 0;
+    // Silent only on sure ground: next to a request, or with words that tell of one in the message, it stays a possible purchase.
+    const sure = requests.length === 0 && !namesAPurchase(parsed.data);
     return { success: true, data: { kind: sure ? "not_sales" : "unsure", language, addresses: spans } };
   }
   if (outcome !== "requests") {

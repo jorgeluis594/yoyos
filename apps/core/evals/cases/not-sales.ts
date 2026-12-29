@@ -63,7 +63,7 @@ export const notSalesCases: readonly EvalCaseInput[] = [
   { id: "ns-turn-pay", pass: "interpretation", criterion: 1, kind: "purchase-after-other",
     input: { text: "pásame el link que ya te pago", earlier: familyTalk }, expected: [{ notice: "payment_request" }] },
   { id: "ns-turn-size-only", pass: "interpretation", criterion: 1, kind: "purchase-after-other",
-    input: { text: "mejor en L nomás", earlier: loanTalk }, expected: [{ notice: "not_applied" }] },
+    input: { text: "mejor en L nomás", earlier: loanTalk }, expected: [{ notice: "not_applied" }, { notice: "unnamed_add" }] },
 
   // Requests about a sale notify, with the order open or without one.
   { id: "ns-cancel-with-order", pass: "interpretation", criterion: 1, kind: "purchase-request", input: { text: "cancela mi pedido por favor", order: [polo], earlier: familyTalk },
