@@ -1,7 +1,7 @@
 export const orderDiscountTranslations = {
   es: {
     orderDiscounts: {
-      line: 'Descuento', edit: 'Editar descuento', add: 'Agregar descuento', row: 'Descuento', rowAmount: 'Descuento: −{{amount}}', subtotal: 'Subtotal',
+      line: 'Descuento', deletedAccount: 'Cuenta eliminada', edit: 'Editar descuento', add: 'Agregar descuento', row: 'Descuento', rowAmount: 'Descuento: −{{amount}}', subtotal: 'Subtotal',
       lineLabel: '{{action}} de {{name}}', percent: 'Porcentaje', amount: 'Monto', kind: 'Tipo de descuento',
       percentValue: 'Porcentaje de descuento', amountValue: 'Monto', amountPerUnit: 'Monto por unidad',
       reason: 'Motivo (opcional)', reasonHint: 'Solo lo ve tu equipo.', result: 'Rebaja {{off}}. Quedan {{rest}}.',
@@ -31,7 +31,7 @@ export const orderDiscountTranslations = {
   },
   'pt-BR': {
     orderDiscounts: {
-      line: 'Desconto', edit: 'Editar desconto', add: 'Adicionar desconto', row: 'Desconto', rowAmount: 'Desconto: −{{amount}}', subtotal: 'Subtotal',
+      line: 'Desconto', deletedAccount: 'Conta excluída', edit: 'Editar desconto', add: 'Adicionar desconto', row: 'Desconto', rowAmount: 'Desconto: −{{amount}}', subtotal: 'Subtotal',
       lineLabel: '{{action}} de {{name}}', percent: 'Porcentagem', amount: 'Valor', kind: 'Tipo de desconto',
       percentValue: 'Porcentagem de desconto', amountValue: 'Valor', amountPerUnit: 'Valor por unidade',
       reason: 'Motivo (opcional)', reasonHint: 'Só a sua equipe vê.', result: 'Desconto de {{off}}. Restam {{rest}}.',

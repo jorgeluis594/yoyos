@@ -140,6 +140,27 @@ The second command publishes what entered `main` meanwhile. If it answers «need
 APK was not built from the same native part, for example with another `NODE_ENV`, or it carries the
 old fingerprint of an incremental build.
 
+Google Play receives the bundle instead: `./gradlew :app:createReleaseUpdatesResources --rerun bundleRelease`,
+signed with the same key.
+
+## What the release build checks
+
+`assembleRelease` and `bundleRelease` check what they are about to package and, when something fails,
+write no APK or bundle and delete the ones an earlier build left. Nobody runs anything else, debug
+builds are not checked and no CI workflow builds the app, because the native build is too slow for pull
+requests; so a permission added by an updated library is found on release day. The app asks only for
+the permissions it uses. The task is
+`apps/mobile/release/release-check.gradle`, added to the generated project by
+`apps/mobile/plugins/with-release-check.js`; its messages start with `release check:`.
+
+| Failure | What to do |
+| --- | --- |
+| `permission outside the approved list`, or another `maxSdkVersion` | A library added or changed a permission. If the app does not use it, add it to `BLOCKED_PERMISSIONS` in `apps/mobile/app.config.js`; if it does, approve it in `apps/mobile/release/android-permissions.json` with its `maxSdkVersion`, when it has one, and the reason. Either way, prebuild again |
+| `backup is allowed` | Keep `android.allowBackup: false` in `app.config.js`; no saved key leaves the phone |
+| `library without 16 KB pages` | Play rejects it. Build the library with `-Wl,-z,max-page-size=16384`, or update the package that ships it. `modules/whatsapp/scripts/build-go.sh` already checks its own |
+
+An approved permission also needs its place in the Play Console declarations.
+
 ## Trying an update on a test app
 
 Setting `ANDROID_APPLICATION_ID` builds an app that installs beside the real one. It uses the `test`

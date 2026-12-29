@@ -25,6 +25,7 @@ export default function SettingsIndex() {
       <ListRow title={t("catalogSettingsTitle")} description={t("catalogSettingsDescription")} onPress={() => router.push("/settings/catalog")} />
       <StorePrinterSettingsRow onPress={() => router.push("/label-printer")} />
       <PaymentReaderSettingsRow offered={readerOffered} onPress={() => router.push("/settings/payment-reader")} />
+      <ListRow title={t("deletionAccount")} onPress={() => router.push("/account")} />
       <AppVersionLine version={appUpdates.currentVersion()} />
     </ScrollView>
   </SafeAreaView></ThemedView>;

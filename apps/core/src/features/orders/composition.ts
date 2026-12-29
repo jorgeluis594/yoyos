@@ -12,6 +12,7 @@ import { branches, saleBranch, saleStockScope, withMainStock } from "@core/src/f
 import type { OrderPlace } from "@shared/contracts/branches";
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
+import { removeOrderPersonName } from "@core/src/features/orders/infrastructure/person-name-remover";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { SalePlace } from "@core/src/features/orders/application/create-order";
@@ -1146,6 +1147,8 @@ async function undoConfiguredResolution(resolutionId: PendingResolutionId, acces
 }
 
 export const orders = {
+  /** Only inside a transaction: empties a deleted person's name in what the orders keep. */
+  removePersonName: removeOrderPersonName,
   /** Read-only: what the confirmed payments of a register shift's orders add up to, per order, method and seller. Runs inside the company's tenant context. */
   readShiftSales: (shiftId: RegisterShiftId) => readShiftSales(shiftId, getCompanyId() as CompanyId),
   // Capabilities of invoicing (section 5.9): they run inside the company's tenant context and use its active transaction when there is one.

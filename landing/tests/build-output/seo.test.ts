@@ -46,6 +46,7 @@ describe("indexing modes", () => {
         [
           `${siteUrl}/`,
           `${siteUrl}/boleta-electronica-celular`,
+          `${siteUrl}/eliminar-cuenta`,
           `${siteUrl}/enviar-por-shalom-y-olva`,
           `${siteUrl}/plantilla-control-de-pedidos`,
           `${siteUrl}/privacidad`,

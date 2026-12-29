@@ -3,6 +3,7 @@ import { orderDiscountAmount, priceLine, type DiscountValue, type PricedLine, ty
 import { add, multiply, subtract, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { personNameText } from "@core/src/features/users/client-composition";
 import type { DraftDiscount } from "@core/src/features/orders/presentation/order-view-state";
 
 /** What the discount surfaces say and check. Pure; core decides on save. */
@@ -16,7 +17,7 @@ export const discountValueText = (t: TFunction, value: DiscountValue, money: For
 /** «Descuento 10 % · Rosa Díaz · Cliente frecuente»; `author` is the person typing, for a discount not saved yet. */
 export function manualMarkText(t: TFunction, discount: DraftDiscount, author: string, money: FormatAmount, perUnit: boolean): string {
   const lead = t("orderDiscounts.mark.manual", { value: discountValueText(t, discount.value, money, perUnit) });
-  return [lead, discount.givenBy ?? author, discount.reason].filter(Boolean).join(" · ");
+  return [lead, discount.givenBy === null ? author : personNameText(t, discount.givenBy), discount.reason].filter(Boolean).join(" · ");
 }
 
 /** The one mark under a line, only when it is charged under its regular price. */
