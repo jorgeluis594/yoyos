@@ -457,13 +457,12 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(await succeeded(h.run())).toMatchObject({ outcomes: [expect.objectContaining({ kind: "added", variantId: cap.variantId })] });
   });
 
-  test("a photo that matches no product is silent only when its caption is not about sales", async () => {
+  test("a photo that matches no product notifies whatever its caption reads as", async () => {
     const notFound = { kind: "not_found", topDistance: 0.9 } as ImageIdentification;
-    const silent = harness({ message: photoMessage({ caption: "así quedó la pared" }), identification: notFound, script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
+    const notSales = harness({ message: photoMessage({ caption: "este en M" }), identification: notFound, script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
     const missed = harness({ message: photoMessage({ caption: "quiero este" }), identification: notFound, script: { intent: { kind: "unsure", language: "es", addresses: [] } } });
 
-    expect(await succeeded(silent.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_sales" }] });
-    expect(await succeeded(missed.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+    for (const h of [notSales, missed]) expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
   });
 
   test("a caption that declines the product photo adds nothing", async () => {

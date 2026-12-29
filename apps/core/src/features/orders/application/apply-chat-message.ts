@@ -536,9 +536,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   const staged = async (): Promise<Result<Staged, RunFailure>> => {
     if (identified.data.kind === "between") return betweenPlan(identified.data.productIds, deps, startedAt, photo);
     if (identified.data.kind === "not_found" && identified.data.reason === "several_products") return ok({ plan: await missPlan(deps, "several_products"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
-    // The caption's intent is already being read: a photo of another matter is not a product the shop lacks.
-    const read = products === "not_found" ? await intent : undefined;
-    if (read?.success && read.data.value.kind === "not_sales") return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: "photo_not_product", shown: [], photo, intent, vocabulary });
+    // It may show a product the shop lacks, and a short caption cannot tell: it always notifies, whatever the caption reads as.
     if (products === "not_found") return ok({ plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
     if (products === "not_product" && !caption) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
     const shown = products === "not_product" ? [] : products;

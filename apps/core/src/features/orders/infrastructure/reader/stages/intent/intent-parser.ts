@@ -1,13 +1,25 @@
 import type { z } from "zod";
 import type { Result } from "@shared/result";
+import { messageWords } from "@core/src/shared/domain/message-words";
 import type { AddressSpan, ContextMessageRef, IntentReading, Quote, ReadingInput, RequestIntent, RequestRef } from "@core/src/features/orders/domain/reader/readings";
-import { intentAnswerSchemaV2, purchaseWordKinds, type IntentAnswerV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
+import { intentAnswerSchemaV2, purchaseWordKinds, saleInProgressWordKinds, type IntentAnswerV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
 import { intentAnswerSchema } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 
 export { requestKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 
 const purchaseWords: ReadonlySet<string> = new Set(purchaseWordKinds);
-const namesAPurchase = (answer: z.infer<typeof intentAnswerSchema> | IntentAnswerV2): boolean => "saleWords" in answer && answer.saleWords.some(({ kind }) => purchaseWords.has(kind));
+const saleInProgressWords: ReadonlySet<string> = new Set([...purchaseWordKinds, ...saleInProgressWordKinds]);
+/** Amounts in Spanish and Portuguese, without accents. «un», «una», «um» and «uma» are left out: they are mostly articles. */
+const amountWords: ReadonlySet<string> = new Set(["uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once", "doce", "docena", "par",
+  "dois", "duas", "quatro", "sete", "oito", "nove", "dez", "onze", "doze", "duzia"]);
+const statesAnAmount = (text: string): boolean => messageWords(text).some((word) => /^\d/.test(word) || amountWords.has(word));
+
+/** Whether the message has words of a purchase. During a sale an amount is one, also when the model did not list it: it may be about the order. */
+const mayBeAPurchase = (answer: z.infer<typeof intentAnswerSchema> | IntentAnswerV2, input: ReadingInput): boolean => {
+  const saleInProgress = input.items.length > 0 || input.pendings.length > 0;
+  const kinds = saleInProgress ? saleInProgressWords : purchaseWords;
+  return ("saleWords" in answer && answer.saleWords.some(({ kind }) => kinds.has(kind))) || (saleInProgress && statesAnAmount(input.current.text));
+};
 
 const fail = (message: string): Result<never> => ({ success: false, error: { message } });
 
@@ -26,7 +38,7 @@ const parseWith = (schema: typeof intentAnswerSchema | typeof intentAnswerSchema
 
   if (outcome === "not_sales") {
     // Silent only on sure ground: next to a request, or with words that tell of one in the message, it stays a possible purchase.
-    const sure = requests.length === 0 && !namesAPurchase(parsed.data);
+    const sure = requests.length === 0 && !mayBeAPurchase(parsed.data, input);
     return { success: true, data: { kind: sure ? "not_sales" : "unsure", language, addresses: spans } };
   }
   if (outcome !== "requests") {

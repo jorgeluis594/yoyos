@@ -3,17 +3,19 @@ import { intentAnswerSchema, intentInstructions } from "@core/src/features/order
 
 /** Words that tell of a purchase on their own, whatever the chat was about. */
 export const purchaseWordKinds = ["product", "size_or_look", "order", "payment"] as const;
-/** Words a purchase also has, but that say nothing on their own. */
-const looseWordKinds = ["quantity", "unstated_size", "other_matter"] as const;
+/** Words that tell of a purchase only while a sale is in progress: an order line or a pending product they may be about. */
+export const saleInProgressWordKinds = ["quantity", "unstated_size"] as const;
+/** Every kind the answer may give; `other_matter` never tells of a purchase. */
+const saleWordKinds = [...purchaseWordKinds, ...saleInProgressWordKinds, "other_matter"] as const;
 
 /**
  * The v1 answer with one more outcome: the message is not about buying from the shop. `saleWords` comes first so the model reads the message on
- * its own before deciding, and it is checked against the outcome: a message with one of `purchaseWordKinds` is never `not_sales` (intent-parser.ts).
+ * its own before deciding, and it is checked against the outcome: a message with one of `purchaseWordKinds`, or of `saleInProgressWordKinds` during a sale, is never `not_sales` (intent-parser.ts).
  */
 export const intentAnswerSchemaV2 = z.strictObject({
   saleWords: z.array(z.strictObject({
     text: z.string().describe("The words, copied from the buyer's message."),
-    kind: z.enum([...purchaseWordKinds, ...looseWordKinds]).describe("product: a product it names, any physical thing a shop could sell, or one it only points at that the recent messages had not mentioned, such as something seen in a post, a photo or a live. size_or_look: an exact size (a letter or a number) or a colour, material or design it states. order: an order or a delivery of one. payment: paying, or the way or the link to pay. quantity: only a number or an amount. unstated_size: the word size or measure, or the like, without saying which one. other_matter: the thing, account, app, service, procedure or advice the recent messages are already dealing with as a matter other than buying here, a detail of it, or where or how to get something for it."),
+    kind: z.enum(saleWordKinds).describe("product: a product it names, any physical thing a shop could sell, or one it only points at that the recent messages had not mentioned, such as something seen in a post, a photo or a live. size_or_look: an exact size (a letter or a number) or a colour, material or design it states. order: an order or a delivery of one. payment: paying, or the way or the link to pay. quantity: only a number or an amount. unstated_size: the word size or measure, or the like, without saying which one. other_matter: the thing, account, app, service, procedure or advice the recent messages are already dealing with as a matter other than buying here, a detail of it, or where or how to get something for it."),
   })).describe("The words of the buyer's message that could be about a sale, each with what it is. Empty when it has none."),
   ...intentAnswerSchema.shape,
   outcome: z.enum(["requests", "no_intent", "not_sales", "unsure"]).describe("requests: the message asks for something about the order. no_intent: it asks for nothing. not_sales: it clearly belongs to a matter other than buying from this shop. unsure: it may ask for something but you cannot tell what."),

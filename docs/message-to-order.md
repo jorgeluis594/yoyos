@@ -288,11 +288,13 @@ The seller's WhatsApp also carries talk with relatives, suppliers or customers o
 | The recent messages show another matter and the message continues it («mensuales» after talking about a loan) | `not_sales`: silent. The message stays in the chat and the decision in its outcome. |
 | It could be a purchase but is confusing or cut off, also as the first message of a chat | Notice, as [any intent that cannot be told](#rules). A doubt between «not about sales» and a purchase is a possible purchase. |
 | The message continues another matter but carries a product, a size or colour, an order or a payment of its own («mejor en L nomás» after talking about a loan) | A possible purchase, never `not_sales`: it notifies. |
+| An amount alone («que sean dos») or a size it does not state, after talking about another matter | With an order line or a pending product, a possible purchase, never `not_sales`: it notifies. Without them it can be `not_sales` («tráeme dos cuando vengas», to a relative). |
 | It asks for a product the shop does not have | A purchase: notice of product not found. |
 | The chat was about another matter and now asks for a product | A purchase, read by the usual rules. |
 | A request about a sale («cancela mi pedido», a discount, a refund), with or without an order | `request_not_allowed`, with its notice. |
 | A photo that shows a product of the catalog, whatever its caption | The product is added, as with a photo without caption. |
-| A photo that matches no product, with a caption about another matter | `not_sales`: silent. |
+| A photo that shows something the catalog does not match, whatever its caption | `not_identified`, with its notice, as without a caption: it may be a product the shop lacks, and captions such as «este en M» read as another matter. |
+| A photo that shows no product at all, with a caption about another matter | `not_sales`: silent. |
 | The chat has no earlier message, or the shop has no categorized product yet | The answer does not exist, since nothing shows another matter or tells it from a purchase: what cannot be told is `reader_doubt`. |
 
 It is decided message by message and a chat is never marked, so a later purchase is read like any other.
