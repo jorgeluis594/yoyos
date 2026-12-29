@@ -21,6 +21,9 @@ function toResponse(response: Notifications.NotificationResponse): NoticeRespons
   return { id: identifier, data: content.data };
 }
 
+/** Unlike the gateway's `dismissAll`, a failure is not hidden. */
+export const dismissShownNotices = (): Promise<void> => Notifications.dismissAllNotificationsAsync();
+
 export function createExpoNotificationsGateway(): NoticeGateway {
   return {
     permission: async () => toPermission(await Notifications.getPermissionsAsync()),
@@ -56,6 +59,6 @@ export function createExpoNotificationsGateway(): NoticeGateway {
       return response ? toResponse(response) : null;
     },
     onReceived: (listener) => { const subscription = Notifications.addNotificationReceivedListener((notification) => listener(notification.request.content.data)); return () => subscription.remove(); },
-    dismissAll: async () => { try { await Notifications.dismissAllNotificationsAsync(); } catch { /* nothing shown to dismiss */ } },
+    dismissAll: async () => { try { await dismissShownNotices(); } catch { /* nothing shown to dismiss */ } },
   };
 }

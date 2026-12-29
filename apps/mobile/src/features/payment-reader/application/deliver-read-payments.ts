@@ -9,7 +9,7 @@ export type DeliverDependencies = Readonly<{
   rulesFor: (country: Country) => WalletNotificationRules | null;
   now: () => Date;
   /** Turns the reader off and drops its queue, when core says the account may not use it. */
-  release: () => Promise<void>;
+  release: () => Promise<unknown>;
   /** How long a send may take before it counts as failed; 10 seconds by default. */
   sendTimeoutMs?: number;
 }>;

@@ -17,7 +17,7 @@ const messageId = (n: number) => `wa-message:v1:m${n}`;
 
 /** Every method the public client may have. A missing or extra key is a type error. */
 const PUBLIC_CLIENT_METHODS = {
-  initialize: true, connect: true, disconnect: true, logout: true, readInbox: true, deleteInboxEntries: true, completeMessages: true,
+  initialize: true, connect: true, disconnect: true, logout: true, deleteLocalData: true, readInbox: true, deleteInboxEntries: true, completeMessages: true,
   downloadImage: true, deleteDownloadedImage: true, addListener: true,
   supportsSending: true, newOutgoingMessage: true, sendText: true,
 } satisfies Record<keyof WhatsAppClient, true>;
