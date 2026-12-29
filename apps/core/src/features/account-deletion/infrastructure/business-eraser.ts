@@ -7,7 +7,8 @@ import { companyTables } from "@core/src/features/account-deletion/infrastructur
 export type BusinessToDelete = Readonly<{
   name: string;
   country: string;
-  people: readonly Readonly<{ name: string; email: string; role: string | null }>[];
+  /** `createdOn` is the day the account was created, as YYYY-MM-DD. */
+  people: readonly Readonly<{ name: string; email: string; role: string | null; active: boolean; createdOn: string }>[];
   /** Tables that hold something of the business, with how many rows. */
   rows: readonly Readonly<{ table: string; count: number }>[];
   files: number;
@@ -23,7 +24,7 @@ export type BusinessEraserDependencies = Readonly<{
 const filesAtOnce = 10;
 const notFound = () => err<BusinessDeletionError>({ code: "BUSINESS_NOT_FOUND", message: "No business with that id" });
 /** An emptied row is an account already deleted. */
-const peopleQuery = `SELECT name, email, "companyRole"::text AS role FROM "user" WHERE "companyId" = $1 AND "deletedAt" IS NULL ORDER BY name`;
+const peopleQuery = `SELECT name, email, "companyRole"::text AS role, "companyAccessActive" AS active, to_char("createdAt", 'YYYY-MM-DD') AS "createdOn" FROM "user" WHERE "companyId" = $1 AND "deletedAt" IS NULL ORDER BY name`;
 
 async function deleteFiles(keys: readonly string[], deleteFile: BusinessEraserDependencies["deleteFile"]) {
   for (let start = 0; start < keys.length; start += filesAtOnce) {

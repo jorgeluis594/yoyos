@@ -9,7 +9,9 @@ const luis = { userId: "luis" as UserId, name: "Luis", email: "luis@example.test
 function command(args: string[], answer: string) {
   const accounts = { find: vi.fn(async () => ok(luis)), delete: vi.fn(async () => ok(null)) };
   const businesses = {
-    preview: vi.fn(async () => ok({ name: "Kira Store", country: "PE", people: [], rows: [{ table: "Order", count: 2 }], files: 1 })),
+    preview: vi.fn(async () => ok({ name: "Kira Store", country: "PE", people: [
+      { name: "Rosa", email: "rosa@example.test", role: "admin", active: false, createdOn: "2026-03-05" },
+    ], rows: [{ table: "Order", count: 2 }], files: 1 })),
     erase: vi.fn(async () => ok(null)),
   };
   const printed: string[] = [];
@@ -24,6 +26,17 @@ test.each([["account", luis.email], ["business", companyId]])("shows what goes a
   expect(printed[0]).toContain("Kira Store");
   expect(accounts.delete).not.toHaveBeenCalled();
   expect(businesses.erase).not.toHaveBeenCalled();
+});
+
+test("shows the business of an account by id, and who of a business is deactivated and since when they exist", async () => {
+  const account = command(["account", luis.email], "");
+  const business = command(["business", companyId], "");
+
+  await runDeletionCommand(account.run);
+  await runDeletionCommand(business.run);
+
+  expect(account.printed[0]).toContain(companyId);
+  expect(business.printed[0]).toContain("Rosa <rosa@example.test> admin, alta 2026-03-05, desactivada");
 });
 
 test("deletes the account when its email is typed back", async () => {

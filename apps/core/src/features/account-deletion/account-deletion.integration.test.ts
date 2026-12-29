@@ -205,3 +205,17 @@ test("refuses the only active administrator, deletes an account without a busine
   expect(await systemPrisma.user.count({ where: { email } })).toBe(0);
   expect(await accountDeletion.find(email)).toMatchObject({ success: false, error: { code: "ACCOUNT_NOT_FOUND" } });
 });
+
+test("finds only the account with exactly that email: an underscore stands for no other character", async () => {
+  const id = randomUUID();
+  const [dotted, underscored] = [`ana.${id}@example.test`, `ana_${id}@example.test`];
+  const signUp = async (email: string) => expect((await call("/api/auth/sign-up/email", "", { name: "Ana", email, password })).status).toBe(200);
+
+  await signUp(dotted);
+  expect(await accountDeletion.find(underscored)).toMatchObject({ success: false, error: { code: "ACCOUNT_NOT_FOUND" } });
+  await signUp(underscored);
+  expect(await accountDeletion.find(underscored.toUpperCase())).toMatchObject({ success: true, data: { email: underscored } });
+
+  await deleteByOperator(dotted);
+  await deleteByOperator(underscored);
+});

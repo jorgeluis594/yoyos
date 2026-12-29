@@ -1,5 +1,7 @@
 import pg from "pg";
+import { PgBoss } from "pg-boss";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { randomUUID } from "node:crypto";
 import { err, ok } from "@shared/functional";
 import { accountTables, companyTables, sharedTables, throughParentTables } from "@core/src/features/account-deletion/infrastructure/company-tables";
 import { createBusinessEraser } from "@core/src/features/account-deletion/infrastructure/business-eraser";
@@ -79,6 +81,51 @@ test("deletes every row and file of the business and leaves another business and
   expect(deleted.storageKeys.filter((key) => storage.has(key))).toEqual([]);
   expect(kept.storageKeys.filter((key) => storage.has(key))).toEqual(kept.storageKeys);
   expect(await snapshot(kept.companyId)).toEqual(before);
+});
+
+/** Queues one job for each business, runs the work and answers whose jobs are left. */
+async function withQueuedJobs(companyIds: readonly string[], work: () => Promise<void>) {
+  const queue = `deletion-test-${randomUUID()}`;
+  const boss = new PgBoss(process.env.DATABASE_URL!);
+  boss.on("error", () => undefined);
+  await boss.start();
+  try {
+    await boss.createQueue(queue);
+    for (const companyId of companyIds) await boss.send(queue, { payload: { companyId } });
+    await work();
+    return (await admin.query<{ companyId: string }>(`SELECT data->'payload'->>'companyId' AS "companyId" FROM pgboss.job WHERE name = $1`, [queue])).rows.map((row) => row.companyId);
+  } finally {
+    await boss.deleteQueue(queue);
+    await boss.stop();
+  }
+}
+
+test("deletes the queued jobs of the business and no other's", async () => {
+  const deleted = await business("Kira Store");
+  const kept = await business("Marta Store");
+
+  const left = await withQueuedJobs([deleted.companyId, kept.companyId], async () => {
+    expect(await eraser.erase(deleted.companyId)).toEqual(ok(null));
+  });
+
+  expect(left).toEqual([kept.companyId]);
+});
+
+test("running it again after a failure halfway finishes the deletion", async () => {
+  const seeded = await business("Kira Store");
+  const before = await snapshot(seeded.companyId);
+  // The files are already gone when the jobs fail.
+  const failing = createBusinessEraser(adminUrl, {
+    deleteFile: async (key) => { storage.delete(key); return ok(undefined); },
+    deleteJobs: async () => err({ message: "queue down" }),
+  });
+
+  expect(await failing.erase(seeded.companyId)).toMatchObject({ success: false, error: { code: "DELETION_FAILED" } });
+  expect(await snapshot(seeded.companyId)).toEqual(before);
+  expect(seeded.storageKeys.filter((key) => storage.has(key))).toEqual([]);
+
+  expect(await eraser.erase(seeded.companyId)).toEqual(ok(null));
+  expect(await tablesWithRows(seeded.companyId)).toEqual([]);
 });
 
 test("a file that cannot be deleted leaves the database as it was", async () => {

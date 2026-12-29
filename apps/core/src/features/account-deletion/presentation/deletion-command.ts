@@ -32,7 +32,7 @@ function accountError(error: DeleteAccountError): string {
 const describeAccount = ({ name, email, company }: AccountToDelete) => [
   `Cuenta: ${name} <${email}>`,
   company
-    ? `Negocio: ${company.name}, que continúa. Pierde su acceso y sus datos personales; los pedidos y montos quedan sin su nombre.`
+    ? `Negocio: ${company.name} (${company.id}), que continúa. Pierde su acceso y sus datos personales; los pedidos y montos quedan sin su nombre.`
     : "Sin negocio: se elimina toda la cuenta.",
   "No se puede deshacer.",
 ].join("\n");
@@ -40,10 +40,11 @@ const describeAccount = ({ name, email, company }: AccountToDelete) => [
 const describeBusiness = (companyId: string, business: BusinessToDelete) => [
   `Negocio: ${business.name} (${business.country}), ${companyId}`,
   `Cuentas (${business.people.length}):`,
-  ...business.people.map((person) => `  ${person.name} <${person.email}> ${person.role ?? ""}`),
+  ...business.people.map((person) => `  ${person.name} <${person.email}> ${person.role ?? ""}, alta ${person.createdOn}${person.active ? "" : ", desactivada"}`),
   "Filas por tabla:",
   ...business.rows.map((row) => `  ${row.table}: ${row.count}`),
   `Archivos: ${business.files}`,
+  "Antes de eliminarlo avisa a todas las personas administradoras, incluidas las desactivadas.",
   "Se elimina todo, incluidas las cuentas. No se puede deshacer.",
 ].join("\n");
 

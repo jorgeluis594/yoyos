@@ -18,7 +18,8 @@ function failure(stage: string, ids: Readonly<{ userId?: UserId; companyId?: Com
 /** The account that signs in with that email, with the business it belongs to. Deleted accounts are not found. */
 export async function findAccountByEmail(email: string): Promise<Result<AccountToDelete | null, Unavailable>> {
   try {
-    const user = await systemPrisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, deletedAt: null },
+    // Exact, lowercased as sign-up stores it: an insensitive filter is an ILIKE, where `_` matches another person's address.
+    const user = await systemPrisma.user.findFirst({ where: { email: email.toLowerCase(), deletedAt: null },
       select: { id: true, name: true, email: true, companyId: true } });
     if (!user) return ok(null);
     const companyId = user.companyId as CompanyId | null;

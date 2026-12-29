@@ -241,6 +241,7 @@ Run on the server, or in the Coolify terminal of `yoyos-web`, after checking who
 
 | Rule | Reason |
 | --- | --- |
+| Before a business is deleted, every administrator is told, the deactivated ones included. The preview shows each person's role, creation date and whether they are deactivated | An administrator can deactivate the others and then ask alone |
 | A business is deleted in one transaction, under a `FOR UPDATE` lock on its `Company` row; files and queued jobs go first, outside it | All or nothing, and running it again finishes what a failure left. No state «being deleted» is needed |
 | It uses the administrator connection `MIGRATION_DATABASE_URL`, like the features command; every statement names the company | The app role cannot delete stock history or business features |
 | An emptied `user` row keeps id, company, role, dates and `deletedAt`; its email becomes `deleted-<random uuid>@deleted.invalid` | Orders, stock and register reference it, and the real address can register again |
