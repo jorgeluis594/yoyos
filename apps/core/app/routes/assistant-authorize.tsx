@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { data, Link, redirect, useFetcher, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { z } from "zod";
 import { isLocale, localizedPath } from "@core/app/locale";
-import { invitationsFromApp } from "@core/app/auth-origin";
+import { invitationsFromApp } from "@core/app/invitation-origin";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { Button } from "@core/app/components/ui/button";

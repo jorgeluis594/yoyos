@@ -30,7 +30,7 @@ import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/inf
 import { clock, createSendTaxSubmissionDeps, limits, provider, taxSubmissionCadence, seconds, sha256Hex, storeXmlDeps } from "@core/src/features/invoicing/tax-submission-composition";
 import { claimNextDueTaxSubmission, claimTaxSubmission, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/tax-submission-checks-repository";
 import { salesNoteRepository } from "@core/src/features/invoicing/infrastructure/sales-note-repository";
-import { countTaxSubmissions, saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
+import { saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
 import { findDocumentSeries, takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
 import { findTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
 
@@ -182,6 +182,3 @@ export const saleDocuments = {
     });
   },
 };
-
-/** What a business deleting itself is told about its boletas and facturas. */
-export const countTaxDocuments = (companyId: string) => withTenantIsolation(companyId, () => countTaxSubmissions(companyId));

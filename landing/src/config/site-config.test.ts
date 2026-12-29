@@ -5,7 +5,6 @@ import { parseSiteConfig } from "@landing/src/config/site-config";
 const required = {
   PUBLIC_SITE_URL: "https://landing.yoyos.lat",
   PUBLIC_WHATSAPP_NUMBER: "51993585722",
-  PUBLIC_ACCOUNT_DELETION_URL: "https://app.yoyos.lat/delete-account",
 };
 
 function parseEnvExample(): Record<string, string> {
@@ -38,7 +37,6 @@ describe("parseSiteConfig", () => {
       whatsapp: { number: "51993585722", demoText: "Hola, quiero una demo de Yoyos" },
       phone: { number: "+51993585722", display: "+51 993 585 722" },
       appLoginUrl: "https://app.yoyos.lat/login",
-      accountDeletionUrl: "https://app.yoyos.lat/delete-account",
       demoForm: { kind: "disabled" },
       contactEmail: null,
       social: { tiktok: null, instagram: null },
@@ -145,7 +143,6 @@ describe("parseSiteConfig", () => {
       "PUBLIC_SITE_URL",
       "PUBLIC_INDEXING",
       "PUBLIC_WHATSAPP_NUMBER",
-      "PUBLIC_ACCOUNT_DELETION_URL",
       "PUBLIC_CONTACT_EMAIL",
       "PUBLIC_TIKTOK_URL",
     ]);

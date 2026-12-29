@@ -7,7 +7,7 @@ Los nombres de campos y opciones en inglés son los de las páginas de ayuda de 
 ## Antes de enviar
 
 - [ ] Probar con una notificación real el Plin de cada banco: el de Interbank ya sigue un texto real; los de BCP y BBVA son provisionales. Quitar de la descripción completa, del aviso y del lector el banco cuyo Plin no esté probado; si no queda ninguno, quitar también «y Plin» ([Payment reader](payment-reader.md#operation)).
-- [ ] La política publicada en `https://yoyos.lat/privacidad` y la página `https://app.yoyos.lat/delete-account` abren sin iniciar sesión.
+- [ ] La política publicada en `https://yoyos.lat/privacidad` y la página `https://yoyos.lat/eliminar-cuenta` abren sin iniciar sesión.
 - [ ] El bundle es `bundleRelease` del release, que revisa sus propios permisos, copia de seguridad y páginas de 16 KB ([App updates](app-updates.md)).
 
 ## Ficha de Play Store
@@ -40,7 +40,7 @@ Con Yoyos puedes:
 
 Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, y las usa únicamente para confirmar tus pedidos. Los pagos leídos se borran en 1 hora; en el pedido quedan el monto, la billetera, el código si lo hay y la hora, sin el nombre leído. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.
 
-Puedes eliminar tu cuenta desde la app o desde https://app.yoyos.lat/delete-account
+Puedes pedir que eliminemos tu cuenta desde la app o en https://yoyos.lat/eliminar-cuenta
 
 WhatsApp, Shalom, Olva, Yape y Plin son marcas de sus respectivos dueños. Yoyos no está afiliado a ellas.
 ```
@@ -81,8 +81,10 @@ Capturas a tomar, con su texto alternativo (hasta 140 caracteres):
 | ¿Todos los datos recogidos se cifran en tránsito? | Sí, hacia Yoyos. Los rótulos que van a la impresora de red de quien vende no van cifrados y Yoyos no los recoge |
 | ¿Los usuarios pueden pedir que se borren sus datos? | Sí |
 | Métodos de creación de cuenta | Correo y contraseña |
-| URL para eliminar la cuenta y sus datos | `https://app.yoyos.lat/delete-account` |
+| URL para eliminar la cuenta y sus datos | `https://yoyos.lat/eliminar-cuenta` |
 | Borrar datos sin eliminar la cuenta | Se pide a `administracion@yoyos.lat` |
+
+La eliminación es a pedido: en la app, **Cuenta > Solicitar eliminación de cuenta** abre esa página; Yoyos comprueba quién escribe y borra a mano ([Account deletion](access.md#account-deletion)). La app no borra nada por sí sola, y la respuesta no debe decir lo contrario.
 
 Ningún dato se procesa solo en memoria («ephemerally»: No) y ninguno se usa para publicidad ni analítica.
 
@@ -180,7 +182,7 @@ El lector es opcional, solo lo activa quien administra y se apaga con **Desactiv
 **Acceso para revisores** (Sign-in details, «Any other instructions»). La cuenta de prueba la crea el founder; su contraseña se escribe solo en Play Console, nunca en Git. Debe ser de un negocio de prueba con productos, pedidos y una conversación, sin datos reales.
 
 ```text
-Sign in with the email and password provided above. The account belongs to a test business with sample products, orders and chats. Linking WhatsApp needs a second phone with a WhatsApp account to scan the QR code; the video in the foreground service declaration shows the whole flow. The payment reader only reads notifications of Peruvian wallet apps (Yape and banks with Plin). Account deletion is in Cuenta > Eliminar mi cuenta.
+Sign in with the email and password provided above. The account belongs to a test business with sample products, orders and chats. Linking WhatsApp needs a second phone with a WhatsApp account to scan the QR code; the video in the foreground service declaration shows the whole flow. The payment reader only reads notifications of Peruvian wallet apps (Yape and banks with Plin). Account deletion is requested from Cuenta > Solicitar eliminación de cuenta, which opens https://yoyos.lat/eliminar-cuenta; Yoyos verifies the person and deletes the data by hand.
 ```
 
 **Clasificación de contenido** (cuestionario IARC; [su página](https://support.google.com/googleplay/android-developer/answer/9859655) no publica las preguntas). Correo: `administracion@yoyos.lat`. Categoría: la que no sea juego. Responde con estos hechos:
@@ -221,9 +223,9 @@ No pide micrófono, superposición sobre otras apps, biometría, inicio con el t
 
 ## A mano, en orden
 
-1. Borrar del servidor las copias de la base de datos y el volumen antiguo que quedaron de la mudanza del 2026-12-12. Mientras existan, el plazo de 30 días de la política no se cumple.
-2. Revisar en el panel del servidor si hay una copia de seguridad programada y cuánto se guarda. Si dura más de 30 días, cambia la copia o el plazo.
-3. Configurar `PRIVACY_WHATSAPP_NUMBER` en core y publicar core y la landing.
+1. Borrar del servidor las copias de la base de datos y el volumen antiguo que quedaron de la mudanza del 2026-12-12.
+2. Revisar en el panel del servidor si hay una copia de seguridad programada y cuánto se guarda, y decir ese plazo en la política y en `/eliminar-cuenta`, que hoy no prometen ninguno.
+3. Publicar core y la landing.
 4. Probar el release en un teléfono (fotos, avisos con la app cerrada, WhatsApp en segundo plano, lector, impresión) y en un emulador de páginas de 16 KB (abrir, vincular y recibir).
 5. Subir la versión, generar `bundleRelease` y firmarlo.
 6. Crear la cuenta de Play Console y la app, la cuenta de prueba, las imágenes y el video.

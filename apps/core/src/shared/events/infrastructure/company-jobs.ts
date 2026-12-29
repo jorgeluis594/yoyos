@@ -5,8 +5,8 @@ import { log } from "@core/src/shared/infrastructure/logger";
 
 const batchSize = 500;
 
-/** Where the jobs are stored: the address of the event bus provider and of everything else that reaches its schema. */
-export const eventBusDatabaseUrl = () => process.env.EVENT_BUS_DATABASE_URL ?? process.env.DATABASE_URL ?? "";
+/** Where the event bus stores its jobs. */
+const eventBusDatabaseUrl = () => process.env.EVENT_BUS_DATABASE_URL ?? process.env.DATABASE_URL ?? "";
 
 /**
  * Deletes every stored job of a company, finished and failed ones included. The queue schema has no index by company,

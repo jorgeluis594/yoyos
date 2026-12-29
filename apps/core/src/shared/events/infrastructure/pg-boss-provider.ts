@@ -2,11 +2,10 @@ import { PgBoss, type JobResult, type JobWithMetadata } from "pg-boss";
 import pg from "pg";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { log as appLog } from "@core/src/shared/infrastructure/logger";
 import type { Result } from "@shared/result";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type {
-  AnyEventSubscription, BlockedKeysReader, CompanyOpenCheck, QueueRetirer, EventBusError, EventBusProvider, EventMetadata, EventName, EventPayload,
+  AnyEventSubscription, BlockedKeysReader, QueueRetirer, EventBusError, EventBusProvider, EventMetadata, EventName, EventPayload,
   EventSubscription, HandlerPolicy, JobScheduler, RetryPolicy, Unsubscribe,
 } from "@core/src/shared/events/application/contracts";
 
@@ -48,8 +47,6 @@ type Options<Events extends object> = {
   connectionString: string;
   subscriptions: readonly Subscription<Events>[];
   consume?: boolean;
-  /** Without it every company is open. */
-  isCompanyOpen?: CompanyOpenCheck;
   /** How often pg-boss fails expired and heartbeat-less attempts (supervise and monitor interval). Ten seconds keeps the chat queue's time bound (docs/event-bus.md). */
   superviseIntervalSeconds?: number;
   logger?: (entry: Record<string, unknown>) => void;
@@ -160,14 +157,9 @@ export function createPgBossProvider<Events extends object>(options: Options<Eve
     let message = "Invalid stored event";
     if (identity && identity.name === subscription.name && payload?.success && company?.success) {
       try {
-        const result = await withTenantIsolation(company.data, async () => {
-          if (options.isCompanyOpen && !await options.isCompanyOpen(company.data)) {
-            appLog.info({ event: "event_skipped_company_closed", companyId: company.data, handler: queue, eventId: identity.metadata.eventId }, "event_skipped_company_closed");
-            // Completed, so that the step after a dead letter still releases the ordering key.
-            return ok(undefined);
-          }
-          return run(payload.data, identity.metadata, { signal: job.signal, attempt: job.retryCount + 1 });
-        });
+        const result = await withTenantIsolation(company.data, () => run(
+          payload.data, identity.metadata, { signal: job.signal, attempt: job.retryCount + 1 },
+        ));
         if (result.success) {
           status = "completed";
           message = "completed";

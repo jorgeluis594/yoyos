@@ -2,7 +2,7 @@
 
 Each person of a business enters with their own account and a role, and an administrator takes their access away in one step. Yoyos switches a feature on or off for one business. Both apply on the person's next action.
 
-A person can also [delete their account](#account-deletion), and with it a business that nobody else administers.
+A person can also ask Yoyos to [delete their account](#account-deletion) or their business.
 
 Features and roles are separate and neither knows the other: a feature says what the business has, a role what the person can do. If an action needs both, both must allow it.
 
@@ -18,8 +18,8 @@ In other documents «seller» or «owner» may mean whoever uses Yoyos for the b
 | Permission | One thing that can be done, such as voiding a payment. A role is a set of permissions. Not shown in the interface |
 | Team («Equipo», «Equipe») | The people with access to a business |
 | Deactivate | Remove the access and keep the person and their records. It deletes nothing |
-| Delete the account («Eliminar la cuenta», «Excluir a conta») | The person's account stops existing. Only its owner does it |
-| Delete the business («Eliminar el negocio», «Excluir o negócio») | Delete the account of its only active administrator and everything of the business. The interface never says «cerrar», which next to «Cerrar sesión» reads as reversible |
+| Delete the account («Eliminar la cuenta», «Excluir a conta») | The person's account stops existing. Its owner asks for it and Yoyos does it |
+| Delete the business («Eliminar el negocio», «Excluir o negócio») | Delete the business's accounts and everything of the business. The interface never says «cerrar», which next to «Cerrar sesión» reads as reversible |
 | Feature («función» in the interface) | A complete capability the seller recognizes that a business has or not. Not one customer's special case, nor an existing setting such as the delivery ones |
 
 Sources of truth: `users/domain/role-permissions.ts` (roles and permissions), `users/application/load-user-access.ts` (access of a person), `team/`, `business-features/`, all under `apps/core/src/features/`; contracts in `shared/contracts/{registration,invitations,team}.ts`; `User`, `TeamInvitation` and `BusinessFeature` in `apps/core/prisma/schema.prisma`.
@@ -216,95 +216,39 @@ The app keeps a sale made without connection or whose answer was lost, and sends
 
 ## Account deletion
 
-A person deletes their own account with their password, from the app or from a public web page; nobody deletes another's. There is no undo and no grace period. It is the only exception to never deleting people or payments, and to records keeping a person's name: in daily use payments are voided, people are deactivated and nobody deactivates themselves. Reason: Google Play requires an app that creates accounts to delete them, from inside the app and from a web link, and does not accept deactivation.
-
-What a deletion covers follows from who else is there, and is computed again under the company's lock: a person who was shown one case and no longer is in it deletes nothing (`DELETION_SCOPE_CHANGED`).
-
-| Scope | Who | What happens at once |
-| --- | --- | --- |
-| `account` | No business | The account is deleted whole |
-| `membership` | Anyone in a business except its only active administrator, deactivated people included | The account is emptied and the business continues |
-| `company` | The only active administrator, whoever created the business | Every account of the business is emptied, deactivated ones included; pending invitations go, the catalog goes offline, its subdomain is free and the company is marked with `deletionRequestedAt` |
-
-| Rule | Reason |
-| --- | --- |
-| Only the last active administrator deletes the business; while there is another, each deletes only their own account. To delete it, the others are first deactivated in «Equipo» | Nobody erases the work of others, and no owner role is needed: Yoyos does not store who created a business |
-| A seller, a warehouse keeper or a deactivated person deletes only their own account. A deactivated administrator does not count as active | They must not affect the store's orders or team |
-| Deleting a business deletes everything, payments, boletas and facturas included | Deleting the account deletes its data |
-| The team's accounts are deleted with the business, at once, and their emails can register again, as new and empty accounts | One rule for every account and no intermediate state to explain |
-| Orders, payments, totals, stock and the others' access do not change when one person leaves. Only what ran on their phone or account stops: the WhatsApp linked there, the payment reader there and their AI assistants. The store receives no notice | The person is warned before confirming, and another person links, activates or connects again |
-| Pending invitations to a deleted email from other businesses stay and expire as usual | They belong to the inviting business |
-| Nobody emails the team of a deleted business; signing in answers like any email without an account | The administrator warns them and the public page explains it, without revealing which emails had an account |
-
-### Where it is asked
+Deleting an account or a business is **on request**: nobody deletes anything with an action inside Yoyos. The person writes to Yoyos, Yoyos checks who they are and a person of Yoyos deletes it by hand. Reason: an administrator can deactivate the others, so a self-service deletion would let one person erase a whole business (founder, 2026-12-29). It is the only exception to never deleting people or payments, and to records keeping a person's name: in daily use payments are voided, people are deactivated and nobody deactivates themselves.
 
 | Surface | Rule |
 | --- | --- |
-| App | «Cuenta», opened from Configuración by whoever has it and from Inicio by everyone else, shows «Eliminar mi cuenta» and «Política de privacidad». A person without a business or with deactivated access has both under «Cerrar sesión», and the access screen shows the policy before an account exists. The app has its own screen, instead of opening the web page, because it can also clear the phone and unlink WhatsApp |
-| Web `/delete-account`, also per language | Public, for whoever has uninstalled the app; the privacy policy links it and Play Console receives it ([Google Play](google-play.md)). The panel does not link it. Without a session it explains who can ask, what is deleted and when, and what is kept |
-| Proof | Signing in with a verified email, and the password again when confirming, so an unlocked phone is not enough. There is no form without a session: whoever cannot sign in writes to the privacy contact, who checks who they are first |
+| App | «Cuenta», opened from Configuración by whoever has it and from Inicio by everyone else, has «Solicitar eliminación de cuenta» and «Política de privacidad». A person without a business or with deactivated access has both under «Cerrar sesión». The link only opens the web page: no password, no call to the server, nothing deleted on the phone. Google Play requires a visible path inside an app that creates accounts, and accepts a link |
+| Web | [`yoyos.lat/eliminar-cuenta`](landing.md#account-deletion-page), public: how to ask, what to send, how identity is checked, what is deleted and by when |
 
-### What is warned before confirming
+### The command
 
-| Case | Also warned, only when it applies |
+Run on the server, or in the Coolify terminal of `yoyos-web`, after checking who asks. No route or assistant tool reaches it. It shows what will be deleted and deletes only after the account's email or the business's name is typed back, so it needs an interactive terminal.
+
+| Where | Command |
 | --- | --- |
-| Leaving a business that continues | Another administrator keeps it open, and how to delete it instead; chats of a WhatsApp linked on their phone stop; its payment reading stops; AI assistants disconnect. Conditional, as in the [team dialogs](#team) |
-| Deleting a business | The term of 30 days; the team's accounts go too; boletas and facturas are deleted, SUNAT may ask for them, and where to download them one by one on the web; how many are not confirmed yet |
-| App, with something unsent on the phone | Sales or messages not sent will be lost. A deactivated person is told their sales will not be sent by themselves |
+| Production | `docker exec -it <yoyos-web container> pnpm account:delete account <email>` or `pnpm account:delete business <companyId>` |
+| Local | `docker compose exec -e MIGRATION_DATABASE_URL=postgresql://core:core@db:5432/core web pnpm account:delete business <companyId>` |
 
-Unconfirmed boletas and facturas warn and do not block: one that never settles would prevent deleting forever. Deleting the business stops sending and checking them; one already handed to the invoicing provider finishes there.
-
-### Lost answers
-
-A confirmation without an answer is never repeated: the only action is «Comprobar», which asks by account id whether the account still exists. A closed session is no proof, because a password reset also closes it. Nothing is sent without connection, and the screen then says the account was not deleted.
-
-### The phone after deleting
-
-The app clears what Yoyos keeps on the phone: the WhatsApp link, chats and native state, notices, payment reader, payment methods, unsent sales and additions, chosen branch, printer, label images and session. A step that fails does not stop the others; the confirmation then says to uninstall the app. Normal sign-out is unchanged.
-
-Before sending the request the app saves a marker tied to that account, so a clean-up interrupted by closing the app finishes later. The marker never acts on another account:
-
-| Moment | Behavior |
+| Target | What happens |
 | --- | --- |
-| The app starts with an unanswered request | It asks whether the account exists, and clears only when it does not. Without an answer nothing is cleared |
-| Someone signs in | The marker is settled first, in one attempt, and removed before the credentials are sent. If it cannot be removed, they are not sent |
-| The marker cannot be read | Nothing is cleared, and the next sign-in removes it |
-| It becomes unreadable between the request and its confirmation | The session ends, nothing else is cleared and the confirmation says to uninstall |
+| An account without a business | Deleted whole |
+| A person of a business that continues | The account is emptied: name, email, password, sessions, sign-ins, push devices, assistant connections and assigned places go; orders, payments, totals, stock and the others' access stay |
+| The only active administrator | Refused: the whole business is deleted instead, with `business` |
+| A business | Everything of it: every company table, its files, its queued jobs, its accounts and the business itself, boletas and facturas included. Another business is not touched |
 
-Reason: leaving old data behind, encrypted and out of view, is better than deleting an active account's data.
-
-Other phones of the business, and this one when the deletion was asked on the web, get a `401` and the sign-in screen; what they saved stays until the app is uninstalled. The app does not hand its data to Android's automatic backup.
-
-### Data after the deletion
-
-A deleted business loses access at once and its data is erased by a worker job that starts within 5 minutes and must finish within 30 days; an unfinished deletion alerts Yoyos from the third day ([Persistence](persistence.md#retention-and-cross-company-reads)). The 30 days leave room to repeat what fails, so no database copy may outlive them.
-
-| Kept | Until when |
+| Rule | Reason |
 | --- | --- |
-| A deleted person's records in a store that continues, without name or email | While the store exists |
-| Diagnostic logs, with internal identifiers only | The log provider's retention |
-| Boletas and facturas already sent, at SUNAT and the invoicing provider | Under their rules |
-| Messages in WhatsApp and videos in TikTok | Yoyos never deletes there |
-| What Yoyos holds as the seller's vendor: the sales record and the sales conversations | Deleted on request to the privacy contact; it is not data of the app |
+| A business is deleted in one transaction, under a `FOR UPDATE` lock on its `Company` row; files and queued jobs go first, outside it | All or nothing, and running it again finishes what a failure left. No state «being deleted» is needed |
+| It uses the administrator connection `MIGRATION_DATABASE_URL`, like the features command; every statement names the company | The app role cannot delete stock history or business features |
+| An emptied `user` row keeps id, company, role, dates and `deletedAt`; its email becomes `deleted-<random uuid>@deleted.invalid` | Orders, stock and register reference it, and the real address can register again |
+| Deleted people are in no list or check of the team | They are not members any more |
+| Their name in records is stored empty and screens and tickets say «Cuenta eliminada» / «Conta excluída». A feature that copies a name adds its remover to `account-deletion/infrastructure/person-names.ts` | The copies are personal data too |
+| A new table goes into `account-deletion/infrastructure/company-tables.ts`, and a company table also needs a row in `tests/support/company-data-seed.ts` | Integration tests fail otherwise, so nothing is forgotten |
 
-### Core rules
-
-| Topic | Decision and reason |
-| --- | --- |
-| Emptied account | The `user` row keeps id, company, role, dates and `deletedAt`, because orders, stock and register reference it. Its email becomes `deleted-<random uuid>@deleted.invalid`, so the real one can register again and nobody can take the new one beforehand |
-| What goes with it | Sessions (an open one answers `401` on its next request), sign-ins, password resets, push devices, assistant connections and their tokens, branches and warehouses. An assistant's registration (`oauthClient`) stays without naming the person, because it can serve others |
-| Lock | Deleting a business takes `FOR UPDATE` on `Company` from the start: it waits for sales in flight and holds new ones until the commit. The other scopes lock like a team change |
-| Deleted people | They are in no list or check of the team, and neither is their access |
-| Their name in records | Stored empty, and screens and tickets say «Cuenta eliminada» / «Conta excluída»: in orders, discounts, stock movements and the register. The copies kept inside stored data (discounts, their undo records and closed shift summaries) are emptied in the deletion's transaction; a feature that copies a name adds its remover to `account-deletion/infrastructure/person-names.ts`. Two deleted people cannot be told apart. A discount or a shift closing that read the name right before the deletion and is written after it keeps it ([Limits](#limits)) |
-| Attempts | 10 per person in 15 minutes (`ACCOUNT_DELETION_ATTEMPTS`), in the web process memory |
-
-| Route (`/api`) | Who | Answers |
-| --- | --- | --- |
-| `GET account-deletion` | Any person with a verified email, with or without business, deactivated included | The scope and what to warn about |
-| `POST account-deletion` | The same | `{ deleted }`; refusals in `shared/contracts/account-deletion.ts` |
-| `POST account-deletion/check` | No session | Whether the account with that id still exists, for a client that lost the answer. 30 per minute per IP |
-
-Logs: `account_deleted`, `account_deletion_refused` and `account_deletion_failed`, with ids only.
+Not deleted: boletas and facturas already sent to SUNAT and the invoicing provider; messages in WhatsApp and videos in TikTok; what phones saved until the app is uninstalled; files without an `Image` row (interrupted uploads) and copies still in Cloudflare's cache; database backups, until they expire; diagnostic logs, which hold internal identifiers only; and Yoyos' own sales record of the customer, unless they also ask for it.
 
 ## Business features
 
@@ -342,7 +286,4 @@ The team repositories use the tenant client, so reads and writes of `user` (a ta
 - An account with a business, or deactivated in one, joins another business only with a different email.
 - Deleting a `Company` row with linked people fails a database check: the foreign key clears `companyId` but not the role.
 - A sale with a manual discount, or a register closing, that read a person's name just before they deleted their account and is saved right after it keeps the name in that discount or that closing summary. Rejected: locking open shifts, which would make deletions compete with sales.
-- The WhatsApp database and link are one per phone: deleting an account from a phone shared with another business loses that business's messages not yet sent and unlinks its active WhatsApp. Rejected: deleting one business's part of the local database, for a rare case.
-- A direct phone-to-phone transfer may still copy app files; their keys stay on the old phone.
-- Only Android deletes the native WhatsApp state; elsewhere the confirmation says the phone was not cleared.
 - Not offered: a history of access changes, team management in the app, moving an account between businesses.

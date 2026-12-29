@@ -7,7 +7,7 @@ import {
 } from "@core/src/features/catalog/application/catalog-settings";
 import { resolveBrandHostOwner, resolveLegacyCatalogLink, resolveStorefront } from "@core/src/features/catalog/application/resolve-storefront";
 import type { StoreHost } from "@core/src/features/catalog/domain/store-host";
-import { readCatalogSettings, readStorefrontState, removeCatalog, resolveSubdomain, savePublication, saveSubdomain } from "@core/src/features/catalog/infrastructure/catalog-settings-repository";
+import { readCatalogSettings, readStorefrontState, resolveSubdomain, savePublication, saveSubdomain } from "@core/src/features/catalog/infrastructure/catalog-settings-repository";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 /** A seller's own company always exists; the legacy link resolver reads the absent case from the repository itself. */
@@ -54,6 +54,3 @@ export const catalogLegacy = {
   /** Under RLS an unknown company reads as absent, the same as a hidden catalog. */
   resolve: (companyId: CompanyId) => resolveLegacyCatalogLink({ companyId }, { readCatalogSettings: (id) => withTenantIsolation(id, () => readCatalogSettings(id)) }),
 };
-
-/** For the deletion of a business: its public pages answer 404 once the caller's transaction commits. */
-export const releaseCatalog = removeCatalog;

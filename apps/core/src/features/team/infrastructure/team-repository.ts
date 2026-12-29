@@ -8,7 +8,7 @@ import { inActiveTransaction, prisma, requireActiveTransaction, systemPrisma, wi
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { roles, type Role } from "@core/src/features/users";
 import type { Member } from "@core/src/features/team/domain/team-change";
-import type { CompanyLock, LockedCompany, Unavailable } from "@core/src/features/team/application/team-ports";
+import type { LockedCompany, Unavailable } from "@core/src/features/team/application/team-ports";
 import type { Account } from "@core/src/features/team/application/list-my-invitations";
 
 // `user` has no RLS, so every query here filters by the company, or by the account's own id. They use the tenant client,
@@ -24,10 +24,10 @@ function failure(event: string, companyId: CompanyId | null, cause: unknown): Re
 }
 
 /** `FOR NO KEY UPDATE` serializes the team changes of one company without blocking its sales, which take `FOR KEY SHARE`. */
-export async function lockCompany(companyId: CompanyId, lock: CompanyLock = "team_changes"): Promise<Result<LockedCompany | null, Unavailable>> {
+export async function lockCompany(companyId: CompanyId): Promise<Result<LockedCompany | null, Unavailable>> {
   requireActiveTransaction(companyId);
   try {
-    const rows = await prisma.$queryRaw<{ name: string; closing: boolean }[]>(Prisma.sql`SELECT "name", "deletionRequestedAt" IS NOT NULL AS "closing" FROM "Company" WHERE "id" = ${companyId}::uuid ${lock === "closing" ? Prisma.sql`FOR UPDATE` : Prisma.sql`FOR NO KEY UPDATE`}`);
+    const rows = await prisma.$queryRaw<{ name: string }[]>(Prisma.sql`SELECT "name" FROM "Company" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`);
     return ok(rows[0] ?? null);
   } catch (cause) { return failure("unable_to_lock_company", companyId, cause); }
 }

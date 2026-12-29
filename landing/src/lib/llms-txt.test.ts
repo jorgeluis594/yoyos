@@ -9,7 +9,6 @@ const config: SiteConfig = {
   whatsapp: { number: "51912345678" as WhatsappNumber, demoText: "Hola, quiero una demo de Yoyos" },
   phone: { number: "+51912345678" as CallNumber, display: "+51 912 345 678" },
   appLoginUrl: null,
-  accountDeletionUrl: "https://app.yoyos.lat/delete-account",
   demoForm: { kind: "disabled" },
   contactEmail: null,
   social: { tiktok: null, instagram: null },

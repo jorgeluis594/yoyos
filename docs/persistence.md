@@ -101,13 +101,7 @@ A read that is only useful across companies (counts of seller verdicts for evalu
 
 Strict Zod schemas parse every JSON column on read and write; invalid stored data is a persistence error, never a guess.
 
-A business marked for deletion (`Company.deletionRequestedAt`) is erased by the worker job `delete-marked-companies`, every 5 minutes: first the files of its images, then its rows table by table, then its stored jobs, and last its people and the `Company` row in one transaction. Rows are deleted under the company's tenant in batches of 500, each in its own transaction, so row level security keeps every other business out of reach and a run that stops is finished by the next one. Reason: a missing `Company` row is the proof that it finished, since its references refuse to delete it while data hangs from it.
-
-- `apps/core/src/features/account-deletion/infrastructure/company-tables.ts` lists every company table, children first, and classifies every other one (`account`, `shared`, `through_parent`). **A new table goes into it**, and a company table also needs a row in `apps/core/tests/support/company-data-seed.ts`; two integration tests fail otherwise.
-- `StockMovement`, `StockAdjustment` and `BusinessFeature` have no `DELETE` for the app role; `delete_marked_company_records` deletes them, and only for a marked company.
-- The functions that list companies for background work leave out the marked ones; a new one must too.
-- `alert-overdue-company-deletions` emails `INVOICING_ALERT_EMAIL` every day at 09:00 Lima about companies marked more than 3 days ago, with id and date only.
-- Not deleted: files without an `Image` row (interrupted uploads), and copies still in Cloudflare's cache.
+Deleting a business on request is a command run by hand, and a new table must be classified for it ([Account deletion](access.md#account-deletion)).
 
 ## Error Handling
 

@@ -1,7 +1,6 @@
-import type { Result } from "@shared/result";
 import { hasReaderOwner, noReaderOwner } from "../domain/reader-owner";
 import { disableReader } from "./disable-reader";
-import type { NativeReader, ReaderError, ReaderStateStore } from "./ports";
+import type { NativeReader, ReaderStateStore } from "./ports";
 
 type Dependencies = Readonly<{
   native: Pick<NativeReader, "readConfiguration" | "configure" | "clear">;
@@ -21,8 +20,8 @@ export async function reconcileOnSignIn(dependencies: Dependencies, accountKey: 
 }
 
 /** A deliberate sign-out turns the reader off and discards the queue. */
-export async function releaseReaderOnSignOut(dependencies: Dependencies): Promise<Result<void, ReaderError>> {
+export async function releaseReaderOnSignOut(dependencies: Dependencies): Promise<void> {
   const configuration = await dependencies.native.readConfiguration();
   const previous = configuration.success && hasReaderOwner(configuration.data.ownerKey) ? configuration.data.ownerKey : noReaderOwner;
-  return disableReader(dependencies, noReaderOwner, previous);
+  await disableReader(dependencies, noReaderOwner, previous);
 }

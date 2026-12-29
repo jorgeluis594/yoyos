@@ -6,5 +6,5 @@ export default function AccountRoute() {
   const router = useRouter();
   const { state } = useAccess();
   if (state.status !== "ready") return null;
-  return <AccountScreen name={state.user.name} onDelete={() => router.push("/account/delete")} onBack={() => router.back()} />;
+  return <AccountScreen name={state.user.name} onBack={() => router.back()} />;
 }

@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { Country } from "@shared/country";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
+import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { createFixedWindowLimiter } from "@core/src/shared/infrastructure/fixed-window-limiter";
 import { sendEmail } from "@core/src/shared/emails/composition";
@@ -27,19 +27,18 @@ import * as invitations from "@core/src/features/team/infrastructure/invitation-
 import { createSendInvitation } from "@core/src/features/team/infrastructure/emails/invitation-email";
 import { teamConfig } from "@core/src/features/team/infrastructure/team-config";
 
-const transactionWith = (options: TransactionOptions): TeamTransaction => async (companyId, work) => {
+const transaction: TeamTransaction = async (companyId, work) => {
   try {
-    return await withTenantIsolation(companyId, () => withinTransaction(work, options));
+    return await withTenantIsolation(companyId, () => withinTransaction(work));
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_change_team", companyId, err: cause }, "unable_to_change_team");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Team unavailable" });
   }
 };
-const transaction = transactionWith({});
 
 /** The people of a business and the lock their changes wait on, for other features that change who is in it. */
-export const companyMembership = { transaction: transactionWith, lockCompany: team.lockCompany, findMembers: team.findMembers, findAccount: team.findAccount };
+export const companyMembership = { transaction, lockCompany: team.lockCompany, findMembers: team.findMembers };
 
 // Per process: a deploy starts the day's count again.
 const emailsOfTheDay = createFixedWindowLimiter(teamConfig.invitationEmailsPerDay, 24 * 60 * 60 * 1000, Date.now,

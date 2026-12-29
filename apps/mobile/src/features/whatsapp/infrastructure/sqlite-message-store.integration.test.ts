@@ -701,11 +701,6 @@ test("unsynced and pending identities count new messages only", async () => {
   await saveOnce(store, past(text(2)), placement, now);
   await saveUnresolved(store, [unidentified(3, true), unidentified(4, false)]);
   expect(await store.listConversations(company)).toMatchObject({ data: [{ messageCount: 2, unsynced: 1 }] });
-  expect(await store.hasUnsynced(company)).toEqual({ success: true, data: true });
-  expect(await store.hasUnsynced(otherCompany)).toEqual({ success: true, data: false });
-  await store.markSynced(text(1), "c" as CoreMessageId, now);
-  // What is left pending is history, which the warning does not count.
-  expect(await store.hasUnsynced(company)).toEqual({ success: true, data: false });
   expect(await store.countPendingIdentities("1@lid" as never)).toEqual({ success: true, data: 1 });
   database.close();
 });

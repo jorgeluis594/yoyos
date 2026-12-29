@@ -45,28 +45,6 @@ class StateStoreInstrumentedTest {
     db.rawQuery("SELECT value FROM session", null).use { if (it.moveToFirst()) String(it.getBlob(0), Charsets.UTF_8) else null }
   }
 
-  /** deleting the local data leaves no session, inbox, image or key */
-  @Test fun deletingTheLocalDataLeavesNoSessionInboxImageOrKey() {
-    val root = freshRoot
-    val writer = protocolWriter(root)
-    applied(writer, listOf("a buyer's message"))
-    File(writer.imagesDirectory(), "photo.jpg").writeText("image")
-    fun aliases() = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.aliases().toList()
-      .filter { it.startsWith("yoyos.whatsapp.test.${namespace(root)}.") }
-    assertTrue(aliases().isNotEmpty())
-
-    makeStore(root).deleteLocalData()
-
-    assertFalse(directory(root).exists())
-    assertEquals(emptyList<String>(), aliases())
-    // Repeating it changes nothing, and the store starts again as on a new installation.
-    makeStore(root).deleteLocalData()
-    val fresh = makeStore(root)
-    assertTrue(fresh.open().isNull("session"))
-    assertEquals(0, fresh.readInbox(10).size)
-    assertEquals(0, fresh.imagesDirectory().listFiles()!!.size)
-  }
-
   @Test fun strictJsonRejectsDuplicateKeysAndMalformedNumbers() {
     for (value in listOf("{\"a\":1,\"a\":2}", "{\"a\":1,\"\\u0061\":2}", "{\"a\":01}", "{\"a\":1,}", "{\"a\":+1}", "{\"a\":NaN}", "{\"a\":\"\\ud800\"}")) {
       assertThrows(StateFailure::class.java) { StrictJson.check(value) }

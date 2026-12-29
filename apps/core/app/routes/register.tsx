@@ -2,7 +2,7 @@ import { AuthForm } from "@/components/auth-form";
 import { redirect, useLoaderData } from "react-router";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
 import { localizedPath } from "@core/app/locale";
-import { cameFromInvitation, invitationsFromApp, keepingOrigin } from "@core/app/auth-origin";
+import { cameFromInvitation, invitationsFromApp, keepingOrigin } from "@core/app/invitation-origin";
 
 export async function loader({ request }: { request: Request }) {
   const result = await resolveCurrentAccess(request.headers);

@@ -69,17 +69,10 @@ export function createPaymentMethodsCache(storage: Storage) {
         await removeKeys(companyId, [...new Set([...before.keys(), ...methods.map(method => method.id)])]);
       }
     },
-    /**
-     * Deletes every method and then the index, only if all of them went: it is the one thing that names them. Fails when
-     * something is left, an index that cannot be read included.
-     */
+    /** Reads the index, then deletes every key of the company. */
     clear: async (companyId: string): Promise<void> => {
-      const raw = await storage.getItemAsync(indexKey(companyId));
-      if (raw === null) return;
-      const ids = indexSchema.parse(JSON.parse(raw));
-      const results = await Promise.allSettled(ids.map(id => storage.deleteItemAsync(methodKey(companyId, id))));
-      if (results.some(result => result.status === "rejected")) throw new Error("Unable to delete the payment methods");
-      await storage.deleteItemAsync(indexKey(companyId));
+      const index = await readIndex(companyId);
+      await removeKeys(companyId, index ?? []);
     },
   };
 }

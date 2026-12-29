@@ -1,6 +1,6 @@
 # Landing
 
-The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with `/`, `/privacidad`, `/terminos`, the [content pages](#content-pages) and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
+The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with `/`, `/privacidad`, `/terminos`, [`/eliminar-cuenta`](#account-deletion-page), the [content pages](#content-pages) and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
 
 The approved message (founder, 2026-12-04) is «El sistema para emprendedores que venden por redes sociales»: Yoyos is presented as the system that keeps the business under control, and its functions appear only as proof, grouped in five pillars (Pedidos, Cobros, Envíos, Facturación, Publicaciones). TikTok and WhatsApp are channels, never the headline.
 
@@ -78,12 +78,16 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 
 `/privacidad` holds the privacy policy (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS) for the demo form, the instant forms of TikTok ads, the numbers left by TikTok direct message, the sales conversations on TikTok and WhatsApp, and the Yoyos app, Android and web. It is the policy Google Play asks for ([Google Play](google-play.md)), and the app links it. It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
 
-- The party responsible is a natural person without RUC. Name and address live in `landing/src/content/legal-owner.ts`, shared with `/terminos`, and the privacy email in `shared/privacy-contact.ts`, shared also with the deletion page of core; they do not depend on `PUBLIC_CONTACT_EMAIL`. The WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
+- The party responsible is a natural person without RUC. Name, address and privacy email live in `landing/src/content/legal-owner.ts`, shared with `/terminos`; they do not depend on `PUBLIC_CONTACT_EMAIL`. The WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
 - The policy does not state a registration of the personal data bank with the ANPD; add its name and code only once it exists.
-- Sections 11 to 13 describe the app: what it processes and for how long, who receives it, and how an account or a business is deleted, with a link to the deletion page (`PUBLIC_ACCOUNT_DELETION_URL`). They state only what the code does and what has been confirmed: a change to a data flow, a retention time or a provider of the app updates them, and the Data safety answers of [Google Play](google-play.md) with them.
+- Sections 11 to 13 describe the app: what it processes and for how long, who receives it, and how an account or a business is deleted, with a link to `/eliminar-cuenta`. They state only what the code does and what has been confirmed: a change to a data flow, a retention time or a provider of the app updates them, and the Data safety answers of [Google Play](google-play.md) with them.
 - The processors and countries in section 6 describe the deployment (Twenty on a Hetzner server in the United States, Cloudflare; the app on a Contabo server in the United States); update them when it changes.
 - Any change to the policy text changes `consent_text_version` of the demo form.
 - Choosing an analytics tool that uses cookies requires a consent notice and an update of section 10 («Cookies y analítica») of the policy.
+
+## Account deletion page
+
+`/eliminar-cuenta` says how to ask Yoyos to delete an account or a business: it is the address given to Play Console ([Google Play](google-play.md)), so it does not change, and the app and `/privacidad` link it. It only informs, with the contacts of the privacy policy: no form and no sign-in. What it states must match [Account deletion](access.md#account-deletion).
 
 ## Terms of use
 
@@ -95,7 +99,7 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 
 ## Configuration
 
-Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. Public values that are not secrets can be committed in `landing/.env.production`; the build variables of the host win over it. No phone number or site domain is written in source code, except the privacy email (`shared/privacy-contact.ts`).
+Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. Public values that are not secrets can be committed in `landing/.env.production`; the build variables of the host win over it. No phone number or site domain is written in source code, except the privacy email of the legal pages (`legal-owner.ts`).
 
 | Variable | Required | When empty | Rule and use |
 | --- | --- | --- | --- |
@@ -106,7 +110,6 @@ Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once
 | `PUBLIC_PHONE_NUMBER` | No | `+` and the WhatsApp number | International format (`internationalPhonePattern` of `shared/phone.ts`) for the `tel:` link and the JSON-LD `telephone`. |
 | `PUBLIC_PHONE_DISPLAY` | No | The call number as is | Number shown on the page, in `/privacidad`, in `/terminos` and in the «Llámanos» aria-label. |
 | `PUBLIC_APP_LOGIN_URL` | No | «Ingresar» hidden | App login link. |
-| `PUBLIC_ACCOUNT_DELETION_URL` | Yes | — | Public page of the app where an account is deleted; `/privacidad` links it. Same URL rule as `PUBLIC_APP_LOGIN_URL`. |
 | `PUBLIC_DEMO_FORM_ACTION` | No | Form hidden (see visibility rules) | URL that receives the demo form `POST`. |
 | `PUBLIC_CONTACT_EMAIL` | No | Hidden | Footer, form notice and JSON-LD `email`. |
 | `PUBLIC_TIKTOK_URL`, `PUBLIC_INSTAGRAM_URL` | No | Hidden | `https` URLs for the footer and JSON-LD `sameAs`. |
@@ -118,7 +121,7 @@ Astro's `astro:env` schema is not used. Reason: it validates fields one by one, 
 
 - Every page has `lang="es-PE"`, its own title and description, a self-referencing canonical without query parameters (`{SITE}/` for the home, `{SITE}/privacidad` or `{SITE}/terminos` without slash for subpages), hreflang `es-PE` and `x-default` to the same URL, Open Graph (`website`, `es_PE`, site name «Yoyos») and Twitter `summary_large_image` tags, both `theme-color` metas from the token background colors, favicon, apple-touch-icon and manifest.
 - **Indexing:** with `PUBLIC_INDEXING=true` pages carry `index, follow` and `robots.txt` allows all and names `{SITE}/sitemap-index.xml`; with `false` every page carries `noindex, nofollow` and `robots.txt` is `Disallow: /` with no sitemap line. The 404 is always `noindex, nofollow`.
-- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad`, `/terminos` and the published content pages, never the 404 or a draft, and is generated in both indexing modes.
+- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad`, `/terminos`, `/eliminar-cuenta` and the published content pages, never the 404 or a draft, and is generated in both indexing modes.
 - **Open Graph image:** `public/og/yoyos-1200x630.png` (1200×630, under 300 KB) with the approved message, the five pillars, the logo and the packed box on kraft. Its source is the page `assets-src/og-image.html`, captured with headless Chromium (the command is at the top of the file) and shrunk by `assets-src/render-assets.mjs`, which also renders the 192/512 icons and the JSON-LD logo.
 - **`/llms.txt`:** plain text at the root in the llmstxt.org layout: the approved message as the summary, who Yoyos is for, the five pillars, the price, the contact (WhatsApp without prefilled text, phone, and email and social profiles only when configured) and the site links. It is generated from the content modules and the site configuration, in both indexing modes.
 - **JSON-LD of the home:** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
@@ -179,7 +182,7 @@ Events have fixed names and props. No event or log carries the name, phone, free
 | Astro, `output: 'static'`, `trailingSlash: 'never'`, `build.format: 'file'`, inlined stylesheets | Fast, indexable static pages; `file` format gives `/privacidad` without slash, matching the canonical. |
 | No React or other UI framework, no islands | The pages have no interactive state that needs one. |
 | Zero client JavaScript by default; only two optional modules: the demo form enhancement (when the form is enabled) and the analytics listener (when analytics is enabled) | Performance budget and a page that works without scripts. The mobile menu and the FAQ use native `<details>`; the form outcome uses `:target`. |
-| Shared code through the `@shared` alias (`shared/result.ts`, `shared/phone.ts`, `shared/privacy-contact.ts`), also `@docs` for the tokens | Reuse without installing `shared`: these files import nothing. |
+| Shared code through the `@shared` alias (`shared/result.ts`, `shared/phone.ts`), also `@docs` for the tokens | Reuse without installing `shared`: both files import nothing. |
 | One token adapter (`landing/src/styles/design-theme.ts`) builds CSS custom properties from `docs/design-tokens.json`; light theme only: the landing has no dark mode (founder decision, 2026-10-21) | Single source of brand values; token values are never copied into CSS. |
 | Landing-only tokens (display and headline typography roles, spacing 64/96, pill radius, 1200 max width) added to the shared token file | Same token file and documentation rule as the apps; no existing key changed. |
 | Inter Variable from the lockfile-pinned `@fontsource-variable/inter`, latin `wght` file only, `font-display: swap`, preloaded, with a metric-adjusted local fallback | Same package as core; Astro's fonts API downloads from a remote CDN instead. The fallback avoids layout shift on swap. |

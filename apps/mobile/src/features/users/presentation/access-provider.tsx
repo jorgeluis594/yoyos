@@ -6,13 +6,8 @@ import type { AccessRefusalCode } from '@/shared/application/transport-error';
 import type { CompanyDraft } from '@mobile/features/companies';
 import type { AccessError, AccountError, CompleteCompanyError, RegisterInput, RegistrationAccepted, RegistrationError, SignInError, SignInInput, StorageError, UserAccess } from '@mobile/features/users';
 import type { Result } from '@shared/result';
-import type { DeletionOutcome } from '@mobile/features/account-deletion/application/clear-device';
-import type { DeletionMarker } from '@mobile/features/account-deletion/domain/deletion-marker';
 
-type AccessState = { status: 'checking' | 'signed_out' } | { status: 'check_email'; email: string } | UserAccess | { status: 'unavailable'; error: AccessError | StorageError }
-  // Both unmount the ready tree: nothing of it uses what is being deleted.
-  | { status: 'clearing_device' }
-  | { status: 'account_deleted'; outcome: DeletionOutcome };
+type AccessState = { status: 'checking' | 'signed_out' } | { status: 'check_email'; email: string } | UserAccess | { status: 'unavailable'; error: AccessError | StorageError };
 type Operations = Readonly<{
   restoreSession: () => Promise<Result<UserAccess | null, AccessError>>;
   signIn: (input: SignInInput) => Promise<Result<UserAccess, SignInError>>;
@@ -25,10 +20,6 @@ type Operations = Readonly<{
   subscribeAccessRefused?: (listener: (code: AccessRefusalCode) => void) => () => void;
   /** Awaited before the deactivated screen is shown, and again before each later look at the access while it stays. */
   onDeactivated?: (companyId: string) => Promise<void>;
-  /** Finishes a deletion left pending, before the session is restored; null when there was none. */
-  settleDeletionAtStart?: (onClearing: () => void) => Promise<DeletionOutcome | null>;
-  /** Clears the phone of an account that core says was deleted. Null, without calling `onClearing`, when it refuses. */
-  clearDeletedAccount?: (marker: DeletionMarker, onClearing: () => Promise<void>) => Promise<DeletionOutcome | null>;
 }>;
 
 type AccessContextValue = Readonly<{
@@ -45,10 +36,6 @@ type AccessContextValue = Readonly<{
   requestPasswordReset: (email: string) => ReturnType<Operations['requestPasswordReset']>;
   completeCompany: (input: CompanyDraft) => ReturnType<Operations['completeCompany']>;
   signOut: () => ReturnType<Operations['signOut']>;
-  /** Core confirmed the deletion: shows the progress, clears the phone and then the confirmation. */
-  clearDeletedAccount: (marker: DeletionMarker) => Promise<void>;
-  /** Leaves the confirmation. */
-  leaveDeletion: () => void;
 }>;
 
 const AccessContext = createContext<AccessContextValue | null>(null);
@@ -85,14 +72,8 @@ export function AccessProvider({ operations, children }: { operations: Operation
   useEffect(() => {
     const currentGeneration = generation;
     const ticket = ++currentGeneration.current;
-    const restoreSaved = () => operations.restoreSession().then((result) => {
+    void operations.restoreSession().then((result) => {
       if (ticket === currentGeneration.current) return applyRestored(ticket, result);
-    });
-    const { settleDeletionAtStart } = operations;
-    if (!settleDeletionAtStart) void restoreSaved();
-    else void settleDeletionAtStart(() => { if (ticket === currentGeneration.current) show({ status: 'clearing_device' }); }).then((outcome) => {
-      if (ticket !== currentGeneration.current) return;
-      return outcome ? show({ status: 'account_deleted', outcome }) : restoreSaved();
     });
     return () => { if (currentGeneration.current === ticket) currentGeneration.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per composition: the helpers only read refs and `operations`
@@ -136,42 +117,11 @@ export function AccessProvider({ operations, children }: { operations: Operation
     return () => { appState.remove(); unsubscribe?.(); };
   }, [operations]);
 
-  // An effect runs after the cleanups of the tree it replaced: by then nothing of the ready tree is left.
-  const unmounted = useRef<(() => void) | null>(null);
-  /** The latest sign-in, whose ticket a clean-up starting meanwhile moves forward. */
-  const signingIn = useRef<{ ticket: number } | null>(null);
-  useEffect(() => {
-    // Any state but the ready tree will do: a sign-out ending in the same render can replace the progress screen.
-    if (state.status === 'ready') return;
-    unmounted.current?.();
-    unmounted.current = null;
-  }, [state]);
-  const clearDeletedAccount: AccessContextValue['clearDeletedAccount'] = async (deleted) => {
-    let accepted = false;
-    const outcome = await operations.clearDeletedAccount?.(deleted, () => new Promise<void>((resolve) => {
-      accepted = true;
-      // A sign-in waits for the clean-up, so it is newer than what is being deleted and its answer still counts.
-      const waiting = signingIn.current?.ticket === generation.current ? signingIn.current : null;
-      generation.current++;
-      if (waiting) waiting.ticket = generation.current;
-      refreshing.current = null;
-      setCompanyDraft(null);
-      unmounted.current = resolve;
-      show({ status: 'clearing_device' });
-    }));
-    // Refused: whoever is signed in keeps their screens. Not `refreshAfterChange`, which would cancel a sign-in in progress.
-    if (!accepted) await refresh();
-    // Whoever signed in meanwhile stays in the app: the confirmation is not put over their session.
-    else if (!['ready', 'deactivated', 'company_required'].includes(current.current.status)) show(outcome ? { status: 'account_deleted', outcome } : { status: 'signed_out' });
-  };
-  const leaveDeletion = () => show({ status: 'signed_out' });
-
   const signIn: AccessContextValue['signIn'] = async (input) => {
-    const attempt = { ticket: ++generation.current };
-    signingIn.current = attempt;
+    const ticket = ++generation.current;
     const result = await operations.signIn(input);
-    if (attempt.ticket === generation.current) {
-      if (result.success) { setCompanyDraft(null); await apply(attempt.ticket, result.data); }
+    if (ticket === generation.current) {
+      if (result.success) { setCompanyDraft(null); await apply(ticket, result.data); }
       else if (result.error.step === 'access') void restore();
     }
     return result;
@@ -205,7 +155,7 @@ export function AccessProvider({ operations, children }: { operations: Operation
     show(result.success ? { status: 'signed_out' } : { status: 'unavailable', error: result.error });
     return result;
   };
-  return <AccessContext.Provider value={{ state, companyDraft, restore, refresh, refreshAfterChange, signIn, register, requestVerification, requestPasswordReset, completeCompany, signOut, clearDeletedAccount, leaveDeletion }}>{children}</AccessContext.Provider>;
+  return <AccessContext.Provider value={{ state, companyDraft, restore, refresh, refreshAfterChange, signIn, register, requestVerification, requestPasswordReset, completeCompany, signOut }}>{children}</AccessContext.Provider>;
 }
 
 export function useAccess() {

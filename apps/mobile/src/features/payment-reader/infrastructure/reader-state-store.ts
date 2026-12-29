@@ -41,9 +41,3 @@ export function createReaderStateStore(storage: SecureValueStorage): ReaderState
     },
   };
 }
-
-/** Deletes what is kept of an account. Unlike the store's `clear`, a failure is not hidden; both keys are tried. */
-export async function eraseReaderState(storage: Pick<SecureValueStorage, "deleteItemAsync">, ownerKey: string): Promise<void> {
-  const results = await Promise.allSettled([storage.deleteItemAsync(keyFor("last_received", ownerKey)), storage.deleteItemAsync(keyFor("country", ownerKey))]);
-  if (results.some((result) => result.status === "rejected")) throw new Error("Unable to delete the reader state");
-}

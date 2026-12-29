@@ -194,15 +194,6 @@ never share a company context. The `pgboss` schema is cross-company operational
 infrastructure reachable only from backend processes; it does not justify
 `BYPASSRLS` or ownership of business tables. See [RLS with Prisma](rls-with-prisma.md).
 
-## Companies being deleted
-
-The provider asks `isCompanyOpen(companyId)` before every handler and dead-letter handler. A company marked for deletion, or already gone, completes the job without running it and logs `event_skipped_company_closed`; the step after a dead letter still runs, so the ordering key is released. Once the company's rows are deleted, `delete-marked-companies` also deletes its stored jobs, finished and failed ones included ([Persistence](persistence.md#retention-and-cross-company-reads)). The queue schema has no index by company, so that reads the whole job table once per company.
-
-| Scheduled job | When | Policy |
-| --- | --- | --- |
-| `delete-marked-companies` | Every 5 minutes | No retry (the next run is the retry), expires at 290 s, standard queue; starts no work after 240 s |
-| `alert-overdue-company-deletions` | 09:00 Lima | No retry: a repeat could send the email twice, and the next day alerts again |
-
 ## Registry and lifecycle
 
 - The handler registry is static: `eventHandlers` in

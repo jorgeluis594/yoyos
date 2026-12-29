@@ -11,8 +11,6 @@ import { readerAccountHooks } from "./reader-account-hooks";
 import { createAuthAdapter, type AuthClientBoundary, type SecureSessionStorage } from "@mobile/features/users/infrastructure/auth-adapter";
 import { createAccessApi } from "@mobile/features/users/infrastructure/access-api";
 import { createApiClient } from "@mobile/shared/infrastructure/api-client";
-import { createDeletionSettlement, type SettleDeletionDependencies } from "@mobile/features/account-deletion/application/settle-deletion";
-import type { DeletionMarker } from "@mobile/features/account-deletion/domain/deletion-marker";
 import type { AccessRefusalCode } from "@/shared/application/transport-error";
 
 export function createAuthOperations(
@@ -26,8 +24,6 @@ export function createAuthOperations(
   onSignedIn: (access: ReadyAccess) => void | Promise<void> = () => {},
   /** Runs when the person's access is found switched off. */
   onDeactivated: () => void | Promise<void> = readerAccountHooks.onAccessLost,
-  /** How a deletion asked from this phone is finished; without it the app has none to settle. */
-  deletion?: Omit<SettleDeletionDependencies, "clearSession">,
 ) {
   const auth = createAuthAdapter(client, storage, {
     accountVerificationUrl: `${coreUrl}/account-verified`,
@@ -37,13 +33,6 @@ export function createAuthOperations(
   const request = createApiClient(auth, fetcher, (code) => refusalListeners.forEach((listener) => listener(code)));
   const readAccess = createAccessApi(request);
   const sendCompany = createCompanyApi(request);
-  const settlement = deletion && createDeletionSettlement({
-    ...deletion,
-    clearSession: async () => {
-      auth.invalidate();
-      return (await auth.clearLocalSession()).success ? "done" : "failed";
-    },
-  });
   let lastStatus: UserAccess["status"] | null = null;
   let lastReaderAllowed = false;
   const notifyWhenReady = <R extends Result<UserAccess | null, AppError>>(result: R): R => {
@@ -77,16 +66,7 @@ export function createAuthOperations(
     requestVerification: (email: string) => auth.requestVerification({ email }),
     requestPasswordReset: (email: string) => auth.requestPasswordReset({ email }),
     completeCompany,
-    /** A deletion left pending is settled first: the credentials are sent only once its marker is gone. */
-    signIn: async (input: Parameters<typeof runSignIn>[0]) => notifyWhenReady(await runSignIn(input, {
-      signIn: (credentials) => {
-        const send = () => auth.signIn(credentials);
-        return settlement ? settlement.signIn(send) : send();
-      },
-      readAccess,
-    })),
-    settleDeletionAtStart: async (onClearing: () => void) => (await settlement?.atStart(onClearing)) ?? null,
-    clearDeletedAccount: async (marker: DeletionMarker, onClearing: () => Promise<void>) => (await settlement?.afterDeletion(marker, onClearing)) ?? null,
+    signIn: async (input: Parameters<typeof runSignIn>[0]) => notifyWhenReady(await runSignIn(input, { signIn: auth.signIn, readAccess })),
     restoreSession: async () => notifyWhenReady(await runRestoreSession({ restoreSession: auth.restoreSession, readAccess })),
     signOut: (clearPrivateState: () => void = () => {}) => {
       const dependencies: SignOutDependencies = {

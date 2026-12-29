@@ -50,7 +50,6 @@ export default defineConfig([
       'app/routes/invitations.tsx',
       'app/routes/access-deactivated.tsx',
       'app/routes/activate-account.tsx',
-      'src/features/account-deletion/presentation/delete-account-screen.tsx',
       'src/features/orders/presentation/buyer-payment-content.tsx',
       'src/features/delivery-settings/infrastructure/quotation-api.ts',
       // Server adapters: they call other services, not the panel's routes.

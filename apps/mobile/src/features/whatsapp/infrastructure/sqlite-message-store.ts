@@ -459,11 +459,6 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
       }));
     }),
 
-    hasUnsynced: (companyId) => guarded(async () => (await sql.first<{ found: number }>(
-      `SELECT EXISTS (SELECT 1 FROM whatsapp_messages g WHERE g.company_id = ? AND g.sync_state = 'pending' AND g.history = 0 AND ${reachedWhatsApp("g.")}) AS found`,
-      companyId,
-    ))?.found === 1),
-
     listMessages: (companyId, chatId, page) => guarded(async () => (await sql.all<MessageRow>(
       page.before === null
         ? `${selectMessage} WHERE company_id = ? AND chat_id = ? ORDER BY ${sortAt("sent_at")} DESC, arrival_seq DESC LIMIT ?`

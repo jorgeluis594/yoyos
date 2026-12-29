@@ -144,25 +144,3 @@ test("never offers another company's cached methods after switching account", as
   expect(states.at(-1)).toEqual({ kind: "unavailable" });
   expect(await cache.read(company)).toBeNull();
 });
-
-test("a method that cannot be deleted keeps the index, and clearing again deletes both", async () => {
-  const store = memoryStorage();
-  let locked = true;
-  const cache = createPaymentMethodsCache({ ...store.storage, deleteItemAsync: async (key) => {
-    if (locked && key.endsWith(id(2))) throw new Error("locked");
-    await store.storage.deleteItemAsync(key);
-  } });
-  await cache.save(company, [method(1), method(2)]);
-  await expect(cache.clear(company)).rejects.toThrow();
-  expect(store.values.size).toBe(2);
-  locked = false;
-  await cache.clear(company);
-  expect(store.values.size).toBe(0);
-});
-
-test("an index that cannot be read is a failure and is kept", async () => {
-  const store = memoryStorage();
-  store.values.set(`yoyos_payment_methods_${company}`, "{");
-  await expect(createPaymentMethodsCache(store.storage).clear(company)).rejects.toThrow();
-  expect(store.values.size).toBe(1);
-});

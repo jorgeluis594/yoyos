@@ -7,8 +7,6 @@ import type {
 } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { eventHandlers } from "@core/src/composition/event-handlers";
-import { isCompanyOpen } from "@core/src/features/account-deletion/infrastructure/company-status";
-import { eventBusDatabaseUrl } from "@core/src/shared/events/infrastructure/company-jobs";
 import { createPgBossProvider } from "@core/src/shared/events/infrastructure/pg-boss-provider";
 
 export function createPublishEvent<Events extends object>(
@@ -26,10 +24,9 @@ export function createPublishEvent<Events extends object>(
 
 export function createEventBusRuntime(consume = false) {
   const provider = createPgBossProvider<AppEvents>({
-    connectionString: eventBusDatabaseUrl(),
+    connectionString: process.env.EVENT_BUS_DATABASE_URL ?? process.env.DATABASE_URL ?? "",
     subscriptions: eventHandlers,
     consume,
-    isCompanyOpen,
   });
   const publishEvent = createPublishEvent<AppEvents>({ publish: async (name, payload, metadata) => {
     try {

@@ -2,10 +2,9 @@ import * as Crypto from "expo-crypto";
 import { AppState } from "react-native";
 import { createWhatsAppRuntime, type WhatsAppRuntime } from "@mobile/features/whatsapp/composition";
 import type { WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
-import { deleteWhatsAppDatabase, openWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
+import { openWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
 import { request, sessionGeneration } from "@mobile/composition/auth";
 import { whatsapp } from "@mobile/composition/whatsapp";
-import { bindWhatsAppCleanup } from "@mobile/composition/whatsapp-cleanup-hooks";
 import { orderLinks } from "@mobile/features/orders/order-link-composition";
 
 const client = whatsapp.client;
@@ -47,18 +46,3 @@ export function getWhatsAppRuntime(): Promise<WhatsAppRuntime> {
   });
   return runtime;
 }
-
-/** Forgets the runtime together with its database: the next use opens a new, empty one. */
-async function deleteRuntimeDatabase(): Promise<void> {
-  runtime = undefined;
-  await deleteWhatsAppDatabase();
-}
-
-bindWhatsAppCleanup({
-  unlink: async () => {
-    const unlinked = await (await getWhatsAppRuntime()).unlinkAccount();
-    if (unlinked.success) return unlinked.data.remoteLogoutConfirmed ? "done" : "unconfirmed";
-    return unlinked.error.code === "NOT_LINKED" ? "done" : "failed";
-  },
-  deleteDatabase: deleteRuntimeDatabase,
-});

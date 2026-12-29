@@ -6,6 +6,5 @@ export default function RootStack() {
     <Stack.Screen name="(tabs)" />
     <Stack.Screen name="products" />
     <Stack.Screen name="account/index" />
-    <Stack.Screen name="account/delete" />
   </Stack>;
 }

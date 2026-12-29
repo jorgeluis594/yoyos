@@ -44,6 +44,3 @@ export function createPrinterPreference(storage: Storage, isKnownSelection: (sel
     },
   };
 }
-
-/** Forgets the printer this phone chose. */
-export const forgetPrinterPreference = (storage: Readonly<{ deleteItemAsync: (key: string) => Promise<void> }>): Promise<void> => storage.deleteItemAsync(key);

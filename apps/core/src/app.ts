@@ -48,7 +48,6 @@ import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
 import { workplacesRoutes } from "@core/src/features/branches/presentation/workplaces-routes";
 import { branchesRoutes } from "@core/src/features/branches/presentation/branches-routes";
-import { accountDeletionCheckRoutes, accountDeletionRoutes } from "@core/src/features/account-deletion/presentation/api-routes";
 import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
 import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
 import { accountActivationRouter, createAccountSignupRouter } from "@core/src/composition/account-signups";
@@ -108,9 +107,6 @@ app.use("/api/workplaces", (_request, response, next) => { response.set("Cache-C
 app.use("/api/places", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/invitations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/label-printer", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
-app.use("/api/account-deletion", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
-// Without a session: the app that lost the answer of a deletion has none.
-app.use("/api/account-deletion/check", accountDeletionCheckRoutes);
 app.use("/api", loadApiAccess);
 
 app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) => {
@@ -145,9 +141,6 @@ app.post("/api/company", async (request, response: Response<unknown, Authenticat
 });
 
 app.use("/api/invitations", invitationRoutes);
-
-// Before `requireApiCompany`: people without a business and deactivated people delete their account too.
-app.use("/api/account-deletion", accountDeletionRoutes);
 
 app.use("/api", requireApiCompany);
 app.use("/api/team", teamRoutes);
@@ -190,7 +183,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/account-deletion"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
     // What a seller does about one pending of a message.
     || /^\/api\/messages\/[^/]+\/pendings\//.test(pathname);
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")

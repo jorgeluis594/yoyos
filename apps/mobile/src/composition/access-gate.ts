@@ -3,7 +3,6 @@ import { Platform } from 'react-native';
 import RootStack from '@mobile/components/root-stack';
 import { AccessScreen } from '@/features/users/presentation/access-screen';
 import { AccessDeactivatedScreen } from '@/features/users/presentation/access-deactivated-screen';
-import { ClearingDeviceScreen, DeletedScreen } from '@mobile/features/account-deletion/presentation/deleted-screen';
 import { UnsentSales } from '@mobile/features/orders/presentation/unsent-sales';
 import { WhatsAppProvider } from '@mobile/features/whatsapp/presentation/whatsapp-provider';
 import { getWhatsAppRuntime } from '@mobile/composition/whatsapp-runtime';
@@ -15,15 +14,13 @@ import { loadCatalogReadiness, noticeInbox, notices, resolveNoticeOrder } from '
 import { useAccess } from '@/features/users/presentation/access-provider';
 
 export function AccessGate() {
-  const { state, leaveDeletion } = useAccess();
-  const gate = accessContent(state, leaveDeletion);
+  const { state } = useAccess();
+  const gate = accessContent(state);
   // The pending unregister is sent while signed out too, so it sits above the access state.
   return Platform.OS === 'web' ? gate : createElement(Fragment, null, createElement(PendingUnregisterFlush, { controller: notices }), createElement(NoticeResponseCapture, { controller: notices, inbox: noticeInbox }), gate);
 }
 
-function accessContent(state: ReturnType<typeof useAccess>['state'], leaveDeletion: () => void) {
-  if (state.status === 'clearing_device') return createElement(ClearingDeviceScreen);
-  if (state.status === 'account_deleted') return createElement(DeletedScreen, { outcome: state.outcome, onContinue: leaveDeletion });
+function accessContent(state: ReturnType<typeof useAccess>['state']) {
   // Outside the ready tree, so WhatsApp and notices stop as on sign-out.
   if (state.status === 'deactivated') {
     const { id, name } = state.company;

@@ -1,5 +1,4 @@
 import * as Crypto from "expo-crypto";
-import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import * as SQLite from "expo-sqlite";
 import type { SqlDatabase } from "@mobile/features/whatsapp/infrastructure/local-sql";
@@ -15,29 +14,6 @@ export function openWhatsAppDatabase(): Promise<SQLite.SQLiteDatabase> {
     throw error;
   });
   return opening;
-}
-
-/** Closes the cached database and forgets it, so the next open starts again. */
-export async function closeWhatsAppDatabase(): Promise<void> {
-  const current = opening;
-  opening = undefined;
-  // An opening that failed left nothing to close.
-  const database = await current?.catch(() => undefined);
-  await database?.closeAsync();
-}
-
-/**
- * Closes and deletes the database, then its key. The key stays when the file cannot be deleted: without it the database
- * that is left could never be opened again. It can be repeated.
- */
-export async function deleteWhatsAppDatabase(): Promise<void> {
-  await closeWhatsAppDatabase();
-  try {
-    await SQLite.deleteDatabaseAsync(databaseName);
-  } catch (error) {
-    if (new File(`file://${SQLite.defaultDatabaseDirectory}`, databaseName).exists) throw error;
-  }
-  await SecureStore.deleteItemAsync(keyName);
 }
 
 async function open(): Promise<SQLite.SQLiteDatabase> {

@@ -318,24 +318,6 @@ internal object ConnectionRuntime {
     } catch (_: Exception) { stopAndRetire(); false }
   }
 
-  /**
-   * Stops reception and deletes the session, inbox, images, state file and keys. Nothing is asked of WhatsApp: unlinking
-   * is `logout`, before this. The module is left as on a new installation, so it needs `initialize` again.
-   */
-  fun deleteLocalData(context: Context) {
-    appContext = context.applicationContext
-    retireIntent() // a failed withdrawal does not matter: the whole state goes
-    stop()
-    images = null
-    imageBudget = 0L
-    pendingImageLimit = null
-    prepared = false
-    writerFor(context).deleteLocalData()
-    revoked = false
-    intentRetirementPending = false
-    inboxSignalled.set(false)
-  }
-
   fun stop() {
     if (eventSink?.retire() == true) revoked = true
     eventSink = null
@@ -502,16 +484,6 @@ class WhatsAppModule : Module() {
             if (hadSession && remote.isNotEmpty()) failure("REMOTE_LOGOUT_UNCONFIRMED") else success()
           } catch (error: Exception) { failure(publicError(error)) }
         }
-      }
-    } }
-
-    AsyncFunction("deleteLocalData") Coroutine { -> withContext(WhatsAppDispatchers.control) {
-      synchronized(ConnectionRuntime.lock) {
-        try {
-          val context = appContext.reactContext ?: return@synchronized failure("MODULE_UNAVAILABLE")
-          ConnectionRuntime.deleteLocalData(context)
-          success()
-        } catch (error: Exception) { failure(publicError(error)) }
       }
     } }
 

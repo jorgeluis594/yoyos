@@ -150,5 +150,3 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
   return { companyId, name, userIds: [id("owner"), id("seller")], storageKeys, taxSubmissionIds: [id("document"), id("queued-document")] };
 }
 
-export const markForDeletion = (admin: pg.ClientBase, companyId: string, at = new Date()) =>
-  admin.query(`UPDATE "Company" SET "deletionRequestedAt" = $2, "catalogPublished" = false, "catalogSubdomain" = NULL WHERE id = $1`, [companyId, at]);

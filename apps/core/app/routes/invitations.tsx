@@ -10,7 +10,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { Button } from "@core/app/components/ui/button";
 import { companyPath, localizedPath } from "@core/app/locale";
-import { cameFromApp, fromInvitation } from "@core/app/auth-origin";
+import { cameFromApp, fromInvitation } from "@core/app/invitation-origin";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
 import { myInvitations } from "@core/src/features/team/composition";

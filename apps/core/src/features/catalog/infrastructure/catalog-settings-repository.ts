@@ -113,15 +113,3 @@ export async function savePublication(companyId: CompanyId, published: boolean):
     return unavailable("Unable to save catalog settings");
   }
 }
-
-/** The catalog goes offline and its subdomain is free for another business; inside the caller's transaction. */
-export async function removeCatalog(companyId: CompanyId): Promise<Result<null, PersistenceError>> {
-  try {
-    await prisma.company.updateMany({ where: { id: companyId }, data: { catalogPublished: false, catalogSubdomain: null } });
-    return ok(null);
-  } catch (cause) {
-    if (!isPersistenceFailure(cause)) throw cause;
-    log.error({ event: "unable_to_release_catalog", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_release_catalog");
-    return unavailable("Unable to release the catalog");
-  }
-}

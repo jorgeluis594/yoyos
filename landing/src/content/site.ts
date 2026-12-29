@@ -11,6 +11,7 @@ export const navLinks = [
 
 export const privacyContent = { title: "Política de privacidad" } as const;
 export const termsContent = { title: "Términos de uso" } as const;
+export const accountDeletionContent = { title: "Eliminar tu cuenta de Yoyos" } as const;
 
 export const ctaLabels = {
   whatsapp: "Escríbenos por WhatsApp",
@@ -65,6 +66,9 @@ const privacyDescription =
 const termsTitle = "Términos de uso | Yoyos";
 const termsDescription =
   "Condiciones de Yoyos: gratis hasta 50 pedidos al mes; al pasar de 50, S/ 50 al mes + IGV. Tu cuenta, uso aceptable, responsabilidad y contacto.";
+const accountDeletionTitle = "Eliminar tu cuenta | Yoyos";
+const accountDeletionDescription =
+  "Cómo pedir a Yoyos que elimine tu cuenta o tu negocio: qué indicar, cómo comprobamos tu identidad, qué se borra y en qué plazo.";
 const notFoundTitle = "Esta página no existe | Yoyos";
 const notFoundDescription = "Puede que el link esté mal escrito o que la página se haya movido.";
 
@@ -96,6 +100,16 @@ export const pageSeo = {
     socialTitle: termsTitle,
     twitterTitle: termsTitle,
     twitterDescription: termsDescription,
+    image: ogImage,
+    indexable: true,
+  },
+  accountDeletion: {
+    path: "/eliminar-cuenta",
+    title: accountDeletionTitle,
+    description: accountDeletionDescription,
+    socialTitle: accountDeletionTitle,
+    twitterTitle: accountDeletionTitle,
+    twitterDescription: accountDeletionDescription,
     image: ogImage,
     indexable: true,
   },

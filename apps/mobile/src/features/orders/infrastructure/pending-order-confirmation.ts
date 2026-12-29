@@ -175,18 +175,6 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
       }
       return outcome;
     }),
-    /** Deletes every sale kept for the company, readable or not. */
-    removeAll: (companyId: string) => exclusive(async (): StoreResult<void> => {
-      const index = await readIndex(companyId);
-      if (!index.success && index.error.code === "PENDING_STORAGE_UNAVAILABLE") return index;
-      // An unreadable index names no sale: it goes, and there is nothing else to find.
-      for (const id of index.success ? index.data : []) {
-        const removed = await remove(entryKey(companyId, id));
-        if (!removed.success) return removed;
-      }
-      const legacy = await remove(legacyKey(companyId));
-      return legacy.success ? remove(indexKey(companyId)) : legacy;
-    }),
     /** Drops unreadable sales so the readable ones can still be sent. */
     discard: (companyId: string) => exclusive(async (): StoreResult<void> => {
       const legacy = await get(legacyKey(companyId));

@@ -1,4 +1,4 @@
-import { createReaderStateStore, eraseReaderState, type SecureValueStorage } from "./reader-state-store";
+import { createReaderStateStore, type SecureValueStorage } from "./reader-state-store";
 
 function memoryStorage(): SecureValueStorage & { values: Map<string, string> } {
   const values = new Map<string, string>();
@@ -56,10 +56,4 @@ test("tells when the country could not be saved", async () => {
   const broken: SecureValueStorage = { ...memoryStorage(), setItemAsync: async () => { throw new Error("locked"); } };
   expect(await createReaderStateStore(broken).writeCountry("u1:c1", "PE")).toBe(false);
   expect(await createReaderStateStore(memoryStorage()).writeCountry("u1:c1", "PE")).toBe(true);
-});
-
-test("erasing an account's state tries both keys and reports a failure", async () => {
-  const deleteItemAsync = jest.fn(async (key: string) => { if (key.includes("last_received")) throw new Error("locked"); });
-  await expect(eraseReaderState({ deleteItemAsync }, "u1:c1")).rejects.toThrow();
-  expect(deleteItemAsync).toHaveBeenCalledTimes(2);
 });

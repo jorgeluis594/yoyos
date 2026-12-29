@@ -229,7 +229,7 @@ const flush = async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve
 
 test("the client exposes exactly the agreed methods: no list, no upload", () => {
   const client = createWhatsAppClient(() => fakeNative());
-  expect(Object.keys(client).sort()).toEqual(["addListener", "completeMessages", "connect", "deleteDownloadedImage", "deleteInboxEntries", "deleteLocalData", "disconnect", "downloadImage", "initialize", "logout", "newOutgoingMessage", "readInbox", "sendText", "supportsSending"]);
+  expect(Object.keys(client).sort()).toEqual(["addListener", "completeMessages", "connect", "deleteDownloadedImage", "deleteInboxEntries", "disconnect", "downloadImage", "initialize", "logout", "newOutgoingMessage", "readInbox", "sendText", "supportsSending"]);
 });
 
 test("readInbox maps each payload to its entry kind and an invalid payload to unreadable", async () => {
@@ -536,15 +536,4 @@ test("client parses a contactProfiles inbox entry", () => {
   expect(parseInboxEntry(6, entry([]))).toEqual({ sequence: 6, kind: "unreadable" });
   expect(parseInboxEntry(7, entry([{ chatId: "2@lid", username: "@carla" }]))).toEqual({ sequence: 7, kind: "unreadable" });
   expect(parseInboxEntry(8, entry([{ chatId: "2@lid", username: "carla rios" }]))).toEqual({ sequence: 8, kind: "unreadable" });
-});
-
-test("deleting the local data makes the next initialize reach native again, and is unavailable where the module cannot", async () => {
-  const native = fakeNative();
-  const deleteLocalData = jest.fn().mockResolvedValue({ success: true });
-  const client = createWhatsAppClient(() => ({ ...native, deleteLocalData }));
-  await client.initialize();
-  expect(await client.deleteLocalData()).toMatchObject({ success: true });
-  await client.initialize();
-  expect(native.initialize).toHaveBeenCalledTimes(2);
-  expect(await createWhatsAppClient(() => fakeNative()).deleteLocalData()).toMatchObject({ success: false, error: { code: "MODULE_UNAVAILABLE" } });
 });

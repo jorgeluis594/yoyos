@@ -24,7 +24,5 @@ export function createSelectedBranchStore(storage: Storage) {
     forget: async (account: string): Promise<void> => {
       await storage.deleteItemAsync(keyOf(account)).catch(() => undefined);
     },
-    /** As `forget`, but a failure is not hidden. */
-    erase: (account: string): Promise<void> => storage.deleteItemAsync(keyOf(account)),
   };
 }

@@ -1,0 +1,77 @@
+---
+import { siteConfig } from "@landing/src/config/site";
+import { legalOwner } from "@landing/src/content/legal-owner";
+
+const phone = siteConfig.phone.display;
+const email = legalOwner.privacyEmail;
+---
+
+{/* Public page of Google Play's account deletion URL (docs/landing.md, "Account deletion page"). It only informs. */}
+<p>
+  Puedes pedir a Yoyos que elimine tu cuenta, o tu negocio, con sus datos. Nadie lo borra desde la app ni desde la web:
+  nos escribes, comprobamos quién eres y lo hacemos nosotros. Es gratis y no necesitas tener la app instalada.
+</p>
+
+<h2>Cómo pedirlo</h2>
+<p>
+  Escríbenos a <a href={`mailto:${email}`}>{email}</a> o por WhatsApp al {phone} con el asunto o el mensaje
+  «Eliminar mi cuenta», e indica:
+</p>
+<ul>
+  <li>tu nombre;</li>
+  <li>el correo con el que inicias sesión en Yoyos;</li>
+  <li>el nombre de tu negocio;</li>
+  <li>si quieres eliminar solo tu cuenta o todo el negocio;</li>
+  <li>copia de tu DNI o documento equivalente.</li>
+</ul>
+
+<h2>Cómo comprobamos que eres tú</h2>
+<p>
+  Escríbenos desde el correo de tu cuenta. Si nos escribes por otro medio, te enviamos un mensaje a ese correo y debes
+  responderlo. Eliminar un negocio solo lo puede pedir una persona que lo administra. No borramos nada hasta comprobarlo.
+</p>
+
+<h2>Qué se elimina de un negocio</h2>
+<p>
+  Todo lo del negocio: las cuentas de quienes lo administran y de su equipo, los chats, las fotos, los compradores, los
+  productos y el stock, los pedidos, los pagos, la caja, las boletas y facturas y el catálogo en línea. Avisa antes a tu
+  equipo. La SUNAT puede pedirte tus boletas y facturas: descárgalas antes desde la web, en cada pedido.
+</p>
+
+<h2>Qué se elimina de un vendedor o de otra persona del equipo</h2>
+<p>
+  Tu acceso, tu nombre, tu correo, tu contraseña, tus sesiones, los avisos de tu teléfono y los asistentes de IA que
+  conectaste. Los pedidos, los montos y lo demás que registraste se quedan en la tienda, sin tu nombre.
+</p>
+<p>Si eres la única persona que administra el negocio, eliminar tu cuenta elimina todo el negocio.</p>
+
+<h2>Qué no se elimina</h2>
+<ul>
+  <li>las copias de las boletas y facturas que tienen la SUNAT y el proveedor de facturación, según sus reglas;</li>
+  <li>los mensajes en WhatsApp y los videos en TikTok, que siguen en esas cuentas;</li>
+  <li>lo que la app guardó en un teléfono: se quita al desinstalarla;</li>
+  <li>
+    tu registro como cliente de Yoyos y las conversaciones de venta contigo, salvo que también nos pidas borrarlos.
+  </li>
+</ul>
+
+<h2>Plazo</h2>
+<p>
+  Respondemos tu pedido en un máximo de 10 días hábiles desde el día siguiente a que lo recibimos. Comprobada tu
+  identidad, eliminamos los datos del sistema, y no se pueden recuperar. Las copias de seguridad de la base de datos
+  pueden conservarlos por más tiempo.
+</p>
+<p>Más detalle en la <a href="/privacidad">Política de privacidad</a>.</p>
+
+<style>
+  h2 {
+    margin-block: var(--space-12) var(--space-4);
+  }
+  p,
+  ul {
+    margin-block: 0 var(--space-4);
+  }
+  ul {
+    padding-inline-start: var(--space-6);
+  }
+</style>

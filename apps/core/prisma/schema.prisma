@@ -169,7 +169,6 @@ model Company {
   id                         String                      @id @db.Uuid
   name                       String
   country                    String
-  deletionRequestedAt        DateTime?                   @db.Timestamptz(3)
   users                      User[]
   images                     Image[]
   contacts                   Contact[]
@@ -247,8 +246,6 @@ model Company {
   unrecognizedPendings       UnrecognizedPending[]
   pendingResolutions         PendingResolution[]
   branchLabelPrinters        BranchLabelPrinter[]
-  // Built in SQL with WHERE deletionRequestedAt IS NOT NULL; Prisma cannot declare the WHERE, so it is a plain index here.
-  @@index([deletionRequestedAt])
 }
 
 model DeliveryZone {

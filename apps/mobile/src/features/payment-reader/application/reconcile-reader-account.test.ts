@@ -56,9 +56,3 @@ test("discards the queue and leaves the reader off when another account's sessio
   expect(readerIntent(native.state.configuration, "user-3:company-3")).toBe("never");
   expect(drain).not.toHaveBeenCalled();
 });
-
-test("reports a queue that could not be cleared on sign-out", async () => {
-  const { dependencies, native } = setup();
-  const failing = { ...native.reader, clear: async () => ({ success: false as const, error: { code: "NATIVE_CALL_FAILED" as const, message: "no" } }) };
-  expect(await releaseReaderOnSignOut({ ...dependencies, native: failing })).toMatchObject({ success: false, error: { message: "no" } });
-});

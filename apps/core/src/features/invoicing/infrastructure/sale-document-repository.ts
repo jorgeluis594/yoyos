@@ -163,14 +163,3 @@ async function findOrderDocumentsCard(orderId: OrderId): Promise<Result<OrderDoc
 
 export const saleDocumentRepository: Pick<SaleDocumentStoreOps, "findTaxSubmission" | "insertQueuedTaxSubmission" | "findOrderTaxDocumentId" | "saveTaxSubmissionOutcome"> & { findOrderDocumentsCard: typeof findOrderDocumentsCard } =
   { findTaxSubmission, insertQueuedTaxSubmission, findOrderTaxDocumentId, saveTaxSubmissionOutcome, findOrderDocumentsCard };
-
-/** How many boletas and facturas the company has, and how many the tax authority has not confirmed. */
-export async function countTaxSubmissions(companyId: string): Promise<Result<Readonly<{ any: boolean; unconfirmed: number }>, PersistenceUnavailable>> {
-  try {
-    const [total, unconfirmed] = await Promise.all([
-      prisma.taxSubmission.count({ where: { companyId } }),
-      prisma.taxSubmission.count({ where: { companyId, status: { in: ["queued", "unconfirmed"] } } }),
-    ]);
-    return ok({ any: total > 0, unconfirmed });
-  } catch (cause) { return failure("count_tax_submissions", companyId, cause); }
-}
