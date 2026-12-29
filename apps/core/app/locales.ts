@@ -13,6 +13,7 @@ import { deliveryZonesTextsEs, deliveryZonesTextsPt, deliverySettingsTextsEs, de
 import { agencyListTextsEs, agencyListTextsPt, dispatchDayTextsEs, dispatchDayTextsPt } from "@core/app/components/delivery-choice-texts";
 import { checkoutDeliveryTextsEs, checkoutDeliveryTextsPt } from "@core/app/checkout-delivery-texts";
 import { orderDeliveryTextsEs, orderDeliveryTextsPt } from "@core/src/features/orders/presentation/order-delivery-texts";
+import { companyDeletionAlertTextsEs, companyDeletionAlertTextsPt } from "@core/src/features/account-deletion/presentation/overdue-deletion-texts";
 
 const es = {
   accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
@@ -205,6 +206,7 @@ const es = {
   ...storefrontTextsEs,
   invoicingSettings: invoicingTextsEs,
   taxDocumentProblems: taxDocumentProblemTextsEs,
+  companyDeletionAlert: companyDeletionAlertTextsEs,
   taxSubmissionLock: taxSubmissionLockTextsEs,
   saleDocument: saleDocumentTextsEs,
   orderSaved: orderSavedTextsEs,
@@ -1119,6 +1121,7 @@ const pt = {
   ...storefrontTextsPt,
   invoicingSettings: invoicingTextsPt,
   taxDocumentProblems: taxDocumentProblemTextsPt,
+  companyDeletionAlert: companyDeletionAlertTextsPt,
   taxSubmissionLock: taxSubmissionLockTextsPt,
   saleDocument: saleDocumentTextsPt,
   orderSaved: orderSavedTextsPt,

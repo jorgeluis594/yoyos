@@ -6,6 +6,10 @@ import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastru
 
 const storage = r2ImageStorageFromEnvironment();
 
+/** Deleting a file that does not exist succeeds. */
+export const deleteImageFile = (storageKey: string) => storage.delete(storageKey);
+export { companyImages } from "@core/src/shared/images/infrastructure/image-repository";
+
 export async function findAvailablePublicImage(id: string) {
   const found = await imageRepository.find(id);
   return found.success ? { success: true as const, data: found.data?.id ?? null } : found;
