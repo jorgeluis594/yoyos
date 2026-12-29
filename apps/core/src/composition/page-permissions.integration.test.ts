@@ -60,7 +60,7 @@ const resources: Readonly<Record<string, PagePermissions>> = {
   "routes/order-ticket.ts": read("orders.view"),
 };
 /** Private pages that resolve the session themselves and answer a refusal their own way, covered by their own tests. */
-const selfGuarded = ["routes/social-account-callback.ts", "routes/assistant-authorize.tsx"];
+const selfGuarded = ["routes/social-account-callback.ts", "routes/assistant-authorize.tsx", "routes/delete-account.tsx"];
 
 type PageModule = Readonly<{ loader?: (args: never) => unknown; action?: (args: never) => unknown; middleware?: unknown }>;
 const load = (file: string): Promise<PageModule> => import(/* @vite-ignore */ `../../app/${file}`);

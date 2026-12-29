@@ -163,6 +163,7 @@ test.each(['es', 'pt-BR'] as const)('shows each notice only when it applies, in 
   await screen.findByRole('button', { name: pt ? 'Excluir conta e negócio' : 'Eliminar cuenta y negocio' });
   expect(screen.getByText(new RegExp(pt ? '30 dias' : '30 días'))).toBeTruthy();
   expect(screen.queryByText(new RegExp('boleta'))).toBeNull();
+  expect(screen.queryByText(new RegExp('administracion@yoyos.lat'))).toBeNull();
   alone.unmount();
 
   preview = { ...business, otherPeople: true, taxDocuments: { any: true, unconfirmed: 2 } };
@@ -170,6 +171,8 @@ test.each(['es', 'pt-BR'] as const)('shows each notice only when it applies, in 
   await screen.findByText(new RegExp(pt ? '^2 boletas ou facturas ainda' : '^2 boletas o facturas todavía'));
   expect(screen.getByText(new RegExp(pt ? 'contas da sua equipe' : 'cuentas de tu equipo'))).toBeTruthy();
   expect(screen.getByText(new RegExp('SUNAT'))).toBeTruthy();
+  // «Escríbenos» comes with where to write.
+  expect(screen.getByText(pt ? 'Nosso e-mail: administracion@yoyos.lat' : 'Nuestro correo: administracion@yoyos.lat')).toBeTruthy();
 });
 
 test('warns about unsent sales, with another text for a deactivated person', async () => {

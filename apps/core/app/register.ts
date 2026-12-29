@@ -2,7 +2,7 @@ import { register } from "@core/src/features/users/application/register";
 import { createCompanyAdapter, createRegisterAccountAdapter } from "@core/src/features/users/infrastructure/register-adapters";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { localizedPath } from "@core/app/locale";
-import { keepingOrigin } from "@core/app/invitation-origin";
+import { keepingOrigin } from "@core/app/auth-origin";
 
 const registerAccountFrom = (search: string) => createRegisterAccountAdapter((account) => authClient.signUp.email({ ...account,
   callbackURL: `${window.location.origin}${localizedPath(window.location.pathname, keepingOrigin("/account-verified", search))}` }));

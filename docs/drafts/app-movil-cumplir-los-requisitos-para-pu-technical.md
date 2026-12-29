@@ -373,7 +373,7 @@ All tables are in one database, so there is no compensation. The transaction use
 | Confirming twice | The second has no session: `401`, and the check says that it does not exist. If it had passed the session check, `410` |
 | A sale of the person in flight | It holds a key-share lock on their row, so one waits for the other; the sale is recorded and shows «Cuenta eliminada» |
 
-**Accepted limit:** a sale with a manual discount that read the person's name before the deletion and is written right after it keeps that name in that one discount.
+**Accepted limit:** a sale with a manual discount that read the person's name before the deletion and is written right after it keeps that name in that one discount. The same holds for a register closing that read the names before the deletion and is saved right after it: that one summary keeps the name. Extended to closings by the coordinator during implementation: the window is one transaction, and locking open shifts would make deletions compete with sales.
 
 ## 12. Code organization
 
