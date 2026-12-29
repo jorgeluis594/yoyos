@@ -6,6 +6,7 @@ import { ThemedText } from '@mobile/components/themed-text';
 import { Button } from '@mobile/components/ui/button';
 import { FieldError } from '@mobile/components/ui/field';
 import { useTheme } from '@mobile/hooks/use-theme';
+import { AccountOptions } from '@mobile/features/account-deletion/ui-composition';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
 
 /** A deactivated person sees no menu and no data of the business, except their own unsent sales. */
@@ -28,14 +29,17 @@ export function AccessDeactivatedScreen({ companyName, unsentSales }: Readonly<{
     if (!result.success) setFailure(result.error.code === 'NETWORK_ERROR' ? 'networkError' : 'operationError');
   };
 
-  return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><ScrollView contentContainerStyle={styles.content}>
+  const person = access.state.status === 'deactivated' ? { userId: access.state.user.id, companyId: access.state.company.id, deactivated: true } : null;
+
+  return <AccountOptions person={person}>{(options) => <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><ScrollView contentContainerStyle={styles.content}>
     <ThemedText type="subtitle" accessibilityRole="header">{t('accessDeactivatedTitle', { store: companyName })}</ThemedText>
     <ThemedText themeColor="textSecondary">{t('accessDeactivatedHint')}</ThemedText>
     {unsentSales(attempt)}
     {failure ? <FieldError>{t(failure)}</FieldError> : null}
     <Button disabled={retrying} onPress={() => void retry()}>{retrying ? t('accessDeactivatedRetrying') : t('accessDeactivatedRetry')}</Button>
     <Button variant="ghost" onPress={() => void access.signOut()}>{t('signOut')}</Button>
-  </ScrollView></SafeAreaView>;
+    {options}
+  </ScrollView></SafeAreaView>}</AccountOptions>;
 }
 
 const styles = StyleSheet.create({

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -17,7 +17,11 @@ type Invitation = AccountInvitationsResponse['invitations'][number];
 type Load = Readonly<{ status: 'checking' }> | Readonly<{ status: 'failed' }> | Readonly<{ status: 'read'; invitations: readonly Invitation[] }>;
 
 /** What a verified account without a company sees first: its invitations, so it does not create a company by mistake. */
-export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => void }) {
+export function InvitationsScreen({ onCreateCompany, options }: {
+  onCreateCompany: () => void;
+  /** What goes under **Cerrar sesión**. */
+  options?: ReactNode;
+}) {
   const { t } = useTranslation();
   const theme = useTheme();
   const toast = useToast();
@@ -91,6 +95,7 @@ export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => 
       {error ? <FieldError>{error}</FieldError> : null}
       {load.status === 'read' ? <Button variant="secondary" disabled={busy} onPress={onCreateCompany}>{t('invitationCreateOwn')}</Button> : null}
       <Button variant="ghost" disabled={busy} onPress={() => void signOut()}>{t('signOut')}</Button>
+      {options}
     </ScrollView>
   </SafeAreaView>;
 }
