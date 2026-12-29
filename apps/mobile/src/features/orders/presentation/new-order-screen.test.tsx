@@ -2,12 +2,14 @@ import { SymbolView } from "expo-symbols";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
-import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
+import { titleCase, type District } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
 import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
 import { branchOf, gamarra, refreshPlaces, remembered, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
 import { loadedChoices, resetPaymentChoices, transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
+const { getDistrict, getProvinces, departments, provinceLabel } = peruPlaces;
 
 const mockId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const mockReplace = jest.fn();

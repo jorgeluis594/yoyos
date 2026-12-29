@@ -38,7 +38,7 @@ test("rejects manual charge and forged snapshot claims on rated creation", async
   const create = vi.spyOn(composition, "createConfiguredOrder");
   for (const body of [{ ...input, companyId: "forged" }, { ...input, delivery: { ...input.delivery, obsoleteCharge: false } },
     { ...input, delivery: { ...input.delivery, delivery: { ...input.delivery.delivery, recordedBy: { kind: "buyer" } } } },
-    { ...input, delivery: { ...input.delivery, delivery: { ...input.delivery.delivery, destination: { ...input.delivery.delivery.destination, districtCode: "999999" } } } }]) {
+    { ...input, delivery: { ...input.delivery, delivery: { ...input.delivery.delivery, destination: { ...input.delivery.delivery.destination, districtCode: "1501" } } } }]) {
     expect(await save(body)).toMatchObject({ code: "INVALID_ORDER" });
   }
   expect(create).not.toHaveBeenCalled();
@@ -87,7 +87,7 @@ test("loads Nueva venta without searching the catalog", async () => {
   const loaded = await loader({ context, request: new Request("http://localhost/es-PE/orders/new?search=cuaderno") } as never);
   expect(search).not.toHaveBeenCalled();
   expect(settings).toHaveBeenCalledOnce();
-  expect(loaded).toEqual({ base: "/es-PE/orders", orderId: expect.stringMatching(/^[0-9a-f-]{36}$/), currency: "PEN", settings: null, discountLimit: { kind: "unlimited" }, canConfigure: true, canCreateProducts: true, saleBranch: { kind: "off" } });
+  expect(loaded).toEqual({ base: "/es-PE/orders", orderId: expect.stringMatching(/^[0-9a-f-]{36}$/), currency: "PEN", country: "PE", settings: null, discountLimit: { kind: "unlimited" }, canConfigure: true, canCreateProducts: true, saleBranch: { kind: "off" } });
   expect(loaded).not.toHaveProperty("products");
 });
 

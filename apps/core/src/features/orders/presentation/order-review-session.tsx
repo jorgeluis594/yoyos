@@ -14,7 +14,6 @@ import { OrderReviewDialog, type ReviewDialogResult, type ReviewOrigin } from "@
 import { defaultRetryDelaysMs, reviewPath, undoMessageMutation, undoRefused } from "@core/src/features/orders/presentation/order-review-client";
 import { countsText, meanwhileText, reasonText, rowTime, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
-import { locationCurrency } from "@shared/locations";
 
 /** What the route gives the view for the seller's review of a chat order. */
 export type ReviewViewProps = Readonly<{
@@ -51,7 +50,8 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
   // A new sale has no order and no review: nothing below runs without both.
   const props = savedOrder ? given : undefined;
   const order = savedOrder;
-  const currency = savedOrder?.total.currency ?? locationCurrency;
+  // Read only while reviewing a saved order.
+  const currency = savedOrder?.total.currency ?? "";
   const [opened, setOpened] = useState<Opened | null>(null);
   // Set by a confirmation: the link stays visible until the seller takes it or opens another review, even if the route reload brings changes that arrived meanwhile.
   const [revealed, setRevealed] = useState(false);

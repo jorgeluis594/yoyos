@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { walletProviderFitsMethod, walletProviderSchema, type WalletProvider } from "@shared/wallet-providers";
-import { getDistrict, locationCurrency } from "@shared/locations";
 import { currencies } from "@shared/money";
 import { add, multiply, subtract, type Money } from "@shared/money";
 import { checkPaymentAmount } from "@shared/orders-payment";
@@ -84,7 +83,8 @@ type DraftOptions = Readonly<{ orderDiscount?: ManualDiscountInput;
 const identity = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("absent") }),
   z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: z.string().trim().min(1) })]);
 const recipient = z.strictObject({ name: z.string().trim().min(1), phone: z.string().trim().min(1), identity });
-const districtCode = z.string().refine(code => !!getDistrict(code));
+// The shape of a district code. Whether the district exists depends on the company's country: the quotation and core decide it.
+const districtCode = z.string().regex(/^\d{6}$/);
 export const ratedDeliveryAssignmentSchema = z.strictObject({
   // null: the seller saw a rate without price (paid at destination); it adds nothing to the total.
   expectedPrice: z.strictObject({ amount: z.number().finite().nonnegative().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) }).nullable(),
@@ -95,7 +95,7 @@ export const ratedDeliveryAssignmentSchema = z.strictObject({
     }) }),
     z.strictObject({ method: z.literal("agency"), recipient: recipient.extend({ identity: identity.options[1] }), rateId: z.uuid(), districtCode, agencyId: z.uuid() }),
   ]),
-}).refine(value => value.delivery.method === "store" ? value.expectedPrice?.amount === 0 : value.expectedPrice === null || value.expectedPrice.currency === locationCurrency);
+}).refine(value => value.delivery.method !== "store" || value.expectedPrice?.amount === 0);
 export type RatedDeliveryAssignment = z.infer<typeof ratedDeliveryAssignmentSchema>;
 const draftAmount = z.strictObject({ amount: z.number().finite().positive().refine(value => /^\d+(?:\.\d{1,2})?$/.test(String(value))), currency: z.enum(currencies) });
 const submissionPayment = z.union([

@@ -5,6 +5,7 @@ import { bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { privateUserContext } from "@core/app/private-user-context";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
+import { CountryPlaces } from "@core/app/components/places";
 import { previewHome } from "@core/app/storefront/preview-home";
 import { storefrontLayouts } from "@core/app/storefront/layouts";
 import type { StorePreviewMessage } from "@core/app/components/store-preview/store-preview-schemas";
@@ -28,11 +29,11 @@ export async function loader({ context }: LoaderFunctionArgs) {
     throw new Response("Preview unavailable", { status: 503, headers: headers() });
   }
   bindRequestOperation({ outcome: "rendered" });
-  return preview.data;
+  return { ...preview.data, country: company.country };
 }
 
 export default function StoreAppearancePreview() {
-  const { companyName, paymentMethods } = useLoaderData<typeof loader>();
+  const { companyName, paymentMethods, country } = useLoaderData<typeof loader>();
   const [draft, setDraft] = useState<StorePreviewMessage | null>(null);
 
   useEffect(() => {
@@ -46,7 +47,7 @@ export default function StoreAppearancePreview() {
   // The frame paints only the draft the editor sends, so the page stays blank until the first message.
   if (!draft) return null;
   if (draft.surface === "catalog") return <CatalogPreview companyName={companyName} draft={draft} />;
-  return <CheckoutPreviewPage companyName={companyName} appearance={draft.appearance} state={draft.state} paymentMethods={paymentMethods} />;
+  return <CountryPlaces country={country}><CheckoutPreviewPage companyName={companyName} appearance={draft.appearance} state={draft.state} paymentMethods={paymentMethods} /></CountryPlaces>;
 }
 
 /** The home layout of the draft theme in its preview view, inside the inert wrapper: hidden from screen readers because the editor announces the label of the view. */

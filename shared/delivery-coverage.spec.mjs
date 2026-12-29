@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import { courierCoverage } from "@shared/delivery-coverage";
-import { canonicalArea, getProvinces, getDistricts, keepCoveredPlace, offeredDepartments, offeredDistricts,
-  offeredProvinces, departments, settleLocation } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
+
+const { canonicalArea, getProvinces, getDistricts, keepCoveredPlace, offeredDepartments, offeredDistricts,
+  offeredProvinces, departments, settleLocation } = peruPlaces;
 
 const home = (enabled = true) => ({ enabled, method: "home" });
 const agencyOption = (courierId, enabled = true) => ({ enabled, method: "agency", courierId });
@@ -17,30 +19,30 @@ test("home coverage is the union of enabled zones with an enabled home option an
     zone({ departmentCodes: ["08"] }, [home()], false),
     zone({ districtCodes: ["210101"] }, [agencyOption("a")]),
   ];
-  expect(courierCoverage({ zones, couriers: couriers(["a", "21"]) }).home).toEqual(area([], ["1501"], []));
-  expect(courierCoverage({ zones: zones.slice(2), couriers: [] }).home).toBeNull();
+  expect(courierCoverage({ zones, couriers: couriers(["a", "21"]) }, peruPlaces).home).toEqual(area([], ["1501"], []));
+  expect(courierCoverage({ zones: zones.slice(2), couriers: [] }, peruPlaces).home).toBeNull();
 });
 
 test("agency coverage of a zone over Arequipa, Cusco and Puno with agencies only in Arequipa is Arequipa", () => {
   const zones = [zone({ departmentCodes: ["04", "08", "21"] }, [agencyOption("a")])];
-  expect(courierCoverage({ zones, couriers: couriers(["a", "04"]) })).toEqual({ home: null, agency: area(["04"]) });
+  expect(courierCoverage({ zones, couriers: couriers(["a", "04"]) }, peruPlaces)).toEqual({ home: null, agency: area(["04"]) });
 });
 
 test("agency coverage of a whole department offers every province of the department", () => {
   const zones = [zone({ departmentCodes: ["04"] }, [agencyOption("a")])];
-  const { agency } = courierCoverage({ zones, couriers: couriers(["a", "04"]) });
+  const { agency } = courierCoverage({ zones, couriers: couriers(["a", "04"]) }, peruPlaces);
   expect(offeredProvinces(agency, "04")).toEqual(getProvinces("04"));
 });
 
 test("an agency option without courier or whose courier has no agencies gives no coverage", () => {
   const zones = [zone({ departmentCodes: ["04"] }, [agencyOption("a"), agencyOption(null), agencyOption("b", false)])];
-  expect(courierCoverage({ zones, couriers: couriers(["b", "04"]) }).agency).toBeNull();
-  expect(courierCoverage({ zones: [zone({ departmentCodes: ["08"] }, [agencyOption("a")])], couriers: couriers(["a", "04"]) }).agency).toBeNull();
+  expect(courierCoverage({ zones, couriers: couriers(["b", "04"]) }, peruPlaces).agency).toBeNull();
+  expect(courierCoverage({ zones: [zone({ departmentCodes: ["08"] }, [agencyOption("a")])], couriers: couriers(["a", "04"]) }, peruPlaces).agency).toBeNull();
 });
 
 test("a store covering all of Peru for home returns 25 department codes and no expanded districts", () => {
   const zones = [zone({ departmentCodes: departments.map(department => department.code) }, [home()])];
-  const { home: coverage } = courierCoverage({ zones, couriers: [] });
+  const { home: coverage } = courierCoverage({ zones, couriers: [] }, peruPlaces);
   expect(coverage.departmentCodes).toHaveLength(25);
   expect(coverage.provinceCodes).toEqual([]);
   expect(coverage.districtCodes).toEqual([]);
@@ -48,7 +50,7 @@ test("a store covering all of Peru for home returns 25 department codes and no e
 
 test("a zone with several qualifying options counts once per method and agency options of a zone add their departments together", () => {
   const zones = [zone({ departmentCodes: ["04", "08", "15"] }, [home(), home(), agencyOption("a"), agencyOption("b")])];
-  const result = courierCoverage({ zones, couriers: couriers(["a", "04"], ["b", "08"]) });
+  const result = courierCoverage({ zones, couriers: couriers(["a", "04"], ["b", "08"]) }, peruPlaces);
   expect(result.agency).toEqual(area(["04", "08"]));
   expect(result.home).toEqual(area(["04", "08", "15"]));
 });
@@ -71,7 +73,7 @@ function coverageInput(districts) {
 function minimumMilliseconds(input) {
   const run = () => {
     const start = performance.now();
-    const result = courierCoverage(input);
+    const result = courierCoverage(input, peruPlaces);
     walkOffered(result.home);
     walkOffered(result.agency);
     keepCoveredPlace(result.home, { kind: "district", code: "150122" });
@@ -88,25 +90,25 @@ function minimumMilliseconds(input) {
 test("coverage of 1892 single-district zones with two home options and one agency option each, and the offered lists over it, grow linearly: 8x the zones cost under 24x the time as the minimum of 5 warmed runs", () => {
   const oneRound = coverageInput(allDistricts);
   const eightRounds = coverageInput(Array.from({ length: 8 }, () => allDistricts).flat());
-  const result = courierCoverage(oneRound);
+  const result = courierCoverage(oneRound, peruPlaces);
   expect(result.home.districtCodes).toHaveLength(1892);
   expect(result.agency.districtCodes).toHaveLength(1892);
   expect(minimumMilliseconds(eightRounds) / minimumMilliseconds(oneRound)).toBeLessThan(24);
 });
 
 test("canonical coverage output never needs a cast: it is already canonical", () => {
-  const { home: coverage } = courierCoverage({ zones: [zone({ departmentCodes: ["04"], provinceCodes: ["0401"], districtCodes: ["040103"] }, [home()])], couriers: [] });
+  const { home: coverage } = courierCoverage({ zones: [zone({ departmentCodes: ["04"], provinceCodes: ["0401"], districtCodes: ["040103"] }, [home()])], couriers: [] }, peruPlaces);
   expect(coverage).toEqual(canonicalArea(coverage));
   expect(coverage).toEqual(area(["04"]));
 });
 
 test("agency coverage is the zone within the departments of the option's courier", () => {
   const known = couriers(["shalom", "04", "15"], ["olva", "08"]);
-  const covered = (options) => courierCoverage({ zones: [zone({ departmentCodes: ["04", "08", "21"] }, options)], couriers: known }).agency;
+  const covered = (options) => courierCoverage({ zones: [zone({ departmentCodes: ["04", "08", "21"] }, options)], couriers: known }, peruPlaces).agency;
   expect(covered([agencyOption("shalom")])).toEqual(area(["04"]));
   expect(covered([agencyOption("shalom"), agencyOption("olva")])).toEqual(area(["04", "08"]));
   // A courier without active agencies, no courier and a turned-off option cover nothing.
   expect(covered([agencyOption("retired"), agencyOption(null), agencyOption("shalom", false)])).toBeNull();
-  expect(courierCoverage({ zones: [zone({ districtCodes: ["150122"] }, [home(), agencyOption("olva")])], couriers: known }))
+  expect(courierCoverage({ zones: [zone({ districtCodes: ["150122"] }, [home(), agencyOption("olva")])], couriers: known }, peruPlaces))
     .toEqual({ home: area([], [], ["150122"]), agency: null });
 });

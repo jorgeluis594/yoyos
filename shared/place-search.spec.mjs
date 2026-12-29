@@ -1,8 +1,10 @@
 import { expect, test } from "vitest";
-import { getDepartment, getDistricts, getProvince, getProvinces, departments } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
 import { searchPlaces } from "@shared/place-search";
 
-const codes = (query) => searchPlaces(query, 6).map(area => area.code);
+const { getDepartment, getDistricts, getProvince, getProvinces, departments } = peruPlaces;
+
+const codes = (query) => searchPlaces(peruPlaces, query, 6).map(area => area.code);
 const provinceName = (province) => province.code === "1501" ? "Lima" : province.name;
 
 test("every place of the catalog appears among six results by its name and the place it belongs to", () => {

@@ -2,7 +2,7 @@ import type { DispatchWeekday, TransitDays } from "@shared/dispatch-days";
 import type { CreateDeliveryOptionRequest, DeliveryOptionsApiError, DeliveryOptionsResponse, DeliverySettingsResponse, SaveDeliveryOptionRequest,
   SaveDeliverySettingsRequest, SaveDeliveryZoneRequest, ZoneOptionContract, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
 import { courierCoverage } from "@shared/delivery-coverage";
-import { parseAreaSelection, type AreaSelection } from "@shared/locations";
+import type { AreaSelection, Locations } from "@shared/locations";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 export type DeliverySettingsError = Readonly<{
@@ -39,8 +39,8 @@ export const saveIsInDoubt = (error: DeliverySettingsError) =>
   ["NETWORK_ERROR", "SERVER_ERROR", "INVALID_RESPONSE", "SERVICE_UNAVAILABLE", "RATE_LIMITED", "OPERATION_CANCELLED", "API_ERROR"].includes(error.code);
 
 /** A method that is on and covers no place cannot be quoted. */
-export function coverageWarnings(options: Pick<DeliveryOptionsResponse, "zones" | "couriers">, switches: Readonly<{ home: boolean; agency: boolean }>) {
-  const coverage = courierCoverage({ zones: options.zones, couriers: options.couriers.filter(courier => courier.selectable) });
+export function coverageWarnings(options: Pick<DeliveryOptionsResponse, "zones" | "couriers">, switches: Readonly<{ home: boolean; agency: boolean }>, locations: Locations) {
+  const coverage = courierCoverage({ zones: options.zones, couriers: options.couriers.filter(courier => courier.selectable) }, locations);
   return { home: switches.home && coverage.home === null, agency: switches.agency && coverage.agency === null };
 }
 
@@ -119,8 +119,8 @@ export type ZoneDraft = Readonly<{ name: string; enabled: boolean; places: AreaS
 export type ZoneInput = Omit<SaveDeliveryZoneRequest, "expectedVersion">;
 export type ZoneErrors = Readonly<{ name?: "nameRequired"; places?: "placesRequired" }>;
 
-export function zoneDraft(zone: ZoneWithOptionsContract | null): ZoneDraft {
-  const places = zone ? parseAreaSelection(zone) : null;
+export function zoneDraft(zone: ZoneWithOptionsContract | null, locations: Locations): ZoneDraft {
+  const places = zone ? locations.parseAreaSelection(zone) : null;
   return { name: zone?.name ?? "", enabled: zone?.enabled ?? true, places: places?.success ? places.data : { departmentCodes: [], provinceCodes: [], districtCodes: [] } };
 }
 

@@ -1,3 +1,4 @@
+import { CountryPlaces } from "@core/app/components/places";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createMemoryRouter, RouterProvider, type LoaderFunctionArgs } from "react-router";
@@ -36,9 +37,9 @@ const order = (patch: Record<string, unknown> = {}) => ({ id: "00000000-0000-400
   total: { amount: 65, currency: "PEN" }, balanceDue: { amount: 65, currency: "PEN" }, ...patch });
 
 function html(i18n: Awaited<ReturnType<typeof i18nFor>>, customer: object, orders: object) {
-  const data = { customer: { id, ...base, ...customer }, orders, base: "/es-PE/orders", today: "2026-12-12" };
+  const data = { customer: { id, ...base, ...customer }, orders, base: "/es-PE/orders", today: "2026-12-12", country: "PE" };
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(CustomerDetail, { data: data as never }) }]);
-  try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
+  try { return renderToStaticMarkup(createElement(CountryPlaces, { country: "PE" } as { country: string; children: null }, createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
   finally { router.dispose(); }
 }
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");

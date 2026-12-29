@@ -32,7 +32,8 @@ import { pickupOf, pickupStore, useInstantDeliverySettings, useZoneOptionSaves, 
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
-import { isLocationCountry } from "@shared/locations";
+import { locationsFor } from "@shared/countries/locations";
+import { CountryPlaces, usePlaces } from "@core/app/components/places";
 
 export async function loader({ context }: LoaderFunctionArgs) {
   requirePagePermission(context, "settings.manage");
@@ -42,8 +43,9 @@ export async function loader({ context }: LoaderFunctionArgs) {
   if (!result.success) throw new Response("Unable to load delivery settings", { status: result.error.code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500 });
   const sender = await dispatchSender.get(access.company.id);
   if (!sender.success) throw new Response("Unable to load dispatch sender", { status: sender.error.code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500 });
-  const settings = { ...toDeliverySettingsResponse(result.data), sender: dispatchSenderResponseSchema.parse(sender.data), companyName: access.company.name };
-  if (!isLocationCountry(access.company.country)) return { ...settings, options: null };
+  const settings = { ...toDeliverySettingsResponse(result.data), sender: dispatchSenderResponseSchema.parse(sender.data), companyName: access.company.name,
+    country: access.company.country };
+  if (!locationsFor(access.company.country)) return { ...settings, options: null };
   const options = await deliveryOptions.read(actor);
   if (!options.success) throw new Response("Unable to load delivery zones", { status: 503 });
   return { ...settings, options: toDeliveryOptionsResponse(options.data) };
@@ -84,7 +86,7 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { ac
 }
 
 const pickupMaxLength = { name: 120, address: 500, instructions: 1000 } as const;
-type LoadedSettings = DeliverySettingsResponse & { sender: DispatchSenderResponse; companyName: string; options: DeliveryOptionsResponse | null };
+type LoadedSettings = DeliverySettingsResponse & { sender: DispatchSenderResponse; companyName: string; country: string; options: DeliveryOptionsResponse | null };
 
 /** The one editor open at a time. `key` tells a late answer whether its editor is still the open one. */
 type Editor = Readonly<{ key: number }> & (Readonly<{ kind: "pickup"; activating: boolean }> | ZonesEditing);
@@ -189,7 +191,7 @@ function SettingsForm({ loaded }: { loaded: LoadedSettings }) {
   const editing = useEditor(dismiss, saves.status.kind === "saving" || rows.store.kind === "saving");
   const { editor } = editing;
   const [toast, setToast] = useState<Readonly<{ id: number; text: string }> | null>(null);
-  const coverage = useZonesCoverage(saves.options?.zones ?? null, saves.options?.couriers ?? null);
+  const coverage = useZonesCoverage(saves.options?.zones ?? null, saves.options?.couriers ?? null, usePlaces());
   const warnings = coverageWarnings(coverage, { home: settings.home.enabled, agency: settings.agency.enabled });
   const point = settings.store.pickupPoint;
 
@@ -304,7 +306,7 @@ export default function DeliverySettings() {
   const settings = useLoaderData<typeof loader>();
   return <PageContainer width="form" className="flex flex-col gap-6"><PageHeader><PageHeader.Heading>
     <PageHeader.Title>{t("deliverySettings.title")}</PageHeader.Title><PageHeader.Description>{t("deliverySettings.description")}</PageHeader.Description>
-  </PageHeader.Heading></PageHeader><SettingsForm loaded={settings} /></PageContainer>;
+  </PageHeader.Heading></PageHeader><CountryPlaces country={settings.country}><SettingsForm loaded={settings} /></CountryPlaces></PageContainer>;
 }
 
 export function ErrorBoundary() {

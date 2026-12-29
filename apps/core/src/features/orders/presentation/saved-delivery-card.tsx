@@ -5,7 +5,8 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { salesTimeZone as timeZone } from "@shared/orders-date";
-import { getDistrict, titleCase } from "@shared/locations";
+import { titleCase } from "@shared/locations";
+import { usePlaces } from "@core/app/components/places";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
@@ -49,6 +50,7 @@ type Row = Readonly<{ label: string; labelDetail?: ReactNode; value: ReactNode; 
 /** The summary rows of the delivery as the page holds it: the saved one, or the seller's edit once closed with **Listo**. */
 function useSummaryRows(state: OrderViewState, settings: DeliverySettingsResponse | null): readonly Row[] {
   const { t, i18n } = useTranslation();
+  const locations = usePlaces();
   const order = state.loaded?.order ?? null;
   const { delivery } = state.draft;
   const { fields, tab, day } = delivery;
@@ -60,8 +62,8 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   if (tab === "none") return dispatch;
   const saved = order?.delivery ?? null;
   const untouched = keepsSavedDelivery(state) && saved !== null && saved.method === tab;
-  const district = fields.districtCode === null ? null : getDistrict(fields.districtCode);
-  const area = district ? deliveryAreaText(district) : null;
+  const district = fields.districtCode === null ? null : locations?.getDistrict(fields.districtCode);
+  const area = district ? deliveryAreaText(district, locations!) : null;
   const money = (amount: number) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, state.draft.currency, i18n.language);
   // `null` is a delivery without a price; `undefined` is nothing to show yet.
   const cost: number | null | undefined = fields.ratePrice !== undefined ? fields.ratePrice?.amount ?? null : untouched && order ? order.deliveryCost?.amount ?? null : undefined;

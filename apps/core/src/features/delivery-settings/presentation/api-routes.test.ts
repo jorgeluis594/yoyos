@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { deliverySettingsSchema, saveDeliverySettingsSchema, deliveryZonesSchema } from "@shared/contracts/delivery-settings";
@@ -83,7 +84,7 @@ test("configuration JSON contracts reject partial points and authoritative clien
   expect(saveDeliverySettingsSchema.safeParse({ ...input, recordedBy: { kind: "buyer" } }).success).toBe(false);
 });
 
-const zoneState = { home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN" as const, zones: [], agencies: [] };
+const zoneState = { home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN" as const, zones: [], agencies: [], locations: peruPlaces };
 const optionInput = { kind: "new", method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null };
 const zoneInput = { expectedVersion: 0, zones: [{ kind: "new", name: "Nearby", enabled: true, districtCodes: ["150122"], options: [optionInput] }] };
 
@@ -91,7 +92,8 @@ test("zone HTTP uses tenant context and rejects server-owned fields, missing pri
   const get = vi.spyOn(deliverySettings, "getZones").mockResolvedValue({ success: true, data: zoneState });
   const save = vi.spyOn(deliverySettings, "saveZones").mockResolvedValue({ success: true, data: { ...zoneState, version: 1 } });
   const initial = await request(undefined, "/zones");
-  expect(initial).toMatchObject({ status: 200, body: zoneState });
+  const zoneBody = Object.fromEntries(Object.entries(zoneState).filter(([key]) => key !== "locations"));
+  expect(initial).toMatchObject({ status: 200, body: zoneBody });
   expect(deliveryZonesSchema.safeParse(initial.body).success).toBe(true);
   expect(get).toHaveBeenCalledWith(context);
   for (const body of [{ ...zoneInput, companyId: "other" }, { ...zoneInput, method: "home" }, { ...zoneInput, zones: [{ ...zoneInput.zones[0], options: [{ ...optionInput, method: "store" }] }] },

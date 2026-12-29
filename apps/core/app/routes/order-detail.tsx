@@ -15,6 +15,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { useTranslation } from "react-i18next";
 import { randomUUID } from "node:crypto";
+import { CountryPlaces } from "@core/app/components/places";
 import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
 import { Form, useActionData, data, isRouteErrorResponse, useFetchers, useNavigation, useLoaderData, useRevalidator, useSubmit, type ClientActionFunctionArgs, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
@@ -173,7 +174,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     settingsPath: settingsLink("/settings/delivery"),
     paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
-    userName: access.user.name,
+    userName: access.user.name, country: access.company.country,
     discountLimit: await discountLimitOf(access),
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
@@ -425,7 +426,7 @@ type OnLoad = "refresh" | "reloadAll";
 
 export default function OrderDetail() {
   const loaded = useLoaderData<typeof loader>();
-  return <OrderDetailView key={loaded.order.id} loaded={loaded} />;
+  return <CountryPlaces country={loaded.country}><OrderDetailView key={loaded.order.id} loaded={loaded} /></CountryPlaces>;
 }
 
 function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {

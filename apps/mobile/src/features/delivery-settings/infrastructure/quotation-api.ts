@@ -4,7 +4,6 @@ import { orderDiscountsHeader } from "@shared/contracts/order-discounts";
 import { deliveryDispatchHeader, type OfferedDispatchContract } from "@shared/contracts/delivery-dispatch";
 import type { OfferedDispatch } from "@shared/dispatch-days";
 import { err, ok } from "@shared/functional";
-import { getDistrict, locationCountry, locationCurrency } from "@shared/locations";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { CreateDeliveryQuotation, QuotationError, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";
@@ -18,15 +17,15 @@ const errorSchema = quotationApiErrorSchema.or(z.strictObject({ code: z.enum(["U
 const offered = (value: OfferedDispatchContract | null) => value as OfferedDispatch | null;
 
 export function createQuotationApi(request: Request): CreateDeliveryQuotation {
-  return async (districtCode, savedOptionId) => {
-    const input = createQuotationRequestSchema.safeParse({ ...(savedOptionId ? { savedOptionId } : {}), destination: { country: locationCountry, districtCode } });
-    if (!input.success || !getDistrict(districtCode)) return err({ code: "INVALID_INPUT", message: "Select a valid district" });
+  return async (locations, districtCode, savedOptionId) => {
+    const input = createQuotationRequestSchema.safeParse({ ...(savedOptionId ? { savedOptionId } : {}), destination: { country: locations.country, districtCode } });
+    if (!input.success || !locations.getDistrict(districtCode)) return err({ code: "INVALID_INPUT", message: "Select a valid district" });
     const result = await request("/api/quotations", { method: "POST", headers: { "content-type": "application/json", [orderDiscountsHeader]: "1", [deliveryDispatchHeader]: "1" }, body: JSON.stringify(input.data) });
     if (result.success) {
       const parsed = quotationResponseSchema.safeParse(result.data);
       if (!parsed.success || parsed.data.destination.districtCode !== districtCode ||
         new Set(parsed.data.rates.map(rate => rate.id)).size !== parsed.data.rates.length ||
-        parsed.data.rates.some(rate => rate.price !== null && rate.price.currency !== locationCurrency))
+        parsed.data.rates.some(rate => rate.price !== null && rate.price.currency !== locations.currency))
         return err({ code: "INVALID_RESPONSE", message: "Invalid delivery quotation response" });
       return ok({ id: parsed.data.id, districtCode: parsed.data.destination.districtCode,
         rates: parsed.data.rates.map((rate): QuotedRate => {
