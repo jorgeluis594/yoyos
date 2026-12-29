@@ -8,7 +8,8 @@ import type { MemberPlaces, TeamCatalog } from "@core/src/features/team/domain/m
 export type TeamAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 export type Unavailable = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 export type PermissionDenied = Readonly<{ code: "PERMISSION_DENIED"; message: string }>;
-export type LockedCompany = Readonly<{ name: string }>;
+/** `closing`: its last administrator deleted it and the worker is deleting its data. */
+export type LockedCompany = Readonly<{ name: string; closing: boolean }>;
 
 /** One transaction in the company's tenant: a failed result rolls everything back. */
 export type TeamTransaction = <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | Unavailable>>;

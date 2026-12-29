@@ -27,14 +27,14 @@ function failure(event: string, companyId: CompanyId | null, cause: unknown): Re
 export async function lockCompany(companyId: CompanyId): Promise<Result<LockedCompany | null, Unavailable>> {
   requireActiveTransaction(companyId);
   try {
-    const rows = await prisma.$queryRaw<{ name: string }[]>(Prisma.sql`SELECT "name" FROM "Company" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`);
+    const rows = await prisma.$queryRaw<{ name: string; closing: boolean }[]>(Prisma.sql`SELECT "name", "deletionRequestedAt" IS NOT NULL AS "closing" FROM "Company" WHERE "id" = ${companyId}::uuid FOR NO KEY UPDATE`);
     return ok(rows[0] ?? null);
   } catch (cause) { return failure("unable_to_lock_company", companyId, cause); }
 }
 
 export async function findMembers(companyId: CompanyId): Promise<Result<readonly Member[], Unavailable>> {
   try {
-    const rows = await withTenantIsolation(companyId, async () => await prisma.user.findMany({ where: { companyId },
+    const rows = await withTenantIsolation(companyId, async () => await prisma.user.findMany({ where: { companyId, deletedAt: null },
       select: { id: true, name: true, email: true, companyRole: true, companyAccessActive: true } }));
     return ok(z.array(memberSchema).parse(rows).map((row) => ({ id: row.id as UserId, name: row.name, email: row.email, role: row.companyRole, active: row.companyAccessActive })));
   } catch (cause) { return failure("unable_to_load_team_members", companyId, cause); }
@@ -50,7 +50,7 @@ export async function saveMember(companyId: CompanyId, member: Member): Promise<
 /** Without a transaction there is no tenant yet (an account without company), so the read takes the system client. */
 export async function findAccount(userId: UserId): Promise<Result<Account | null, Unavailable>> {
   try {
-    const query = { where: { id: userId }, select: { email: true, emailVerified: true, companyId: true } } as const;
+    const query = { where: { id: userId, deletedAt: null }, select: { email: true, emailVerified: true, companyId: true } } as const;
     const row = inActiveTransaction() ? await prisma.user.findUnique(query) : await systemPrisma.user.findUnique(query);
     if (!row) return ok(null);
     const account = accountSchema.parse(row);
