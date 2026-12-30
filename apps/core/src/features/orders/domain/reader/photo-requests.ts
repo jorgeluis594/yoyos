@@ -120,7 +120,9 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     }
   };
   const about = new Map(earlier.map((entry) => [entry.request.request, aboutOf(entry)]));
-  const assigned = assignAskedValues({ requests: earlier, about, values: asked, hasShown: shown !== null, complete: photo.complete });
+  const confirmed = new Set(earlier.filter(({ request }) => request.values.some(({ valueWords }) => valueOf(valueWords.text, byRef.get(request.request)).state.kind === "sold"))
+    .map(({ request }) => request.request));
+  const assigned = assignAskedValues({ requests: earlier, about, values: asked, hasShown: shown !== null, complete: photo.complete, confirmed });
 
   const sameModelsFor = (): readonly SameModelProduct[] => photo.sameModels.flatMap((same) => {
     const product = productOf(same.productId);

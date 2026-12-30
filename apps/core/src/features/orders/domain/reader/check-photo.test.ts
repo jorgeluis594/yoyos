@@ -149,4 +149,21 @@ describe("checkRequests for any option of a product", () => {
     expect(run(["XL"], [about("V1", black, [["XL", "Talla"]])], state))
       .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "product", candidates: [white.productId, grey.productId] }, problem: "not_clear" } }]);
   });
+
+  const polo = made(9, "Polo básico", { Color: ["Negro", "Blanco"], Talla: ["M", "L"] }, true);
+  const two = shot([polo], { askedValues: [asked("negro", "yes"), asked("M", "unknown"), asked("blanco", "no"), asked("L", "unknown")], complete: false });
+  const answers = [about("V2", polo, [], [["Talla", "M", "M"]]), about("V3", polo, [], [["Color", "Blanco", "blanco"]]), about("V4", polo, [], [["Talla", "L", "L"]]),
+    about("R1", polo, [], [["Color", "Negro", "negro"], ["Talla", "M", "M"]])];
+  const lost = { kind: "report", outcome: { kind: "reader_doubt" } };
+
+  test("with the white one lost, the black one with its quantity and values is added and the white one notifies", () => {
+    const black = request({ values: [value("negro"), value("M")], quantity: { value: 1, mode: "add", quote: say("uno negro M") } });
+    const actions = addedOf(checkRequests([black], answers, two));
+    expect(actions.filter((action) => action.kind === "add")).toMatchObject(addsVariant(polo, { Color: "Negro", Talla: "M" }));
+    expect(actions.filter((action) => action.kind !== "add")).toMatchObject([lost]);
+  });
+
+  test("a lost value of a request without its own quantity and value never adds the photo's product", () => {
+    expect(addedOf(checkRequests([request()], answers, two))).toMatchObject([lost]);
+  });
 });

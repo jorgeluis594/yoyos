@@ -157,6 +157,8 @@ export type AssignmentInput = Readonly<{
   hasShown: boolean;
   /** Every request the intent found was extracted or folded into one that was. */
   complete: boolean;
+  /** The requests with at least one value of their own that the resolution confirms as an option of the product used. */
+  confirmed: ReadonlySet<RequestRef>;
 }>;
 
 export type Assignment = Readonly<{
@@ -222,6 +224,8 @@ export function assignAskedValues(input: AssignmentInput): Assignment {
     const filled: VerifiedRequest = { ...only, request: { ...only.request, values: [...only.request.values, ...lost.map(asExtracted)] } };
     return { requests: requests.map((entry) => (entry === only ? filled : entry)), withheld, doubt };
   }
-  for (const entry of photo) if (!openValueOf(entry)) withheld.add(entry.request.request);
+  // «Uno negro M» says which unit it is by itself, so it is applied although another one was lost.
+  const apart = ({ request }: VerifiedRequest) => request.kind === "add" && request.quantity !== null && input.confirmed.has(request.request);
+  for (const entry of photo) if (!openValueOf(entry) && !apart(entry)) withheld.add(entry.request.request);
   return { requests, withheld, doubt: true };
 }

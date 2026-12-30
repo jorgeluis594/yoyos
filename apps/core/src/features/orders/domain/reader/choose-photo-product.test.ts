@@ -91,8 +91,8 @@ describe("assignAskedValues", () => {
     request: id as RequestRef, kind, target: { kind: "photo_same_message" }, values: words.map((text) => ({ attributeWords: null, valueWords: { source: "current", text } })),
     quantity: quantity ? { value: 1, mode: "add", quote: { source: "current", text: quantity } } : null, price: null, changeVerb: null,
   } });
-  const assign = (requests: VerifiedRequest[], values: PhotoValue[], about: RequestAbout[] = requests.map(() => "photo"), complete = true) =>
-    assignAskedValues({ requests, values, complete, hasShown: true, about: new Map(requests.map((entry, index) => [entry.request.request, about[index]!])) });
+  const assign = (requests: VerifiedRequest[], values: PhotoValue[], about: RequestAbout[] = requests.map(() => "photo"), complete = true, confirmed: RequestRef[] = []) =>
+    assignAskedValues({ requests, values, complete, hasShown: true, confirmed: new Set(confirmed), about: new Map(requests.map((entry, index) => [entry.request.request, about[index]!])) });
   const blanco = value(black, "blanco", "no", none);
 
   test("with no request code adds one for the values the photo does not show", () => {
@@ -106,6 +106,13 @@ describe("assignAskedValues", () => {
   test("with a request lost or two candidates the value raises a doubt and the plain add is not applied", () => {
     expect(assign([request("R1", "add")], [blanco], ["photo"], false)).toMatchObject({ doubt: true, withheld: new Set(["R1"]) });
     expect(assign([request("R1", "add")], [blanco], ["other"])).toMatchObject({ doubt: true, withheld: new Set() });
+  });
+
+  test("with one of two requests lost, only an add with a confirmed value and a quantity of its own is applied", () => {
+    const lostOne = (quantity: string | null, confirmed: RequestRef[]) => assign([request("R1", "add", ["negro"], quantity)], [blanco], ["photo"], false, confirmed);
+    expect(lostOne("uno negro", ["R1" as RequestRef])).toMatchObject({ doubt: true, withheld: new Set() });
+    expect(lostOne(null, ["R1" as RequestRef]).withheld).toEqual(new Set(["R1"]));
+    expect(lostOne("uno negro", []).withheld).toEqual(new Set(["R1"]));
   });
 
   test("an add beside one that carries the value needs a quantity of its own", () => {
