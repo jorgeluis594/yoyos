@@ -42,7 +42,7 @@ export function createReaderStages(env: Env, registry: PromptRegistry, clients: 
   return {
     readIntent: (input, reading, signal) => run("intent", reading)(input, signal),
     extractRequests: (input, intents, reading, signal) => run("extraction", reading)({ input, intents }, signal),
-    chooseProducts: (mentions, candidates, reading, signal) => run("resolution", reading)({ mentions, candidates }, signal),
+    chooseProducts: (mentions, candidates, reading, signal, photoResult) => run("resolution", reading)({ mentions, candidates, photoResult }, signal),
     confirms,
   };
 }

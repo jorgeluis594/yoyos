@@ -8,11 +8,13 @@ import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, r
 import { choicesFromWords, openAttributes, questionValues } from "@core/src/features/orders/domain/reader/check-questions";
 import { notAvailableReason, refusesRaise } from "@core/src/features/orders/domain/product-availability";
 import type { CheckedAction } from "@core/src/features/orders/domain/reader/decide";
+import { readPhotoRequests, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
 import type { CertaintySignals, DoubtReason, ProblemKind } from "@core/src/features/orders/domain/reader/decision";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { BuyerLanguage, ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { MatchConfidence } from "@core/src/features/products/domain/image-identification";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 
 export type { CheckedAction };
@@ -35,6 +37,8 @@ export type CheckSnapshot = Readonly<{
   order: "open" | "closed" | "none";
   photoJustSent: PhotoLeft | null;
   lastPhoto: LastPhoto;
+  /** What the search of this message's photo answered; absent for a text. */
+  photo?: CheckPhoto;
   /** The products each context message mentioned. */
   contextProducts: ReadonlyMap<ContextMessageRef, readonly ProductId[]>;
 }>;
@@ -89,7 +93,52 @@ export function checkRequests(requests: readonly VerifiedRequest[], resolutions:
   const contextual = new Set([...completing, ...doubtful]);
   const aimedByCode = new Set(retargeted.flatMap((entry, index) => entry.request.target.kind === "photo_just_sent" && requests[index]?.request.target.kind !== "photo_just_sent" ? [entry.request.request] : []));
   const env: Env = { snapshot, resolutions, claims, added: new Set(retargeted.flatMap((entry) => addedProductsOf(entry, resolutions, snapshot))), contextual, retargeted: aimedByCode };
-  return folded.flatMap((entry) => checkOne(entry, env).map((action) => withAbsorbed(action, absorbedBy.get(action.request))));
+  const reading = photoReadingOf(folded, resolutions, snapshot);
+  const actions = (reading?.requests ?? folded).flatMap((entry) => {
+    const directive = reading?.directives.get(entry.request.request);
+    return (directive ? checkDirected(directive, env) : checkOne(entry, env)).map((action) => withAbsorbed(action, absorbedBy.get(action.request)));
+  });
+  // A value no request could take is reported once, unless the message already reports a problem.
+  return reading?.doubt && !actions.some(({ urgent }) => urgent !== null) ? [...actions, lostValue()] : actions;
+}
+
+const photoReadingOf = (requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): PhotoReading | null => (snapshot.photo
+  ? readPhotoRequests(requests, resolutions, { photo: snapshot.photo, products: snapshot.products, shownIds: [...shownProductIds(snapshot)],
+    itemProducts: new Map(snapshot.items.map((item) => [item.ref as string, item.productId])),
+    pendingProducts: new Map(snapshot.pendings.map(({ ref, pending }) => [ref as string, productsOfPending(pending)])) })
+  : null);
+
+const doubted = (said: Said): CheckedAction => problem(said, { kind: "reader_doubt", orderId: null }, "reader_doubt", null);
+
+const lostValue = (): CheckedAction => doubted({ complete: true, request: { request: "R0" as RequestRef, kind: "add", target: { kind: "photo_same_message" }, values: [], quantity: null, price: null, changeVerb: null } });
+
+/** The snapshot where the photo shows these products: its own one, or the ones the decision reached from its search. */
+function showing(snapshot: CheckSnapshot, shown: readonly ProductId[]): CheckSnapshot {
+  return { ...snapshot, products: snapshot.products.map((product): CheckProduct => {
+    const same = snapshot.photo?.sameModels.find(({ productId }) => productId === product.productId);
+    const isShown = shown.includes(product.productId);
+    const identification = isShown && !product.identification && same ? { method: "visual" as const, productId: product.productId, confidence: same.confidence as MatchConfidence } : product.identification;
+    return { ...product, shown: isShown, identification };
+  }) };
+}
+
+function checkDirected(directive: PhotoDirective, env: Env): readonly CheckedAction[] {
+  const { entry } = directive;
+  switch (directive.kind) {
+    case "withhold": return [doubted(entry)];
+    case "report": return directive.problem === "doubt" ? [doubted(entry)]
+      : [checked(entry, unrecognized("photo", quantityOf(entry.request) ?? 1), signalsOf(entry, "photo_same_message"), { urgent: { problem: "not_identified", question: null } })];
+    case "not_available": {
+      const product = env.snapshot.products.find((candidate) => candidate.productId === directive.productId);
+      if (!product) return checkOne(entry, env);
+      const urgent = variantProblem(product, "variant_not_available", {}, choicesFor(entry.request, product, env), env.snapshot.language);
+      return [checked(entry, report({ kind: "variant_not_available", productId: product.productId, identification: identificationOf(product) }), signalsOf(entry, "photo_same_message"), { urgent })];
+    }
+    case "choose": {
+      const resolutions = directive.resolution ? [...env.resolutions.filter(({ request }) => request !== entry.request.request), directive.resolution] : env.resolutions;
+      return checkOne(entry, { ...env, resolutions, snapshot: showing(env.snapshot, directive.shown) });
+    }
+  }
 }
 
 /** The action that folded other requests of the message answers for them: they are not lost. */
@@ -136,6 +185,8 @@ function justSentRetargeted(verified: VerifiedRequest, extracted: VerifiedReques
  */
 function shownIfUnresolved(verified: VerifiedRequest, resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): VerifiedRequest {
   const { request } = verified;
+  // With a value the photo contradicts, the name may be of a product the store does not have: the photo's table says what it is about.
+  if (snapshot.photo?.askedValues.some(({ inPhoto }) => inPhoto === "no")) return verified;
   if (snapshot.messageKind !== "photo_product" || request.kind !== "add" || request.target.kind !== "named" || request.values.length === 0) return verified;
   const resolution = resolutions.find((candidate) => candidate.request === request.request);
   return resolution?.kind === "none" ? { ...verified, request: { ...request, target: { kind: "photo_same_message" } } } : verified;
@@ -400,8 +451,11 @@ function coversShown(request: ExtractedRequest, snapshot: CheckSnapshot, resolut
 /** The photo is the request: the products a product photo shows, added with their QR values, for a message whose requests leave them out. */
 export function checkShownPhoto(snapshot: CheckSnapshot, requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[]): readonly CheckedAction[] {
   if (snapshot.messageKind !== "photo_product") return [];
-  const covering = requests.some((entry) => coversShown(photoRetargeted(shownIfUnresolved(namedOnlyIfResolved(entry, resolutions, snapshot), resolutions, snapshot), snapshot).request, snapshot, resolutions));
-  if (covering) return [];
+  const retargeted = requests.map((entry) => photoRetargeted(shownIfUnresolved(namedOnlyIfResolved(entry, resolutions, snapshot), resolutions, snapshot), snapshot));
+  // A request code adds for a lost value, or a doubt about it, answers for the photo too.
+  const reading = photoReadingOf(retargeted, resolutions, snapshot);
+  const covering = (reading?.requests ?? retargeted).some((entry) => coversShown(entry.request, snapshot, resolutions));
+  if (covering || reading?.doubt) return [];
   const request: ExtractedRequest = { request: "R0" as ExtractedRequest["request"], kind: "add", target: { kind: "photo_same_message" }, values: [], quantity: null, price: null, changeVerb: null };
   const env: Env = { snapshot, resolutions: [], claims: new Map(), added: new Set() };
   return checkShown({ request, complete: true }, env, 1);

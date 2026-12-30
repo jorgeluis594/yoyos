@@ -1,0 +1,195 @@
+import { assignAskedValues, choosePhotoProduct, comparableValue, soldAsWritten, valueState,
+  type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
+import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
+import type { ExtractedRequest, ExtractedValue, ProductRef, ProductResolution, RequestRef, ResolvedValue, UnmatchedValue } from "@core/src/features/orders/domain/reader/readings";
+import type { AskedValue } from "@core/src/features/products/domain/photo-search";
+import type { ProductId } from "@core/src/features/products/domain/product";
+import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
+
+/** What the checks know of the message's photo besides the products marked as shown. */
+export type CheckPhoto = Readonly<{
+  askedValues: readonly AskedValue[];
+  sameModels: readonly Readonly<{ productId: ProductId; confidence: number; shows: readonly number[] }>[];
+  /** The products the stages could point at by reference; `current` for those of this message's photo. */
+  refs: ReadonlyMap<ProductRef, Readonly<{ productId: ProductId; current: boolean }>>;
+  /** Every request the intent found was extracted or folded into one that was. */
+  complete: boolean;
+}>;
+
+export type PhotoState = Readonly<{
+  photo: CheckPhoto;
+  products: readonly ProductForReading[];
+  shownIds: readonly ProductId[];
+  itemProducts: ReadonlyMap<string, ProductId | null>;
+  pendingProducts: ReadonlyMap<string, readonly ProductId[]>;
+}>;
+
+export type PhotoDirective =
+  /** The request is checked with `shown` as the photo's products and `resolution` as what its words mean. */
+  | Readonly<{ kind: "choose"; entry: VerifiedRequest; shown: readonly ProductId[]; resolution: ProductResolution | null }>
+  | Readonly<{ kind: "report"; entry: VerifiedRequest; problem: "not_identified" | "doubt" }>
+  | Readonly<{ kind: "not_available"; entry: VerifiedRequest; productId: ProductId }>
+  | Readonly<{ kind: "withhold"; entry: VerifiedRequest }>;
+
+export type PhotoReading = Readonly<{
+  /** The requests with the values the checks gave them, and the one code adds when no request answers for a value. */
+  requests: readonly VerifiedRequest[];
+  directives: ReadonlyMap<RequestRef, PhotoDirective>;
+  /** An asked value was lost that no request can take. */
+  doubt: boolean;
+}>;
+
+const answerOf = (resolution: ProductResolution | undefined, productId: ProductId, text: string): ValueAnswer | undefined => {
+  if (!resolution || resolution.kind === "none") return undefined;
+  if (resolution.kind === "chosen" ? resolution.productId !== productId : !resolution.productIds.includes(productId)) return undefined;
+  const words = comparableValue(text);
+  const mapped = resolution.values?.find(({ quote }) => comparableValue(quote.text) === words);
+  if (mapped) return { kind: "mapped", attribute: mapped.attribute, value: mapped.value };
+  const unmatched = resolution.kind === "chosen" ? resolution.unmatched?.find((quote) => comparableValue(quote.text) === words) : undefined;
+  return unmatched ? { kind: "unmatched", attribute: unmatched.attribute ?? null } : undefined;
+};
+
+const positionOf = (asked: readonly AskedValue[], text: string): number | null => {
+  const words = comparableValue(text);
+  const at = asked.findIndex(({ value }) => comparableValue(value) === words);
+  return at < 0 ? null : at;
+};
+
+/** Reads the asked values of the message's photo into its requests and says, per request about the photo, which product it is about. */
+export function readPhotoRequests(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], state: PhotoState): PhotoReading {
+  const { photo, shownIds } = state;
+  const byRef = new Map(resolutions.map((resolution) => [resolution.request as string, resolution]));
+  const productOf = (productId: ProductId) => state.products.find((product) => product.productId === productId) ?? null;
+  const shown = shownIds.length === 1 ? productOf(shownIds[0]!) : null;
+  const sameIds = photo.sameModels.map(({ productId }) => productId);
+  const ofPhoto = new Set([...shownIds, ...sameIds]);
+  const synthetic = new Map<RequestRef, ProductResolution>();
+  const unchanged: PhotoReading = { requests, directives: new Map(), doubt: false };
+
+  // A reference to a product of an earlier photo is that product named: today's rules for another product apply.
+  const earlier = requests.map((entry): VerifiedRequest => {
+    const { target, request } = entry.request;
+    if (target.kind !== "product") return entry;
+    const found = photo.refs.get(target.ref);
+    if (!found || found.current) return entry;
+    synthetic.set(request, { request, kind: "chosen", productId: found.productId, values: [], unmatched: [] });
+    return { ...entry, request: { ...entry.request, target: { kind: "named", words: { source: "current", text: productOf(found.productId)?.name ?? "" } } } };
+  });
+  const earlierDirectives = () => new Map(earlier.flatMap((entry): [RequestRef, PhotoDirective][] => {
+    const resolution = synthetic.get(entry.request.request);
+    return resolution ? [[entry.request.request, { kind: "choose", entry, shown: shownIds, resolution }]] : [];
+  }));
+  const referencesPhoto = earlier.some(({ request }) => request.target.kind === "product");
+  if (photo.askedValues.length === 0 && sameIds.length === 0 && !referencesPhoto) return { ...unchanged, requests: earlier, directives: earlierDirectives() };
+
+  const answerFor = (resolution: ProductResolution | undefined, product: ProductForReading, text: string) => answerOf(resolution, product.productId, text);
+  const valueOf = (text: string, own: ProductResolution | undefined): PhotoValue => {
+    const position = positionOf(photo.askedValues, text);
+    const inPhoto = position === null ? "unknown" : photo.askedValues[position]!.inPhoto;
+    if (!shown) return { text, inPhoto, position, state: { kind: "unread" } };
+    // An asked value is read from its own mention, whatever the request's mention said of the same words.
+    const answer = (position === null ? undefined : answerFor(byRef.get(`V${position + 1}`), shown, text)) ?? answerFor(own, shown, text);
+    return { text, inPhoto, position, state: valueState(shown, text, inPhoto, answer) };
+  };
+  const asked = photo.askedValues.map(({ value }) => valueOf(value, undefined));
+
+  const nameOnlyValues = (request: ExtractedRequest): boolean => {
+    if (request.target.kind !== "named") return false;
+    const allowed = new Set([...request.values.map(({ valueWords }) => valueWords.text), ...photo.askedValues.map(({ value }) => value)].flatMap((text) => comparableValue(text).split(" ")));
+    return comparableValue(request.target.words.text).split(" ").every((word) => allowed.has(word));
+  };
+  const among = (ids: readonly ProductId[]): RequestAbout => (ids.some((id) => ofPhoto.has(id)) ? "photo" : "other");
+  const aboutOf = ({ request }: VerifiedRequest): RequestAbout => {
+    const { target } = request;
+    if (synthetic.has(request.request)) return "other";
+    switch (target.kind) {
+      case "item": { const id = state.itemProducts.get(target.ref); return id ? among([id]) : "other"; }
+      case "pending": return among(state.pendingProducts.get(target.ref) ?? []);
+      case "context": return target.basis === "only_item" ? among([state.itemProducts.get(target.ref) ?? ("" as ProductId)]) : "photo";
+      case "named": {
+        const resolution = byRef.get(request.request);
+        if (resolution?.kind === "chosen") return among([resolution.productId]);
+        if (resolution?.kind === "between") return resolution.productIds.every((id) => ofPhoto.has(id)) ? "photo" : "unknown";
+        return nameOnlyValues(request) ? "photo" : "unknown";
+      }
+      default: return "photo";
+    }
+  };
+  const about = new Map(earlier.map((entry) => [entry.request.request, aboutOf(entry)]));
+  const assigned = assignAskedValues({ requests: earlier, about, values: asked, hasShown: shown !== null, complete: photo.complete });
+
+  const sameModelsFor = (): readonly SameModelProduct[] => photo.sameModels.flatMap((same) => {
+    const product = productOf(same.productId);
+    if (!product) return [];
+    const lacks = photo.askedValues.flatMap(({ value }, index) => {
+      const answer = answerFor(byRef.get(`V${index + 1}s`), product, value);
+      return answer?.kind === "unmatched" && answer.attribute !== null ? [comparableValue(value)] : [];
+    });
+    return [{ product, confidence: same.confidence, shows: same.shows, lacks }];
+  });
+  const sameModels = sameModelsFor();
+
+  /** What the request's words mean on the product it goes to: a value the product has only by its photo or name is not asked of its variants. */
+  const meaningOn = (entry: VerifiedRequest, product: ProductForReading, values: readonly PhotoValue[], isShown: boolean) => {
+    const { request } = entry;
+    const own = isShown ? byRef.get(request.request) : resolutions.find((resolution) => resolution.request.startsWith(`${request.request}s`) && resolution.kind === "chosen" && resolution.productId === product.productId);
+    const mapped: ResolvedValue[] = [];
+    const unmatched: UnmatchedValue[] = [];
+    const kept: ExtractedValue[] = [];
+    // The values the photo contradicts are applied first, so that a missing one is not hidden behind another.
+    const ordered = [...request.values].map((value, index) => ({ value, photo: values[index]! })).sort((one, other) => Number(other.photo.inPhoto === "no") - Number(one.photo.inPhoto === "no"));
+    for (const { value, photo: read } of ordered) {
+      const quote = value.valueWords;
+      const written = soldAsWritten(product, quote.text);
+      const answer = isShown ? (read.state.kind === "sold" ? read.state : undefined)
+        : answerOf(own, product.productId, quote.text) ?? (read.position === null ? undefined : answerOf(byRef.get(`V${read.position + 1}s`), product.productId, quote.text));
+      const sold = written ?? (answer && "value" in answer ? answer : null);
+      if (sold) mapped.push({ attribute: sold.attribute, value: sold.value, quote });
+      else if (isShown ? read.state.kind === "covered" : (read.position !== null && sameModels.some((same) => same.product.productId === product.productId && same.shows.includes(read.position!)))
+        || comparableValue(product.name).includes(comparableValue(quote.text))) continue;
+      else unmatched.push(quote);
+      kept.push(value);
+    }
+    const resolution: ProductResolution = { request: request.request, kind: "chosen", productId: product.productId, values: mapped, unmatched };
+    return { entry: { ...entry, request: { ...request, target: { kind: "photo_same_message" as const }, values: kept } }, resolution };
+  };
+
+  const directiveOf = (entry: VerifiedRequest): PhotoDirective | null => {
+    const { request } = entry;
+    if (assigned.withheld.has(request.request)) return { kind: "withhold", entry };
+    if (request.kind !== "add" || (about.get(request.request) ?? "photo") !== "photo") return null;
+    const { target } = request;
+    if (target.kind === "item" || target.kind === "pending" || target.kind === "photo_just_sent") return null;
+    const own = byRef.get(request.request);
+    const values = request.values.map(({ valueWords }) => valueOf(valueWords.text, own));
+    const pointed = target.kind === "product" ? photo.refs.get(target.ref)?.productId
+      : target.kind === "named" && own?.kind === "chosen" ? own.productId : undefined;
+    const named = pointed !== undefined && !shownIds.includes(pointed) ? pointed : undefined;
+    const report = (problem: "not_identified" | "doubt"): PhotoDirective => ({ kind: "report", entry, problem });
+    const several = (productIds: readonly ProductId[]): PhotoDirective => (productIds.length > 1
+      ? { kind: "choose", entry: { ...entry, request: { ...request, target: { kind: "photo_same_message" }, values: [] } }, shown: productIds, resolution: null }
+      : report("not_identified"));
+    if (named && values.length === 0) return several([...shownIds, named]);
+    const choice = choosePhotoProduct(shown, values, sameModels);
+    const chosen = (product: ProductForReading, isShown: boolean): PhotoDirective => {
+      const meaning = meaningOn(entry, product, values, isShown);
+      return { kind: "choose", ...meaning, shown: [product.productId] };
+    };
+    switch (choice.kind) {
+      case "photo_product": return shown && (values.length > 0 || target.kind === "product") ? chosen(shown, true) : null;
+      case "same_model": { const product = productOf(choice.productId); return product ? chosen(product, false) : report("not_identified"); }
+      case "unclear": return several(shown ? [shown.productId, ...choice.productIds] : choice.productIds);
+      // Until the notice of a value that does not exist, both read as today's variant that is not sold, on the photo's product.
+      case "no_value": case "no_product": return shown ? { kind: "not_available", entry, productId: shown.productId } : report("not_identified");
+      case "not_identified": return shown ? null : report("not_identified");
+      case "unread": return report("doubt");
+    }
+  };
+  const directives = earlierDirectives();
+  for (const entry of assigned.requests) {
+    const directive = directiveOf(entry);
+    if (directive) directives.set(entry.request.request, directive);
+  }
+  return { requests: assigned.requests, directives, doubt: assigned.doubt };
+}
+

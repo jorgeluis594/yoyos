@@ -1,4 +1,4 @@
-import type { ContextPhoto, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
+import type { ContextPhoto, ReadingPhoto, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
 
 /** The deterministic input bounds of the staged reader (technical design 6.8). Characters, never tokens. */
 export type ReadingBudgets = Readonly<{
@@ -49,14 +49,21 @@ function pendingChars(pending: ReadingPending): number {
 }
 
 function baseChars(input: ReadingInput): number {
-  return frameChars + input.current.text.length + input.current.kind.length + elementOverhead + (input.photoMemory ? elementOverhead : 0) + (input.photo ? elementOverhead : 0);
+  return frameChars + input.current.text.length + input.current.kind.length + elementOverhead + (input.photoMemory ? elementOverhead : 0) + (input.photo ? photoBlockChars(input.photo) : 0);
 }
 
+/** What the lines about a photo cost beyond their own texts: header, labels and the note of each asked value and product. */
+const photoLineChars = 96;
+const photoTextChars = (photo: ContextPhoto): number => (photo.seen?.length ?? 0)
+  + photo.askedValues.reduce((sum, { value }) => sum + value.length + 36, 0)
+  + photo.products.reduce((sum, { name }) => sum + name.length + elementOverhead, 0);
+
 /** The block of what a context message's photo showed: it stays or goes with its message. */
-function photoChars(photo: ContextPhoto): number {
-  return (photo.seen?.length ?? 0) + photo.askedValues.reduce((sum, look) => sum + Object.values(look).join(" ").length + 4, 0)
-    + photo.products.reduce((sum, { name }) => sum + name.length + elementOverhead, 0) + elementOverhead;
-}
+const photoChars = (photo: ContextPhoto): number => photoTextChars(photo) + elementOverhead;
+
+/** The block of the message's own photo is never cut; a product shown in asked values names them again. */
+const photoBlockChars = (photo: ReadingPhoto): number => photoTextChars(photo) + photoLineChars * 2
+  + photo.products.reduce((sum, { shows }) => sum + shows.reduce((total, position) => total + (photo.askedValues[position]?.value.length ?? 0) + 4, 0), 0);
 
 /** The deterministic size of a reading input: the rendering accounts for each element with at most these characters. */
 export function readingInputChars(input: ReadingInput): number {

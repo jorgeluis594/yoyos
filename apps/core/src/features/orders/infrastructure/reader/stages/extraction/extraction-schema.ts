@@ -76,3 +76,14 @@ const jsonSchemaOf = (schema: z.ZodType): Record<string, unknown> => {
 /** The JSON schema sent as the strict output format. */
 export const extractionJsonSchema: Record<string, unknown> = jsonSchemaOf(extractionAnswerSchema);
 export const extractionJsonSchemaV2: Record<string, unknown> = jsonSchemaOf(extractionAnswerV2Schema);
+
+/** Version 3: a target may also be a product of a photo, by its reference. */
+const targetV3 = target.extend({
+  kind: z.enum([...target.shape.kind.options, "product"])
+    .describe("What the request is about. named: the buyer names a product in words. item: an order line. pending: a pending. photo_same_message: the product of the photo this message captions. photo_just_sent: the photo the buyer sent just before. product: a product listed after «found», by its reference. context: a product or line the buyer does not name, taken from the recent messages or the order. none: no product or line."),
+  ref: z.string().nullable().describe("For item the reference of the order line (I1...), for pending the reference of the pending (Q1...), for product the reference of the photo's product (P1...). For context on last_photo or mentioned_product the reference of the recent message (M1...), and on only_item the order line. Null otherwise. Never invent a reference."),
+});
+export const extractionEntryV3Schema = extractionEntryV2Schema.extend({ target: targetV3 });
+export const extractionJsonSchemaV3: Record<string, unknown> = jsonSchemaOf(z.strictObject({
+  requests: z.array(requestV2.extend({ target: targetV3 })).max(maxListedRequests).describe("One entry for each request listed in the input, with its reference."),
+}));

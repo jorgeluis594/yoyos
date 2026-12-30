@@ -1,6 +1,8 @@
 import type { PromptRegistry, StageVersion } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
 import type { IntentReading, ReadingInput } from "@core/src/features/orders/domain/reader/readings";
-import { parseIntentAnswer, parseIntentAnswerV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent-parser";
+import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
+import { intentInstructionsV3, intentJsonSchemaV3 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v3";
+import { parseIntentAnswer, parseIntentAnswerV2, parseIntentAnswerV3 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent-parser";
 import { intentInstructions, intentJsonSchema } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 import { intentInstructionsV2, intentJsonSchemaV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
 import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
@@ -30,5 +32,16 @@ const intentV2 = (maxChars: number): StageVersion<ReadingInput, IntentReading> =
   };
 };
 
+/** Version 3: reads what a photo showed; without a photo result, the version that read the input before answers for it. */
+const intentV3 = (maxChars: number): StageVersion<ReadingInput, IntentReading> => {
+  const v2 = intentV2(maxChars);
+  return {
+    ...v2, version: "intent-v3", instructions: intentInstructionsV3, jsonSchema: intentJsonSchemaV3,
+    renderInput: (input) => renderIntentInput(input, maxChars, true, true),
+    parse: parseIntentAnswerV3,
+    insteadFor: (input) => (hasPhotoResult(input) ? null : v2.insteadFor?.(input) ?? v2),
+  };
+};
+
 /** The prompt versions of the intent stage, keyed by version («intent-v1»). */
-export const createIntentVersions = (maxChars: number): PromptRegistry["intent"] => ({ "intent-v1": intentV1(maxChars), "intent-v2": intentV2(maxChars) });
+export const createIntentVersions = (maxChars: number): PromptRegistry["intent"] => ({ "intent-v1": intentV1(maxChars), "intent-v2": intentV2(maxChars), "intent-v3": intentV3(maxChars) });

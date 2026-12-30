@@ -7,7 +7,7 @@ import type { ProductId, VariantId } from "@core/src/features/products/domain/pr
 import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
 
 import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, ProductRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
-import type { PhotoSearch } from "@core/src/features/products/domain/photo-search";
+import type { PhotoSearch, PhotoSearchProduct } from "@core/src/features/products/domain/photo-search";
 
 export type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, ProductRef, QuoteId, RequestRef };
 
@@ -39,6 +39,8 @@ export type TargetReference =
   | Readonly<{ kind: "pending"; ref: PendingRef; named: Quote | null }>
   | Readonly<{ kind: "photo_same_message" }>
   | Readonly<{ kind: "photo_just_sent" }>
+  /** A product of a photo, by its reference; only a version that reads photo results gives it. */
+  | Readonly<{ kind: "product"; ref: ProductRef }>
   | Readonly<{ kind: "context"; basis: "last_photo" | "mentioned_product" | "only_item"; ref: ContextMessageRef | ItemRef }>
   | Readonly<{ kind: "none" }>;
 export type ExtractedValue = Readonly<{ attributeWords: Quote | null; valueWords: Quote }>;
@@ -59,12 +61,16 @@ export type MentionPrice = Readonly<{ amount: number; units: number; basis: "uni
  * `valuesOnly` marks a request that names no product by words but carries values: its target already fixes the candidates, and `words` repeats its first value words.
  * `fixed` marks a request that quotes a name for an order line or a pending: the target fixes the candidates, `words` is that quote and the resolution says whether it names one of them.
  */
-export type ProductMention = Readonly<{ request: RequestRef; words: Quote; values: ExtractedRequest["values"]; tagIds?: readonly TaxonomyId[]; candidateIds?: readonly ProductId[]; nameMatchedIds?: readonly ProductId[]; valuesOnly?: boolean; fixed?: boolean; price?: MentionPrice }>;
+export type ProductMention = Readonly<{ request: RequestRef; words: Quote; values: ExtractedRequest["values"]; tagIds?: readonly TaxonomyId[]; candidateIds?: readonly ProductId[]; nameMatchedIds?: readonly ProductId[]; valuesOnly?: boolean; fixed?: boolean; price?: MentionPrice;
+  /** One asked value of the photo on one product: an answer of none means the words are not of that product. */
+  asked?: true }>;
 /** A buyer's value words mapped to a catalog value. */
 export type ResolvedValue = Readonly<{ attribute: string; value: string; quote: Quote }>;
+/** Value words that fit no value of the product. `attribute` is the option they are a value of (null: the product has none); absent from a version that does not say. */
+export type UnmatchedValue = Quote & Readonly<{ attribute?: string | null }>;
 export type ProductResolution =
   /** `unmatched` are the buyer's value words that fit no value of the product: the checks then report the value as not available instead of missing. */
-  | Readonly<{ request: RequestRef; kind: "chosen"; productId: ProductId; values: readonly ResolvedValue[]; unmatched?: readonly Quote[];
+  | Readonly<{ request: RequestRef; kind: "chosen"; productId: ProductId; values: readonly ResolvedValue[]; unmatched?: readonly UnmatchedValue[];
     /** False for a fixed mention whose words only point at the product (a pronoun, a demonstrative): its values still map, but the words do not name it. */
     namesProduct?: false }>
   /** Two to four products. `values` are the ones every candidate offers. */
@@ -77,6 +83,10 @@ export type ProductResolution =
 export type NamedPhotoProduct = Readonly<{ ref: ProductRef; productId: ProductId; name: string }>;
 /** What an earlier photo of the recent chat showed. */
 export type ContextPhoto = Readonly<Pick<PhotoSearch, "seen" | "askedValues"> & { products: readonly NamedPhotoProduct[] }>;
+
+export type ReadingPhotoProduct = NamedPhotoProduct & Pick<PhotoSearchProduct, "role" | "shows">;
+/** What the search of this message's photo answered. */
+export type ReadingPhoto = Readonly<Pick<PhotoSearch, "result" | "seen" | "askedValues"> & { products: readonly ReadingPhotoProduct[] }>;
 
 /** What the three stages read: built by code from a bounded context, rendered into prompts by infrastructure. */
 export type ReadingContextMessage = Readonly<{ ref: ContextMessageRef; direction: "incoming" | "outgoing"; kind: string; text: string | null; sentAt: Date;
@@ -103,10 +113,13 @@ export type ReadingInput = Readonly<{
   /** The pendings that ended before this message, numbered after the alive ones; a request on one is never applied. */
   endedPendings?: readonly ReadingEndedPending[];
   photoMemory: LastIncomingPhoto | null;
-  /** The photo of this message and the product it was identified as, if any. */
-  photo: Readonly<{ productId: ProductId | null }> | null;
+  /** The photo of this message, when it has one. */
+  photo: ReadingPhoto | null;
   /** The currency of the shop's prices (from the company's country); the extraction names it to the model so that a price in it counts as the order's. */
   currency?: Currency;
   /** The tags of the store's offered products, absent when empty. The intent reads its categories as what the shop sells; the extraction lists it to the model as refs T1..., which the parser maps back to ids. */
   tagVocabulary?: readonly TagVocabularyEntry[];
 }>;
+
+/** Whether the message or one of its context has what a photo search answered: only then do the prompt versions that read it apply. */
+export const hasPhotoResult = (input: ReadingInput): boolean => input.photo !== null || input.context.some((message) => message.photo !== undefined);

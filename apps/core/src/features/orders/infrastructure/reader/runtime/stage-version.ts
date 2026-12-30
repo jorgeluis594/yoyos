@@ -5,7 +5,8 @@ import type { ProductForReading } from "@core/src/features/products/domain/readi
 import type { ReasoningEffort } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
 
 export type ExtractionInput = Readonly<{ input: ReadingInput; intents: readonly RequestIntent[] }>;
-export type ResolutionInput = Readonly<{ mentions: readonly ProductMention[]; candidates: readonly ProductForReading[] }>;
+/** `photoResult`: the message or its context had what a photo search answered (`hasPhotoResult` of the reading input). */
+export type ResolutionInput = Readonly<{ mentions: readonly ProductMention[]; candidates: readonly ProductForReading[]; photoResult: boolean }>;
 /** What each stage takes and gives. */
 export type StageIO = Readonly<{
   intent: Readonly<{ input: ReadingInput; output: IntentReading }>;
