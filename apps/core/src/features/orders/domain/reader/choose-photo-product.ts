@@ -7,8 +7,8 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 
 /** A same-model product is a match from here, and added without the seller only from `CERTAIN`. */
-const MATCH_MINIMUM = 0.5;
-const CERTAIN = 0.8;
+export const MATCH_MINIMUM = 0.5;
+export const CERTAIN = 0.8;
 const MAX_OFFERED_PRODUCTS = 4;
 
 export type InPhoto = AskedValue["inPhoto"];
@@ -48,14 +48,21 @@ export const comparableValue = (text: string): string => wordsOf(text).join(" ")
 const holds = (container: string, words: string): boolean => words !== "" && ` ${container} `.includes(` ${words} `);
 export const nameHolds = (product: ProductForReading, text: string): boolean => holds(comparableValue(product.name), comparableValue(text));
 
-/** The attribute and catalog value equal to the words letter by letter, when exactly one attribute has it. */
-export function soldAsWritten(product: ProductForReading, text: string): Readonly<{ attribute: string; value: string }> | null {
+type SoldValue = Readonly<{ attribute: string; value: string }>;
+
+/** Every attribute with a catalog value equal to the words letter by letter. */
+export function allSoldAsWritten(product: ProductForReading, text: string): readonly SoldValue[] {
   const words = comparableValue(text);
-  const found = product.attributes.flatMap((attribute) => {
+  return words === "" ? [] : product.attributes.flatMap((attribute) => {
     const value = attribute.values.find((candidate) => comparableValue(candidate) === words);
     return value === undefined ? [] : [{ attribute: attribute.name, value }];
   });
-  return words !== "" && found.length === 1 ? found[0]! : null;
+}
+
+/** The one of them, when exactly one attribute has it. */
+export function soldAsWritten(product: ProductForReading, text: string): SoldValue | null {
+  const found = allSoldAsWritten(product, text);
+  return found.length === 1 ? found[0]! : null;
 }
 
 /** The catalog, never a list of attribute names, decides the state of a value on a product. */

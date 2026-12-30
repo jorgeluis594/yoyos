@@ -1,7 +1,7 @@
 import type { OfferedOption } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { RefusedOptions } from "@core/src/features/orders/domain/chat-pendings";
 import { normalizeValue, type AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
-import { assignAskedValues, choosePhotoProduct, comparableValue, has, isOpen, nameHolds, soldAsWritten, valueState,
+import { allSoldAsWritten, assignAskedValues, CERTAIN, choosePhotoProduct, comparableValue, has, MATCH_MINIMUM, isOpen, nameHolds, soldAsWritten, valueState,
   type PhotoProductChoice, type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ExtractedRequest, ExtractedValue, ProductRef, ProductResolution, RequestRef, ResolvedValue, UnmatchedValue } from "@core/src/features/orders/domain/reader/readings";
@@ -132,16 +132,21 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     const option = state.kind === "foreign" ? optionOnSameModels(text, position, shown) : null;
     return { text, inPhoto, position, state: option === null ? state : { kind: "missing", attribute: option } };
   };
-  /** The option of the shown product that a value answered without one belongs to, when its same-model products agree on it. */
+  /**
+   * The option of the shown product that a value answered without one belongs to: the only one in which the same-model products sell it, and a certain
+   * one among them. A wrong option would let a later message complete the request with the value still unanswered, so any disagreement leaves none.
+   */
   function optionOnSameModels(text: string, position: number | null, product: ProductForReading): string | null {
-    const names = new Set(sameIds.flatMap((productId) => {
+    const sold = photo.sameModels.filter(({ confidence }) => confidence >= MATCH_MINIMUM).flatMap(({ productId, confidence }) => {
       const same = productOf(productId);
       if (!same) return [];
+      const written = allSoldAsWritten(same, text);
       const answer = position === null ? undefined : answerFor(byRef.get(`V${position + 1}s`), same, text);
-      const attribute = soldAsWritten(same, text)?.attribute ?? answer?.attribute;
-      return attribute ? [normalizeValue(attribute)] : [];
-    }));
-    return names.size === 1 ? product.attributes.find(({ name }) => names.has(normalizeValue(name)))?.name ?? null : null;
+      const options = written.length > 0 ? written : answer?.kind === "mapped" ? [answer] : [];
+      return options.map(({ attribute }) => ({ option: normalizeValue(attribute), certain: confidence >= CERTAIN }));
+    });
+    if (new Set(sold.map(({ option }) => option)).size !== 1 || !sold.some(({ certain }) => certain)) return null;
+    return product.attributes.find(({ name }) => normalizeValue(name) === sold[0]!.option)?.name ?? null;
   }
   const asked = photo.askedValues.map(({ value }) => valueOf(value, undefined));
 

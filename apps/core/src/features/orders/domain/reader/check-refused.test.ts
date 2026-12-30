@@ -191,6 +191,35 @@ describe("a refused value across messages", () => {
   });
 });
 
+describe("a value the photo's product sells in no option that can be told", () => {
+  const combo = made(3, "Conjunto negro", { "Talla polo": ["S", "M"], "Talla short": ["S"] });
+  const red = made(4, "Conjunto rojo", { "Talla polo": ["XL"], "Talla short": ["XL"] });
+  const blue = made(5, "Conjunto azul", { "Talla polo": ["XL"], "Talla short": ["S"] });
+  const candle = made(6, "Vela", { Aroma: ["Rosa"], Color: ["Blanco", "Rojo"] });
+  const lilac = made(7, "Vela lila", { Color: ["Lavanda"] });
+  const plain = made(8, "Vela simple", { Color: ["Verde"] });
+
+  type Row = [string, Made, readonly (readonly [Made, number])[], string, readonly ProductResolution[], readonly [string, string, string]];
+  test.each<Row>([
+    ["a certain same model sells it in two options", combo, [[red, 0.95], [blue, 0.95]], "XL", [], ["Talla polo", "M", "M"]],
+    ["only a same model that is not certain sells it", candle, [[lilac, 0.5]], "lavanda", [], ["Color", "Rojo", "rojo"]],
+    ["a certain same model lacks it", candle, [[plain, 0.95]], "lavanda", [about("V1s", plain, [], [["lavanda", "Color"]])], ["Color", "Rojo", "rojo"]],
+  ])("adds nothing later either when %s", (_, product, siblings, word, resolutions, later) => {
+    const photo: CheckPhoto = { ...noPhoto, askedValues: [{ attribute: "option", value: word, inPhoto: "unknown" }],
+      sameModels: siblings.map(([same, confidence]) => ({ productId: same.productId, confidence, shows: [] })) };
+    const products = [shown(product), ...siblings.map(([same]) => same)];
+    const first = message({ pendings: [], readyRemembered: false }, [request({ values: [value(word)] })], [about("V1", product, [], [[word, null]]), ...resolutions],
+      snapshot({ pendings: [], readyRemembered: false }, products, { messageKind: "photo_product", photo }));
+    expect(first).toMatchObject({ added: [], outcomes: ["pending_created", "asked_variant_not_found"] });
+
+    const second = message(first.set, [request({ kind: "complete_pending", target: { kind: "pending", ref: "Q1" as PendingRef, named: null }, values: [value(later[2])] })],
+      [about("R1", product, [later])], snapshot(first.set, [product, ...siblings.map(([same]) => same)]));
+
+    expect(second.added).toEqual([]);
+    expect(pendingsOf(second.set)).toMatchObject([{ refusedOptions: [null] }]);
+  });
+});
+
 describe("a photo of one product of a refused choice", () => {
   const oneColor = (product: Made): Made => ({ ...product, attributes: [{ name: "Talla", values: ["M"] }], variants: [{ ...product.variants[0]!, variantAttributes: { Talla: "M" } }] });
   const a = oneColor(poloA);

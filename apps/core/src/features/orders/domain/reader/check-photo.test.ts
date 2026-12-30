@@ -143,6 +143,31 @@ describe("checkRequests for any option of a product", () => {
       .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: black.productId }, problem: "variant_not_available", refusedOptions: ["Talla"] } }]);
   });
 
+  const combo = made(10, "Conjunto negro", { "Talla polo": ["S", "M"], "Talla short": ["S"] }, true);
+  const both = made(11, "Conjunto rojo", { "Talla polo": ["XL"], "Talla short": ["XL"] });
+  const top = made(12, "Conjunto azul", { "Talla polo": ["XL"], "Talla short": ["S"] });
+  const bottom = made(13, "Conjunto gris", { "Talla polo": ["S"], "Talla short": ["XL"] });
+  const without = made(14, "Conjunto verde", { "Talla polo": ["S"], "Talla short": ["S"] });
+  const sizeOnCombo = (siblings: readonly (readonly [Made, number])[], resolutions: readonly ProductResolution[] = []) =>
+    run(["XL"], [about("V1", combo, [["XL", null]]), ...resolutions],
+      shot([combo, ...siblings.map(([product]) => product)], { askedValues: [asked("XL", "unknown")], sameModels: siblings.map(([product, confidence]) => sameAs(product, confidence)) }));
+
+  test.each<[string, readonly (readonly [Made, number])[], readonly ProductResolution[]]>([
+    ["two certain same models sell it in different options", [[top, 0.95], [bottom, 0.95]], []],
+    ["a certain same model sells it in both options", [[both, 0.95], [top, 0.95]], []],
+    ["the only same model that sells it is not certain", [[top, 0.79]], []],
+    ["a same model that is not certain sells it in another option", [[top, 0.95], [bottom, 0.5]], []],
+    ["a certain same model lacks it and only names its option", [[without, 0.95]], [about("V1s", without, [["XL", "Talla polo"]])]],
+  ])("a value answered without its option stays without one when %s", (_, siblings, resolutions) => {
+    expect(sizeOnCombo(siblings, resolutions)).toMatchObject([{ kind: "draft_pending", draft: { problem: "asked_variant_not_found", refusedOptions: [null] } }]);
+  });
+
+  test("a value in other words takes the option in which a certain same model sells what it means", () => {
+    const resolutions = [about("V1", black, [["extra grande", null]]), about("V1s", white, [], [["Talla", "XL", "extra grande"]])];
+    expect(run(["extra grande"], resolutions, shot([black, white], { askedValues: [asked("extra grande", "unknown")], sameModels: [sameAs(white, 0.95)] })))
+      .toMatchObject([{ kind: "draft_pending", draft: { problem: "variant_not_available", refusedOptions: ["Talla"] } }]);
+  });
+
   test("a size the photo is wrongly said to contradict adds nothing of either product", () => {
     expect(sizeOnBlack("XL", "no", about("V1", black, [["XL", "Talla"]])))
       .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "product", candidates: [white.productId] }, problem: "not_clear" } }]);
