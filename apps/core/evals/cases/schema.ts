@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assertKnownProducts, committedCatalog, isPartOfAVariant, variantOfCatalog, type EvalCatalog } from "@core/evals/fixtures/catalog";
+import { assertKnownProducts, committedCatalog, variantsCatalog, isPartOfAVariant, variantOfCatalog, type EvalCatalog } from "@core/evals/fixtures/catalog";
 import { sellerNoticeKinds } from "@core/src/features/orders/domain/seller-notice";
 import { maxChatPendings, maxPendingCandidates } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -41,6 +41,8 @@ const caseBase = {
   tags: z.array(z.string()).default([]),
   /** The base case a generated paraphrase rewrites. */
   paraphraseOf: z.string().optional(),
+  /** `variants`: the case runs in the second eval company (fixtures/catalog.ts `variantsCatalog`); absent, in the run's catalog. */
+  catalog: z.literal("variants").optional(),
 };
 const base = {
   ...caseBase,
@@ -266,8 +268,11 @@ export function parseCases(input: readonly EvalCaseInput[], catalog: EvalCatalog
     if (seen.has(id)) throw new Error(`Duplicated eval case id ${id}`);
     seen.add(id);
   }
-  assertKnownProducts(catalog, cases.flatMap(productsOf));
-  for (const testCase of cases) assertKnownStart(catalog, testCase);
+  for (const testCase of cases) {
+    const loaded = testCase.catalog === "variants" ? variantsCatalog : catalog;
+    assertKnownProducts(loaded, productsOf(testCase));
+    assertKnownStart(loaded, testCase);
+  }
   return cases;
 }
 

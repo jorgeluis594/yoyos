@@ -23,9 +23,17 @@ export const evalCompanyId = evalId("company");
 export const evalSellerId = evalId("seller");
 export const privateCompanyId = evalId("company:private");
 export const privateSellerId = evalId("seller:private");
+export const variantsCompanyId = evalId("company:variants");
+export const variantsSellerId = evalId("seller:variants");
 
-export const scopeOfCompany = (companyId: string): CatalogScope => companyId === privateCompanyId ? "private" : "eval";
-export const sellerOfCompany = (companyId: string) => companyId === privateCompanyId ? privateSellerId : evalSellerId;
+const companies: Readonly<Record<CatalogScope, Readonly<{ companyId: string; sellerId: string; name: string }>>> = {
+  eval: { companyId: evalCompanyId, sellerId: evalSellerId, name: "Moda Yoyis (evals)" },
+  variants: { companyId: variantsCompanyId, sellerId: variantsSellerId, name: "Tienda de variantes (evals)" },
+  private: { companyId: privateCompanyId, sellerId: privateSellerId, name: "Tienda privada (evals)" },
+};
+export const companyIdOfScope = (scope: CatalogScope) => companies[scope].companyId;
+export const scopeOfCompany = (companyId: string): CatalogScope => companyId === privateCompanyId ? "private" : companyId === variantsCompanyId ? "variants" : "eval";
+export const sellerOfCompany = (companyId: string) => companies[scopeOfCompany(companyId)].sellerId;
 
 const coreDir = resolve(import.meta.dirname, "../..");
 
@@ -69,11 +77,11 @@ async function deleteEvalCompany(companyId: string) {
 
 /**
  * The photo of each product that has one (`photo` in the catalog), from the manifest's `catalog/` entries. Without a manifest the
- * products are seeded without photos, which only the passes that read no product photo accept. Only the committed catalog has photos.
+ * products are seeded without photos, which only the passes that read no product photo accept. A private catalog has no photos.
  */
 function catalogPhotos(catalog: EvalCatalog, scope: CatalogScope, required: boolean): ReadonlyMap<string, string> {
   const photos = new Map<string, string>();
-  if (scope !== "eval") return photos;
+  if (scope === "private") return photos;
   const manifest = readImageManifest(imagesDirOf(process.env));
   for (const product of catalog.products.filter(({ photo }) => photo)) {
     const entry = manifest ? catalogPhotoOf(manifest, product.key) : null;
@@ -95,7 +103,7 @@ export async function seedEvalCatalog(catalog: EvalCatalog, companyId: string, e
   await deleteEvalCompany(companyId);
   const now = new Date();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: scope === "eval" ? "Moda Yoyis (evals)" : "Tienda privada (evals)", country: "PE" } });
+    await prisma.company.create({ data: { id: companyId, name: companies[scope].name, country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Vendedora", email: `${sellerId}@evals.yoyos.test`, companyId, companyRole: "admin" } });
     for (const product of catalog.products) {
       const productId = productIdOf(product.key, scope);

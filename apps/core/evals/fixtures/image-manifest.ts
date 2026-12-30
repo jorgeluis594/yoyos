@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
-import { catalog, type ProductKey } from "@core/evals/fixtures/catalog";
+import { catalog, variantsCatalog, type ProductKey } from "@core/evals/fixtures/catalog";
 
 /**
  * The eval photos are listed in `manifest.json` next to them (images/README.md). Image cases, the end-to-end photos and the indexed
@@ -15,12 +15,14 @@ const coreDir = resolve(import.meta.dirname, "../..");
 export const defaultImagesDir = resolve(import.meta.dirname, "images");
 export const defaultLocalImagesDir = resolve(import.meta.dirname, "images-local");
 
-const productKeys = new Set(catalog.map(({ key }) => key));
+const products = [...catalog, ...variantsCatalog.products];
+const productKeys = new Set(products.map(({ key }) => key));
 
 export const manifestEntry = z.strictObject({
   /** Path relative to the manifest's folder (`customer/polo-basico-worn.jpg`), or the file name inside `folder`. */
   file: z.string().regex(/^([a-z-]+\/)?[^/]+\.(jpe?g|png|webp)$/i),
-  folder: z.enum(["catalog", "customer", "negative", "non-product", "label"]),
+  /** `understanding`: a buyer photo of the `photo-understanding` cases, which name it; never an image case. */
+  folder: z.enum(["catalog", "customer", "negative", "non-product", "label", "understanding"]),
   productKey: z.string().refine((key) => productKeys.has(key), "A catalog product").nullable(),
   color: z.string().nullable(),
   /** What the photo shows: «worn», «repost-screenshot», «second-color-worn», «payment»… Reported as `kind:<scenario>`. */
@@ -36,7 +38,7 @@ export const manifestEntry = z.strictObject({
   .refine((entry) => entry.file.startsWith(`${entry.folder}/`), "The file lives in its folder")
   .refine((entry) => (entry.expected !== "match" && entry.expected !== "label") || entry.productKey !== null, "A match or a label names its product")
   .refine((entry) => entry.color === null || entry.productKey === null || entry.expected === "no_match"
-    || catalog.find(({ key }) => key === entry.productKey)!.variants.some(({ attributes }) => attributes.Color === entry.color), "The color is one the product sells");
+    || products.find(({ key }) => key === entry.productKey)!.variants.some(({ attributes }) => attributes.Color === entry.color), "The color is one the product sells");
 /** `local`: the photo comes from the local folder, and `file` is its absolute path. */
 export type ManifestEntry = z.output<typeof manifestEntry> & Readonly<{ local?: true }>;
 

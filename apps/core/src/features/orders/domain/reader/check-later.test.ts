@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { id as fixtureId } from "@core/src/features/orders/domain/chat-reading-fixtures";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import type { ChatPendingId, ChatPendings, StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
 import { advancePending, type AdvanceRequest, type AttributeChoice, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
 import { checkRequests, type CheckSnapshot } from "@core/src/features/orders/domain/reader/check-requests";
@@ -37,9 +37,9 @@ const snapshot = (products: readonly Made[], over: Partial<CheckSnapshot> = {}):
 const asked = (word: string, inPhoto: "no" | "unknown" = "no") => ({ attribute: "option", value: word, inPhoto });
 const actionsOf = (checked: ReturnType<typeof checkRequests>) => checked.map(({ action }) => action);
 
-const pendingOf = (product: Made, over: Partial<ChatPending> = {}): ChatPending => ({ id: fixtureId(801) as ChatPendingId, subject: { kind: "variant", productId: product.productId }, known: {},
+const pendingOf = (product: Made, over: Partial<StoredChatPending> = {}): StoredChatPending => ({ id: fixtureId(801) as ChatPendingId, subject: { kind: "variant", productId: product.productId }, known: {},
   quantity: 1 as PositiveInteger, price: null, order: null, lastChangedAt: new Date("2026-01-01T00:00:00Z"), sourceMessageId: fixtureId(802) as ChatMessageId, requestId: fixtureId(801) as ChatPendingId,
-  doubt: null, pointSince: new Date("2026-01-01T00:00:00Z"), acknowledgedAt: null, ...over }) as ChatPending;
+  doubt: null, pointSince: new Date("2026-01-01T00:00:00Z"), acknowledgedAt: null, ...over }) as StoredChatPending;
 const env: TransitionEnv = { now: new Date("2026-01-02T00:00:00Z"), maxItemQuantity: 100, newPendingId: () => fixtureId(899) as ChatPendingId,
   sourceMessageId: fixtureId(803) as ChatMessageId, existingQuantity: () => 0 };
 const lineOf = (product: Made, index = 0) => {

@@ -179,6 +179,7 @@ export function advancePending(set: ChatPendings, request: AdvanceRequest, env: 
   const { product } = request;
   const refused = stillRefused(pending, request);
   const { refusedOptions: _ended, ...rest } = pending;
+  void _ended;
   const open: StoredChatPending = refused ? { ...rest, refusedOptions: refused } : rest;
   if (!product?.sellable) {
     const ended = set.pendings.filter((candidate) => candidate.id !== pending.id);

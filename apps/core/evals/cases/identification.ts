@@ -44,13 +44,13 @@ const inPair = (entry: ManifestEntry) => entry.folder === "customer" && entry.pr
 const secondColor = (entry: ManifestEntry) => entry.scenario === "color_variant_worn";
 
 /**
- * One image case per manifest photo (fixtures/image-manifest.ts) except the `catalog/` ones: those are what the seller uploads and are
+ * One image case per manifest photo (fixtures/image-manifest.ts) except the `understanding/` ones (cases/photo-understanding.ts) and the `catalog/` ones: those are what the seller uploads and are
  * indexed, so as queries they would match their own embedding. The first photo of each expected answer, and the first worn photo,
  * also run for consistency, so a new manifest keeps the repeated subset small and stable.
  */
 export function imageCasesFrom(manifest: ImageManifest | null): readonly EvalCaseInput[] {
   if (!manifest) return staticImageCases;
-  const queries = manifest.entries.filter(({ folder }) => folder !== "catalog");
+  const queries = manifest.entries.filter(({ folder }) => folder !== "catalog" && folder !== "understanding");
   const repeated = new Set(["match", "no_match", "not_product", "label"].map((expected) => queries.find((entry) => entry.expected === expected))
     .concat(queries.find(({ scenario }) => scenario === "worn")).filter(Boolean));
   const fromManifest = queries.map((entry): EvalCaseInput => ({
