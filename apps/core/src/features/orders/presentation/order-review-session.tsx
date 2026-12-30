@@ -11,7 +11,7 @@ import { discountHeaders } from "@core/src/features/orders/presentation/discount
 import type { OrderLinkReview } from "@core/src/features/orders/presentation/order-link";
 import { MessageChangesBlock, UndoConfirmDialog, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
 import { OrderReviewDialog, type ReviewDialogResult, type ReviewOrigin } from "@core/src/features/orders/presentation/order-review-dialog";
-import { defaultRetryDelaysMs, reviewPath, undoMessageMutation, undoRefused } from "@core/src/features/orders/presentation/order-review-client";
+import { defaultRetryDelaysMs, reviewHeaders, reviewPath, undoMessageMutation, undoRefused } from "@core/src/features/orders/presentation/order-review-client";
 import { countsText, meanwhileText, reasonText, rowTime, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
 import { locationCurrency } from "@shared/locations";
@@ -66,7 +66,7 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
   const queryClient = useQueryClient();
   const reviewKey = ["orders", order?.id, "review"];
   const more = useQuery({ queryKey: reviewKey, initialData: props?.review, enabled: false,
-    queryFn: ({ signal }) => requestJson(reviewPath(order!.id, "/review?rows=all"), orderReviewResponseSchema, { signal, headers: discountHeaders }) });
+    queryFn: ({ signal }) => requestJson(reviewPath(order!.id, "/review?rows=all"), orderReviewResponseSchema, { signal, headers: reviewHeaders }) });
   // A read that started before must not arrive over what is newer.
   const show = (next: OrderReviewResponse | undefined) => void queryClient.cancelQueries({ queryKey: reviewKey, exact: true }).then(() => queryClient.setQueryData(reviewKey, next));
   useEffect(() => { show(props?.review); }, [props?.review]); // eslint-disable-line react-hooks/exhaustive-deps
