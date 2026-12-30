@@ -2063,3 +2063,24 @@ test("a hidden product with the asked value is neither a candidate nor named", a
     expect(named).toEqual([]);
   } finally { await f.cleanup(); }
 });
+
+test("the seller chooses the only product of a pending and it is added with the values it kept", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const { messageId } = await showProduct(f, catalog.polo.productId);
+    const row = await storedPendings(f);
+    const [created] = row!.pendings as Record<string, unknown>[];
+    // The pending a photo leaves when no product of the model has the asked value: one candidate, with what every candidate sells.
+    await inTenant(f, () => prisma.chatPendings.update({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } },
+      data: { pendings: [{ ...created, subject: { kind: "product", candidates: [catalog.polo.productId] }, known: { Talla: "M" }, refusedOptions: [null] }] as Prisma.InputJsonArray } }));
+    const current = await currentOf(f, messageId);
+    expect(current.options).toMatchObject([{ name: "Polo básico" }]);
+    expect(current.known).toEqual({ Talla: "M" });
+
+    expect((await choose(f, current, { variantId: variantOf(catalog.polo, "M", "Negro") })).success).toBe(true);
+
+    expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "M", "Negro")]]);
+    expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
