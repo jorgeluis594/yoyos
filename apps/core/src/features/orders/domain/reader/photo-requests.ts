@@ -1,6 +1,6 @@
 import type { OfferedOption } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { RefusedOptions } from "@core/src/features/orders/domain/chat-pendings";
-import type { AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
+import { normalizeValue, type AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
 import { assignAskedValues, choosePhotoProduct, comparableValue, has, isOpen, nameHolds, soldAsWritten, valueState,
   type PhotoProductChoice, type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
@@ -128,8 +128,21 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     if (!shown) return { text, inPhoto, position, state: { kind: "unread" } };
     // An asked value is read from its own mention, whatever the request's mention said of the same words.
     const answer = (position === null ? undefined : answerFor(byRef.get(`V${position + 1}`), shown, text)) ?? answerFor(own, shown, text);
-    return { text, inPhoto, position, state: valueState(shown, text, inPhoto, answer) };
+    const state = valueState(shown, text, inPhoto, answer);
+    const option = state.kind === "foreign" ? optionOnSameModels(text, position, shown) : null;
+    return { text, inPhoto, position, state: option === null ? state : { kind: "missing", attribute: option } };
   };
+  /** The option of the shown product that a value answered without one belongs to, when its same-model products agree on it. */
+  function optionOnSameModels(text: string, position: number | null, product: ProductForReading): string | null {
+    const names = new Set(sameIds.flatMap((productId) => {
+      const same = productOf(productId);
+      if (!same) return [];
+      const answer = position === null ? undefined : answerFor(byRef.get(`V${position + 1}s`), same, text);
+      const attribute = soldAsWritten(same, text)?.attribute ?? answer?.attribute;
+      return attribute ? [normalizeValue(attribute)] : [];
+    }));
+    return names.size === 1 ? product.attributes.find(({ name }) => names.has(normalizeValue(name)))?.name ?? null : null;
+  }
   const asked = photo.askedValues.map(({ value }) => valueOf(value, undefined));
 
   const nameOnlyValues = (request: ExtractedRequest): boolean => {

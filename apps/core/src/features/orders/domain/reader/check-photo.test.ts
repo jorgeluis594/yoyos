@@ -138,6 +138,11 @@ describe("checkRequests for any option of a product", () => {
       .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: black.productId }, problem: "variant_not_available", refusedOptions: ["Talla"] } }]);
   });
 
+  test("a value answered without its option takes the option the same model sells it as", () => {
+    expect(sizeOnBlack("XL", "unknown", about("V1", black, [["XL", null]])))
+      .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: black.productId }, problem: "variant_not_available", refusedOptions: ["Talla"] } }]);
+  });
+
   test("a size the photo is wrongly said to contradict adds nothing of either product", () => {
     expect(sizeOnBlack("XL", "no", about("V1", black, [["XL", "Talla"]])))
       .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "product", candidates: [white.productId] }, problem: "not_clear" } }]);

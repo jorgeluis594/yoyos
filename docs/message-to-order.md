@@ -219,7 +219,7 @@ Example: the open order #1023 has «Polo básico · M · ×2 · S/ 35.00». The 
 
 ### Which product a photo and its text ask for
 
-The photo says the model and the text says what changes; when they contradict each other, the text wins («lo quiero en blanco» on a black polo asks for the white one, and the black one is not added), because the buyer writes precisely what they want different. Every rule holds for any option of a product: it depends only on what the catalog sells and on whether the photo contradicts the value, never on which option it is, because each store sells with its own options and a rule for color or size would fail in the others. A product **has** a value when its variants on sale or its name say it, or its photo shows it.
+The photo says the model and the text says what changes; when they contradict each other, the text wins («lo quiero en blanco» on a black polo asks for the white one, and the black one is not added), because the buyer writes precisely what they want different. Every rule holds for any option of a product: it depends only on what the catalog sells and on whether the photo contradicts the value, never on which option it is, because each store sells with its own options and a rule for color or size would fail in the others. A product **has** a value when its variants on sale or its name say it, or its photo shows it. When the AI does not say which option of the photo's product a value belongs to, it belongs to the one in which the products of the same model sell it, if they agree.
 
 | Case | Behavior | Reason |
 | --- | --- | --- |
