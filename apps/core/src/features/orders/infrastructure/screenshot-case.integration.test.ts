@@ -1,3 +1,4 @@
+import { emptyPhotoSearch } from "@core/src/features/products/domain/photo-search";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -62,7 +63,7 @@ async function shop() {
   const reading = (choice: ScreenshotReading["choice"]): ScreenshotReading => ({ location: { kind: "located", box: { x: 0.1, y: 0.1, width: 0.6, height: 0.6 }, tags: [] },
     candidates: [{ productId: products.traje, sources: ["image"], imageDistance: 0.2, nameScore: null, tagMatches: 0 }], choice,
     calls: [{ step: "choose", model: "m", usage: { inputTokens: 10, outputTokens: 2 }, costUsd: 0.002, durationMs: 30, attempts: 1 }], durationMs: 400 });
-  const chosen = (productId: ProductId, confidence: number): ImageIdentification => ({ kind: "found", method: "visual", productId, confidence: confidence as MatchConfidence, candidates: 1, topDistance: 0.1 });
+  const chosen = (productId: ProductId, confidence: number): ImageIdentification => ({ kind: "found", method: "visual", productId, confidence: confidence as MatchConfidence, candidates: 1, topDistance: 0.1, search: emptyPhotoSearch("found") });
   const keep = (messageId: ChatMessageId, identification: ImageIdentification, over: { orderId?: OrderId | null; pendingId?: ChatPendingId | null; choice?: ScreenshotReading["choice"]; messageAt?: Date } = {}) =>
     run(() => saveScreenshotCase({ companyId, messageId, chatId: seeded.chatId, orderId: over.orderId ?? null, pendingId: over.pendingId ?? null, messageAt: over.messageAt ?? new Date(),
       reading: reading(over.choice === undefined ? null : over.choice), identification }, { taxonomyVersion: () => "test-taxonomy", retentionDays: 90, insertScreenshotCase }));
@@ -107,7 +108,7 @@ test("a screenshot case is saved after the message commits and a re-run keeps th
   await inShop(async (s) => {
     const messageId = await s.message();
     expect((await s.keep(messageId, s.chosen(s.products.traje, 0.9))).success).toBe(true);
-    expect((await s.keep(messageId, { kind: "not_product" })).success).toBe(true);
+    expect((await s.keep(messageId, { kind: "not_product", search: emptyPhotoSearch("not_product") })).success).toBe(true);
     expect(await s.caseOf(messageId)).toMatchObject({ decision: "chosen", chosenProductId: s.products.traje, confidence: 0.9, taxonomyVersion: "test-taxonomy", costUsd: 0.002, durationMs: 400,
       box: { x: 0.1, y: 0.1, width: 0.6, height: 0.6 }, resolvedProductId: null, correctedProductId: null });
   });
@@ -116,7 +117,7 @@ test("a screenshot case is saved after the message commits and a re-run keeps th
 test("a case keeps the model's product and confidence when the pick was under the threshold", async () => {
   await inShop(async (s) => {
     const messageId = await s.message();
-    await s.keep(messageId, { kind: "not_found", reason: "low_confidence" }, { choice: { kind: "product", productId: s.products.deadpool, confidence: 0.75 as MatchConfidence } });
+    await s.keep(messageId, { kind: "not_found", reason: "low_confidence", search: emptyPhotoSearch("not_found") }, { choice: { kind: "product", productId: s.products.deadpool, confidence: 0.75 as MatchConfidence } });
     expect(await s.caseOf(messageId)).toMatchObject({ decision: "none", chosenProductId: null, confidence: null, choice: { kind: "product", productId: s.products.deadpool, confidence: 0.75 } });
   });
 });
@@ -168,7 +169,7 @@ test("completing a screenshot doubt pending by a later message records the resol
   await inShop(async (s) => {
     const messageId = await s.message();
     const pendingId = randomUUID() as ChatPendingId;
-    await s.keep(messageId, { kind: "between", productIds: [s.products.traje, s.products.deadpool] }, { pendingId });
+    await s.keep(messageId, { kind: "between", productIds: [s.products.traje, s.products.deadpool], search: emptyPhotoSearch("between") }, { pendingId });
     expect((await s.run(() => withinTransaction(() => recordResolvedProduct(pendingId, s.products.traje)))).success).toBe(true);
     expect((await s.run(() => withinTransaction(() => recordResolvedProduct(pendingId, s.products.deadpool)))).success).toBe(true);
     expect(await s.caseOf(messageId)).toMatchObject({ decision: "between", pendingId, resolvedProductId: s.products.traje });
@@ -182,7 +183,7 @@ test("the case report counts only, per company or for all companies, with the un
   try {
     for (const [s, confidence] of [[a, 0.75], [a, 0.3], [b, 0.6]] as const) {
       const messageId = await s.message();
-      await s.keep(messageId, { kind: "not_found", reason: "low_confidence" }, { choice: { kind: "product", productId: s.products.traje, confidence: confidence as MatchConfidence } });
+      await s.keep(messageId, { kind: "not_found", reason: "low_confidence", search: emptyPhotoSearch("not_found") }, { choice: { kind: "product", productId: s.products.traje, confidence: confidence as MatchConfidence } });
     }
     const forA = unwrap(await reportConfiguredScreenshotCases({ ...window, companyId: a.companyId }));
     expect(forA).toMatchObject({ screenshots: 2, handOffs: { none: 2 }, underThreshold: { total: 2 } });
@@ -198,8 +199,8 @@ test("expired screenshot cases are deleted per company in batches and younger on
   await inShop(async (s) => {
     const old = [await s.message(), await s.message(), await s.message()];
     const recent = await s.message();
-    for (const id of old) await s.keep(id, { kind: "not_product" }, { messageAt: new Date(Date.now() - 91 * day) });
-    await s.keep(recent, { kind: "not_product" }, { messageAt: new Date(Date.now() - 89 * day) });
+    for (const id of old) await s.keep(id, { kind: "not_product", search: emptyPhotoSearch("not_product") }, { messageAt: new Date(Date.now() - 91 * day) });
+    await s.keep(recent, { kind: "not_product", search: emptyPhotoSearch("not_product") }, { messageAt: new Date(Date.now() - 89 * day) });
     expect(unwrap(await deleteConfiguredExpiredScreenshotCases({ cutoff: new Date(), batchSize: 2 }))).toMatchObject({ deleted: expect.any(Number), failedCompanies: 0 });
     expect(await s.caseOf(recent)).toBeDefined();
     for (const id of old) expect(await s.caseOf(id)).toBeUndefined();
@@ -210,7 +211,7 @@ test("screenshot cases are isolated by company under forced row level security",
   const [a, b] = [await shop(), await shop()];
   try {
     const messageId = await a.message();
-    await a.keep(messageId, { kind: "not_product" });
+    await a.keep(messageId, { kind: "not_product", search: emptyPhotoSearch("not_product") });
     expect(await b.run(() => prisma.screenshotCase.count())).toBe(0);
     expect(await b.caseOf(messageId)).toBeUndefined();
     expect(await a.run(() => prisma.screenshotCase.count())).toBe(1);

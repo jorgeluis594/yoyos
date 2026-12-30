@@ -5,12 +5,14 @@ import type { MentionCandidates, MentionMatches, MentionQuery } from "@core/src/
 import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
+import { askedMentions, asksValues, sameModelChoices, sameModelMentions, withPhoto, type MessagePhoto } from "@core/src/features/orders/application/reader/reading-photo";
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
 import type { ReaderStages, StageError, StageResult } from "@core/src/features/orders/application/reader/stages";
 import { maxReaderActions } from "@core/src/features/orders/domain/chat-reading";
 import { assembleCandidates, productsOfTarget, type MentionSearch } from "@core/src/features/orders/domain/reader/candidates";
 import { maskStageOutput, type StoredStageOutput } from "@core/src/features/orders/domain/reader/masking";
 import { droppedFields, dedupeRequests, verifyIntentQuotes, verifyQuotes, type QuoteDrop, type VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
+import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
 import type { AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
 import type { StageInputSummary, TraceCandidateReason, TraceStage } from "@core/src/features/orders/domain/reader/trace";
 
@@ -84,7 +86,7 @@ const highRiskKinds: ReadonlySet<RequestIntent["kind"]> = new Set(["remove", "ch
 export const hasHighRiskIntent = (intents: readonly RequestIntent[]) => intents.some(({ kind }) => highRiskKinds.has(kind));
 
 function inputSummary(input: ReadingInput, extra: Partial<StageInputSummary> = {}): StageInputSummary {
-  return { refs: [...input.context.map(({ ref }) => ref), ...input.items.map(({ ref }) => ref), ...input.pendings.map(({ ref }) => ref), ...(input.endedPendings ?? []).map(({ ref }) => ref)],
+  return { refs: [...(input.photo?.products ?? []).map(({ ref }) => ref), ...input.context.map(({ ref }) => ref), ...input.items.map(({ ref }) => ref), ...input.pendings.map(({ ref }) => ref), ...(input.endedPendings ?? []).map(({ ref }) => ref)],
     productIds: [], productNames: [], candidateIds: [], candidateReasons: [], ...extra };
 }
 
@@ -136,7 +138,9 @@ async function loadProducts(deps: RunReadingDependencies, ids: readonly ProductI
 type Searched = Readonly<{ mentions: readonly ProductMention[]; products: readonly ProductForReading[]; catalog: Omit<ReadingCatalog, "products">; reasons: readonly TraceCandidateReason[] }>;
 
 /** Searches the named mentions in one statement and loads the candidate products, then gives each mention the ids it may be resolved to. A values-only mention keeps the products its target fixed. */
-async function searchMentions(deps: RunReadingDependencies, mentions: readonly ProductMention[], input: ReadingInput, photoProductIds: readonly ProductId[]): Promise<Result<Searched, PersistenceError>> {
+async function searchMentions(deps: RunReadingDependencies, mentions: readonly ProductMention[], input: ReadingInput, photoProductIds: readonly ProductId[],
+  /** Products of the photo's search a named mention may also be, and the products read besides the mentions' own. */
+  sameModelIds: readonly ProductId[] = [], photoIds: readonly ProductId[] = []): Promise<Result<Searched, PersistenceError>> {
   const named = mentions.filter(({ valuesOnly, fixed }) => !valuesOnly && !fixed);
   const found = named.length ? await deps.findMentionCandidates(named.map(({ words, tagIds }) => ({ words: words.text, tagIds: tagIds ?? [] }))) : null;
   if (found && !found.success) return found;
@@ -145,10 +149,10 @@ async function searchMentions(deps: RunReadingDependencies, mentions: readonly P
   const pendingProductIds = input.pendings.flatMap(({ productIds }) => productIds);
   const assembled = assembleCandidates({ searched, photoProductId: photoProductIds[0] ?? null, itemProductIds, pendingProductIds, perMention: deps.candidatesPerMention });
   const valuesOnlyIds = mentions.flatMap(({ candidateIds, valuesOnly, fixed }) => (valuesOnly || fixed ? candidateIds ?? [] : []));
-  const loaded = await loadProducts(deps, [...assembled.productIds, ...photoProductIds, ...itemProductIds, ...pendingProductIds, ...valuesOnlyIds]);
+  const loaded = await loadProducts(deps, [...assembled.productIds, ...photoProductIds, ...sameModelIds, ...photoIds, ...itemProductIds, ...pendingProductIds, ...valuesOnlyIds]);
   if (!loaded.success) return loaded;
   const reasons = reasonsOf(found?.data.mentions ?? [], new Set([...assembled.byMention.values()].flat()));
-  return ok({ reasons, mentions: mentions.map((mention) => (mention.valuesOnly || mention.fixed ? mention : withCandidates(mention, assembled.byMention.get(mention.request) ?? [], found?.data.mentions[named.indexOf(mention)]))), products: loaded.data,
+  return ok({ reasons, mentions: mentions.map((mention) => (mention.valuesOnly || mention.fixed ? mention : withCandidates(mention, [...new Set([...assembled.byMention.get(mention.request) ?? [], ...sameModelIds])], found?.data.mentions[named.indexOf(mention)]))), products: loaded.data,
     catalog: { searchMs: found?.data.durationMs ?? null, matchCount: found ? found.data.mentions.reduce((sum, entry) => sum + entry.matchCount, 0) : null, timedOut: found?.data.timedOut ?? false } });
 }
 
@@ -191,9 +195,12 @@ type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageE
  * (a retry decided by the handler); the confirming chain never fails the message: it only leaves its actions without a second opinion.
  */
 export async function runReading(deps: RunReadingDependencies, context: ReadingContextData, photoProductIds: readonly ProductId[], signal: AbortSignal,
-  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>>; /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). Every stage and the search read it. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
+  started: Readonly<{ /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). Every stage and the search read it. */ vocabulary?: TagVocabulary;
+    /** What the search of the message's photo answered; absent for a text. */ photo?: MessagePhoto;
+    /** Only what the message is about is wanted: no request is extracted and no product resolved. */ intentOnly?: true }> = {}): Promise<Result<StartedReading, RunReadingError>> {
   const { stages } = deps;
-  const base: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
+  const photo = started.photo ?? null;
+  const base = withPhoto(context.input, photo);
   // The store's tags are read before the intent, which reads from them what the shop sells; a text with nothing to read, or a read that fails, leaves the message searched by name.
   const vocabulary = started.vocabulary ?? (base.current.text === "" ? noVocabulary : await readVocabulary(deps));
   const input = withVocabulary(base, vocabulary);
@@ -206,7 +213,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   let read: IntentReading | null = null;
   const fail = (error: StageError | PersistenceError): Result<never, RunReadingError> => err({ ...error, records, intent: read });
 
-  const intentResult = await (started.intent ?? stages.readIntent(input, "primary", signal));
+  const intentResult = await stages.readIntent(input, "primary", signal);
   const addresses = intentResult.success ? intentResult.data.value.addresses : [];
   record("intent", intentResult, inputSummary(base), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses) : null);
   if (!intentResult.success) return fail(intentResult.error);
@@ -219,8 +226,24 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const asPhotoAdd = said.kind === "no_intent" && said.reason === "question" && photoProductIds.length > 0;
   const intent: IntentReading = asPhotoAdd ? { kind: "requests", language: said.language, addresses: said.addresses,
     requests: [{ id: "R1" as RequestRef, kind: "add", quote: { source: "current", text: input.current.text } }] } : said;
+  function photoIds(): readonly ProductId[] { return photo?.search.products.map(({ productId }) => productId) ?? []; }
+  function sameModelIds(): readonly ProductId[] { return sameModelChoices(photo).map(({ product }) => product.productId); }
+  /** The reading of the asked values alone: no request to extract, only the catalog's answer for each value. */
+  async function askedOnly(said: IntentReading, kept: Readonly<{ overflow: RequestRef | null; droppedIntents: number; droppedRequests: readonly RequestRef[]; quoteDrops: readonly QuoteDrop[] }>
+    = { overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [] }): Promise<Result<StartedReading, RunReadingError>> {
+    const searched = await searchMentions(deps, askedMentions(photo), input, photoProductIds, [], photoIds());
+    if (!searched.success) return fail(searched.error);
+    const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
+    if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
+    if (resolved && !resolved.success) return fail(resolved.error);
+    return ok({ primary: { intent: { kind: "requests", language: said.language, addresses: said.addresses, requests: [] }, intents: [], ...kept,
+      chain: { requests: [], resolutions: resolved?.success ? resolved.data.value : [] }, catalog: { products: searched.data.products, ...searched.data.catalog } }, confirming: null, records });
+  }
   const unread = (error: StageError | PersistenceError): Result<StartedReading, RunReadingError> => asPhotoAdd && error.code === "INVALID_AI_RESPONSE"
     ? ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records }) : fail(error);
+  if (started.intentOnly) return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
+  // A value the caption asks and the product may not have is answered even when the intent leaves no request.
+  if (intent.kind !== "requests" && asksValues(photo)) return askedOnly(intent);
   if (intent.kind !== "requests") return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
 
   const overflow = intent.requests[maxReaderActions]?.id ?? null;
@@ -228,6 +251,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const intents = kept;
   const droppedRequests = dropped.map(({ id }) => id);
   const intentDrops = dropped.map(({ kind }): QuoteDrop => ({ requestKind: kind, field: "intent" }));
+  if (intents.length === 0 && asksValues(photo)) return askedOnly(intent, { overflow, droppedIntents: dropped.length, droppedRequests, quoteDrops: intentDrops });
   if (intents.length === 0) return ok({ primary: { intent, intents, overflow, droppedIntents: dropped.length, droppedRequests, quoteDrops: intentDrops, chain: null, catalog: empty }, confirming: null, records });
 
   // The read of a question caption only checks the catalog (does the shown product sell the asked value?): an asked quantity («¿tienen 3?») or price is not an order.
@@ -253,15 +277,15 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const verified = verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input);
   const extractionDrops = verified.flatMap(({ request }, index) => droppedFields((extracted.data.value as readonly ExtractedRequest[])[index]!, request).map((field): QuoteDrop => ({ requestKind: request.kind, field })));
   const { kept: requests, absorbed } = dedupeRequests(verified, input);
-  const mentions = mentionsOf(requests, input, photoProductIds);
-  const known = [...photoProductIds, ...input.items.flatMap(({ productId }) => (productId ? [productId] : [])), ...input.pendings.flatMap(({ productIds }) => productIds)];
+  const mentions = [...askedMentions(photo), ...mentionsOf(requests, input, photoProductIds), ...sameModelMentions(requests, photo)];
+  const known = [...photoProductIds, ...photoIds(), ...input.items.flatMap(({ productId }) => (productId ? [productId] : [])), ...input.pendings.flatMap(({ productIds }) => productIds)];
   const noSearch = async (): Promise<Result<Searched, PersistenceError>> => {
     const loaded = await loadProducts(deps, known);
     return loaded.success ? ok({ mentions: [], reasons: [], products: loaded.data, catalog: { searchMs: null, matchCount: null, timedOut: false } }) : loaded;
   };
-  const searched = mentions.length ? await searchMentions(deps, mentions, input, photoProductIds) : await noSearch();
+  const searched = mentions.length ? await searchMentions(deps, mentions, input, photoProductIds, sameModelIds(), photoIds()) : await noSearch();
   if (!searched.success) { abort.abort(); return unread(searched.error); }
-  const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal) : null;
+  const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
   if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
   if (resolved && !resolved.success) { abort.abort(); return unread(resolved.error); }
   const resolutions = resolved?.success ? resolved.data.value : [];
@@ -270,7 +294,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
 
   const confirming: ConfirmingChain | null = confirmingExtraction ? {
     abort: () => abort.abort(),
-    result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, confirmSignal, addresses, record),
+    result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, photo, confirmSignal, addresses, record),
   } : null;
   return ok({ primary, confirming, records });
 }
@@ -285,19 +309,19 @@ function resolutionSummary(input: ReadingInput, searched: Searched): StageInputS
  * primary did not search, one more search and resolution. A mention the primary already resolved the same way reuses the primary resolution.
  */
 async function confirmChain(deps: RunReadingDependencies, stages: ReaderStages, input: ReadingInput, extraction: Promise<Result<StageResult<readonly ExtractedRequest[]>, StageError>>,
-  primary: ChainResult, primarySearch: Searched, photoProductIds: readonly ProductId[], signal: AbortSignal, addresses: readonly AddressSpan[], record: Recorder): Promise<ChainResult | null> {
+  primary: ChainResult, primarySearch: Searched, photoProductIds: readonly ProductId[], photo: MessagePhoto | null, signal: AbortSignal, addresses: readonly AddressSpan[], record: Recorder): Promise<ChainResult | null> {
   try {
     const extracted = await extraction;
     if (extracted.success && extracted.data.call.reading === "confirming") record("extraction", extracted, inputSummary(input), maskStageOutput("extraction", extracted.data.value, addresses));
     else if (!extracted.success) { record("extraction", extracted, inputSummary(input), null); return null; }
     const { kept: requests, absorbed } = dedupeRequests(verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input), input);
-    const mentions = mentionsOf(requests, input, photoProductIds);
+    const mentions = [...askedMentions(photo), ...mentionsOf(requests, input, photoProductIds), ...sameModelMentions(requests, photo)];
     const fresh = mentions.filter((mention) => !primarySearch.mentions.some((known) => sameMention(known, mention)));
     const reused = primary.resolutions.filter((resolution) => mentions.some((mention) => mention.request === resolution.request && !fresh.includes(mention)));
     if (fresh.length === 0) return { requests, resolutions: reused, absorbed };
-    const searched = await searchMentions(deps, fresh, input, photoProductIds);
+    const searched = await searchMentions(deps, fresh, input, photoProductIds, sameModelChoices(photo).map(({ product }) => product.productId));
     if (!searched.success || signal.aborted) return null;
-    const resolved = await stages.chooseProducts(searched.data.mentions, [...searched.data.products, ...primarySearch.products], "confirming", signal);
+    const resolved = await stages.chooseProducts(searched.data.mentions, [...searched.data.products, ...primarySearch.products], "confirming", signal, hasPhotoResult(input));
     record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
     return resolved.success ? { requests, resolutions: [...reused, ...resolved.data.value], absorbed } : null;
   } catch (cause) {

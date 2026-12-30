@@ -4,9 +4,9 @@ import type { PromptRegistry } from "@core/src/features/orders/infrastructure/re
 import { testVersion } from "@core/src/features/orders/infrastructure/reader/runtime/runtime-test-support";
 
 const registry = {
-  intent: { "intent-v1": testVersion("intent", "intent-v1"), "intent-v2": testVersion("intent", "intent-v2") },
-  extraction: { "extraction-v1": testVersion("extraction", "extraction-v1"), "extraction-v2": testVersion("extraction", "extraction-v2") },
-  resolution: { "resolution-v1": testVersion("resolution", "resolution-v1"), "resolution-v2": testVersion("resolution", "resolution-v2") },
+  intent: { "intent-v1": testVersion("intent", "intent-v1"), "intent-v2": testVersion("intent", "intent-v2"), "intent-v3": testVersion("intent", "intent-v3") },
+  extraction: { "extraction-v1": testVersion("extraction", "extraction-v1"), "extraction-v2": testVersion("extraction", "extraction-v2"), "extraction-v3": testVersion("extraction", "extraction-v3") },
+  resolution: { "resolution-v1": testVersion("resolution", "resolution-v1"), "resolution-v2": testVersion("resolution", "resolution-v2"), "resolution-v3": testVersion("resolution", "resolution-v3") },
 } as unknown as PromptRegistry;
 
 const config = (env: Record<string, string>, stage: "intent" | "extraction" | "resolution" = "intent", reading: "primary" | "confirming" = "primary") =>
@@ -14,12 +14,12 @@ const config = (env: Record<string, string>, stage: "intent" | "extraction" | "r
 
 describe("stage configuration from the env", () => {
   test("defaults every stage to OpenAI gpt-6-luna with its default prompt version and a 10 s timeout", () => {
-    expect(config({})).toEqual({ success: true, data: { stage: "intent", reading: "primary", provider: "openai", model: "gpt-6-luna", promptVersion: "intent-v2", timeoutMs: 10_000 } });
+    expect(config({})).toEqual({ success: true, data: { stage: "intent", reading: "primary", provider: "openai", model: "gpt-6-luna", promptVersion: "intent-v3", timeoutMs: 10_000 } });
   });
 
   test("runs the extraction and the resolution on their tag-reading versions unless the env names another one", () => {
-    expect(config({}, "extraction")).toMatchObject({ success: true, data: { promptVersion: "extraction-v2" } });
-    expect(config({}, "resolution")).toMatchObject({ success: true, data: { promptVersion: "resolution-v2" } });
+    expect(config({}, "extraction")).toMatchObject({ success: true, data: { promptVersion: "extraction-v3" } });
+    expect(config({}, "resolution")).toMatchObject({ success: true, data: { promptVersion: "resolution-v3" } });
     expect(config({ READER_RESOLUTION_PROMPT: "resolution-v1" }, "resolution")).toMatchObject({ success: true, data: { promptVersion: "resolution-v1" } });
   });
 

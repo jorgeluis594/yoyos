@@ -4,9 +4,10 @@ import type { ChooseProduct } from "@core/src/features/products/application/iden
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
-/** What the provider's HTTP boundary answers; each adapter test translates it to its provider's wire format. `couldBe` maps a candidate label to the probability that it could be the product. */
+/** What the provider's HTTP boundary answers; each adapter test translates it to its provider's wire format. `couldBe` maps a candidate label to the probability that it could be the product, `shows` the number of an asked value to the labels whose photo shows it. */
 export type ProviderReply =
-  | Readonly<{ kind: "choice"; choice: string; confidence: number; couldBe?: Readonly<Record<string, number>> }>
+  | Readonly<{ kind: "choice"; choice: string; confidence: number; couldBe?: Readonly<Record<string, number>>;
+    sameModel?: Readonly<Record<string, number>>; shows?: Readonly<Record<string, readonly string[]>> }>
   | Readonly<{ kind: "malformed" }>
   | Readonly<{ kind: "status"; status: number }>
   | Readonly<{ kind: "timeout" }>
@@ -20,7 +21,7 @@ const png = async (color: string): Promise<ImageBytes> =>
 
 async function input(options: Readonly<{ brightened?: boolean; caption?: string | null }> = {}) {
   const [whole, crop, first, second] = await Promise.all(["#f00", "#0f0", "#00f", "#ff0"].map(png));
-  return { whole: whole!, crop: crop!, brightened: options.brightened ? await png("#fff") : null, caption: options.caption ?? null,
+  return { whole: whole!, crop: crop!, brightened: options.brightened ? await png("#fff") : null, caption: options.caption ?? null, askedValues: [{ attribute: "color", value: "blanco", inPhoto: "no" as const }],
     candidates: [{ productId: "product-a" as ProductId, image: first! }, { productId: "product-b" as ProductId, image: second! }] };
 }
 
@@ -37,7 +38,20 @@ export function productChooserContract(harness: ChooserHarness) {
 
   test("returns the candidate chosen in the provider's structured output, with its call summary", async () => {
     expect(await harness({ kind: "choice", choice: "B", confidence: 0.91 }).choose(await input()))
-      .toEqual({ success: true, data: { choice: { kind: "product", productId: "product-b", confidence: 0.91 }, call: expect.objectContaining({ step: "choose", attempts: 1 }) } });
+      .toEqual({ success: true, data: { choice: { kind: "product", productId: "product-b", confidence: 0.91 },
+        sameModels: [{ productId: "product-a", probability: 0, shows: [] }, { productId: "product-b", probability: 0, shows: [] }], call: expect.objectContaining({ step: "choose", attempts: 1 }) } });
+  });
+
+  test("the chooser answers the photographed product and the same model that shows the asked values", async () => {
+    const reply = { kind: "choice", choice: "A", confidence: 0.9, sameModel: { B: 0.85 }, shows: { 0: ["B"], 3: ["B"] } } as const;
+    expect(await harness(reply).choose(await input())).toMatchObject({ success: true, data: { choice: { productId: "product-a" },
+      sameModels: [{ productId: "product-a", probability: 0, shows: [] }, { productId: "product-b", probability: 0.85, shows: [0] }] } });
+  });
+
+  test("a label the chooser was not given makes its answer invalid", async () => {
+    for (const extra of [{ sameModel: { Z: 0.9 } }, { shows: { 0: ["Z"] } }]) {
+      expect(await harness({ kind: "choice", choice: "A", confidence: 0.9, ...extra }).choose(await input())).toMatchObject({ success: false, error: { code: "INVALID_MATCHER_RESPONSE" } });
+    }
   });
 
   test("returns none when the provider answers none", async () => {

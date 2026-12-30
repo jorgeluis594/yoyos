@@ -4,8 +4,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
-import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
-import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, draftUnrecognized, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
+import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type StoredChatPending, type RefusedOptions } from "@core/src/features/orders/domain/chat-pendings";
+import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, draftUnrecognized, refuseOptions, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -35,7 +35,8 @@ export type ChangeVariantResolution =
 export type ReportOutcome =
   | Readonly<{ kind: "no_intent" | "not_sales" | "variant_only" | "unnamed_add" | "image_with_request" }>
   | Extract<ChatMessageOutcome, { kind: "not_identified" | "not_clear" | "unclear_item" | "reader_doubt" | "request_not_allowed" | "invalid_action" | "product_not_available" | "variant_for_several_pendings" | "payment_requested" }>
-  | Readonly<{ kind: "variant_missing" | "variant_not_available"; productId: ProductId; identification: ProductIdentification | null }>;
+  | Readonly<{ kind: "variant_missing"; productId: ProductId; identification: ProductIdentification | null }>
+  | Extract<ChatMessageOutcome, { kind: "variant_not_available" }>;
 
 /** The only input of the transitions: model output never reaches the domain. */
 export type ResolvedChatAction =
@@ -58,6 +59,8 @@ export type ResolvedChatAction =
   /** A later message naming a pending's product. `otherwise` is the action when the pending is gone by the time it applies (ended under the lock, or completed by an earlier action). */
   | Readonly<{ kind: "advance_pending"; request: AdvanceRequest; otherwise: ResolvedChatAction }>
   | Readonly<{ kind: "decline_pending"; pendingId: ChatPendingId }>
+  /** A later text asks a value the photo's product does not sell: nothing changes, its pending marks the option (null: it has no such option) and `outcome` tells the seller. */
+  | Readonly<{ kind: "refuse_value"; pendingId: ChatPendingId | null; options: RefusedOptions; outcome: ReportOutcome }>
   /** A seller chose the product of a pending: the pending leaves whole and the chosen quantity goes to the order. */
   | Readonly<{ kind: "resolve_pending"; pendingId: ChatPendingId; item: ChatOrderCatalogItem; productId: ProductId; quantity: PositiveInteger }>
   /** The caption of this product's photo was doubted: the order domain tells the seller what the photo did. */
@@ -68,7 +71,7 @@ export type ResolvedChatAction =
 
 /** Every `ResolvedChatAction` kind; the compiler rejects a list that misses or invents one. */
 export const resolvedActionKinds = ["add", "remove", "set_quantity", "change_variant", "set_mentioned_price", "change_unfound_item", "increase_quantity", "lower_quantity",
-  "change_pending_quantity", "set_photo_item_quantity", "draft_pending", "advance_pending", "decline_pending", "resolve_pending", "caption_doubt", "ready", "report"] as const satisfies readonly ResolvedChatAction["kind"][];
+  "change_pending_quantity", "set_photo_item_quantity", "draft_pending", "advance_pending", "decline_pending", "refuse_value", "resolve_pending", "caption_doubt", "ready", "report"] as const satisfies readonly ResolvedChatAction["kind"][];
 type MissingActionKinds = Exclude<ResolvedChatAction["kind"], (typeof resolvedActionKinds)[number]>;
 const everyActionKindListed: [MissingActionKinds] extends [never] ? true : never = true;
 void everyActionKindListed;
@@ -185,6 +188,7 @@ function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds
     case "draft_pending": return draft(state, action.draft, ids, now, limits, seed);
     case "advance_pending": return advance(state, action, ids, now, limits, seed);
     case "decline_pending": return decline(state, action.pendingId);
+    case "refuse_value": return refuseValue(state, action, ids, now, limits, seed);
     case "resolve_pending": return resolveBySeller(state, action, ids, now, limits, seed);
     case "caption_doubt": state.captionDoubts.push(action); return done;
     case "remove": return withOrderItem(state, action.target, (order, item, named) => action.amount === "one" && item.quantity > 1
@@ -310,6 +314,11 @@ function draft(state: State, pendingDraft: PendingDraft, ids: ChatOrderIds, now:
   return done;
 }
 
+function refuseValue(state: State, action: Extract<ResolvedChatAction, { kind: "refuse_value" }>, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
+  if (action.pendingId) state.pendings = refuseOptions(state.pendings, action.pendingId, action.options, now);
+  return report(state, { kind: "report", outcome: action.outcome }, ids, now, limits, seed);
+}
+
 function decline(state: State, pendingId: ChatPendingId): Step {
   const step = declinePending(state.pendings, pendingId);
   if (step.outcomes.length === 0) state.outcomes.push({ kind: "no_intent" });
@@ -400,7 +409,7 @@ function fillPaymentRequests(state: State, left: readonly StoredChatPending[]): 
 function noticeForDoubtedCaption(state: State, doubt: Extract<ResolvedChatAction, { kind: "caption_doubt" }>): void {
   const { productId } = doubt;
   const hasNotice = state.outcomes.some((outcome) => ("productId" in outcome && outcome.productId === productId)
-    || (outcome.kind === "not_clear" && outcome.productIds.includes(productId)));
+    || ((outcome.kind === "not_clear" || outcome.kind === "asked_variant_not_found") && outcome.productIds.includes(productId)));
   if (hasNotice) return;
   const pendingStays = recognizedPendings(state.pendings.pendings).some((pending) => pending.subject.kind === "variant" && pending.subject.productId === productId);
   if (pendingStays) state.outcomes.push({ kind: "variant_missing", productId, identification: doubt.identification });

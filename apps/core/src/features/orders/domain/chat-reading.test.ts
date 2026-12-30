@@ -366,3 +366,23 @@ describe("price", () => {
     expect(chat.order?.items[0]?.mentionedPrice).toEqual({ amount: { amount: 70, currency: "PEN" }, units: 2 });
   });
 });
+
+describe("checkReaderAnswer: a photo without text of a refused choice", () => {
+  const refused = () => ({ ...doubtfulPendingOf(["polo", "gorra"]), refusedOptions: [null] as const });
+
+  test("that shows one candidate ends the refusal and advances it as without it", () => {
+    const chat = createChat({ pendings: [refused()] });
+    const reading = { shown: [["gorra", { Color: "Negro" }]] as const };
+
+    expect(chat.say(fixedShownAnswer(chat.context(reading)), reading).kinds).toEqual(["pending_completed", "added"]);
+    expect(chat.pendings.pendings).toEqual([]);
+  });
+
+  test("that shows both candidates changes nothing and reports it once", () => {
+    const chat = createChat({ pendings: [refused()] });
+    const reading = { shown: [["polo"], ["gorra"]] as const };
+
+    expect(chat.say(fixedShownAnswer(chat.context(reading)), reading).kinds).toEqual(["variant_only"]);
+    expect(chat.pendings.pendings).toEqual([refused()]);
+  });
+});

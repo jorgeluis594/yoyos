@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type {
-  AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
+  AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
 } from "@core/src/features/orders/domain/reader/readings";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 
@@ -45,9 +45,9 @@ type AddressCount = Readonly<{ message: "current" | ContextMessageRef; count: nu
 
 /** What the trace keeps of a stage answer. The intent addresses are only counted: no span text is stored. */
 export type StoredStageOutput =
-  | Readonly<{ stage: "intent"; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
   | Readonly<{ stage: "extraction"; requests: readonly ExtractedRequest[] }>
   | Readonly<{ stage: "resolution"; resolutions: readonly ProductResolution[] }>;
 
@@ -88,18 +88,19 @@ function maskResolution(resolution: ProductResolution, addresses: readonly Addre
   if (resolution.kind === "none") return resolution;
   const maskValues = (values: readonly ResolvedValue[]) => values.map((value) => ({ attribute: value.attribute, value: value.value, quote: maskQuote(value.quote, addresses) }));
   if (resolution.kind === "between") return resolution.values ? { ...resolution, values: maskValues(resolution.values) } : resolution;
-  const unmatched = resolution.unmatched ? { unmatched: resolution.unmatched.map((quote) => maskQuote(quote, addresses)) } : {};
+  const unmatched = resolution.unmatched ? { unmatched: resolution.unmatched.map((quote) => (quote.attribute === undefined ? maskQuote(quote, addresses) : { ...maskQuote(quote, addresses), attribute: quote.attribute })) } : {};
   return { ...resolution, values: maskValues(resolution.values), ...unmatched };
 }
 
 function maskIntent(reading: IntentReading, addresses: readonly AddressSpan[]): StoredStageOutput {
   const addressSpans = countByMessage(reading.addresses);
+  const purchase = reading.possiblePurchase ? { possiblePurchase: true } : {};
   switch (reading.kind) {
-    case "requests": return { stage: "intent", kind: "requests", language: reading.language, addressSpans,
+    case "requests": return { stage: "intent", kind: "requests", language: reading.language, addressSpans, ...purchase,
       requests: reading.requests.map((request: RequestIntent) => ({ id: request.id, kind: request.kind, quote: maskQuote(request.quote, addresses) })) };
-    case "no_intent": return { stage: "intent", kind: "no_intent", reason: reading.reason, language: reading.language, addressSpans };
+    case "no_intent": return { stage: "intent", kind: "no_intent", reason: reading.reason, language: reading.language, addressSpans, ...purchase };
     case "not_sales":
-    case "unsure": return { stage: "intent", kind: reading.kind, language: reading.language, addressSpans };
+    case "unsure": return { stage: "intent", kind: reading.kind, language: reading.language, addressSpans, ...purchase };
   }
 }
 
@@ -122,6 +123,11 @@ const storedQuote: z.ZodType<Quote> = z.union([
   z.strictObject({ source: z.literal("current"), text: z.string() }),
   z.strictObject({ source: z.literal("context"), ref: ref<ContextMessageRef>(), text: z.string() }),
 ]);
+/** An unmatched value also keeps the option the resolution said it is of, when the version says. */
+const storedUnmatched = z.union([
+  z.strictObject({ source: z.literal("current"), text: z.string(), attribute: z.string().nullable().optional() }),
+  z.strictObject({ source: z.literal("context"), ref: ref<ContextMessageRef>(), text: z.string(), attribute: z.string().nullable().optional() }),
+]);
 const requestKind = z.enum(["add", "remove", "change_quantity", "change_variant", "complete_pending", "decline", "mention_price", "ready", "payment_request", "not_allowed"]);
 const language = z.enum(["es", "pt"]);
 const addressSpans = z.array(z.strictObject({ message: messageRef, count: z.number().int().min(1) })) as unknown as z.ZodType<readonly AddressCount[]>;
@@ -135,6 +141,7 @@ const extractedRequest: z.ZodType<ExtractedRequest> = z.strictObject({
     z.strictObject({ kind: z.literal("pending"), ref: ref<PendingRef>(), named: storedQuote.nullable() }),
     z.strictObject({ kind: z.literal("photo_same_message") }),
     z.strictObject({ kind: z.literal("photo_just_sent") }),
+    z.strictObject({ kind: z.literal("product"), ref: ref<ProductRef>() }),
     z.strictObject({ kind: z.literal("context"), basis: z.enum(["last_photo", "mentioned_product", "only_item"]), ref: z.string().min(1).max(20).transform((value) => value as ContextMessageRef | ItemRef) }),
     z.strictObject({ kind: z.literal("none") }),
   ]),
@@ -149,17 +156,18 @@ const extractedRequest: z.ZodType<ExtractedRequest> = z.strictObject({
 const resolvedValue = z.strictObject({ attribute: z.string(), value: z.string(), quote: storedQuote });
 const productResolution: z.ZodType<ProductResolution> = z.discriminatedUnion("kind", [
   z.strictObject({ request: ref<RequestRef>(), kind: z.literal("chosen"), productId,
-    values: z.array(resolvedValue), unmatched: z.array(storedQuote).optional(), namesProduct: z.literal(false).optional() }),
+    values: z.array(resolvedValue), unmatched: z.array(storedUnmatched).optional(), namesProduct: z.literal(false).optional() }),
   z.strictObject({ request: ref<RequestRef>(), kind: z.literal("between"), productIds: z.array(productId).min(2).max(4), values: z.array(resolvedValue).optional(), namesProduct: z.literal(false).optional() }),
   z.strictObject({ request: ref<RequestRef>(), kind: z.literal("none") }),
 ]) as unknown as z.ZodType<ProductResolution>;
 
+const possiblePurchase = z.boolean().optional();
 const intentRequest = z.strictObject({ id: ref<RequestRef>(), kind: requestKind, quote: storedQuote });
 
 export const storedStageOutputSchema: z.ZodType<StoredStageOutput> = z.union([
-  z.strictObject({ stage: z.literal("intent"), kind: z.literal("requests"), requests: z.array(intentRequest), language, addressSpans }),
-  z.strictObject({ stage: z.literal("intent"), kind: z.literal("no_intent"), reason: z.enum(["greeting", "thanks", "question", "payment_report", "other"]), language, addressSpans }),
-  z.strictObject({ stage: z.literal("intent"), kind: z.enum(["not_sales", "unsure"]), language, addressSpans }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.literal("requests"), requests: z.array(intentRequest), language, addressSpans, possiblePurchase }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.literal("no_intent"), reason: z.enum(["greeting", "thanks", "question", "payment_report", "other"]), language, addressSpans, possiblePurchase }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.enum(["not_sales", "unsure"]), language, addressSpans, possiblePurchase }),
   z.strictObject({ stage: z.literal("extraction"), requests: z.array(extractedRequest) }),
   z.strictObject({ stage: z.literal("resolution"), resolutions: z.array(productResolution) }),
 ]) as unknown as z.ZodType<StoredStageOutput>;

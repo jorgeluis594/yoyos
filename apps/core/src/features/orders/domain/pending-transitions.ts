@@ -1,7 +1,7 @@
 import type { Currency } from "@shared/money";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import type { ChatMessageOutcome, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
-import { isRecognized, maxChatPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type RecognizedSubject, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import type { ChatMessageOutcome, OfferedOption, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
+import { isRecognized, maxChatPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type RecognizedSubject, type RefusedOptions, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { mentionedPriceOf, statedMoney, type MentionedPrice, type StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { CatalogItem } from "@core/src/features/products/domain/image-identification";
@@ -61,8 +61,10 @@ export type PendingDraft = Readonly<{
   known: KnownValues;
   quantity: number;
   price: PendingPrice | null;
-  problem: "variant_missing" | "variant_not_available" | "not_clear";
+  problem: "variant_missing" | "variant_not_available" | "not_clear" | "asked_variant_not_found";
   identification: ProductIdentification | null;
+  refusedOptions?: RefusedOptions;
+  offered?: OfferedOption;
 }>;
 
 /**
@@ -79,7 +81,30 @@ export type AdvanceRequest = Readonly<{
   values: readonly AttributeChoice[];
   quantity: number | null;
   price: StatedPrice | null;
+  /** The message names a product of the pending in words, which ends what had been refused. */
+  namesProduct?: boolean;
+  /** The photo shows exactly this candidate, so a choice between products becomes its pending. */
+  shownCandidate?: boolean;
+  /** Options this message asked a value of that is not sold. */
+  refused?: RefusedOptions;
+  offered?: OfferedOption;
 }>;
+
+/**
+ * What a photo says about a refused pending of a product it shows, the one rule of both readings of a photo. A photo of several candidates of a choice
+ * chooses nothing. A photo of exactly one chooses it, and ends the refusal of a choice, or of a refusal with no option, unless it asks for what is not sold.
+ */
+export function photoOfRefused(pending: StoredChatPending, product: ProductForReading, shown: readonly ProductId[], asked: readonly AttributeChoice[]):
+  "several" | Pick<AdvanceRequest, "namesProduct" | "shownCandidate"> {
+  const { subject, refusedOptions } = pending;
+  if (!refusedOptions) return {};
+  const candidates: readonly ProductId[] = subject.kind === "product" ? subject.candidates : [subject.productId];
+  const among = candidates.filter((candidate) => shown.includes(candidate));
+  if (!among.includes(product.productId)) return {};
+  if (among.length > 1) return "several";
+  if (subject.kind === "variant" && !refusedOptions.includes(null)) return {};
+  return { ...(subject.kind === "product" ? { shownCandidate: true } : {}), ...(resolveVariant(product, {}, asked).kind !== "not_offered" ? { namesProduct: true } : {}) };
+}
 
 export type TransitionEnv = Readonly<{
   now: Date;
@@ -121,11 +146,19 @@ export function draftPending(set: ChatPendings, draft: PendingDraft, env: Transi
   const id = env.newPendingId();
   const created: StoredChatPending = { id, subject: draft.subject, known: draft.known, quantity: draft.quantity as PositiveInteger, price: draft.price, order: null,
     lastChangedAt: env.now, sourceMessageId: env.sourceMessageId, requestId: id,
-    doubt: null, pointSince: env.now, acknowledgedAt: null };
-  const problem: ChatMessageOutcome = draft.subject.kind === "product" ? { kind: "not_clear", productIds: draft.subject.candidates, silent: false }
-    : { kind: draft.problem === "variant_not_available" ? "variant_not_available" : "variant_missing", productId: draft.subject.productId, identification: draft.identification };
+    doubt: null, pointSince: env.now, acknowledgedAt: null, ...(draft.refusedOptions ? { refusedOptions: draft.refusedOptions } : {}) };
+  const problem = problemOfDraft(draft);
   const limited = enforceLimit({ ...set, pendings: [...set.pendings, created] }, [id]);
   return stepOf(limited.set, [{ kind: "pending_created", pendingId: id }, problem, ...limited.outcomes]);
+}
+
+function problemOfDraft(draft: PendingDraft): ChatMessageOutcome {
+  const { subject, problem, identification } = draft;
+  if (subject.kind === "product") {
+    return problem === "asked_variant_not_found" ? { kind: "asked_variant_not_found", productIds: subject.candidates } : { kind: "not_clear", productIds: subject.candidates, silent: false };
+  }
+  return problem === "variant_not_available" ? { kind: "variant_not_available", productId: subject.productId, identification, ...(draft.offered ? { offered: draft.offered } : {}) }
+    : { kind: "variant_missing", productId: subject.productId, identification };
 }
 
 /** The quantity an unrecognized request keeps: what the buyer stated, 1 without one, never above this. */
@@ -162,26 +195,68 @@ export function advancePending(set: ChatPendings, request: AdvanceRequest, env: 
   const pending = set.pendings.filter(isRecognized).find((candidate) => candidate.id === request.pendingId);
   if (!pending) return stepOf(set);
   const { product } = request;
+  const refused = stillRefused(pending, request);
+  const { refusedOptions: _ended, ...rest } = pending;
+  void _ended;
+  const open: StoredChatPending = refused ? { ...rest, refusedOptions: refused, known: withoutRefused(pending.known, refused) } : rest;
   if (!product?.sellable) {
     const ended = set.pendings.filter((candidate) => candidate.id !== pending.id);
     return stepOf({ ...set, pendings: ended }, [{ kind: "pending_ended", pendingId: pending.id, reason: "product_not_available" }, { kind: "product_not_available", productId: product ? request.productId : null, reason: notAvailableReason(product ?? null) }]);
   }
   const covered = request.quantity ?? pending.quantity;
-  const partial = request.mode === "assign" && request.quantity !== null && request.quantity < pending.quantity;
+  // A pending with a refused value drops no unit, so fewer units than it has are a part of it, however the message words them.
+  const partial = (request.mode === "assign" || pending.refusedOptions !== undefined) && request.quantity !== null && request.quantity < pending.quantity;
   if (covered > env.maxItemQuantity) return stepOf(set, [{ kind: "quantity_above_limit", productId: request.productId, identification: request.identification }]);
-  const resolution = resolveVariant(product, pending.known, request.values);
+  const resolution = resolveVariant(product, open.known, request.values);
   const stated = request.price ? pendingPriceOf(request.price, covered, product) : null;
   const price = stated ?? pending.price;
-  if (resolution.kind === "resolved") return completePending(set, pending, request, resolution.item, covered, partial, price, env);
-  const subject: RecognizedSubject = { kind: "variant", productId: request.productId };
-  const changed: ChatPending = { ...pending, subject, known: resolution.known, quantity: covered as PositiveInteger, price, lastChangedAt: env.now };
-  const notOffered: ChatMessageOutcome[] = resolution.kind === "not_offered" ? [{ kind: "variant_not_available", productId: request.productId, identification: request.identification }] : [];
+  // A choice keeps values each candidate sells on its own: a pair the narrowed product does not sell is reported, never completed without one of them.
+  const lost = pending.refusedOptions !== undefined && pending.subject.kind === "product" && Object.keys(open.known).some((name) => !Object.keys(resolution.known).some((kept) => normalizeValue(kept) === normalizeValue(name)));
+  if (!refused && !lost && resolution.kind === "resolved") return completePending(set, open, request, resolution.item, covered, partial, price, env);
+  // A choice between products with a refused value stays that choice until the buyer names one or a photo shows one.
+  const choice = refused !== null && pending.subject.kind === "product" && request.refused === undefined && !request.shownCandidate;
+  const subject: RecognizedSubject = choice ? pending.subject : { kind: "variant", productId: request.productId };
+  // A choice keeps the values as given: they are only the ones every candidate sells.
+  const given = choice ? { ...open.known, ...Object.fromEntries(request.values.filter(({ name }) => name !== "").map(({ name, value }) => [name, value])) } : resolution.known;
+  const changed: ChatPending = { ...open, subject, known: refused ? withoutRefused(given, refused) : given, quantity: covered as PositiveInteger, price, lastChangedAt: env.now };
+  const unsold = !choice && (lost || resolution.kind === "not_offered");
+  const notOffered: ChatMessageOutcome[] = request.refused !== undefined || unsold ? [notAvailable(request)] : [];
   if (!partial) return stepOf({ ...set, pendings: replace(set, changed) }, [{ kind: "pending_updated", pendingId: pending.id }, ...notOffered]);
-  if (resolution.kind === "not_offered") return stepOf(set, notOffered);
+  if (unsold) return stepOf(set, [notAvailable(request)]);
   const part: ChatPending = { ...changed, id: env.newPendingId(), price: stated ?? pending.price };
-  const remainder: ChatPending = { ...pending, quantity: (pending.quantity - covered) as PositiveInteger, lastChangedAt: env.now };
+  const remainder: ChatPending = { ...open, quantity: (pending.quantity - covered) as PositiveInteger, lastChangedAt: env.now };
   const limited = enforceLimit({ ...set, pendings: [...replace(set, remainder), part] }, [pending.id, part.id]);
-  return stepOf(limited.set, [{ kind: "pending_split", pendingId: pending.id, newPendingId: part.id }, ...limited.outcomes]);
+  return stepOf(limited.set, [{ kind: "pending_split", pendingId: pending.id, newPendingId: part.id }, ...notOffered, ...limited.outcomes]);
+}
+
+const notAvailable = (request: AdvanceRequest): ChatMessageOutcome =>
+  ({ kind: "variant_not_available", productId: request.productId, identification: request.identification, ...(request.offered ? { offered: request.offered } : {}) });
+
+/** What stays refused after a message: an option leaves when the message gives a value of it, and all of them when it names the product. */
+function stillRefused(pending: StoredChatPending, request: AdvanceRequest): RefusedOptions | null {
+  const given = new Set(request.values.flatMap(({ name, value }) => {
+    const attribute = request.product?.attributes.find((candidate) => normalizeValue(candidate.name) === normalizeValue(name));
+    return attribute?.values.some((offered) => normalizeValue(offered) === normalizeValue(value)) ? [normalizeValue(attribute.name)] : [];
+  }));
+  const kept = request.namesProduct ? [] : (pending.refusedOptions ?? []).filter((option) => option === null || !given.has(normalizeValue(option)));
+  const [first, ...rest] = [...new Set([...kept, ...request.refused ?? []])];
+  return first === undefined ? null : [first, ...rest];
+}
+
+/** What is known of a pending never includes a refused option: its earlier value is what the buyer no longer wants. */
+function withoutRefused(known: Readonly<Record<string, string>>, refused: RefusedOptions): Readonly<Record<string, string>> {
+  const names = new Set(refused.flatMap((option) => (option === null ? [] : [normalizeValue(option)])));
+  return Object.fromEntries(Object.entries(known).filter(([name]) => !names.has(normalizeValue(name))));
+}
+
+/** Marks options of a pending refused and forgets their values. */
+export function refuseOptions(set: ChatPendings, pendingId: ChatPendingId, options: RefusedOptions, now: Date): ChatPendings {
+  return { ...set, pendings: set.pendings.map((pending) => {
+    if (pending.id !== pendingId) return pending;
+    const [first, ...rest] = [...new Set([...pending.refusedOptions ?? [], ...options])];
+    const refused: RefusedOptions = [first === undefined ? options[0] : first, ...rest];
+    return { ...pending, refusedOptions: refused, known: withoutRefused(pending.known, refused), lastChangedAt: now };
+  }) };
 }
 
 /** The covered units become one item. A lot price goes whole on that item and leaves every pending of its request. */

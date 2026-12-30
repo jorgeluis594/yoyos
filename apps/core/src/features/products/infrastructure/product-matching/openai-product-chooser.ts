@@ -17,7 +17,16 @@ const REASONING_EFFORT = "low";
 /** Measured at most about 210 output tokens at low effort, reasoning included; the margin keeps a long reasoning from cutting the answer. */
 const MAX_OUTPUT_TOKENS = 1500;
 const SCHEMA_NAME = "product_choice";
-const answerInstructions = "Also give your confidence from 0 to 1 in your answer and, for each candidate, the probability from 0 to 1 that it could be the located product.";
+/** `sameModel` is asked as a question of its own: judged with the choice, a model in another option scored as low as an unrelated product. */
+export const answerInstructions = "Also give your confidence from 0 to 1 in your answer and, for each candidate, the probability from 0 to 1 that it could be the located product (couldBe). "
+  + "Then answer two more questions for each candidate, apart from the choice and without changing it. "
+  + "sameModel: the probability from 0 to 1 that the candidate and the located product are one model sold in different options. Compare everything except the options the listed values are of: "
+  + "a candidate that differs only in those options is the same model, however different they make it look and however low its couldBe is, "
+  + "and what changes along with an option (the colours of the design itself, the text that states the option, the size of a container) is part of that option. "
+  + "A different drawing, pattern, logo, brand, cut or shape is another model, even when the type and the asked value agree. "
+  + "Something the photo cannot show, such as a size or a capacity, is no reason to lower it. "
+  + "shows, for the number of each listed value: every candidate whose own photo shows that value, judged by meaning, also when the photo writes it in other words or in another unit; "
+  + "never one whose photo leaves it to be guessed.";
 
 // Timeout, network, 429 and 5xx are transient; any other failure means the request or the reply is wrong.
 function failureCode(cause: unknown): ChooserError["code"] {
@@ -26,12 +35,17 @@ function failureCode(cause: unknown): ChooserError["code"] {
     ? "PRODUCT_MATCHER_UNAVAILABLE" : "INVALID_MATCHER_RESPONSE";
 }
 
-/** The strict schema of chooserAnswerSchema: every candidate label has its own couldBe probability. */
-const answerJsonSchema = (labels: readonly string[]) => ({
-  type: "object", additionalProperties: false, required: ["choice", "confidence", "couldBe"], properties: {
+const perKey = (keys: readonly string[], value: object) =>
+  ({ type: "object", additionalProperties: false, required: [...keys], properties: Object.fromEntries(keys.map((key) => [key, value])) });
+
+/** The strict schema of chooserAnswerSchema. Every label has its own probabilities and every asked value its own list of labels, so that none is left without an answer. */
+export const answerJsonSchema = (labels: readonly string[], askedValues: number) => ({
+  type: "object", additionalProperties: false, required: ["choice", "confidence", "couldBe", "sameModel", ...askedValues ? ["shows"] : []], properties: {
     choice: { type: "string", enum: [...labels, BETWEEN, NONE] },
     confidence: { type: "number", minimum: 0, maximum: 1 },
-    couldBe: { type: "object", additionalProperties: false, required: [...labels], properties: Object.fromEntries(labels.map((label) => [label, { type: "number", minimum: 0, maximum: 1 }])) },
+    couldBe: perKey(labels, { type: "number", minimum: 0, maximum: 1 }),
+    sameModel: perKey(labels, { type: "number", minimum: 0, maximum: 1 }),
+    ...askedValues && { shows: perKey(Array.from({ length: askedValues }, (_, position) => String(position)), { type: "array", items: { type: "string", enum: [...labels] } }) },
   },
 });
 
@@ -54,7 +68,7 @@ export function createOpenAIProductChooser(config: OpenAIProductChooserConfig): 
         response = await config.client.responses.create({
           model: config.model, instructions: `${prompt.data.instructions} ${answerInstructions}`, store: false, max_output_tokens: MAX_OUTPUT_TOKENS, reasoning: { effort: REASONING_EFFORT },
           input: [{ role: "user", content }],
-          text: { format: { type: "json_schema", name: SCHEMA_NAME, strict: true, schema: answerJsonSchema(labels) } },
+          text: { format: { type: "json_schema", name: SCHEMA_NAME, strict: true, schema: answerJsonSchema(labels, input.askedValues.length) } },
         } as ResponseCreateParamsNonStreaming, { timeout: config.timeoutMs, maxRetries: 0, ...(signal && { signal }) }); // the event bus owns retries
       } catch (cause) {
         const code = failureCode(cause);
@@ -64,7 +78,7 @@ export function createOpenAIProductChooser(config: OpenAIProductChooserConfig): 
       usage = addUsage(usage, response.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : null);
       const answer = readResponsesAnswer(response);
       const choice = answer.kind === "json" ? parseChooserAnswer(answer.value, input, labels) : null;
-      if (choice?.success) return ok({ choice: choice.data, call: call() });
+      if (choice?.success) return ok({ ...choice.data, call: call() });
       const reason: AnswerRejection = answer.kind === "rejected" ? answer.reason : "schema_mismatch";
       if (attempt >= MAX_ATTEMPTS || !retryableRejection(reason)) {
         log.error({ event: "product_matcher_invalid_response", ...fields(), errorCode: "INVALID_MATCHER_RESPONSE", attempts: attempt, reason,

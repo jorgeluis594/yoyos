@@ -9,7 +9,8 @@ export type ReaderStages = Readonly<{
   readIntent: (input: ReadingInput, reading: Reading, signal: AbortSignal) => Promise<Result<StageResult<IntentReading>, StageError>>;
   extractRequests: (input: ReadingInput, intents: readonly RequestIntent[], reading: Reading, signal: AbortSignal)
     => Promise<Result<StageResult<readonly ExtractedRequest[]>, StageError>>;
-  chooseProducts: (mentions: readonly ProductMention[], candidates: readonly ProductForReading[], reading: Reading, signal: AbortSignal)
+  chooseProducts: (mentions: readonly ProductMention[], candidates: readonly ProductForReading[], reading: Reading, signal: AbortSignal,
+    /** The message or its context had what a photo search answered. */ photoResult: boolean)
     => Promise<Result<StageResult<readonly ProductResolution[]>, StageError>>;
   /** Which stages have a confirming configuration. */
   confirms: Readonly<Record<ReaderStage, boolean>>;

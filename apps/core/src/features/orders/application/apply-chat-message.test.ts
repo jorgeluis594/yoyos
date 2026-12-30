@@ -23,6 +23,7 @@ import type { VariantPricing } from "@shared/volume-prices";
 import type { SaveScreenshotCaseInput } from "@core/src/features/orders/application/save-screenshot-case";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
+import { emptyPhotoSearch, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { CatalogSearchReadiness } from "@core/src/features/products/domain/text-identification";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
@@ -62,7 +63,7 @@ const photoMessage = (over: Partial<ChatSourceMessage> = {}): ChatSourceMessage 
 const textMessage = (text: string | null, over: Partial<ChatSourceMessage> = {}): ChatSourceMessage => photoMessage({ imageId: null, text, ...over });
 
 const visual = (productId: ProductId, confidence = 0.92): ImageIdentification =>
-  ({ kind: "found", method: "visual", productId, confidence: confidence as MatchConfidence, candidates: 2, topDistance: 0.1, chosenDistance: 0.1 });
+  ({ kind: "found", method: "visual", productId, confidence: confidence as MatchConfidence, candidates: 2, topDistance: 0.1, chosenDistance: 0.1, search: emptyPhotoSearch("found") });
 
 
 const existingOrder = (items: OrderAggregate["items"] = [{ id: id(60) as OrderItemId, variantId: cap.variantId, productName: "Gorra", variantAttributes: {}, sku: null,
@@ -103,9 +104,12 @@ function stagesOf(script: Script, log: string[], signals: AbortSignal[]): Reader
   };
 }
 
+/** An identification as a test writes it: the harness gives it an empty search when it names none. */
+type Identified = ImageIdentification extends infer Answer ? Answer extends ImageIdentification ? Omit<Answer, "search"> & { search?: PhotoSearch } : never : never;
+
 type Options = Readonly<{
   message?: ChatSourceMessage | null;
-  identification?: ImageIdentification;
+  identification?: Identified;
   vocabulary?: TagVocabulary;
   recent?: readonly ProductId[];
   script?: Script;
@@ -149,6 +153,7 @@ function harness(options: Options = {}) {
   const changeSaves: MessageChanges[] = [];
   const traces: Parameters<ApplyChatMessageDependencies["buildMessageTrace"]>[0][] = [];
   const outcomeTimes: Date[] = [];
+  const savedSearches: [ChatMessageId, PhotoSearch][] = [];
   const identifyInputs: IdentifyInput[] = [];
   const recentSince: Date[] = [];
   const resolutions: { pendingId: ChatPendingId; productId: ProductId }[] = [];
@@ -180,9 +185,10 @@ function harness(options: Options = {}) {
     markResolutionRepeated: async () => ok(null),
     saveChatPendings: async (_chat, set, memory) => { calls.push("saveChatPendings"); pendingSaves.push({ set, memory }); store.pendings = set; store.memory = memory; return ok(null); },
     readImage: async () => called("readImage", ok({ bytes: new Uint8Array([1]), contentType: "image/jpeg" })),
-    identifyProductsInImage: async (input) => { identifyInputs.push(input); return called("identifyProductsInImage", ok(options.identification ?? visual(productCap))); },
+    identifyProductsInImage: async (input) => { identifyInputs.push(input); return called("identifyProductsInImage", ok<ImageIdentification>({ ...(options.identification ?? visual(productCap)), search: options.identification?.search ?? emptyPhotoSearch("not_found") } as ImageIdentification)); },
     findTagVocabulary: async () => called("findTagVocabulary", ok(options.vocabulary ?? emptyTagVocabulary)),
     recordCaseResolution: async (pendingId, productId) => { resolutions.push({ pendingId, productId }); return called("recordCaseResolution", ok(null)); },
+    savePhotoSearch: async (id_, search) => { savedSearches.push([id_, search]); return called("savePhotoSearch", ok(null)); },
     saveScreenshotCase: async (input) => { savedCases.push(input); return called("saveScreenshotCase", ok(null)); },
     findRecentPhotoProducts: async (_chat, since) => { recentSince.push(since); return called("findRecentPhotoProducts", ok(options.recent ?? [])); },
     loadReadingContext: async (loaded, loadedTarget, pendings) => called("loadReadingContext", ok(contextOf(loaded, loadedTarget, pendings))),
@@ -228,7 +234,7 @@ function harness(options: Options = {}) {
     ...options.overrides,
   };
   const controller = new AbortController();
-  return { identifyInputs, recentSince, resolutions, savedCases, calls, stageLog, signals, pendingSaves, changeSaves, traces, outcomeTimes, store, controller, deps, run: () => applyChatMessage({ companyId, messageId }, deps, controller.signal) };
+  return { savedSearches, identifyInputs, recentSince, resolutions, savedCases, calls, stageLog, signals, pendingSaves, changeSaves, traces, outcomeTimes, store, controller, deps, run: () => applyChatMessage({ companyId, messageId }, deps, controller.signal) };
 }
 
 const quantityOf = (store: Store, variantId: VariantId) => [...store.orders.values()].flatMap((order) => order.items).find((item) => item.variantId === variantId)?.quantity;
@@ -315,13 +321,122 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(h.signals[0]!.aborted).toBe(false);
   });
 
-  test("starts the intent stage concurrently with the photo cascade on a captioned photo", async () => {
+  test("the intent of a caption starts after the photo search has finished", async () => {
     const h = harness({ message: photoMessage({ caption: "hola" }), identification: visual(productCap) });
+    const stagesAtSearch: string[][] = [];
+    const search = h.deps.identifyProductsInImage;
+    Object.assign(h.deps, { identifyProductsInImage: async (...args: Parameters<typeof search>) => { const found = await search(...args); stagesAtSearch.push([...h.stageLog]); return found; } });
     await succeeded(h.run());
 
-    expect(h.calls.indexOf("loadReadingContext")).toBeLessThan(h.calls.indexOf("readImage"));
+    expect(stagesAtSearch).toEqual([[]]);
     expect(h.stageLog[0]).toBe("intent:primary");
-    expect(h.calls).toContain("identifyProductsInImage");
+  });
+
+  test("stores what the photo showed right after the message's outcome, and nothing for a text", async () => {
+    const h = harness({ identification: visual(productCap) });
+    await succeeded(h.run());
+
+    expect(h.savedSearches).toEqual([[messageId, emptyPhotoSearch("found")]]);
+    expect(h.calls.indexOf("savePhotoSearch")).toBe(h.calls.indexOf("recordOutcome") + 1);
+    const text = harness({ message: textMessage("hola") });
+    await succeeded(text.run());
+    expect(text.savedSearches).toEqual([]);
+  });
+
+  /** A photo of a cap the shop does not show, asked in blue; the search found these same models. */
+  const otherPhoto = (...same: ProductId[]): Identified => ({ kind: "not_found", reason: "no_visual_match", search: { result: "not_found", seen: null, otherMatter: false,
+    askedValues: [{ attribute: "color", value: "azul", inPhoto: "no" }], products: same.map((productId) => ({ productId, role: "same_model", confidence: 0.9 as MatchConfidence, shows: [0] })) } }) as Identified;
+  const asksBlue = { intent: requestsOf(intent("R1", "add", "en azul")),
+    extraction: [extracted("R1", "add", { target: { kind: "photo_same_message" }, values: [{ attributeWords: null, valueWords: current("azul") }] })] };
+
+  test("adds the one certain same model that shows the value the photo contradicts, and leaves it as what the photo left", async () => {
+    const h = harness({ message: photoMessage({ caption: "en azul" }), identification: otherPhoto(productCap), script: asksBlue });
+
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "added", variantId: cap.variantId }] });
+    expect(h.stageLog.slice(0, 2)).toEqual(["intent:primary", "extraction:primary"]);
+    expect(h.store.memory.lastIncomingPhoto).toMatchObject({ left: { kind: "item", variantId: cap.variantId } });
+  });
+
+  test("another product named in the caption does not erase what the photo left", async () => {
+    const pending: ChatPending = { id: id(701) as ChatPendingId, subject: { kind: "variant", productId: productPolo }, known: {}, quantity: 1 as PositiveInteger, price: null, order: null,
+      lastChangedAt: hourBefore, sourceMessageId: id(81) as ChatMessageId, requestId: id(701) as ChatPendingId, doubt: null, pointSince: hourBefore, acknowledgedAt: null };
+    const h = harness({ message: photoMessage({ caption: "en azul, el polo en M" }), identification: otherPhoto(productCap), pendings: pendingSet(pending),
+      script: { intent: requestsOf(intent("R1", "add", "en azul"), intent("R2", "complete_pending", "el polo en M")),
+        extraction: [...asksBlue.extraction, extracted("R2", "complete_pending", { target: { kind: "pending", ref: "Q1" as PendingRef, named: current("el polo") }, values: [{ attributeWords: null, valueWords: current("M") }] })],
+        resolutions: [{ request: "R2" as RequestRef, kind: "chosen", productId: productPolo, values: [{ attribute: "Talla", value: "M", quote: current("M") }] }] } });
+
+    await succeeded(h.run());
+
+    expect(quantityOf(h.store, cap.variantId)).toBe(1);
+    expect(quantityOf(h.store, poloM.variantId)).toBe(1);
+    expect(h.store.memory.lastIncomingPhoto).toMatchObject({ left: { kind: "item", variantId: cap.variantId } });
+  });
+
+  test("a photo between several products starts no reading stage, also with an asked value", async () => {
+    const search: PhotoSearch = { result: "between", seen: null, otherMatter: false, askedValues: [{ attribute: "color", value: "azul", inPhoto: "no" }],
+      products: [productPolo, productCap].map((productId) => ({ productId, role: "same_model" as const, confidence: 0.9 as MatchConfidence, shows: [0] })) };
+    const h = harness({ message: photoMessage({ caption: "en azul" }), identification: { kind: "between", productIds: [productPolo, productCap], search }, script: asksBlue });
+
+    await succeeded(h.run());
+
+    expect(h.stageLog.filter((entry) => !entry.startsWith("intent"))).toEqual([]);
+    expect(h.store.pendings.pendings[0]!.subject).toEqual({ kind: "product", candidates: [productPolo, productCap] });
+  });
+
+  const notProduct = (otherMatter = false): Identified => ({ kind: "not_product", search: { ...emptyPhotoSearch("not_product"), otherMatter } }) as Identified;
+  const about = (kind: "no_intent" | "not_sales" | "unsure", possiblePurchase: boolean) => ({ intent: (kind === "no_intent"
+    ? { kind, reason: "question", language: "es", addresses: [], possiblePurchase } : { kind, language: "es", addresses: [], possiblePurchase }) as IntentReading });
+
+  test("a possible purchase next to a photo that is not a product notifies, also after another matter", async () => {
+    for (const script of [about("no_intent", true), about("unsure", true)]) {
+      const h = harness({ message: photoMessage({ caption: "¿cuánto está?" }), identification: notProduct(), script });
+
+      expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "image_with_request" }] });
+      expect(h.stageLog).toEqual(["intent:primary"]);
+    }
+  });
+
+  test("a receipt with a payment report stays silent", async () => {
+    const h = harness({ message: photoMessage({ caption: "ya te pagué" }), identification: notProduct(true), script: about("no_intent", false) });
+
+    expect(await succeeded(h.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "no_intent" }] });
+    const chat = harness({ message: photoMessage({ caption: "mira" }), identification: notProduct(true), script: about("not_sales", false) });
+    expect(await succeeded(chat.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_sales" }] });
+  });
+
+  test("a store without photo search notifies a possible purchase and stays silent otherwise", async () => {
+    const missed: Identified = { kind: "not_found", reason: "no_visual_match", reading: null };
+    const off = "no_indexed_products" as CatalogSearchReadiness;
+    const wanted = harness({ message: photoMessage({ caption: "este en M" }), identification: missed, readiness: off, script: about("unsure", true) });
+    expect(await succeeded(wanted.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+
+    const chat = harness({ message: photoMessage({ caption: "gracias" }), identification: missed, readiness: off, script: about("no_intent", false) });
+    expect(await succeeded(chat.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_identified", silent: true }] });
+
+    const captionless = harness({ identification: missed, readiness: off });
+    expect(await succeeded(captionless.run())).toMatchObject({ noticeDue: false });
+    expect(captionless.stageLog).toEqual([]);
+  });
+
+  test("a ready store without candidate photos answers product not recognized", async () => {
+    const h = harness({ identification: { kind: "not_found", reason: "no_visual_match", reading: null }, readiness: "ready" });
+
+    expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+    expect(h.stageLog).toEqual([]);
+  });
+
+  test("runs no stage when two same models show the value, and reports the product as not recognized", async () => {
+    const h = harness({ message: photoMessage({ caption: "en azul" }), identification: otherPhoto(productCap, productPolo), script: asksBlue });
+
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "not_identified" }] });
+    expect(h.stageLog).toEqual([]);
+  });
+
+  test("a failed photo search starts no reading stage", async () => {
+    const h = harness({ message: photoMessage({ caption: "lo quiero" }), overrides: { identifyProductsInImage: async () => err({ code: "PRODUCT_MATCHER_UNAVAILABLE" as const, message: "down" }) } });
+
+    expect(await h.run()).toMatchObject({ success: false, error: { code: "PRODUCT_MATCHER_UNAVAILABLE" } });
+    expect(h.stageLog).toEqual([]);
   });
 
   test("a locator outage on a photo fails the message as retryable and records nothing", async () => {
@@ -458,7 +573,7 @@ describe("applyChatMessage: the staged pipeline", () => {
   });
 
   test("a photo that matches no product notifies whatever its caption reads as", async () => {
-    const notFound = { kind: "not_found", topDistance: 0.9 } as ImageIdentification;
+    const notFound = { kind: "not_found", topDistance: 0.9 } as Identified;
     const notSales = harness({ message: photoMessage({ caption: "este en M" }), identification: notFound, script: { intent: { kind: "not_sales", language: "es", addresses: [] } } });
     const missed = harness({ message: photoMessage({ caption: "quiero este" }), identification: notFound, script: { intent: { kind: "unsure", language: "es", addresses: [] } } });
 
@@ -474,8 +589,8 @@ describe("applyChatMessage: the staged pipeline", () => {
   });
 
   test("records not identified for a photo without a match and keeps it silent while the catalog cannot recognize photos", async () => {
-    expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification }).run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
-    expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification, readiness: "no_indexed_products" as CatalogSearchReadiness }).run())).toMatchObject({ noticeDue: false });
+    expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as Identified }).run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+    expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as Identified, readiness: "no_indexed_products" as CatalogSearchReadiness }).run())).toMatchObject({ noticeDue: false });
   });
 
   test("still adds the product of a captioned photo when the store vocabulary read breaks", async () => {

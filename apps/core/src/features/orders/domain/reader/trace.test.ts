@@ -23,6 +23,12 @@ describe("trace schemas", () => {
     roundTrip(traceShadowSchema, { ...shadow, usage: null });
   });
 
+  test("a trace stored before this version is still read", () => {
+    const stored = { ...stage, call: { ...call, promptVersion: "intent-v2" } };
+    expect(traceStagesSchema.parse([stored])[0]!.call.promptVersion).toBe("intent-v2");
+    expect(tracePhotoSchema.parse(photo)).toEqual(photo);
+  });
+
   test("parses a stage stored without candidate reasons as an empty list", () => {
     const legacyInput = { refs: stage.input.refs, productIds: stage.input.productIds, productNames: stage.input.productNames, candidateIds: stage.input.candidateIds };
     const parsed = traceStagesSchema.parse([{ ...stage, input: legacyInput }]);

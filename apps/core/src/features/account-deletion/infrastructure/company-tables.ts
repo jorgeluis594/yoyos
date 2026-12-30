@@ -12,7 +12,7 @@ export const companyTables = [
   "FreeDeliveryZone", "ImageEmbedding", "MessageMaskedText", "MessageTrace", "MessageTraceRead", "OrderBuyer", "OrderItem",
   "OrderItemChange", "OrderLinkAction", "OrderMessage", "Payment", "ProductCategoryAssignment", "ProductPhoto",
   "ProductPromotionProduct", "ProductTag", "ProductVariantOptionValue", "ProductVariantVolumePrice", "RegisterExpense",
-  "ScreenshotCase", "SellerDiscountCap", "SocialAccountConnection", "SocialPublicationProduct",
+  "ScreenshotCase", "ChatPhotoSearch", "SellerDiscountCap", "SocialAccountConnection", "SocialPublicationProduct",
   "StockMovement", "StockAdjustment", "BusinessFeature",
   "TaxSubmissionAlert", "TaxSubmissionXml", "TeamInvitation", "UnrecognizedPending", "WalletPaymentEvent", "WarehouseAssignment",
   "WarehouseStock", "AssistantConnection", "CompanyDeliverySettings", "DeliveryOption", "FreeDelivery", "OrderReview",

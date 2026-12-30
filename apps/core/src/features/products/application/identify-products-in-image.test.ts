@@ -8,6 +8,7 @@ import type { MentionCandidates } from "@core/src/features/products/application/
 import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { emptyPhotoSearch } from "@core/src/features/products/domain/photo-search";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -19,6 +20,8 @@ const item = (n: number): CatalogItem => ({ variantId: id(100 + n) as VariantId,
 const candidate = (productId: ProductId, n: number): VisualCandidate => ({ productId, imageId: id(10 + n) as ImageId, position: 0, distance: n / 10 });
 const call = (step: ModelCallSummary["step"], inputTokens: number): ModelCallSummary => ({ step, model: "gpt-6-luna", usage: { inputTokens, outputTokens: 1 }, costUsd: 0.001, durationMs: 5, attempts: 1 });
 const located: ProductLocation = { kind: "located", box: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, tags: ["tag-red" as TaxonomyId] };
+const notes = { seen: "Polo negro", askedValues: [], otherMatter: false };
+const locateAnswer = (location: ProductLocation) => ok({ location, notes, call: call("locate", 800) });
 const mentions = (...reasons: { productId: ProductId; nameScore: number | null }[]): MentionCandidates => ({ durationMs: 1, timedOut: false,
   mentions: [{ productIds: reasons.map(({ productId }) => productId), unavailableProductIds: [], matchCount: reasons.length, tagMatchCount: 0, wordsSearched: 1,
     reasons: reasons.map((reason) => ({ ...reason, tagIds: ["tag-red" as TaxonomyId] })) }] });
@@ -32,9 +35,9 @@ function harness(options: Options = {}) {
     located?: unknown; cropped?: ImageBytes; mentioned?: unknown; photosOf?: readonly ProductId[]; read: ImageId[] } = { products: [], read: [] };
   const called = <T>(name: string, value: T): T => { calls.push(name); return value; };
   const visual: VisualSearch = {
-    model: "openai/test" as EmbeddingModel, companyId: () => "company-1", imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8 as MatchConfidence,
+    model: "openai/test" as EmbeddingModel, companyId: () => "company-1", imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8 as MatchConfidence, contextMessages: 6, contextChars: 300,
     hasIndexedProducts: async () => called("hasIndexedProducts", ok(true)),
-    locateProduct: async (input, signal) => { Object.assign(asked, { located: input, signal }); return called("locateProduct", ok({ location: located, call: call("locate", 800) })); },
+    locateProduct: async (input, signal) => { Object.assign(asked, { located: input, signal }); return called("locateProduct", locateAnswer(located)); },
     cropPostPhoto: async () => null,
     cropImage: async (source) => { asked.cropped = source; return called("cropImage", ok(cropBytes)); },
     brightenDimPhoto: async () => null,
@@ -45,7 +48,7 @@ function harness(options: Options = {}) {
     readImage: async (imageId) => { asked.read.push(imageId); return called("readImage", ok(image)); },
     chooseProduct: async (input, signal) => {
       Object.assign(asked, { signal, products: input.candidates.map(({ productId }) => productId), crop: input.crop, brightened: input.brightened, whole: input.whole, caption: input.caption });
-      return called("chooseProduct", ok({ choice: { kind: "product", productId: productP, confidence: 0.9 as MatchConfidence } as ScreenshotChoice, call: call("choose", 900) }));
+      return called("chooseProduct", ok({ choice: { kind: "product", productId: productP, confidence: 0.9 as MatchConfidence } as ScreenshotChoice, sameModels: [], call: call("choose", 900) }));
     },
     ...options.visual,
   };
@@ -54,7 +57,7 @@ function harness(options: Options = {}) {
     findVariantsByCodes: async (codes) => called("findVariantsByCodes", ok((options.qrVariants ?? []).filter((variant) => codes.includes(variant.qrCode)))),
     visual: options.visual === null ? null : visual,
   };
-  const input: IdentifyInput = { image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary, ...options.input };
+  const input: IdentifyInput = { image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary, recentMessages: [], ...options.input };
   return { calls, asked, called, run: (signal?: AbortSignal) => identifyProductsInImage(input, deps, signal) };
 }
 
@@ -63,7 +66,7 @@ const qrVariant = (n: number) => ({ ...item(n), productId: id(300 + n) as Produc
 describe("identifyProductsInImage", () => {
   test("returns the QR variants without calling visual search", async () => {
     const h = harness({ decoded: [id(201), id(299)], qrVariants: [qrVariant(1)] });
-    expect(await h.run()).toEqual(ok({ kind: "found", method: "qr", items: [qrVariant(1)], unknownCodes: [id(299)] }));
+    expect(await h.run()).toEqual(ok({ kind: "found", method: "qr", items: [qrVariant(1)], unknownCodes: [id(299)], search: expect.objectContaining({ result: "found", seen: null, askedValues: [] }) }));
     expect(h.calls).toEqual(["readQrCodes", "findVariantsByCodes"]);
   });
 
@@ -76,29 +79,29 @@ describe("identifyProductsInImage", () => {
 
   test("stops with unknown_qr_codes when product codes match no sellable variant", async () => {
     const h = harness({ decoded: [id(299)] });
-    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "unknown_qr_codes" }));
+    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "unknown_qr_codes", search: emptyPhotoSearch("not_found") }));
     expect(h.calls).not.toContain("locateProduct");
   });
 
   test("stops with unreadable_image without calling visual search", async () => {
     const h = harness({ qrError: "UNREADABLE_IMAGE" });
-    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "unreadable_image" }));
+    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "unreadable_image", search: emptyPhotoSearch("not_found") }));
     expect(h.calls).toEqual(["readQrCodes"]);
   });
 
   test("returns not product without calling visual search when the image only has non-product QR codes", async () => {
     const h = harness({ decoded: ["https://pay.example/yape"] });
-    expect(await h.run()).toEqual(ok({ kind: "not_product" }));
+    expect(await h.run()).toEqual(ok({ kind: "not_product", search: emptyPhotoSearch("not_product") }));
     expect(h.calls).toEqual(["readQrCodes"]);
   });
 
   test("returns visual_search_disabled when visual search is not configured", async () => {
-    expect(await harness({ visual: null }).run()).toEqual(ok({ kind: "not_found", reason: "visual_search_disabled" }));
+    expect(await harness({ visual: null }).run()).toEqual(ok({ kind: "not_found", reason: "visual_search_disabled", search: emptyPhotoSearch("not_found") }));
   });
 
   test("returns no_indexed_products without calling any model when the company has no indexed products", async () => {
     const h = harness({ visual: { hasIndexedProducts: async () => ok(false) } });
-    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "no_indexed_products" }));
+    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "no_indexed_products", search: emptyPhotoSearch("not_found") }));
     expect(h.calls).toEqual(["readQrCodes"]);
   });
 
@@ -152,7 +155,7 @@ describe("identifyProductsInImage", () => {
 
   test("a screenshot pointing at several products ends as several products without a choice call", async () => {
     for (const kind of ["several", "nothing_stands_out"] as const) {
-      const h = harness({ visual: { locateProduct: async () => ok({ location: { kind }, call: call("locate", 800) }) } });
+      const h = harness({ visual: { locateProduct: async () => locateAnswer({ kind }) } });
       expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "several_products", reading: { location: { kind }, candidates: [], choice: null, calls: [{ step: "locate" }] } } });
       expect(h.calls).not.toContain("chooseProduct");
       expect(h.calls).not.toContain("embedImage");
@@ -160,7 +163,7 @@ describe("identifyProductsInImage", () => {
   });
 
   test("a photo the locator sees no product in is not a product", async () => {
-    const h = harness({ visual: { locateProduct: async () => ok({ location: { kind: "not_product" }, call: call("locate", 800) }) } });
+    const h = harness({ visual: { locateProduct: async () => locateAnswer({ kind: "not_product" }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_product", usage: { inputTokens: 800 }, reading: { location: { kind: "not_product" }, choice: null } } });
     expect(h.calls).not.toContain("chooseProduct");
   });
@@ -185,18 +188,18 @@ describe("identifyProductsInImage", () => {
   });
 
   test("a doubt between two candidates returns between with both products", async () => {
-    const h = harness({ visual: { chooseProduct: async () => ok({ choice: { kind: "between", productIds: [productP!, productQ!] }, call: call("choose", 900) }) } });
+    const h = harness({ visual: { chooseProduct: async () => ok({ choice: { kind: "between", productIds: [productP!, productQ!] }, sameModels: [], call: call("choose", 900) }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "between", productIds: [productP, productQ], reading: { choice: { kind: "between", productIds: [productP, productQ] } } } });
   });
 
   test("a chooser pick under the minimum confidence is low_confidence and the reading keeps the product and its confidence", async () => {
     const choice: ScreenshotChoice = { kind: "product", productId: productQ!, confidence: 0.75 as MatchConfidence };
-    const h = harness({ visual: { chooseProduct: async () => ok({ choice, call: call("choose", 900) }) } });
+    const h = harness({ visual: { chooseProduct: async () => ok({ choice, sameModels: [], call: call("choose", 900) }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "low_confidence", topDistance: 0.1, chosenDistance: 0.2, reading: { choice } } });
   });
 
   test("a chooser answer of none is no visual match", async () => {
-    const h = harness({ visual: { chooseProduct: async () => ok({ choice: { kind: "none" }, call: call("choose", 900) }) } });
+    const h = harness({ visual: { chooseProduct: async () => ok({ choice: { kind: "none" }, sameModels: [], call: call("choose", 900) }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "no_visual_match", topDistance: 0.1 } });
   });
 
@@ -232,8 +235,61 @@ describe("identifyProductsInImage", () => {
 
   test("a screenshot found by tags alone has the farthest distance and no chosen distance", async () => {
     const h = harness({ visual: { findNearestProductImages: async () => ok([]), findMentionCandidates: async () => ok(mentions({ productId: productR!, nameScore: null })),
-      chooseProduct: async () => ok({ choice: { kind: "product", productId: productR!, confidence: 0.9 as MatchConfidence }, call: call("choose", 900) }) } });
+      chooseProduct: async () => ok({ choice: { kind: "product", productId: productR!, confidence: 0.9 as MatchConfidence }, sameModels: [], call: call("choose", 900) }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "found", productId: productR, topDistance: 2 } });
+  });
+
+  const askedValues = [{ attribute: "color", value: "Blanco", inPhoto: "no" as const }, { attribute: "color", value: "verde", inPhoto: "no" as const }];
+
+  test("an asked values that is not in the caption is dropped", async () => {
+    const h = harness({ input: { caption: "lo quiero en blanco" }, visual: { locateProduct: async () => ok({ location: located, notes: { seen: "Polo negro, llamar al 987654321", askedValues, otherMatter: true }, call: call("locate", 800) }) } });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { result: "found", seen: "Polo negro, llamar al", askedValues: [askedValues[0]], otherMatter: false } } });
+    expect(h.asked.mentioned).toEqual([{ words: "lo quiero en blanco", tagIds: ["tag-red"] }, { words: "Blanco", tagIds: ["tag-red"] }]);
+  });
+
+  test("a value the photo cannot tell brings no product by its tags, and one it shows gets no mention", async () => {
+    const values = [{ attribute: "talla", value: "M", inPhoto: "unknown" as const }, { attribute: "sabor", value: "fresa", inPhoto: "yes" as const }];
+    const h = harness({ input: { caption: "fresa en M" }, visual: { locateProduct: async () => ok({ location: located, notes: { seen: "", askedValues: values, otherMatter: false }, call: call("locate", 800) }) } });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { askedValues: values } } });
+    expect(h.asked.mentioned).toEqual([{ words: "fresa en M", tagIds: ["tag-red"] }, { words: "M", tagIds: [] }]);
+  });
+
+  test("the locator describes a receipt and says it is another matter", async () => {
+    const h = harness({ visual: { locateProduct: async () => ok({ location: { kind: "not_product" }, notes: { seen: "Comprobante de una transferencia", askedValues: [], otherMatter: true }, call: call("locate", 800) }) } });
+    expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_product", search: { result: "not_product", seen: "Comprobante de una transferencia", otherMatter: true, products: [] } } });
+  });
+
+  test("a photo with a QR code has no description and calls no model", async () => {
+    const h = harness({ decoded: [id(201)], qrVariants: [qrVariant(1)] });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { seen: null, askedValues: [], products: [{ productId: id(301), role: "shown", confidence: null }] } } });
+    expect(h.calls).toEqual(["readQrCodes", "findVariantsByCodes"]);
+  });
+
+  test("an unusable locator answer leaves a search without description", async () => {
+    vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    const h = harness({ visual: { locateProduct: async () => err({ code: "INVALID_LOCATOR_RESPONSE", call: null, message: "x" }) } });
+    expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_found", search: emptyPhotoSearch("not_found") } });
+    vi.restoreAllMocks();
+  });
+
+  test("the locator reads only the last messages of the recent chat, each cut", async () => {
+    const h = harness({ input: { recentMessages: [{ from: "buyer", text: "uno" }, { from: "seller", text: "dos" }, { from: "buyer", text: "tres" }] }, visual: { contextMessages: 2, contextChars: 3 } });
+    await h.run();
+    expect(h.asked.located).toMatchObject({ recentMessages: [{ from: "seller", text: "dos" }, { from: "buyer", text: "tre" }] });
+  });
+
+  test("the products found for the asked values keep two of the six candidate places", async () => {
+    const [t, u, v, w, x, y, z] = [21, 22, 23, 24, 25, 26, 27].map((n) => id(n) as ProductId);
+    const h = harness({ input: { caption: "en blanco" }, visual: {
+      locateProduct: async () => ok({ location: located, notes: { seen: "", askedValues: [askedValues[0]!], otherMatter: false }, call: call("locate", 800) }),
+      findNearestProductImages: async () => ok([t!, u!, v!, w!, x!].map(candidate)),
+      findMentionCandidates: async () => ok({ ...mentions(), mentions: [mentions().mentions[0]!, mentions({ productId: y!, nameScore: 1 }, { productId: z!, nameScore: 1 })
+        .mentions[0]!] }),
+      chooseProduct: async (input) => { h.asked.products = input.candidates.map(({ productId }) => productId); return ok({ choice: { kind: "product", productId: t!, confidence: 0.9 as MatchConfidence },
+        sameModels: [{ productId: y!, probability: 0.85 as MatchConfidence, shows: [0] }, { productId: u!, probability: 0.4 as MatchConfidence, shows: [] }], call: call("choose", 900) }); },
+    } });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { products: [{ productId: t, role: "shown", confidence: 0.9 }, { productId: y, role: "same_model", confidence: 0.85, shows: [0] }] } } });
+    expect(h.asked.products).toEqual([t, u, v, w, y, z]);
   });
 
   describe("product_visual_match_completed", () => {
@@ -243,10 +299,10 @@ describe("identifyProductsInImage", () => {
     test("logs product_visual_match_completed once for every screenshot outcome after the locate call", async () => {
       const outcomes: [Options, Record<string, unknown>][] = [
         [{}, { result: "found", location: "located", choice: "product", confidence: 0.9, candidates: 2, imageCandidates: 2, modelCalls: 2, costUsd: 0.002, companyId: "company-1" }],
-        [{ visual: { chooseProduct: async () => ok({ choice: { kind: "between", productIds: [productP!, productQ!] }, call: call("choose", 900) }) } }, { result: "between", choice: "between" }],
-        [{ visual: { chooseProduct: async () => ok({ choice: { kind: "none" }, call: call("choose", 900) }) } }, { result: "not_found", reason: "no_visual_match" }],
-        [{ visual: { locateProduct: async () => ok({ location: { kind: "several" }, call: call("locate", 800) }) } }, { result: "not_found", reason: "several_products", location: "several", modelCalls: 1, candidates: 0 }],
-        [{ visual: { locateProduct: async () => ok({ location: { kind: "not_product" }, call: call("locate", 800) }) } }, { result: "not_product", location: "not_product" }],
+        [{ visual: { chooseProduct: async () => ok({ choice: { kind: "between", productIds: [productP!, productQ!] }, sameModels: [], call: call("choose", 900) }) } }, { result: "between", choice: "between" }],
+        [{ visual: { chooseProduct: async () => ok({ choice: { kind: "none" }, sameModels: [], call: call("choose", 900) }) } }, { result: "not_found", reason: "no_visual_match" }],
+        [{ visual: { locateProduct: async () => locateAnswer({ kind: "several" }) } }, { result: "not_found", reason: "several_products", location: "several", modelCalls: 1, candidates: 0 }],
+        [{ visual: { locateProduct: async () => locateAnswer({ kind: "not_product" }) } }, { result: "not_product", location: "not_product" }],
         [{ visual: { locateProduct: async () => err({ code: "INVALID_LOCATOR_RESPONSE", call: call("locate", 800), message: "x" }) } }, { result: "not_found", reason: "invalid_answer", location: null, modelCalls: 1 }],
         [{ visual: { readImage: async () => err({ code: "IMAGE_NOT_FOUND", message: "gone" }) } }, { result: "not_found", reason: "no_indexed_products", location: "located" }],
       ];

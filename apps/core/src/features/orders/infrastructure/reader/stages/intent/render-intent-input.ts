@@ -1,5 +1,6 @@
 import { defaultReadingBudgets } from "@core/src/features/orders/domain/reader/budgets";
 import { photoLeftText, pendingLines } from "@core/src/features/orders/infrastructure/reader/stages/render-pending";
+import { contextPhotoNote, photoBlock } from "@core/src/features/orders/infrastructure/reader/stages/render-photo";
 import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
 import type { ReadingContextMessage, ReadingInput, ReadingItem } from "@core/src/features/orders/domain/reader/readings";
 
@@ -16,9 +17,9 @@ const contextLine = (message: ReadingContextMessage) =>
   `${message.ref} (${message.direction === "incoming" ? "buyer" : "seller"}, ${message.masked ? "masked" : "unmasked"}, ${message.kind}): ${message.text === null ? "(no text)" : flat(message.text)}`;
 const itemLine = (item: ReadingItem) => `${item.ref}: ${flat(item.productName)}${attributesText(item.variantAttributes)} · quantity ${item.quantity}`;
 
-function photoLines(input: ReadingInput): string[] {
+function photoLines(input: ReadingInput, withPhoto: boolean): string[] {
   const { current, photo, photoMemory } = input;
-  const shown = photo === null ? [] : [photo.productId === null ? "The photo shows no catalog product." : "The photo shows a catalog product."];
+  const shown = photo === null ? [] : withPhoto ? photoBlock(photo) : [photo.products.some(({ role }) => role === "shown") ? "The photo shows a catalog product." : "The photo shows no catalog product."];
   const previous = photoMemory === null ? [] : [photoMemory.left === null ? "The buyer's previous message was a photo that left nothing."
     : `The buyer's previous message was a photo that left ${photoLeftText(input)}.`];
   return [`Message kind: ${current.kind === "image" ? "caption of a photo" : "text message"}`, ...shown, ...previous];
@@ -29,9 +30,9 @@ function photoLines(input: ReadingInput): string[] {
  * flag, the order lines, the pendings and last the buyer's message. Only refs, never ids. The result stays within `maxChars` unless the frame alone exceeds it: the oldest
  * context messages go first, then what is left is filled by priority (current message, order lines newest first, pendings).
  */
-export function renderIntentInput(input: ReadingInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars, withShop: boolean = false): string {
+export function renderIntentInput(input: ReadingInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars, withShop: boolean = false, withPhoto: boolean = false): string {
   const kinds = withShop ? shopKinds(input) : [];
-  const head = [...(kinds.length ? [`What the shop sells, most common first: ${kinds.map(flat).join("; ")}`] : []), ...photoLines(input)];
+  const head = [...(kinds.length ? [`What the shop sells, most common first: ${kinds.map(flat).join("; ")}`] : []), ...photoLines(input, withPhoto)];
   const tail = ["Buyer's message:", input.current.text === "" ? "(no text)" : flat(input.current.text)];
   const assemble = (context: readonly string[], items: readonly string[], pendings: readonly string[]) => [
     ...head,
@@ -41,7 +42,7 @@ export function renderIntentInput(input: ReadingInput, maxChars: number = defaul
     ...tail,
   ].join("\n");
 
-  const context = input.context.map(contextLine);
+  const context = input.context.map((message) => `${contextLine(message)}${withPhoto ? contextPhotoNote(message) : ""}`);
   const items = input.items.map(itemLine);
   const pendings = pendingLines(input, flat);
   let keptContext = context;

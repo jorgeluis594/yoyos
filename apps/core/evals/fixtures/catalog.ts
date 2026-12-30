@@ -35,8 +35,8 @@ export type EvalCatalogInput = z.input<typeof evalCatalogSchema>;
 export type CatalogVariant = EvalCatalog["products"][number]["variants"][number];
 export type CatalogProduct = EvalCatalog["products"][number];
 
-/** The company a catalog is seeded into: the committed one, or the private one of `EVAL_PRIVATE_DIR` runs. */
-export type CatalogScope = "eval" | "private";
+/** The company a catalog is seeded into: the committed one, the committed one of the `photo-understanding` cases, or the private one of `EVAL_PRIVATE_DIR` runs. */
+export type CatalogScope = "eval" | "variants" | "private";
 
 const sized = (sizes: readonly string[], colors: readonly string[], price: number) =>
   sizes.flatMap((size) => colors.map((color) => ({ attributes: { Talla: size, Color: color }, price })));
@@ -57,10 +57,37 @@ export const committedCatalog: EvalCatalog = evalCatalogSchema.parse({ products:
   { key: "correa-cuero", name: "Correa de cuero", photo: "catalog/correa-cuero.jpg", variants: [{ attributes: { Color: "Marrón" }, price: 39 }, { attributes: { Color: "Negro" }, price: 39 }] },
 ] });
 
+const tees = (name: string, options: readonly Readonly<Record<string, string>>[]) =>
+  ({ key: name, photo: `catalog/${name}.jpg`, variants: ["M", "L"].flatMap((size) => options.map((option) => ({ attributes: { Talla: size, ...option }, price: 40 }))) });
+const oneColor = (key: string, name: string, sizes: readonly string[] = ["M", "L"]) =>
+  ({ key, name, photo: `catalog/${key}.jpg`, variants: sizes.map((size) => ({ attributes: { Talla: size }, price: 40 })) });
+const cap = (key: string, name: string) => ({ key, name, photo: `catalog/${key}.jpg`, variants: [{ attributes: { Color: "Negro" }, price: 28 }] });
+
+/**
+ * Second synthetic company, for the `photo-understanding` cases: the same kind of model sold as one product with options and as one
+ * product per value, and other trades (yogurt by flavor and capacity, water by capacity). Photos are drawn locally
+ * (scripts/draw-understanding-fixtures.ts).
+ */
+export const variantsCatalog: EvalCatalog = evalCatalogSchema.parse({ products: [
+  { ...tees("polo-sol", [{ Color: "Negro" }, { Color: "Blanco" }]), name: "Polo Sol" },
+  oneColor("polo-luna-negro", "Polo Luna negro"), oneColor("polo-luna-blanco", "Polo Luna blanco"),
+  { ...tees("polo-ola", [{ Color: "Negro" }, { Color: "Rojo" }]), name: "Polo Ola" },
+  oneColor("polo-rayo-negro", "Polo Rayo negro"), oneColor("polo-rayo-rojo", "Polo Rayo rojo"),
+  { ...tees("polo-monte", [{ Color: "Negro" }]), name: "Polo Monte" },
+  oneColor("polo-nube-negro", "Polo Nube negro"), oneColor("polo-nube-blanco", "Polo Nube blanco", ["M", "L", "XL"]),
+  oneColor("polo-estrella-blanco", "Polo Estrella blanco"),
+  cap("gorra-malla-clasica", "Gorra malla clásica"), cap("gorra-malla-urbana", "Gorra malla urbana"), cap("gorra-malla-deportiva", "Gorra malla deportiva"),
+  { key: "casaca-denim", name: "Casaca denim", variants: ["M", "L"].map((size) => ({ attributes: { Talla: size }, price: 110 })) },
+  { key: "yogurt-griego", name: "Yogurt griego", photo: "catalog/yogurt-griego.jpg",
+    variants: ["Fresa", "Vainilla"].flatMap((flavor) => ["500 ml", "1 L"].map((capacity) => ({ attributes: { Sabor: flavor, Capacidad: capacity }, price: capacity === "1 L" ? 18 : 11 }))) },
+  { key: "agua-500", name: "Agua de manantial 500 ml", photo: "catalog/agua-500.jpg", variants: [{ attributes: {}, price: 2 }] },
+  { key: "agua-1l", name: "Agua de manantial 1 L", photo: "catalog/agua-1l.jpg", variants: [{ attributes: {}, price: 3.5 }] },
+] });
+
 /** The committed products, for the passes that only know the committed company. */
 export const catalog: readonly CatalogProduct[] = committedCatalog.products;
 
-const catalogs = new Map<CatalogScope, EvalCatalog>([["eval", committedCatalog]]);
+const catalogs = new Map<CatalogScope, EvalCatalog>([["eval", committedCatalog], ["variants", variantsCatalog]]);
 
 /** Makes a loaded catalog known to the id lookups below. */
 export function registerCatalog(scope: CatalogScope, loaded: EvalCatalog): void {
@@ -83,7 +110,7 @@ export function evalId(key: string): string {
 }
 
 /** Ids are namespaced by company: the committed company keeps the original keys (printed QR labels carry them). */
-const scoped = (scope: CatalogScope, key: string) => scope === "eval" ? key : `private:${key}`;
+const scoped = (scope: CatalogScope, key: string) => scope === "eval" ? key : `${scope}:${key}`;
 export const productIdOf = (product: ProductKey, scope: CatalogScope = "eval") => evalId(scoped(scope, `product:${product}`));
 
 /** The variant key is the product key plus its attribute values in stored order: `polo-basico/M/Negro`. */

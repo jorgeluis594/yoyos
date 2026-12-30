@@ -1,3 +1,5 @@
+import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
+import { emptyPhotoSearch, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -58,7 +60,7 @@ import { metered, type ModelCall } from "@core/evals/lib/model-meter";
 import { changedLinesOf, type ChangedLine } from "@core/evals/lib/changed-lines";
 import { catalogOf, describeVariantId, findVariant, productById, productIdOf, variantIdOf, type CatalogScope, type ProductKey } from "@core/evals/fixtures/catalog";
 import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
-import { evalCompanyId, privateCompanyId, readRegisteredImage, registerImageFile, scopeOfCompany, sellerOfCompany } from "@core/evals/lib/eval-catalog";
+import { readRegisteredImage, registerImageFile, scopeOfCompany, companyIdOfScope, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 
@@ -107,7 +109,7 @@ function resetObservation(): void {
 /** The company a case runs in: the committed eval company, or the private one of an `EVAL_PRIVATE_DIR` run. */
 export type EvalCompany = Readonly<{ companyId: string; sellerId: string; scope: CatalogScope }>;
 export const companyOf = (scope: CatalogScope): EvalCompany => {
-  const companyId = scope === "private" ? privateCompanyId : evalCompanyId;
+  const companyId = companyIdOfScope(scope);
   return { companyId, sellerId: sellerOfCompany(companyId), scope: scopeOfCompany(companyId) };
 };
 
@@ -160,7 +162,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
     /** The production gate of the visual search. */
     gates: { visual: visualSetup.visual.minConfidence },
     embedder: visualSetup.embedder as ImageEmbedder,
-    identifyImage: (image: ImageBytes, caption: string | null = null) => inTenant(companyOf("eval"), () => identifyProductsInImage({ image, caption, recentProductIds: [], vocabulary: emptyTagVocabulary }, imageIdentification)),
+    identifyImage: (image: ImageBytes, caption: string | null = null) => inTenant(companyOf("eval"), () => identifyProductsInImage({ image, caption, recentProductIds: [], vocabulary: emptyTagVocabulary, recentMessages: [] }, imageIdentification)),
     /** Applies one message through apply-chat-message, seeding the open order first; `photos` says how the photo is identified. */
     applyMessage: (input: MessageInput, photos: "fixed" | "real", scope: CatalogScope = "eval") => applyMessage(input, photos, wiring, companyOf(scope)),
     /** The legacy single-call reader on one text message, read-only (EVAL_READER=legacy): its answer and the time it took. */
@@ -202,6 +204,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
   return {
     ...orderDiscountDependencies,
     findOutcome,
+    savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
       const found = await findOrderSourceMessage(id);
       if (!found.success || !found.data) return found as Result<null, Persistence>;
@@ -293,13 +296,20 @@ async function newMessage(chat: Chat, content: Readonly<{ text?: string; caption
   return messageId;
 }
 
+/** What the search answers of a photo the case identifies by hand. */
+const foundSearch = (productId: ProductId, confidence: MatchConfidence | null): PhotoSearch =>
+  ({ ...emptyPhotoSearch("found"), products: [{ productId, role: "shown", confidence, shows: [] }] });
+
+const notProduct: ImageIdentification = { kind: "not_product", search: emptyPhotoSearch("not_product") };
+
 /** A product label photo identified by its QR code, as the cascade reports it. */
 async function labelIdentification(product: ProductKey, variant: Readonly<Record<string, string>>, company: EvalCompany): Promise<ImageIdentification> {
   // The variant's own attribute order makes its id, whatever order the case wrote.
   const code = variantIdOf(product, findVariant(product, variant, company.scope).attributes, company.scope);
   const found = await inTenant(company, () => findSellableVariantsByQrCodes([code]));
   if (!found.success || !found.data.length) throw new Error(`Seeded variant ${code} is missing`);
-  return { kind: "found", method: "qr", items: found.data.map((item) => ({ ...item, productId: item.productId as ProductId })), unknownCodes: [] };
+  const items = found.data.map((item) => ({ ...item, productId: item.productId as ProductId }));
+  return { kind: "found", method: "qr", items, unknownCodes: [], search: foundSearch(items[0]!.productId, null) };
 }
 
 const fixed = (identification: ImageIdentification): ApplyChatMessageDependencies["identifyProductsInImage"] => async () => ok(identification);
@@ -425,9 +435,10 @@ async function messageChangedLines(messageId: string, company: EvalCompany): Pro
 /** How the photo of a case is identified: by hand in the interpretation pass, by the real cascade end to end. */
 async function photoIdentification(photo: NonNullable<MessageInput["photo"]>, wiring: Wiring, company: EvalCompany): Promise<ApplyChatMessageDependencies["identifyProductsInImage"]> {
   if ("file" in photo) return (input, signal) => identifyProductsInImage(input, wiring.imageIdentification, signal);
-  if (photo.shows === "not_product") return fixed({ kind: "not_product" });
+  if (photo.shows === "not_product") return fixed(notProduct);
   if ("label" in photo && photo.label) return fixed(await labelIdentification(photo.shows, photo.label, company));
-  return fixed({ kind: "found", method: "visual", productId: productIdOf(photo.shows, company.scope) as ProductId, confidence: 0.95 as MatchConfidence, candidates: 1, topDistance: 0 });
+  const productId = productIdOf(photo.shows, company.scope) as ProductId;
+  return fixed({ kind: "found", method: "visual", productId, confidence: 0.95 as MatchConfidence, candidates: 1, topDistance: 0, search: foundSearch(productId, 0.95 as MatchConfidence) });
 }
 
 const maxAttempts = 3;
@@ -453,7 +464,7 @@ async function applyMessage(input: MessageInput, photos: "fixed" | "real", wirin
   const chat = await newChat(company);
   await seedStart(chat, input, wiring, company);
   if (photos === "fixed" && input.photo && "file" in input.photo) throw new Error("The interpretation pass identifies photos by hand");
-  const identify = input.photo ? await photoIdentification(input.photo, wiring, company) : fixed({ kind: "not_product" });
+  const identify = input.photo ? await photoIdentification(input.photo, wiring, company) : fixed(notProduct);
   const messageId = await newMessage(chat, input.photo
     ? { caption: input.caption, ...("file" in input.photo ? { imageFile: input.photo.file } : { image: true }) }
     : { text: input.text }, company, new Date());
@@ -468,8 +479,9 @@ export type AppliedConversation = Readonly<{ results: readonly StepResult<Conver
 
 /**
  * Applies the steps of a conversation to one chat. Messages and events share the simulated clock: the messages' `sentAt` and the
- * `clock` of `applyChatMessage` and of the payment, cancellation and product use cases all read it. Photos are identified by the
- * case (`shows`), as in the interpretation pass; earlier messages are applied for real, not seeded.
+ * `clock` of `applyChatMessage` and of the payment, cancellation and product use cases all read it. A photo the case names (`shows`)
+ * is identified by hand, as in the interpretation pass; a photo `file` goes through the real cascade, as end to end. Earlier messages
+ * are applied for real, not seeded.
  */
 async function applyConversation(steps: readonly ConversationStepInput[], wiring: Wiring, company: EvalCompany, start: ChatStart): Promise<AppliedConversation> {
   const chat = await newChat(company);
@@ -478,9 +490,8 @@ async function applyConversation(steps: readonly ConversationStepInput[], wiring
   const driver = {
     message: async (step: MessageStep, _number: number, clock: SimulatedClock): Promise<ConversationMessage> => {
       const { input } = step;
-      if (input.photo && "file" in input.photo) throw new Error("A conversation identifies photos by hand");
-      const identify = input.photo ? await photoIdentification(input.photo, wiring, company) : fixed({ kind: "not_product" });
-      const messageId = await newMessage(chat, input.photo ? { caption: input.caption, image: true } : { text: input.text }, company, clock.now());
+      const identify = input.photo ? await photoIdentification(input.photo, wiring, company) : fixed(notProduct);
+      const messageId = await newMessage(chat, input.photo ? { caption: input.caption, ...("file" in input.photo ? { imageFile: input.photo.file } : { image: true }) } : { text: input.text }, company, clock.now());
       const before = previousOrder;
       // Each message is metered apart, so its record keeps its own model calls.
       const { value: measured, calls } = await metered("system", () => observing(() => applyStored(messageId, chat.chatId, identify, wiring, company, clock.now)));

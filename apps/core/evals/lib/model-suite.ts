@@ -1,7 +1,7 @@
 import { beforeAll, expect, inject } from "vitest";
 import { createHarness, createJudge, describeEval, type JsonValue } from "vitest-evals";
 import { casesOfPass, imageManifest } from "@core/evals/cases";
-import { committedCatalog } from "@core/evals/fixtures/catalog";
+import { committedCatalog, variantsCatalog } from "@core/evals/fixtures/catalog";
 import { runFakeCase } from "@core/evals/lib/fake-mode";
 import { selectionOf } from "@core/evals/lib/run-selection";
 import { runsOf } from "@core/evals/lib/runs";
@@ -10,7 +10,7 @@ import type { EvalCase, EvalPass } from "@core/evals/cases/schema";
 import type { CaseRecord } from "@core/evals/lib/case-record";
 import { createJudgeModel } from "@core/evals/lib/judge";
 import { modelSuitesBlocker, readEvalEnv } from "@core/evals/lib/eval-env";
-import { evalCompanyId, privateCompanyId, seedEvalCatalog } from "@core/evals/lib/eval-catalog";
+import { evalCompanyId, privateCompanyId, seedEvalCatalog, variantsCompanyId } from "@core/evals/lib/eval-catalog";
 import { installModelMeter } from "@core/evals/lib/model-meter";
 import { createProductionPath } from "@core/evals/lib/production";
 import { runLegacyMessageCase, type RunCaseContext } from "@core/evals/lib/run-case";
@@ -77,6 +77,8 @@ export function defineModelSuite<Pass extends EvalPass>(name: string, pass: Pass
       const path = createProductionPath(process.env, env.EVAL_READER);
       if (privateData) await seedEvalCatalog(privateData.catalog, privateCompanyId, null);
       else await seedEvalCatalog(committedCatalog, evalCompanyId, options.indexPhotos ? path.embedder : null);
+      // The cases of the variants company send real photo files, so its catalog photos are always indexed.
+      if (cases.some((testCase) => testCase.catalog === "variants")) await seedEvalCatalog(variantsCatalog, variantsCompanyId, path.embedder);
       context = { runId: inject("evalRunId"), path, scope: privateData ? "private" : "eval", judge: createJudgeModel({ apiKey: env.OPENAI_API_KEY!, model: env.EVAL_JUDGE_MODEL }) };
     }, 600_000);
 

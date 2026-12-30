@@ -5,6 +5,7 @@ import { endToEndCaseIds, endToEndCasesFrom } from "@core/evals/cases/end-to-end
 import { imageCasesFrom } from "@core/evals/cases/identification";
 import { notSalesCases } from "@core/evals/cases/not-sales";
 import { conversationCases } from "@core/evals/cases/conversations";
+import { photoUnderstandingCasesFrom } from "@core/evals/cases/photo-understanding";
 import { withStageLabels } from "@core/evals/cases/stage-labels";
 import { withPinnedMisses } from "@core/evals/cases/pinned-misses";
 import { paraphrases } from "@core/evals/cases/paraphrases";
@@ -13,7 +14,7 @@ import { readPhotoManifest, type ImageManifest } from "@core/evals/fixtures/imag
 
 /** Every base case; the photo cases come from the photo manifest, and without one only the photo-free cases remain. */
 export const baseCasesOf = (manifest: ImageManifest | null): readonly EvalCaseInput[] =>
-  [...interpretationCases, ...notSalesCases, ...holdoutV1Cases, ...imageCasesFrom(manifest), ...endToEndCasesFrom(manifest), ...conversationCases];
+  [...interpretationCases, ...notSalesCases, ...holdoutV1Cases, ...imageCasesFrom(manifest), ...endToEndCasesFrom(manifest), ...conversationCases, ...photoUnderstandingCasesFrom(manifest)];
 
 export const imageManifest = readPhotoManifest(process.env);
 export const baseCases = baseCasesOf(imageManifest);

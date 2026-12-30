@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, Quote, TargetReference } from "@core/src/features/orders/domain/reader/readings";
+import type { ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductRef, Quote, TargetReference } from "@core/src/features/orders/domain/reader/readings";
 import type { ExtractionInput } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
-import { extractionEntrySchema, extractionEntryV2Schema, type ExtractionEntry } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-schema";
+import { extractionEntrySchema, extractionEntryV2Schema, extractionEntryV3Schema, type ExtractionEntry } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-schema";
 
-type Entry = ExtractionEntry & Readonly<{ tags?: readonly string[] }>;
+type Entry = Omit<ExtractionEntry, "target"> & Readonly<{ target: Omit<ExtractionEntry["target"], "kind"> & { kind: ExtractionEntry["target"]["kind"] | "product" }; tags?: readonly string[] }>;
 type ParsedQuote = NonNullable<Entry["changeVerb"]>;
-type Refusal = Readonly<{ message: string }>;
+type Refusal = Readonly<{ message: string; reason?: "unknown_product_ref" }>;
 
 const refusal = (message: string): Refusal => ({ message });
 const listedAnswer = z.object({ requests: z.array(z.unknown()) });
@@ -36,6 +36,9 @@ export const parseExtractionAnswerV2 = (answer: unknown, extraction: ExtractionI
 const mostSpecific = (ids: readonly TaxonomyId[]): readonly TaxonomyId[] =>
   ids.filter((id) => !ids.some((other) => other !== id && other.startsWith(`${id}-`)));
 
+/** Version 3: a target may be a product of a photo; a reference the input did not list refuses the whole answer. */
+export const parseExtractionAnswerV3 = (answer: unknown, extraction: ExtractionInput): Result<readonly ExtractedRequest[]> => parseAnswer(answer, extraction, extractionEntryV3Schema);
+
 /** The ref the extraction input gives the vocabulary entry at `index`. */
 export const tagRef = (index: number): string => `T${index + 1}`;
 
@@ -46,6 +49,8 @@ function parseAnswer(answer: unknown, { input, intents }: ExtractionInput, entry
   const contextRefs = new Set<string>(input.context.map(({ ref }) => ref));
   const itemRefs = new Set<string>(input.items.map(({ ref }) => ref));
   const pendingRefs = new Set<string>([...input.pendings, ...(input.endedPendings ?? [])].map(({ ref }) => ref));
+
+  const productRefs = new Set<string>([...input.photo?.products ?? [], ...input.context.flatMap(({ photo }) => photo?.products ?? [])].map(({ ref }) => ref));
 
   const quoteOf = (value: ParsedQuote): Quote | null =>
     value.message === "current" ? { source: "current", text: value.text }
@@ -59,6 +64,7 @@ function parseAnswer(answer: unknown, { input, intents }: ExtractionInput, entry
       case "named": return namedQuote ? { kind, words: namedQuote } : null;
       case "item": return ref !== null && itemRefs.has(ref) ? { kind, ref: ref as ItemRef, named: namedQuote } : null;
       case "pending": return ref !== null && pendingRefs.has(ref) ? { kind, ref: ref as PendingRef, named: namedQuote } : null;
+      case "product": return ref !== null ? { kind, ref: ref as ProductRef } : null;
       case "context":
         if (basis === null || ref === null) return null;
         return (basis === "only_item" ? itemRefs : contextRefs).has(ref) ? { kind, basis, ref: ref as ContextMessageRef | ItemRef } : null;
@@ -90,6 +96,9 @@ function parseAnswer(answer: unknown, { input, intents }: ExtractionInput, entry
   for (const intent of intents) {
     const entry = byRequest.get(intent.id);
     if (!entry || repeated.has(intent.id)) continue;
+    if (entry.target.kind === "product" && entry.target.ref !== null && !productRefs.has(entry.target.ref)) {
+      return err<Refusal>({ message: "The extraction answer names a product reference the input did not list", reason: "unknown_product_ref" });
+    }
     const target = targetOf(entry);
     if (target === null) continue;
 

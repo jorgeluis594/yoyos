@@ -33,7 +33,7 @@ describe("extraction input rendering", () => {
   });
 
   test("states the photo facts that decide the photo targets", () => {
-    expect(render(readingInput({ current: { messageId: "m" as never, kind: "image", text: "lo quiero" }, photo: { productId: "p" as ProductId } }))).toContain("caption of a photo");
+    expect(render(readingInput({ current: { messageId: "m" as never, kind: "image", text: "lo quiero" }, photo: { result: "found" as const, seen: null, askedValues: [], products: [{ ref: "P1" as never, productId: "p" as ProductId, name: "Polo", role: "shown" as const, shows: [] }] } }))).toContain("caption of a photo");
     expect(render(readingInput({ photoMemory: { left: { kind: "pending", pendingId: "x" as never } } }))).toContain("previous message was a photo that left a pending");
     expect(render(readingInput({ photoMemory: { left: null } }))).toContain("left nothing");
     expect(render(readingInput())).toContain("text message");

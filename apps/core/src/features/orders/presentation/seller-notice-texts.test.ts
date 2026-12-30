@@ -26,6 +26,25 @@ const es = (notice: SellerNotice) => rendered(renderSellerNotice(notice, "es", c
 const pt = (notice: SellerNotice) => rendered(renderSellerNotice(notice, "pt-BR", context));
 
 describe("renderSellerNotice", () => {
+  test("the notice names every value and the question at most three, with the option's own name", () => {
+    const values = ["Negro", "Rojo", "Azul", "Verde", "Gris"] as const;
+    const notice: SellerNotice = { kind: "variant_not_available", productId: product(1), offered: { attribute: "Color", values: [...values] }, newOrderId: null,
+      question: { language: "es", kind: "variant_unavailable", product: "Polo básico", asked: "blanco", attribute: "Color", values: [] } };
+    const two: SellerNotice = { ...notice, offered: { attribute: "Sabor", values: ["Fresa", "Vainilla"] },
+      question: { language: "es", kind: "variant_unavailable", product: "Yogurt", asked: "chocolate", attribute: "Sabor", values: ["Fresa", "Vainilla"] } };
+    const spanish = es(notice).body;
+    const portuguese = pt(notice).body;
+
+    for (const value of values) {
+      expect(spanish).toContain(value);
+      expect(portuguese).toContain(value);
+    }
+    expect(spanish).toContain("Solo se vende en");
+    expect(portuguese).toContain("Só é vendido em");
+    expect(es(two).body).toContain("¿En qué sabor, Fresa o Vainilla?");
+    expect(es(notice).body).not.toContain("¿En qué color, Negro");
+  });
+
   test("renders the product not recognized notice in Spanish with the data the phone opens by", () => {
     expect(es({ kind: "not_identified", source: "photo", newOrderId: null })).toEqual({
       title: "Producto no reconocido",

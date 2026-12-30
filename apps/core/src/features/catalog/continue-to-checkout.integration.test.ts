@@ -279,7 +279,8 @@ test("the cart refresh and the product page carry tiers, the catalog list does n
   expect(refreshed).toMatchObject({ success: true, data: { variants: [{ variantId: black, price: { amount: 45, currency: "PEN" },
     volumePrices: [{ minQuantity: 10, unitPrice: { amount: 40, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 35.5, currency: "PEN" } }] }] } });
   const catalog = await catalogLoader({ params: {}, context: await cartContext(companyId), request: new Request(`http://${subdomainOf(companyId)}.localhost/`) } as unknown as LoaderFunctionArgs);
-  expect(JSON.stringify(catalog)).not.toMatch(/volumePrices|tramo|por volumen|35\.5|"40/);
+  // 40 counts only as a whole value (number, price string or label), never as part of an id or a time.
+  expect(JSON.stringify(catalog)).not.toMatch(/volumePrices|tramo|por volumen|35\.5|(?<![\w.-]|\d:)40(\.00?)?(?![\w-]|:\d|\.\d)/);
   const product = await withTenantIsolation(companyId, async () => await catalogProductRepository.find(productId as ProductId, "PEN"));
   expect(product.success && Object.fromEntries(product.data!.variants.map(({ id, volumePrices }) => [id, volumePrices]))).toEqual({
     [black]: [{ minQuantity: 10, unitPrice: 40 }, { minQuantity: 50, unitPrice: 35.5 }], [beige]: [] });

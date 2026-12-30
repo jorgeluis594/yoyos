@@ -61,10 +61,10 @@ function pendingQuantityDisputed(action: CheckedAction, confirming: readonly Che
     && (mine.kind !== "change_pending_quantity" || (other.kind === "change_pending_quantity" && other.mode === mine.mode)));
 }
 
-/** The action that stands for an urgent decision: a check's own report, or «reader_doubt» for an action with no best reading. */
+/** The action that stands for an urgent decision: a check's own report, a refused value (which reports and marks the pending), or «reader_doubt» for an action with no best reading. */
 function reportFor(checked: CheckedAction): ResolvedChatAction {
   const { action } = checked;
-  if (action.kind === "report" || action.kind === "change_unfound_item") return action;
+  if (action.kind === "report" || action.kind === "change_unfound_item" || action.kind === "refuse_value") return action;
   return { kind: "report", outcome: { kind: "reader_doubt", orderId: null } };
 }
 
@@ -90,7 +90,10 @@ export function decideChanges(checks: readonly CheckedAction[], confirming: read
       const pendingId = pendingOf(checked.action);
       if (pendingId) pendingDoubts.set(pendingId, decision);
     }
-    if (decision.kind !== "urgent") return checked.action;
+    if (decision.kind !== "urgent") {
+      if (checked.asks) questions.push(checked.asks);
+      return checked.action;
+    }
     if (decision.question) questions.push(decision.question);
     return reportFor(checked);
   });

@@ -41,25 +41,27 @@ export function createStageAdapter<Input, Output>({ config, version: configured,
   return async (input, signal) => {
     const version = configured.insteadFor?.(input) ?? configured;
     const started = now();
-    const fields = { ...logMetaOf(signal), stage: config.stage, reading: config.reading, model: config.model, promptVersion: config.promptVersion };
+    const fields = { ...logMetaOf(signal), stage: config.stage, reading: config.reading, model: config.model, promptVersion: version.version };
     let usage: ModelUsage | null = null;
     let attempts = 0;
-    const call = (): StageCall => ({ stage: config.stage, reading: config.reading, provider: config.provider, model: config.model, promptVersion: config.promptVersion,
+    const call = (): StageCall => ({ stage: config.stage, reading: config.reading, provider: config.provider, model: config.model, promptVersion: version.version,
       usage, costUsd: costOf(config.provider, config.model, usage), durationMs: Math.max(0, now() - started), attempts: Math.max(1, attempts) as 1 | 2 });
     const fail = (code: StageError["code"], message: string): Result<never, StageError> => {
       const error: StageError = { code, stage: config.stage, call: attempts === 0 ? null : call(), message };
       const retryable = code !== "INVALID_AI_RESPONSE";
-      log[retryable ? "warn" : "error"]({ event: "reader_stage_failed", ...fields, errorCode: code, durationMs: now() - started, attempts }, "reader_stage_failed");
+      log[retryable ? "warn" : "error"]({ event: "reader_stage_failed", ...fields, ...(retryable ? {} : { reason }), errorCode: code, durationMs: now() - started, attempts }, "reader_stage_failed");
       return err(error);
     };
 
     let lastInvalid = "The AI answer was invalid";
+    let reason: "unknown_product_ref" | "other" = "other";
     let lastAnswer: unknown;
     while (attempts < 2) {
       const remaining = remainingMsOf(signal, now);
       if (signal.aborted || remaining < MIN_STAGE_START_MS) return fail("DEADLINE_EXCEEDED", "Not enough of the reading budget is left to start the stage");
       attempts += 1;
       lastAnswer = undefined;
+      reason = "other";
       const stageSignal = AbortSignal.any([signal, AbortSignal.timeout(Math.min(config.timeoutMs, remaining))]);
       const answer = await model({
         stage: config.stage, model: config.model, instructions: version.instructions, input: version.renderInput(input),
@@ -80,8 +82,9 @@ export function createStageAdapter<Input, Output>({ config, version: configured,
           return ok({ value: parsed.data, call: finished });
         }
         lastInvalid = parsed.error.message;
+        reason = (parsed.error as { reason?: "unknown_product_ref" }).reason ?? "other";
       }
-      if (attempts < 2) log.warn({ event: "reader_stage_retried_invalid_answer", ...fields }, "reader_stage_retried_invalid_answer");
+      if (attempts < 2) log.warn({ event: "reader_stage_retried_invalid_answer", ...fields, reason }, "reader_stage_retried_invalid_answer");
     }
     const fallback = version.fallback?.(input, lastAnswer);
     if (fallback !== undefined && fallback !== null) {
