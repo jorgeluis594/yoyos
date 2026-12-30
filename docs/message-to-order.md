@@ -256,8 +256,11 @@ The choice between products applies when the photo's product has no such option,
 | «Que no encontramos» | With one product per value the notice names what was found and never says it is all there is. | The search compares a limited number of products. |
 | Portuguese | «Só é vendido em Negro e Rojo.», «Um cliente pediu uma variante que não encontramos. Desse modelo há: …», «Você quer Polo básico negro?». Values and products keep their catalog names. | |
 | Where these texts apply | To a value asked about a photo without a product QR code, and to a later one its product does not have. A QR photo and a message without a photo keep the usual texts. | |
-| A refused value | While it stands, a value of another option never completes the request, in any direction: after «en blanco», a later «en M» does not add the black one. Other values and the quantity are kept on the pending without a new notice. | A value of another option does not answer what was refused. |
+| A refused value | While it stands, a value of another option never completes the request, in any direction: after «en blanco», a later «en M» does not add the black one. The refused option keeps no earlier value, so it is the one asked first. Other values and the quantity are kept on the pending without a new notice. | A value of another option does not answer what was refused. |
 | What ends a refusal | The buyer names a value that exists for that option («ya, el negro») or names the product, or the seller chooses. An option the product does not have ends only with the last two. | |
+| A choice between products | A value never picks the product: a value of the refused option, or one only some of them sell, changes nothing and the seller is told to check the chat. A photo of one of them asking again for what it does not sell narrows the choice to that product, still refused. | The buyer has not chosen a product. |
+| A photo of one product of the choice | When it shows exactly one of them and its text does not ask again for what that product does not sell, it chooses it: the refusal ends and the product is added or left pending as without it. A photo showing several of them chooses nothing. | A recognized photo is added even when its text asks nothing, and nothing the buyer clearly asked is lost in silence. |
+| Units of a refused pending | An answer with fewer units than it has splits it, however it is worded; both parts stay refused unless the answer ends the refusal. | No unit is dropped. |
 | Pendings | A value the product does not offer advances an existing pending of that product. A «value no product has» choice is always a new pending, never merged with an existing choice. | |
 
 ### Notice or silence for a photo
@@ -285,7 +288,7 @@ When in doubt whether a text could be a purchase, price questions included, the 
 | The product is named («quiero el polo básico blanco») | It is searched and added like any named product; what the photo left does not change. | |
 | The next message after a photo that gave no product (not recognized, or not taken for a product and not clearly about another matter) | A request that names no product (an add, a completion, a change of quantity or variant) changes nothing and notifies «Revisa el chat». | With one casaca in the order, «lo quiero en M» is not about the casaca. |
 | After a receipt, meme, document, map or chat capture, or after a photo whose message failed | The usual rules. | Nothing is known to be waiting on that photo. |
-| An earlier photo's product, pointed at by its reference, with no quantity | When the order already holds it with those values, nothing is added. | A photo in the recent chat helps understanding; it never adds its product twice. |
+| An earlier photo's product, pointed at by its reference, with no quantity | When the order already holds it with those values, nothing is added. A price said with it is noted on that line as a mentioned price; with several such lines, the seller is asked. | A photo in the recent chat helps understanding; it never adds its product twice. |
 
 ### Pendings
 

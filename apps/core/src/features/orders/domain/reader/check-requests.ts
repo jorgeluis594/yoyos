@@ -148,19 +148,23 @@ function laterMessage(requests: readonly VerifiedRequest[], read: readonly Verif
   return { requests: rest.filter((entry) => !answered.has(entry)), actions };
 }
 
-/** A product of an earlier photo that is already in the order, asked again without saying how many, adds nothing. */
+/** A product of an earlier photo that is already in the order, asked again without saying how many, adds nothing; a price said with it is noted on its line. */
 function repeatsEarlierPhoto(said: Said, target: ExtractedRequest["target"], env: Env): CheckedAction | null {
   const { request } = said;
   if (request.kind !== "add" || request.quantity !== null || target.kind !== "product") return null;
   const found = env.snapshot.photo?.refs.get(target.ref);
   if (!found || found.current) return null;
-  const has = env.snapshot.items.some((item) => {
+  const lines = env.snapshot.items.filter((item) => {
     const product = item.productId === found.productId ? productOfItem(item, env.snapshot) : undefined;
     if (!product) return false;
     const choices = choicesFor(request, product, env);
     return !choices.some(({ name }) => name === "") && !conflictsWithKnown(item.variantAttributes, choices);
   });
-  return has ? checked(said, report({ kind: "no_intent" }), signalsOf(said, "named")) : null;
+  const [line, ...others] = lines;
+  if (!line) return null;
+  if (!request.price) return checked(said, report({ kind: "no_intent" }), signalsOf(said, "named"));
+  if (others.length > 0) return problem(said, { kind: "unclear_item", orderId: null, namedItem: false, namedProductId: found.productId }, "unclear_item", null);
+  return checkPrice({ ...said, request: { ...request, target: { kind: "item", ref: line.ref, named: null } } }, env);
 }
 
 /** The product a request with no name points at. */
@@ -1244,8 +1248,12 @@ function withChoices(said: Said, env: Env, product: CheckProduct, choices: reado
   if (matched.kind === "several") return checked(said, report({ kind: "variant_for_several_pendings", ...describePendings(matched.pendings) }), signals, { urgent: { problem: "variant_for_several_pendings", question: null } });
   if (matched.kind === "none") return checked(said, fresh, signals, { doubt, urgent });
   const shared = (env.claims.get(matched.pending.id) ?? 0) > 1;
-  const advance: AdvanceRequest = { pendingId: matched.pending.id, mode: shared ? "assign" : "total", product, productId: product.productId, identification, values: choices,
-    quantity: shared ? quantity : request.quantity?.value ?? null, price: stated, ...(matched.pending.refusedOptions && namesProductIn(request, env) ? { namesProduct: true } : {}) };
+  // A photo of exactly one of the products of a refused choice chooses it as naming it does, unless its text asks again for what the product does not sell.
+  const { pending } = matched;
+  const picked = env.snapshot.messageKind === "photo_product" && pending.subject.kind === "product" && resolution.kind !== "not_offered"
+    && pending.subject.candidates.filter((candidate) => shownProductIds(env.snapshot).has(candidate)).join() === product.productId;
+  const advance: AdvanceRequest = { pendingId: pending.id, mode: shared ? "assign" : "total", product, productId: product.productId, identification, values: choices,
+    quantity: shared ? quantity : request.quantity?.value ?? null, price: stated, ...(pending.refusedOptions && (picked || namesProductIn(request, env)) ? { namesProduct: true } : {}) };
   return checked(said, { kind: "advance_pending", request: advance, otherwise: fresh }, signals, { doubt, urgent });
 }
 
@@ -1297,7 +1305,9 @@ function checkComplete(said: Said, env: Env, targetNamed: Named = "named"): Chec
   const present = productsOf(pending, snapshot);
   const resolution = resolutionOf(request, env);
   // A doubtful pending is narrowed by the candidate the resolution chose, or by the only candidate that sells the values.
-  const chosen = resolution?.kind === "chosen" ? present.filter((candidate) => candidate.productId === resolution.productId) : [];
+  // A choice with a refused value is only narrowed by a product the buyer named: a value never picks it for them.
+  const chosen = resolution?.kind === "chosen" && (!pending.refusedOptions || present.length === 1 || namesProductIn(request, env))
+    ? present.filter((candidate) => candidate.productId === resolution.productId) : [];
   const selling = present.filter((candidate) => acceptsValues(pending, candidate, choicesFor(request, candidate, env)));
   // A pending with a refused value is never narrowed by what it already knows: the product is named or the seller chooses.
   const byValues = !pending.refusedOptions && chosen.length !== 1 && request.values.length > 0 && selling.length === 1 && present.length > 1;
@@ -1313,6 +1323,11 @@ function checkComplete(said: Said, env: Env, targetNamed: Named = "named"): Chec
   const productId = product?.productId ?? (subject.kind === "variant" ? subject.productId : subject.candidates[0]);
   const soldByAll = ({ name, value }: AttributeChoice) => present.every((candidate) => candidate.attributes.some((attribute) =>
     normalizeValue(attribute.name) === normalizeValue(name) && attribute.values.some((offered) => normalizeValue(offered) === normalizeValue(value))));
+  // A refused choice takes no value that would end the refusal, nor one that only some of its products sell: the buyer is picking, and the seller is told.
+  if (rest.length > 0 && product && choicesFor(request, product, env).some((choice) => !soldByAll(choice)
+    || pending.refusedOptions?.some((option) => option !== null && normalizeValue(option) === normalizeValue(choice.name)))) {
+    return problem(said, { kind: "variant_only" }, "variant_only", null, "named");
+  }
   // A choice between several products keeps only the values all of them sell.
   const values = !product ? [] : rest.length > 0 ? choicesFor(request, product, env).filter(soldByAll) : choicesFor(request, product, env);
   if (hasConflict(values)) return problem(said, { kind: "variant_only" }, "variant_only", null, "named");
