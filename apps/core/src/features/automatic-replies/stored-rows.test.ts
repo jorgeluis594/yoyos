@@ -19,6 +19,8 @@ test("the stored reply content keeps what it was saved with and rejects anything
     complete: { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x" },
   };
   expect(replyContentSchema.parse(content)).toEqual(content);
+  const tooManyToList = { ...content, question: { ...content.question, options: [{ name: "Talla", values: [] }] } };
+  expect(replyContentSchema.parse(tooManyToList)).toEqual(tooManyToList);
   expect(replyContentSchema.safeParse({ ...content, unavailable: [{ kind: "photo_model", value: "Rojo" }] }).success).toBe(false);
   expect(replyContentSchema.safeParse({ ...content, extra: 1 }).success).toBe(false);
 });
