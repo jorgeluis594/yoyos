@@ -49,7 +49,7 @@ describe("privacy policy", () => {
       ["Dato", "Para qué", "Cuánto tiempo"],
       ["Quién", "Qué recibe", "Para qué"],
     ]);
-    expect(tables.map((table) => table.querySelectorAll("tbody tr").length)).toEqual([4, 3, 9, 9]);
+    expect(tables.map((table) => table.querySelectorAll("tbody tr").length)).toEqual([4, 3, 11, 10]);
 
     for (const number of [1, 4, 7, 15]) {
       expect(full.sections[number - 1]).toContain(email);
@@ -76,13 +76,16 @@ describe("privacy policy", () => {
       for (const [index, shown] of [
         ["Cuenta:", "30 días sin uso"], ["Conversaciones con tus compradores", "No se leen grupos, audios, documentos ni estados"],
         ["inteligencia artificial", "90 días"], ["Compradores:", "7 días"], ["Yape", "el pedido guarda el monto, la billetera, el código si lo hay y la hora"], ["Comprobantes de pago", "Mientras exista el negocio"],
-        ["Fotos", "productos y logo"], ["Identificador de avisos", "Hasta que cierras sesión"], ["Bluetooth", "No se guarda"],
+        ["Fotos", "productos y logo"], ["Cámara para leer códigos", "La imagen se procesa en el teléfono y no se envía"],
+        ["Identificador de avisos", "Hasta que cierras sesión"], ["Cuenta de TikTok", "hasta que la desconectas"], ["Bluetooth", "La búsqueda no se guarda"],
       ].entries()) for (const part of shown) expect(data![index]).toContain(part);
-      for (const [index, name] of ["OpenAI", "Cloudflare", "Expo y Google", "Resend", "New Relic", "Factpro y SUNAT", "TikTok", "El asistente de IA", "Contabo"].entries()) {
+      for (const [index, name] of ["OpenAI", "Cloudflare", "Expo y Google", "Google (ML Kit)", "Resend", "New Relic", "Factpro y SUNAT", "TikTok", "El asistente de IA", "Contabo"].entries()) {
         expect(recipients![index]).toContain(name);
       }
       expect(recipients![0]).toContain("de los productos, el nombre, las fotos, la categoría y las características, las opciones y variantes, los precios y si están a la venta");
       expect(recipients![0]).toContain("y del pedido abierto del chat, sus productos, variantes, cantidades y precios, y lo que falta definir");
+      expect(recipients![3]).toContain("No recibe las imágenes");
+      expect(page.querySelector('article a[href="https://developers.google.com/ml-kit/android-data-disclosure"]')).not.toBeNull();
       expect(page.querySelector('article a[href="/eliminar-cuenta"]')).not.toBeNull();
       expect(sections[12]).toContain("La eliminación es a pedido");
       expect(text).not.toContain("un máximo de 30 días");

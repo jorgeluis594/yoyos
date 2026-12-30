@@ -7,7 +7,7 @@ const email = legalOwner.privacyEmail;
 ---
 
 {/* Literal text approved by the founder (rules in docs/landing.md, "Privacy policy"). */}
-<p><strong>Última actualización:</strong> 29 de diciembre de 2026</p>
+<p><strong>Última actualización:</strong> 30 de diciembre de 2026</p>
 
 <p>
   En Yoyos cuidamos tus datos. Esta política explica qué datos recogemos, para qué los usamos, con quién los compartimos,
@@ -255,8 +255,9 @@ const email = legalOwner.privacyEmail;
   de esa tienda.
 </p>
 <p>
-  Además de lo de la tabla, Yoyos guarda lo que registras de tu negocio, como productos, stock, pedidos y caja, mientras
-  exista el negocio.
+  Además de lo de la tabla, Yoyos guarda lo que registras de tu negocio mientras exista el negocio: productos, stock,
+  pedidos con sus cambios, ventas en tienda con quién las hizo, caja con sus conteos y gastos, sucursales con su dirección,
+  quién despacha los envíos y los datos fiscales con que emites boletas y facturas.
 </p>
 {/* eslint-disable-next-line astro/jsx-a11y/no-noninteractive-tabindex -- scrollable region must be keyboard-focusable (axe scrollable-region-focusable) */}
 <div class="table-scroll" role="region" aria-label="La app de Yoyos: qué datos trata" tabindex="0">
@@ -273,15 +274,15 @@ const email = legalOwner.privacyEmail;
       <tr>
         <td><strong>Conversaciones con tus compradores</strong> del WhatsApp que vinculas: texto y fotos de los chats individuales, número y nombre de usuario, enviados y recibidos. Al vincular, entran al teléfono hasta 30 días anteriores; llegan a Yoyos solo en los negocios que tienen activada esa función. No se leen grupos, audios, documentos ni estados</td>
         <td>Mostrarte los chats y armar pedidos</td>
-        <td>Mientras exista el negocio</td>
+        <td>Mientras exista el negocio, igual que el producto reconocido en cada foto</td>
       </tr>
       <tr>
-        <td><strong>Lo que la inteligencia artificial leyó</strong> de cada mensaje, con los teléfonos ocultos en parte</td>
-        <td>Revisar por qué un pedido se armó así</td>
+        <td><strong>Lo que la inteligencia artificial leyó</strong> de cada mensaje y foto, con las direcciones y la mayor parte de los números ocultos, pero no los nombres</td>
+        <td>Revisar por qué un pedido se armó así, medir los aciertos y mejorar la lectura</td>
         <td>90 días</td>
       </tr>
       <tr>
-        <td><strong>Compradores:</strong> nombre, teléfono, documento, dirección, datos de facturación y compras, que escribe el comprador en el checkout, registra el vendedor o llegan por WhatsApp</td>
+        <td><strong>Compradores:</strong> nombre, teléfono, documento, dirección, datos de facturación y compras, que escribe el comprador en el checkout, registra el vendedor, también al vender en tienda, o llegan por WhatsApp</td>
         <td>Gestionar pedidos, envíos y comprobantes</td>
         <td>Mientras exista el negocio. Un pedido del catálogo sin confirmar, 7 días</td>
       </tr>
@@ -301,14 +302,24 @@ const email = legalOwner.privacyEmail;
         <td>Mientras exista el negocio</td>
       </tr>
       <tr>
+        <td><strong>Cámara para leer códigos</strong> de productos al vender en tienda. La imagen se procesa en el teléfono y no se envía. El lector es de Google y le envía datos técnicos (sección 12)</td>
+        <td>Encontrar el producto</td>
+        <td>Yoyos no guarda la imagen</td>
+      </tr>
+      <tr>
         <td><strong>Identificador de avisos</strong> del teléfono</td>
         <td>Enviarte avisos, si das permiso</td>
         <td>Hasta que cierras sesión</td>
       </tr>
       <tr>
+        <td><strong>Cuenta de TikTok</strong> que conectas: su identificador, nombre y lista de videos con sus métricas</td>
+        <td>Mostrarte tus videos</td>
+        <td>La conexión, hasta que la desconectas. Los videos ya traídos, mientras exista el negocio</td>
+      </tr>
+      <tr>
         <td><strong>Bluetooth y red local.</strong> En Android 11 o anterior, Android llama ubicación al permiso de Bluetooth: Yoyos no calcula ni envía tu ubicación</td>
-        <td>Encontrar la impresora de rótulos</td>
-        <td>No se guarda</td>
+        <td>Encontrar la impresora de rótulos. De la que eliges se guarda el nombre y la dirección de red o de Bluetooth, para volver a usarla</td>
+        <td>La búsqueda no se guarda. La impresora elegida, mientras exista el negocio o hasta que elijas otra</td>
       </tr>
     </tbody>
   </table>
@@ -342,13 +353,18 @@ const email = legalOwner.privacyEmail;
       </tr>
       <tr>
         <td><strong>Expo y Google</strong></td>
-        <td>El identificador de avisos y el texto del aviso, sin el mensaje ni el teléfono del comprador; las consultas de actualizaciones de la app</td>
+        <td>El identificador de avisos y el texto del aviso, sin el mensaje ni el teléfono del comprador; las consultas de actualizaciones de la app, con un identificador de la instalación</td>
         <td>Avisos y actualizaciones</td>
+      </tr>
+      <tr>
+        <td><strong>Google (ML Kit)</strong>, el lector de códigos de la cámara</td>
+        <td>Fabricante y modelo del teléfono, versión de Android y de la app, un identificador, y el rendimiento, la configuración y los errores del lector. No recibe las imágenes. <a href="https://developers.google.com/ml-kit/android-data-disclosure" rel="noopener">Qué datos recoge ML Kit, según Google</a></td>
+        <td>Diagnóstico y analítica de uso de Google, cuando escaneas un código</td>
       </tr>
       <tr>
         <td><strong>Resend</strong></td>
         <td>Tu correo y el texto de los correos</td>
-        <td>Verificación, contraseña e invitaciones</td>
+        <td>Verificación, contraseña, invitaciones y avisos de problemas con boletas o facturas</td>
       </tr>
       <tr>
         <td><strong>New Relic</strong></td>
