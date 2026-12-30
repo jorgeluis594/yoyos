@@ -343,6 +343,27 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(text.savedSearches).toEqual([]);
   });
 
+  /** A photo of a cap the shop does not show, asked in blue; the search found these same models. */
+  const otherPhoto = (...same: ProductId[]): Identified => ({ kind: "not_found", reason: "no_visual_match", search: { result: "not_found", seen: null, otherMatter: false,
+    askedValues: [{ attribute: "color", value: "azul", inPhoto: "no" }], products: same.map((productId) => ({ productId, role: "same_model", confidence: 0.9 as MatchConfidence, shows: [0] })) } }) as Identified;
+  const asksBlue = { intent: requestsOf(intent("R1", "add", "en azul")),
+    extraction: [extracted("R1", "add", { target: { kind: "photo_same_message" }, values: [{ attributeWords: null, valueWords: current("azul") }] })] };
+
+  test("adds the one certain same model that shows the value the photo contradicts, and leaves it as what the photo left", async () => {
+    const h = harness({ message: photoMessage({ caption: "en azul" }), identification: otherPhoto(productCap), script: asksBlue });
+
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "added", variantId: cap.variantId }] });
+    expect(h.stageLog.slice(0, 2)).toEqual(["intent:primary", "extraction:primary"]);
+    expect(h.store.memory.lastIncomingPhoto).toMatchObject({ left: { kind: "item", variantId: cap.variantId } });
+  });
+
+  test("runs no stage when two same models show the value, and reports the product as not recognized", async () => {
+    const h = harness({ message: photoMessage({ caption: "en azul" }), identification: otherPhoto(productCap, productPolo), script: asksBlue });
+
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "not_identified" }] });
+    expect(h.stageLog).toEqual([]);
+  });
+
   test("a failed photo search starts no reading stage", async () => {
     const h = harness({ message: photoMessage({ caption: "lo quiero" }), overrides: { identifyProductsInImage: async () => err({ code: "PRODUCT_MATCHER_UNAVAILABLE" as const, message: "down" }) } });
 
