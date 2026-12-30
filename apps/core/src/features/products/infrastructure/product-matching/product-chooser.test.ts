@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
 import { brightenedInstructions, buildChooserPrompt, chooserInstructions, parseChooserAnswer, type ChooserInput } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
+import { answerInstructions } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 const png = async (width: number, height: number) => ({ bytes: new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#888" } }).png().toBuffer()), contentType: "image/png" });
@@ -26,8 +27,15 @@ describe("product chooser", () => {
     expect(prompt.success && prompt.data.instructions).toBe(`${chooserInstructions} ${brightenedInstructions}`);
   });
 
+  test("lists each asked value with its option and what the customer image says of it", async () => {
+    const prompt = await buildChooserPrompt(await input(1, { caption: "la quiero de fresa, tamaño familiar", askedValues: [
+      { attribute: "sabor", value: "fresa", inPhoto: "no" }, { attribute: "tamaño", value: "familiar", inPhoto: "unknown" }, { attribute: "", value: "light", inPhoto: "yes" }] }));
+    expect(textsOf(prompt)).toContain("Values the customer asks (number: words, option, customer image):\n0: fresa, sabor, the customer image shows a different one\n"
+      + "1: familiar, tamaño, the customer image cannot tell\n2: light, the customer image shows it");
+  });
+
   test("the chooser prompt pins its model text for version v3", async () => {
-    await expect(`${JSON.stringify({ version: "v3", instructions: chooserInstructions, brightened: brightenedInstructions }, null, 2)}\n`).toMatchFileSnapshot("product-chooser.v3.model-text.json");
+    await expect(`${JSON.stringify({ version: "v3", instructions: chooserInstructions, brightened: brightenedInstructions, answer: answerInstructions }, null, 2)}\n`).toMatchFileSnapshot("product-chooser.v3.model-text.json");
   });
 
   test("maps the chosen label back to its product id", async () => {

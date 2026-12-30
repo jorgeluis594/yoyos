@@ -32,6 +32,13 @@ export const chooserInstructions = "The customer image is a screenshot or photo 
 
 export const brightenedInstructions = "The located product is dark or washed out; a brightened copy follows it. Use both to see the product; the copy's colours may be shifted.";
 
+const inPhotoText: Record<ChooserInput["askedValues"][number]["inPhoto"], string> = {
+  yes: "the customer image shows it", no: "the customer image shows a different one", unknown: "the customer image cannot tell",
+};
+/** Each value with its option and what the customer's photo says of it: a value alone does not tell which differences between two products to leave aside. */
+const askedValuesText = (askedValues: ChooserInput["askedValues"]): string => `Values the customer asks (number: words, option, customer image):\n${
+  askedValues.map(({ value, attribute, inPhoto }, index) => `${index}: ${[value, attribute, inPhotoText[inPhoto]].filter(Boolean).join(", ")}`).join("\n")}`;
+
 export const labelFor = (index: number) => String.fromCharCode(65 + index);
 
 async function resize(image: ImageBytes): Promise<ImageBytes> {
@@ -53,7 +60,7 @@ export async function buildChooserPrompt(input: ChooserInput): Promise<Result<Ch
   return ok({ instructions: input.brightened ? `${chooserInstructions} ${brightenedInstructions}` : chooserInstructions, labels, parts: [
     { kind: "text", text: "Customer image:" }, { kind: "image", image: whole },
     ...input.caption ? [{ kind: "text", text: `Customer caption: ${input.caption}` }] satisfies PromptPart[] : [],
-    ...input.askedValues.length ? [{ kind: "text", text: `Values the customer asks (number: words):\n${input.askedValues.map(({ value }, index) => `${index}: ${value}`).join("\n")}` }] satisfies PromptPart[] : [],
+    ...input.askedValues.length ? [{ kind: "text", text: askedValuesText(input.askedValues) }] satisfies PromptPart[] : [],
     { kind: "text", text: "Located product:" }, { kind: "image", image: crop },
     ...brightened ? [{ kind: "text", text: "Brightened copy of the located product:" }, { kind: "image", image: brightened }] satisfies PromptPart[] : [],
     ...rest.flatMap((image, index): PromptPart[] => [{ kind: "text", text: `Candidate ${labels[index]}:` }, { kind: "image", image }]),
@@ -61,13 +68,13 @@ export async function buildChooserPrompt(input: ChooserInput): Promise<Result<Ch
 }
 
 /** What every provider answers: the choice (a label, between or none), its confidence and, for each label, the probability that the candidate could be the product,
- * that it is the same model apart from the options of the asked values, and which of those values its photo shows. */
+ * and that it is the same model apart from the options of the asked values. `shows` has, for the number of each asked value, the labels whose photo shows it. */
 export const chooserAnswerSchema = (labels: readonly string[]) => z.strictObject({
   choice: z.union([z.enum(labels as [string, ...string[]]), z.literal(BETWEEN), z.literal(NONE)]),
   confidence: z.number().min(0).max(1),
   couldBe: z.record(z.string(), z.number().min(0).max(1)),
   sameModel: z.partialRecord(z.enum(labels as [string, ...string[]]), z.number().min(0).max(1)),
-  shows: z.partialRecord(z.enum(labels as [string, ...string[]]), z.array(z.number().int())),
+  shows: z.record(z.string(), z.array(z.enum(labels as [string, ...string[]]))).optional(),
 });
 
 /** Maps the provider's answer back to products of the candidates; a doubt names the candidates that could be the product, two to four of them. */
@@ -77,9 +84,9 @@ export function parseChooserAnswer(output: unknown, input: ChooserInput, labels:
   const parsed = chooserAnswerSchema(labels).safeParse(output);
   if (!parsed.success || parseMatchConfidence(parsed.data.confidence) === null) return invalid;
   const { choice, confidence, couldBe, sameModel, shows } = parsed.data;
-  // A value position that was not listed is dropped, never trusted.
+  // Only the listed positions are read: another number the model adds is dropped, never trusted.
   const sameModels = labels.map((label, index): CandidateModel => ({ productId: input.candidates[index]!.productId, probability: parseMatchConfidence(sameModel[label] ?? 0)!,
-    shows: [...new Set(shows[label] ?? [])].filter((position) => position >= 0 && position < input.askedValues.length) }));
+    shows: input.askedValues.flatMap((_, position) => (shows?.[position]?.includes(label) ? [position] : [])) }));
   const answered = (chosen: ScreenshotChoice) => ok({ choice: chosen, sameModels });
   if (choice === NONE) return answered({ kind: "none" });
   if (choice === BETWEEN) {

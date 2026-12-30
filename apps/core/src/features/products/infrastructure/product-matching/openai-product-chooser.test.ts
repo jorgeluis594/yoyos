@@ -52,6 +52,18 @@ describe("createOpenAIProductChooser", () => {
       text: { format: { schema: { properties: { choice: { enum: ["A", "between", "none"] }, couldBe: { required: ["A"] } } } } } });
   });
 
+  test("asks for each value which candidates show it, and nothing about values when the caption asks for none", async () => {
+    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 }, sameModel: { A: 1 } })));
+    const input = await oneCandidate();
+    await adapter.choose(input);
+    await adapter.choose({ ...input, askedValues: [{ attribute: "sabor", value: "fresa", inPhoto: "no" }, { attribute: "tamaño", value: "familiar", inPhoto: "unknown" }] });
+    const schemas = adapter.bodies.map((body) => (body as { text: { format: { schema: { required: string[]; properties: { shows?: object } } } } }).text.format.schema);
+    expect(schemas[0]!.required).not.toContain("shows");
+    expect(schemas[0]!.properties.shows).toBeUndefined();
+    expect(schemas[1]!.required).toContain("shows");
+    expect(schemas[1]!.properties.shows).toMatchObject({ required: ["0", "1"], properties: { 0: { items: { enum: ["A"] } } } });
+  });
+
   test("does not ask again when the answer was cut by the output limit or refused", async () => {
     const cut = () => json({ id: "resp_1", object: "response", status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, model: "gpt-6-luna",
       usage: { input_tokens: 900, output_tokens: 1500, output_tokens_details: { reasoning_tokens: 1500 }, total_tokens: 2400 }, output: [{ type: "reasoning", id: "rs_1", summary: [] }] });
