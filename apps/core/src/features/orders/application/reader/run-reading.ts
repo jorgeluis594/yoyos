@@ -196,7 +196,8 @@ type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageE
  */
 export async function runReading(deps: RunReadingDependencies, context: ReadingContextData, photoProductIds: readonly ProductId[], signal: AbortSignal,
   started: Readonly<{ /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). Every stage and the search read it. */ vocabulary?: TagVocabulary;
-    /** What the search of the message's photo answered; absent for a text. */ photo?: MessagePhoto }> = {}): Promise<Result<StartedReading, RunReadingError>> {
+    /** What the search of the message's photo answered; absent for a text. */ photo?: MessagePhoto;
+    /** Only what the message is about is wanted: no request is extracted and no product resolved. */ intentOnly?: true }> = {}): Promise<Result<StartedReading, RunReadingError>> {
   const { stages } = deps;
   const photo = started.photo ?? null;
   const base = withPhoto(context.input, photo);
@@ -240,6 +241,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   }
   const unread = (error: StageError | PersistenceError): Result<StartedReading, RunReadingError> => asPhotoAdd && error.code === "INVALID_AI_RESPONSE"
     ? ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records }) : fail(error);
+  if (started.intentOnly) return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
   // A value the caption asks and the product may not have is answered even when the intent leaves no request.
   if (intent.kind !== "requests" && asksValues(photo)) return askedOnly(intent);
   if (intent.kind !== "requests") return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });

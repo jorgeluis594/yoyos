@@ -34,7 +34,7 @@ import type { ReadChatMessage } from "@core/src/features/orders/application/read
 import { buildCheckSnapshot, type SnapshotInput } from "@core/src/features/orders/application/reader/build-check-snapshot";
 import { legacyAnswerFor, legacyReadingContextOf } from "@core/src/features/orders/application/reader/legacy-reading";
 import type { ReadingContextData, ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
-import { runReading, traceStagesOf, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
+import { runReading, traceStagesOf, type ChainResult, type RunReadingDependencies, type RunReadingError, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { awaitShadow } from "@core/src/features/orders/application/reader/legacy-shadow-reader";
 import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/orders/application/reader/trace-ports";
@@ -411,20 +411,23 @@ type StagedRead = Readonly<{
   messagePhoto?: MessagePhoto;
 }>;
 
+const runDependenciesOf = (deps: ApplyChatMessageDependencies): RunReadingDependencies => ({ stages: deps.stages!, findMentionCandidates: deps.findMentionCandidates,
+  findProductsForReading: deps.findProductsForReading, findTagVocabulary: deps.findTagVocabulary, candidatesPerMention: deps.limits.candidatesPerMention, withAbort: deps.withAbort });
+
+/** A failed reading keeps what it did for the trace of the failed message. */
+const readingFailure = (read: StagedRead, { records, intent, ...error }: RunReadingError): Result<never, RunFailure> =>
+  err({ ...error, trace: { intent, context: read.context, photo: read.photo, started: null, records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] } });
+
 /** Worth the confirming reading: a sure high-risk action, or a sure quantity on a pending (a disagreement makes it «Con duda»). */
 const isHigh = (checked: CheckedAction) => isHighCertainty(checked.signals) && (riskOfChecked(checked) === "high" || pendingQuantityOf(checked.action) !== null);
 
 /** The three stages, then the plan the transaction applies: the checks and the decision run again there, on the locked state. */
 async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>> {
   const { deps, context, state, shown } = read;
-  const runDeps: RunReadingDependencies = { stages: deps.stages!, findMentionCandidates: deps.findMentionCandidates, findProductsForReading: deps.findProductsForReading, findTagVocabulary: deps.findTagVocabulary,
-    candidatesPerMention: deps.limits.candidatesPerMention, withAbort: deps.withAbort };
+  const runDeps = runDependenciesOf(deps);
   const shownIds = shown.map(({ productId }) => productId);
   const started = await runReading(runDeps, context, shownIds, read.signal, { ...read.vocabulary ? { vocabulary: read.vocabulary } : {}, ...read.messagePhoto ? { photo: read.messagePhoto } : {} });
-  if (!started.success) {
-    const { records, intent, ...error } = started.error;
-    return err({ ...error, trace: { intent, context, photo: read.photo, started: null, records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] } });
-  }
+  if (!started.success) return readingFailure(read, started.error);
   const { primary } = started.data;
   for (const drop of primary.quoteDrops) log.debug({ event: "reader_quote_dropped", companyId: read.message.companyId, messageId: read.message.id, ...drop }, "reader_quote_dropped");
   const data: TraceData = { intent: primary.intent, context, photo: read.photo, started: started.data, records: started.data.records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] };
@@ -584,8 +587,17 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
     if (!named.success) return named;
     const messagePhoto: MessagePhoto = { search, products: named.data };
     const answeredByAnother = readable && !!deps.stages && oneSameModelShowsIt(search);
-    if (products === "not_found" && !answeredByAnother) return ok({ plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
-    if (products === "not_product" && !caption) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
+    const read = { message, state, deps, signal, startedAt, context: context.data, shown: [], photo, vocabulary, messagePhoto };
+    if (products === "not_found" && !answeredByAnother) {
+      const missed: Staged = { plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false };
+      // A store that cannot recognize photos stays silent about the miss, unless the caption may be about buying.
+      return readable && deps.stages && !(await catalogRecognizesPhotos(deps)) ? readIntentAlone({ ...read, kind: "photo_product" }, missed, { kind: "not_identified", source: "photo", identification: null, silent: false }) : ok(missed);
+    }
+    if (products === "not_product") {
+      const silent: Staged = { plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false };
+      if (!caption || !deps.stages) return ok(silent);
+      if (readable) return readIntentAlone({ ...read, kind: "photo_not_product" }, silent, { kind: "image_with_request" });
+    }
     const shown = products === "not_product" || products === "not_found" ? [] : products;
     if (shown.length && (!readable || caption === null)) return fixedPhoto(message, shown, caption !== null && !readable, state, deps, signal, startedAt, photo);
     if (!deps.stages || caption === null) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
@@ -604,10 +616,29 @@ function oneSameModelShowsIt({ result, askedValues, products }: PhotoSearch): bo
   return showing.length === 1 && (showing[0]!.confidence ?? 0) >= 0.8;
 }
 
+const catalogRecognizesPhotos = async (deps: ApplyChatMessageDependencies): Promise<boolean> => {
+  const readiness = await deps.catalogSearchReadiness();
+  return readiness.success && readiness.data === "ready";
+};
+
+/**
+ * A photo with a caption that no product of the shop answers: only what the caption is about is read. A possible purchase is reported to the seller;
+ * anything else stays as silent as the photo alone, or is stored as another matter.
+ */
+async function readIntentAlone(read: StagedRead, silent: Staged, purchase: ReportOutcome): Promise<Result<Staged, RunFailure>> {
+  const started = await runReading(runDependenciesOf(read.deps), read.context, [], read.signal, { ...read.vocabulary ? { vocabulary: read.vocabulary } : {}, ...read.messagePhoto ? { photo: read.messagePhoto } : {}, intentOnly: true });
+  if (!started.success) return readingFailure(read, started.error);
+  const { intent } = started.data.primary;
+  const data: TraceData = { ...silent.data, intent, context: read.context, started: started.data, records: started.data.records };
+  const intentRequests = intent.kind === "requests";
+  if (intent.possiblePurchase) return ok({ plan: { ...reportPlan(purchase, "photo"), intentRequests }, data: { ...data, answer: "actions" }, hasTextMiss: false });
+  if (intent.kind === "not_sales") return ok({ plan: reportPlan({ kind: "not_sales" }, "photo"), data: { ...data, answer: "not_sales" }, hasTextMiss: false });
+  return ok({ ...silent, plan: { ...silent.plan, intentRequests }, data });
+}
+
 /** A photo that matched nothing is a miss; it stays silent while the catalog cannot recognize photos at all. A screenshot of several products hands the choice to the seller with its own question. */
 async function missPlan(deps: ApplyChatMessageDependencies, photoMiss: "several_products" | null): Promise<Plan> {
-  const readiness = await deps.catalogSearchReadiness();
-  const silent = !readiness.success || readiness.data !== "ready";
+  const silent = !(await catalogRecognizesPhotos(deps));
   const outcome: ReportOutcome = { kind: "not_identified", source: "photo", identification: null, silent, ...(photoMiss ? { photoMiss } : {}) };
   if (!photoMiss) return reportPlan(outcome, "photo");
   const question: SuggestedQuestion = { language: "es", kind: "photo_which_product" };

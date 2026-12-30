@@ -22,12 +22,14 @@ export type Quote = Readonly<{ source: "current" } | { source: "context"; ref: C
 export type RequestKind = "add" | "remove" | "change_quantity" | "change_variant" | "complete_pending" | "decline"
   | "mention_price" | "ready" | "payment_request" | "not_allowed";
 export type NoIntentReason = "greeting" | "thanks" | "question" | "payment_report" | "other";
-export type IntentReading =
+export type IntentReading = Readonly<{
+  /** Whether the words could be about buying, price questions included; any doubt is true. Only a version that says so gives it: absent is false. */
+  possiblePurchase?: boolean }> & (
   | Readonly<{ kind: "requests"; requests: readonly RequestIntent[]; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   /** The message belongs to a conversation that is not about buying from the shop: it is silent, and stored apart from `no_intent`. */
   | Readonly<{ kind: "not_sales"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
-  | Readonly<{ kind: "unsure"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>;
+  | Readonly<{ kind: "unsure"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>);
 export type RequestIntent = Readonly<{ id: RequestRef; kind: RequestKind; quote: Quote }>;
 /** Only for messages marked unmasked. */
 export type AddressSpan = Readonly<{ message: "current" | ContextMessageRef; text: string }>;
