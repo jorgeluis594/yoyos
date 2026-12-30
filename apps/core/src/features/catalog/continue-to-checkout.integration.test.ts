@@ -80,7 +80,7 @@ function hostContext(companyId: CompanyId) {
 const cartRequest = (body: unknown) => new Request("http://localhost/carrito", { method: "POST", body: JSON.stringify(body) });
 
 async function store(published = true, volumePrices?: readonly Readonly<{ minQuantity: number; unitPrice: number }>[]) {
-  const companyId = (process.env.FORCE40 ? `40${randomUUID().slice(2)}` : randomUUID()) as CompanyId;
+  const companyId = randomUUID() as CompanyId;
   const productId = randomUUID();
   const [black, beige] = [randomUUID(), randomUUID()] as VariantId[];
   await withTenantIsolation(companyId, async () => {
