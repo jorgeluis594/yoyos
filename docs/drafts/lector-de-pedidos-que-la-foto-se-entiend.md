@@ -65,21 +65,33 @@ next message ─▶ order reading, with what the photo showed in the recent chat
 | Other visible differences | A print or a material asked different from the photo follows the same rules as the colour. The size is not a difference from the photo: it is a detail of the order, as today. |
 | Who defines the product | The catalog search, always. Neither the description nor a name written by the AI adds a product or chooses a variant. |
 
+### Product references
+
+Settled by the founder.
+
+| Aspect | Behavior |
+| --- | --- |
+| How a product enters the order text | Each product the search found enters with a short reference and its name: «P1 = Polo básico blanco». The internal identifier never goes in the text. |
+| How the AI answers | With the reference, not with the name. Yoyos turns the reference into the real product. |
+| Reference that was not in the text | It is rejected and never adds or changes a product. It is handled as today's invalid answers: asked once more and, if it is still invalid, nothing is applied and the seller is notified. |
+| Photos of earlier messages | The products of the photos shown in the recent chat enter in the same way. Two different products never share a reference in the same text. |
+
 ### When the colour does not exist
 
 The black polo is sent with «lo quiero en blanco, M» and there is no white.
 
 | Aspect | Colours of one product | One product per colour |
 | --- | --- | --- |
-| What stays «Por resolver» | «Polo básico», with M and the quantity kept and the colour missing | The choice between the products of that model that exist, up to 4, with M and the quantity kept. Never the black one alone as if only its size were missing |
-| Notice, titled «Variante no disponible» | «Un cliente pidió una variante de Polo básico que no existe o no está a la venta. Solo se vende en Negro y Rojo. Revisa el chat.» | «Un cliente pidió una variante que no existe o no está a la venta. Solo se vende: Polo básico negro y Polo básico rojo. Revisa el chat.» |
-| Suggested question | «Polo básico no viene en blanco. ¿En qué color, Negro o Rojo?», also when the product has sizes | «¿Cuál de estos quieres: Polo básico negro o Polo básico rojo?» |
-| Existing action in the chat | «¿Color?», with M marked | «¿Cuál de estos quiere?», with one card per product; a single card when only one exists |
+| What stays «Por resolver» | «Polo básico», with M and the quantity kept and the colour missing | The choice between the photo's product and the others that the search identified as the same model, with the 0.8 certainty, up to 4, with M and the quantity kept. Never the black one alone as if only its size were missing |
+| Notice, titled «Variante no disponible» | «Un cliente pidió una variante de Polo básico que no existe o no está a la venta. Solo se vende en Negro y Rojo. Revisa el chat.» | «Un cliente pidió una variante que no encontramos. De ese modelo hay: Polo básico negro y Polo básico rojo. Revisa el chat.» |
+| Suggested question | «Polo básico no viene en blanco. ¿En qué color, Negro o Rojo?», also when the product has sizes | «¿Cuál de estos quieres: Polo básico negro o Polo básico rojo?». With a single product: «¿Quieres Polo básico negro?» |
+| Existing action in the chat | «¿Color?», with M marked | «¿Cuál de estos quiere?», with one card per product; a single card when only one was identified |
 
-- The notice names every colour of the product, also with more than three; the question keeps its limit of three values and beyond it only asks «¿En qué color?». With more than four products the notice names four and counts the rest («y 2 más»); **Buscar otro** finds them.
-- In Portuguese: «Só é vendido em Preto e Vermelho.» and «Só é vendido: …», with the catalog's own names.
+- The notice names every colour of the product, also with more than three; the question keeps its limit of three values and beyond it only asks «¿En qué color?».
+- With one product per colour, the search compares a limited number of products, so the notice names what was found and never says that it is all there is. A product that may be the same model without reaching the certainty is not named. **Buscar otro** finds any other.
+- In Portuguese the sentences are «Só é vendido em Negro e Rojo.», «Um cliente pediu uma variante que não encontramos. Desse modelo há: Polo básico negro e Polo básico rojo. Veja o chat.» and «Você quer Polo básico negro?». Colours and products keep the name they have in the catalog, without translation.
 - A size never chooses the colour. A later «en M» does not add the black one, even if it is the only one left or the only one sold in M. The request is resolved when the buyer names one that exists («ya, el negro») or the seller chooses it.
-- These texts are used for requests made with a photo. A message without a photo keeps today's.
+- These texts are used for photos without a product's QR code. A photo with one, and a message without a photo, keep today's.
 
 ### Notice or silence
 
@@ -102,7 +114,8 @@ When in doubt whether a text is a purchase, the seller is notified. A price ques
 | --- | --- |
 | «Este», «lo quiero» with a photo | They refer first to the photo of the same message, whatever was being talked about before. |
 | Next message, product recognized | «lo quiero en M» after the photo of «Polo básico» completes that product, with today's rules on certainty and marks. |
-| Next message asks another colour | If the colour is of the same product, today's rules apply. If it is not, nothing is replaced or added, also when it exists as another product, and the seller gets the existing «Revisa el chat»: «Un cliente escribió algo sobre el pedido #1023 que no pudimos aplicar.» Neither the notice nor a question says that the colour does not exist, because it was not searched. |
+| Next message asks another colour without naming the product («lo quiero en blanco») | If the colour is of the same product, today's rules apply. If it is not, nothing is replaced or added, also when it exists as another product, and the seller gets the existing «Revisa el chat»: «Un cliente escribió algo sobre el pedido #1023 que no pudimos aplicar.» Neither the notice nor a question says that the colour does not exist, because it was not searched. |
+| Next message names the product («quiero el polo básico blanco») | It is searched in the catalog and added as any named product, as today. What the photo left does not change. |
 | The photo had left the product «Por resolver» | After «lo quiero en blanco» it stays there, but a later «en M» no longer completes it as the black one: the buyer names one that exists or the seller chooses. |
 | Next message, the photo gave no product | «lo quiero en M» follows one rule, whether the photo was not recognized or not taken for a product: it changes no other item of the order and the seller is notified. With one casaca in the order, the casaca does not change. |
 | Next message after a clear non-purchase photo | A receipt or a meme does not count as the photo being talked about, and today's rules apply. If it is not clear, the previous rule applies. |
@@ -110,7 +123,7 @@ When in doubt whether a text is a purchase, the seller is notified. A price ques
 
 ### What does not change
 
-The QR code goes first and decides on its own, so a photo with a QR code is not described; its product's name in the catalog is what the photo showed. A message without a photo and without one in the recent chat is read as today. Today's limits per message, the 0.8 certainty, the kinds of notice and their texts stay, except the two texts of [When the colour does not exist](#when-the-colour-does-not-exist).
+The QR code goes first and decides on its own, so a photo with a QR code is not described; its product's name in the catalog is what the photo showed. A message without a photo and without one in the recent chat is read as today. Today's limits per message, the 0.8 certainty, the kinds of notice and their texts stay, except the texts of [When the colour does not exist](#when-the-colour-does-not-exist).
 
 ### Description, privacy and cost
 
@@ -145,17 +158,18 @@ The QR code goes first and decides on its own, so a photo with a QR code is not 
 | The text wins over the photo | The buyer writes precisely what they want different. |
 | Never another colour for being similar | A wrong product in the order costs more than a notice. |
 | When in doubt, notify | A silent purchase is a lost sale. |
+| The AI answers with a product reference, not a name | Two products can have similar names, and a reference that was not given can be rejected. |
 | The colour seen in the photo does not fill Color | Light and screens change colours, and the seller could charge a variant nobody asked for. |
 | A later message does not swap the photo's product for another product | The image is not looked at again, so nothing proves that it is the same model. |
 
 ## Acceptance criteria
 
-Criteria 1 to 9 are also checked with the real AI, with images without personal data.
+Criteria 1 to 9 and 11 are also checked with the real AI, with images without personal data.
 
 1. «Polo básico» has Color Negro and Blanco, and Talla M and L. Photo of the black one with «lo quiero en blanco, M»: «Polo básico · Blanco · M» is added, without the black one.
 2. «Polo básico negro» and «Polo básico blanco» are two products. Same photo and text: the white one is added in M, without the black one.
 3. «Polo básico» has Color Negro and Rojo, and Talla M and L. Same photo and text: nothing is added, the notice says «Solo se vende en Negro y Rojo.» and the question is «Polo básico no viene en blanco. ¿En qué color, Negro o Rojo?». A later «en M» adds nothing; «ya, el negro» adds «Negro · M».
-4. «Polo básico negro» and «Polo básico rojo» are two products and there is no white. Same photo and text: nothing is added, the notice names both and the chat offers both. A later «en M» adds nothing; when the seller chooses the red one, it is added in M.
+4. «Polo básico negro» and «Polo básico rojo» are two products and there is no white. Same photo and text: nothing is added, the notice says «De ese modelo hay: Polo básico negro y Polo básico rojo.» and the chat offers both. A later «en M» adds nothing; when the seller chooses the red one, it is added in M.
 5. After talking about a loan, a photo that is not taken for a product with «este en M»: the seller always gets a notice.
 6. «Polo básico» is sold only in Negro, in M and L. Its photo without text and then «lo quiero en M»: the polo ends in the order once, in M.
 7. «Polo básico» is sold in Negro and Blanco. Photo of the black one with «este en M»: nothing is added, M is kept and the seller gets «Falta la variante» for the colour.
@@ -163,7 +177,7 @@ Criteria 1 to 9 are also checked with the real AI, with images without personal 
 9. A receipt or a meme with a text about another matter: no notice and no change.
 10. The buyer was talking about a gorra and sends the photo of a polo with «lo quiero»: the polo is added and the gorra does not change.
 11. With one casaca in the order, a photo that was not recognized and then «lo quiero en M»: the casaca does not change and the seller gets a notice. The same happens with a photo that was not taken for a product.
-12. The photo left «Polo básico negro» in the order and the next message is «lo quiero en blanco», with «Polo básico blanco» as another product: the order does not change and the seller gets «Revisa el chat», without saying that there is no white.
+12. The photo left «Polo básico negro» in the order and the next message is «lo quiero en blanco», with «Polo básico blanco» as another product: the order does not change and the seller gets «Revisa el chat», without saying that there is no white. If the message is «quiero el polo básico blanco», the white one is added as today.
 13. The photo left «Polo básico negro» without size, then «lo quiero en blanco» and then «en M»: the black one is not added.
 14. Photo of a polo with «quiero la gorra trucker»: nothing is added and the seller gets «Revisa el chat». If the gorra was «Por resolver», it is completed.
 15. A store without product photos ready gets a photo with «este en M»: the seller gets a notice. The same photo without text: silent.
@@ -173,22 +187,23 @@ Criteria 1 to 9 are also checked with the real AI, with images without personal 
 19. A photo of a person wearing a polo, or of a receipt: the description kept has no personal traits, names, phones, account numbers or amounts.
 20. Two stores receive the same photo: each one's result uses only its own catalog, and neither can read what was kept for the other.
 21. The same photo message is processed twice: the order changes once and what the photo showed is kept once.
+22. The search finds «Polo básico blanco» and «Polo básico negro», and the recent chat shows an earlier photo of «Gorra trucker»: the order text gives each of the three its own reference with its name, and no internal identifier. When the AI answers the reference of «Polo básico blanco», that product is added; when it answers a reference that was not in the text, no product is added and the seller is notified.
 
 ## Questions decided by the review gate
 
-Decided by the product reviewer; the founder confirms them in the final pull request.
+Asked by the writer and decided on 29/12/2026 by the product reviewer of the review gate, not by the founder, who confirms them in the final pull request.
 
-| Question | Answer | Reason | Discarded |
-| --- | --- | --- | --- |
-| The black polo of the photo is in the order and the next message says «lo quiero en blanco», which is another product | Nothing changes and the seller is notified | The next message does not look at the image, so it cannot be checked that it is the same model; replacing would remove a product on a guess | Replacing it by the white one, marked «Con duda» |
-| The text names a product different from the photo's | Nothing is added and the seller gets «Revisa el chat»; a named product that was already «Por resolver» is completed | It is today's rule; «the text wins» is about what changes in the model of the photo | Adding the named product instead of the photo's |
-| A store where Yoyos cannot recognize photos yet gets a photo with a text that could be a purchase | The seller is notified | The approved rule has no exception, and photos without a purchase text stay silent | Staying silent with the hint only |
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| The black polo of the photo is in the order and the next message says «lo quiero en blanco», which is another product | Nothing changes and the seller is notified | Product reviewer | The next message does not look at the image, so it cannot be checked that it is the same model; replacing would remove a product on a guess | Replacing it by the white one, marked «Con duda» |
+| The text names a product different from the photo's | Nothing is added and the seller gets «Revisa el chat»; a named product that was already «Por resolver» is completed | Product reviewer | It is today's rule; «the text wins» is about what changes in the model of the photo | Adding the named product instead of the photo's |
+| A store where Yoyos cannot recognize photos yet gets a photo with a text that could be a purchase | The seller is notified | Product reviewer | The approved rule has no exception, and photos without a purchase text stay silent | Staying silent with the hint only |
 
 ## Decided unless objected
 
 - The colour seen in the photo never fills Color when the buyer names none: the seller gets «Falta la variante», as today.
-- When the colour does not exist, the notice «Variante no disponible» also says which ones are sold, and a size alone never chooses one of them.
-- With one product per colour, the request stays «Por resolver» as a choice between the existing products of that model.
+- When the colour does not exist, the notice «Variante no disponible» also says which ones there are, and a size alone never chooses one of them.
+- With one product per colour, the request stays «Por resolver» as a choice between the products the search identified as that model. The notice does not claim that they are all.
 - After a photo that gave no product, «lo quiero en M» changes no other item and notifies, unless the photo is clearly a receipt or a meme.
 - A colour of the same product is used before another product of that colour. Hidden or deactivated ones are neither added nor named.
 - A colour found as another product is added without a «Con duda» mark when the certainty is 0.8 or more; if several fit, the seller chooses.
