@@ -1,6 +1,6 @@
 # Photo understood before the request: technical design
 
-**Status:** draft without open questions, pending the review gate (section 17). Based on [lector-de-pedidos-que-la-foto-se-entiend.md](lector-de-pedidos-que-la-foto-se-entiend.md). Base: `bb5c871dd`.
+**Status:** design closed, pending implementation. Approved by the review gate in round 3 (section 17). Based on [lector-de-pedidos-que-la-foto-se-entiend.md](lector-de-pedidos-que-la-foto-se-entiend.md). Base: `bb5c871dd`.
 
 ## 1. Technical goal
 
@@ -128,11 +128,11 @@ Flow, only what changes:
 ### 5.4 `runReading` (orders, modified) — gaps 4, 5, 10
 
 - Receives the `PhotoSearch` of the message and puts it in `ReadingInput.photo`.
-- `mentionsOf` emits these mentions for the message's photo, all in the one resolution call and the looks first, so the input budget never cuts them:
+- `mentionsOf` emits these mentions for the message's photo, all in the one resolution call and the looks first, so they are the last the input budget cuts. When the input does not fit, the mentions of the requests are left out as today and resolve to `none`:
   - `L1…L3`, one per asked look, on the shown product: whether it sells the look, and of which attribute it is.
   - `L1s…L3s`, the same look on the one same-model product that row 5 of 6.3 would choose for it, if any.
   - `<ref>`, the values of a request, as today: on the shown product when it points at the photo.
-  - `<ref>s`, the values of a request that points at the photo or names a product, on each product of the `Ls` mentions. So «mediana» is mapped to the catalog of whichever product is used. It is read only if the request ends up about the photo.
+  - `<ref>s1…<ref>s3`, the values of a request that points at the photo or names a product, one mention per different product of the `Ls` mentions. Each has its own label, because the parser discards a label answered twice, and code keeps which product each one is. So «mediana» is mapped to the catalog of whichever product is used. It is read only if the request ends up about the photo.
 - The `L` mentions depend on the search and not on the requests, so they exist also when the extraction loses the look. With a different look they are resolved even when the intent leaves no request. The message still makes at most the three stage calls of today.
 - The product of each `Ls` mention is also a candidate of the mentions that name a product, as the shown one is today: «polo» can resolve to it.
 - The confirming chain reuses the `L` and `Ls` answers of the primary one.
@@ -184,7 +184,7 @@ export type PhotoProductChoice =
 
 **How a look is matched to the catalog.** `resolution-v3` changes each entry of `unmatched` from a quote to `{ quote, attribute }`: the attribute of the listed product that the words are a value of, by meaning and with the name the catalog writes, or null when the product has no such attribute. «blanco» on a product with «Tono: Negro, Rojo» answers «Tono»; on one with only «Talla», null.
 
-- **A wrong attribute name is no error.** The parser compares it with the product's attributes, without case or accents. A name the product does not have, such as «Color» on a product with only «Talla», is read as null. The product, the values and the quote stay, without a retry or a fallback, as with any defective value today.
+- **A wrong attribute name is no error.** The parser compares it with the product's attributes, without case or accents. A name the product does not have, such as «Color» on a product with only «Talla», is read as null. The product, the values and the quote stay, without a retry or a fallback, as with any defective value today. If the product has the attribute under another name («Color» answered for «Tono»), nothing wrong is added: only the notice is less exact, the one of `no_product` instead of `no_value`.
 - **Messages without a photo do not change.** Their checks read the product, the values and the unmatched words as today; `attribute` is read only for a look about a photo, of this message or the last one (6.6).
 - A look mention has one candidate, so «none» for it means that the words are not of that product: the parser reads it as unmatched with null.
 
@@ -582,6 +582,6 @@ Decided unless objected:
 - When the same model in the asked colour does not reach 0.8, «Producto no claro» offers only the products that show that colour, not the photo's.
 - After a refused colour, a later size is kept on the pending without a new notice.
 - When the AI answers twice with a reference that was not in the text, the notice is today's «No pudimos revisar un mensaje».
-- When Yoyos cannot tell which request a colour belongs to, or the text also names a product it does not recognize, it adds nothing of the photo and the seller gets «Revisa el chat».
+- When Yoyos cannot tell which request a colour belongs to, or the text also names a product it does not recognize, the requests about the photo that have no colour of their own are not added and the seller gets «Revisa el chat». A request about the photo that carries its own colour is still applied (6.4).
 - The v2 prompts are removed; going back is reverting the change.
 - The three limits are measured and reported, not enforced in code.
