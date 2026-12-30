@@ -54,7 +54,7 @@ function baseChars(input: ReadingInput): number {
 
 /** The block of what a context message's photo showed: it stays or goes with its message. */
 function photoChars(photo: ContextPhoto): number {
-  return (photo.seen?.length ?? 0) + photo.askedLooks.reduce((sum, look) => sum + Object.values(look).join(" ").length + 4, 0)
+  return (photo.seen?.length ?? 0) + photo.askedValues.reduce((sum, look) => sum + Object.values(look).join(" ").length + 4, 0)
     + photo.products.reduce((sum, { name }) => sum + name.length + elementOverhead, 0) + elementOverhead;
 }
 

@@ -12,7 +12,7 @@ CREATE TABLE "ChatPhotoSearch" (
     "messageId" UUID NOT NULL,
     "result" "ChatPhotoSearchResult" NOT NULL,
     "seen" TEXT,
-    "askedLooks" JSONB NOT NULL,
+    "askedValues" JSONB NOT NULL,
     "products" JSONB NOT NULL,
     "otherMatter" BOOLEAN NOT NULL,
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

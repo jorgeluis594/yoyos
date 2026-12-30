@@ -20,7 +20,7 @@ const item = (n: number): CatalogItem => ({ variantId: id(100 + n) as VariantId,
 const candidate = (productId: ProductId, n: number): VisualCandidate => ({ productId, imageId: id(10 + n) as ImageId, position: 0, distance: n / 10 });
 const call = (step: ModelCallSummary["step"], inputTokens: number): ModelCallSummary => ({ step, model: "gpt-6-luna", usage: { inputTokens, outputTokens: 1 }, costUsd: 0.001, durationMs: 5, attempts: 1 });
 const located: ProductLocation = { kind: "located", box: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, tags: ["tag-red" as TaxonomyId] };
-const notes = { seen: "Polo negro", askedLooks: [], otherMatter: false };
+const notes = { seen: "Polo negro", askedValues: [], otherMatter: false };
 const locateAnswer = (location: ProductLocation) => ok({ location, notes, call: call("locate", 800) });
 const mentions = (...reasons: { productId: ProductId; nameScore: number | null }[]): MentionCandidates => ({ durationMs: 1, timedOut: false,
   mentions: [{ productIds: reasons.map(({ productId }) => productId), unavailableProductIds: [], matchCount: reasons.length, tagMatchCount: 0, wordsSearched: 1,
@@ -66,7 +66,7 @@ const qrVariant = (n: number) => ({ ...item(n), productId: id(300 + n) as Produc
 describe("identifyProductsInImage", () => {
   test("returns the QR variants without calling visual search", async () => {
     const h = harness({ decoded: [id(201), id(299)], qrVariants: [qrVariant(1)] });
-    expect(await h.run()).toEqual(ok({ kind: "found", method: "qr", items: [qrVariant(1)], unknownCodes: [id(299)], search: expect.objectContaining({ result: "found", seen: null, askedLooks: [] }) }));
+    expect(await h.run()).toEqual(ok({ kind: "found", method: "qr", items: [qrVariant(1)], unknownCodes: [id(299)], search: expect.objectContaining({ result: "found", seen: null, askedValues: [] }) }));
     expect(h.calls).toEqual(["readQrCodes", "findVariantsByCodes"]);
   });
 
@@ -239,22 +239,29 @@ describe("identifyProductsInImage", () => {
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "found", productId: productR, topDistance: 2 } });
   });
 
-  const askedLooks = [{ attribute: "color", value: "Blanco", inPhoto: false }, { attribute: "color", value: "verde", inPhoto: false }];
+  const askedValues = [{ attribute: "color", value: "Blanco", inPhoto: "no" as const }, { attribute: "color", value: "verde", inPhoto: "no" as const }];
 
-  test("an asked look that is not in the caption is dropped", async () => {
-    const h = harness({ input: { caption: "lo quiero en blanco" }, visual: { locateProduct: async () => ok({ location: located, notes: { seen: "Polo negro, llamar al 987654321", askedLooks, otherMatter: true }, call: call("locate", 800) }) } });
-    expect(await h.run()).toMatchObject({ success: true, data: { search: { result: "found", seen: "Polo negro, llamar al", askedLooks: [askedLooks[0]], otherMatter: false } } });
+  test("an asked values that is not in the caption is dropped", async () => {
+    const h = harness({ input: { caption: "lo quiero en blanco" }, visual: { locateProduct: async () => ok({ location: located, notes: { seen: "Polo negro, llamar al 987654321", askedValues, otherMatter: true }, call: call("locate", 800) }) } });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { result: "found", seen: "Polo negro, llamar al", askedValues: [askedValues[0]], otherMatter: false } } });
     expect(h.asked.mentioned).toEqual([{ words: "lo quiero en blanco", tagIds: ["tag-red"] }, { words: "Blanco", tagIds: ["tag-red"] }]);
   });
 
+  test("a value the photo cannot tell brings no product by its tags, and one it shows gets no mention", async () => {
+    const values = [{ attribute: "talla", value: "M", inPhoto: "unknown" as const }, { attribute: "sabor", value: "fresa", inPhoto: "yes" as const }];
+    const h = harness({ input: { caption: "fresa en M" }, visual: { locateProduct: async () => ok({ location: located, notes: { seen: "", askedValues: values, otherMatter: false }, call: call("locate", 800) }) } });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { askedValues: values } } });
+    expect(h.asked.mentioned).toEqual([{ words: "fresa en M", tagIds: ["tag-red"] }, { words: "M", tagIds: [] }]);
+  });
+
   test("the locator describes a receipt and says it is another matter", async () => {
-    const h = harness({ visual: { locateProduct: async () => ok({ location: { kind: "not_product" }, notes: { seen: "Comprobante de una transferencia", askedLooks: [], otherMatter: true }, call: call("locate", 800) }) } });
+    const h = harness({ visual: { locateProduct: async () => ok({ location: { kind: "not_product" }, notes: { seen: "Comprobante de una transferencia", askedValues: [], otherMatter: true }, call: call("locate", 800) }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_product", search: { result: "not_product", seen: "Comprobante de una transferencia", otherMatter: true, products: [] } } });
   });
 
   test("a photo with a QR code has no description and calls no model", async () => {
     const h = harness({ decoded: [id(201)], qrVariants: [qrVariant(1)] });
-    expect(await h.run()).toMatchObject({ success: true, data: { search: { seen: null, askedLooks: [], products: [{ productId: id(301), role: "shown", confidence: null }] } } });
+    expect(await h.run()).toMatchObject({ success: true, data: { search: { seen: null, askedValues: [], products: [{ productId: id(301), role: "shown", confidence: null }] } } });
     expect(h.calls).toEqual(["readQrCodes", "findVariantsByCodes"]);
   });
 
@@ -271,10 +278,10 @@ describe("identifyProductsInImage", () => {
     expect(h.asked.located).toMatchObject({ recentMessages: [{ from: "seller", text: "dos" }, { from: "buyer", text: "tre" }] });
   });
 
-  test("the products found for the asked look keep two of the six candidate places", async () => {
+  test("the products found for the asked values keep two of the six candidate places", async () => {
     const [t, u, v, w, x, y, z] = [21, 22, 23, 24, 25, 26, 27].map((n) => id(n) as ProductId);
     const h = harness({ input: { caption: "en blanco" }, visual: {
-      locateProduct: async () => ok({ location: located, notes: { seen: "", askedLooks: [askedLooks[0]!], otherMatter: false }, call: call("locate", 800) }),
+      locateProduct: async () => ok({ location: located, notes: { seen: "", askedValues: [askedValues[0]!], otherMatter: false }, call: call("locate", 800) }),
       findNearestProductImages: async () => ok([t!, u!, v!, w!, x!].map(candidate)),
       findMentionCandidates: async () => ok({ ...mentions(), mentions: [mentions().mentions[0]!, mentions({ productId: y!, nameScore: 1 }, { productId: z!, nameScore: 1 })
         .mentions[0]!] }),

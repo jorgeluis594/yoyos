@@ -76,7 +76,7 @@ export type ProductResolution =
 /** A product of a photo as the stages read it: its reference and its current name in the catalog, never its identifier. */
 export type NamedPhotoProduct = Readonly<{ ref: ProductRef; productId: ProductId; name: string }>;
 /** What an earlier photo of the recent chat showed. */
-export type ContextPhoto = Readonly<Pick<PhotoSearch, "seen" | "askedLooks"> & { products: readonly NamedPhotoProduct[] }>;
+export type ContextPhoto = Readonly<Pick<PhotoSearch, "seen" | "askedValues"> & { products: readonly NamedPhotoProduct[] }>;
 
 /** What the three stages read: built by code from a bounded context, rendered into prompts by infrastructure. */
 export type ReadingContextMessage = Readonly<{ ref: ContextMessageRef; direction: "incoming" | "outgoing"; kind: string; text: string | null; sentAt: Date;

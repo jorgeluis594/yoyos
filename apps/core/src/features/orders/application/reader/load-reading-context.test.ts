@@ -228,7 +228,7 @@ describe("loadReadingContext", () => {
 
   test("gives each recent photo what it showed, with the current names of its products and one numbering, from one product read", async () => {
     const [polo, cap, gone] = [1, 2, 3].map((n) => id(500 + n) as ProductId);
-    const shown = (...products: ProductId[]) => ({ result: "found" as const, seen: null, askedLooks: [], otherMatter: false,
+    const shown = (...products: ProductId[]) => ({ result: "found" as const, seen: null, askedValues: [], otherMatter: false,
       products: products.map((productId) => ({ productId, role: "shown" as const, confidence: null, shows: [] })) });
     const reads: (readonly ProductId[])[] = [];
     const { deps } = fakes({ messages: [recent(3, { type: "image", imageId: id(5) }), recent(2), recent(1, { type: "image", imageId: id(6) })],

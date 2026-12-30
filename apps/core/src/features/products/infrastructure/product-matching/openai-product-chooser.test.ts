@@ -21,7 +21,7 @@ function respond(reply: ProviderReply, signal: AbortSignal | null | undefined): 
 }
 
 const image = async () => ({ bytes: new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).jpeg().toBuffer()), contentType: "image/jpeg" });
-const oneCandidate = async () => { const picture = await image(); return { whole: picture, crop: picture, brightened: null, caption: null, askedLooks: [], candidates: [{ productId: "product-a" as never, image: picture }] }; };
+const oneCandidate = async () => { const picture = await image(); return { whole: picture, crop: picture, brightened: null, caption: null, askedValues: [], candidates: [{ productId: "product-a" as never, image: picture }] }; };
 const counting = (reply: () => Response) => {
   const bodies: Record<string, unknown>[] = [];
   const client = new OpenAI({ apiKey: "test-key", fetch: async (_url, init) => { bodies.push(JSON.parse(String(init?.body))); return reply(); } });

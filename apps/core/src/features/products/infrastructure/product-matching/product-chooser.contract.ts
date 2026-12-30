@@ -21,7 +21,7 @@ const png = async (color: string): Promise<ImageBytes> =>
 
 async function input(options: Readonly<{ brightened?: boolean; caption?: string | null }> = {}) {
   const [whole, crop, first, second] = await Promise.all(["#f00", "#0f0", "#00f", "#ff0"].map(png));
-  return { whole: whole!, crop: crop!, brightened: options.brightened ? await png("#fff") : null, caption: options.caption ?? null, askedLooks: [{ attribute: "color", value: "blanco", inPhoto: false }],
+  return { whole: whole!, crop: crop!, brightened: options.brightened ? await png("#fff") : null, caption: options.caption ?? null, askedValues: [{ attribute: "color", value: "blanco", inPhoto: "no" as const }],
     candidates: [{ productId: "product-a" as ProductId, image: first! }, { productId: "product-b" as ProductId, image: second! }] };
 }
 
@@ -42,7 +42,7 @@ export function productChooserContract(harness: ChooserHarness) {
         sameModels: [{ productId: "product-a", probability: 0, shows: [] }, { productId: "product-b", probability: 0, shows: [] }], call: expect.objectContaining({ step: "choose", attempts: 1 }) } });
   });
 
-  test("the chooser answers the photographed product and the same model that shows the asked look", async () => {
+  test("the chooser answers the photographed product and the same model that shows the asked values", async () => {
     const reply = { kind: "choice", choice: "A", confidence: 0.9, sameModel: { B: 0.85 }, shows: { B: [0, 3] } } as const;
     expect(await harness(reply).choose(await input())).toMatchObject({ success: true, data: { choice: { productId: "product-a" },
       sameModels: [{ productId: "product-a", probability: 0, shows: [] }, { productId: "product-b", probability: 0.85, shows: [0] }] } });

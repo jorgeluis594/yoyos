@@ -60,7 +60,7 @@ const hasPhoto = (message: RecentChatMessage) => message.type === "image" && mes
 
 /** What a photo showed, with the current names of the products shown; one that is no longer offered is not named. */
 function contextPhotoOf(search: PhotoSearch, products: ReadonlyMap<ProductId, ProductForReading>): Omit<ContextPhoto, "products"> & { products: readonly Omit<ContextPhoto["products"][number], "ref">[] } {
-  return { seen: search.seen, askedLooks: search.askedLooks, products: shownProductsOf(search).flatMap((productId) => {
+  return { seen: search.seen, askedValues: search.askedValues, products: shownProductsOf(search).flatMap((productId) => {
     const product = products.get(productId);
     return product ? [{ productId, name: product.name }] : [];
   }) };

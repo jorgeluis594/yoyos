@@ -88,7 +88,7 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "MessageMaskedText" ("companyId", "messageId", text, "expiresAt") VALUES (${c}, ${u("message")}, 'hola', now() - interval '1 day')`,
     `INSERT INTO "MessageTraceRead" (id, "companyId", "readerName", "osUser") VALUES (${u("trace-read")}, ${c}, 'founder', 'founder')`,
     `INSERT INTO "ScreenshotCase" ("companyId", "messageId", "chatId", decision, candidates, calls, "durationMs", "taxonomyVersion", "messageAt", "expiresAt") VALUES (${c}, ${u("message")}, ${u("chat")}, 'none', '[]', '[]', 1, '1', now(), now() - interval '1 day')`,
-    `INSERT INTO "ChatPhotoSearch" ("companyId", "messageId", result, "askedLooks", products, "otherMatter") VALUES (${c}, ${u("message")}, 'not_found', '[]', '[]', false)`,
+    `INSERT INTO "ChatPhotoSearch" ("companyId", "messageId", result, "askedValues", products, "otherMatter") VALUES (${c}, ${u("message")}, 'not_found', '[]', '[]', false)`,
 
     `INSERT INTO "CashRegister" (id, "companyId", "createdAt", "branchId") VALUES (${u("register")}, ${c}, now(), ${c})`,
     `INSERT INTO "RegisterShift" (id, "companyId", "registerId", currency, "openingAmount", "openedAt", "openedByUserId", "closedAt", "closedByUserId", "countedAmount", "expectedCash", difference, summary) VALUES

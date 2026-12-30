@@ -21,10 +21,10 @@ function unavailable(event: string, cause: unknown, message: string) {
 export async function insertPhotoSearch(messageId: ChatMessageId, search: PhotoSearch): Promise<Result<null, PersistenceError | InvalidStoredData>> {
   const parsed = photoSearchSchema.safeParse(search);
   if (!parsed.success) return invalid();
-  const { result, seen, askedLooks, products, otherMatter } = parsed.data;
+  const { result, seen, askedValues, products, otherMatter } = parsed.data;
   try {
-    await prisma.$executeRaw`INSERT INTO "ChatPhotoSearch" ("companyId", "messageId", "result", "seen", "askedLooks", "products", "otherMatter")
-      VALUES (${getCompanyId()}::uuid, ${messageId}::uuid, ${result}::"ChatPhotoSearchResult", ${seen}, ${JSON.stringify(askedLooks)}::jsonb, ${JSON.stringify(products)}::jsonb, ${otherMatter})`;
+    await prisma.$executeRaw`INSERT INTO "ChatPhotoSearch" ("companyId", "messageId", "result", "seen", "askedValues", "products", "otherMatter")
+      VALUES (${getCompanyId()}::uuid, ${messageId}::uuid, ${result}::"ChatPhotoSearchResult", ${seen}, ${JSON.stringify(askedValues)}::jsonb, ${JSON.stringify(products)}::jsonb, ${otherMatter})`;
     return ok(null);
   } catch (cause) {
     return unavailable("unable_to_save_photo_search", cause, "Unable to save the photo search");
@@ -36,7 +36,7 @@ export async function findPhotoSearches(messageIds: readonly ChatMessageId[]): P
   if (!messageIds.length) return ok(new Map());
   let rows: Array<Record<string, unknown> & { messageId: string }>;
   try {
-    rows = await prisma.$queryRaw<typeof rows>`SELECT "messageId", "result", "seen", "askedLooks", "products", "otherMatter" FROM "ChatPhotoSearch"
+    rows = await prisma.$queryRaw<typeof rows>`SELECT "messageId", "result", "seen", "askedValues", "products", "otherMatter" FROM "ChatPhotoSearch"
       WHERE "companyId" = ${getCompanyId()}::uuid AND "messageId" = ANY(${[...messageIds]}::uuid[])`;
   } catch (cause) {
     return unavailable("unable_to_find_photo_searches", cause, "Unable to read the photo searches");

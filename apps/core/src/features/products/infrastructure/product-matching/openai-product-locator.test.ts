@@ -11,7 +11,7 @@ const completed = (text: string) => json({ id: "resp_1", object: "response", sta
 
 function respond(reply: LocatorReply, signal: AbortSignal | null | undefined): Promise<Response> {
   switch (reply.kind) {
-    case "answer": return Promise.resolve(completed(JSON.stringify({ seen: "", askedLooks: [], otherMatter: false, ...reply.answer })));
+    case "answer": return Promise.resolve(completed(JSON.stringify({ seen: "", askedValues: [], otherMatter: false, ...reply.answer })));
     case "malformed": return Promise.resolve(completed("not json"));
     case "status": return Promise.resolve(json({ error: { message: "failure" } }, reply.status));
     case "network": return Promise.reject(new TypeError("fetch failed"));
@@ -44,7 +44,7 @@ describe("createOpenAIProductLocator", () => {
   };
 
   test("asks without reasoning and leaves room for the answer", async () => {
-    const adapter = counting(() => completed(JSON.stringify({ kind: "not_product", box: null, tagIds: [], seen: "", askedLooks: [], otherMatter: false })));
+    const adapter = counting(() => completed(JSON.stringify({ kind: "not_product", box: null, tagIds: [], seen: "", askedValues: [], otherMatter: false })));
     await adapter.locate({ image: await image(), caption: null, vocabulary: [red], recentMessages: [] });
     expect(adapter.bodies[0]).toMatchObject({ reasoning: { effort: "none" }, max_output_tokens: 1000 });
   });

@@ -18,8 +18,9 @@ const REASONING_EFFORT = "low";
 const MAX_OUTPUT_TOKENS = 1500;
 const SCHEMA_NAME = "product_choice";
 const answerInstructions = "Also give your confidence from 0 to 1 in your answer and, for each candidate, the probability from 0 to 1 that it could be the located product (couldBe), "
-  + "the probability from 0 to 1 that it is the same model as the located product apart from the looks the customer asks, its design agreeing though the colour, print or material asked differs (sameModel), "
-  + "and the numbers of the listed looks its photo shows (shows, empty without listed looks).";
+  + "the probability from 0 to 1 that it is the same model as the located product (sameModel): the same product in everything except the options the listed values belong to; "
+  + "something the photo cannot show, such as a size or a capacity, is no reason to lower it, "
+  + "and the numbers of the listed values its photo shows (shows, empty without listed values).";
 
 // Timeout, network, 429 and 5xx are transient; any other failure means the request or the reply is wrong.
 function failureCode(cause: unknown): ChooserError["code"] {

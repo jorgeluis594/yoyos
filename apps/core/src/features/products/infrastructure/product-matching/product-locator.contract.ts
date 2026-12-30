@@ -7,7 +7,7 @@ import type { TaxonomyId } from "@core/src/features/products/domain/product-tags
 /** What the provider's HTTP boundary answers; each adapter test translates it to its provider's wire format. */
 export type LocatorReply =
   | Readonly<{ kind: "answer"; answer: Readonly<{ kind: string; box: Readonly<Record<string, number>> | null; tagIds: readonly string[];
-    seen?: string; askedLooks?: readonly Readonly<{ attribute: string; value: string; inPhoto: boolean }>[]; otherMatter?: boolean }> }>
+    seen?: string; askedValues?: readonly Readonly<{ attribute: string; value: string; inPhoto: "yes" | "no" | "unknown" }>[]; otherMatter?: boolean }> }>
   | Readonly<{ kind: "malformed" }>
   | Readonly<{ kind: "status"; status: number }>
   | Readonly<{ kind: "timeout" }>
@@ -32,7 +32,7 @@ export function productLocatorContract(harness: LocatorHarness) {
   test("returns the box and the vocabulary tags of a located product, dropping tags outside the vocabulary", async () => {
     const adapter = harness({ kind: "answer", answer: { kind: "located", box, tagIds: ["v-red", "made-up", "c-dresses"] } });
     expect(await adapter.locate(await input())).toEqual({ success: true, data: { location: { kind: "located", box, tags: ["v-red", "c-dresses"] },
-      notes: { seen: "", askedLooks: [], otherMatter: false }, call: expect.objectContaining({ step: "locate", attempts: 1 }) } });
+      notes: { seen: "", askedValues: [], otherMatter: false }, call: expect.objectContaining({ step: "locate", attempts: 1 }) } });
   });
 
   test("sends the caption and the vocabulary beside the image", async () => {
@@ -44,10 +44,10 @@ export function productLocatorContract(harness: LocatorHarness) {
     expect(adapter.lastText()).toContain("No caption.");
   });
 
-  test("sends the recent chat as flat lines and returns what is seen and the asked looks", async () => {
-    const askedLooks = [{ attribute: "color", value: "blanco", inPhoto: false }];
-    const adapter = harness({ kind: "answer", answer: { kind: "located", box, tagIds: [], seen: "Polo negro", askedLooks } });
-    expect(await adapter.locate(await input("lo quiero en blanco"))).toMatchObject({ success: true, data: { notes: { seen: "Polo negro", askedLooks, otherMatter: false } } });
+  test("sends the recent chat as flat lines and returns what is seen and the asked values", async () => {
+    const askedValues = [{ attribute: "color", value: "blanco", inPhoto: "no" as const }];
+    const adapter = harness({ kind: "answer", answer: { kind: "located", box, tagIds: [], seen: "Polo negro", askedValues } });
+    expect(await adapter.locate(await input("lo quiero en blanco"))).toMatchObject({ success: true, data: { notes: { seen: "Polo negro", askedValues, otherMatter: false } } });
     expect(adapter.lastText()).toContain("seller: Hola, hay stock");
   });
 

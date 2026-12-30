@@ -5,8 +5,8 @@ import type { ImageReadError } from "@core/src/shared/images";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
 import {
-  emptyPhotoSearch, parsePhotoDescription, verifyAskedLooks, MAX_SEARCH_PRODUCTS, SAME_MODEL_MIN_PROBABILITY,
-  type AskedLook, type PhotoSearch, type PhotoSearchProduct, type RecentText,
+  emptyPhotoSearch, parsePhotoDescription, verifyAskedValues, MAX_SEARCH_PRODUCTS, SAME_MODEL_MIN_PROBABILITY,
+  type AskedValue, type PhotoSearch, type PhotoSearchProduct, type RecentText,
 } from "@core/src/features/products/domain/photo-search";
 import {
   acceptScreenshotChoice, assembleScreenshotCandidates,
@@ -75,17 +75,17 @@ type LocatorFailure = Readonly<{ code: "PRODUCT_LOCATOR_UNAVAILABLE" | "INVALID_
 type MatcherFailure = Readonly<{ code: "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE"; call: ModelCallSummary | null; message: string }>;
 
 /** What the locator says of the photo besides where the product is, as it answered: the application cleans and verifies it. */
-export type PhotoNotes = Readonly<{ seen: string; askedLooks: readonly AskedLook[]; otherMatter: boolean }>;
+export type PhotoNotes = Readonly<{ seen: string; askedValues: readonly AskedValue[]; otherMatter: boolean }>;
 
 export type LocateProduct = (input: Readonly<{ image: ImageBytes; caption: string | null; vocabulary: readonly TagVocabularyEntry[]; recentMessages: readonly RecentText[] }>, signal?: AbortSignal) =>
   Promise<Result<Readonly<{ location: ProductLocation; notes: PhotoNotes; call: ModelCallSummary }>, LocatorFailure>>;
 
-/** The chooser's answer about one candidate: how probably it is the photo's model apart from the asked looks, and which of them its photo shows. */
+/** The chooser's answer about one candidate: how probably it is the photo's model apart from the options of the asked values, and which of those values its photo shows. */
 export type CandidateModel = Readonly<{ productId: ProductId; probability: MatchConfidence; shows: readonly number[] }>;
 
 /** `crop` is the located product; `brightened` is its copy with the contrast stretched when the crop is dim. */
 export type ChooseProduct = (input: Readonly<{ crop: ImageBytes; brightened: ImageBytes | null; whole: ImageBytes; caption: string | null;
-  askedLooks: readonly AskedLook[];
+  askedValues: readonly AskedValue[];
   candidates: readonly Readonly<{ productId: ProductId; image: ImageBytes }>[] }>, signal?: AbortSignal) =>
   Promise<Result<Readonly<{ choice: ScreenshotChoice; sameModels: readonly CandidateModel[]; call: ModelCallSummary }>, MatcherFailure>>;
 
@@ -155,7 +155,7 @@ const sumUsage = (calls: readonly ModelCallSummary[]): ChooserUsage | undefined 
 /** Locate the product, cut it out, gather candidates from the image, the tags and name, and the recent photos, then let the chooser decide. */
 async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal?: AbortSignal): Promise<Identified> {
   const started = performance.now();
-  const run: ScreenshotRun = { calls: [], gated: false, unverifiedLooks: 0 };
+  const run: ScreenshotRun = { calls: [], gated: false, unverifiedValues: 0 };
   const identified = await readScreenshotSteps(input, visual, run, started, signal);
   // One entry per screenshot that went past the gates and got an answer; a provider outage is an error that the message retries, and logs nothing here.
   if (identified.success && run.gated) logScreenshotRead(visual.companyId(), identified.data, run, Math.round(performance.now() - started));
@@ -163,16 +163,16 @@ async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal
 }
 
 /** What the steps leave for the log: the model calls so far, and whether the gates (visual search configured, some product indexed) let the screenshot in. */
-type ScreenshotRun = { calls: ModelCallSummary[]; gated: boolean; unverifiedLooks: number };
+type ScreenshotRun = { calls: ModelCallSummary[]; gated: boolean; unverifiedValues: number };
 
-function logScreenshotRead(companyId: string, identified: ImageIdentification, { calls, unverifiedLooks }: ScreenshotRun, durationMs: number) {
+function logScreenshotRead(companyId: string, identified: ImageIdentification, { calls, unverifiedValues }: ScreenshotRun, durationMs: number) {
   const { search } = identified;
   const reading = identified.kind === "found" && identified.method === "qr" ? null : identified.reading ?? null;
   const costs = calls.map(({ costUsd }) => costUsd);
   const sources = (source: CandidateSource) => reading?.candidates.filter((candidate) => candidate.sources.includes(source)).length ?? 0;
   log.info({ event: "product_visual_match_completed", companyId, result: identified.kind, reason: identified.kind === "not_found" ? identified.reason : undefined,
     location: reading?.location?.kind ?? null, candidates: reading?.candidates.length ?? 0, imageCandidates: sources("image"), tagNameCandidates: sources("tags_name"), recentCandidates: sources("recent"), askedCandidates: sources("asked"),
-    described: search.seen !== null, askedLooks: search.askedLooks.length, unverifiedLooks, sameModelProducts: search.products.filter(({ role }) => role === "same_model").length, otherMatter: search.otherMatter,
+    described: search.seen !== null, askedValues: search.askedValues.length, unverifiedValues, sameModelProducts: search.products.filter(({ role }) => role === "same_model").length, otherMatter: search.otherMatter,
     choice: reading?.choice?.kind ?? null, confidence: reading?.choice?.kind === "product" ? reading.choice.confidence : undefined,
     topDistance: "topDistance" in identified ? identified.topDistance : undefined, modelCalls: calls.length,
     costUsd: costs.length && costs.every((cost): cost is number => cost !== null) ? costs.reduce((sum, cost) => sum + cost, 0) : null, durationMs }, "product_visual_match_completed");
@@ -201,10 +201,10 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   }
   calls.push(located.data.call);
   const { location, notes } = located.data;
-  const askedLooks = verifyAskedLooks(notes.askedLooks, input.caption);
-  run.unverifiedLooks = Math.max(0, notes.askedLooks.length - askedLooks.length);
+  const askedValues = verifyAskedValues(notes.askedValues, input.caption);
+  run.unverifiedValues = Math.max(0, notes.askedValues.length - askedValues.length);
   const searched = (result: PhotoSearch["result"], products: readonly PhotoSearchProduct[] = []): PhotoSearch =>
-    ({ result, seen: parsePhotoDescription(notes.seen), askedLooks, products, otherMatter: result === "not_product" && notes.otherMatter });
+    ({ result, seen: parsePhotoDescription(notes.seen), askedValues, products, otherMatter: result === "not_product" && notes.otherMatter });
   if (location.kind === "not_product") return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls), search: searched("not_product") });
   if (location.kind !== "located") return notFound("several_products", { reading: reading(location), ...usageOf(calls) }, searched("several"));
   const miss = (reason: IdentificationMissReason, extra: Parameters<typeof notFound>[1], products: readonly PhotoSearchProduct[] = []) => notFound(reason, extra, searched("not_found", products));
@@ -217,8 +217,8 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   const brightened = await visual.brightenDimPhoto(cropped.data);
   const [vector, mentions] = await Promise.all([
     visual.embedImage(brightened ?? cropped.data),
-    // The caption, then each asked look, so a product in that look reaches the choice even when the photo is of another one.
-    visual.findMentionCandidates([{ words: input.caption ?? "", tagIds: location.tags }, ...askedLooks.map(({ value }) => ({ words: value, tagIds: location.tags }))]),
+    // The caption, then each value the photo does not show, so a product with it reaches the choice. The tags only widen it when the photo contradicts the value.
+    visual.findMentionCandidates([{ words: input.caption ?? "", tagIds: location.tags }, ...askedValues.filter(({ inPhoto }) => inPhoto !== "yes").map(({ value, inPhoto }) => ({ words: value, tagIds: inPhoto === "no" ? location.tags : [] }))]),
   ]);
   if (!vector.success) return vector;
   if (!mentions.success) return mentions;
@@ -242,7 +242,7 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   if (!available.length) return miss("no_indexed_products", { reading: reading(location), ...usageOf(calls) });
   const shown = available.map(({ candidate }) => candidate);
 
-  const chosen = await visual.chooseProduct({ crop: cropped.data, brightened, whole: input.image, caption: input.caption, askedLooks,
+  const chosen = await visual.chooseProduct({ crop: cropped.data, brightened, whole: input.image, caption: input.caption, askedValues,
     candidates: available.map(({ candidate, image }) => ({ productId: candidate.productId, image })) }, signal);
   if (!chosen.success) {
     if (chosen.error.call) calls.push(chosen.error.call);
@@ -275,7 +275,7 @@ function searchProducts(accepted: ScreenshotAcceptance, sameModels: readonly Can
   return [...found, ...others].slice(0, MAX_SEARCH_PRODUCTS);
 }
 
-/** The lists of the asked looks taken in turn by rank, so a second look is not crowded out by the first. */
+/** The lists of the asked values taken in turn by rank, so a second value is not crowded out by the first. */
 function interleave<T>(lists: readonly (readonly T[])[]): readonly T[] {
   return Array.from({ length: Math.max(0, ...lists.map(({ length }) => length)) }, (_, rank) => lists.flatMap((list) => list[rank] ? [list[rank]!] : [])).flat();
 }

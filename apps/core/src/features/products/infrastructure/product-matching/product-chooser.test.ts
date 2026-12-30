@@ -7,7 +7,7 @@ const png = async (width: number, height: number) => ({ bytes: new Uint8Array(aw
 
 async function input(count = 3, extra: Partial<ChooserInput> = {}): Promise<ChooserInput> {
   const image = await png(8, 8);
-  return { whole: image, crop: image, brightened: null, caption: null, askedLooks: [], candidates: Array.from({ length: count }, (_, n) => ({ productId: `product-${n}` as ProductId, image })), ...extra };
+  return { whole: image, crop: image, brightened: null, caption: null, askedValues: [], candidates: Array.from({ length: count }, (_, n) => ({ productId: `product-${n}` as ProductId, image })), ...extra };
 }
 
 const textsOf = (prompt: Awaited<ReturnType<typeof buildChooserPrompt>>) => prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "text" ? [part.text] : ["<image>"]) : [];
@@ -54,7 +54,7 @@ describe("product chooser", () => {
   });
 
   test("resizes images larger than 1024 px before sending", async () => {
-    const prompt = await buildChooserPrompt({ whole: await png(3000, 1500), crop: await png(600, 400), brightened: null, caption: null, askedLooks: [], candidates: [{ productId: "p" as ProductId, image: await png(600, 400) }] });
+    const prompt = await buildChooserPrompt({ whole: await png(3000, 1500), crop: await png(600, 400), brightened: null, caption: null, askedValues: [], candidates: [{ productId: "p" as ProductId, image: await png(600, 400) }] });
     const images = prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "image" ? [part.image] : []) : [];
     const sizes = await Promise.all(images.map(async ({ bytes, contentType }) => ({ contentType, ...await sharp(bytes).metadata() })));
     expect(sizes.map(({ width, height, contentType }) => [width, height, contentType])).toEqual([[1024, 512, "image/jpeg"], [600, 400, "image/jpeg"], [600, 400, "image/jpeg"]]);
