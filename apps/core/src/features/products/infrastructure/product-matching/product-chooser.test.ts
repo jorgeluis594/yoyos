@@ -67,6 +67,7 @@ describe("product chooser", () => {
   test("an answer that leaves out which candidates show the asked values is invalid", async () => {
     const asked = await input(1, { askedValues: [{ attribute: "color", value: "rojo", inPhoto: "no" }] });
     expect(parseChooserAnswer({ choice: "A", confidence: 0.9, couldBe: {}, sameModel: {} }, asked, ["A"])).toMatchObject({ success: false });
+    expect(parseChooserAnswer({ choice: "A", confidence: 0.9, couldBe: {}, sameModel: {}, shows: {} }, asked, ["A"])).toMatchObject({ success: false });
   });
 
   test("resizes images larger than 1024 px before sending", async () => {

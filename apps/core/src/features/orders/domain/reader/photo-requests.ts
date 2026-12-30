@@ -129,7 +129,8 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     // An asked value is read from its own mention, whatever the request's mention said of the same words.
     const answer = (position === null ? undefined : answerFor(byRef.get(`V${position + 1}`), shown, text)) ?? answerFor(own, shown, text);
     const state = valueState(shown, text, inPhoto, answer);
-    const option = state.kind === "foreign" ? optionOnSameModels(text, position, shown) : null;
+    // Sold in two options by the photo's own product: it is on sale, so no other product says which one is meant.
+    const option = state.kind === "foreign" && allSoldAsWritten(shown, text).length === 0 ? optionOnSameModels(text, position, shown) : null;
     return { text, inPhoto, position, state: option === null ? state : { kind: "missing", attribute: option } };
   };
   /**
@@ -137,13 +138,18 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
    * one among them. A wrong option would let a later message complete the request with the value still unanswered, so any disagreement leaves none.
    */
   function optionOnSameModels(text: string, position: number | null, product: ProductForReading): string | null {
-    const sold = photo.sameModels.filter(({ confidence }) => confidence >= MATCH_MINIMUM).flatMap(({ productId, confidence }) => {
+    const read = photo.sameModels.filter(({ confidence }) => confidence >= MATCH_MINIMUM).flatMap(({ productId, confidence }) => {
       const same = productOf(productId);
       if (!same) return [];
       const written = allSoldAsWritten(same, text);
-      const answer = position === null ? undefined : answerFor(byRef.get(`V${position + 1}s`), same, text);
+      const answer = written.length > 0 || position === null ? undefined : answerFor(byRef.get(`V${position + 1}s`), same, text);
+      return [{ certain: confidence >= CERTAIN, written, answer }];
+    });
+    // One that was not asked what the words mean may sell it in another option.
+    if (read.some(({ answer }) => answer?.kind === "mapped") && read.some(({ written, answer }) => written.length === 0 && !answer)) return null;
+    const sold = read.flatMap(({ certain, written, answer }) => {
       const options = written.length > 0 ? written : answer?.kind === "mapped" ? [answer] : [];
-      return options.map(({ attribute }) => ({ option: normalizeValue(attribute), certain: confidence >= CERTAIN }));
+      return options.map(({ attribute }) => ({ option: normalizeValue(attribute), certain }));
     });
     if (new Set(sold.map(({ option }) => option)).size !== 1 || !sold.some(({ certain }) => certain)) return null;
     return product.attributes.find(({ name }) => normalizeValue(name) === sold[0]!.option)?.name ?? null;

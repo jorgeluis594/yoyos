@@ -12,7 +12,7 @@ const completed = (text: string) => json({ id: "resp_1", object: "response", sta
 
 function respond(reply: ProviderReply, signal: AbortSignal | null | undefined): Promise<Response> {
   switch (reply.kind) {
-    case "choice": return Promise.resolve(completed(JSON.stringify({ choice: reply.choice, confidence: reply.confidence, couldBe: reply.couldBe ?? {}, sameModel: reply.sameModel ?? {}, shows: reply.shows ?? {} })));
+    case "choice": return Promise.resolve(completed(JSON.stringify({ choice: reply.choice, confidence: reply.confidence, couldBe: reply.couldBe ?? {}, sameModel: reply.sameModel ?? {}, shows: { 0: [], ...reply.shows } })));
     case "malformed": return Promise.resolve(completed("not json"));
     case "status": return Promise.resolve(json({ error: { message: "failure" } }, reply.status));
     case "network": return Promise.reject(new TypeError("fetch failed"));

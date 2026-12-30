@@ -164,7 +164,7 @@ describe("checkRequests for any option of a product", () => {
 
   test("a value in other words takes the option in which a certain same model sells what it means", () => {
     const resolutions = [about("V1", black, [["extra grande", null]]), about("V1s", white, [], [["Talla", "XL", "extra grande"]])];
-    expect(run(["extra grande"], resolutions, shot([black, white], { askedValues: [asked("extra grande", "unknown")], sameModels: [sameAs(white, 0.95)] })))
+    expect(run(["extra grande"], resolutions, shot([black, white], { askedValues: [asked("extra grande", "unknown")], sameModels: [sameAs(white, 0.95, [0])] })))
       .toMatchObject([{ kind: "draft_pending", draft: { problem: "variant_not_available", refusedOptions: ["Talla"] } }]);
   });
 
