@@ -22,7 +22,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent } from "@core/app/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { ErrorState } from "@core/app/components/ui/error-state";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { FieldDescription, FieldError } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
@@ -166,7 +166,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   const edit = (next: PauseInput) => { setPause(next); setOutOfRange(false); };
 
   return <>
-    <Card><CardContent className="flex flex-col gap-4">
+    <Card><CardContent className="flex flex-col gap-4 py-4">
       <div className="flex items-center gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <label htmlFor="replies-switch" className="font-semibold">{t("automaticReplies.title")}</label>
@@ -179,15 +179,16 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
         <Link to={`${localizedPath(pathname, "/settings/store-appearance")}#${catalogPublicationAnchor}`}>{t("automaticReplies.goToAppearance")}</Link>
       </Button>}
     </CardContent></Card>
-    <Card><CardContent>
+    <Card><CardContent className="py-4">
       <form noValidate className="flex flex-col gap-4" onSubmit={(event) => {
         event.preventDefault();
         const minutes = pauseMinutesOf(pause);
         if (minutes === null) { setOutOfRange(true); return; }
         change({ kind: "pause", minutes });
       }}>
-        <Field invalid={outOfRange} disabled={busy}>
-          <FieldLabel htmlFor="replies-pause">{t("automaticReplies.pause")}</FieldLabel>
+        {/* No Field around the pair: it would give the select the label of the pause too. */}
+        <div className="flex flex-col gap-2">
+          <label htmlFor="replies-pause" className="text-sm font-medium">{t("automaticReplies.pause")}</label>
           <div className="flex gap-3">
             <Input id="replies-pause" inputMode="numeric" className="w-24" disabled={busy} value={pause.value} aria-invalid={outOfRange}
               aria-describedby={outOfRange ? "replies-pause-error" : undefined} onChange={(event) => edit({ ...pause, value: event.target.value })} />
@@ -197,7 +198,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
             </Select>
           </div>
           {outOfRange && <FieldError id="replies-pause-error">{t("automaticReplies.outOfRange")}</FieldError>}
-        </Field>
+        </div>
         <Button type="submit" className="self-start max-md:min-h-touch" disabled={busy || !dirty}>{t("automaticReplies.save")}</Button>
       </form>
     </CardContent></Card>
