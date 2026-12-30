@@ -1,12 +1,12 @@
 # Google Play
 
-Material para completar Play Console copiando y pegando. Está en español porque sus textos se pegan tal cual. Las páginas oficiales citadas se leyeron el 2026-12-28; Google cambia sus formularios, así que si una pregunta no coincide, se responde con el mismo criterio y se corrige este documento. Nada de aquí promete lo que la app no hace: si cambia un dato que la app trata, un proveedor o un permiso, se actualizan este documento y la [política de privacidad](landing.md#privacy-policy). Los textos de la ficha siguen las [reglas de copy de la landing](landing.md#copy-rules).
+Material para completar Play Console copiando y pegando. Está en español porque sus textos se pegan tal cual. Las páginas oficiales citadas se leyeron el 2026-12-28, y las de ML Kit y Data safety el 2026-12-30; Google cambia sus formularios, así que si una pregunta no coincide, se responde con el mismo criterio y se corrige este documento. Nada de aquí promete lo que la app no hace: si cambia un dato que la app trata, un proveedor o un permiso, se actualizan este documento y la [política de privacidad](landing.md#privacy-policy). Los textos de la ficha siguen las [reglas de copy de la landing](landing.md#copy-rules).
 
 Los nombres de campos y opciones en inglés son los de las páginas de ayuda de Google.
 
 ## Antes de enviar
 
-- [ ] Probar con una notificación real el Plin de cada banco: el de Interbank ya sigue un texto real; los de BCP y BBVA son provisionales. Quitar de la descripción completa, del aviso y del lector el banco cuyo Plin no esté probado; si no queda ninguno, quitar también «y Plin» ([Payment reader](payment-reader.md#operation)).
+- [ ] Plin por banco: solo el de Interbank sigue una notificación real; los de BCP y BBVA son provisionales y pueden no leerse ([Payment reader](payment-reader.md#operation)). Por eso la ficha solo afirma Yape y el Plin que llega a Interbank. Cuando se pruebe otro banco con una notificación real, se agrega a la descripción.
 - [ ] La política publicada en `https://yoyos.lat/privacidad` y la página `https://yoyos.lat/eliminar-cuenta` abren sin iniciar sesión.
 - [ ] El bundle es `bundleRelease` del release, que revisa sus propios permisos, copia de seguridad y páginas de 16 KB ([App updates](app-updates.md)).
 
@@ -19,7 +19,7 @@ Límites: nombre 30, descripción corta 80, descripción completa 4 000 caracter
 **Descripción corta:**
 
 ```text
-Vende por WhatsApp e Instagram y confirma tus pagos de Yape y Plin al instante.
+Vende por WhatsApp e Instagram y confirma tus pagos de Yape al instante.
 ```
 
 **Descripción completa:**
@@ -38,7 +38,7 @@ Con Yoyos puedes:
 - Organizar envíos a agencias Shalom y Olva, o recojo en tienda.
 - Imprimir los rótulos de tus envíos en lote desde la app.
 
-Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los Yape y Plin que llegan a tu teléfono con los pagos que reportan tus clientes. Si el nombre de tu cliente y el monto coinciden con un solo Yape o Plin recibido, el pedido se confirma solo; si no, te muestra los pagos recibidos para que elijas. Yoyos solo lee las notificaciones de Yape y de las apps de BCP, Interbank y BBVA que reciben Plin, y las usa únicamente para confirmar tus pedidos. Los pagos leídos se borran en 1 hora; en el pedido quedan el monto, la billetera, el código si lo hay y la hora, sin el nombre leído. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.
+Confirmación automática de pagos: activa el lector de pagos y Yoyos compara los pagos que llegan a tu teléfono con los que reportan tus clientes. Por ahora reconoce los pagos de Yape y los Plin que llegan a Interbank. Si el nombre de tu cliente y el monto coinciden con un solo pago recibido, el pedido se confirma solo; si no, lo revisas tú. Yoyos solo mira las notificaciones de Yape, BCP, Interbank y BBVA, y las usa únicamente para confirmar tus pedidos. Los pagos leídos se borran en 1 hora; en el pedido quedan el monto, la billetera, el código si lo hay y la hora, sin el nombre leído. Yoyos no está afiliado a Yape, BCP, Plin, Interbank ni BBVA y nunca te pedirá tus claves.
 
 Puedes pedir que eliminemos tu cuenta desde la app o en https://yoyos.lat/eliminar-cuenta
 
@@ -58,18 +58,24 @@ Requisitos en [Preview assets](https://support.google.com/googleplay/android-dev
 | Imagen | Requisito | De dónde |
 | --- | --- | --- |
 | Icono | PNG de 32 bits con alfa, 512 × 512, hasta 1 024 KB | Exportar de `apps/mobile/assets/images/icon.png` (1 024 × 1 024) |
-| Gráfico de funciones | JPEG o PNG de 24 bits sin alfa, 1 024 × 500 | Falta crearlo |
-| Capturas de teléfono | De 2 a 8, PNG o JPEG, hasta 8 MB, lados de 320 a 3 840 px, el lado largo hasta 2,3 veces el corto | Capturar con datos de prueba |
+| Gráfico de funciones | JPEG o PNG de 24 bits sin alfa, 1 024 × 500 | Logo y capturas reales de la app, armado con HTML |
+| Capturas de teléfono | De 4 a 8, PNG o JPEG, hasta 8 MB, en proporción exacta 9:16: 1 080 × 1 920 | Emulador abierto a ese tamaño, con una tienda y compradores inventados |
+| Capturas de tablet de 7 pulgadas | De 2 a 4, PNG o JPEG, hasta 8 MB, 9:16 o 16:9, con lados de 1 080 px o más | Igual, con tamaño y densidad de tablet |
+| Capturas de tablet de 10 pulgadas | Lo mismo que las de 7 pulgadas | Igual, con tamaño y densidad de tablet |
 
-Capturas a tomar, con su texto alternativo (hasta 140 caracteres):
+La proporción 9:16 es la que exige el formulario de Play Console, que manda sobre la página de ayuda (admite hasta 2,3 veces el lado corto). Las capturas no se recortan ni se deforman, y no muestran el nombre de ningún negocio, comprador, teléfono ni comprobante real.
+
+Capturas de teléfono, con su texto alternativo (hasta 140 caracteres):
 
 1. Conversaciones: «Conversaciones de WhatsApp de la tienda dentro de Yoyos».
 2. Un pedido armado desde la foto: «Pedido armado a partir de la foto que envió el cliente».
 3. Productos: «Lista de productos con fotos y precios».
 4. Un pedido con su link de checkout: «Pedido con el link de checkout para el cliente».
-5. El lector de pagos activo: «Lector de pagos de Yape y Plin activado».
-6. Un pedido «Confirmado automáticamente»: «Pedido con el pago confirmado automáticamente».
+5. Un pedido «Confirmado automáticamente»: «Pedido con el pago confirmado automáticamente».
+6. Venta en tienda: «Venta en tienda con los productos elegidos y el total».
 7. Rótulos: «Impresión de rótulos de envíos en lote».
+
+Las de tablet repiten la 2, la 3 y la 4, con el mismo texto.
 
 ## Seguridad de los datos (Data safety)
 
@@ -77,7 +83,7 @@ Capturas a tomar, con su texto alternativo (hasta 140 caracteres):
 
 | Pregunta | Respuesta |
 | --- | --- |
-| ¿La app recoge o comparte datos de usuario? | Sí recoge. No comparte |
+| ¿La app recoge o comparte datos de usuario? | Sí recoge. Sí comparte, solo lo que el escáner de códigos envía a Google (ML Kit) |
 | ¿Todos los datos recogidos se cifran en tránsito? | Sí, hacia Yoyos. Los rótulos que van a la impresora de red de quien vende no van cifrados y Yoyos no los recoge |
 | ¿Los usuarios pueden pedir que se borren sus datos? | Sí |
 | Métodos de creación de cuenta | Correo y contraseña |
@@ -86,33 +92,49 @@ Capturas a tomar, con su texto alternativo (hasta 140 caracteres):
 
 La eliminación es a pedido: en la app, **Cuenta > Solicitar eliminación de cuenta** abre esa página; Yoyos comprueba quién escribe y borra a mano ([Account deletion](access.md#account-deletion)). La app no borra nada por sí sola, y la respuesta no debe decir lo contrario.
 
-Ningún dato se procesa solo en memoria («ephemerally»: No) y ninguno se usa para publicidad ni analítica.
+Ningún dato se procesa solo en memoria («ephemerally»: No) y ninguno se usa para publicidad. «Analytics» se marca donde Google pide declararlo: medir cómo funciona la app o mejorarla.
 
 | Categoría y tipo | Qué es en Yoyos | Recogido / compartido | Obligatorio u opcional | Para qué (recogido) |
 | --- | --- | --- | --- | --- |
-| Personal info → Name | De quien tiene cuenta, de compradores y de quien envía un pago | Recogido / no | Obligatorio | App functionality; Account management; Fraud prevention, security, and compliance |
+| Personal info → Name | De quien tiene cuenta, de compradores (también los de venta en tienda), de quien recibe o despacha un envío y de quien envía un pago | Recogido / no | Obligatorio | App functionality; Account management; Fraud prevention, security, and compliance |
 | Personal info → Email address | Correo de la cuenta | Recogido / no | Obligatorio | App functionality; Account management; Developer communications |
 | Personal info → User IDs | Identificador de la cuenta; número y usuario de WhatsApp de los chats | Recogido / no | Obligatorio | App functionality; Account management |
 | Personal info → Phone number | Teléfonos de compradores y el teléfono de despacho del negocio | Recogido / no | Opcional | App functionality |
-| Personal info → Address | Direcciones de entrega y facturación | Recogido / no | Opcional | App functionality |
+| Personal info → Address | Direcciones de entrega y facturación de compradores, y de las sucursales del negocio | Recogido / no | Opcional | App functionality |
 | Personal info → Other info | Documento de identidad del comprador | Recogido / no | Opcional | App functionality |
 | Financial info → User payment info | Cuentas de los medios de cobro del negocio: titular, banco, número y CCI. Se registran y se ven en la web; la app Android solo lee el nombre y el tipo de cada medio de cobro | Recogido / no | Opcional | App functionality |
-| Financial info → Purchase history | Pedidos de los compradores | Recogido / no | Obligatorio | App functionality |
+| Financial info → Purchase history | Pedidos de los compradores y ventas en tienda | Recogido / no | Obligatorio | App functionality |
 | Financial info → Other financial info | Montos, medios y comprobantes de pago; pagos de Yape y Plin leídos (monto, código y hora) | Recogido / no | Opcional | App functionality; Fraud prevention, security, and compliance |
-| Messages → Other in-app messages | Texto de los chats de WhatsApp vinculados | Recogido / no | Opcional | App functionality |
-| Photos and videos → Photos | Fotos de productos, logo, chats y comprobantes | Recogido / no | Opcional | App functionality |
-| App activity → Other user-generated content | Productos, stock y datos del negocio | Recogido / no | Obligatorio | App functionality |
-| Device or other IDs | Identificador de avisos del teléfono | Recogido / no | Opcional | App functionality |
+| Messages → Other in-app messages | Texto de los chats de WhatsApp vinculados: los mensajes nuevos y, solo en los negocios que tienen activada esa función, los de hasta 30 días antes de vincular | Recogido / no | Opcional | App functionality; Analytics (lo que la inteligencia artificial leyó se guarda 90 días para revisar y mejorar la lectura) |
+| Photos and videos → Photos | Fotos de productos, logo, chats y comprobantes | Recogido / no | Opcional | App functionality; Analytics (igual que los mensajes) |
+| App activity → Other user-generated content | Productos, stock, caja, sucursales y datos del negocio, incluidos los fiscales | Recogido / no | Obligatorio | App functionality |
+| App info and performance → Diagnostics | Lo que envía el escáner de códigos: rendimiento, configuración, versión, tipo de evento y códigos de error, con el modelo del equipo y la versión de Android y de la app | Recogido / **compartido** con Google | Opcional | Analytics (recogido y compartido) |
+| Device or other IDs | Identificador de avisos del teléfono; identificador de la instalación que va en cada consulta de actualizaciones; identificador que usa el escáner de códigos | Recogido / **compartido** con Google, solo el del escáner | Obligatorio | Recogido: App functionality; Analytics. Compartido: Analytics |
 
-No se recoge: ubicación (el permiso de Android 11 o anterior solo busca impresoras Bluetooth), contactos del teléfono, audio, archivos, calendario, historial de navegación, registros de fallos ni diagnósticos de la app, datos de salud.
+No se recoge: ubicación (el permiso de Android 11 o anterior solo busca impresoras Bluetooth), contactos del teléfono, audio, archivos, calendario, historial de navegación, registros de fallos de la app (Crash logs), interacciones con la app (App interactions), datos de salud.
 
-El escáner de códigos de la cámara usa ML Kit de Google, que [envía a Google datos del equipo, de la app y de rendimiento para diagnóstico y analítica](https://developers.google.com/ml-kit/android-data-disclosure). Antes de publicar en Play un build con el escáner, este formulario y la política de privacidad deben declararlo.
+### Escáner de códigos (ML Kit)
 
-**Por qué «no comparte»**, según las excepciones de la propia página:
+El escáner de la venta en tienda usa ML Kit de Google (`com.google.mlkit:barcode-scanning` y `play-services-code-scanner`, incluidos por `expo-camera`). Según [la página de Google](https://developers.google.com/ml-kit/android-data-disclosure), envía a Google, cifrado con HTTPS:
+
+- fabricante, modelo, versión de Android y otros datos del equipo;
+- paquete y versión de la app;
+- identificadores del equipo o de otro tipo;
+- rendimiento (como la latencia), configuración (como formato y resolución de la imagen) y tamaño de entrada y salida;
+- versión de la función, tipo de evento y códigos de error.
+
+Google lo usa para diagnóstico y analítica de uso, y dice que no lo pasa a terceros. [La imagen se procesa en el teléfono y no se envía](https://developers.google.com/ml-kit/terms). Esos términos piden a la app informarlo a sus usuarios: lo hace la política de privacidad.
+
+- **Compartido:** Google usa estas métricas para sus propios fines, así que la excepción de proveedor por encargo no es clara. Se declara compartido, la lectura más prudente.
+- **Diagnostics es opcional:** en el código solo la pantalla de escanear de la venta en tienda abre el escáner. Esa función se activa por negocio y el producto también se puede buscar por nombre. No se ha medido el tráfico de la app.
+- **Device or other IDs es obligatorio:** la consulta de actualizaciones manda el identificador de la instalación en todos los teléfonos, se use o no el escáner.
+- **Ni App interactions ni Crash logs:** los eventos y los códigos de error son del componente de Google, no el recorrido de la persona en Yoyos ni el registro de una falla.
+
+**Por qué lo demás no se declara compartido**, según las excepciones de la propia página:
 
 | Quién recibe | Excepción |
 | --- | --- |
-| OpenAI, Cloudflare, Expo y Google, Resend, New Relic, el servidor donde corre Yoyos | Proveedores que tratan los datos por encargo de Yoyos |
+| OpenAI, Cloudflare, Expo y Google (avisos y actualizaciones), Resend, New Relic, el servidor donde corre Yoyos | Proveedores que tratan los datos por encargo de Yoyos |
 | Factpro y SUNAT | Los envía quien vende al emitir una boleta o factura |
 | TikTok | Lo autoriza quien vende al conectar su cuenta |
 | Asistente de IA | Lo autoriza quien administra, en una pantalla que dice qué podrá ver |
