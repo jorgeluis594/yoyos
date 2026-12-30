@@ -348,6 +348,7 @@ Company and person always come from the session, or from the message in the back
 
 - With the business: whether the setting is on and the pause. They return as they were if the feature is removed and given again; without the feature they have no effect.
 - With the chat, as long as its messages: the text sent, its time, its state, the buyer message it answers and whether it was the AI's text or the fixed one. It is not edited afterwards, even if the order or the price changes: it is what was said.
+- With each message read with the setting on, as long as the message: what the reader told about it (whether it carried something else for the seller, a complaint, something that waits for an answer, a payment screenshot or a price below the order's, and what kind of message it was) and the value or combination asked that does not exist («XL»). No other text of the buyer. It explains why Yoyos answered or stayed quiet.
 - Not kept: the AI texts that did not pass the check, beyond counting them.
 - Deleting the business deletes its replies and its setting.
 
