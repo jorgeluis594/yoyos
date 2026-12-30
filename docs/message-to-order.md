@@ -219,7 +219,7 @@ Example: the open order #1023 has «Polo básico · M · ×2 · S/ 35.00». The 
 
 ### Which product a photo and its text ask for
 
-The photo says the model and the text says what changes; when they contradict each other, the text wins («lo quiero en blanco» on a black polo asks for the white one, and the black one is not added). Every rule holds for any option of a product. It depends only on what the catalog sells and on whether the photo contradicts the value, never on which option it is. A product **has** a value when its variants on sale or its name say it, or its photo shows it.
+The photo says the model and the text says what changes; when they contradict each other, the text wins («lo quiero en blanco» on a black polo asks for the white one, and the black one is not added), because the buyer writes precisely what they want different. Every rule holds for any option of a product: it depends only on what the catalog sells and on whether the photo contradicts the value, never on which option it is, because each store sells with its own options and a rule for color or size would fail in the others. A product **has** a value when its variants on sale or its name say it, or its photo shows it.
 
 | Case | Behavior | Reason |
 | --- | --- | --- |
@@ -235,6 +235,10 @@ The photo says the model and the text says what changes; when they contradict ea
 | A value the reading lost | A value the photo contradicts, or that its product does not sell, is never dropped: it goes to the request it belongs to, and when that cannot be told the seller is notified and the photo's product is not added without it. | The buyer asked for something the photo does not give. |
 | Order lines | A request about a photo product whose variant is known (printed QR, or a product with a single variant) never changes a line of another variant: it goes to the right line, or the order stays and the seller is notified. A change of variant may turn another line into the one shown. | A line of another variant is not what the buyer pointed at. |
 | A quantity or price with no clear product | When it cannot be told which product it belongs to, it is not applied and the seller is notified. | |
+| How a written value matches the catalog | Ignoring case and accents, with numbers apart from letters («1L» is «1 L»); other wordings («1 litro») are related to the photo product's own values by the model, never through a table of units, and do not match the name of another product. | A missed match ends in a notice or a choice, never in a wrong product. |
+| A value the reading could not answer for the photo's product | Nothing is added and the seller is told to check the chat. | What cannot be checked is not guessed. |
+| The reading points at another same-model product that does not answer the values, or with no value asked | The seller chooses between it and the photo's product. One that answers without proof, for a value the photo cannot tell, is not added either. | A reference picked by the AI is not proof. |
+| Whose value it is | A value written beside a product name that matches nothing in the catalog is not given to the photo's product, and the seller is notified; a name made only of asked values («M blanco») is about the photo; an add of the photo's product beside another request that carries the value is applied only with a quantity of its own («uno así y uno en blanco»), else it is notified. | The same request read twice must not add two units. |
 | Hidden or deactivated products | Neither added nor named. | |
 
 ### When the variant does not exist
@@ -618,6 +622,9 @@ In states 1 and 2 photo and text misses stay silent; in state 3 photo misses sta
 - A chat remembers one saved question about a named product; a retry of an older one answers «changed», and nothing is written twice.
 - A buyer who answers a choice with words outside the catalog («la M porfa») falls to the usual rules.
 - Proving that another product answers a value is strict: names in another order, or names differing in more than the measure, are not proven and the seller gets a notice. The notice of a variant not found never claims to list every product of the model.
+- The photo search compares at most `PRODUCT_MATCH_FINAL_CANDIDATES` (default 6) products, and a product with an asked value reaches them by its photo, name or tags; words under three characters are not searched.
+- The name proof does not know what a measure measures: «6 unidades» beside «1 L» passes it, and only the 0.8 same-model certainty stops the change.
+- Keeping names out of a photo description depends on the prompt: code removes only words with a digit or `@`.
 - Not handled: photos sent by the seller, the message a buyer replies to, a photo per variant, audio, video, documents, stickers, view-once images, reactions, edited or deleted messages, group chats, several products in one photo (a screenshot with several pointed products goes to the seller), and replying to the buyer.
 
 ## Operation
