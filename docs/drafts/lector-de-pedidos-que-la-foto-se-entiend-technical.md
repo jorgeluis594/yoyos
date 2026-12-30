@@ -214,8 +214,8 @@ So on each product a value is one of these. The catalog, and never a list of att
 - **Matches:** the same-model products with certainty ≥ 0.5 that have every deciding value. With a shown product, when there are several and all reach 0.8, only those that also have the other values of the request count, if any does: «fresa, 1 L» leaves out the strawberry one of 500 ml.
 - **Proven match:** `sameModel` is an answer of the AI, so one of these must also hold:
   - *By its photo*, only for values with `inPhoto: "no"`: its photo shows every deciding value.
-  - *By the catalog*: there is one deciding value, and `differsOnlyInMeasure` (pure, same file) is true. The two names are equal word for word, except that the asked value stands in one where the other has another measure, and the two products have the same attributes with the same active values. A *measure* is a number followed by at most one word: «500 ml», «1 L», «38». It is a form of writing and not a list of units or options.
-- When the photo cannot tell the deciding values and no match is proven, there are no matches: the white polo that sells XL is not an answer to «este en XL» on the black one, neither added nor offered.
+  - *By the catalog*: there is one deciding value, and `differsOnlyInMeasure` (pure, same file) is true. The two names are equal word for word, except that the asked value stands in one where the other has another measure, and the two products have the same attributes with the same active values, leaving out only the attribute the asked value is *missing* from (Capacidad 500 ml beside Capacidad 1 L). A *measure* is a number followed by at most one word: «500 ml», «1 L», «38». It is a form of writing and not a list of units or options.
+- When the photo cannot tell the deciding values and no match is proven, there are no matches: the white polo that sells XL is not an answer to «este en XL» on the black one, and row 7 neither adds nor offers it. When the photo's product has no such option at all, row 8 leaves the choice to the seller.
 
 First row that holds:
 
