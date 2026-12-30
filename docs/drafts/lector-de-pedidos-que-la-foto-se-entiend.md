@@ -59,13 +59,14 @@ An **option** is whatever the store uses to tell the variants of a product apart
 | Photo and text | The photo says the model; the text says what changes. If they contradict each other, the text wins: a black polo with «lo quiero en blanco» is a request for the white one, and the black one is not added. |
 | The photo's product has the value | It is used: «Polo básico» in Color Blanco, or «Yogurt griego» in Sabor Chocolate. It goes before another product that also has it. |
 | Only another product has it | «Polo básico blanco» beside «Polo básico negro», or «Agua San Luis 1 L» beside «Agua San Luis 500 ml». It is added without a mark when it is the same model with the certainty already required to accept a photo's product (0.8). A white polo of another design is not used. If several fit, or it is not clear that it is the same model, it is «Producto no claro» and the seller chooses. |
+| A value the photo cannot tell, in another product | «Este en XL», with no XL in the black polo and XL in the white one. That another product sells XL does not prove that it is the photo's polo. It is used only when the catalog itself shows that the two differ in nothing else: their names are equal except for the measure asked («500 ml» and «1 L», «38» and «40») and their options are the same. Otherwise that product is not added, and the seller gets the notice of [a variant that does not exist](#when-the-variant-does-not-exist). |
 | Same model | The same product in everything except the options the buyer asked. With «en M» the white polo is not the same model as the black one of the photo, because nobody asked another colour. |
-| How a product is known to have a value | Its photo shows it, or its catalog data says it: a variant on sale, or its name. A size or a capacity that no photo shows works the same way. |
+| How a product is known to have a value | Its catalog data says it (a variant on sale, or its name), or its photo shows it. A size or a capacity that no photo shows works the same way. To add another product for a value the photo contradicts, the photo of that product has to show it, or its name has to prove it as in the row above. |
 | No product has it | Nothing is added for being similar. The seller is told what does exist ([below](#when-the-variant-does-not-exist)). |
 | Which values exist | Only those on sale and visible, in any combination. If the white one exists but not in M, the value does exist: the white one stays «Por resolver» for its size with today's «Variante no disponible», and no other colour is offered. What the photo contradicts is applied first. A hidden or deactivated product is not added and is not named. |
 | A value for one option and another option missing | The value is kept and the seller gets «Falta la variante» for the missing one, as today. What the photo shows never fills it: the photo gives the product, not the variant. Photo of the black «Polo básico», sold in Negro and Blanco, with «este en M»: it stays «Por resolver» with M kept. If each colour is its own product, the photo already identifies the black one and M completes it. |
 | The photo's product is not in the store | If the black one is not in the catalog, or is hidden, but the white one of that model is, the white one is added when it is the only one of the same model that has the asked value with 0.8 or more and no other has it with 0.5 or more. This holds only for a value the photo contradicts. In any other case, «Producto no reconocido». |
-| The photo fits several products of the same model | The photo cannot tell the 500 ml bottle from the 1 L one, and the buyer writes «la de 1 L». If all the doubtful products are the same model with 0.8 and only one has the value, that one is added. In any other case the seller chooses, as today. |
+| The photo fits several products | The seller chooses, as today, also when the text asks a value that only one of them has. |
 | Several values in one text | «Uno negro M y uno blanco L» is two requests, each with these rules. The one that cannot be added is notified; no unit is lost in silence. Values of different options in one request are applied together. |
 | Another product in the text | A photo of a polo with «quiero la gorra trucker» adds nothing and the seller gets «Revisa el chat», as today. The exception of today stays: if the gorra was already «Por resolver», the text completes it. |
 | Who defines the product | The catalog search, always. Neither the description nor a name written by the AI adds a product or chooses a variant. |
@@ -104,7 +105,7 @@ The black polo is sent with «lo quiero en blanco, M» and there is no white.
 | Photo | Text | Result |
 | --- | --- | --- |
 | Product recognized | Any, or none | Added or left pending, as today, even if the text asks for nothing. Nothing is added when the buyer declines it («este no»), names another product, or asks a value that does not exist |
-| Similar to several products | Any, or none | «Producto no claro»; the seller chooses, as today, unless the asked value [tells one of them apart](#which-product) |
+| Similar to several products | Any, or none | «Producto no claro»; the seller chooses, as today |
 | May be a product, not recognized | Any, or none | «Producto no reconocido», as today, unless the text asks a value that [only another product of the same model has](#which-product) |
 | Not taken for a product, also when its only QR code is a payment or a link | Could be a purchase («este en M», «¿cuánto está?») | Always a notice, «Revisa el chat», also after talking about another matter |
 | Not a purchase photo (receipt, meme) | About another matter, or only reports a payment | Silent |
@@ -173,7 +174,7 @@ The QR code goes first and decides on its own, so a photo with a QR code is not 
 
 ## Acceptance criteria
 
-Criteria 1 to 9, 11 and 23 to 26 are also checked with the real AI, with images without personal data.
+Criteria 1 to 9, 11 and 23 to 27 are also checked with the real AI, with images without personal data.
 
 1. «Polo básico» has Color Negro and Blanco, and Talla M and L. Photo of the black one with «lo quiero en blanco, M»: «Polo básico · Blanco · M» is added, without the black one.
 2. «Polo básico negro» and «Polo básico blanco» are two products. Same photo and text: the white one is added in M, without the black one.
@@ -199,8 +200,9 @@ Criteria 1 to 9, 11 and 23 to 26 are also checked with the real AI, with images 
 22. The search finds «Polo básico blanco» and «Polo básico negro», and the recent chat shows an earlier photo of «Gorra trucker»: the order text gives each of the three its own reference with its name, and no internal identifier. When the AI answers the reference of «Polo básico blanco», that product is added; when it answers a reference that was not in the text, no product is added and the seller is notified.
 23. The black polo of the photo is not in the catalog and «Polo básico blanco» is, as the only one of its model in white with the 0.8 certainty. «Lo quiero en blanco, M»: the white one is added in M. If it does not reach 0.8, or another white one may be the same model: nothing is added and the seller gets «Producto no reconocido».
 24. «Yogurt griego» has Sabor Fresa and Vainilla, and Capacidad 500 ml and 1 L. Photo of the strawberry one with «en vainilla, 1 L»: «Vainilla · 1 L» is added. With «en chocolate, 1 L»: nothing is added, the notice says «Solo se vende en Fresa y Vainilla.» and the question is «Yogurt griego no viene en chocolate. ¿En qué sabor, Fresa o Vainilla?». A later «vainilla» adds «Vainilla · 1 L».
-25. «Agua San Luis 500 ml» and «Agua San Luis 1 L» are two products. Photo of the 500 ml one with «quiero la de 1 L»: the 1 L one is added and the 500 ml one is not. The result is the same when the photo cannot tell the capacity.
+25. «Agua San Luis 500 ml» and «Agua San Luis 1 L» are two products. Photo of the 500 ml one with «quiero la de 1 L»: the 1 L one is added and the 500 ml one is not. If the photo looks like both and the search does not decide, the seller chooses, as today.
 26. «Polo básico» has Color Negro and Talla M and L. Its photo with «este en XL»: nothing is added and the notice says «Solo se vende en M y L.». A later «en negro» adds nothing; «ya, en L» adds «Negro · L».
+27. «Polo básico negro» in M and L, and «Polo básico blanco» in M, L and XL, as two products. Photo of the black one with «este en XL»: nothing is added, the white one is neither added nor offered, and the notice says «Solo se vende en M y L.».
 
 ## Questions decided by the review gate
 
@@ -221,7 +223,7 @@ Asked by the writer and decided on 29/12/2026 by the reviewer of the review gate
 - After a photo that gave no product, «lo quiero en M» changes no other item and notifies, unless the photo is clearly a receipt or a meme.
 - A value of the same product is used before another product that has it. Hidden or deactivated ones are neither added nor named.
 - A value found as another product is added without a «Con duda» mark when the certainty is 0.8 or more; if several fit, the seller chooses.
-- When the photo fits several products of the same model and the asked value belongs to only one, that one is added without asking the seller.
+- A value the photo cannot tell brings another product only when the names of the two are equal except for the measure asked. In any other case the seller is notified, even if the other product is the right one.
 - In a later message, a value its option does not have gets today's «Variante no disponible», and a value of an option the product does not have gets «Revisa el chat».
 - What the photo showed is kept as long as its message, and the seller does not see it.
 - The description also leaves out names, phones, account numbers and amounts seen in the image.

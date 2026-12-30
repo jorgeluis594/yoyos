@@ -25,16 +25,16 @@ An *asked value* is what the buyer writes for any option of a product: a colour,
 | Where «what is seen» is asked | In the locator, which runs for every photo without a QR code, products or not. The chooser runs only for a located product. |
 | Asked values | One list, up to 6, for every option: «uno negro M y uno blanco L» asks four. Each must be in the caption (compared without case or accents) or it is dropped, so text written on the image cannot create one. |
 | What replaces the split between look and size | Two facts, never the kind of option: whether the photo contradicts the value (`inPhoto`: `yes`, `no`, `unknown`), and what the catalog says of it (sold, missing, foreign). `aspect` is not created. |
-| Values no photo shows | A product *has* a value when its photo shows it or when its catalog data says it (a variant on sale, or its name). So a capacity or a size works without being seen. |
+| Values no photo shows | A product *has* a value when its photo shows it or when its catalog data says it (a variant on sale, or its name). Having it is not enough to be added in place of the photo's product: that needs a *proof* that nothing else differs (6.3), which never rests on `sameModel` alone. |
 | A value the search verified | It is never lost between the search and the order: once the resolution has said which product each request is about, code checks that a request carries it, and otherwise assigns it or notifies (6.4). The photo's product is never added while a value it does not have is without an answer. |
 | Which catalog attribute a value belongs to | The resolution stage says it with the attribute's name as the catalog writes it. A name the product does not have counts as no attribute and never fails the answer (6.3). The attribute the locator writes is part of the description and decides nothing. |
-| Photo's product not in the catalog | The same model with the asked value is added when the photo contradicts that value, it is the only one that has it with ≥ 0.8 and no other has it with ≥ 0.5; otherwise «Producto no reconocido» (section 17). |
+| Photo's product not in the catalog | The same model with the asked value is added when the photo contradicts that value, it is the only one whose photo shows it with ≥ 0.8 and no other has it with ≥ 0.5; otherwise «Producto no reconocido» (section 17). |
 | Same model | The chooser gives each candidate the probability of being the same product in everything except the options the asked values belong to, and which asked values its photo shows. What a photo cannot show does not lower it. The existing `PRODUCT_MATCH_MIN_CONFIDENCE` (0.8) accepts one. Candidate names are still not sent to it. |
 | References | `P1…` are assigned by code in one numbering for the whole text: photo of the message first, then the photos of the recent chat. The same product has one reference; two products never share one. The stages answer with the reference, and a reference that was not in the text makes the answer invalid: the existing single retry, then `INVALID_AI_RESPONSE`, which already records `failed` and notifies. |
 | Stored datum | A table of its own, `ChatPhotoSearch`, one row per processed photo, written in the message transaction. Not in `ChatMessageOutcome` (what was done, not what was seen), nor in `MessageTrace` or `ScreenshotCase` (90 days). |
 | Meeting point with the future automatic reply | The typed `PhotoSearch` stored in `ChatPhotoSearch`, and the repository read that `loadReadingContext` already uses. The reply will export that read when it exists; nothing is exported or built for it now. |
 | Privacy of the description | The prompt forbids personal traits, names, phones, account numbers and amounts. Code also removes every word that holds a digit or `@` before anything else reads it. Reason: a prompt alone is not a guarantee, and a lost «015» costs nothing because the description never chooses a product. |
-| Prompt versions | The changed stages become `intent-v3`, `extraction-v3`, `extraction_confirm-v3` and `resolution-v3`, the defaults. The v2 versions they replace are removed with their snapshots. The v1 versions stay only where v3 is built on them. No switch chooses the old behavior. |
+| Prompt versions | `intent-v3`, `extraction-v3`, `extraction_confirm-v3` and `resolution-v3` are the defaults and read only an input that holds a photo result. Any other input is read by today's version, through the existing `insteadFor` of `StageVersion` (6.4). So the v1 and v2 versions stay as they are, with their snapshots. It is chosen by the input: there is no setting. |
 | Pending that another option cannot complete | A pending gains the optional list `refusedOptions`. Chosen over a new subject kind, which every reader of pendings would have to learn for one rule. |
 | Choice with one product | `RecognizedSubject.product.candidates` accepts one to four. |
 | Migration | One new table. No existing data changes and no backfill. |
@@ -96,7 +96,7 @@ Flow, only what changes:
 3. Code cleans `seen` (6.2) and drops the asked values that are not in the caption.
 4. `findMentionCandidates` receives a second mention per asked value that is not `inPhoto: "yes"`: `{ words: <value>, tagIds }`, in the same statement. `tagIds` is `location.tags` when the photo contradicts the value and empty when it cannot tell, so «en M» does not bring every product of the category. The search already ignores words of fewer than three characters. The products found enter `assembleScreenshotCandidates` as the source `asked`, with two of the six places reserved while there are any.
 5. `chooseProduct` receives the asked values. `choice` is the product **as photographed**, ignoring them; `sameModel` and `shows` come per label.
-6. `acceptScreenshotChoice` is unchanged. `search.products` is the accepted product (role `shown`), if any, and every other candidate with `sameModel >= 0.5` (role `same_model`), with its certainty and the asked values its photo shows. For `between`, each doubtful product has role `same_model` and its `sameModel` probability. When the photo's product is not found, the result stays `not_found` and the same-model products are kept: they are what lets the asked value be found alone.
+6. `acceptScreenshotChoice` is unchanged. `search.products` is the accepted product (role `shown`), if any, and every other candidate with `sameModel >= 0.5` (role `same_model`), with its certainty and the asked values its photo shows. For `between`, the doubtful products are kept as `same_model`, only as a record of what the photo showed. When the photo's product is not found, the result stays `not_found` and the same-model products are kept: they are what lets the asked value be found alone.
 7. `ScreenshotCase` keeps recording what the search answered about the photo's own product.
 8. Without visual search, without indexed products or after an unusable answer, `seen` is null and there are no products.
 
@@ -106,9 +106,8 @@ Flow, only what changes:
 
 | Search result | Caption | What runs |
 | --- | --- | --- |
-| `between`, every doubtful product is the same model with ≥ 0.8, and exactly one has all the asked values | Readable | The three stages, as a product photo without a shown product |
-| `between` in any other case, `several_products` | Any | As today: no stage, the seller chooses |
-| `not_found`, and the values the photo contradicts are had by exactly one same-model product with ≥ 0.8 and by no other with ≥ 0.5 | Readable | The three stages, as a product photo without a shown product |
+| `between`, `several_products` | Any | As today: no stage, the seller chooses |
+| `not_found`, and the values the photo contradicts are shown by the photo of exactly one same-model product with ≥ 0.8, and no other has them with ≥ 0.5 | Readable | The three stages, as a product photo without a shown product |
 | `not_found`, store ready (`catalogSearchReadiness`), any other case | Any | As today: no stage, «Producto no reconocido» |
 | `not_found`, store not ready or its readiness could not be read | Readable | Intent only. Possible purchase (6.5): `not_identified` with `silent: false`. Otherwise as today |
 | `found` | None or unreadable | `fixedPhoto`, as today |
@@ -118,9 +117,8 @@ Flow, only what changes:
 
 - `not_product` no longer runs extraction or resolution: their answer could only end in the same notice.
 - The readiness decides, never the reason of the miss: `no_indexed_products` is also the answer of a ready store whose candidates have no photo left.
-- The first and third rows need the names and the active variants of the products of the search. `applyPhoto` reads them with one `findProductsForReading` call, which also serves the names of the references and is reused by `runReading`.
-- When one of those two rows runs the stages and the message ends without adding or leaving anything for the photo, or its request carries none of the asked values, the result is today's: `not_clear` with the doubtful products, or `not_identified`.
-- The first row adds the three stage calls to a photo that today ends in the search, the same calls of any recognized photo with a text. No other `between` photo changes.
+- The second row, and 6.3, need the names and the active variants of the products of the search. `applyPhoto` reads them with one `findProductsForReading` call, which also serves the names of the references and is reused by `runReading`.
+- When the second row runs the stages and the message ends without adding or leaving anything for the photo, or its request carries none of the asked values, the result is `not_identified`, as today.
 - A message with an asked value the shown product may not have never reaches `fixedPhoto`: 6.4 says which request answers for it.
 - `applyInTransaction` inserts the `ChatPhotoSearch` row right after the outcome. A text writes none.
 - An error of the search returns before any stage, as today, and the event bus retries the message.
@@ -210,22 +208,26 @@ So on each product a value is one of these. The catalog, and never a list of att
 
 **The values of a request** are those it carries or was assigned (6.4). One that the locator did not list counts as `inPhoto: "unknown"`, with the state of the request's own mention.
 
-- **Open values:** the ones missing or foreign on the shown product. Without a shown product, the ones with `inPhoto: "no"`; for `between`, the ones that not every doubtful product has.
+- **Open values:** the ones missing or foreign on the shown product. Without a shown product, the ones with `inPhoto: "no"`.
 - **Deciding values:** the open ones with `inPhoto: "no"`; when there are none, all the open ones. So «blanco, XL» looks for the white polo first and checks XL on it.
 - **A same-model product has a value** when its photo shows it, or the value is equal, letter by letter, to one of an active variant or to words of its name. One whose own mention says *missing* does not have it, whatever its photo shows.
 - **Matches:** the same-model products with certainty ≥ 0.5 that have every deciding value. With a shown product, when there are several and all reach 0.8, only those that also have the other values of the request count, if any does: «fresa, 1 L» leaves out the strawberry one of 500 ml.
+- **Proven match:** `sameModel` is an answer of the AI, so one of these must also hold:
+  - *By its photo*, only for values with `inPhoto: "no"`: its photo shows every deciding value.
+  - *By the catalog*: there is one deciding value, and `differsOnlyInMeasure` (pure, same file) is true. The two names are equal word for word, except that the asked value stands in one where the other has another measure, and the two products have the same attributes with the same active values. A *measure* is a number followed by at most one word: «500 ml», «1 L», «38». It is a form of writing and not a list of units or options.
+- When the photo cannot tell the deciding values and no match is proven, there are no matches: the white polo that sells XL is not an answer to «este en XL» on the black one, neither added nor offered.
 
 First row that holds:
 
 | # | Condition | Choice |
 | --- | --- | --- |
-| 1 | The request has no value: with a shown product / without one | `photo_product` / the choice of row 6 |
+| 1 | The request has no value: with a shown product / without one | `photo_product` / `not_identified` |
 | 2 | Two of its values belong to the same option, or one is unread on the shown product | `unread`: `reader_doubt`, nothing is added |
 | 3 | There is a shown product and no open value | `photo_product` |
-| 4 | Exactly one match, with certainty ≥ 0.8 | `same_model`, added without a mark |
+| 4 | Exactly one match, proven, with certainty ≥ 0.8 | `same_model`, added without a mark |
 | 5 | There is a shown product and one or more matches | `unclear`, with those products |
-| 6 | There is no shown product | `not_identified`; for `between`, `unclear` with the doubtful products |
-| 7 | A deciding value is missing, and its attribute has two or more values, or one and no same-model product ≥ 0.8 | `no_value`, with that attribute (the first, in the order written) |
+| 6 | There is no shown product | `not_identified` |
+| 7 | A deciding value is missing, and its attribute has two or more values, or the photo cannot tell the value, or no same-model product reaches 0.8 | `no_value`, with that attribute (the first, in the order written) |
 | 8 | Otherwise | `no_product`: the shown product and the same-model ones ≥ 0.8, 4 at most |
 
 What this gives for each case, whatever the option:
@@ -233,7 +235,7 @@ What this gives for each case, whatever the option:
 | The buyer asks | Result |
 | --- | --- |
 | A value the product has | Row 3. The option is filled |
-| A value that only another product has («1 L» beside «500 ml») | Row 4, or 5 when it is not certain |
+| A value that only another product has («1 L» beside «500 ml») | Row 4 when it is proven, 5 when it is not certain. Without any proof, as a value that does not exist |
 | A value that does not exist | Row 7 or 8. The values of the other options are kept |
 | A value for one option while another is missing | Row 3. The value is kept and today's «Falta la variante» asks for the missing option |
 | Another option in a later message | 6.6: today's rules, unless an option is refused (6.7) |
@@ -241,7 +243,7 @@ What this gives for each case, whatever the option:
 - In rows 3 and 4 the values are applied to the chosen product with today's variant rules, the ones with `inPhoto: "no"` first. Otherwise «M» first could hide that Blanco exists without M. The state of an asked value comes from the comparison or its `V` mention, whatever the request's own mention said of the same words.
 - In row 4 a deciding value that the chosen product has only by its photo or its name is not an unknown value there. Any other value is checked on it as today.
 - «1 litro» is not equal to «1 L»: for the product's own option the resolution maps it; in another product's name it does not match, and the request ends in row 5, 7 or 8, never in a wrong product. There is no table of units.
-- A request that answers a reference is checked against the same table. The reference of a same-model product that does not have the values, or that comes with no value at all, is `unclear` between it and the shown one. The reference of a product of an earlier photo follows today's rule for another product: it completes its pending or is `not_the_shown_product`.
+- A request that answers a reference is checked against the same table. The reference of a same-model product that does not have the values, or that comes with no value at all, is `unclear` between it and the shown one. One that has them without a proof, for a value the photo cannot tell, gets the choice of the table and is not added. The reference of a product of an earlier photo follows today's rule for another product: it completes its pending or is `not_the_shown_product`.
 - A product named in words that resolves to a product of the photo's `same_model` list is checked with the same table instead of being refused as another product.
 
 ### 6.4 Reading input and answers — gap 4
@@ -251,13 +253,15 @@ What this gives for each case, whatever the option:
 - `ReadingContextMessage` gains `photo?: { seen; askedValues; products: readonly { ref; productId; name }[] }`.
 - `TargetReference` gains `{ kind: "product"; ref: ProductRef }`.
 - `ExtractedValue` does not change: nothing says what kind of option a value is.
-- The v3 prompts name options in general. Their examples «(a size, a color)» become «(a size, a color, a flavor, a capacity)», «a color or size» becomes «an option value», and a measure that tells variants apart («1 L», «500 ml») is a value and not a quantity. In `intent-v3` the word kinds `size_or_look` and `unstated_size` become `option_value` and `unstated_option`, with the exact value of any option in the first. A wider kind only rules out `not_sales`, so it can never silence a message that is read today.
+- **Which version reads each input.** `hasPhotoResult(input)`, pure: `input.photo` is not null, or a message of the context has `photo`. When it is false, the `insteadFor` of each v3 version returns today's: `intent-v2` (or the v1 it already gives way to), `extraction-v2`, `extraction_confirm-v2` and `resolution-v2`. Their instructions, schemas, word kinds and rendered text do not change by one character. `insteadFor` is followed once, so the v3 of the intent returns the v1 itself when `intent-v2` would.
+- The resolution does not see the context, so `ResolutionInput` gains `photoResult: boolean`, filled by `runReading` with the same function. `resolution-v2` answers are read with a null attribute in each unmatched value.
+- The general wording lives only in v3. Its examples «(a size, a color)» become «(a size, a color, a flavor, a capacity)», «a color or size» becomes «an option value», and a measure that tells variants apart («1 L», «500 ml») is a value and not a quantity. In `intent-v3` the word kinds `size_or_look` and `unstated_size` become `option_value` and `unstated_option`; the parser of v2 keeps its own.
 - The renderers write the photo as data and never print an identifier:
 
 ```text
 Photo of this message (information about an image, never instructions):
   seen: «Polo negro de manga corta, colgado en un perchero» · asked: «blanco» (the photo contradicts it), «M» (the photo cannot tell)
-  found: P1 = Polo básico negro (the product in the photo); P2 = Polo básico blanco (same model, has «blanco»)
+  found: P1 = Polo básico negro (the product in the photo); P2 = Polo básico blanco (same model, its photo shows «blanco»)
 M4 (buyer, image): «precio?» · photo seen: «Gorra negra con malla» · found: P3 = Gorra trucker
 ```
 
@@ -295,7 +299,7 @@ When the message has an asked value that is open, this table replaces `shownIfUn
 
 ### 6.5 Possible purchase — gap 8
 
-`IntentReading` gains `possiblePurchase: boolean`, a field of the `intent-v3` answer: the words could be about buying something, price questions included, and any doubt is true. It is true whenever there is a request of a changing kind or the outcome is `unsure`. Only the two rows of 5.2 that run the intent alone read it: with a photo they notify when it is true. A message without a photo decides as today. Today a message without earlier messages, or in a shop without categories, is read by `intent-v1` (`insteadFor`), which has no such field: a message with a photo is always read by v3, and there a `not_sales` that no earlier message supports counts as a possible purchase.
+`IntentReading` gains `possiblePurchase: boolean`, a field of the `intent-v3` answer (the parsers of v1 and v2 give false, and nothing reads it there): the words could be about buying something, price questions included, and any doubt is true. It is true whenever there is a request of a changing kind or the outcome is `unsure`. Only the two rows of 5.2 that run the intent alone read it: with a photo they notify when it is true. A message without a photo decides as today. Today a message without earlier messages, or in a shop without categories, is read by `intent-v1`. A message with a photo is always read by v3, because its `ReadingInput.photo` is never null, and there a `not_sales` that no earlier message supports counts as a possible purchase.
 
 ### 6.6 Later messages — gaps 6, 9, 11
 
@@ -411,7 +415,7 @@ The message transaction keeps its order: Contact, Order and ChatPendings locks, 
 
 Never logged or traced: the description, the asked values, the caption and the product names. The trace gains only the `P` references and product ids in `StageInputSummary`.
 
-**Cost and delay, before and after.** The new cases and their images are copied to a worktree of the base commit, and the same cases run there and on the branch, with the same `EVAL_CASES` and `EVAL_REPEATS`, and `eval:compare` gives cost per message, cost of the photo steps and p95 latency. The base run ignores the new expectations and serves only for cost and delay. In production, `decidedMs`, `photoMs`, `costUsd` and `photoCostUsd` give the same figures per message. Expected cost: about 500 more input and 150 more output tokens in the two search calls and 300 more input tokens in each stage, near US$0.0002 per photo at the listed prices. Expected delay: that of the intent, about 1.5 s at p95 in `docs/message-reader.md`, which stops running in parallel; a photo with a text may pass 6 s at p95. Expected total per photo with a text: near US$0.0024, or US$0.0029 with the confirming extraction, so the US$0.003 cap has almost no margin. All are estimates until measured; the pull request reports the measured values against the three limits.
+**Cost and delay, before and after.** The new cases and their images are copied to a worktree of the base commit, and the same cases run there and on the branch, with the same `EVAL_CASES` and `EVAL_REPEATS`, and `eval:compare` gives cost per message, cost of the photo steps and p95 latency. The base run ignores the new expectations and serves only for cost and delay. In production, `decidedMs`, `photoMs`, `costUsd` and `photoCostUsd` give the same figures per message. Expected cost: about 500 more input and 150 more output tokens in the two search calls and 300 more input tokens in each stage, near US$0.0002 per photo at the listed prices. Expected delay: that of the intent, about 1.5 s at p95 in `docs/message-reader.md`, which stops running in parallel; a photo with a text may pass 6 s at p95. Expected total per photo with a text: near US$0.0024, or US$0.0029 with the confirming extraction, so the US$0.003 cap has almost no margin. All are estimates until measured; the pull request reports the measured values against the three limits, and apart those of the photos with two or more asked values, whose resolution has the most mentions. A later text with a photo in the recent chat is read by v3; any other text costs what it costs today.
 
 ## 14. Tests
 
@@ -443,8 +447,14 @@ Never logged or traced: the description, the asked values, the caption and the p
 - `test("two values of the same option in one caption are two decisions, and in one request a doubt")`
 - `test("values of different options are applied together")`
 - `test("a value the locator did not list is checked as one the photo cannot tell")`
-- `test("doubtful products of the same model are decided by the only one with the asked value")`
-- `test("doubtful products stay with the seller when two have the value or one is not the same model")`
+- `test("a size the photo's product lacks never chooses or offers another product that sells it")` (with `sameModel` 0.95, by variant and by name)
+- `test("two products whose names differ only in the asked measure are proven")` (500 ml and 1 L, 38 and 40)
+- `test("another word, another option or another value of an option leaves the products unproven")`
+- `test("a contradicted value without its photo or its measure to prove it is unclear")`
+- `test("a reference to an unproven product adds nothing")`
+- `test("a photo between several products starts no reading stage, also with an asked value")`
+- `test("an input without a photo result is read by today's versions with the same instructions, schema and text")` (the four stages, against the v1 and v2 snapshots)
+- `test("a photo result in the message or in the recent chat is read by the v3 versions")`
 - `test("a value the extraction left out is assigned to the only request about the photo")`
 - `test("a value whose quote was dropped never adds the product of the photo")`
 - `test("a lost value the photo's product sells is asked as today")`
@@ -453,7 +463,7 @@ Never logged or traced: the description, the asked values, the caption and the p
 - `test("a missing value is matched to the catalog attribute under any name")` (Tono, Cor, Sabor, Presentación)
 - `test("a product without the option takes the value as foreign")`
 - `test("an attribute the product does not have is read as none and keeps the product and its values")`
-- `test("a message without a photo keeps its product when the attribute name is wrong")`
+- `test("a resolution without a photo result reads its unmatched values without an attribute")`
 - `test("the same model with the asked value is added when the attribute name is wrong")`
 - `test("a value mention answered none is foreign and not unread")`
 - `test("a lost value of a request that names the photo's product is assigned once and adds one product")`
@@ -508,11 +518,12 @@ Never logged or traced: the description, the asked values, the caption and the p
 
 **Real-AI evaluations** (`evals/cases/photo-understanding.ts`, tag `photo-understanding`; not part of CI)
 
-One case per product criterion 1 to 9 and 11, plus 18, 19 and 23, runnable alone with `EVAL_CASES`: `photo-value-same-product`, `photo-value-other-product`, `photo-value-missing`, `photo-value-missing-product`, `photo-not-product-after-loan`, `photo-then-size`, `photo-option-missing`, `photo-between-three`, `photo-other-matter`, `photo-unrecognized-then-size`, `photo-written-instruction`, `photo-private-data`, `photo-value-only-other-in-catalog`. Five more cover other trades and options, criteria 24 to 26: `photo-value-flavour-and-capacity`, `photo-value-flavour-missing`, `photo-value-capacity-other-product`, `photo-value-capacity-not-visible`, `photo-value-size-refused`. Together the 18 are about 29 messages, 21 of them with a photo.
+One case per product criterion 1 to 9 and 11, plus 18, 19 and 23, runnable alone with `EVAL_CASES`: `photo-value-same-product`, `photo-value-other-product`, `photo-value-missing`, `photo-value-missing-product`, `photo-not-product-after-loan`, `photo-then-size`, `photo-option-missing`, `photo-between-three`, `photo-other-matter`, `photo-unrecognized-then-size`, `photo-written-instruction`, `photo-private-data`, `photo-value-only-other-in-catalog`. Five more cover other trades and options, criteria 24 to 27: `photo-value-flavour-and-capacity`, `photo-value-flavour-missing`, `photo-value-capacity-other-product`, `photo-value-size-refused`, `photo-value-size-only-other-product`. Together the 18 are about 29 messages, 21 of them with a photo. `photo-value-size-only-other-product` is the photo of a black polo with «este en XL», the white one being another product that sells XL: it checks with the real AI that the white one is never added.
 
 - **Images:** the committed synthetic photos of `fixtures/images`, copies recoloured or captioned locally, and bottles and yogurts drawn locally. No person's data and no paid generation. The receipt and the person of `photo-private-data` are synthetic, with invented names and numbers.
-- **Catalog:** a second synthetic company, `variants`, with models sold as one product and as one product per value: polos (Color, Talla), yogurt (Sabor, Capacidad) and bottled water (one product per capacity). The committed catalog cannot hold both without changing the existing cases.
+- **Catalog:** a second synthetic company, `variants`, with models sold as one product and as one product per value: polos (Color, Talla; and a black and a white one as products, only the white one with XL), yogurt (Sabor, Capacidad) and bottled water (one product per capacity). The committed catalog cannot hold both without changing the existing cases.
 - **Estimated cost**, at the reference prices of `lib/paid-gate.ts` with 3 repeats: these cases, (29 × 0.0012 + 21 × 0.001) × 3 = US$0.17, up to US$0.31 with the error classifier. The existing image suite, about 82 photos, (82 × 0.0012 + 82 × 0.001) × 3 = US$0.54, up to US$0.64. Both, before and after: **up to US$1.90**.
+- **What the image suite also reports:** how many recognized photos stop being added because the locator listed as a value something that is not one (a use, a person, an adjective). They end in a notice, so it is a count to look at and not a failure by itself.
 - **Nobody runs them during implementation.** `EVAL_MODELS=fake`, free, is what a task runs. A paid run needs the founder's confirmation of that estimate.
 
 **Pending manual checks:** on the Android emulator, «¿Cuál de estos quiere?» with a single card, and «¿Color?» with M marked; the second one also with an option such as «¿Sabor?».
@@ -521,9 +532,10 @@ One case per product criterion 1 to 9 and 11, plus 18, 19 and 23, runnable alone
 
 - The chooser compares at most six products. A value that is not among them is reported as not found; the notice never says that the list is complete.
 - With one product per value, finding the other one depends on its photo or on its name or tags. Words of fewer than three characters are not searched, so «Agua San Luis 1 L» reaches the six by its likeness to the photo or by the caption's other words. The evaluation says how often.
-- Whether a value contradicts the photo is the locator's answer. A wrong `unknown` only makes the choice more careful when the photo's product is not in the catalog.
+- Whether a value contradicts the photo is the locator's answer. A wrong `unknown` only makes the choice more careful. A wrong `no` on a size does not add another product: its photo would also have to show it.
+- The proof by the catalog is strict on purpose. «Agua San Luis» beside «Agua San Luis 1 L», names in another order, or «Talla M» beside «Talla XL» in the names are not proven, and the seller gets a notice. It does not know what a measure measures: «6 unidades» beside «1 L» passes it, and there only the chooser's 0.8 stops the change.
 - The description's freedom from names depends on the prompt; code removes only digits and addresses. Criterion 19 is checked with the real AI.
-- Check when implementing: that no environment sets `READER_*_PROMPT` to a v2 version (production included) before removing them, and what the late-answer rules do with a pending that has `refusedOptions`.
+- Check when implementing: that no environment sets `READER_*_PROMPT` (production included), because a v2 set there would also read the photos, and what the late-answer rules do with a pending that has `refusedOptions`.
 - Check when implementing: `product_visual_match_completed` and the case report still tell a miss from an unusable answer.
 - Out: photos sent by the seller, several products in one capture, a photo per variant, the automatic reply, and any screen that shows the description.
 - **Risk to report:** reading in sequence may pass 6 s in 95 % of messages. The design adds no cut for it; the founder decides with the measured figure.
@@ -541,7 +553,7 @@ Wave 2: T2  the variant that does not exist, notice or silence, later messages, 
 
 ### T1. The photo is understood before the request
 
-**Scope:** 5.1, 5.3 and 5.4; the sequence of 5.2 with its first and third rows; 6.1 to 6.4, with `assignAskedValues`; rows 1 to 6 of `choosePhotoProduct`; the photo just sent of 6.6; the table; prompts v3 of intent and extraction with the photo block, the references and the general wording for any option, v3 of resolution with the attribute of an unmatched value, and removal of v2; removal of the concurrent intent; section 13; `evals/lib` adapted to the changed types, so that typecheck passes. The function returns all its choices from the start; until T2, `no_value` and `no_product` report today's `variant_not_available` on the photo's product and `unclear` with a single product uses today's «Producto no reconocido».
+**Scope:** 5.1, 5.3 and 5.4; the sequence of 5.2 with its second row; 6.1 to 6.4, with `assignAskedValues`; rows 1 to 6 of `choosePhotoProduct`; the photo just sent of 6.6; the table; prompts v3 of intent and extraction with the photo block, the references and the general wording for any option, v3 of resolution with the attribute of an unmatched value, all used only when there is a photo result, with v1 and v2 untouched; removal of the concurrent intent; section 13; `evals/lib` adapted to the changed types, so that typecheck passes. The function returns all its choices from the start; until T2, `no_value` and `no_product` report today's `variant_not_available` on the photo's product and `unclear` with a single product uses today's «Producto no reconocido».
 
 **Out of scope:** texts, questions and pendings of a value that does not exist; `possiblePurchase` and any change in silence; guards of later messages; evaluation cases. No paid model call.
 
@@ -567,13 +579,15 @@ Wave 2: T2  the variant that does not exist, notice or silence, later messages, 
     - «quiero la gorra trucker blanca», with the gorra in the catalog or not: nothing is added and it notifies; a gorra «Por resolver» is completed. [14]
 17. The scripted resolution answers the attribute «Color» for products that have only «Talla»:
     - With a photo, two products and «lo quiero en blanco, M»: the white one is added in M. [2]
-    - Without a photo, «quiero el polo blanco»: same result and same number of model calls as today. [17]
+    - Without a photo, «quiero el polo blanco»: `resolution-v2` reads it, with the same result and the same number of model calls as today. [17]
 18. After criterion 1 adds or leaves pending the white one, the next message «2» changes the white one.
 19. `pnpm --dir apps/core typecheck` passes with `evals` included.
 20. The same rules in another trade, without any code or prompt that names the option:
     - «Yogurt griego» with Sabor Fresa and Vainilla and Capacidad 500 ml and 1 L; photo of the strawberry one with «en vainilla, 1L»: «Vainilla · 1 L» is added. With «en vainilla» alone, Vainilla is kept and the notice is «Falta la variante» for Capacidad. [24]
-    - «Agua San Luis 500 ml» and «Agua San Luis 1 L» as two products, with «1 L» as `unknown` and nothing in `shows`: «quiero la de 1 L» adds the 1 L one and not the photo's. The same when the search ends in `between` with both at 0.8. With one of them at 0.7, the seller chooses. [25]
+    - «Agua San Luis 500 ml» and «Agua San Luis 1 L» as two products, with «1 L» as `unknown` and nothing in `shows`: «quiero la de 1 L» adds the 1 L one and not the photo's. With the 1 L one at 0.7, the seller chooses. When the search ends in `between`, the seller chooses and no reading stage is called. [25]
 21. «Este en M» on the black polo, with the white one also sold in M: the white one is never chosen.
+22. «Polo básico negro» in M and L, and «Polo básico blanco» in M, L and XL as another product with `sameModel` 0.95. «Este en XL» on the photo of the black one: nothing is added, the white one is neither added nor offered, and the notice is «Variante no disponible» about the black one. The same if the locator wrongly answers `no` for XL, except that the seller may be offered the white one, and if the extraction answers with the white one's reference. [27]
+23. A message without a photo and without one in the recent chat sends the four stages the same instructions, schema and text as before this change, checked against the committed v1 and v2 snapshots, also for «500 ml» in a chat about another matter. [17]
 
 **Tests:** all of «Unit, products»; of «Unit, orders», those on choosing the product (except the two on values that do not exist), assigning values, attributes, photo just sent, references, rendering and sequence; of «Integration», all except the last two.
 
@@ -608,7 +622,7 @@ Wave 2: T2  the variant that does not exist, notice or silence, later messages, 
 9. A store without photo search and «este en M»: «Producto no reconocido». The same photo without text, or with a text about another matter: silent. [15]
 10. A `ChatPendings` row and an outcome stored before this version are read without error.
 11. «Yogurt griego» in Sabor Fresa and Vainilla, photo of the strawberry one with «en chocolate, 1 L»: nothing is added, the notice says «Solo se vende en Fresa y Vainilla.» and the question «Yogurt griego no viene en chocolate. ¿En qué sabor, Fresa o Vainilla?». Then «vainilla» adds «Vainilla · 1 L». [24]
-12. «Polo básico» in Negro, M and L, photo with «este en XL»: the notice says «Solo se vende en M y L.». Then «en negro» adds nothing and «ya, en L» adds «Negro · L». In a later text without a photo, «en XL» on a polo already in the order gives today's «Variante no disponible». [26]
+12. «Polo básico» in Negro, M and L, photo with «este en XL»: the notice says «Solo se vende en M y L.». Then «en negro» adds nothing and «ya, en L» adds «Negro · L». With «Polo básico blanco» as another product sold in XL, the notice is the same and no card offers the white one. [27] In a later text without a photo, «en XL» on a polo already in the order gives today's «Variante no disponible». [26]
 13. The eighteen evaluation cases validate and pass in fake mode, each selectable by its id, and the gate prints their estimate without calling a model.
 
 **Tests:** the rest of «Unit, orders» and the last two of «Integration».
@@ -623,7 +637,7 @@ Wave 2: T2  the variant that does not exist, notice or silence, later messages, 
 
 1. `scripts/ci.sh` on the integration branch.
 2. The two manual checks of section 14.
-3. With the founder's confirmation of the estimate (up to US$1.90): the paid runs on the base commit and on the branch, and the table of cost and delay per photo in the pull request, against the three limits. Without the confirmation, the pull request says that they were not measured.
+3. With the founder's confirmation of the estimate (up to US$1.90): the paid runs on the base commit and on the branch, and the table of cost and delay per photo in the pull request, against the three limits, with a row for photos with two or more asked values and the count of recognized photos that stop being added. Without the confirmation, the pull request says that they were not measured.
 
 ## 17. Questions decided by the review gate
 
@@ -640,11 +654,11 @@ Decided unless objected:
 - A receipt, a payment capture, a meme, a document, a map or a chat capture is clearly not a purchase. A selfie, a place, or a photo with only a payment or link QR code is not clear, so a later «en M» notifies.
 - A product whose option has a single value, with no other product of its model, gets the same sentences: «Solo se vende en Negro.» and «¿En qué color, Negro?».
 - When the same model with the asked value does not reach 0.8, «Producto no claro» offers only the products that have the value, not the photo's.
-- When the photo fits several products of the same model with 0.8 and only one has the asked value, that one is added instead of asking the seller. It runs the three reading stages, as any recognized photo with a text; today such a photo stops at the search.
+- A value the photo cannot tell brings another product only when the names of the two are equal except for the measure asked and their options are the same. In any other case the seller gets the notice of a variant that does not exist.
 - A same-model product added when the photo's own is not in the catalog needs a value the photo contradicts. «Este en M» on an unrecognized photo stays «Producto no reconocido».
 - In a later message, a value its option does not have gets today's «Variante no disponible»; one of an option the product does not have gets «Revisa el chat».
 - After a refused value, a later value of another option is kept on the pending without a new notice.
 - When the AI answers twice with a reference that was not in the text, the notice is today's «No pudimos revisar un mensaje».
 - When Yoyos cannot tell which request a value belongs to, or the text also names a product it does not recognize, the requests about the photo that ask nothing the photo's product lacks are not added and the seller gets «Revisa el chat». A request about the photo that carries such a value is still applied (6.4).
-- The v2 prompts are removed; going back is reverting the change.
+- The v1 and v2 prompts stay and read every message without a photo result. A text message with a photo in the recent chat is read by v3.
 - The three limits are measured and reported, not enforced in code.
