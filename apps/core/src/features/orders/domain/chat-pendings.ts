@@ -24,8 +24,8 @@ export type PendingSubject = RecognizedSubject | UnrecognizedSubject;
 export type RecognizedSubject =
   /** (a) A product named without its full variant. */
   | Readonly<{ kind: "variant"; productId: ProductId }>
-  /** (b) A doubtful product: two to `maxPendingCandidates` candidates. */
-  | Readonly<{ kind: "product"; candidates: readonly [ProductId, ProductId, ...ProductId[]] }>;
+  /** (b) A doubtful product: one to `maxPendingCandidates` candidates. */
+  | Readonly<{ kind: "product"; candidates: readonly [ProductId, ...ProductId[]] }>;
 /** forQuantity: the units the buyer stated the price for; the unit-or-lot basis is judged with it, never with a later partial assignment. */
 export type PendingPrice = Readonly<{ amount: Money; per: "unit" | "lot" | "not_explicit"; forQuantity: PositiveInteger }>;
 export type ChatPending = Readonly<{
@@ -47,7 +47,10 @@ export type ChatPending = Readonly<{
   pointSince: Date;
   /** The point is acknowledged when `acknowledgedAt >= pointSince`. */
   acknowledgedAt: Date | null;
+  /** Options the buyer asked a value of that is not sold, as the catalog names them (null: the product has no such option). While there is one, no other value adds the pending. */
+  refusedOptions?: RefusedOptions;
 }>;
+export type RefusedOptions = readonly [string | null, ...(string | null)[]];
 /**
  * A pending the `ChatPendings` JSON, the snapshots of `OrderMessage` and the photo memory can hold, and the only kind the reader sees.
  * An unrecognized one lives in its own table, so writing it to any of those does not compile.
@@ -80,7 +83,8 @@ const productId = uuid.transform((value) => value as ProductId);
 const positiveInteger = z.number().int().min(1).transform((value) => value as PositiveInteger);
 const date = z.iso.datetime().transform((value) => new Date(value));
 const money = z.strictObject({ amount: z.number().finite().positive(), currency: z.enum(currencies) });
-const candidates = z.array(productId).min(2).max(maxPendingCandidates) as unknown as z.ZodType<readonly [ProductId, ProductId, ...ProductId[]]>;
+const candidates = z.array(productId).min(1).max(maxPendingCandidates) as unknown as z.ZodType<readonly [ProductId, ...ProductId[]]>;
+const refusedOptions = z.array(z.string().min(1).nullable()).min(1) as unknown as z.ZodType<RefusedOptions>;
 
 const variantSubject = z.strictObject({ kind: z.literal("variant"), productId });
 const productSubject = z.strictObject({ kind: z.literal("product"), candidates });
@@ -96,6 +100,7 @@ const pendingFields = {
   doubt: z.strictObject({ reason: doubtReasonSchema }).nullable(),
   pointSince: date,
   acknowledgedAt: date.nullable(),
+  refusedOptions: refusedOptions.optional(),
 };
 const pendingSchema = z.strictObject({ ...pendingFields, subject: z.discriminatedUnion("kind", [variantSubject, productSubject]) });
 const ask = z.strictObject({ id: uuid.transform((value) => value as AskId), pendingId, at: date });

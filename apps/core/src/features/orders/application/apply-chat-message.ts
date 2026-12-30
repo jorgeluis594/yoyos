@@ -441,7 +441,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   const extracted = new Set([...chain.requests.map(({ request }) => request.request), ...chain.absorbed ?? []]);
   const checkPhoto = checkPhotoOf(read, primary.droppedRequests.length === 0 && primary.intents.every(({ id }) => extracted.has(id)));
   const snapshotOf = (locked: Pick<Locked, "target" | "alive" | "memory">) => buildCheckSnapshot({ kind: read.kind, language, reading: context.input, products: primary.catalog.products, shown, ...checkPhoto ? { checkPhoto } : {},
-    target: locked.target, alive: locked.alive, memory: locked.memory.lastIncomingPhoto, photo: context.photoOutcome ? { ref: context.photoOutcome.ref as ContextMessageRef, outcome: context.photoOutcome.outcome } : null } satisfies SnapshotInput);
+    target: locked.target, alive: locked.alive, memory: locked.memory.lastIncomingPhoto, photo: context.photoOutcome ? { ref: context.photoOutcome.ref as ContextMessageRef, outcome: context.photoOutcome.outcome, search: context.photoOutcome.search } : null } satisfies SnapshotInput);
   // Early look on the unlocked state: the confirming chain is only worth waiting for when some high-risk action is otherwise sure.
   const early = checkRequests(chain.requests, chain.resolutions, snapshotOf({ target: state.target, alive: recognizedPendings(state.pendings.pendings), memory: state.memory }));
   let confirming: ChainResult | null = null;
@@ -480,7 +480,8 @@ function productsUsed(actions: readonly ResolvedChatAction[], shownIds: readonly
   const ofPhoto = new Set([...shownIds, ...sameModels.map(({ productId }) => productId)]);
   const added = actions.flatMap((action): readonly ProductId[] => {
     if (action.kind === "add") return [action.identification.productId];
-    if (action.kind === "draft_pending" && action.draft.subject.kind === "variant") return [action.draft.subject.productId];
+    // A choice between products stands for the photo by one of them: the pending holds them all.
+    if (action.kind === "draft_pending") return action.draft.subject.kind === "variant" ? [action.draft.subject.productId] : action.draft.subject.candidates.filter((id) => ofPhoto.has(id)).slice(0, 1);
     return action.kind === "advance_pending" ? [action.request.productId] : [];
   });
   const used = added.filter((productId) => ofPhoto.has(productId));

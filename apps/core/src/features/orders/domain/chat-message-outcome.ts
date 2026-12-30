@@ -23,7 +23,11 @@ export type ChatMessageOutcome =
   | Readonly<{ kind: "not_identified"; source: "photo" | "text"; identification: ProductIdentification | null; silent: boolean;
     /** A screenshot of several products: the seller is handed the choice. Absent in outcomes stored before it existed. */ photoMiss?: "several_products" | null }>
   | Readonly<{ kind: "not_clear"; productIds: readonly ProductId[]; silent: boolean }>
-  | Readonly<{ kind: "variant_missing" | "variant_not_available" | "quantity_above_limit"; productId: ProductId; identification: ProductIdentification | null }>
+  | Readonly<{ kind: "variant_missing" | "quantity_above_limit"; productId: ProductId; identification: ProductIdentification | null }>
+  /** `offered`: what the option on sale held when the message was read; only a photo's refused value carries it. */
+  | Readonly<{ kind: "variant_not_available"; productId: ProductId; identification: ProductIdentification | null; offered?: OfferedOption }>
+  /** A value none of the photo's models sells: the seller chooses among these. */
+  | Readonly<{ kind: "asked_variant_not_found"; productIds: readonly ProductId[] }>
   | Readonly<{ kind: "unclear_item"; orderId: OrderId | null; namedItem: boolean; namedProductId: ProductId | null }>
   | Readonly<{ kind: "new_order_after_closed"; orderId: OrderId; previousOrderId: OrderId }>
   | Readonly<{ kind: "pending_created" | "pending_updated" | "pending_completed"; pendingId: ChatPendingId }>
@@ -41,6 +45,8 @@ export type ChatMessageOutcome =
   /** Questions the seller may send the buyer, structured; never buyer text. */
   | Readonly<{ kind: "questions"; questions: readonly SuggestedQuestion[] }>
   | Readonly<{ kind: "failed"; errorCode: ChatMessageFailureCode }>;
+
+export type OfferedOption = Readonly<{ attribute: string; values: readonly [string, ...string[]] }>;
 
 export type ChatMessageOutcomes = readonly [ChatMessageOutcome, ...ChatMessageOutcome[]];
 
@@ -70,7 +76,10 @@ const outcomeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.enum(["no_intent", "not_sales", "variant_only", "unnamed_add", "image_with_request", "no_open_order"]) }),
   z.strictObject({ kind: z.literal("not_identified"), source: z.enum(["photo", "text"]), identification: identification.nullable(), silent: z.boolean(), photoMiss: z.literal("several_products").nullable().optional() }),
   z.strictObject({ kind: z.literal("not_clear"), productIds: z.array(productId), silent: z.boolean() }),
-  z.strictObject({ kind: z.enum(["variant_missing", "variant_not_available", "quantity_above_limit"]), productId, identification: identification.nullable() }),
+  z.strictObject({ kind: z.enum(["variant_missing", "quantity_above_limit"]), productId, identification: identification.nullable() }),
+  z.strictObject({ kind: z.literal("variant_not_available"), productId, identification: identification.nullable(),
+    offered: z.strictObject({ attribute: z.string().min(1), values: z.tuple([z.string().min(1)], z.string().min(1)) }).optional() }),
+  z.strictObject({ kind: z.literal("asked_variant_not_found"), productIds: z.array(productId).min(1) }),
   z.strictObject({ kind: z.literal("unclear_item"), orderId: orderId.nullable(), namedItem: z.boolean(), namedProductId: productId.nullable() }),
   z.strictObject({ kind: z.literal("new_order_after_closed"), orderId, previousOrderId: orderId }),
   z.strictObject({ kind: z.enum(["pending_created", "pending_updated", "pending_completed"]), pendingId }),

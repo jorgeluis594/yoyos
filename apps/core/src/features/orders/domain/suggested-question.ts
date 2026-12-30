@@ -7,6 +7,8 @@ export type SuggestedQuestion = Readonly<{ language: BuyerLanguage } & (
   | { kind: "which_variant"; product: string; attribute: string; values: readonly string[] }
   /** Two to four products. */
   | { kind: "which_product"; products: readonly string[] }
+  /** The only product of a choice. */
+  | { kind: "want_product"; product: string }
   | { kind: "variant_unavailable"; product: string; asked: string; attribute: string; values: readonly string[] }
   | { kind: "variant_for_which"; attribute: string; value: string; products: readonly string[] }
   | { kind: "which_item_to_remove"; products: readonly string[] }
@@ -27,6 +29,7 @@ const language = z.enum(["es", "pt"]);
 export const suggestedQuestionSchema: z.ZodType<SuggestedQuestion> = z.discriminatedUnion("kind", [
   z.strictObject({ language, kind: z.literal("which_variant"), product: text, attribute: text, values }),
   z.strictObject({ language, kind: z.literal("which_product"), products: z.array(text).min(2).max(4) }),
+  z.strictObject({ language, kind: z.literal("want_product"), product: text }),
   z.strictObject({ language, kind: z.literal("variant_unavailable"), product: text, asked: text, attribute: text, values }),
   z.strictObject({ language, kind: z.literal("variant_for_which"), attribute: text, value: text, products }),
   z.strictObject({ language, kind: z.literal("which_item_to_remove"), products }),

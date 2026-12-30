@@ -8,6 +8,7 @@ import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, r
 import { choicesFromWords, openAttributes, questionValues } from "@core/src/features/orders/domain/reader/check-questions";
 import { notAvailableReason, refusesRaise } from "@core/src/features/orders/domain/product-availability";
 import type { CheckedAction } from "@core/src/features/orders/domain/reader/decide";
+import { nameHolds, soldAsWritten } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import { lackedValues, readPhotoRequests, resolveReferences, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
 import type { CertaintySignals, DoubtReason, ProblemKind } from "@core/src/features/orders/domain/reader/decision";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
@@ -39,6 +40,8 @@ export type CheckSnapshot = Readonly<{
   lastPhoto: LastPhoto;
   /** What the search of this message's photo answered; absent for a text. */
   photo?: CheckPhoto;
+  /** The previous incoming message was a photo. */
+  previousWasPhoto?: boolean;
   /** The products each context message mentioned. */
   contextProducts: ReadonlyMap<ContextMessageRef, readonly ProductId[]>;
 }>;
@@ -64,7 +67,7 @@ const textIdentification = (productId: ProductId): ProductIdentification => ({ m
 const identificationOf = (product: CheckProduct): ProductIdentification => product.identification ?? textIdentification(product.productId);
 const signalsOf = (said: Said, targetNamed: Named, over: Partial<CertaintySignals> = {}): CertaintySignals =>
   ({ quotesComplete: said.complete, targetNamed, variantChangeVerb: "not_applicable", candidates: "single", ...over });
-const checked = (said: Said, action: ResolvedChatAction, signals: CertaintySignals, over: Partial<Pick<CheckedAction, "doubt" | "urgent" | "blocked" | "risk">> = {}): CheckedAction =>
+const checked = (said: Said, action: ResolvedChatAction, signals: CertaintySignals, over: Partial<Pick<CheckedAction, "doubt" | "urgent" | "blocked" | "risk" | "asks">> = {}): CheckedAction =>
   ({ request: said.request.request, action, signals, doubt: null, urgent: null, blocked: null, ...over });
 const problem = (said: Said, outcome: ReportOutcome, problemKind: ProblemKind | null, question: SuggestedQuestion | null, named: Named = "context"): CheckedAction =>
   checked(said, report(outcome), signalsOf(said, named), { urgent: { problem: problemKind ?? "reader_doubt", question } });
@@ -96,13 +99,122 @@ export function checkRequests(read: readonly VerifiedRequest[], stageResolutions
   const aimedByCode = new Set(retargeted.flatMap((entry, index) => entry.request.target.kind === "photo_just_sent" && requests[index]?.request.target.kind !== "photo_just_sent" ? [entry.request.request] : []));
   const env: Env = { snapshot, resolutions, claims, added: new Set(retargeted.flatMap((entry) => addedProductsOf(entry, resolutions, snapshot))), contextual, retargeted: aimedByCode, unproven };
   const reading = photoReadingOf(folded, resolutions, snapshot);
-  const actions = (reading?.requests ?? folded).flatMap((entry) => {
+  const later = laterMessage(reading?.requests ?? folded, read, env);
+  const actions = later.requests.flatMap((entry) => {
     const directive = reading?.directives.get(entry.request.request);
     const checked = directive ? checkDirected(directive, env) : checkOne(entry, env);
     return checked.map((action) => withAbsorbed(directive?.made ? { ...action, photoChoice: directive.made } : action, absorbedBy.get(action.request)));
   });
+  actions.push(...later.actions);
   // A value no request could take is reported once, unless the message already reports a problem.
   return reading?.doubt && !actions.some(({ urgent }) => urgent !== null) ? [...actions, lostValue()] : actions;
+}
+
+/** Whether the buyer named a product in words. */
+const namesWords = (target: ExtractedRequest["target"]): boolean => target.kind === "named" || ((target.kind === "item" || target.kind === "pending") && target.named !== null);
+
+/** Whether the words of the request are the name of a product, which ends what had been refused. */
+const namesProductIn = (request: ExtractedRequest, env: Env): boolean => {
+  const resolution = resolutionOf(request, env);
+  return namesWords(request.target) && resolution?.kind === "chosen" && resolution.namesProduct !== false;
+};
+
+/** The kinds that would change a line or a pending on what a photo was about. */
+const afterPhotoKinds: ReadonlySet<ExtractedRequest["kind"]> = new Set(["add", "change_variant", "complete_pending", "change_quantity"]);
+
+type Later = Readonly<{ requests: readonly VerifiedRequest[]; actions: readonly CheckedAction[] }>;
+
+/**
+ * A text after a photo. The requests it cannot apply are answered here and leave the others to the usual checks: all of those that name no product after a
+ * photo that gave none, a value the product of the last photo does not have, and a product of an earlier photo the order already has.
+ */
+function laterMessage(requests: readonly VerifiedRequest[], read: readonly VerifiedRequest[], env: Env): Later {
+  const { snapshot } = env;
+  if (snapshot.messageKind !== "text") return { requests, actions: [] };
+  const originals = new Map(read.map(({ request }) => [request.request, request.target]));
+  const targetOf = (entry: VerifiedRequest) => originals.get(entry.request.request) ?? entry.request.target;
+  const lost = snapshot.previousWasPhoto === true && snapshot.lastPhoto.kind === "not_identified"
+    ? requests.filter((entry) => afterPhotoKinds.has(entry.request.kind) && !namesWords(targetOf(entry))) : [];
+  const [first, ...others] = lost;
+  const actions: CheckedAction[] = first ? [withAbsorbed(problem(first, { kind: "variant_only" }, "variant_only", null), others.length ? others.map(({ request }) => request.request) : undefined)] : [];
+  const rest = requests.filter((entry) => !lost.includes(entry));
+  const answered = new Set<VerifiedRequest>();
+  for (const entry of rest) {
+    const action = repeatsEarlierPhoto(entry, targetOf(entry), env) ?? refusedValue(entry, targetOf(entry), env);
+    if (!action) continue;
+    answered.add(entry);
+    actions.push(action);
+  }
+  return { requests: rest.filter((entry) => !answered.has(entry)), actions };
+}
+
+/** A product of an earlier photo that is already in the order, asked again without saying how many, adds nothing. */
+function repeatsEarlierPhoto(said: Said, target: ExtractedRequest["target"], env: Env): CheckedAction | null {
+  const { request } = said;
+  if (request.kind !== "add" || request.quantity !== null || target.kind !== "product") return null;
+  const found = env.snapshot.photo?.refs.get(target.ref);
+  if (!found || found.current) return null;
+  const has = env.snapshot.items.some((item) => {
+    const product = item.productId === found.productId ? productOfItem(item, env.snapshot) : undefined;
+    if (!product) return false;
+    const choices = choicesFor(request, product, env);
+    return !choices.some(({ name }) => name === "") && !conflictsWithKnown(item.variantAttributes, choices);
+  });
+  return has ? checked(said, report({ kind: "no_intent" }), signalsOf(said, "named")) : null;
+}
+
+/** The product a request with no name points at. */
+function unnamedTargetProducts(target: ExtractedRequest["target"], snapshot: CheckSnapshot): readonly ProductId[] {
+  const itemProduct = (ref: string) => itemOfRef(ref, snapshot)?.productId;
+  const pendingProducts = (find: (entry: CheckSnapshot["pendings"][number]) => boolean) => {
+    const entry = snapshot.pendings.find(find);
+    return entry ? productsOfPending(entry.pending) : [];
+  };
+  switch (target.kind) {
+    case "item": return [itemProduct(target.ref)].flatMap((id) => id ?? []);
+    case "pending": return pendingProducts((entry) => entry.ref === target.ref);
+    case "context": {
+      if (target.basis === "only_item") return [itemProduct(target.ref)].flatMap((id) => id ?? []);
+      return target.basis === "last_photo" && snapshot.lastPhoto.kind === "product" ? [snapshot.lastPhoto.productId] : [];
+    }
+    case "photo_just_sent": {
+      const left = snapshot.photoJustSent;
+      if (left?.kind === "pending") return pendingProducts((entry) => entry.pending.id === left.pendingId);
+      if (left?.kind === "item") return [snapshot.items.find((item) => item.variantId === left.variantId)?.productId].flatMap((id) => id ?? []);
+      return snapshot.lastPhoto.kind === "product" ? [snapshot.lastPhoto.productId] : [];
+    }
+    default: return [];
+  }
+}
+
+/**
+ * A value the last photo's product does not have, in a text that names no product: it changes no line. When the product has the option, the seller reads today's
+ * variant that is not sold; when it has none, a doubt, because the value may be another product's. The pending of the photo, if any, keeps it as refused.
+ */
+function refusedValue(said: Said, target: ExtractedRequest["target"], env: Env): CheckedAction | null {
+  const { request } = said;
+  const { snapshot } = env;
+  const { lastPhoto } = snapshot;
+  if (!snapshot.photo || lastPhoto.kind !== "product" || request.values.length === 0 || namesWords(target)) return null;
+  if (request.kind !== "add" && request.kind !== "change_variant" && request.kind !== "complete_pending") return null;
+  if (!unnamedTargetProducts(target, snapshot).includes(lastPhoto.productId)) return null;
+  const product = snapshot.products.find((candidate) => candidate.productId === lastPhoto.productId);
+  const resolution = resolutionOf(request, env);
+  if (!product || resolution?.kind !== "chosen" || resolution.productId !== product.productId) return null;
+  const lacked = (resolution.unmatched ?? []).filter(({ text }) => !soldAsWritten(product, text));
+  const missing = lacked.find(({ attribute }) => attribute !== undefined && attribute !== null);
+  const foreign = lacked.find((value) => (value.attribute === undefined || value.attribute === null) && !nameHolds(product, value.text));
+  if (!missing && !foreign) return null;
+  const pending = (target.kind === "pending" ? snapshot.pendings.find((entry) => entry.ref === target.ref)
+    : snapshot.pendings.find((entry) => productsOfPending(entry.pending).includes(product.productId)))?.pending;
+  const pendingId = pending?.id ?? null;
+  if (!missing) {
+    return checked(said, { kind: "refuse_value", pendingId, option: null, outcome: { kind: "reader_doubt", orderId: null } }, signalsOf(said, "context"),
+      { urgent: { problem: "reader_doubt", question: null } });
+  }
+  const urgent = variantProblem(product, "variant_not_available", {}, choicesFor(request, product, env), snapshot.language);
+  return checked(said, { kind: "refuse_value", pendingId, option: missing.attribute ?? null,
+    outcome: { kind: "variant_not_available", productId: product.productId, identification: identificationOf(product) } }, signalsOf(said, "context"), { urgent });
 }
 
 const referencesOf = (requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot) => (snapshot.photo
@@ -135,18 +247,55 @@ function checkDirected(directive: PhotoDirective, env: Env): readonly CheckedAct
     case "withhold": return [doubted(entry)];
     case "report": return directive.problem === "doubt" ? [doubted(entry)]
       : [checked(entry, unrecognized("photo", quantityOf(entry.request) ?? 1), signalsOf(entry, "photo_same_message"), { urgent: { problem: "not_identified", question: null } })];
-    case "not_available": {
-      const product = env.snapshot.products.find((candidate) => candidate.productId === directive.productId);
-      if (!product) return checkOne(entry, env);
-      const urgent = variantProblem(product, "variant_not_available", {}, choicesFor(entry.request, product, env), env.snapshot.language);
-      return [checked(entry, report({ kind: "variant_not_available", productId: product.productId, identification: identificationOf(product) }), signalsOf(entry, "photo_same_message"), { urgent })];
+    case "no_value": return [refusedOnPhoto(directive, { ...env, snapshot: showing(env.snapshot, [directive.productId]) })];
+    case "no_product": return [askedNotFound(directive, env)];
+    case "offer": {
+      const asked = offered(entry, { request: entry.request.request, kind: "between", productIds: directive.productIds }, quantityOf(entry.request) ?? 1, env.snapshot, 1);
+      return [asked.urgent?.question ? { ...asked, asks: asked.urgent.question } : asked];
     }
-    case "offer": return [offered(entry, { request: entry.request.request, kind: "between", productIds: directive.productIds }, quantityOf(entry.request) ?? 1, env.snapshot)];
     case "choose": {
       const resolutions = directive.resolution ? [...env.resolutions.filter(({ request }) => request !== entry.request.request), directive.resolution] : env.resolutions;
       return checkOne(entry, { ...env, resolutions, snapshot: showing(env.snapshot, directive.shown) });
     }
   }
+}
+
+/** The photo's product lacks a value of the request: it waits for one that is sold, keeping the rest of what was said. */
+function refusedOnPhoto(directive: Extract<PhotoDirective, { kind: "no_value" }>, env: Env): CheckedAction {
+  const { entry, refused, offered } = directive;
+  const { snapshot } = env;
+  const product = snapshot.products.find((candidate) => candidate.productId === directive.productId);
+  const quantity = quantityOf(entry.request);
+  if (!product || !product.sellable || quantity === null) return checkOne(entry, env)[0]!;
+  const identification = identificationOf(product);
+  const signals = signalsOf(entry, "photo_same_message");
+  const stated = entry.request.price ? statedOf(entry.request.price) : null;
+  const known = resolveVariant(product, {}, [...qrChoices(product).filter(({ name }) => !refused.includes(name)), ...directive.known]).known;
+  const question: SuggestedQuestion = { language: snapshot.language, kind: "variant_unavailable", product: product.name, asked: directive.asked, attribute: offered.attribute, values: questionValues(offered.values) };
+  const urgent: Urgent = { problem: "variant_not_available", question };
+  const fresh: ResolvedChatAction = { kind: "draft_pending", draft: { subject: { kind: "variant", productId: product.productId }, known, quantity,
+    price: stated ? pendingPriceOf(stated, quantity, product) : null, problem: "variant_not_available", identification, refusedOptions: refused, offered } };
+  const matched = matchPendings(product, directive.known, snapshot);
+  if (matched.kind === "several") return checked(entry, report({ kind: "variant_for_several_pendings", ...describePendings(matched.pendings) }), signals, { urgent: { problem: "variant_for_several_pendings", question: null } });
+  if (matched.kind === "none") return checked(entry, fresh, signals, { urgent, asks: question });
+  const advance: AdvanceRequest = { pendingId: matched.pending.id, mode: "total", product, productId: product.productId, identification, values: directive.known,
+    quantity: entry.request.quantity?.value ?? null, price: stated, refused, offered };
+  return checked(entry, { kind: "advance_pending", request: advance, otherwise: fresh }, signals, { urgent, asks: question });
+}
+
+/** No product of the model has the asked value: a choice between the ones there are, which only a value they sell or a product named completes. */
+function askedNotFound(directive: Extract<PhotoDirective, { kind: "no_product" }>, env: Env): CheckedAction {
+  const { entry } = directive;
+  const { snapshot } = env;
+  const [first] = directive.productIds.flatMap((productId) => snapshot.products.find((product) => product.productId === productId) ?? []);
+  const quantity = quantityOf(entry.request) ?? 1;
+  if (!first) return checkOne(entry, env)[0]!;
+  const stated = entry.request.price ? statedOf(entry.request.price) : null;
+  const question = whichProduct(directive.productIds, snapshot);
+  return checked(entry, { kind: "draft_pending", draft: { subject: { kind: "product", candidates: directive.productIds },
+    known: Object.fromEntries(directive.known.map(({ name, value }) => [name, value])), quantity, price: stated ? pendingPriceOf(stated, quantity, first) : null,
+    problem: "asked_variant_not_found", identification: null, refusedOptions: [null] } }, signalsOf(entry, "photo_same_message"),
+  { urgent: { problem: "asked_variant_not_found", question }, ...(question ? { asks: question } : {}) });
 }
 
 /** The action that folded other requests of the message answers for them: they are not lost. */
@@ -1043,20 +1192,22 @@ function checkShown(said: Said, env: Env, quantity: number): readonly CheckedAct
 }
 
 /** A doubtful pending between products, with the question of which one. */
-const offered = (said: Said, resolution: Extract<ProductResolution, { kind: "between" }>, quantity: number, snapshot: CheckSnapshot): CheckedAction =>
-  checked(said, doubtfulDraft(said.request, resolution, quantity, snapshot), signalsOf(said, "named", { candidates: "several" }),
+const offered = (said: Said, resolution: Extract<ProductResolution, { kind: "between" }>, quantity: number, snapshot: CheckSnapshot, fewest = 2): CheckedAction =>
+  checked(said, doubtfulDraft(said.request, resolution, quantity, snapshot, fewest), signalsOf(said, "named", { candidates: "several" }),
     { doubt: { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null }, urgent: { problem: "not_clear", question: whichProduct(resolution.productIds, snapshot) } });
 
 const whichProduct = (productIds: readonly ProductId[], snapshot: CheckSnapshot): SuggestedQuestion | null => {
   const products = productIds.flatMap((productId) => snapshot.products.find((product) => product.productId === productId)?.name ?? []);
-  return products.length >= 2 && products.length <= maxPendingCandidates ? { language: snapshot.language, kind: "which_product", products } : null;
+  const [only, ...more] = products;
+  if (only === undefined || products.length > maxPendingCandidates) return null;
+  return more.length === 0 ? { language: snapshot.language, kind: "want_product", product: only } : { language: snapshot.language, kind: "which_product", products };
 };
 
 /** Two to four candidates the resolution could not tell apart; only the values every candidate offers are kept. */
-function doubtfulDraft(request: ExtractedRequest, resolution: Extract<ProductResolution, { kind: "between" }>, quantity: number, snapshot: CheckSnapshot): ResolvedChatAction {
+function doubtfulDraft(request: ExtractedRequest, resolution: Extract<ProductResolution, { kind: "between" }>, quantity: number, snapshot: CheckSnapshot, fewest: number): ResolvedChatAction {
   const products = resolution.productIds.flatMap((productId) => snapshot.products.find((product) => product.productId === productId) ?? []).slice(0, maxPendingCandidates);
   const [first] = products;
-  if (!first || products.length < 2) return unrecognized("text", quantity);
+  if (!first || products.length < fewest) return unrecognized("text", quantity);
   const offered = (product: CheckProduct, choice: AttributeChoice) => product.attributes.find((attribute) => normalizeValue(attribute.name) === normalizeValue(choice.name))
     ?.values.find((value) => normalizeValue(value) === normalizeValue(choice.value));
   const known: Record<string, string> = {};
@@ -1065,7 +1216,7 @@ function doubtfulDraft(request: ExtractedRequest, resolution: Extract<ProductRes
     const value = offered(first, choice);
     if (attribute && value !== undefined && products.every((product) => offered(product, choice) !== undefined)) known[attribute.name] = value;
   }
-  const candidates = products.map((product) => product.productId) as unknown as readonly [ProductId, ProductId, ...ProductId[]];
+  const candidates = products.map((product) => product.productId) as unknown as readonly [ProductId, ...ProductId[]];
   const stated = request.price ? statedOf(request.price) : null;
   return { kind: "draft_pending", draft: { subject: { kind: "product", candidates }, known, quantity, price: stated ? pendingPriceOf(stated, quantity, first) : null, problem: "not_clear", identification: null } };
 }
@@ -1094,7 +1245,7 @@ function withChoices(said: Said, env: Env, product: CheckProduct, choices: reado
   if (matched.kind === "none") return checked(said, fresh, signals, { doubt, urgent });
   const shared = (env.claims.get(matched.pending.id) ?? 0) > 1;
   const advance: AdvanceRequest = { pendingId: matched.pending.id, mode: shared ? "assign" : "total", product, productId: product.productId, identification, values: choices,
-    quantity: shared ? quantity : request.quantity?.value ?? null, price: stated };
+    quantity: shared ? quantity : request.quantity?.value ?? null, price: stated, ...(matched.pending.refusedOptions && namesProductIn(request, env) ? { namesProduct: true } : {}) };
   return checked(said, { kind: "advance_pending", request: advance, otherwise: fresh }, signals, { doubt, urgent });
 }
 
@@ -1148,10 +1299,11 @@ function checkComplete(said: Said, env: Env, targetNamed: Named = "named"): Chec
   // A doubtful pending is narrowed by the candidate the resolution chose, or by the only candidate that sells the values.
   const chosen = resolution?.kind === "chosen" ? present.filter((candidate) => candidate.productId === resolution.productId) : [];
   const selling = present.filter((candidate) => acceptsValues(pending, candidate, choicesFor(request, candidate, env)));
-  const byValues = chosen.length !== 1 && request.values.length > 0 && selling.length === 1 && present.length > 1;
+  // A pending with a refused value is never narrowed by what it already knows: the product is named or the seller chooses.
+  const byValues = !pending.refusedOptions && chosen.length !== 1 && request.values.length > 0 && selling.length === 1 && present.length > 1;
   const narrowed = chosen.length === 1 ? chosen : byValues ? selling : present;
   const [product, ...rest] = narrowed;
-  if (rest.length > 0) return problem(said, { kind: "variant_only" }, "variant_only", null, "named");
+  if (rest.length > 0 && !pending.refusedOptions) return problem(said, { kind: "variant_only" }, "variant_only", null, "named");
   const competing = target.kind === "pending" && target.named === null && request.values.length > 0 ? snapshot.pendings.map((entry) => entry.pending).filter((other) => other.id !== pending.id
     && productsOf(other, snapshot).some((candidate) => acceptsValues(other, candidate, choicesFor(request, candidate, env)))) : [];
   // Several pendings take the values and the message does not say which (nor asks for each): the seller is asked.
@@ -1159,11 +1311,15 @@ function checkComplete(said: Said, env: Env, targetNamed: Named = "named"): Chec
     return checked(said, report({ kind: "variant_for_several_pendings", ...describePendings([pending, ...competing]) }), signals, { urgent: { problem: "variant_for_several_pendings", question: null } });
   }
   const productId = product?.productId ?? (subject.kind === "variant" ? subject.productId : subject.candidates[0]);
-  const values = product ? choicesFor(request, product, env) : [];
+  const soldByAll = ({ name, value }: AttributeChoice) => present.every((candidate) => candidate.attributes.some((attribute) =>
+    normalizeValue(attribute.name) === normalizeValue(name) && attribute.values.some((offered) => normalizeValue(offered) === normalizeValue(value))));
+  // A choice between several products keeps only the values all of them sell.
+  const values = !product ? [] : rest.length > 0 ? choicesFor(request, product, env).filter(soldByAll) : choicesFor(request, product, env);
   if (hasConflict(values)) return problem(said, { kind: "variant_only" }, "variant_only", null, "named");
   const shared = (env.claims.get(pending.id) ?? 0) > 1;
   const advance: AdvanceRequest = { pendingId: pending.id, mode: "assign", product: product ?? null, productId, identification: product ? identificationOf(product) : textIdentification(productId),
-    values, quantity: shared ? request.quantity?.value ?? 1 : request.quantity?.value ?? null, price: request.price ? statedOf(request.price) : null };
+    values, quantity: shared ? request.quantity?.value ?? 1 : request.quantity?.value ?? null, price: request.price ? statedOf(request.price) : null,
+    ...(pending.refusedOptions && namesProductIn(request, env) ? { namesProduct: true } : {}) };
   // The product was inferred from the values the buyer gave, not named: «Con duda».
   const doubt: DoubtReason | null = request.quantity ? { kind: "quantity_set", quantity: request.quantity.value as PositiveInteger }
     : byValues ? { kind: "added_by_reference", quantity: pending.quantity, quote: null } : null;

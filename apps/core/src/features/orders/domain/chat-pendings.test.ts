@@ -37,7 +37,7 @@ describe("chatPendingsSchema", () => {
 
   test.each([
     ["more than ten pendings", { pendings: Array.from({ length: 11 }, (_, n) => ({ ...variantPending, id: id(100 + n), requestId: id(100 + n) })), readyRemembered: false }],
-    ["a doubtful pending with a single candidate", { pendings: [{ ...variantPending, subject: { kind: "product", candidates: [id(5)] } }], readyRemembered: false }],
+    ["a doubtful pending without candidates", { pendings: [{ ...variantPending, subject: { kind: "product", candidates: [] } }], readyRemembered: false }],
     ["a doubtful pending with more than four candidates", { pendings: [{ ...variantPending, subject: { kind: "product", candidates: [5, 6, 7, 8, 9].map(id) } }], readyRemembered: false }],
     ["a zero quantity", { pendings: [{ ...variantPending, quantity: 0 }], readyRemembered: false }],
     ["a fractional quantity", { pendings: [{ ...variantPending, quantity: 1.5 }], readyRemembered: false }],

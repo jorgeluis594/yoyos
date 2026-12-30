@@ -15,7 +15,8 @@ type Texts = Readonly<{
   notRecognized: (source: "photo" | "text") => Text;
   notClear: (names: readonly string[], more: number) => Text;
   variantMissing: (name: string | null, attributes: readonly string[]) => Text;
-  variantNotAvailable: (name: string | null) => Text;
+  variantNotAvailable: (name: string | null, offered: readonly string[]) => Text;
+  askedVariantNotFound: (names: readonly string[]) => Text;
   quantityAboveLimit: (name: string | null) => Text;
   unclearItem: (orderNumber: number | null) => Text;
   unnamedAdd: Text;
@@ -46,7 +47,8 @@ const es: Texts = {
     : "Un cliente pidió un producto que no encontramos en tu catálogo. Revisa el chat." }),
   notClear: (names, more) => ({ title: "Producto no claro", body: `Un cliente pidió un producto que coincide con varios de tu catálogo${names.length ? `: ${names.join(", ")}${more ? ` y ${more} más` : ""}` : ""}. Revisa el chat.` }),
   variantMissing: (name, attributes) => ({ title: "Falta la variante", body: `Un cliente pidió ${name ?? "un producto"} pero no dijo qué ${attributes.length ? attributes.join(" o ") : "variante"}. Revisa el chat.` }),
-  variantNotAvailable: (name) => ({ title: "Variante no disponible", body: `Un cliente pidió una variante de ${name ?? "un producto"} que no existe o no está a la venta. Revisa el chat.` }),
+  variantNotAvailable: (name, offered) => ({ title: "Variante no disponible", body: `Un cliente pidió una variante de ${name ?? "un producto"} que no existe o no está a la venta.${offered.length ? ` Solo se vende en ${joinList(offered, " y ")}.` : ""} Revisa el chat.` }),
+  askedVariantNotFound: (names) => ({ title: "Variante no disponible", body: `Un cliente pidió una variante que no encontramos.${names.length ? ` De ese modelo hay: ${joinList(names, " y ")}.` : ""} Revisa el chat.` }),
   quantityAboveLimit: (name) => ({ title: "Revisa el chat", body: `Un cliente pidió más de ${maxQuantity} unidades de ${name ?? "un producto"}. No se agregaron.` }),
   unclearItem: (number) => ({ title: "Revisa el chat", body: number === null
     ? "Un cliente pidió quitar o cambiar un producto, pero no tiene un pedido abierto."
@@ -87,7 +89,8 @@ const pt: Texts = {
     : "Um cliente pediu um produto que não encontramos no seu catálogo. Veja o chat." }),
   notClear: (names, more) => ({ title: "Produto não claro", body: `Um cliente pediu um produto que corresponde a vários do seu catálogo${names.length ? `: ${names.join(", ")}${more ? ` e mais ${more}` : ""}` : ""}. Veja o chat.` }),
   variantMissing: (name, attributes) => ({ title: "Falta a variante", body: `Um cliente pediu ${name ?? "um produto"} mas não disse qual ${attributes.length ? attributes.join(" ou ") : "variante"}. Veja o chat.` }),
-  variantNotAvailable: (name) => ({ title: "Variante indisponível", body: `Um cliente pediu uma variante de ${name ?? "um produto"} que não existe ou não está à venda. Veja o chat.` }),
+  variantNotAvailable: (name, offered) => ({ title: "Variante indisponível", body: `Um cliente pediu uma variante de ${name ?? "um produto"} que não existe ou não está à venda.${offered.length ? ` Só é vendido em ${joinList(offered, " e ")}.` : ""} Veja o chat.` }),
+  askedVariantNotFound: (names) => ({ title: "Variante indisponível", body: `Um cliente pediu uma variante que não encontramos.${names.length ? ` Desse modelo há: ${joinList(names, " e ")}.` : ""} Veja o chat.` }),
   quantityAboveLimit: (name) => ({ title: "Veja o chat", body: `Um cliente pediu mais de ${maxQuantity} unidades de ${name ?? "um produto"}. Nenhuma foi adicionada.` }),
   unclearItem: (number) => ({ title: "Veja o chat", body: number === null
     ? "Um cliente pediu para remover ou alterar um produto, mas não tem um pedido aberto."
@@ -154,7 +157,8 @@ function textOf(notice: SellerNotice, texts: Texts, { names }: NoticeContext): T
       return texts.notClear(named.slice(0, maxNamedProducts), Math.max(0, named.length - maxNamedProducts));
     }
     case "variant_missing": return texts.variantMissing(productName(notice.productId), product(notice.productId)?.attributeNames ?? []);
-    case "variant_not_available": return texts.variantNotAvailable(productName(notice.productId));
+    case "variant_not_available": return texts.variantNotAvailable(productName(notice.productId), notice.offered?.values ?? []);
+    case "asked_variant_not_found": return texts.askedVariantNotFound(namesOf(notice.productIds));
     case "quantity_above_limit": return texts.quantityAboveLimit(productName(notice.productId));
     case "unclear_item": return texts.unclearItem(orderNumber(notice.orderId));
     case "unnamed_add": return texts.unnamedAdd;

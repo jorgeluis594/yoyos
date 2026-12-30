@@ -90,7 +90,10 @@ export function decideChanges(checks: readonly CheckedAction[], confirming: read
       const pendingId = pendingOf(checked.action);
       if (pendingId) pendingDoubts.set(pendingId, decision);
     }
-    if (decision.kind !== "urgent") return checked.action;
+    if (decision.kind !== "urgent") {
+      if (checked.asks) questions.push(checked.asks);
+      return checked.action;
+    }
     if (decision.question) questions.push(decision.question);
     return reportFor(checked);
   });

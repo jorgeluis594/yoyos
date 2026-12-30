@@ -1,7 +1,7 @@
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder } from "@core/src/features/orders/domain/chat-message-outcome";
+import type { ChatMessageOutcome, ChatMessageOutcomes, OfferedOption, PaymentOrder } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 
 /**
@@ -9,7 +9,7 @@ import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggest
  * `variant_for_several_pendings`, `ready_with_pendings`, `payment_request`, `order_changed_after_link`). Evals name the expected notice with these kinds.
  */
 export const sellerNoticeKinds = [
-  "not_identified", "not_clear", "variant_missing", "variant_not_available", "quantity_above_limit", "unclear_item", "unnamed_add", "variant_only",
+  "not_identified", "not_clear", "variant_missing", "variant_not_available", "asked_variant_not_found", "quantity_above_limit", "unclear_item", "unnamed_add", "variant_only",
   "image_with_request", "no_open_order", "failed", "order_closed", "several_problems", "only_item_kept", "ready", "new_order",
   "not_applied", "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "payment_request", "order_changed_after_link",
 ] as const;
@@ -23,8 +23,9 @@ type NewOrderNote = Readonly<{ newOrderId: OrderId | null }>;
 export type NoticeSuffixes = Readonly<{ changedAfterLink?: true; question?: SuggestedQuestion }>;
 type ProblemNotice =
   | Readonly<{ kind: "not_identified"; source: "photo" | "text" }>
-  | Readonly<{ kind: "not_clear"; productIds: readonly ProductId[] }>
-  | Readonly<{ kind: "variant_missing" | "variant_not_available" | "quantity_above_limit"; productId: ProductId }>
+  | Readonly<{ kind: "not_clear" | "asked_variant_not_found"; productIds: readonly ProductId[] }>
+  | Readonly<{ kind: "variant_missing" | "quantity_above_limit"; productId: ProductId }>
+  | Readonly<{ kind: "variant_not_available"; productId: ProductId; offered?: OfferedOption }>
   | Readonly<{ kind: "unclear_item"; orderId: OrderId | null; namedItem: boolean; namedProductId: ProductId | null }>
   | Readonly<{ kind: "unnamed_add" | "variant_only" | "image_with_request" | "no_open_order" | "failed" }>
   | Readonly<{ kind: "order_closed"; orderId: OrderId }>
@@ -59,7 +60,9 @@ function problemOf(outcome: ChatMessageOutcome): ProblemNotice | null {
   switch (outcome.kind) {
     case "not_identified": return outcome.silent ? null : { kind: "not_identified", source: outcome.source };
     case "not_clear": return outcome.silent ? null : { kind: "not_clear", productIds: outcome.productIds };
-    case "variant_missing": case "variant_not_available": case "quantity_above_limit": return { kind: outcome.kind, productId: outcome.productId };
+    case "variant_missing": case "quantity_above_limit": return { kind: outcome.kind, productId: outcome.productId };
+    case "variant_not_available": return { kind: outcome.kind, productId: outcome.productId, ...(outcome.offered ? { offered: outcome.offered } : {}) };
+    case "asked_variant_not_found": return { kind: outcome.kind, productIds: outcome.productIds };
     case "unclear_item": return { kind: "unclear_item", orderId: outcome.orderId, namedItem: outcome.namedItem, namedProductId: outcome.namedProductId };
     case "unnamed_add": case "variant_only": case "image_with_request": case "no_open_order": return { kind: outcome.kind };
     case "order_closed": return { kind: "order_closed", orderId: outcome.orderId };

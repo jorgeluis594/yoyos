@@ -1,4 +1,7 @@
-import { assignAskedValues, choosePhotoProduct, comparableValue, has, nameHolds, soldAsWritten, valueState,
+import type { OfferedOption } from "@core/src/features/orders/domain/chat-message-outcome";
+import type { RefusedOptions } from "@core/src/features/orders/domain/chat-pendings";
+import type { AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
+import { assignAskedValues, choosePhotoProduct, comparableValue, has, isOpen, nameHolds, soldAsWritten, valueState,
   type PhotoProductChoice, type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ExtractedRequest, ExtractedValue, ProductRef, ProductResolution, RequestRef, ResolvedValue, UnmatchedValue } from "@core/src/features/orders/domain/reader/readings";
@@ -31,8 +34,11 @@ export type PhotoDirective = Readonly<{ made?: PhotoChoiceMade }> & (
   | Readonly<{ kind: "choose"; entry: VerifiedRequest; shown: readonly ProductId[]; resolution: ProductResolution | null }>
   | Readonly<{ kind: "report"; entry: VerifiedRequest; problem: "not_identified" | "doubt" }>
   /** The seller chooses between these products. */
-  | Readonly<{ kind: "offer"; entry: VerifiedRequest; productIds: readonly [ProductId, ProductId, ...ProductId[]] }>
-  | Readonly<{ kind: "not_available"; entry: VerifiedRequest; productId: ProductId }>
+  | Readonly<{ kind: "offer"; entry: VerifiedRequest; productIds: readonly [ProductId, ...ProductId[]] }>
+  /** The product has the option of a value, or has no option for it at all, and no other product answers: it waits for a value that is sold. */
+  | Readonly<{ kind: "no_value"; entry: VerifiedRequest; productId: ProductId; known: readonly AttributeChoice[]; refused: RefusedOptions; offered: OfferedOption; asked: string }>
+  /** No product of the model has the value: the seller sees which ones there are. `known` are the values every one of them offers. */
+  | Readonly<{ kind: "no_product"; entry: VerifiedRequest; productIds: readonly [ProductId, ...ProductId[]]; known: readonly AttributeChoice[] }>
   | Readonly<{ kind: "withhold"; entry: VerifiedRequest }>);
 
 export type PhotoReading = Readonly<{
@@ -204,10 +210,10 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       return { kind: "choose", entry: { ...entry, request: { ...request, target: { kind: "photo_same_message" } } }, shown: [pointed], resolution: own ?? null };
     }
     const report = (problem: "not_identified" | "doubt"): PhotoDirective => ({ kind: "report", entry, problem });
-    // One product alone cannot be offered until the seller has a card for it: it is today's product not recognized.
-    const several = (productIds: readonly ProductId[]): PhotoDirective => (productIds.length > 1
-      ? { kind: "offer", entry, productIds: productIds as readonly [ProductId, ProductId, ...ProductId[]] }
-      : report("not_identified"));
+    const several = (productIds: readonly ProductId[]): PhotoDirective => {
+      const [first, ...rest] = productIds;
+      return first === undefined ? report("not_identified") : { kind: "offer", entry, productIds: [first, ...rest] };
+    };
     if (named && values.length === 0) return several([...shownIds, named]);
     // A reference to a same-model product that lacks a value is between it and the photo's.
     const referenced = target.kind === "product" ? sameModels.find((same) => same.product.productId === named) : undefined;
@@ -225,11 +231,29 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       case "photo_product": return shown && (values.length > 0 || target.kind === "product") ? chosen(shown, true) : null;
       case "same_model": { const product = productOf(choice.productId); return product ? chosen(product, false) : report("not_identified"); }
       case "unclear": return several(choice.productIds);
-      // Until the notice of a value that does not exist, both read as today's variant that is not sold, on the photo's product.
-      case "no_value": case "no_product": return shown ? { kind: "not_available", entry, productId: shown.productId } : report("not_identified");
+      case "no_value": return shown ? noValue(shown, choice) : report("not_identified");
+      case "no_product": return { kind: "no_product", entry, productIds: choice.productIds, known: offeredByAll(choice.productIds) };
       case "not_identified": return shown ? null : report("not_identified");
       case "unread": return report("doubt");
     }
+    }
+    function noValue(product: ProductForReading, found: Extract<PhotoProductChoice, { kind: "no_value" }>): PhotoDirective {
+      const lacked = values.filter((value) => isOpen(value, true)).map((value) => (value.state.kind === "missing" ? value.state.attribute : null));
+      const [first = found.attribute, ...rest] = [...new Set(lacked)];
+      return { kind: "no_value", entry, productId: product.productId, known: soldOn(), refused: [first, ...rest], offered: { attribute: found.attribute, values: found.offered }, asked: found.asked };
+    }
+    /** The values of the request that the photo's product sells. */
+    function soldOn(): readonly AttributeChoice[] {
+      return values.flatMap(({ state }) => (state.kind === "sold" ? [{ name: state.attribute, value: state.value }] : []));
+    }
+    /** The values every one of the products sells, as the first of them writes them. */
+    function offeredByAll(productIds: readonly ProductId[]): readonly AttributeChoice[] {
+      const found = productIds.flatMap((id) => productOf(id) ?? []);
+      return values.flatMap(({ text, state }) => {
+        const sold = found.map((product) => (product.productId === shown?.productId && state.kind === "sold" ? state : soldAsWritten(product, text)));
+        const [first] = sold;
+        return first && sold.every((one) => one !== null) ? [{ name: first.attribute, value: first.value }] : [];
+      });
     }
   };
   const directives = new Map<RequestRef, PhotoDirective>();

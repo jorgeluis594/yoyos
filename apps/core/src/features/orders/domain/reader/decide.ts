@@ -20,6 +20,8 @@ export type CheckedAction = Readonly<{
   risk?: ChangeRisk;
   /** The refs of requests of the message this action legitimately absorbed (folded into it): they are answered, not lost. */
   absorbed?: readonly RequestRef[];
+  /** A question the notice carries whatever the decision: a pending alone asks nothing. */
+  asks?: SuggestedQuestion;
   /** Set when the request's product was decided from the photo's search. */
   photoChoice?: PhotoChoiceMade;
 }>;
@@ -58,6 +60,7 @@ function signatureOf(action: ResolvedChatAction): string {
     case "draft_pending": return JSON.stringify([action.kind, action.draft.subject, action.draft.quantity, action.draft.known]);
     case "advance_pending": return JSON.stringify([action.kind, action.request.pendingId, action.request.mode, action.request.quantity, action.request.values]);
     case "decline_pending": return JSON.stringify([action.kind, action.pendingId]);
+    case "refuse_value": return JSON.stringify([action.kind, action.pendingId, action.option]);
     case "caption_doubt": return JSON.stringify([action.kind, action.productId]);
     case "resolve_pending": return JSON.stringify([action.kind, action.pendingId, action.item.variantId, action.quantity]);
     case "ready": return action.kind;
@@ -78,6 +81,7 @@ export function decideChange(checked: CheckedAction, risk: ChangeRisk, agreement
   const { action, signals } = checked;
   if (action.kind === "report") return reportDecision(checked);
   if (action.kind === "ready") return { kind: "applied" };
+  if (action.kind === "refuse_value") return { kind: "urgent", ...(checked.urgent ?? { problem: "reader_doubt", question: null }) };
   if (action.kind === "caption_doubt") return { kind: "silent" };
   if (action.kind === "draft_pending") return { kind: "pending" };
   if (action.kind === "change_unfound_item" && !checked.blocked) return { kind: "urgent", ...(checked.urgent ?? { problem: "unclear_item", question: null }) };
