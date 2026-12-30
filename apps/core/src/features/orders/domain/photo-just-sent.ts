@@ -17,7 +17,8 @@ function leftBy(product: ProductId, applied: Left): PhotoLeft | null {
     const item = applied.target.order.items.find(({ variantId }) => variantId === added.variantId);
     return item ? { kind: "item", orderId: applied.target.order.id, variantId: item.variantId, quantity: item.quantity as PositiveInteger } : null;
   }
-  const isProductPending = (pending: StoredChatPending) => pending.subject.kind === "variant" && pending.subject.productId === product;
+  const isProductPending = (pending: StoredChatPending) => pending.subject.kind === "variant" ? pending.subject.productId === product
+    : pending.subject.kind === "product" && pending.subject.candidates.includes(product);
   for (const outcome of applied.outcomes) {
     const ids = outcome.kind === "pending_created" || outcome.kind === "pending_updated" ? [outcome.pendingId] : outcome.kind === "pending_split" ? [outcome.pendingId, outcome.newPendingId] : [];
     const pending = recognizedPendings(applied.pendings.pendings).find((candidate) => ids.includes(candidate.id) && isProductPending(candidate));

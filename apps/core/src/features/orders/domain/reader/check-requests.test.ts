@@ -823,16 +823,18 @@ describe("checkRequests: requests of one message about the same thing", () => {
     }
   });
 
+  const unknownVariant = shown.map((product) => ({ ...product, shownVariantId: null }));
+
   test("leaves a caption quantity as read, never an add, when the order has several lines of the shown product", () => {
     const amount = request({ request: ref("R1"), kind: "change_quantity", target: { kind: "photo_same_message" }, quantity: quantity(3, "set") });
-    const checked = checkRequests([amount], [], photo({ items: [trucker, item("I3", "gorra", { Color: "Rojo" })] }));
+    const checked = checkRequests([amount], [], photo({ products: unknownVariant, items: [trucker, item("I3", "gorra", { Color: "Rojo" })] }));
     expect(checked.map((entry) => entry.action.kind)).not.toContain("add");
     expect(decision(only(checked), "agree")).toMatchObject({ kind: "urgent" });
   });
 
   test("notes a caption price on the single line of the shown product instead of adding a unit", () => {
     const price = request({ request: ref("R1"), kind: "mention_price", target: { kind: "photo_same_message" }, price: { amount: 35, currency: "order", basis: "unit", quote: say("a 35") } });
-    const checked = checkRequests([price], [], photo({ items: [trucker] }));
+    const checked = checkRequests([price], [], photo({ items: [item("I1", "gorra", { Color: "Rojo" })] }));
     expect(checked.map((entry) => entry.action.kind)).toEqual(["set_mentioned_price"]);
     expect(decision(only(checked), "agree")).toEqual({ kind: "doubtful", reason: { kind: "price_noted", amount: 35, units: 1 } });
   });
@@ -899,8 +901,19 @@ describe("checkRequests: requests of one message about the same thing", () => {
 
   test("applies a caption quantity aimed at the photo to the single line of the shown product", () => {
     const amount = request({ kind: "change_quantity", target: { kind: "photo_same_message" }, quantity: quantity(3, "set") });
-    const checked = only(checkRequests([amount], [], photo({ items: [trucker, polera] })));
-    expect(checked.action).toMatchObject({ kind: "set_quantity", target: { variantId: trucker.variantId }, quantity: 3 });
+    const line = item("I1", "gorra", { Color: "Rojo" });
+    const checked = only(checkRequests([amount], [], photo({ items: [line, polera] })));
+    expect(checked.action).toMatchObject({ kind: "set_quantity", target: { variantId: line.variantId }, quantity: 3 });
+  });
+
+  test("never changes a line of another variant than the one the photo shows", () => {
+    const amount = request({ kind: "change_quantity", target: { kind: "photo_same_message" }, quantity: quantity(3, "set") });
+    const checked = only(checkRequests([amount], [], photo({ items: [trucker] })));
+    expect(checked.action).toMatchObject({ kind: "add", quantity: 3, item: { variantId: variantOf("gorra", { Color: "Rojo" }).variantId } });
+    const removed = only(checkRequests([request({ kind: "remove", target: { kind: "named", words: say("la gorra") } })], [chosen("gorra", [])], photo({ items: [trucker] })));
+    expect(removed.action).toMatchObject({ kind: "change_unfound_item" });
+    const changed = only(checkRequests([request({ kind: "change_variant", target: { kind: "item", ref: "I1" as ItemRef, named: say("la gorra") }, values: [value("negro")] })], [chosen("gorra", [{ attribute: "Color", value: "Negro" }])], photo({ items: [trucker] })));
+    expect(changed.action.kind).not.toBe("change_variant");
   });
 
   test("never adds the photo twice when a quantity names another line of the order without naming it", () => {

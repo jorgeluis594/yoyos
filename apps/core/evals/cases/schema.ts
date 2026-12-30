@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assertKnownProducts, committedCatalog, isPartOfAVariant, variantOfCatalog, type EvalCatalog } from "@core/evals/fixtures/catalog";
+import { assertKnownProducts, committedCatalog, variantsCatalog, isPartOfAVariant, variantOfCatalog, type EvalCatalog } from "@core/evals/fixtures/catalog";
 import { sellerNoticeKinds } from "@core/src/features/orders/domain/seller-notice";
 import { maxChatPendings, maxPendingCandidates } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -19,7 +19,7 @@ export type EvalPass = (typeof passes)[number];
 /** Outcome kinds of `orders/domain/chat-message-outcome.ts`. */
 export const outcomeKinds = ["added", "removed", "quantity_lowered", "quantity_changed", "variant_changed", "mentioned_price_set", "ready", "only_item_kept",
   "order_closed", "no_intent", "not_sales", "variant_only", "unnamed_add", "image_with_request", "no_open_order", "not_identified", "not_clear",
-  "variant_missing", "variant_not_available", "quantity_above_limit", "unclear_item", "new_order_after_closed", "failed",
+  "variant_missing", "variant_not_available", "asked_variant_not_found", "quantity_above_limit", "unclear_item", "new_order_after_closed", "failed",
   "pending_created", "pending_updated", "pending_completed", "pending_split", "pending_ended", "reader_doubt", "request_not_allowed", "invalid_action",
   "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "caption_not_applied", "payment_requested", "changed_after_link", "questions"] as const;
 export type OutcomeKind = (typeof outcomeKinds)[number];
@@ -41,6 +41,8 @@ const caseBase = {
   tags: z.array(z.string()).default([]),
   /** The base case a generated paraphrase rewrites. */
   paraphraseOf: z.string().optional(),
+  /** `variants`: the case runs in the second eval company (fixtures/catalog.ts `variantsCatalog`); absent, in the run's catalog. */
+  catalog: z.literal("variants").optional(),
 };
 const base = {
   ...caseBase,
@@ -266,8 +268,11 @@ export function parseCases(input: readonly EvalCaseInput[], catalog: EvalCatalog
     if (seen.has(id)) throw new Error(`Duplicated eval case id ${id}`);
     seen.add(id);
   }
-  assertKnownProducts(catalog, cases.flatMap(productsOf));
-  for (const testCase of cases) assertKnownStart(catalog, testCase);
+  for (const testCase of cases) {
+    const loaded = testCase.catalog === "variants" ? variantsCatalog : catalog;
+    assertKnownProducts(loaded, productsOf(testCase));
+    assertKnownStart(loaded, testCase);
+  }
   return cases;
 }
 

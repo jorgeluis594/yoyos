@@ -152,10 +152,11 @@ const lineOf = (line: Readonly<{ product: string | null; variant: Readonly<Recor
   ({ product: line.product ?? "unknown", variant: line.variant, quantity: line.quantity });
 
 export function runMessageCase(context: RunCaseContext, testCase: MessageCase, repeat: number): Promise<CaseRecord> {
+  const scope = testCase.catalog ?? context.scope;
   return record(context, testCase, repeat, async () => {
-    const applied = await context.path.applyMessage(testCase.input, testCase.pass === "interpretation" ? "fixed" : "real", context.scope);
+    const applied = await context.path.applyMessage(testCase.input, testCase.pass === "interpretation" ? "fixed" : "real", scope);
     const actual = messageActualOf(applied);
-    const scored = scoreMessage(actual, testCase.expected, testCase.input.order, context.scope);
+    const scored = scoreMessage(actual, testCase.expected, testCase.input.order, scope);
     const trace = observedTrace();
     const facts = stageFactsOf(applied, trace, actual, scored, testCase.expected[scored.expectationIndex]!, testCase.input.order);
     const reading = readingOf(trace);
@@ -225,7 +226,8 @@ export function conversationRecordsOf(testCase: ConversationCase, repeat: number
 
 /** Runs a conversation and leaves its records (`conversationRecordsOf`). */
 export async function runConversationCase(context: RunCaseContext, testCase: ConversationCase, repeat: number): Promise<readonly CaseRecord[]> {
-  const records = conversationRecordsOf(testCase, repeat, await context.path.applyConversation(testCase.steps, context.scope, testCase), context.scope);
+  const scope = testCase.catalog ?? context.scope;
+  const records = conversationRecordsOf(testCase, repeat, await context.path.applyConversation(testCase.steps, scope, testCase), scope);
   for (const entry of records) await appendRecord(context.runId, entry);
   return records;
 }

@@ -79,6 +79,7 @@ function touchedBy(action: ResolvedChatAction, productOfVariant: ReadonlyMap<Var
       return "productId" in outcome && outcome.productId ? [outcome.productId] : null;
     }
     case "caption_doubt": return [action.productId];
+    case "refuse_value": return action.outcome.kind === "variant_not_available" ? [action.outcome.productId] : null;
     case "change_pending_quantity": case "decline_pending": case "ready": return null;
   }
 }

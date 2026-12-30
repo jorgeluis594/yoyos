@@ -383,6 +383,41 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(h.store.pendings.pendings[0]!.subject).toEqual({ kind: "product", candidates: [productPolo, productCap] });
   });
 
+  const notProduct = (otherMatter = false): Identified => ({ kind: "not_product", search: { ...emptyPhotoSearch("not_product"), otherMatter } }) as Identified;
+  const about = (kind: "no_intent" | "not_sales" | "unsure", possiblePurchase: boolean) => ({ intent: (kind === "no_intent"
+    ? { kind, reason: "question", language: "es", addresses: [], possiblePurchase } : { kind, language: "es", addresses: [], possiblePurchase }) as IntentReading });
+
+  test("a possible purchase next to a photo that is not a product notifies, also after another matter", async () => {
+    for (const script of [about("no_intent", true), about("unsure", true)]) {
+      const h = harness({ message: photoMessage({ caption: "¿cuánto está?" }), identification: notProduct(), script });
+
+      expect(await succeeded(h.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "image_with_request" }] });
+      expect(h.stageLog).toEqual(["intent:primary"]);
+    }
+  });
+
+  test("a receipt with a payment report stays silent", async () => {
+    const h = harness({ message: photoMessage({ caption: "ya te pagué" }), identification: notProduct(true), script: about("no_intent", false) });
+
+    expect(await succeeded(h.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "no_intent" }] });
+    const chat = harness({ message: photoMessage({ caption: "mira" }), identification: notProduct(true), script: about("not_sales", false) });
+    expect(await succeeded(chat.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_sales" }] });
+  });
+
+  test("a store without photo search notifies a possible purchase and stays silent otherwise", async () => {
+    const missed: Identified = { kind: "not_found", reason: "no_visual_match", reading: null };
+    const off = "no_indexed_products" as CatalogSearchReadiness;
+    const wanted = harness({ message: photoMessage({ caption: "este en M" }), identification: missed, readiness: off, script: about("unsure", true) });
+    expect(await succeeded(wanted.run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
+
+    const chat = harness({ message: photoMessage({ caption: "gracias" }), identification: missed, readiness: off, script: about("no_intent", false) });
+    expect(await succeeded(chat.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_identified", silent: true }] });
+
+    const captionless = harness({ identification: missed, readiness: off });
+    expect(await succeeded(captionless.run())).toMatchObject({ noticeDue: false });
+    expect(captionless.stageLog).toEqual([]);
+  });
+
   test("a ready store without candidate photos answers product not recognized", async () => {
     const h = harness({ identification: { kind: "not_found", reason: "no_visual_match", reading: null }, readiness: "ready" });
 

@@ -31,6 +31,7 @@ const texts: Readonly<Record<Language, Texts>> = {
   es: {
     which_variant: (q) => `${q.product}: ¿en qué ${attributeIn(q.attribute, "es")}${among(q.values, "es")}?`,
     which_product: (q) => `¿Cuál de estos quieres: ${listOf(q.products, "es")}?`,
+    want_product: (q) => `¿Quieres ${q.product}?`,
     variant_unavailable: (q) => `${q.product} no viene en ${q.asked}. ¿En qué ${attributeIn(q.attribute, "es")}${among(q.values, "es")}?`,
     variant_for_which: (q) => `${capitalized(attributeIn(q.attribute, "es"), "es")} ${q.value}: ¿para cuál de estos? ${listOf(q.products, "es")}.`,
     which_item_to_remove: (q) => `¿Cuál quieres quitar: ${listOf(q.products, "es")}?`,
@@ -44,6 +45,7 @@ const texts: Readonly<Record<Language, Texts>> = {
   pt: {
     which_variant: (q) => `${q.product}: em qual ${attributeIn(q.attribute, "pt")}${among(q.values, "pt")}?`,
     which_product: (q) => `Qual destes você quer: ${listOf(q.products, "pt")}?`,
+    want_product: (q) => `Você quer ${q.product}?`,
     variant_unavailable: (q) => `${q.product} não vem em ${q.asked}. Em qual ${attributeIn(q.attribute, "pt")}${among(q.values, "pt")}?`,
     variant_for_which: (q) => `${capitalized(attributeIn(q.attribute, "pt"), "pt")} ${q.value}: para qual destes? ${listOf(q.products, "pt")}.`,
     which_item_to_remove: (q) => `Qual você quer remover: ${listOf(q.products, "pt")}?`,

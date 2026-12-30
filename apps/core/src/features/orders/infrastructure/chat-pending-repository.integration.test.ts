@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
+import { findOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
 import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
@@ -152,6 +153,28 @@ test("saving or deleting the pendings row keeps the unrecognized ones", async ()
       await withinTransaction(() => saveChatPendings(f.chatId, set));
       await prisma.chatPendings.deleteMany();
       expect(await findChatPendings(f.chatId)).toEqual({ success: true, data: { pendings: [unrecognized], readyRemembered: false } });
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("pendings and outcomes stored before this version are still read", async () => {
+  const f = await fixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const at = "2026-10-28T12:00:00.000Z";
+      const stored = { id: pendingId, subject: { kind: "product", candidates: [randomUUID(), randomUUID()] }, known: {}, quantity: 1, price: null, order: null, lastChangedAt: at,
+        sourceMessageId: randomUUID(), requestId: pendingId, doubt: null, pointSince: at, acknowledgedAt: null };
+      await prisma.chatPendings.create({ data: { chatId: f.chatId, pendings: [stored], updatedAt: new Date(at) } });
+      const read = await findChatPendings(f.chatId);
+      expect(read).toMatchObject({ success: true, data: { pendings: [{ id: pendingId, subject: { kind: "product" } }] } });
+      expect(read.success && read.data.pendings[0] && "refusedOptions" in read.data.pendings[0]).toBe(false);
+
+      const messageId = (await prisma.chatMessage.create({ data: { chatId: f.chatId, externalId: "old", whatsappMessageId: "old", direction: "incoming", source: "contact", type: "text",
+        text: "en blanco", uploadedByUserId: (await systemPrisma.user.findFirstOrThrow({ where: { companyId: f.companyId } })).id, sentAt: new Date(at), receivedAt: new Date(at) } })).id as ChatMessageId;
+      const outcomes = [{ kind: "variant_not_available", productId: randomUUID(), identification: null }];
+      await prisma.chatMessageOutcome.create({ data: { messageId, outcomes } });
+      expect(await findOutcome(messageId)).toMatchObject({ success: true, data: { outcomes } });
+      await prisma.chatMessageOutcome.deleteMany();
     });
   } finally { await f.cleanup(); }
 });

@@ -38,10 +38,10 @@ describe("checkRequests with the values a photo caption asks for", () => {
     expect(checkShownPhoto(snapshot(), [], resolutions)).toEqual([]);
   });
 
-  test("a value no product has reports the variant as not available on the photo's product", () => {
+  test("a value no product has leaves the photo's product waiting for one it sells", () => {
     const photo = { askedValues: [{ attribute: "color", value: "morado", inPhoto: "no" as const }], sameModels: [] };
     const actions = addedOf(checkRequests([request({ values: [value("morado")] })], [unmatched("V1", "gorra", "morado", "Color")], snapshot(photo)));
-    expect(actions).toMatchObject([{ kind: "report", outcome: { kind: "variant_not_available", productId: productId("gorra") } }]);
+    expect(actions).toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: productId("gorra") }, problem: "variant_not_available", refusedOptions: ["Color"] } }]);
   });
 
   test("a value the product sells stays on the photo's product", () => {
@@ -121,7 +121,7 @@ describe("checkRequests for any option of a product", () => {
   test("another measure that is not certain is left to the seller", () => {
     const [only, ...more] = water(0.7);
     expect(more).toEqual([]);
-    expect(only).toMatchObject({ kind: "report", outcome: { kind: "not_identified" } });
+    expect(only).toMatchObject({ kind: "draft_pending", draft: { subject: { kind: "product" }, problem: "not_clear" } });
   });
 
   const black = made(6, "Polo básico negro", { Talla: ["M", "L"] }, true);
@@ -135,12 +135,12 @@ describe("checkRequests for any option of a product", () => {
 
   test("a size only the same model sells is not available on the photo's product", () => {
     expect(sizeOnBlack("XL", "unknown", about("V1", black, [["XL", "Talla"]])))
-      .toMatchObject([{ kind: "report", outcome: { kind: "variant_not_available", productId: black.productId } }]);
+      .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: black.productId }, problem: "variant_not_available", refusedOptions: ["Talla"] } }]);
   });
 
   test("a size the photo is wrongly said to contradict adds nothing of either product", () => {
     expect(sizeOnBlack("XL", "no", about("V1", black, [["XL", "Talla"]])))
-      .toMatchObject([{ kind: "report", outcome: { kind: "not_identified" } }]);
+      .toMatchObject([{ kind: "draft_pending", draft: { subject: { kind: "product", candidates: [white.productId] }, problem: "not_clear" } }]);
   });
 
   test("two same models with the asked value leave one pending for the seller to choose", () => {
@@ -215,7 +215,9 @@ describe("checkRequests for a request that points at a product by its reference"
       const product = made(27, "Polo marron", options, true);
       const actions = run(["marron", "M"], [about("V1", product, [["marron", null]]), about("V2", product, [["M", attribute]])],
         shot([product], { askedValues: [asked("marron", "yes"), asked("M", "unknown")] }));
-      expect(actions).toMatchObject([{ kind: "report", outcome: { kind: "variant_not_available", productId: product.productId } }]);
+      expect(actions).toMatchObject([attribute === null
+        ? { kind: "draft_pending", draft: { subject: { kind: "product", candidates: [product.productId] }, problem: "asked_variant_not_found", refusedOptions: [null] } }
+        : { kind: "draft_pending", draft: { subject: { kind: "variant", productId: product.productId }, problem: "variant_not_available", refusedOptions: [attribute] } }]);
     });
 });
 

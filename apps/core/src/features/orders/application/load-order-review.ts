@@ -51,12 +51,17 @@ export function questionOfPending(pending: StoredChatPending, names: ReadonlyMap
   if (pending.subject.kind === "variant") {
     const product = named[0];
     const known = new Set(Object.keys(pending.known).map((name) => name.toLowerCase()));
-    const missing = (product?.attributeNames ?? []).filter((name) => !known.has(name.toLowerCase()));
+    const refused = new Set((pending.refusedOptions ?? []).flatMap((option) => (option === null ? [] : [option.toLowerCase()])));
+    // The option whose value was refused is asked first.
+    const missing = (product?.attributeNames ?? []).filter((name) => !known.has(name.toLowerCase()))
+      .sort((one, other) => Number(refused.has(other.toLowerCase())) - Number(refused.has(one.toLowerCase())));
     if (!product || missing.length === 0) return { product: product?.name ?? null, missing, question: { language: "es", kind: "photo_product_name" } };
     return { product: product.name, missing, question: { language: "es", kind: "which_variant", product: product.name, attribute: missing[0]!, values: [] } };
   }
   const products = named.map((entry) => entry.name);
-  const question: SuggestedQuestion = products.length >= 2 ? { language: "es", kind: "which_product", products: products.slice(0, 4) } : { language: "es", kind: "another_of_which" };
+  const [only] = products;
+  const question: SuggestedQuestion = products.length >= 2 ? { language: "es", kind: "which_product", products: products.slice(0, 4) }
+    : only ? { language: "es", kind: "want_product", product: only } : { language: "es", kind: "another_of_which" };
   return { product: null, missing: [], question };
 }
 

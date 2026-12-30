@@ -31,6 +31,9 @@ export function assembleCandidates(input: Readonly<{ searched: readonly MentionS
  * The products a request that names none points to, from its target: the pending's, the order item's, the shown photo's or what the photo just
  * sent left. Empty when the target does not fix a product (the checks then compare the buyer's words with the catalog letter by letter).
  */
+const lastPhotoProducts = (input: ReadingInput): readonly ProductId[] =>
+  [...input.context].reverse().find((message) => message.direction === "incoming" && message.photo)?.photo?.products.map(({ productId }) => productId) ?? [];
+
 export function productsOfTarget(request: ExtractedRequest, input: ReadingInput, photoProductIds: readonly ProductId[]): readonly ProductId[] {
   const { target } = request;
   const itemProduct = (ref: string) => input.items.find((item) => item.ref === ref)?.productId ?? null;
@@ -39,7 +42,8 @@ export function productsOfTarget(request: ExtractedRequest, input: ReadingInput,
       case "pending": return input.pendings.find(({ ref }) => ref === target.ref)?.productIds ?? [];
       case "item": return [itemProduct(target.ref)];
       case "photo_same_message": return photoProductIds;
-      case "context": return target.basis === "only_item" ? [itemProduct(target.ref)] : target.basis === "last_photo" ? photoProductIds : [];
+      // A text about the last photo maps its values on the products that photo showed.
+      case "context": return target.basis === "only_item" ? [itemProduct(target.ref)] : target.basis !== "last_photo" ? [] : photoProductIds.length ? photoProductIds : lastPhotoProducts(input);
       case "photo_just_sent": {
         const left = input.photoMemory?.left;
         if (left?.kind === "pending") return input.pendings.find(({ pendingId }) => pendingId === left.pendingId)?.productIds ?? [];

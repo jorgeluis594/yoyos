@@ -60,7 +60,7 @@ import { metered, type ModelCall } from "@core/evals/lib/model-meter";
 import { changedLinesOf, type ChangedLine } from "@core/evals/lib/changed-lines";
 import { catalogOf, describeVariantId, findVariant, productById, productIdOf, variantIdOf, type CatalogScope, type ProductKey } from "@core/evals/fixtures/catalog";
 import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
-import { evalCompanyId, privateCompanyId, readRegisteredImage, registerImageFile, scopeOfCompany, sellerOfCompany } from "@core/evals/lib/eval-catalog";
+import { readRegisteredImage, registerImageFile, scopeOfCompany, companyIdOfScope, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 
@@ -109,7 +109,7 @@ function resetObservation(): void {
 /** The company a case runs in: the committed eval company, or the private one of an `EVAL_PRIVATE_DIR` run. */
 export type EvalCompany = Readonly<{ companyId: string; sellerId: string; scope: CatalogScope }>;
 export const companyOf = (scope: CatalogScope): EvalCompany => {
-  const companyId = scope === "private" ? privateCompanyId : evalCompanyId;
+  const companyId = companyIdOfScope(scope);
   return { companyId, sellerId: sellerOfCompany(companyId), scope: scopeOfCompany(companyId) };
 };
 
@@ -479,8 +479,9 @@ export type AppliedConversation = Readonly<{ results: readonly StepResult<Conver
 
 /**
  * Applies the steps of a conversation to one chat. Messages and events share the simulated clock: the messages' `sentAt` and the
- * `clock` of `applyChatMessage` and of the payment, cancellation and product use cases all read it. Photos are identified by the
- * case (`shows`), as in the interpretation pass; earlier messages are applied for real, not seeded.
+ * `clock` of `applyChatMessage` and of the payment, cancellation and product use cases all read it. A photo the case names (`shows`)
+ * is identified by hand, as in the interpretation pass; a photo `file` goes through the real cascade, as end to end. Earlier messages
+ * are applied for real, not seeded.
  */
 async function applyConversation(steps: readonly ConversationStepInput[], wiring: Wiring, company: EvalCompany, start: ChatStart): Promise<AppliedConversation> {
   const chat = await newChat(company);
@@ -489,9 +490,8 @@ async function applyConversation(steps: readonly ConversationStepInput[], wiring
   const driver = {
     message: async (step: MessageStep, _number: number, clock: SimulatedClock): Promise<ConversationMessage> => {
       const { input } = step;
-      if (input.photo && "file" in input.photo) throw new Error("A conversation identifies photos by hand");
       const identify = input.photo ? await photoIdentification(input.photo, wiring, company) : fixed(notProduct);
-      const messageId = await newMessage(chat, input.photo ? { caption: input.caption, image: true } : { text: input.text }, company, clock.now());
+      const messageId = await newMessage(chat, input.photo ? { caption: input.caption, ...("file" in input.photo ? { imageFile: input.photo.file } : { image: true }) } : { text: input.text }, company, clock.now());
       const before = previousOrder;
       // Each message is metered apart, so its record keeps its own model calls.
       const { value: measured, calls } = await metered("system", () => observing(() => applyStored(messageId, chat.chatId, identify, wiring, company, clock.now)));

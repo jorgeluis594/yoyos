@@ -6,8 +6,8 @@ import { findChatOrderTarget } from "@core/src/features/orders/infrastructure/or
 import { findChatMemory, findChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { pendingLife } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
-import { evalCatalogSchema, productIdOf, variantIdOf } from "@core/evals/fixtures/catalog";
-import { privateCompanyId, seedEvalCatalog } from "@core/evals/lib/eval-catalog";
+import { evalCatalogSchema, productIdOf, variantIdOf, variantsCatalog } from "@core/evals/fixtures/catalog";
+import { privateCompanyId, seedEvalCatalog, variantsCompanyId } from "@core/evals/lib/eval-catalog";
 import { companyOf, restoreDeactivated, seedChatStart, type ChatStart } from "@core/evals/lib/production";
 
 /** Seeds each start of a case with no model call and reads back what the reader would see: the chat's order target and its pendings. */
@@ -151,4 +151,13 @@ test("seeding again leaves the eval company with one main warehouse that holds i
 
   expect(await withTenantIsolation(privateCompanyId, async () => await prisma.branch.count({ where: { isMain: true } }))).toBe(1);
   expect(await withTenantIsolation(privateCompanyId, async () => await prisma.warehouseStock.count())).toBeGreaterThan(0);
+});
+
+test("the variants company is seeded apart and an order starts in it", async () => {
+  await seedEvalCatalog(variantsCatalog, variantsCompanyId, null);
+  const { chatId, company } = await seedChatStart(start({ order: [line("casaca-denim", { Talla: "M" })] }), "variants");
+  const items = await withTenantIsolation(variantsCompanyId, async () => await prisma.orderItem.findMany({ where: { order: { chatId } }, select: { variantId: true } }));
+
+  expect(company).toMatchObject({ companyId: variantsCompanyId, scope: "variants" });
+  expect(items).toEqual([{ variantId: variantIdOf("casaca-denim", { Talla: "M" }, "variants") }]);
 });
