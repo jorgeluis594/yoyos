@@ -8,7 +8,7 @@ import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, r
 import { choicesFromWords, openAttributes, questionValues } from "@core/src/features/orders/domain/reader/check-questions";
 import { notAvailableReason, refusesRaise } from "@core/src/features/orders/domain/product-availability";
 import type { CheckedAction } from "@core/src/features/orders/domain/reader/decide";
-import { readPhotoRequests, resolveReferences, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
+import { lackedValues, readPhotoRequests, resolveReferences, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
 import type { CertaintySignals, DoubtReason, ProblemKind } from "@core/src/features/orders/domain/reader/decision";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { BuyerLanguage, ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, ProductRef, RequestRef } from "@core/src/features/orders/domain/reader/readings";
@@ -295,8 +295,9 @@ const betweenShown = (entry: VerifiedRequest, resolutions: readonly ProductResol
  * A price, quantity or variant the caption gives for the photo itself is part of the photo's add: the one add of the message that adds the shown product (pointing at
  * the photo or naming it) carries it (values merged, the add keeps its own price and quantity when it has them). With no add in the message, the order's single line of
  * the shown product takes the request; with no line the first such request becomes the add; with several lines it stays as read, never a silent add. Nothing folds into an add when the order already has a line or pending of the shown
- * product (the request keeps its own target), nor into a named add still undecided between products. An add that points at a same model counts as the photo's add only
- * when the message adds nothing of the shown product and no aimed request came from a reference: what names the shown product never goes to another one.
+ * product (the request keeps its own target), nor into a named add still undecided between products.
+ * A request that asks for the same values the shown product lacks as the add of a same model is part of that add, whatever it points at. The others go to the add of
+ * the shown product; to the same model's when the message adds nothing of the shown one and none of them came from a reference.
  */
 function foldIntoPhotoAdd(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, referenced: ReadonlyMap<RequestRef, ProductRef>, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
   if (snapshot.messageKind !== "photo_product") return requests;
@@ -308,7 +309,29 @@ function foldIntoPhotoAdd(requests: readonly VerifiedRequest[], resolutions: rea
   });
   // The other adds that still point at a reference are of a same model of this photo.
   const ofSameModel = requests.filter((entry) => !ofShown.includes(entry) && entry.request.kind === "add" && entry.request.target.kind === "product");
-  const photoAdds = ofShown.length > 0 || aimed.some((entry) => referenced.has(entry.request.request)) ? ofShown : ofSameModel;
+  const asksSame = (entry: VerifiedRequest) => ofSameModel.some((add) => asksTheSame(entry.request, add.request, resolutions, snapshot, ofShown.length > 0));
+  const namesShown = aimed.some((entry) => referenced.has(entry.request.request) && !asksSame(entry));
+  const goesToSame = (entry: VerifiedRequest) => asksSame(entry) || (ofSameModel.length > 0 && ofShown.length === 0 && !namesShown);
+  const same = foldAimed(requests, aimed.filter(goesToSame), ofSameModel, resolutions, snapshot, absorbedBy);
+  return foldAimed(same, aimed.filter((entry) => !goesToSame(entry)), ofShown, resolutions, snapshot, absorbedBy);
+}
+
+/** Whether a request asks for what an add of a same model asks and the shown product lacks: it then speaks about that add. */
+function asksTheSame(request: ExtractedRequest, add: ExtractedRequest, resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, addsShown: boolean): boolean {
+  const [shown, ...others] = snapshot.products.filter((product) => product.shown);
+  if (!shown || others.length > 0 || add.values.length === 0 || !snapshot.photo) return false;
+  const lacked = (of: ExtractedRequest) => lackedValues(of, shown, snapshot.photo!.askedValues, resolutions);
+  const mine = lacked(request);
+  const theirs = lacked(add);
+  const words = (of: ExtractedRequest) => of.values.map(({ valueWords }) => folded(valueWords.text));
+  const within = (some: readonly string[], all: readonly string[]) => some.every((value) => all.includes(value));
+  return mine.length === theirs.length && within(mine, theirs) && (within(words(request), words(add)) || within(words(add), words(request))) && (!addsShown || mine.length > 0);
+}
+
+/** Folds the aimed requests into the one add they speak about, or without one into the line or the add the shown product gives them. */
+function foldAimed(requests: readonly VerifiedRequest[], aimed: readonly VerifiedRequest[], photoAdds: readonly VerifiedRequest[], resolutions: readonly ProductResolution[],
+  snapshot: CheckSnapshot, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
+  const shownIds = shownProductIds(snapshot);
   if (aimed.length === 0 || photoAdds.length > 1) return requests;
   const [first] = aimed;
   const [existing] = photoAdds;
@@ -394,7 +417,10 @@ function foldSameQuantity(requests: readonly VerifiedRequest[], referenced: Read
   const hasLine = ({ request }: VerifiedRequest): boolean => {
     if (request.target.kind !== "named") return false;
     const productId = chosenProductOf(request, resolutions);
-    return snapshot.items.some((item) => item.productId === productId);
+    const product = snapshot.products.find((candidate) => candidate.productId === productId);
+    // Of a product in this photo only the line of the variant the add would use is one of its lines.
+    const variantId = product?.shownVariantId ?? (product?.variants.length === 1 ? product.variants[0]!.variantId : null);
+    return snapshot.items.some((item) => item.productId === productId && (!product?.shown || item.variantId === variantId));
   };
   const gone = new Set<VerifiedRequest>();
   requests.forEach((entry, index) => {

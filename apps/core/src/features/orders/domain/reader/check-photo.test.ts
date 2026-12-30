@@ -78,7 +78,7 @@ type Made = ReturnType<typeof made>;
 const about = (ref: string, product: Made, unmatchedWords: readonly (readonly [string, string | null])[], mapped: readonly (readonly [string, string, string])[] = []): ProductResolution =>
   ({ request: ref as RequestRef, kind: "chosen", productId: product.productId, values: mapped.map(([attribute, option, words]) => ({ attribute, value: option, quote: say(words) })),
     unmatched: unmatchedWords.map(([words, attribute]) => ({ ...say(words), attribute })) });
-const shot = (products: readonly Made[], photo: Partial<CheckPhoto>): CheckSnapshot => ({ ...snapshot({ askedValues: [], sameModels: [], ...photo }), products });
+const shot = (products: CheckSnapshot["products"], photo: Partial<CheckPhoto>): CheckSnapshot => ({ ...snapshot({ askedValues: [], sameModels: [], ...photo }), products });
 const sameAs = (product: Made, confidence: number, shows: readonly number[] = []) => ({ productId: product.productId, confidence, shows });
 const asked = (word: string, inPhoto: "yes" | "no" | "unknown") => ({ attribute: "option", value: word, inPhoto });
 const run = (words: readonly string[], resolutions: readonly ProductResolution[], state: CheckSnapshot) =>
@@ -483,4 +483,146 @@ describe("folding a caption's quantity or price, request by request", () => {
     const actions = checkRequests([change("R1"), change("R2"), addOld], [], earlier());
     expect(actions).toMatchObject([{ action: { kind: "add", quantity: 2 }, absorbed: ["R1", "R2"] }]);
   });
+
+  describe("on one of two QR products whose variant the order may not hold", () => {
+    const mug = made(65, "Taza", { Color: ["Azul", "Roja"] }, true);
+    const glass = made(66, "Vaso", {}, true);
+    const [blue, red] = [mug.variants[0]!, mug.variants[1]!];
+    const two = (shownVariantId: VariantId | null, held: typeof blue): CheckSnapshot => {
+      const product: CheckSnapshot["products"][number] = { ...mug, shownVariantId };
+      return { ...shot([product, glass], { refs: new Map([["P1" as ProductRef, { productId: mug.productId, current: true }]]) }),
+        items: [{ ref: "I1" as ItemRef, variantId: held.variantId, productId: mug.productId, productName: mug.name, variantAttributes: held.variantAttributes, quantity: 1, unitPrice: held.unitPrice }] };
+    };
+    const pair = (mode: "add" | "set") => [request({ target: on("P1"), quantity: amount(2, mode) }),
+      request({ request: "R2" as RequestRef, kind: "change_quantity", target: on("P1"), quantity: amount(2, mode) })];
+    const bothOrders = (mode: "add" | "set") => [pair(mode), pair(mode).reverse()];
+
+    test.each(["add", "set"] as const)("adds the one in the photo and leaves the red line, %s", (mode) => {
+      for (const requests of bothOrders(mode)) {
+        expect(addedOf(checkRequests(requests, [], two(blue.variantId, red)))).toMatchObject([{ kind: "add", item: { variantId: blue.variantId }, quantity: 2 }]);
+      }
+    });
+
+    test.each([["add", "increase_quantity"], ["set", "set_quantity"]] as const)("changes the line of the variant in the photo, %s", (mode, kind) => {
+      for (const requests of bothOrders(mode)) expect(addedOf(checkRequests(requests, [], two(blue.variantId, blue)))).toMatchObject([{ kind, quantity: 2 }]);
+    });
+
+    test.each(["add", "set"] as const)("asks for the variant of a QR without one instead of changing another line, %s", (mode) => {
+      for (const requests of bothOrders(mode)) {
+        expect(addedOf(checkRequests(requests, [], two(null, red)))).toMatchObject([{ kind: "draft_pending", draft: { problem: "variant_missing", quantity: 2 } }]);
+      }
+    });
+  });
+
+  describe("on the photo's product with the value of the same model", () => {
+    const onWhite = (values: readonly string[], id = "R2") => request({ request: id as RequestRef, target: on("P2"), values: values.map(value) });
+    const pero = request({ request: "R3" as RequestRef, kind: "change_variant", target: on("P1"), values: [value("blanco")] });
+    const three = (target: ExtractedRequest["target"], values: readonly string[] = [], id = "R4") =>
+      request({ request: id as RequestRef, kind: "change_quantity", target, values: values.map(value), quantity: amount(3, "set") });
+    const read = (requests: readonly VerifiedRequest[]) => [requests, [...requests].reverse()].map((listed) => {
+      const actions = checkRequests(listed, resolutions, state);
+      return { added: actions.flatMap(({ action }) => (action.kind === "add" ? [`${action.identification.productId === white.productId ? "white" : "black"} ${action.quantity}`] : [])).sort(),
+        urgent: actions.filter((action) => action.urgent !== null).length, actions };
+    });
+    const expectRead = (requests: readonly VerifiedRequest[], added: readonly string[]) => {
+      for (const result of read(requests)) expect([result.added, result.urgent]).toEqual([added, 0]);
+    };
+
+    test("«quiero este, pero en blanco» is one white one", () => {
+      expectRead([onWhite(["blanco"]), pero], ["white 1"]);
+      expect(read([onWhite(["blanco"]), pero])[0]!.actions).toMatchObject([{ absorbed: ["R3"] }]);
+    });
+    test("a quantity that repeats the value is the quantity of that one", () => expectRead([onWhite(["blanco"]), three(on("P1"), ["blanco"])], ["white 3"]));
+    test("a change of variant and a quantity on the photo are one add", () => expectRead([onWhite(["blanco"]), pero, three(onPhoto)], ["white 3"]));
+    test("an add on the photo beside them does not add the white one twice", () => {
+      for (const result of read([request({ target: onPhoto }), onWhite(["blanco"]), pero])) expect(result.added.filter((line) => line.startsWith("white"))).toEqual(["white 1"]);
+    });
+
+    const shirt = made(67, "Camisa negra", { Talla: ["M", "L"] }, true);
+    const pale = made(68, "Camisa blanca", { Talla: ["M", "L"] });
+    const sized = shot([shirt, pale], { askedValues: [asked("blanco", "no"), asked("M", "unknown"), asked("L", "unknown")], sameModels: [sameAs(pale, 0.9, [0])],
+      refs: new Map([["P1" as ProductRef, { productId: shirt.productId, current: true }], ["P2" as ProductRef, { productId: pale.productId, current: true }]]) });
+    const answers = [about("V1", shirt, [["blanco", null]]), about("V2", shirt, [], [["Talla", "M", "M"]]), about("V3", shirt, [], [["Talla", "L", "L"]]),
+      about("R2", pale, [], [["Talla", "M", "M"]]), about("R2s1", pale, [], [["Talla", "M", "M"]]), about("R4s1", pale, [], [["Talla", "L", "L"]])];
+    const lines = (requests: readonly VerifiedRequest[]) => checkRequests(requests, answers, sized).flatMap(({ action }) => (action.kind === "add"
+      ? [`${action.identification.productId === pale.productId ? "white" : "black"} ${action.item.variantAttributes["Talla"]} ${action.quantity}`] : [])).sort();
+
+    test("another size of the value is another one", () => {
+      expect(lines([onWhite(["blanco", "M"]), three(on("P1"), ["blanco", "L"])])).toEqual(["white L 3", "white M 1"]);
+    });
+    test("a quantity of a size alone stays on the photo's product", () => {
+      expect(lines([onWhite(["blanco", "M"]), three(on("P1"), ["M"])])).toEqual(["black M 3", "white M 1"]);
+    });
+  });
+});
+
+/*
+ * The same table with what the order already holds and the asked value, written to `check-photo-table.txt` so that a change of behaviour shows row by row.
+ * «one product»: the photo shows Negro and Blanco is its same model. «two QR»: the photo shows both, Negro in the variant of its QR.
+ * The value «blanco» is given by the add of Blanco (by the first add when there is none) and, when repeated, by the second request too.
+ */
+type Holds = "nothing" | "the variant of the photo" | "another variant";
+type Said = "absent" | "once" | "repeated";
+type Kind = "set" | "price" | "same words" | "variant";
+
+function scene(products: "one product" | "two QR", holds: Holds) {
+  // A visual product with one variant cannot hold another one, so that case gives it two sizes.
+  const black = made(70, "Negro", products === "two QR" ? { Color: ["Azul", "Roja"] } : holds === "another variant" ? { Talla: ["M", "L"] } : {}, true);
+  const white = made(71, "Blanco", {}, products === "two QR");
+  const shown = products === "two QR" ? { ...black, shownVariantId: black.variants[0]!.variantId as unknown as null } : black;
+  const variant = black.variants[holds === "another variant" ? 1 : 0]!;
+  const items = holds === "nothing" ? [] : [{ ref: "I1" as ItemRef, variantId: variant.variantId, productId: black.productId, productName: black.name,
+    variantAttributes: variant.variantAttributes, quantity: 1, unitPrice: variant.unitPrice }];
+  return { black: shown, white, items };
+}
+
+function fullOutcomeOf(row: Readonly<{ products: "one product" | "two QR"; holds: Holds; add: AddTarget; change: ChangeTarget; said: Said; kind: Kind }>, order: "add first" | "change first"): string {
+  const { products, holds, add, change, said, kind } = row;
+  const { black, white, items } = scene(products, holds);
+  const refs = new Map([["P1" as ProductRef, { productId: black.productId, current: true }], ["P2" as ProductRef, { productId: white.productId, current: true }]]);
+  const askedValues = said === "absent" ? [] : [asked("blanco", "no")];
+  const state: CheckSnapshot = { ...shot([black, white], { refs, askedValues, sameModels: products === "one product" ? [sameAs(white, 0.9, said === "absent" ? [] : [0])] : [] }), items };
+  const target = (ref: ChangeTarget): ExtractedRequest["target"] => (ref === "photo" ? { kind: "photo_same_message" } : { kind: "product", ref: ref as ProductRef });
+  const targets = add === "P1+P2" ? ["P1", "P2"] as const : [add];
+  const carrier = add === "P1+P2" ? 1 : 0;
+  const three = { value: 3, mode: "set" as const, quote: say("3") };
+  const adds = targets.map((ref, index) => request({ request: `R${index + 1}` as RequestRef, target: target(ref),
+    values: said !== "absent" && index === carrier ? [value("blanco")] : [], quantity: kind === "same words" && index === 0 ? three : null }));
+  const changed = request({ request: "R9" as RequestRef, target: target(change), values: said === "repeated" ? [value("blanco")] : [], ...kind === "price"
+    ? { kind: "mention_price", price: { amount: 20, currency: "order", basis: "unit", quote: say("20") } }
+    : kind === "variant" ? { kind: "change_variant" } : { kind: "change_quantity", quantity: three } });
+  const requests = order === "add first" ? [...adds, changed] : [changed, ...adds];
+  const resolutions = said !== "absent" && products === "one product" ? [about("V1", black, [["blanco", null]])] : [];
+  const checked = [...checkRequests(requests, resolutions, state), ...checkShownPhoto(state, requests, resolutions)];
+
+  const variants = new Map([black, white].flatMap((product) => product.variants.map((each) =>
+    [each.variantId as string, [product.name, ...Object.values(each.variantAttributes)].join(" ")] as const)));
+  const lineName = (line: object) => ("variantId" in line ? variants.get(line.variantId as string) : "unnamed");
+  const productName = (id: ProductId) => (id === black.productId ? "Negro" : "Blanco");
+  const lines = checked.map(({ action }) => {
+    switch (action.kind) {
+      case "add": return `add ${variants.get(action.item.variantId)} x${action.quantity}${action.mentionedPrice ? " at 20" : ""}`;
+      case "increase_quantity": return `raise ${lineName(action.target)} by ${action.quantity}`;
+      case "set_quantity": return `set ${lineName(action.target)} to ${action.quantity}`;
+      case "set_mentioned_price": return `price ${lineName(action.target)}`;
+      case "change_variant": return "change variant";
+      case "draft_pending": return action.draft.subject.kind === "variant" ? `pending ${productName(action.draft.subject.productId)} x${action.draft.quantity}`
+        : `pending ${action.draft.subject.candidates.map(productName).join("/")}`;
+      case "report": return null;
+      default: return action.kind;
+    }
+  }).filter((line) => line !== null).sort();
+  const notices = [...new Set(checked.flatMap(({ urgent }) => (urgent ? [urgent.problem] : [])))].sort();
+  return `${lines.join(", ") || "nothing"}${notices.length ? ` ! ${notices.join(", ")}` : ""}`;
+}
+
+test("the table with what the order holds and the asked value, in either order", async () => {
+  const rows = (["one product", "two QR"] as const).flatMap((products) => (["nothing", "the variant of the photo", "another variant"] as const).flatMap((holds) =>
+    (["photo", "P1", "P2", "P1+P2"] as const).flatMap((add) => (["photo", "P1", "P2"] as const).flatMap((change) => (["absent", "once", "repeated"] as const).flatMap((said) =>
+      (["set", "price", "same words", "variant"] as const).filter((kind) => kind !== "variant" || said === "repeated").map((kind) => ({ products, holds, add, change, said, kind })))))));
+  const lines = rows.map((row) => {
+    const [first, second] = (["add first", "change first"] as const).map((order) => fullOutcomeOf(row, order));
+    return `${Object.values(row).join(" | ")} => ${first}${first === second ? "" : ` || change first: ${second}`}`;
+  });
+  await expect(`${lines.join("\n")}\n`).toMatchFileSnapshot("./check-photo-table.txt");
 });

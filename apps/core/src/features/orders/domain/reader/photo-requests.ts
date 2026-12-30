@@ -92,6 +92,18 @@ export function resolveReferences(requests: readonly VerifiedRequest[], resoluti
   return { requests: resolved, resolutions: [...resolutions.filter(({ request }) => !named.has(request)), ...named.values()], unproven };
 }
 
+/** The values of a request that the shown product neither sells nor covers, comparable to one another. */
+export function lackedValues(request: ExtractedRequest, shown: ProductForReading, asked: readonly AskedValue[], resolutions: readonly ProductResolution[]): readonly string[] {
+  const resolutionOf = (ref: string) => resolutions.find((resolution) => resolution.request === ref);
+  return request.values.map(({ valueWords }) => valueWords.text).filter((text) => {
+    const position = positionOf(asked, text);
+    const inPhoto = position === null ? "unknown" : asked[position]!.inPhoto;
+    const answer = (position === null ? undefined : answerOf(resolutionOf(`V${position + 1}`), shown.productId, text)) ?? answerOf(resolutionOf(request.request), shown.productId, text);
+    const { kind } = valueState(shown, text, inPhoto, answer);
+    return kind !== "sold" && kind !== "covered";
+  }).map(comparableValue);
+}
+
 /** Reads the asked values of the message's photo into its requests and says, per request about the photo, which product it is about. */
 export function readPhotoRequests(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], state: PhotoState): PhotoReading {
   const { photo, shownIds } = state;
