@@ -269,7 +269,7 @@ function mappedValuesOf(request: ExtractedRequest, resolutions: readonly Product
 type Folded = Readonly<{ requests: readonly VerifiedRequest[]; absorbedBy: ReadonlyMap<RequestRef, readonly RequestRef[]>; contextual: ReadonlySet<RequestRef> }>;
 
 const absorb = (absorbedBy: Map<RequestRef, readonly RequestRef[]>, into: RequestRef, ref: RequestRef): void => {
-  absorbedBy.set(into, [...(absorbedBy.get(into) ?? []), ref]);
+  absorbedBy.set(into, [...(absorbedBy.get(into) ?? []), ref, ...(absorbedBy.get(ref) ?? [])]);
 };
 
 /** Folds the requests of one message that speak about what another request of the same message creates or completes, so that none is counted twice or looks for a target the message itself is making. */
@@ -277,9 +277,9 @@ function foldSameMessage(requests: readonly VerifiedRequest[], resolutions: read
   const absorbedBy = new Map<RequestRef, readonly RequestRef[]>();
   const contextual = new Set<RequestRef>();
   const named = foldIntoNamedAdds(requests, resolutions, snapshot, absorbedBy);
-  const photo = foldIntoPhotoAdd(named, resolutions, snapshot, absorbedBy);
+  const photo = foldIntoPhotoAdd(named, resolutions, snapshot, referenced, absorbedBy);
   const pending = foldIntoCompletions(photo, snapshot, absorbedBy, contextual);
-  return { requests: foldOtherCurrency(foldSameQuantity(pending, referenced, absorbedBy), snapshot, absorbedBy), absorbedBy, contextual };
+  return { requests: foldOtherCurrency(foldSameQuantity(pending, referenced, resolutions, snapshot, absorbedBy), snapshot, absorbedBy), absorbedBy, contextual };
 }
 
 const photoKinds: ReadonlySet<ExtractedRequest["kind"]> = new Set(["mention_price", "change_quantity", "change_variant"]);
@@ -295,17 +295,20 @@ const betweenShown = (entry: VerifiedRequest, resolutions: readonly ProductResol
  * A price, quantity or variant the caption gives for the photo itself is part of the photo's add: the one add of the message that adds the shown product (pointing at
  * the photo or naming it) carries it (values merged, the add keeps its own price and quantity when it has them). With no add in the message, the order's single line of
  * the shown product takes the request; with no line the first such request becomes the add; with several lines it stays as read, never a silent add. Nothing folds into an add when the order already has a line or pending of the shown
- * product (the request keeps its own target), nor into a named add still undecided between products.
+ * product (the request keeps its own target), nor into a named add still undecided between products. An add that points at a same model counts as the photo's add only
+ * when the message adds nothing of the shown product and no aimed request came from a reference: what names the shown product never goes to another one.
  */
-function foldIntoPhotoAdd(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
+function foldIntoPhotoAdd(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, referenced: ReadonlyMap<RequestRef, ProductRef>, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
   if (snapshot.messageKind !== "photo_product") return requests;
   const shownIds = shownProductIds(snapshot);
   const aimed = requests.filter((entry) => aimsAtPhoto(entry.request));
-  const photoAdds = requests.filter((entry) => {
+  const ofShown = requests.filter((entry) => {
     const named = addedProductOf(entry, resolutions, snapshot);
-    // An add that still points at a reference is one of this photo's: a same model or one of several QR products.
-    return (entry.request.kind === "add" && (entry.request.target.kind === "photo_same_message" || entry.request.target.kind === "product")) || (named !== null && shownIds.has(named)) || betweenShown(entry, resolutions, shownIds);
+    return (entry.request.kind === "add" && entry.request.target.kind === "photo_same_message") || (named !== null && shownIds.has(named)) || betweenShown(entry, resolutions, shownIds);
   });
+  // The other adds that still point at a reference are of a same model of this photo.
+  const ofSameModel = requests.filter((entry) => !ofShown.includes(entry) && entry.request.kind === "add" && entry.request.target.kind === "product");
+  const photoAdds = ofShown.length > 0 || aimed.some((entry) => referenced.has(entry.request.request)) ? ofShown : ofSameModel;
   if (aimed.length === 0 || photoAdds.length > 1) return requests;
   const [first] = aimed;
   const [existing] = photoAdds;
@@ -381,12 +384,17 @@ const sameTarget = (one: ExtractedRequest["target"], other: ExtractedRequest["ta
  * Two quantity requests of one message that point at the same target and carry the very same quantity words and mode are the same words read twice (an intent «2» and an intent «pásame 2 de esos»):
  * the first answers for both, so the quantity is applied, or asked about, once. Values and prices make a request its own, and a different target is another request.
  */
-function foldSameQuantity(requests: readonly VerifiedRequest[], referenced: ReadonlyMap<RequestRef, ProductRef>, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
+function foldSameQuantity(requests: readonly VerifiedRequest[], referenced: ReadonlyMap<RequestRef, ProductRef>, resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
   const plain = (entry: VerifiedRequest): boolean => quantityKinds.has(entry.request.kind) && entry.request.quantity !== null && entry.request.values.length === 0 && entry.request.price === null;
   // Two requests that pointed at one reference have the same target, though they are read as that product named.
   const onSameReference = (one: VerifiedRequest, other: VerifiedRequest): boolean => {
     const ref = referenced.get(one.request.request);
     return ref !== undefined && referenced.get(other.request.request) === ref;
+  };
+  const hasLine = ({ request }: VerifiedRequest): boolean => {
+    if (request.target.kind !== "named") return false;
+    const productId = chosenProductOf(request, resolutions);
+    return snapshot.items.some((item) => item.productId === productId);
   };
   const gone = new Set<VerifiedRequest>();
   requests.forEach((entry, index) => {
@@ -396,8 +404,10 @@ function foldSameQuantity(requests: readonly VerifiedRequest[], referenced: Read
       if (gone.has(other) || !plain(other) || !quantity || !entry.request.quantity) continue;
       if (quantity.value !== entry.request.quantity.value || quantity.mode !== entry.request.quantity.mode || !sameQuote(quantity.quote, entry.request.quantity.quote)
         || !(sameTarget(entry.request.target, other.request.target) || onSameReference(entry, other))) continue;
-      // Of an add and a change on a reference the add stays: it is the one that names the product to add.
-      const [kept, absorbed] = onSameReference(entry, other) && other.request.kind === "add" && entry.request.kind !== "add" ? [other, entry] : [entry, other];
+      // Of an add and a change on a reference the add stays, as it names the product to add; with a line of that product in the order, the change of it stays.
+      const [add, change] = entry.request.kind === "add" ? [entry, other] : [other, entry];
+      const [kept, absorbed] = !onSameReference(entry, other) || add.request.kind !== "add" || change.request.kind === "add" ? [entry, other]
+        : hasLine(change) ? [change, add] : [add, change];
       gone.add(absorbed);
       absorb(absorbedBy, kept.request.request, absorbed.request.request);
     }

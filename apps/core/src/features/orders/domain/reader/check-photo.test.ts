@@ -368,3 +368,119 @@ describe("checkRequests with a quantity or a price on the same reference as an a
     expect(checkShownPhoto(state, requests, resolutions)).toEqual([]);
   });
 });
+
+/*
+ * The table of who gets a caption's quantity or price: the target of the add crossed with the target of the quantity or price.
+ * «photo» is a request without a reference. P1 and P2 are the two products of the photo: a shown one and its same model, or two QR products.
+ */
+type AddTarget = "photo" | "P1" | "P2" | "P1+P2";
+type ChangeTarget = "photo" | "P1" | "P2";
+
+const first = made(60, "Negro", {}, true);
+const same = made(61, "Blanco", {});
+const secondQr = made(61, "Blanco", {}, true);
+const bothRefs = new Map([["P1" as ProductRef, { productId: first.productId, current: true }], ["P2" as ProductRef, { productId: same.productId, current: true }]]);
+
+/** What the message ends in: the units and price of each product, and the problems the seller is told about. */
+function outcomeOf(products: "same model" | "two QR", add: AddTarget, change: ChangeTarget, kind: "quantity" | "price", order: "add first" | "change first"): string {
+  // «Blanco» is asked only when the message adds the same model.
+  const asksWhite = products === "same model" && add.includes("P2");
+  const state = products === "two QR" ? shot([first, secondQr], { refs: bothRefs })
+    : shot([first, same], { refs: bothRefs, askedValues: asksWhite ? [asked("blanco", "no")] : [], sameModels: [sameAs(same, 0.9, asksWhite ? [0] : [])] });
+  const target = (ref: ChangeTarget): ExtractedRequest["target"] => (ref === "photo" ? { kind: "photo_same_message" } : { kind: "product", ref: ref as ProductRef });
+  const adds = (add === "P1+P2" ? ["P1", "P2"] as const : [add]).map((ref, index) =>
+    request({ request: `R${index + 1}` as RequestRef, target: target(ref), values: ref === "P2" && asksWhite ? [value("blanco")] : [] }));
+  const changed = request({ request: "R9" as RequestRef, target: target(change), ...kind === "quantity"
+    ? { kind: "change_quantity", quantity: { value: 3, mode: "set", quote: say("3") } }
+    : { kind: "mention_price", price: { amount: 20, currency: "order", basis: "unit", quote: say("20") } } });
+  const requests = order === "add first" ? [...adds, changed] : [changed, ...adds];
+  const resolutions = asksWhite ? [about("V1", first, [["blanco", null]])] : [];
+  const checked = [...checkRequests(requests, resolutions, state), ...checkShownPhoto(state, requests, resolutions)];
+  const name = (id: ProductId) => (id === first.productId ? "Negro" : "Blanco");
+  const lines = checked.map(({ action }) => {
+    if (action.kind === "add") return `${name(action.identification.productId)} ${action.quantity}${action.mentionedPrice ? " at 20" : ""}`;
+    if (action.kind === "draft_pending") return action.draft.subject.kind === "variant" ? `pending ${name(action.draft.subject.productId)}` : `pending ${action.draft.subject.candidates.map(name).join("/")}`;
+    return null;
+  }).filter((line) => line !== null).sort();
+  const notices = [...new Set(checked.flatMap(({ urgent }) => (urgent ? [urgent.problem] : [])))].sort();
+  return [lines.join(", ") || "nothing", ...notices].join("; ");
+}
+
+/** Products, target of the add, target of the quantity or price, outcome with «set 3», outcome with a price of 20. */
+const table: readonly (readonly ["same model" | "two QR", AddTarget, ChangeTarget, string, string])[] = [
+  ["same model", "photo", "photo", "Negro 3", "Negro 1 at 20"],
+  ["same model", "photo", "P1", "Negro 3", "Negro 1 at 20"],
+  ["same model", "photo", "P2", "Negro 1; unclear_item", "Negro 1; unclear_item"],
+  ["same model", "P1", "photo", "Negro 3", "Negro 1 at 20"],
+  ["same model", "P1", "P1", "Negro 3", "Negro 1 at 20"],
+  ["same model", "P1", "P2", "Negro 1; unclear_item", "Negro 1; unclear_item"],
+  ["same model", "P2", "photo", "Blanco 3", "Blanco 1 at 20"],
+  ["same model", "P2", "P1", "Blanco 1, Negro 3", "Blanco 1; reader_doubt"],
+  ["same model", "P2", "P2", "Blanco 1; unclear_item", "Blanco 1; unclear_item"],
+  ["same model", "P1+P2", "photo", "Blanco 1, Negro 3", "Blanco 1; reader_doubt"],
+  ["same model", "P1+P2", "P1", "Blanco 1, Negro 3", "Blanco 1; reader_doubt"],
+  ["same model", "P1+P2", "P2", "Blanco 1; reader_doubt; unclear_item", "Blanco 1; reader_doubt; unclear_item"],
+  ["two QR", "photo", "photo", "Blanco 3, Negro 3", "Blanco 1 at 20, Negro 1 at 20"],
+  ["two QR", "photo", "P1", "Blanco 1, Negro 1; unclear_item", "Blanco 1, Negro 1; unclear_item"],
+  ["two QR", "photo", "P2", "Blanco 1, Negro 1; unclear_item", "Blanco 1, Negro 1; unclear_item"],
+  ["two QR", "P1", "photo", "Negro 3", "Negro 1 at 20"],
+  ["two QR", "P1", "P1", "Negro 3", "Negro 1 at 20"],
+  ["two QR", "P1", "P2", "Blanco 3, Negro 1", "Negro 1; unclear_item"],
+  ["two QR", "P2", "photo", "Blanco 3", "Blanco 1 at 20"],
+  ["two QR", "P2", "P1", "Blanco 1, Negro 3", "Blanco 1; unclear_item"],
+  ["two QR", "P2", "P2", "Blanco 3", "Blanco 1 at 20"],
+  ["two QR", "P1+P2", "photo", "Blanco 1, Negro 1; unnamed_add", "Blanco 1, Negro 1; unclear_item"],
+  ["two QR", "P1+P2", "P1", "Blanco 1, Negro 3", "Blanco 1, Negro 1 at 20"],
+  ["two QR", "P1+P2", "P2", "Blanco 3, Negro 1", "Blanco 1 at 20, Negro 1"],
+];
+
+describe("who gets a caption's quantity or price, in either order", () => {
+  test.each(table)("%s, add on %s, change on %s", (products, add, change, quantity, price) => {
+    for (const order of ["add first", "change first"] as const) {
+      expect([order, outcomeOf(products, add, change, "quantity", order)]).toEqual([order, quantity]);
+      expect([order, outcomeOf(products, add, change, "price", order)]).toEqual([order, price]);
+    }
+  });
+});
+
+describe("folding a caption's quantity or price, request by request", () => {
+  const black = made(62, "Polo negro", {}, true);
+  const white = made(63, "Polo blanco", {});
+  const state = shot([black, white], { askedValues: [asked("blanco", "no")], sameModels: [sameAs(white, 0.9, [0])],
+    refs: new Map([["P1" as ProductRef, { productId: black.productId, current: true }], ["P2" as ProductRef, { productId: white.productId, current: true }]]) });
+  const onPhoto = { kind: "photo_same_message" as const };
+  const on = (ref: string) => ({ kind: "product" as const, ref: ref as ProductRef });
+  const amount = (value: number, mode: "add" | "set") => ({ value, mode, quote: say(String(value)) });
+  const resolutions = [about("V1", black, [["blanco", null]])];
+  const addWhite = request({ request: "R2" as RequestRef, target: on("P2"), values: [value("blanco")] });
+
+  test("a price of the photo's product is not moved to the same model", () => {
+    const price = request({ request: "R3" as RequestRef, kind: "mention_price", target: on("P1"), price: { amount: 20, currency: "order", basis: "unit", quote: say("20") } });
+    const actions = checkRequests([addWhite, price], resolutions, state);
+    const [added, ...others] = actions.filter(({ action }) => action.kind === "add");
+    expect([added!.action, added!.absorbed ?? [], others]).toMatchObject([{ mentionedPrice: null }, [], []]);
+    expect(actions.flatMap(({ urgent }) => (urgent ? [urgent.problem] : []))).toEqual(["reader_doubt"]);
+  });
+
+  test.each([["the photo", onPhoto], ["its reference", on("P1")]])("keeps the quantity on %s in the add of the photo, beside an add of the same model", (_, target) => {
+    const requests = [request({ target }), request({ request: "R3" as RequestRef, kind: "change_quantity", target, quantity: amount(2, "set") }), addWhite];
+    const actions = checkRequests(requests, resolutions, state);
+    expect(actions).toMatchObject([{ action: { kind: "add", quantity: 2 }, absorbed: ["R3"] }, { action: { kind: "add", quantity: 1 } }]);
+    expect(actions.every(({ urgent }) => urgent === null)).toBe(true);
+  });
+
+  const old = made(64, "Polera", {});
+  const line = { ref: "I1" as ItemRef, variantId: old.variants[0]!.variantId, productId: old.productId, productName: old.name, variantAttributes: {}, quantity: 1, unitPrice: old.variants[0]!.unitPrice };
+  const earlier = (items: CheckSnapshot["items"] = []): CheckSnapshot => ({ ...shot([old], { refs: new Map([["P3" as ProductRef, { productId: old.productId, current: false }]]) }), messageKind: "text", items });
+  const change = (id: string) => request({ request: id as RequestRef, kind: "change_quantity", target: on("P3"), quantity: amount(2, "add") });
+  const addOld = request({ request: "R9" as RequestRef, target: on("P3"), quantity: amount(2, "add") });
+
+  test.each([["the change first", [change("R1"), addOld]], ["the add first", [addOld, change("R1")]]])("keeps the change when the order has a line of the product, %s", (_, requests) => {
+    expect(addedOf(checkRequests(requests, [], earlier([line])))).toMatchObject([{ kind: "increase_quantity", quantity: 2 }]);
+  });
+
+  test("an add lists every request that was absorbed on the way", () => {
+    const actions = checkRequests([change("R1"), change("R2"), addOld], [], earlier());
+    expect(actions).toMatchObject([{ action: { kind: "add", quantity: 2 }, absorbed: ["R1", "R2"] }]);
+  });
+});
