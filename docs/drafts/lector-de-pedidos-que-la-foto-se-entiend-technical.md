@@ -427,6 +427,12 @@ Wave 2: T2  the look that does not exist, notice or silence, later messages, eva
 
 **Review:** own — company isolation (new table), external AI integration and the message transaction.
 
+**Implementation notes:** (performance, from the design review)
+
+- In `applyPhoto`, load the context, the image, the tag vocabulary and the recent products in parallel: only the locator needs their results. The new sequence then adds only the intent's time.
+- In `loadReadingContext`, run `findPhotoSearches` in the `Promise.all` that already follows `findRecentChatMessages`, as one query by primary key for the photos of the window, and load the products of all of them in the single `findProductsForReading` call. No query per message or per product.
+- In `runReading`, load the same-model products in the `loadProducts` call that already loads the candidates. In `identifyProductsInImage`, get the first photos of all the candidates, the ones of the asked looks included, in one call.
+
 **Depends on:** nothing.
 
 ### T2. When there is no such look, notice or silence, and the next messages
