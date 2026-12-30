@@ -1,4 +1,4 @@
-import { assignAskedValues, choosePhotoProduct, comparableValue, soldAsWritten, valueState,
+import { assignAskedValues, choosePhotoProduct, comparableValue, has, soldAsWritten, valueState,
   type PhotoProductChoice, type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ExtractedRequest, ExtractedValue, ProductRef, ProductResolution, RequestRef, ResolvedValue, UnmatchedValue } from "@core/src/features/orders/domain/reader/readings";
@@ -30,6 +30,8 @@ export type PhotoDirective = Readonly<{ made?: PhotoChoiceMade }> & (
   /** The request is checked with `shown` as the photo's products and `resolution` as what its words mean. */
   | Readonly<{ kind: "choose"; entry: VerifiedRequest; shown: readonly ProductId[]; resolution: ProductResolution | null }>
   | Readonly<{ kind: "report"; entry: VerifiedRequest; problem: "not_identified" | "doubt" }>
+  /** The seller chooses between these products. */
+  | Readonly<{ kind: "offer"; entry: VerifiedRequest; productIds: readonly [ProductId, ProductId, ...ProductId[]] }>
   | Readonly<{ kind: "not_available"; entry: VerifiedRequest; productId: ProductId }>
   | Readonly<{ kind: "withhold"; entry: VerifiedRequest }>);
 
@@ -168,10 +170,14 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       : target.kind === "named" && own?.kind === "chosen" ? own.productId : undefined;
     const named = pointed !== undefined && !shownIds.includes(pointed) ? pointed : undefined;
     const report = (problem: "not_identified" | "doubt"): PhotoDirective => ({ kind: "report", entry, problem });
+    // One product alone cannot be offered until the seller has a card for it: it is today's product not recognized.
     const several = (productIds: readonly ProductId[]): PhotoDirective => (productIds.length > 1
-      ? { kind: "choose", entry: { ...entry, request: { ...request, target: { kind: "photo_same_message" }, values: [] } }, shown: productIds, resolution: null }
+      ? { kind: "offer", entry, productIds: productIds as readonly [ProductId, ProductId, ...ProductId[]] }
       : report("not_identified"));
     if (named && values.length === 0) return several([...shownIds, named]);
+    // A reference to a same-model product that lacks a value is between it and the photo's.
+    const referenced = target.kind === "product" ? sameModels.find((same) => same.product.productId === named) : undefined;
+    if (referenced && shown && !values.every((value) => has(referenced, value))) return several([shown.productId, referenced.product.productId]);
     const choice = choosePhotoProduct(shown, values, sameModels);
     const made = (productId: ProductId | null): PhotoChoiceMade => ({ choice: choice.kind, certainty: photo.sameModels.find((same) => same.productId === productId)?.confidence ?? null });
     const chosen = (product: ProductForReading, isShown: boolean): PhotoDirective => {
@@ -184,7 +190,7 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     switch (choice.kind) {
       case "photo_product": return shown && (values.length > 0 || target.kind === "product") ? chosen(shown, true) : null;
       case "same_model": { const product = productOf(choice.productId); return product ? chosen(product, false) : report("not_identified"); }
-      case "unclear": return several(shown ? [shown.productId, ...choice.productIds] : choice.productIds);
+      case "unclear": return several(choice.productIds);
       // Until the notice of a value that does not exist, both read as today's variant that is not sold, on the photo's product.
       case "no_value": case "no_product": return shown ? { kind: "not_available", entry, productId: shown.productId } : report("not_identified");
       case "not_identified": return shown ? null : report("not_identified");

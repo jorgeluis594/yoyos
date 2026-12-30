@@ -135,6 +135,7 @@ function checkDirected(directive: PhotoDirective, env: Env): readonly CheckedAct
       const urgent = variantProblem(product, "variant_not_available", {}, choicesFor(entry.request, product, env), env.snapshot.language);
       return [checked(entry, report({ kind: "variant_not_available", productId: product.productId, identification: identificationOf(product) }), signalsOf(entry, "photo_same_message"), { urgent })];
     }
+    case "offer": return [offered(entry, { request: entry.request.request, kind: "between", productIds: directive.productIds }, quantityOf(entry.request) ?? 1, env.snapshot)];
     case "choose": {
       const resolutions = directive.resolution ? [...env.resolutions.filter(({ request }) => request !== entry.request.request), directive.resolution] : env.resolutions;
       return checkOne(entry, { ...env, resolutions, snapshot: showing(env.snapshot, directive.shown) });
@@ -936,8 +937,7 @@ function checkNamedAdd(said: Said, env: Env, quantity: number): readonly Checked
     // The one product of the order among those the words may mean: read as that one, still marked as read by reference.
     if (ordered) return withProduct(said, env, ordered, valueChoices(said.request, ordered, resolution), quantity, signalsOf(said, "named", { candidates: "several" }), added);
   }
-  if (resolution.kind === "between") return [checked(said, doubtfulDraft(said.request, resolution, quantity, snapshot), signalsOf(said, "named", { candidates: "several" }),
-    { doubt: added, urgent: { problem: "not_clear", question: whichProduct(resolution.productIds, snapshot) } })];
+  if (resolution.kind === "between") return [offered(said, resolution, quantity, snapshot)];
   const product = snapshot.products.find((candidate) => candidate.productId === resolution.productId);
   if (!product) return [checked(said, unrecognized("text", quantity), signals, { urgent: { problem: "not_identified", question: null } })];
   const choices = valueChoices(said.request, product, resolution);
@@ -960,6 +960,11 @@ function checkShown(said: Said, env: Env, quantity: number): readonly CheckedAct
   const added: DoubtReason = { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null };
   return shown.map((product) => withProduct(said, env, product, choicesFor(said.request, product, env), quantity, signalsOf(said, env.contextual?.has(said.request.request) ? "context" : "photo_same_message"), added, qrChoices(product))).flat();
 }
+
+/** A doubtful pending between products, with the question of which one. */
+const offered = (said: Said, resolution: Extract<ProductResolution, { kind: "between" }>, quantity: number, snapshot: CheckSnapshot): CheckedAction =>
+  checked(said, doubtfulDraft(said.request, resolution, quantity, snapshot), signalsOf(said, "named", { candidates: "several" }),
+    { doubt: { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null }, urgent: { problem: "not_clear", question: whichProduct(resolution.productIds, snapshot) } });
 
 const whichProduct = (productIds: readonly ProductId[], snapshot: CheckSnapshot): SuggestedQuestion | null => {
   const products = productIds.flatMap((productId) => snapshot.products.find((product) => product.productId === productId)?.name ?? []);

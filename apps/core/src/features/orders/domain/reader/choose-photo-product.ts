@@ -81,7 +81,7 @@ const sellsOrNames = (product: ProductForReading, text: string): boolean => {
 };
 
 /** A same-model product has a value when its photo shows it or its variants or name say it, unless its own mention says it lacks it. */
-const has = (same: SameModelProduct, value: PhotoValue): boolean => !same.lacks.includes(comparableValue(value.text))
+export const has = (same: SameModelProduct, value: PhotoValue): boolean => !same.lacks.includes(comparableValue(value.text))
   && ((value.position !== null && same.shows.includes(value.position)) || sellsOrNames(same.product, value.text));
 
 /** A measure is a number followed by at most one word: «500 ml», «1 L», «38». A form of writing, not a list of units. */

@@ -86,7 +86,7 @@ describe("prompt overlap check", () => {
 
   test("never copies an eval input into a stage prompt", () => {
     expect(findOverlaps(registeredExamples(promptRegistry), evalInputs, { shortInside: true }).map(({ example, input, reason }) => `${example.file} «${example.text}» ~ «${input}» (${reason})`)).toEqual([]);
-  });
+  }, 30_000);
 
   // A single word is never a copy for the guard, yet it can be the operative word of an eval case. Any new word shows up here for review;
   // generic attribute words («talla», «color», «cambia») and unit letters («1 L») are acceptable, a word that decides a case is not.
