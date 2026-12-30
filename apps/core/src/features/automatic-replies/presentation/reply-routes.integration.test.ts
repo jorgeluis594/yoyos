@@ -4,7 +4,7 @@ import { automaticRepliesHeader, chatRepliesResponseSchema } from "@shared/contr
 import { app } from "@core/src/app";
 import { getCompanyId, prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { adminSql } from "@core/tests/support/admin-sql";
-import { createTestCompany, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const server = app.listen(0, "127.0.0.1");

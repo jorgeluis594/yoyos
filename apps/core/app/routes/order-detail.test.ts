@@ -129,7 +129,7 @@ test("the loader adds the review projection as the wire form and fails with the 
   vi.spyOn(orders, "checkoutUrl").mockResolvedValue(ok(`https://fantasio.yoyos.lat/checkout/${orderId}`));
   const load = vi.mocked(orders.loadOrderReview);
   expect(await loader(loaderArgs())).toMatchObject({ review: { version: 1, status: { entry: "none", toReview: false }, doubtful: [], loaded: { changesThrough: 0 } } });
-  expect(load).toHaveBeenCalledWith({ orderId }, { companyId, userId: "authenticated-seller" });
+  expect(load).toHaveBeenCalledWith({ orderId }, { companyId, userId: "authenticated-seller" }, expect.any(Function));
   load.mockResolvedValue(err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }));
   await expect(loader(loaderArgs())).rejects.toMatchObject({ status: 503 });
 });
