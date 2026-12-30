@@ -251,7 +251,7 @@ Comparison ignores case and accents. Any failure uses **`fixedReplyText(content,
 
 A retryable refusal clears `sendStartedAt` and fails the job. After the retries, the dead letter runs **`giveUpOnChat`**: saved replies become `not_sent` with the last reason, turns without a plan close, and the seller is notified.
 
-**`confirmReplySent({ externalMessageId, at })`** moves `in_doubt` to `sent`. Only the official connection will call it.
+**`confirmReplySent({ companyId, replyId, externalMessageId, at })`** moves `in_doubt` to `sent` and stores the external id. It is keyed by `replyId` because an `in_doubt` reply has no external id yet: the official connection must send `replyId` as its own reference and return it with the confirmation. Only the official connection will call it.
 
 **`republishDueReplies(signal)`**, minute job: lists companies with a definer function, and per company takes up to 50 chats with `dueAt <= now` (`FOR UPDATE SKIP LOCKED`), moves `dueAt` two minutes ahead and publishes `buyer_reply_due`. Limits are initial values, adjustable.
 
