@@ -2240,6 +2240,20 @@ describe("a photo of one product of a refused choice with a caption", () => {
   });
 });
 
+test("a photo of one product of a refused choice adds it when its option is spelled with another case", async () => {
+  const f = await fixture();
+  try {
+    const twins = await seedTwins(f);
+    const lower = await inTenant(f, () => seedProduct({ name: "Polo C", variants: [{ attributes: { color: "Negro" }, salePrice: 40 }] }));
+    await holding(f, twins, [{ subject: { kind: "product", candidates: [twins.a.productId, lower.productId] }, known: { Color: "Negro" }, refusedOptions: [null], left: true }]);
+
+    const done = await showProduct(f, lower.productId);
+
+    expect(await linesOf(f)).toEqual([{ name: "Polo C", values: { color: "Negro" }, quantity: 1 }]);
+    expect(outcomeKindsOf(done)).not.toContain("variant_not_available");
+  } finally { await f.cleanup(); }
+});
+
 describe("a photo of several products of a refused choice", () => {
   test.each([null, "negro"])("chooses nothing and tells the seller once, caption %s, with and without a known size", async (caption) => {
     for (const known of [{}, { Talla: "M" }] as Record<string, string>[]) {
@@ -2274,7 +2288,7 @@ describe("a photo of several products of a refused choice", () => {
 
 describe("a value refused by a text after a photo", () => {
   /** «en rojo» (and more) about the last photo, which shows Polo B. */
-  const refusing = (twins: Twins, lacked: readonly (readonly [string, string])[], kind: "add" | "change_variant" = "add"): Reader => (text) => ({ intent: requests(kind, text),
+  const refusing = (twins: Twins, lacked: readonly (readonly [string, string | null])[], kind: "add" | "change_variant" = "add"): Reader => (text) => ({ intent: requests(kind, text),
     extraction: [{ request: "R1" as RequestRef, kind, target: { kind: "context", basis: "last_photo", ref: "M1" as never }, values: lacked.map(([word]) => ({ attributeWords: null, valueWords: quote(word) })),
       quantity: null, price: null, changeVerb: null }],
     resolutions: [{ request: "R1", kind: "chosen", productId: twins.b.productId, values: [], unmatched: lacked.map(([word, attribute]) => ({ ...quote(word), attribute })) } as unknown as ProductResolution] });
@@ -2322,6 +2336,20 @@ describe("a value refused by a text after a photo", () => {
       await say(f, "en rojo", refusing(twins, [["rojo", "Color"]], "change_variant"));
 
       expect(await storedOf(f)).toEqual(before);
+    } finally { await f.cleanup(); }
+  });
+
+  test("keeps a lacked value with no option next to one with an option, so that one alone adds nothing", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await holding(f, twins, [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, left: true }]);
+
+      await say(f, "en rojo y XL", refusing(twins, [["rojo", "Color"], ["XL", null]]));
+      expect(await storedOf(f)).toMatchObject([{ refusedOptions: ["Color", null] }]);
+
+      await say(f, "negro", completeFirst({ Color: "Negro" }));
+      expect(await linesOf(f)).toEqual([]);
     } finally { await f.cleanup(); }
   });
 

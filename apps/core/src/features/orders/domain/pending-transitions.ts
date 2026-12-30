@@ -211,7 +211,7 @@ export function advancePending(set: ChatPendings, request: AdvanceRequest, env: 
   const stated = request.price ? pendingPriceOf(request.price, covered, product) : null;
   const price = stated ?? pending.price;
   // A choice keeps values each candidate sells on its own: a pair the narrowed product does not sell is reported, never completed without one of them.
-  const lost = pending.refusedOptions !== undefined && pending.subject.kind === "product" && Object.keys(open.known).some((name) => !(name in resolution.known));
+  const lost = pending.refusedOptions !== undefined && pending.subject.kind === "product" && Object.keys(open.known).some((name) => !Object.keys(resolution.known).some((kept) => normalizeValue(kept) === normalizeValue(name)));
   if (!refused && !lost && resolution.kind === "resolved") return completePending(set, open, request, resolution.item, covered, partial, price, env);
   // A choice between products with a refused value stays that choice until the buyer names one or a photo shows one.
   const choice = refused !== null && pending.subject.kind === "product" && request.refused === undefined && !request.shownCandidate;

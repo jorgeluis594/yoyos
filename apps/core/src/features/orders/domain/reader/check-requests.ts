@@ -216,7 +216,7 @@ function refusedValue(said: Said, target: ExtractedRequest["target"], env: Env):
       { urgent: { problem: "reader_doubt", question: null } });
   }
   const urgent = variantProblem(product, "variant_not_available", {}, choicesFor(request, product, env), snapshot.language);
-  const [option = null, ...others] = [...new Set(lacked.flatMap(({ attribute }) => attribute ?? []))];
+  const [option = null, ...others] = [...new Set([...lacked.flatMap(({ attribute }) => attribute ?? []), ...(foreign ? [null] : [])])];
   return checked(said, { kind: "refuse_value", pendingId, options: [option, ...others],
     outcome: { kind: "variant_not_available", productId: product.productId, identification: identificationOf(product) } }, signalsOf(said, "context"), { urgent });
 }
