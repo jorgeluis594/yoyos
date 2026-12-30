@@ -1,5 +1,5 @@
 import { assignAskedValues, choosePhotoProduct, comparableValue, soldAsWritten, valueState,
-  type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
+  type PhotoProductChoice, type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ExtractedRequest, ExtractedValue, ProductRef, ProductResolution, RequestRef, ResolvedValue, UnmatchedValue } from "@core/src/features/orders/domain/reader/readings";
 import type { AskedValue } from "@core/src/features/products/domain/photo-search";
@@ -24,12 +24,14 @@ export type PhotoState = Readonly<{
   pendingProducts: ReadonlyMap<string, readonly ProductId[]>;
 }>;
 
-export type PhotoDirective =
+/** How the product of a request was decided, for the log: the row of the table and the certainty of the product it went to. */
+export type PhotoChoiceMade = Readonly<{ choice: PhotoProductChoice["kind"]; certainty: number | null }>;
+export type PhotoDirective = Readonly<{ made?: PhotoChoiceMade }> & (
   /** The request is checked with `shown` as the photo's products and `resolution` as what its words mean. */
   | Readonly<{ kind: "choose"; entry: VerifiedRequest; shown: readonly ProductId[]; resolution: ProductResolution | null }>
   | Readonly<{ kind: "report"; entry: VerifiedRequest; problem: "not_identified" | "doubt" }>
   | Readonly<{ kind: "not_available"; entry: VerifiedRequest; productId: ProductId }>
-  | Readonly<{ kind: "withhold"; entry: VerifiedRequest }>;
+  | Readonly<{ kind: "withhold"; entry: VerifiedRequest }>);
 
 export type PhotoReading = Readonly<{
   /** The requests with the values the checks gave them, and the one code adds when no request answers for a value. */
@@ -171,10 +173,14 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       : report("not_identified"));
     if (named && values.length === 0) return several([...shownIds, named]);
     const choice = choosePhotoProduct(shown, values, sameModels);
+    const made = (productId: ProductId | null): PhotoChoiceMade => ({ choice: choice.kind, certainty: photo.sameModels.find((same) => same.productId === productId)?.confidence ?? null });
     const chosen = (product: ProductForReading, isShown: boolean): PhotoDirective => {
       const meaning = meaningOn(entry, product, values, isShown);
       return { kind: "choose", ...meaning, shown: [product.productId] };
     };
+    const directive = directiveFor();
+    return directive && { ...directive, made: made(choice.kind === "same_model" ? choice.productId : null) };
+    function directiveFor(): PhotoDirective | null {
     switch (choice.kind) {
       case "photo_product": return shown && (values.length > 0 || target.kind === "product") ? chosen(shown, true) : null;
       case "same_model": { const product = productOf(choice.productId); return product ? chosen(product, false) : report("not_identified"); }
@@ -183,6 +189,7 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       case "no_value": case "no_product": return shown ? { kind: "not_available", entry, productId: shown.productId } : report("not_identified");
       case "not_identified": return shown ? null : report("not_identified");
       case "unread": return report("doubt");
+    }
     }
   };
   const directives = earlierDirectives();

@@ -96,7 +96,8 @@ export function checkRequests(requests: readonly VerifiedRequest[], resolutions:
   const reading = photoReadingOf(folded, resolutions, snapshot);
   const actions = (reading?.requests ?? folded).flatMap((entry) => {
     const directive = reading?.directives.get(entry.request.request);
-    return (directive ? checkDirected(directive, env) : checkOne(entry, env)).map((action) => withAbsorbed(action, absorbedBy.get(action.request)));
+    const checked = directive ? checkDirected(directive, env) : checkOne(entry, env);
+    return checked.map((action) => withAbsorbed(directive?.made ? { ...action, photoChoice: directive.made } : action, absorbedBy.get(action.request)));
   });
   // A value no request could take is reported once, unless the message already reports a problem.
   return reading?.doubt && !actions.some(({ urgent }) => urgent !== null) ? [...actions, lostValue()] : actions;

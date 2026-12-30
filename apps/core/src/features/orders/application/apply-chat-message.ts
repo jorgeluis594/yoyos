@@ -94,6 +94,9 @@ export type ReadingTrace = Readonly<{
   queuedMs: number;
   decidedMs: number;
   costUsd: number | null;
+  /** What the photo search took and cost; null for a text. */
+  photoMs: number | null;
+  photoCostUsd: number | null;
   candidateMs: number | null;
   candidateMatchCount: number | null;
   candidatesTimedOut: boolean;
@@ -319,6 +322,10 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
       deps.reportChatDiscountsRemoved({ companyId: input.companyId, orderId: applied.orderId, messageId: input.messageId, ...applied.discountsRemoved });
     if (applied.lateAnswer) log.info({ event: "chat_late_answer_ignored", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, ...applied.lateAnswer }, "chat_late_answer_ignored");
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
+    const sameModelProducts = plan.photoSearch?.products.filter(({ role }) => role === "same_model").length ?? 0;
+    for (const { checked } of decided?.decided ?? []) {
+      if (checked.photoChoice) log.info({ event: "reader_photo_product_chosen", companyId: input.companyId, messageId: input.messageId, ...checked.photoChoice, sameModelProducts }, "reader_photo_product_chosen");
+    }
     const photoCase = photoCaseOf(staged.data.photoCase, applied);
     if (photoCase) await keepScreenshotCase(message, photoCase, deps);
     return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: chooseSellerNotice(applied.outcomes) !== null,
@@ -920,6 +927,6 @@ async function afterCommit(message: ChatSourceMessage, data: TraceData, decided:
   const decisions = decided?.decided.map(({ decision }) => decision.kind) ?? [];
   return { answer: data.answer, actionKinds: data.actionKinds, stageCalls: calls.length, decisionKinds: decisions, doubtfulCount: decisions.filter((kind) => kind === "doubtful").length,
     urgentCount: decisions.filter((kind) => kind === "urgent").length, confirmingRun: data.confirmingRun, contextMessages: data.context?.contextMessageIds.size ?? 0, queuedMs,
-    decidedMs: Math.max(0, endedAt.getTime() - data.startedAt.getTime()), costUsd, candidateMs: data.started?.primary.catalog.searchMs ?? null,
+    decidedMs: Math.max(0, endedAt.getTime() - data.startedAt.getTime()), costUsd, photoMs: data.photo?.durationMs ?? null, photoCostUsd: data.photo?.costUsd ?? null, candidateMs: data.started?.primary.catalog.searchMs ?? null,
     candidateMatchCount: data.started?.primary.catalog.matchCount ?? null, candidatesTimedOut: data.started?.primary.catalog.timedOut ?? false };
 }
