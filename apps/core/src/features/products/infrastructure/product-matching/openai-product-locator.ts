@@ -5,9 +5,8 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { LocateProduct } from "@core/src/features/products/application/identify-products-in-image";
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
-import type { ProductLocation } from "@core/src/features/products/domain/screenshot-reading";
 import { addUsage, summarizeCall } from "@core/src/features/products/infrastructure/product-matching/call-summary";
-import { locatorInstructions, locatorJsonSchema, locatorSchemaName, locatorText, parseLocatorAnswer, resizeForModel, type LocatorError } from "@core/src/features/products/infrastructure/product-matching/product-locator";
+import { locatorInstructions, locatorJsonSchema, locatorSchemaName, locatorText, parseLocatorAnswer, resizeForModel, type LocatorAnswer, type LocatorError } from "@core/src/features/products/infrastructure/product-matching/product-locator";
 import { toDataUrl } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
 import { outputTokensOf, readResponsesAnswer, retryableRejection, type AnswerRejection } from "@core/src/features/products/infrastructure/product-matching/responses-answer";
 
@@ -52,13 +51,13 @@ export function createOpenAIProductLocator(config: OpenAIProductLocatorConfig): 
       }
       usage = addUsage(usage, response.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : null);
       const answer = readResponsesAnswer(response);
-      const location: Result<ProductLocation, Readonly<{ reason: AnswerRejection; message: string }>> = answer.kind === "json"
+      const located: Result<LocatorAnswer, Readonly<{ reason: AnswerRejection; message: string }>> = answer.kind === "json"
         ? parseLocatorAnswer(answer.value, input) : err({ reason: answer.reason, message: "The locator gave no usable answer" });
-      if (location.success) {
-        log.info({ event: "product_located", ...fields(), location: location.data.kind, attempts: attempt, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens }, "product_located");
-        return ok({ location: location.data, call: call() });
+      if (located.success) {
+        log.info({ event: "product_located", ...fields(), location: located.data.location.kind, attempts: attempt, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens }, "product_located");
+        return ok({ ...located.data, call: call() });
       }
-      const { reason } = location.error;
+      const { reason } = located.error;
       if (attempt >= MAX_ATTEMPTS || !retryableRejection(reason)) {
         log.error({ event: "product_locator_invalid_response", ...fields(), errorCode: "INVALID_LOCATOR_RESPONSE", attempts: attempt, reason,
           incompleteReason: answer.kind === "rejected" ? answer.incompleteReason ?? undefined : undefined, ...outputTokensOf(response) }, "product_locator_invalid_response");

@@ -34,7 +34,7 @@ import type { ReadChatMessage } from "@core/src/features/orders/application/read
 import { buildCheckSnapshot, type SnapshotInput } from "@core/src/features/orders/application/reader/build-check-snapshot";
 import { legacyAnswerFor, legacyReadingContextOf } from "@core/src/features/orders/application/reader/legacy-reading";
 import type { ReadingContextData, ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
-import { runReading, traceStagesOf, withVocabulary, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
+import { runReading, traceStagesOf, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { awaitShadow } from "@core/src/features/orders/application/reader/legacy-shadow-reader";
 import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/orders/application/reader/trace-ports";
@@ -44,6 +44,11 @@ import type { ScreenshotReading } from "@core/src/features/products/domain/scree
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import { maxPendingCandidates } from "@core/src/features/orders/domain/chat-pendings";
 import type { MentionCandidates, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
+import type { ProductRef } from "@core/src/features/orders/domain/reader/refs";
+import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
+import { withPhoto, type MessagePhoto } from "@core/src/features/orders/application/reader/reading-photo";
+import type { CheckPhoto } from "@core/src/features/orders/domain/reader/photo-requests";
+import type { PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -89,6 +94,9 @@ export type ReadingTrace = Readonly<{
   queuedMs: number;
   decidedMs: number;
   costUsd: number | null;
+  /** What the photo search took and cost; null for a text. */
+  photoMs: number | null;
+  photoCostUsd: number | null;
   candidateMs: number | null;
   candidateMatchCount: number | null;
   candidatesTimedOut: boolean;
@@ -214,6 +222,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** In the reader transaction, one set-based statement: the product that completed a screenshot doubt's pending, for the case that holds it. A message without such a pending sends no query. */
   recordCaseResolution: (pendingId: ChatPendingId, productId: ProductId) => Promise<Result<null, PersistenceError>>;
   /** After commit, best effort: keeps the screenshot read as a case. A failure logs `screenshot_case_save_failed` and never fails the job. */
+  savePhotoSearch: (messageId: ChatMessageId, search: PhotoSearch) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   saveScreenshotCase: (input: SaveScreenshotCaseInput) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   /** Phase 5 only; null when off. */
   shadowReader: LegacyShadowReader | null;
@@ -237,7 +246,7 @@ export const hasReadableText = (text: string | null): text is string => text !==
 type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings; memory: ChatMemory }>;
 /** The locked state the checks and the decision read. */
 type Locked = Readonly<{ target: ChatOrderTarget; alive: readonly StoredChatPending[]; memory: ChatMemory }>;
-type Decision = Readonly<{ actions: readonly [ResolvedChatAction, ...ResolvedChatAction[]]; decided: DecidedChanges | null }>;
+type Decision = Readonly<{ actions: readonly [ResolvedChatAction, ...ResolvedChatAction[]]; decided: DecidedChanges | null; /** The products the decision used for the message's photo, when they may differ from the shown ones. */ photoProductIds?: readonly ProductId[] }>;
 
 /** What the transaction applies and how, decided on the locked state. */
 type Plan = Readonly<{
@@ -248,6 +257,8 @@ type Plan = Readonly<{
   shownProductIds: readonly ProductId[];
   /** Which request each variant's change belongs to, to point its row at the request's quote. */
   quoteIds: ReadonlyMap<string, QuoteId>;
+  /** What the search of a photo message answered, stored with its outcome; absent for a text. */
+  photoSearch?: PhotoSearch;
 }>;
 
 /** What the after-commit steps need of the reading. */
@@ -311,6 +322,10 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
       deps.reportChatDiscountsRemoved({ companyId: input.companyId, orderId: applied.orderId, messageId: input.messageId, ...applied.discountsRemoved });
     if (applied.lateAnswer) log.info({ event: "chat_late_answer_ignored", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, ...applied.lateAnswer }, "chat_late_answer_ignored");
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
+    const sameModelProducts = plan.photoSearch?.products.filter(({ role }) => role === "same_model").length ?? 0;
+    for (const { checked } of decided?.decided ?? []) {
+      if (checked.photoChoice) log.info({ event: "reader_photo_product_chosen", companyId: input.companyId, messageId: input.messageId, ...checked.photoChoice, sameModelProducts }, "reader_photo_product_chosen");
+    }
     const photoCase = photoCaseOf(staged.data.photoCase, applied);
     if (photoCase) await keepScreenshotCase(message, photoCase, deps);
     return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: chooseSellerNotice(applied.outcomes) !== null,
@@ -391,9 +406,9 @@ async function applyText(message: ChatSourceMessage, state: ChatState, deps: App
 type StagedRead = Readonly<{
   message: ChatSourceMessage; state: ChatState; deps: ApplyChatMessageDependencies; signal: AbortSignal; startedAt: Date; context: ReadingContextData;
   kind: "text" | "photo_product" | "photo_not_product"; shown: readonly ShownProduct[]; photo: TracePhoto | null;
-  intent?: ReturnType<ReaderStages["readIntent"]>;
   /** The store's tags when the photo path already read them. */
   vocabulary?: TagVocabulary;
+  messagePhoto?: MessagePhoto;
 }>;
 
 /** Worth the confirming reading: a sure high-risk action, or a sure quantity on a pending (a disagreement makes it «Con duda»). */
@@ -405,7 +420,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   const runDeps: RunReadingDependencies = { stages: deps.stages!, findMentionCandidates: deps.findMentionCandidates, findProductsForReading: deps.findProductsForReading, findTagVocabulary: deps.findTagVocabulary,
     candidatesPerMention: deps.limits.candidatesPerMention, withAbort: deps.withAbort };
   const shownIds = shown.map(({ productId }) => productId);
-  const started = await runReading(runDeps, context, shownIds, read.signal, { intent: read.intent, ...(read.vocabulary ? { vocabulary: read.vocabulary } : {}) });
+  const started = await runReading(runDeps, context, shownIds, read.signal, { ...read.vocabulary ? { vocabulary: read.vocabulary } : {}, ...read.messagePhoto ? { photo: read.messagePhoto } : {} });
   if (!started.success) {
     const { records, intent, ...error } = started.error;
     return err({ ...error, trace: { intent, context, photo: read.photo, started: null, records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] } });
@@ -413,7 +428,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   const { primary } = started.data;
   for (const drop of primary.quoteDrops) log.debug({ event: "reader_quote_dropped", companyId: read.message.companyId, messageId: read.message.id, ...drop }, "reader_quote_dropped");
   const data: TraceData = { intent: primary.intent, context, photo: read.photo, started: started.data, records: started.data.records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] };
-  if (read.kind === "photo_product" && (primary.intent.kind !== "requests" || !primary.chain)) {
+  if (read.kind === "photo_product" && shown.length > 0 && (primary.intent.kind !== "requests" || !primary.chain)) {
     // The photo is the request: a caption that reads as no intent or as not about sales, or that cannot be read, leaves the shown products added (or pending), with a doubt for the unreadable one.
     const fixed = await fixedPhoto(read.message, shown, primary.intent.kind !== "no_intent" && primary.intent.kind !== "not_sales", state, deps, read.signal, read.startedAt, read.photo!);
     return fixed.success ? ok({ plan: fixed.data.plan, data: { ...data, answer: "fixed", actionKinds: fixed.data.data.actionKinds }, hasTextMiss: false }) : fixed;
@@ -423,7 +438,9 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "doubt" }, hasTextMiss: false });
   const chain = primary.chain;
   const language = primary.intent.language;
-  const snapshotOf = (locked: Pick<Locked, "target" | "alive" | "memory">) => buildCheckSnapshot({ kind: read.kind, language, reading: context.input, products: primary.catalog.products, shown,
+  const extracted = new Set([...chain.requests.map(({ request }) => request.request), ...chain.absorbed ?? []]);
+  const checkPhoto = checkPhotoOf(read, primary.droppedRequests.length === 0 && primary.intents.every(({ id }) => extracted.has(id)));
+  const snapshotOf = (locked: Pick<Locked, "target" | "alive" | "memory">) => buildCheckSnapshot({ kind: read.kind, language, reading: context.input, products: primary.catalog.products, shown, ...checkPhoto ? { checkPhoto } : {},
     target: locked.target, alive: locked.alive, memory: locked.memory.lastIncomingPhoto, photo: context.photoOutcome ? { ref: context.photoOutcome.ref as ContextMessageRef, outcome: context.photoOutcome.outcome } : null } satisfies SnapshotInput);
   // Early look on the unlocked state: the confirming chain is only worth waiting for when some high-risk action is otherwise sure.
   const early = checkRequests(chain.requests, chain.resolutions, snapshotOf({ target: state.target, alive: recognizedPendings(state.pendings.pendings), memory: state.memory }));
@@ -442,9 +459,32 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
       const confirmed = confirming ? checkRequests(confirming.requests, confirming.resolutions, snapshot) : null;
       const lost = read.kind === "photo_not_product" ? [] : lostRequests(primary.droppedRequests, primary.intents.map(({ id }) => id), checks, chain.absorbed);
       const decided = decideChanges([...checks, ...lost, ...checkShownPhoto(snapshot, chain.requests, chain.resolutions), ...tooManyActions(primary.overflow)], confirmed, { captionUnread: primary.questionCaption === true });
-      return { actions: nonEmpty(decided.actions, { kind: "report", outcome: { kind: "no_intent" } }), decided };
+      const actions = nonEmpty(decided.actions, { kind: "report", outcome: { kind: "no_intent" } });
+      return { actions, decided, ...checkPhoto?.sameModels.length ? { photoProductIds: productsUsed(actions, shownIds, checkPhoto.sameModels) } : {} };
     } };
   return ok({ plan, data: { ...data, confirmingRun, answer: "actions", actionKinds: chain.requests.map(({ request }) => request.kind) }, hasTextMiss: read.kind === "text" && early.some(({ action }) => isTextMiss(action)) });
+}
+
+/** What the checks know of the photos the stages could point at; absent when neither the message nor its context has one. */
+function checkPhotoOf({ context, messagePhoto }: StagedRead, complete: boolean): CheckPhoto | null {
+  const input = withPhoto(context.input, messagePhoto ?? null);
+  if (!hasPhotoResult(input)) return null;
+  const earlier = input.context.flatMap(({ photo }) => photo?.products ?? []).map(({ ref, productId }) => [ref, { productId, current: false }] as const);
+  const own = (input.photo?.products ?? []).map(({ ref, productId }) => [ref, { productId, current: true }] as const);
+  return { askedValues: messagePhoto?.search.askedValues ?? [], complete, refs: new Map<ProductRef, Readonly<{ productId: ProductId; current: boolean }>>([...earlier, ...own]),
+    sameModels: (messagePhoto?.search.products ?? []).flatMap(({ productId, role, confidence, shows }) => (role === "same_model" ? [{ productId, confidence: confidence ?? 0, shows }] : [])) };
+}
+
+/** The products the decision used for the photo, which is what the photo leaves; the ones it showed when the decision used none. Another product the caption names is not the photo's. */
+function productsUsed(actions: readonly ResolvedChatAction[], shownIds: readonly ProductId[], sameModels: CheckPhoto["sameModels"]): readonly ProductId[] {
+  const ofPhoto = new Set([...shownIds, ...sameModels.map(({ productId }) => productId)]);
+  const added = actions.flatMap((action): readonly ProductId[] => {
+    if (action.kind === "add") return [action.identification.productId];
+    if (action.kind === "draft_pending" && action.draft.subject.kind === "variant") return [action.draft.subject.productId];
+    return action.kind === "advance_pending" ? [action.request.productId] : [];
+  });
+  const used = added.filter((productId) => ofPhoto.has(productId));
+  return used.length ? [...new Set(used)] : shownIds;
 }
 
 /** The requests beyond `maxReaderActions` are cut; the message reports `too_many_actions` for them, urgent like any invalid action. */
@@ -499,7 +539,7 @@ async function readVocabulary(message: ChatSourceMessage, deps: ApplyChatMessage
     if (read.success) return read.data;
     log.warn({ ...ids, errorCode: read.error.code }, ids.event);
   } catch (cause) {
-    // It runs while the image is read, when nothing awaits it yet: a rejection would be unhandled.
+    // A rejection must not fail the photo: the search only loses the tags.
     log.warn({ ...ids, err: cause }, ids.event);
   }
   return noVocabulary;
@@ -517,35 +557,50 @@ async function readRecentProducts(message: ChatSourceMessage, deps: ApplyChatMes
 async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date): Promise<Result<Staged, RunFailure>> {
   const caption = hasReadableText(message.caption) && deps.stages ? message.caption : null;
   const readable = caption !== null && caption.length <= deps.limits.maxReaderTextChars;
-  // A captioned photo reads its intent while the cascade runs: intent does not need what the cascade finds in the photo.
-  const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto);
-  if (!context.success) return context;
-  const vocabularyRead = readVocabulary(message, deps);
-  const intent = readable ? vocabularyRead.then((read) => deps.stages!.readIntent(withVocabulary({ ...context.data.input, photo: null }, read), "primary", signal)) : undefined;
+  // The photo is searched first and the reading starts when the search has finished. Only the search needs the loads above, so they run together.
   const cascadeStarted = performance.now();
-  const image = await deps.readImage(imageId, signal);
+  const [context, image, vocabulary, recentProductIds] = await Promise.all([
+    deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto),
+    deps.readImage(imageId, signal), readVocabulary(message, deps), readRecentProducts(message, deps),
+  ]);
+  if (!context.success) return context;
   if (!image.success) return image;
-  const [vocabulary, recentProductIds] = await Promise.all([vocabularyRead, readRecentProducts(message, deps)]);
-  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary }, signal);
+  const recentMessages = context.data.input.context.flatMap(({ direction, text }) => text ? [{ from: direction === "incoming" ? "buyer" as const : "seller" as const, text }] : []);
+  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages }, signal);
   if (!identified.success) return identified;
   if (signal.aborted) return err({ code: "DEADLINE_EXCEEDED", message: "The attempt deadline passed" });
   const products = productsOf(identified.data);
   const photo = photoTrace(identified.data, products, Math.round(performance.now() - cascadeStarted));
   const reading = "reading" in identified.data ? identified.data.reading ?? null : null;
   const photoCase = reading ? { reading, identification: identified.data } : undefined;
+  // The names and variants of the products the search named: read once, for the references, the decision and the checks.
   const staged = async (): Promise<Result<Staged, RunFailure>> => {
     if (identified.data.kind === "between") return betweenPlan(identified.data.productIds, deps, startedAt, photo);
     if (identified.data.kind === "not_found" && identified.data.reason === "several_products") return ok({ plan: await missPlan(deps, "several_products"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
     // It may show a product the shop lacks, and a short caption cannot tell: it always notifies, whatever the caption reads as.
-    if (products === "not_found") return ok({ plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
+    const { search } = identified.data;
+    const named = search.products.length ? await deps.findProductsForReading(search.products.map(({ productId }) => productId)) : ok([]);
+    if (!named.success) return named;
+    const messagePhoto: MessagePhoto = { search, products: named.data };
+    const answeredByAnother = readable && !!deps.stages && oneSameModelShowsIt(search);
+    if (products === "not_found" && !answeredByAnother) return ok({ plan: await missPlan(deps, null), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
     if (products === "not_product" && !caption) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
-    const shown = products === "not_product" ? [] : products;
+    const shown = products === "not_product" || products === "not_found" ? [] : products;
     if (shown.length && (!readable || caption === null)) return fixedPhoto(message, shown, caption !== null && !readable, state, deps, signal, startedAt, photo);
     if (!deps.stages || caption === null) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
-    return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, intent, vocabulary });
+    return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, vocabulary, messagePhoto });
   };
   const result = await staged();
-  return result.success && photoCase ? ok({ ...result.data, photoCase }) : result;
+  if (!result.success) return result;
+  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search }, ...(photoCase ? { photoCase } : {}) });
+}
+
+/** A photo of a product the shop does not show still has an answer when the values it contradicts are those of exactly one certain same model. */
+function oneSameModelShowsIt({ result, askedValues, products }: PhotoSearch): boolean {
+  const contradicted = askedValues.flatMap(({ inPhoto }, position) => (inPhoto === "no" ? [position] : []));
+  if (result !== "not_found" || contradicted.length === 0) return false;
+  const showing = products.filter(({ role, confidence, shows }) => role === "same_model" && (confidence ?? 0) >= 0.5 && contradicted.every((position) => shows.includes(position)));
+  return showing.length === 1 && (showing[0]!.confidence ?? 0) >= 0.8;
 }
 
 /** A photo that matched nothing is a miss; it stays silent while the catalog cannot recognize photos at all. A screenshot of several products hands the choice to the seller with its own question. */
@@ -802,7 +857,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
     const marked = await deps.markUnrecognizedAnswered(message.chatId, applied.answered, message.id);
     if (!marked.success) return marked;
   }
-  const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: plan.shownProductIds, applied: { ...applied, pendings: pendingsAfter } });
+  const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: planned.photoProductIds ?? plan.shownProductIds, applied: { ...applied, pendings: pendingsAfter } });
   const memoryAfter: ChatMemory = { lastIncomingPhoto: photoAfter, lastRequestAt: plan.intentRequests && late.data.kind === "none" ? now : memory.data.lastRequestAt };
   if (!isDeepStrictEqual(pendingsAfter, stored.data) || !isDeepStrictEqual(memoryAfter, memory.data)) {
     const savedPendings = await deps.saveChatPendings(message.chatId, pendingsAfter, memoryAfter);
@@ -826,6 +881,11 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   }
   const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now });
   if (!recordedOutcome.success) return recordedOutcome;
+  // After the outcome: its key already turned a second run of this message into `MESSAGE_ALREADY_PROCESSED`.
+  if (plan.photoSearch) {
+    const savedSearch = await deps.savePhotoSearch(message.id, plan.photoSearch);
+    if (!savedSearch.success) return savedSearch;
+  }
   const discountsRemoved = removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;
   return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId,
     lateAnswer: late.data.kind === "none" ? null : { resolutionId: late.data.resolutionId, kind: late.data.kind, noticed: late.data.kind === "value_only" && !late.data.satisfied } },
@@ -869,6 +929,6 @@ async function afterCommit(message: ChatSourceMessage, data: TraceData, decided:
   const decisions = decided?.decided.map(({ decision }) => decision.kind) ?? [];
   return { answer: data.answer, actionKinds: data.actionKinds, stageCalls: calls.length, decisionKinds: decisions, doubtfulCount: decisions.filter((kind) => kind === "doubtful").length,
     urgentCount: decisions.filter((kind) => kind === "urgent").length, confirmingRun: data.confirmingRun, contextMessages: data.context?.contextMessageIds.size ?? 0, queuedMs,
-    decidedMs: Math.max(0, endedAt.getTime() - data.startedAt.getTime()), costUsd, candidateMs: data.started?.primary.catalog.searchMs ?? null,
+    decidedMs: Math.max(0, endedAt.getTime() - data.startedAt.getTime()), costUsd, photoMs: data.photo?.durationMs ?? null, photoCostUsd: data.photo?.costUsd ?? null, candidateMs: data.started?.primary.catalog.searchMs ?? null,
     candidateMatchCount: data.started?.primary.catalog.matchCount ?? null, candidatesTimedOut: data.started?.primary.catalog.timedOut ?? false };
 }

@@ -23,7 +23,7 @@ const budget = 24_000;
 
 const polo = product(1, "Polo básico", [{ name: "Talla", values: ["S", "M", "L"] }, { name: "Color", values: ["Azul marino", "Negro"] }]);
 const gorra = product(2, "Gorra trucker");
-const input: ResolutionInput = { mentions: [mention(1, "polo basico", [value("mediana", "talla")]), mention(2, "gorra")], candidates: [polo, gorra] };
+const input: ResolutionInput = { mentions: [mention(1, "polo basico", [value("mediana", "talla")]), mention(2, "gorra")], candidates: [polo, gorra], photoResult: false };
 
 describe("resolution rendering", () => {
   test("renders only the named attributes' values of a resolution candidate", () => {
@@ -38,7 +38,7 @@ describe("resolution rendering", () => {
     const priced = { ...product(3, "Polo premium"), variants: [{ variantId: "v1" as never, productName: "Polo premium", variantAttributes: {}, sku: null, unitPrice: { amount: 55, currency: "PEN" as const } },
       { variantId: "v2" as never, productName: "Polo premium", variantAttributes: {}, sku: null, unitPrice: { amount: 60, currency: "PEN" as const } }] };
     const stated = (units: number, basis: "unit" | "lot" | "not_explicit") => ({ ...mention(1, "polo"), price: { amount: 55, units, basis } });
-    const text = (m: ProductMention) => planResolution({ mentions: [m], candidates: [priced, gorra] }, budget).text;
+    const text = (m: ProductMention) => planResolution({ mentions: [m], candidates: [priced, gorra], photoResult: false }, budget).text;
 
     expect(text(stated(1, "not_explicit"))).toContain("R1: «polo» — stated price: 55 for each unit");
     expect(text(stated(1, "not_explicit"))).toContain("P1 (sellable) Polo premium — price: 55 to 60 PEN");
@@ -50,7 +50,7 @@ describe("resolution rendering", () => {
 
   test("lists at most 30 values of an attribute and counts the rest", () => {
     const many = product(3, "Medias", [{ name: "Talla", values: Array.from({ length: 35 }, (_, index) => `T${index}`) }]);
-    const { text } = planResolution({ mentions: [mention(1, "medias", [value("T1", "talla")])], candidates: [many] }, budget);
+    const { text } = planResolution({ mentions: [mention(1, "medias", [value("T1", "talla")])], candidates: [many], photoResult: false }, budget);
 
     expect(text).toContain("T29, y 5 más");
     expect(text).not.toContain("T30");
@@ -61,7 +61,7 @@ describe("resolution rendering", () => {
       [{ name: "Talla", values: Array.from({ length: 30 }, (_, v) => `${"v".repeat(26)}${v.toString().padStart(4, "0")}`) }, { name: "Color", values: ["Rojo"] }]));
     const mentions = wide.map((entry, index) => mention(index + 1, entry.name, [value("v", "talla")], [entry.productId, wide[(index + 1) % 10]!.productId]));
     for (const limit of [3000, 6000, 12_000, 24_000]) {
-      const plan = planResolution({ mentions, candidates: wide }, limit);
+      const plan = planResolution({ mentions, candidates: wide, photoResult: false }, limit);
 
       expect(plan.text.length).toBeLessThanOrEqual(limit);
       expect(plan.rendered.length + plan.omitted.length).toBe(10);
@@ -71,8 +71,8 @@ describe("resolution rendering", () => {
   test("lowers the candidates per mention to one before dropping values", () => {
     const wide = Array.from({ length: 4 }, (_, index) => product(index + 10, `Producto ${"x".repeat(100)}${index}`, [{ name: "Talla", values: ["S", "M"] }]));
     const ids = wide.map((entry) => entry.productId);
-    const full = planResolution({ mentions: [mention(1, "producto", [], ids)], candidates: wide }, budget);
-    const cut = planResolution({ mentions: [mention(1, "producto", [], ids)], candidates: wide }, full.text.length - 1);
+    const full = planResolution({ mentions: [mention(1, "producto", [], ids)], candidates: wide, photoResult: false }, budget);
+    const cut = planResolution({ mentions: [mention(1, "producto", [], ids)], candidates: wide, photoResult: false }, full.text.length - 1);
 
     expect(cut.cut.candidatesPerMention).toBe(1);
     expect(cut.rendered[0]?.allowed).toEqual([ids[0]]);
@@ -81,6 +81,19 @@ describe("resolution rendering", () => {
 
 describe("resolution parser", () => {
   const answer = (results: unknown[]) => ({ results });
+
+  test("an attribute the product does not have is read as none and keeps the product and its values", () => {
+    const result = parseResolution(answer([{ request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "Talla", value: "M", quote: "mediana" }],
+      unmatched: [{ quote: "vainilla", attribute: "Sabor" }] }]), { ...input, mentions: [mention(1, "polo basico", [value("mediana"), value("vainilla")])] }, budget, { withAttribute: true });
+    expect(result.success && result.data[0]).toEqual({ request: "R1", kind: "chosen", productId: productId(1),
+      values: [{ attribute: "Talla", value: "M", quote: quote("mediana") }], unmatched: [{ ...quote("vainilla"), attribute: null }] });
+  });
+
+  test("a value mention answered none is foreign and not unread", () => {
+    const only: ResolutionInput = { mentions: [{ ...mention(1, "morado", [value("morado")], [productId(1)]), valuesOnly: true, asked: true }], candidates: [polo], photoResult: true };
+    const result = parseResolution(answer([{ request: "R1", kind: "none", products: [], values: [] }]), only, budget, { withAttribute: true });
+    expect(result.success && result.data[0]).toEqual({ request: "R1", kind: "chosen", productId: productId(1), values: [], unmatched: [{ ...quote("morado"), attribute: null }] });
+  });
 
   test("maps a chosen product and its catalog values with the buyer's quote", () => {
     const result = parseResolution(answer([
@@ -96,7 +109,7 @@ describe("resolution parser", () => {
 
   test("resolves a between of one or five products to none", () => {
     const five = Array.from({ length: 5 }, (_, index) => product(index + 20, `Gorra ${index}`));
-    const many: ResolutionInput = { mentions: [mention(1, "gorra")], candidates: five };
+    const many: ResolutionInput = { mentions: [mention(1, "gorra")], candidates: five, photoResult: false };
     const labels = ["P1", "P2", "P3", "P4", "P5"];
 
     expect(parseResolution(answer([{ request: "R1", kind: "between", products: labels, values: [] }]), many, budget)).toEqual({ success: true, data: [{ request: "R1", kind: "none" }] });
@@ -118,7 +131,7 @@ describe("resolution parser", () => {
   });
 
   test("a fixed mention whose words only point at its product stays chosen with its values and says it does not name it", () => {
-    const fixed: ResolutionInput = { mentions: [{ ...mention(1, "esa", [value("mediana", "talla")], [productId(1)]), fixed: true }], candidates: [polo] };
+    const fixed: ResolutionInput = { mentions: [{ ...mention(1, "esa", [value("mediana", "talla")], [productId(1)]), fixed: true }], candidates: [polo], photoResult: false };
     const result = parseResolution(answer([{ request: "R1", kind: "chosen", names: "no", products: ["P1"], values: [{ attribute: "Talla", value: "M", quote: "mediana" }] }]), fixed, budget);
 
     expect(result).toEqual({ success: true, data: [{ request: "R1", kind: "chosen", productId: productId(1), values: [{ attribute: "Talla", value: "M", quote: quote("mediana") }], unmatched: [], namesProduct: false }] });
@@ -126,7 +139,7 @@ describe("resolution parser", () => {
     expect(named.success && named.data[0]).not.toHaveProperty("namesProduct");
     const missing = parseResolution(answer([{ request: "R1", kind: "chosen", products: ["P1"], values: [] }]), fixed, budget);
     expect(missing.success && missing.data[0]).toHaveProperty("namesProduct", false);
-    const two: ResolutionInput = { mentions: [{ ...mention(1, "esa", [], [productId(1), productId(2)]), fixed: true }], candidates: [polo, gorra] };
+    const two: ResolutionInput = { mentions: [{ ...mention(1, "esa", [], [productId(1), productId(2)]), fixed: true }], candidates: [polo, gorra], photoResult: false };
     const between = parseResolution(answer([{ request: "R1", kind: "between", names: "no", products: ["P1", "P2"], values: [] }]), two, budget);
     expect(between.success && between.data[0]).toEqual({ request: "R1", kind: "between", productIds: [productId(1), productId(2)], values: [], namesProduct: false });
     const unfixed = parseResolution(answer([{ request: "R1", kind: "chosen", names: "no", products: ["P1"], values: [] }, { request: "R2", kind: "none", products: [], values: [] }]), input, budget);
@@ -134,7 +147,7 @@ describe("resolution parser", () => {
   });
 
   test("accepts a value quoted from the mention's own words", () => {
-    const inName: ResolutionInput = { mentions: [mention(1, "polo basico negro")], candidates: [polo] };
+    const inName: ResolutionInput = { mentions: [mention(1, "polo basico negro")], candidates: [polo], photoResult: false };
     const result = parseResolution(answer([{ request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "Color", value: "Negro", quote: "negro" }] }]), inName, budget);
 
     expect(result).toEqual({ success: true, data: [{ request: "R1", kind: "chosen", productId: productId(1), values: [{ attribute: "Color", value: "Negro", quote: quote("negro") }], unmatched: [] }] });
@@ -142,7 +155,7 @@ describe("resolution parser", () => {
 
   test("keeps in a between only the values every candidate offers", () => {
     const twin = product(3, "Polo oversize", [{ name: "Talla", values: ["M", "L"] }, { name: "Color", values: ["Rojo"] }]);
-    const both: ResolutionInput = { mentions: [mention(1, "polo", [value("mediana", "talla"), value("negro")])], candidates: [polo, twin] };
+    const both: ResolutionInput = { mentions: [mention(1, "polo", [value("mediana", "talla"), value("negro")])], candidates: [polo, twin], photoResult: false };
     const result = parseResolution(answer([{ request: "R1", kind: "between", products: ["P1", "P2"],
       values: [{ attribute: "Talla", value: "M", quote: "mediana" }, { attribute: "Color", value: "Negro", quote: "negro" }] }]), both, budget);
 
@@ -150,7 +163,7 @@ describe("resolution parser", () => {
   });
 
   test("renders a values-only mention without product words", () => {
-    const only: ResolutionInput = { mentions: [{ ...mention(1, "negra", [value("negra")], [productId(1)]), valuesOnly: true }], candidates: [polo] };
+    const only: ResolutionInput = { mentions: [{ ...mention(1, "negra", [value("negra")], [productId(1)]), valuesOnly: true }], candidates: [polo], photoResult: false };
     const { text } = planResolution(only, budget);
 
     expect(text).toContain("R1: (product already known) — values: «negra»");
@@ -160,7 +173,7 @@ describe("resolution parser", () => {
   });
 
   test("resolves a mention that was not rendered to none", () => {
-    const orphan: ResolutionInput = { mentions: [mention(1, "polo", [], [productId(1)]), mention(2, "camisa", [], [])], candidates: [polo] };
+    const orphan: ResolutionInput = { mentions: [mention(1, "polo", [], [productId(1)]), mention(2, "camisa", [], [])], candidates: [polo], photoResult: false };
     const result = parseResolution(answer([{ request: "R1", kind: "chosen", products: ["P1"], values: [] }]), orphan, budget);
 
     expect(result).toEqual({ success: true, data: [{ request: "R1", kind: "chosen", productId: productId(1), values: [], unmatched: [] }, { request: "R2", kind: "none" }] });
@@ -176,7 +189,7 @@ describe("resolution parser", () => {
   });
 
   test("never narrows a defective choice to a product: a count that does not fit its kind, a repeated product or a none with a product is none", () => {
-    const two: ResolutionInput = { mentions: [mention(1, "polo", [], [productId(1), productId(2)])], candidates: [polo, gorra] };
+    const two: ResolutionInput = { mentions: [mention(1, "polo", [], [productId(1), productId(2)])], candidates: [polo, gorra], photoResult: false };
     const parse = (entry: object) => parseResolution(answer([{ request: "R1", values: [], ...entry }]), two, budget);
     expect(parse({ kind: "chosen", products: [] })).toEqual({ success: true, data: [{ request: "R1", kind: "none" }] });
     expect(parse({ kind: "between", products: ["P1"] })).toEqual({ success: true, data: [{ request: "R1", kind: "none" }] });
@@ -187,7 +200,7 @@ describe("resolution parser", () => {
   });
 
   test("refuses a choice outside the mention's own candidates", () => {
-    const narrowed: ResolutionInput = { mentions: [mention(1, "polo", [], [productId(1)])], candidates: [polo, gorra] };
+    const narrowed: ResolutionInput = { mentions: [mention(1, "polo", [], [productId(1)])], candidates: [polo, gorra], photoResult: false };
 
     expect(parseResolution(answer([{ request: "R1", kind: "chosen", products: ["P2"], values: [] }]), narrowed, budget).success).toBe(false);
   });
@@ -250,7 +263,7 @@ describe("resolution stage", () => {
 describe("resolution-v2", () => {
   const v2 = promptRegistry.resolution["resolution-v2"]!;
   const tagged = { ...product(1, "Modelo 015"), tags: ["Ropa › Vestidos", "Color: Rojo"] };
-  const tagInput: ResolutionInput = { mentions: [mention(1, "el vestido rojo largo", [], [productId(1)])], candidates: [tagged, product(2, "Suéter tejido")] };
+  const tagInput: ResolutionInput = { mentions: [mention(1, "el vestido rojo largo", [], [productId(1)])], candidates: [tagged, product(2, "Suéter tejido")], photoResult: false };
 
   test("the resolution input shows each candidate's tags and pins its model text for v2", async () => {
     expect(v2.renderInput(tagInput)).toContain("P1 (sellable) Modelo 015 [tags: Ropa › Vestidos; Color: Rojo]");
@@ -261,15 +274,15 @@ describe("resolution-v2", () => {
 
   test("marks the candidates whose name matched in the «may be» line, in v2 only", () => {
     const polos = [product(1, "Polo básico"), product(2, "Polo premium"), product(3, "Polo rayas")];
-    const named: ResolutionInput = { mentions: [{ ...mention(1, "polo basico", [], polos.map(({ productId }) => productId)), nameMatchedIds: [productId(1)] }], candidates: polos };
+    const named: ResolutionInput = { mentions: [{ ...mention(1, "polo basico", [], polos.map(({ productId }) => productId)), nameMatchedIds: [productId(1)] }], candidates: polos, photoResult: false };
 
     expect(v2.renderInput(named)).toContain("R1 may be: P1 (named), P2, P3");
     expect(promptRegistry.resolution["resolution-v1"]!.renderInput(named)).toContain("R1 may be: P1, P2, P3");
-    expect(v2.renderInput({ mentions: [mention(1, "polo", [], polos.map(({ productId }) => productId))], candidates: polos })).toContain("R1 may be: P1, P2, P3");
+    expect(v2.renderInput({ mentions: [mention(1, "polo", [], polos.map(({ productId }) => productId))], candidates: polos, photoResult: false })).toContain("R1 may be: P1, P2, P3");
   });
 
   test("a candidate with no tags renders as in v1", () => {
-    expect(v2.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra] })).toBe(promptRegistry.resolution["resolution-v1"]!.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra] }));
+    expect(v2.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra], photoResult: false })).toBe(promptRegistry.resolution["resolution-v1"]!.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra], photoResult: false }));
   });
 
   test("a product found only by tags is applied plain like a name match", () => {

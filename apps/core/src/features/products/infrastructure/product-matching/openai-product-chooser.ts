@@ -17,7 +17,10 @@ const REASONING_EFFORT = "low";
 /** Measured at most about 210 output tokens at low effort, reasoning included; the margin keeps a long reasoning from cutting the answer. */
 const MAX_OUTPUT_TOKENS = 1500;
 const SCHEMA_NAME = "product_choice";
-const answerInstructions = "Also give your confidence from 0 to 1 in your answer and, for each candidate, the probability from 0 to 1 that it could be the located product.";
+const answerInstructions = "Also give your confidence from 0 to 1 in your answer and, for each candidate, the probability from 0 to 1 that it could be the located product (couldBe), "
+  + "the probability from 0 to 1 that it is the same model as the located product (sameModel): the same product in everything except the options the listed values belong to; "
+  + "something the photo cannot show, such as a size or a capacity, is no reason to lower it, "
+  + "and the numbers of the listed values its photo shows (shows, empty without listed values).";
 
 // Timeout, network, 429 and 5xx are transient; any other failure means the request or the reply is wrong.
 function failureCode(cause: unknown): ChooserError["code"] {
@@ -26,12 +29,17 @@ function failureCode(cause: unknown): ChooserError["code"] {
     ? "PRODUCT_MATCHER_UNAVAILABLE" : "INVALID_MATCHER_RESPONSE";
 }
 
+const perLabel = (labels: readonly string[], value: object) =>
+  ({ type: "object", additionalProperties: false, required: [...labels], properties: Object.fromEntries(labels.map((label) => [label, value])) });
+
 /** The strict schema of chooserAnswerSchema: every candidate label has its own couldBe probability. */
 const answerJsonSchema = (labels: readonly string[]) => ({
-  type: "object", additionalProperties: false, required: ["choice", "confidence", "couldBe"], properties: {
+  type: "object", additionalProperties: false, required: ["choice", "confidence", "couldBe", "sameModel", "shows"], properties: {
     choice: { type: "string", enum: [...labels, BETWEEN, NONE] },
     confidence: { type: "number", minimum: 0, maximum: 1 },
-    couldBe: { type: "object", additionalProperties: false, required: [...labels], properties: Object.fromEntries(labels.map((label) => [label, { type: "number", minimum: 0, maximum: 1 }])) },
+    couldBe: perLabel(labels, { type: "number", minimum: 0, maximum: 1 }),
+    sameModel: perLabel(labels, { type: "number", minimum: 0, maximum: 1 }),
+    shows: perLabel(labels, { type: "array", items: { type: "integer" } }),
   },
 });
 
@@ -64,7 +72,7 @@ export function createOpenAIProductChooser(config: OpenAIProductChooserConfig): 
       usage = addUsage(usage, response.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : null);
       const answer = readResponsesAnswer(response);
       const choice = answer.kind === "json" ? parseChooserAnswer(answer.value, input, labels) : null;
-      if (choice?.success) return ok({ choice: choice.data, call: call() });
+      if (choice?.success) return ok({ ...choice.data, call: call() });
       const reason: AnswerRejection = answer.kind === "rejected" ? answer.reason : "schema_mismatch";
       if (attempt >= MAX_ATTEMPTS || !retryableRejection(reason)) {
         log.error({ event: "product_matcher_invalid_response", ...fields(), errorCode: "INVALID_MATCHER_RESPONSE", attempts: attempt, reason,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type {
-  AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
+  AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
 } from "@core/src/features/orders/domain/reader/readings";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 
@@ -88,7 +88,7 @@ function maskResolution(resolution: ProductResolution, addresses: readonly Addre
   if (resolution.kind === "none") return resolution;
   const maskValues = (values: readonly ResolvedValue[]) => values.map((value) => ({ attribute: value.attribute, value: value.value, quote: maskQuote(value.quote, addresses) }));
   if (resolution.kind === "between") return resolution.values ? { ...resolution, values: maskValues(resolution.values) } : resolution;
-  const unmatched = resolution.unmatched ? { unmatched: resolution.unmatched.map((quote) => maskQuote(quote, addresses)) } : {};
+  const unmatched = resolution.unmatched ? { unmatched: resolution.unmatched.map((quote) => (quote.attribute === undefined ? maskQuote(quote, addresses) : { ...maskQuote(quote, addresses), attribute: quote.attribute })) } : {};
   return { ...resolution, values: maskValues(resolution.values), ...unmatched };
 }
 
@@ -122,6 +122,11 @@ const storedQuote: z.ZodType<Quote> = z.union([
   z.strictObject({ source: z.literal("current"), text: z.string() }),
   z.strictObject({ source: z.literal("context"), ref: ref<ContextMessageRef>(), text: z.string() }),
 ]);
+/** An unmatched value also keeps the option the resolution said it is of, when the version says. */
+const storedUnmatched = z.union([
+  z.strictObject({ source: z.literal("current"), text: z.string(), attribute: z.string().nullable().optional() }),
+  z.strictObject({ source: z.literal("context"), ref: ref<ContextMessageRef>(), text: z.string(), attribute: z.string().nullable().optional() }),
+]);
 const requestKind = z.enum(["add", "remove", "change_quantity", "change_variant", "complete_pending", "decline", "mention_price", "ready", "payment_request", "not_allowed"]);
 const language = z.enum(["es", "pt"]);
 const addressSpans = z.array(z.strictObject({ message: messageRef, count: z.number().int().min(1) })) as unknown as z.ZodType<readonly AddressCount[]>;
@@ -135,6 +140,7 @@ const extractedRequest: z.ZodType<ExtractedRequest> = z.strictObject({
     z.strictObject({ kind: z.literal("pending"), ref: ref<PendingRef>(), named: storedQuote.nullable() }),
     z.strictObject({ kind: z.literal("photo_same_message") }),
     z.strictObject({ kind: z.literal("photo_just_sent") }),
+    z.strictObject({ kind: z.literal("product"), ref: ref<ProductRef>() }),
     z.strictObject({ kind: z.literal("context"), basis: z.enum(["last_photo", "mentioned_product", "only_item"]), ref: z.string().min(1).max(20).transform((value) => value as ContextMessageRef | ItemRef) }),
     z.strictObject({ kind: z.literal("none") }),
   ]),
@@ -149,7 +155,7 @@ const extractedRequest: z.ZodType<ExtractedRequest> = z.strictObject({
 const resolvedValue = z.strictObject({ attribute: z.string(), value: z.string(), quote: storedQuote });
 const productResolution: z.ZodType<ProductResolution> = z.discriminatedUnion("kind", [
   z.strictObject({ request: ref<RequestRef>(), kind: z.literal("chosen"), productId,
-    values: z.array(resolvedValue), unmatched: z.array(storedQuote).optional(), namesProduct: z.literal(false).optional() }),
+    values: z.array(resolvedValue), unmatched: z.array(storedUnmatched).optional(), namesProduct: z.literal(false).optional() }),
   z.strictObject({ request: ref<RequestRef>(), kind: z.literal("between"), productIds: z.array(productId).min(2).max(4), values: z.array(resolvedValue).optional(), namesProduct: z.literal(false).optional() }),
   z.strictObject({ request: ref<RequestRef>(), kind: z.literal("none") }),
 ]) as unknown as z.ZodType<ProductResolution>;

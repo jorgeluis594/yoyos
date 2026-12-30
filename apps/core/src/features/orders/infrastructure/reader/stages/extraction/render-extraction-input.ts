@@ -2,6 +2,7 @@ import { defaultReadingBudgets } from "@core/src/features/orders/domain/reader/b
 import type { ExtractionInput } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
 import type { TagVocabularyEntry } from "@core/src/features/products/domain/product-tags";
 import { tagRef } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-parser";
+import { contextPhotoNote, photoBlock } from "@core/src/features/orders/infrastructure/reader/stages/render-photo";
 import { photoLeftText, pendingLines } from "@core/src/features/orders/infrastructure/reader/stages/render-pending";
 import type { ReadingContextMessage, ReadingInput, ReadingItem, RequestIntent } from "@core/src/features/orders/domain/reader/readings";
 
@@ -45,9 +46,9 @@ function tagLines(vocabulary: readonly TagVocabularyEntry[], maxChars: number): 
   return lines;
 }
 
-function photoLines(input: ReadingInput): string[] {
+function photoLines(input: ReadingInput, withPhoto: boolean): string[] {
   const { current, photo, photoMemory, currency } = input;
-  const shown = photo === null ? [] : [photo.productId === null ? "The photo shows no catalog product." : "The photo shows a catalog product."];
+  const shown = photo === null ? [] : withPhoto ? photoBlock(photo) : [photo.products.some(({ role }) => role === "shown") ? "The photo shows a catalog product." : "The photo shows no catalog product."];
   const previous = photoMemory === null ? [] : [photoMemory.left === null ? "The buyer's previous message was a photo that left nothing."
     : `The buyer's previous message was a photo that left ${photoLeftText(input)}.`];
   const names = currency ? currencyNames(currency) : [];
@@ -61,9 +62,9 @@ function photoLines(input: ReadingInput): string[] {
  * text: the oldest context messages go first, then what is left is filled by priority (current message and requests, order lines newest
  * first, pendings). The requests and the buyer's message are never cut.
  */
-export function renderExtractionInput({ input, intents }: ExtractionInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars, withTags: boolean = false): string {
+export function renderExtractionInput({ input, intents }: ExtractionInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars, withTags: boolean = false, withPhoto: boolean = false): string {
   const tags = withTags ? tagLines(input.tagVocabulary ?? [], maxChars) : [];
-  const head = [...photoLines(input), "Requests to extract:", ...intents.map(intentLine), ...tags.length ? ["Store tags (refs for the request's tags):", ...tags] : []];
+  const head = [...photoLines(input, withPhoto), "Requests to extract:", ...intents.map(intentLine), ...tags.length ? ["Store tags (refs for the request's tags):", ...tags] : []];
   const tail = ["Buyer's message:", input.current.text === "" ? "(no text)" : input.current.text];
   const assemble = (context: readonly string[], items: readonly string[], pendings: readonly string[]) => [
     ...head,
@@ -75,7 +76,7 @@ export function renderExtractionInput({ input, intents }: ExtractionInput, maxCh
 
   const items = input.items.map(itemLine);
   const pendings = pendingLines(input);
-  let context = input.context.map(contextLine);
+  let context = input.context.map((message) => `${contextLine(message)}${withPhoto ? contextPhotoNote(message) : ""}`);
   while (context.length > 0 && assemble(context, items, pendings).length > maxChars) context = context.slice(1);
   if (assemble(context, items, pendings).length <= maxChars) return assemble(context, items, pendings);
 

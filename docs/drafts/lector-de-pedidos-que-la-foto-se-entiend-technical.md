@@ -287,7 +287,7 @@ When the message has an asked value that is open, this table replaces `shownIfUn
 | --- | --- |
 | None, and no two values of the message belong to the same option | Code adds the request `R0`: an add about the photo with the asked values that are not `inPhoto: "yes"`, which 6.3 decides |
 | Exactly one, about the photo, an add, a completion or a change of quantity or variant; every request the intent found was extracted or folded into it; and with the lost values no two of its values belong to the same option | They are assigned to that request, with the caption's words as their quote |
-| Any other case | They report `reader_doubt`, and the requests about the photo without an open value of their own are not applied |
+| Any other case | They report `reader_doubt`, and the requests about the photo without an open value of their own are not applied, except an add for which the buyer wrote a quantity of its own and at least one option value that the resolution confirms on the product used, each with a verified quote («uno negro M») |
 
 - Two values belong to the same option when their attribute on the shown product is the same. Two foreign values cannot be told apart, so when one of them was lost they count as the same option.
 - So «quiero 1 polo en blanco», with «blanco» lost, is one request whose name resolved to the photo's product: the white one is added, once. «Quiero la gorra trucker blanca» never creates `R0` nor gives its value to the polo.

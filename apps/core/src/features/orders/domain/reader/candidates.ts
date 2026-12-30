@@ -45,6 +45,7 @@ export function productsOfTarget(request: ExtractedRequest, input: ReadingInput,
         if (left?.kind === "pending") return input.pendings.find(({ pendingId }) => pendingId === left.pendingId)?.productIds ?? [];
         return left?.kind === "item" ? [input.items.find(({ variantId }) => variantId === left.variantId)?.productId ?? null] : [];
       }
+      case "product": return [...input.photo?.products ?? [], ...input.context.flatMap((message) => message.photo?.products ?? [])].filter(({ ref }) => ref === target.ref).map(({ productId }) => productId);
       case "named": case "none": return [];
     }
   })();

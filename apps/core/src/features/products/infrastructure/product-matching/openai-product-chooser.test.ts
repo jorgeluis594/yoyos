@@ -12,7 +12,7 @@ const completed = (text: string) => json({ id: "resp_1", object: "response", sta
 
 function respond(reply: ProviderReply, signal: AbortSignal | null | undefined): Promise<Response> {
   switch (reply.kind) {
-    case "choice": return Promise.resolve(completed(JSON.stringify({ choice: reply.choice, confidence: reply.confidence, couldBe: reply.couldBe ?? {} })));
+    case "choice": return Promise.resolve(completed(JSON.stringify({ choice: reply.choice, confidence: reply.confidence, couldBe: reply.couldBe ?? {}, sameModel: reply.sameModel ?? {}, shows: reply.shows ?? {} })));
     case "malformed": return Promise.resolve(completed("not json"));
     case "status": return Promise.resolve(json({ error: { message: "failure" } }, reply.status));
     case "network": return Promise.reject(new TypeError("fetch failed"));
@@ -21,7 +21,7 @@ function respond(reply: ProviderReply, signal: AbortSignal | null | undefined): 
 }
 
 const image = async () => ({ bytes: new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).jpeg().toBuffer()), contentType: "image/jpeg" });
-const oneCandidate = async () => { const picture = await image(); return { whole: picture, crop: picture, brightened: null, caption: null, candidates: [{ productId: "product-a" as never, image: picture }] }; };
+const oneCandidate = async () => { const picture = await image(); return { whole: picture, crop: picture, brightened: null, caption: null, askedValues: [], candidates: [{ productId: "product-a" as never, image: picture }] }; };
 const counting = (reply: () => Response) => {
   const bodies: Record<string, unknown>[] = [];
   const client = new OpenAI({ apiKey: "test-key", fetch: async (_url, init) => { bodies.push(JSON.parse(String(init?.body))); return reply(); } });
@@ -46,7 +46,7 @@ describe("createOpenAIProductChooser", () => {
   });
 
   test("asks with low reasoning, room for the answer and a couldBe probability for every candidate", async () => {
-    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 } })));
+    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 }, sameModel: {}, shows: {} })));
     await adapter.choose(await oneCandidate());
     expect(adapter.bodies[0]).toMatchObject({ reasoning: { effort: "low" }, max_output_tokens: 1500,
       text: { format: { schema: { properties: { choice: { enum: ["A", "between", "none"] }, couldBe: { required: ["A"] } } } } } });
@@ -65,7 +65,7 @@ describe("createOpenAIProductChooser", () => {
   });
 
   test("reports the tokens the provider says the choice used, and their cost", async () => {
-    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 } })));
+    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 }, sameModel: {}, shows: {} })));
     expect(await adapter.choose(await oneCandidate())).toMatchObject({ success: true,
       data: { call: { step: "choose", model: "gpt-6-luna", usage: { inputTokens: 900, outputTokens: 1 }, costUsd: (900 * 0.1 + 0.5) / 1_000_000 } } });
   });

@@ -5,7 +5,8 @@ import type { ProductForReading } from "@core/src/features/products/domain/readi
 import type { ReasoningEffort } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
 
 export type ExtractionInput = Readonly<{ input: ReadingInput; intents: readonly RequestIntent[] }>;
-export type ResolutionInput = Readonly<{ mentions: readonly ProductMention[]; candidates: readonly ProductForReading[] }>;
+/** `photoResult`: the message or its context had what a photo search answered (`hasPhotoResult` of the reading input). */
+export type ResolutionInput = Readonly<{ mentions: readonly ProductMention[]; candidates: readonly ProductForReading[]; photoResult: boolean }>;
 /** What each stage takes and gives. */
 export type StageIO = Readonly<{
   intent: Readonly<{ input: ReadingInput; output: IntentReading }>;
@@ -27,7 +28,7 @@ export type StageVersion<Input, Output> = Readonly<{
    * `lastAnswer` is the JSON of the last attempt, or `undefined` when that attempt was not valid JSON.
    */
   fallback?: (input: Input, lastAnswer: unknown) => Output | null;
-  /** Another version that reads this input in its place, for an input where what this one adds does not apply (null: this one reads it). The call is recorded under this version. */
+  /** Another version that reads this input in its place, for an input where what this one adds does not apply (null: this one reads it). The call is recorded under the one that ran. */
   insteadFor?: (input: Input) => StageVersion<Input, Output> | null;
 }>;
 

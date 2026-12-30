@@ -24,7 +24,7 @@ describe("intent stage with its registered version", () => {
     const result = await createStage(config, promptRegistry, { openai: null, fake: model })!(input, new AbortController().signal);
 
     const v1 = promptRegistry.intent["intent-v1"]!;
-    expect(result).toMatchObject({ success: true, data: { value: { kind: "unsure" }, call: { promptVersion: "intent-v2" } } });
+    expect(result).toMatchObject({ success: true, data: { value: { kind: "unsure" }, call: { promptVersion: "intent-v1" } } });
     expect(model.requests[0]).toMatchObject({ instructions: v1.instructions, jsonSchema: v1.jsonSchema, input: v1.renderInput(input) });
   });
 

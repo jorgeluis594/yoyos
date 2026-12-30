@@ -56,7 +56,7 @@ describe("intent input rendering", () => {
       current: { messageId: "current" as never, kind: "image", text: "me interesa" },
       items: [item(1, { productName: "Polo básico", variantAttributes: { Talla: "S", Color: "Negro" }, quantity: 3 as PositiveInteger })],
       pendings: [pending(1, { known: { Color: "Negro" }, quantity: 2 as PositiveInteger, doubtful: true }), pending(2, { productIds: ["a", "b", "c"] as ProductId[] })],
-      photo: { productId: "product-1" as ProductId },
+      photo: { result: "found" as const, seen: null, askedValues: [], products: [{ ref: "P1" as never, productId: "p" as ProductId, name: "Polo", role: "shown" as const, shows: [] }] },
       photoMemory: { left: { kind: "pending", pendingId: "pending-1" as never } },
     }));
 
@@ -95,7 +95,7 @@ describe("intent input rendering", () => {
   });
 
   test("says when a photo shows no catalog product", () => {
-    expect(renderIntentInput(readingInput({ current: { messageId: "current" as never, kind: "image", text: "" }, photo: { productId: null } }))).toContain("shows no catalog product");
+    expect(renderIntentInput(readingInput({ current: { messageId: "current" as never, kind: "image", text: "" }, photo: { result: "not_found" as const, seen: null, askedValues: [], products: [] } }))).toContain("shows no catalog product");
   });
 
   test("keeps the rendered input within the budget of the real text, dropping the oldest context first", () => {
@@ -127,7 +127,7 @@ describe("intent input rendering", () => {
       context: Array.from({ length: 12 }, (_, index) => contextMessage(index + 1, { text: "ñ".repeat(500) })),
       items: Array.from({ length: 40 }, (_, index) => item(index + 1, { productName: "n".repeat(200), variantAttributes: { ["a".repeat(30)]: "v".repeat(30), ["b".repeat(30)]: "v".repeat(30), ["c".repeat(30)]: "v".repeat(30) } })),
       pendings: Array.from({ length: 10 }, (_, index) => pending(index + 1, { productIds: ["p1", "p2", "p3", "p4"] as ProductId[], known: { talla: "M" }, doubtful: true })),
-      photo: { productId: "p" as ProductId }, photoMemory: { left: { kind: "pending", pendingId: "x" as never } },
+      photo: { result: "found" as const, seen: null, askedValues: [], products: [{ ref: "P1" as never, productId: "p" as ProductId, name: "Polo", role: "shown" as const, shows: [] }] }, photoMemory: { left: { kind: "pending", pendingId: "x" as never } },
     });
 
     expect(renderIntentInput(worst, Number.MAX_SAFE_INTEGER).length).toBeLessThanOrEqual(readingInputChars(worst));

@@ -1,3 +1,4 @@
+import type { PhotoChoiceMade } from "@core/src/features/orders/domain/reader/photo-requests";
 import type { ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import type { Agreement, CertaintySignals, ChangeDecision, ChangeRisk, DoubtReason, ProblemKind } from "@core/src/features/orders/domain/reader/decision";
 import type { RequestRef } from "@core/src/features/orders/domain/reader/refs";
@@ -19,6 +20,8 @@ export type CheckedAction = Readonly<{
   risk?: ChangeRisk;
   /** The refs of requests of the message this action legitimately absorbed (folded into it): they are answered, not lost. */
   absorbed?: readonly RequestRef[];
+  /** Set when the request's product was decided from the photo's search. */
+  photoChoice?: PhotoChoiceMade;
 }>;
 
 /** Facts from outside the action that change a decision. */

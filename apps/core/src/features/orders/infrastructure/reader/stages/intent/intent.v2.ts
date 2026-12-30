@@ -5,6 +5,9 @@ import { intentAnswerSchema, intentInstructions } from "@core/src/features/order
 export const purchaseWordKinds = ["product", "size_or_look", "order", "payment"] as const;
 /** Words that tell of a purchase only while a sale is in progress: an order line or a pending product they may be about. */
 export const saleInProgressWordKinds = ["quantity", "unstated_size"] as const;
+/** The same two groups as version 3 names them, for any option of a product. */
+export const purchaseWordKindsV3 = ["product", "option_value", "order", "payment"] as const;
+export const saleInProgressWordKindsV3 = ["quantity", "unstated_option"] as const;
 /** Every kind the answer may give; `other_matter` never tells of a purchase. */
 const saleWordKinds = [...purchaseWordKinds, ...saleInProgressWordKinds, "other_matter"] as const;
 

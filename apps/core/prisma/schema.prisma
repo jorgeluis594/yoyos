@@ -216,6 +216,7 @@ model Company {
   productTaggings            ProductTagging[]
   productTags                ProductTag[]
   screenshotCases            ScreenshotCase[]
+  chatPhotoSearches          ChatPhotoSearch[]
   messageMaskedTexts         MessageMaskedText[]
   messageTraceReads          MessageTraceRead[]
   orderBuyers                OrderBuyer[]
@@ -986,6 +987,7 @@ model ChatMessage {
   registeredBySessionId String?
   orderMessages         OrderMessage[]
   outcome               ChatMessageOutcome?
+  photoSearch           ChatPhotoSearch?
   orderItemChanges      OrderItemChange[]
   trace                 MessageTrace?
   screenshotCase        ScreenshotCase?
@@ -1574,6 +1576,32 @@ model MessageTrace {
 
   @@id([companyId, messageId])
   @@index([companyId, expiresAt])
+}
+
+enum ChatPhotoSearchResult {
+  found
+  between
+  several
+  not_found
+  not_product
+}
+
+/// What the product search answered about a buyer's photo, one row per message, kept as long as the message and never edited.
+model ChatPhotoSearch {
+  companyId   String                @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company     Company               @relation(fields: [companyId], references: [id])
+  messageId   String                @db.Uuid
+  message     ChatMessage           @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  result      ChatPhotoSearchResult
+  /// The cleaned description, 1 to 300 characters.
+  seen        String?
+  askedValues  Json
+  /// Product ids live here without a foreign key: deleting a product leaves what the photo showed.
+  products    Json
+  otherMatter Boolean
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+
+  @@id([companyId, messageId])
 }
 
 enum ScreenshotCaseDecision {

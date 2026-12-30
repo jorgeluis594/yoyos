@@ -45,7 +45,7 @@ const callSchema = z.strictObject({
   usage: z.strictObject({ inputTokens: z.number(), outputTokens: z.number() }).nullable(), costUsd: z.number().nullable(), durationMs: z.number(), attempts: z.number().int(),
 });
 const candidateSchema = z.strictObject({
-  productId, sources: z.tuple([z.enum(["image", "tags_name", "recent"])], z.enum(["image", "tags_name", "recent"])),
+  productId, sources: z.tuple([z.enum(["image", "tags_name", "recent", "asked"])], z.enum(["image", "tags_name", "recent", "asked"])),
   imageDistance: z.number().nullable(), nameScore: z.number().nullable(), tagMatches: z.number().int(),
 });
 const choiceSchema = z.discriminatedUnion("kind", [

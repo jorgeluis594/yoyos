@@ -7,12 +7,14 @@ import type { ProductForReading } from "@core/src/features/products/domain/readi
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
 import type { StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
+import type { PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import { pendingLife, recognizedPendings, type StoredChatPending, type ChatPendings, type LastIncomingPhoto, type PendingLife } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { capContextText, fitReadingInput, type BudgetCut, type ReadingBudgets } from "@core/src/features/orders/domain/reader/budgets";
-import type { ContextMessageRef, ItemRef, PendingRef, ReadingContextMessage, ReadingEndedPending, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
+import { numberPhotoProducts } from "@core/src/features/orders/domain/reader/photo-refs";
+import type { ContextMessageRef, ContextPhoto, ItemRef, PendingRef, ReadingContextMessage, ReadingEndedPending, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -29,6 +31,8 @@ export type LoadReadingContextDependencies = Readonly<{
   findChatOrdersOpenedSince: (chatId: ChatId, since: Date) => Promise<Result<readonly OrderAggregate[], LoadReadingContextError>>;
   /** The currency of the company's prices, or null when the company has none on record. */
   findShopCurrency: () => Promise<Result<Currency | null, LoadReadingContextError>>;
+  /** What the search of each of these photo messages answered; a message without a stored search is absent. */
+  findPhotoSearches: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, PhotoSearch>, LoadReadingContextError>>;
   /** The catalog products of the pendings, named to the stages with the values their variants still leave open. */
   findProductsForReading: (productIds: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], LoadReadingContextError>>;
   clock: () => Date;
@@ -48,17 +52,29 @@ export type ReadingContextData = Readonly<{
   /** The stored masks of the kept context messages. */
   masks: ReadonlyMap<ChatMessageId, string>;
   /** The outcome of the latest incoming photo of the window, kept or cut from the input; a null outcome is a history photo nobody read. */
-  photoOutcome: Readonly<{ ref: ContextMessageRef; messageId: ChatMessageId; outcome: StoredChatMessageOutcome | null }> | null;
+  photoOutcome: Readonly<{ ref: ContextMessageRef; messageId: ChatMessageId; outcome: StoredChatMessageOutcome | null; search: PhotoSearch | null }> | null;
   cut: BudgetCut;
 }>;
 
 const hasPhoto = (message: RecentChatMessage) => message.type === "image" && message.direction === "incoming";
 
-function contextOf(oldestFirst: readonly RecentChatMessage[], masks: ReadonlyMap<ChatMessageId, string>, maxChars: number): readonly ReadingContextMessage[] {
+/** What a photo showed, with the current names of the products shown; one that is no longer offered is not named. */
+function contextPhotoOf(search: PhotoSearch, products: ReadonlyMap<ProductId, ProductForReading>): Omit<ContextPhoto, "products"> & { products: readonly Omit<ContextPhoto["products"][number], "ref">[] } {
+  return { seen: search.seen, askedValues: search.askedValues, products: shownProductsOf(search).flatMap((productId) => {
+    const product = products.get(productId);
+    return product && !product.hidden ? [{ productId, name: product.name }] : [];
+  }) };
+}
+
+const shownProductsOf = (search: PhotoSearch) => search.products.filter(({ role }) => role === "shown").map(({ productId }) => productId);
+
+function contextOf(oldestFirst: readonly RecentChatMessage[], masks: ReadonlyMap<ChatMessageId, string>, maxChars: number,
+  searches: ReadonlyMap<ChatMessageId, PhotoSearch>, products: ReadonlyMap<ProductId, ProductForReading>): readonly ReadingContextMessage[] {
+  const photos = numberPhotoProducts(oldestFirst.map(({ id }) => { const search = searches.get(id); return search ? contextPhotoOf(search, products) : null; }));
   return oldestFirst.map((message, index) => {
     const text = message.text ?? message.caption;
     return { ref: `M${index + 1}` as ContextMessageRef, direction: message.direction, kind: message.type, text: text === null ? null : capContextText(text, maxChars),
-      sentAt: message.sentAt, masked: masks.has(message.id) };
+      sentAt: message.sentAt, masked: masks.has(message.id), ...(photos[index] ? { photo: photos[index] } : {}) };
   });
 }
 
@@ -129,29 +145,34 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
   if (!found.success) return found;
   const recent = [...found.data].reverse();
   const latestPhoto = [...recent].reverse().find(hasPhoto);
-  const [masks, photo, openedSince, currency] = await Promise.all([
+  const [masks, searches, photo, openedSince, currency] = await Promise.all([
     deps.findMaskedTexts(recent.map(({ id }) => id)),
+    deps.findPhotoSearches(recent.filter(hasPhoto).map(({ id }) => id)),
     latestPhoto ? deps.findOutcome(latestPhoto.id) : Promise.resolve(ok<StoredChatMessageOutcome | null>(null)),
     openedSinceOf(deps, message.chatId, pendings),
     deps.findShopCurrency(),
   ]);
   if (!masks.success) return masks;
+  if (!searches.success) return searches;
   if (!photo.success) return photo;
   if (!openedSince.success) return openedSince;
   if (!currency.success) return currency;
   const pendingProductIds = [...new Set(pendings.pendings.flatMap(({ subject }) => (subject.kind === "variant" ? [subject.productId] : subject.candidates)))];
-  const catalog = pendingProductIds.length ? await deps.findProductsForReading(pendingProductIds) : ok<readonly ProductForReading[]>([]);
+  // The pendings' products and the ones the photos showed are named by one read.
+  const readProductIds = [...new Set([...pendingProductIds, ...[...searches.data.values()].flatMap(shownProductsOf)])];
+  const catalog = readProductIds.length ? await deps.findProductsForReading(readProductIds) : ok<readonly ProductForReading[]>([]);
   if (!catalog.success) return catalog;
   const life = pendingLife(pendings, { target, openedSince: openedSince.data }, deps.clock(), deps.pendingTtlMs);
-  const context = contextOf(recent, masks.data, budgets.contextMessageChars);
-  const current = { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" };
   const productsById = new Map(catalog.data.map((product) => [product.productId, product] as const));
+  const context = contextOf(recent, masks.data, budgets.contextMessageChars, searches.data, productsById);
+  const current = { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" };
   const anchor = message.sentAt ?? message.receivedAt;
   const endedPendings = endedPendingsOf(life, pendings.pendings, productsById, life.alive.length + 1, new Date(anchor.getTime() - budgets.contextHours * 3_600_000));
   const fitted = fitReadingInput({ current, context, items: itemsOf(target, budgets.maxItems), pendings: pendingsOf(life.alive, productsById), ...(endedPendings.length ? { endedPendings } : {}), photoMemory, photo: null, ...(currency.data ? { currency: currency.data } : {}) }, budgets.stageInputMaxChars);
   const idOf = new Map(context.map(({ ref }, index) => [ref, recent[index]!.id] as const));
   const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const);
-  const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data } : null;
+  const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data,
+    search: searches.data.get(latestPhoto.id) ?? null } : null;
   return ok({ target, life, input: fitted.input, contextMessageIds: new Map(kept), masks: new Map(kept.flatMap(([, id]) => (masks.data.has(id) ? [[id, masks.data.get(id)!] as const] : []))),
     photoOutcome, cut: fitted.cut });
 }
