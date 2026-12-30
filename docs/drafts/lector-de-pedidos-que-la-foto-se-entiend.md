@@ -59,6 +59,7 @@ next message ─▶ order reading, with what the photo showed in the recent chat
 | Which colours exist | Only those on sale and visible, in any size. If the white one exists but not in M, the colour does exist: the white one stays «Por resolver» for its size with today's «Variante no disponible», and no other colour is offered. A hidden or deactivated «Polo básico blanco» is not added and is not named. |
 | The colour does not exist | No other colour is added for being similar. The seller is told the ones that exist ([below](#when-the-colour-does-not-exist)). |
 | The colour in another product | It must be the same model, with the certainty already required to accept a photo's product (0.8), and it is added without a mark. A white polo of another design is not used. If several fit, or it is not clear that the white one is the same model, it is «Producto no claro» and the seller chooses. |
+| The photo's product is not in the store | If the black one is not in the catalog, or is hidden, but the white one of that model is, the white one is added when it is the only one of the same model that shows the asked colour with 0.8 or more and no other shows it with 0.5 or more. In any other case, «Producto no reconocido». |
 | The buyer names no colour | The colour seen in the photo never fills Color, as today: the photo gives the product, not the variant. Photo of the black «Polo básico», sold in Negro and Blanco, with «este en M»: it stays «Por resolver» with M kept and the seller gets «Falta la variante». If each colour is its own product, the photo already identifies the black one and M completes it. |
 | Two colours in one text | «Uno negro M y uno blanco L» is two requests, each with these rules. The one that cannot be added is notified; no unit is lost in silence. |
 | Another product in the text | A photo of a polo with «quiero la gorra trucker» adds nothing and the seller gets «Revisa el chat», as today. The exception of today stays: if the gorra was already «Por resolver», the text completes it. |
@@ -99,7 +100,7 @@ The black polo is sent with «lo quiero en blanco, M» and there is no white.
 | --- | --- | --- |
 | Product recognized | Any, or none | Added or left pending, as today, even if the text asks for nothing. Nothing is added when the buyer declines it («este no»), names another product, or asks a colour that does not exist |
 | Similar to several products | Any, or none | «Producto no claro»; the seller chooses, as today |
-| May be a product, not recognized | Any, or none | «Producto no reconocido», as today |
+| May be a product, not recognized | Any, or none | «Producto no reconocido», as today, unless the text asks a colour that [only another product of the same model has](#which-product) |
 | Not taken for a product, also when its only QR code is a payment or a link | Could be a purchase («este en M», «¿cuánto está?») | Always a notice, «Revisa el chat», also after talking about another matter |
 | Not a purchase photo (receipt, meme) | About another matter, or only reports a payment | Silent |
 | Not a product | None | Silent, as today |
@@ -164,7 +165,7 @@ The QR code goes first and decides on its own, so a photo with a QR code is not 
 
 ## Acceptance criteria
 
-Criteria 1 to 9 and 11 are also checked with the real AI, with images without personal data.
+Criteria 1 to 9, 11 and 23 are also checked with the real AI, with images without personal data.
 
 1. «Polo básico» has Color Negro and Blanco, and Talla M and L. Photo of the black one with «lo quiero en blanco, M»: «Polo básico · Blanco · M» is added, without the black one.
 2. «Polo básico negro» and «Polo básico blanco» are two products. Same photo and text: the white one is added in M, without the black one.
@@ -188,16 +189,18 @@ Criteria 1 to 9 and 11 are also checked with the real AI, with images without pe
 20. Two stores receive the same photo: each one's result uses only its own catalog, and neither can read what was kept for the other.
 21. The same photo message is processed twice: the order changes once and what the photo showed is kept once.
 22. The search finds «Polo básico blanco» and «Polo básico negro», and the recent chat shows an earlier photo of «Gorra trucker»: the order text gives each of the three its own reference with its name, and no internal identifier. When the AI answers the reference of «Polo básico blanco», that product is added; when it answers a reference that was not in the text, no product is added and the seller is notified.
+23. The black polo of the photo is not in the catalog and «Polo básico blanco» is, as the only one of its model in white with the 0.8 certainty. «Lo quiero en blanco, M»: the white one is added in M. If it does not reach 0.8, or another white one may be the same model: nothing is added and the seller gets «Producto no reconocido».
 
 ## Questions decided by the review gate
 
-Asked by the writer and decided on 29/12/2026 by the product reviewer of the review gate, not by the founder, who confirms them in the final pull request.
+Asked by the writer and decided on 29/12/2026 by the reviewer of the review gate named in each row, not by the founder, who confirms them in the final pull request.
 
 | Question | Answer | Decided by | Reason | Discarded |
 | --- | --- | --- | --- | --- |
 | The black polo of the photo is in the order and the next message says «lo quiero en blanco», which is another product | Nothing changes and the seller is notified | Product reviewer | The next message does not look at the image, so it cannot be checked that it is the same model; replacing would remove a product on a guess | Replacing it by the white one, marked «Con duda» |
 | The text names a product different from the photo's | Nothing is added and the seller gets «Revisa el chat»; a named product that was already «Por resolver» is completed | Product reviewer | It is today's rule; «the text wins» is about what changes in the model of the photo | Adding the named product instead of the photo's |
 | A store where Yoyos cannot recognize photos yet gets a photo with a text that could be a purchase | The seller is notified | Product reviewer | The approved rule has no exception, and photos without a purchase text stay silent | Staying silent with the hint only |
+| The photo's black polo is not in the catalog, the text asks for white and the white one of that model is | The white one is added when it is the only one of the same model that shows the colour with 0.8 or more and no other shows it with 0.5 or more. Otherwise, «Producto no reconocido» | Design reviewer | A model that exists in the asked colour is used, also when the photo's own product is not in the store, for instance because it sold out and was hidden | Always «Producto no reconocido», and the seller adds it |
 
 ## Decided unless objected
 

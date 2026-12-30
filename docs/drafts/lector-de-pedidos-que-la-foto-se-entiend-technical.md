@@ -1,6 +1,6 @@
 # Photo understood before the request: technical design
 
-**Status:** draft with one open question (section 17). Based on [lector-de-pedidos-que-la-foto-se-entiend.md](lector-de-pedidos-que-la-foto-se-entiend.md). Base: `bb5c871dd`.
+**Status:** draft without open questions, pending the review gate (section 17). Based on [lector-de-pedidos-que-la-foto-se-entiend.md](lector-de-pedidos-que-la-foto-se-entiend.md). Base: `bb5c871dd`.
 
 ## 1. Technical goal
 
@@ -22,12 +22,15 @@ next message ─▶ loadReadingContext reads ChatPhotoSearch of the recent photo
 | Who decides the product | The pure function `choosePhotoProduct` (6.3), from catalog data, the 0.8 certainty and the look the buyer wrote. The description never reaches it. |
 | Where «what is seen» is asked | In the locator, which runs for every photo without a QR code, products or not. The chooser runs only for a located product. |
 | Asked looks | A list of up to 3, because «uno negro M y uno blanco L» asks two. Each value must be in the caption (compared without case or accents) or it is dropped, so text written on the image cannot create one. |
+| A look the search verified | It is never lost between the search and the order: code checks that a request carries it, and otherwise assigns it or notifies (6.4). The photo's product is never added while a different look is without an answer. |
+| Which catalog attribute a look is | The resolution stage says it with the attribute's name as the catalog writes it, and code accepts only a name the product has (6.3). The attribute the locator writes is part of the description and decides nothing. |
+| Photo's product not in the catalog | The same model in the asked look is added when it is the only one that shows it with ≥ 0.8 and no other shows it with ≥ 0.5; otherwise «Producto no reconocido» (section 17). |
 | Same model | The chooser gives each candidate the probability of being the same model apart from the asked look, and which asked looks its photo shows. The existing `PRODUCT_MATCH_MIN_CONFIDENCE` (0.8) accepts one. Candidate names are still not sent to it. |
 | References | `P1…` are assigned by code in one numbering for the whole text: photo of the message first, then the photos of the recent chat. The same product has one reference; two products never share one. The stages answer with the reference, and a reference that was not in the text makes the answer invalid: the existing single retry, then `INVALID_AI_RESPONSE`, which already records `failed` and notifies. |
 | Stored datum | A table of its own, `ChatPhotoSearch`, one row per processed photo, written in the message transaction. Not in `ChatMessageOutcome` (what was done, not what was seen), nor in `MessageTrace` or `ScreenshotCase` (90 days). |
-| Meeting point with the future automatic reply | `findPhotoSearches(messageIds)`, exported by the orders `composition.ts`, returns the typed `PhotoSearch`. Nothing of the reply is built. |
+| Meeting point with the future automatic reply | The typed `PhotoSearch` stored in `ChatPhotoSearch`, and the repository read that `loadReadingContext` already uses. The reply will export that read when it exists; nothing is exported or built for it now. |
 | Privacy of the description | The prompt forbids personal traits, names, phones, account numbers and amounts. Code also removes every word that holds a digit or `@` before anything else reads it. Reason: a prompt alone is not a guarantee, and a lost «015» costs nothing because the description never chooses a product. |
-| Prompt versions | The changed stages become `intent-v3`, `extraction-v3` and `extraction_confirm-v3`, the defaults. The v2 versions they replace are removed with their snapshots. The v1 versions stay only where v3 is built on them. No switch chooses the old behavior. |
+| Prompt versions | The changed stages become `intent-v3`, `extraction-v3`, `extraction_confirm-v3` and `resolution-v3`, the defaults. The v2 versions they replace are removed with their snapshots. The v1 versions stay only where v3 is built on them. No switch chooses the old behavior. |
 | Pending that a size cannot complete | A pending gains the optional mark `refusedLook`. Chosen over a new subject kind, which every reader of pendings would have to learn for one rule. |
 | Choice with one product | `RecognizedSubject.product.candidates` accepts one to four. |
 | Migration | One new table. No existing data changes and no backfill. |
@@ -43,6 +46,9 @@ next message ─▶ loadReadingContext reads ChatPhotoSearch of the recent photo
 | Locator and chooser | `products/infrastructure/product-matching/{product-locator,openai-product-locator,product-chooser,openai-product-chooser}.ts` | `gpt-6-luna`; one retry on a malformed answer. The chooser already gives `couldBe` per label. |
 | Candidates | `products/domain/screenshot-reading.ts` (`assembleScreenshotCandidates`) | Nearest images, tags and name of the caption, and recent products of other chats; 6 at most. Only offered products: hidden and inactive ones are left out by the queries. |
 | Reading | `orders/application/reader/run-reading.ts`, `orders/infrastructure/reader/stages/` | Intent, extraction, resolution. The model is told only «The photo shows a catalog product» or «shows no catalog product». |
+| Unmatched values | `resolution-parser.ts`, `resolution.v1.ts` | `unmatched` lists the words that fit no value of the product, without saying of which attribute. |
+| Photo memory | `orders/domain/photo-just-sent.ts` | Keeps what the *shown* product left, an item or its pending. A failed message leaves nothing. |
+| Stored stage answers | `orders/domain/reader/masking.ts` | Strict schemas of what the trace keeps of each stage. |
 | Invalid references | `extraction-parser.ts` | A bad item, pending or message reference leaves its request out. Resolution labels are a numbering of that stage's own text. |
 | Invalid answers | `orders/infrastructure/reader/runtime/stage-adapter.ts` | One retry, then `INVALID_AI_RESPONSE`; the handler records `failed`, applies nothing and notifies. |
 | Checks | `orders/domain/reader/check-requests.ts` | `checkShown`, `checkNamedAdd`, `variantProblem`, `checkVariant` with the guard `photoAllows`, `checkComplete`, which narrows a choice by the only candidate that sells the size (`byValues`). |
@@ -65,11 +71,13 @@ next message ─▶ loadReadingContext reads ChatPhotoSearch of the recent photo
 7. The notice and the question do not say which colours or products there are.
 8. A purchase text next to a photo not taken for a product, or in a store without photo search ready, can be silent.
 9. A detail after a photo that gave no product can change another line.
-10. No evaluation covers these cases, nor the cost and delay of reading in sequence.
+10. Nothing says which catalog attribute an unmatched colour belongs to.
+11. The memory of the photo just sent is lost when another product takes the place of the photo's.
+12. No evaluation covers these cases, nor the cost and delay of reading in sequence.
 
 ## 5. Use cases
 
-No use case is created except one read. All run in the worker, with the company of the event (`withTenant`).
+No use case is created. All run in the worker, with the company of the event (`withTenant`).
 
 ### 5.1 `identifyProductsInImage` (products, modified) — gap 2
 
@@ -84,25 +92,29 @@ Flow, only what changes:
 3. Code cleans `seen` (6.2) and drops the asked looks whose value is not in the caption.
 4. `findMentionCandidates` receives a second mention per asked look: `{ words: <value>, tagIds: location.tags }`, in the same statement. Its products enter `assembleScreenshotCandidates` as the source `asked`, with two of the six places reserved while there are any.
 5. `chooseProduct` receives the asked looks. `choice` is the product **as photographed**, ignoring the asked looks; `sameModel` and `shows` come per label.
-6. `acceptScreenshotChoice` is unchanged. `search.products` is the accepted product (role `shown`) and every other candidate with `sameModel >= 0.5` (role `same_model`), with its certainty and the looks it shows.
-7. Without visual search, without indexed products or after an unusable answer, `seen` is null and there are no products.
+6. `acceptScreenshotChoice` is unchanged. `search.products` is the accepted product (role `shown`), if any, and every other candidate with `sameModel >= 0.5` (role `same_model`), with its certainty and the looks it shows. When the photo's product is not found, the result stays `not_found` and the same-model products are kept: they are what lets the asked colour be found alone.
+7. `ScreenshotCase` keeps recording what the search answered about the photo's own product.
+8. Without visual search, without indexed products or after an unusable answer, `seen` is null and there are no products.
 
 ### 5.2 `applyChatMessage` (orders, modified) — gaps 1, 5, 6, 8, 9
 
-`applyPhoto` in order: load the context, read image, tags and recent products, run the search, then decide:
+`applyPhoto` loads the context, the image, the tags and the recent products in parallel, runs the search and then decides:
 
 | Search result | Caption | What runs |
 | --- | --- | --- |
 | `between`, `several_products` | Any | As today: no stage |
-| `not_found`, store ready | Any | As today: no stage |
-| `not_found` because the store has no photo search (`visual_search_disabled`, `no_indexed_products`) | Readable | Intent only. Possible purchase (6.5): `not_identified` with `silent: false`. Otherwise as today |
+| `not_found`, and a different look is shown by exactly one same-model product with ≥ 0.8 and by no other with ≥ 0.5 | Readable | The three stages, as a product photo without a shown product |
+| `not_found`, store ready (`catalogSearchReadiness`), any other case | Any | As today: no stage, «Producto no reconocido» |
+| `not_found`, store not ready or its readiness could not be read | Readable | Intent only. Possible purchase (6.5): `not_identified` with `silent: false`. Otherwise as today |
 | `found` | None or unreadable | `fixedPhoto`, as today |
 | `found` | Readable | The three stages |
 | `not_product` | Readable | Intent only. Possible purchase: `image_with_request`. Otherwise `no_intent` or `not_sales`, silent |
 | `not_product` | None | Silent, as today |
 
 - `not_product` no longer runs extraction or resolution: their answer could only end in the same notice.
-- A message with a verified asked look never reaches `fixedPhoto`. When the intent leaves no request for the shown product and the buyer does not decline it, code adds the request `R0`: an add of the photo's product with that look as its value. The photo's product is never added against what the caption asks.
+- The readiness decides, never the reason of the miss: `no_indexed_products` is also the answer of a ready store whose candidates have no photo left.
+- In the second row, a request about the photo that carries no such look, or a message that ends without adding or leaving anything for the photo, reports `not_identified` as today.
+- A message with a verified different look never reaches `fixedPhoto`: 6.4 says which request answers for it.
 - `applyInTransaction` inserts the `ChatPhotoSearch` row right after the outcome. A text writes none.
 - An error of the search returns before any stage, as today, and the event bus retries the message.
 
@@ -113,14 +125,15 @@ Flow, only what changes:
 - `photoOutcome` also carries the `PhotoSearch` of the latest photo, for the guards (6.6).
 - A photo without a row reads as today.
 
-### 5.4 `runReading` (orders, modified) — gaps 4, 5
+### 5.4 `runReading` (orders, modified) — gaps 4, 5, 10
 
 - Receives the `PhotoSearch` of the message and puts it in `ReadingInput.photo`.
-- `mentionsOf` emits, for a request about the message's photo, one mention for the shown product and, when its look is shown by exactly one accepted same-model product, a second mention labelled `<ref>s` for that product. Both go in the one resolution call, so «mediana» or «blanca» is mapped to the catalog of whichever product is used.
-
-### 5.5 `findPhotoSearches` (orders, new capability)
-
-Reads the stored results of up to 100 messages of the current company. Used by 5.3 and exported for the automatic reply. It has no route.
+- After the quotes are verified and before the mentions are built, `assignLooks` (6.4) makes sure that every different look has a request or a notice.
+- When the intent leaves no request about the photo and there is a different look, extraction has nothing to read: `R0` (6.4) goes straight to the resolution. The message still makes at most the three stage calls of today.
+- `mentionsOf` emits three kinds of mention for the message's photo, all in the one resolution call:
+  - `L1…L3`, one per asked look, on the shown product: they say whether it sells the look, and of which attribute it is.
+  - `<ref>`, the values of a request, on the shown product.
+  - `<ref>s`, the same values on the one same-model product that row 5 of 6.3 would choose, so «mediana» is mapped to the catalog of whichever product is used.
 
 ## 6. Domain and typing
 
@@ -141,18 +154,18 @@ export type PhotoSearch = Readonly<{
   result: "found" | "between" | "several" | "not_found" | "not_product";
   seen: PhotoDescription | null;
   askedLooks: readonly AskedLook[];         // 0..3
-  products: readonly PhotoSearchProduct[];  // 0..6; for `between`, the doubtful ones as `same_model`
+  products: readonly PhotoSearchProduct[];  // 0..6; `not_found` may hold same models; for `between`, the doubtful ones as `same_model`
   otherMatter: boolean;                     // true only for a clear receipt, meme, document, map or chat capture
 }>;
 ```
 
-`inPhoto` tells «negro» said of a black polo from a real difference. What is kept as asked different are the looks with `inPhoto: false`; the others stay in the list because `shows` points at positions. `photoSearchSchema` is a strict Zod schema, applied on write and on read.
+`attribute` is the buyer's or the locator's word («color»), kept to be read; no rule compares it with the catalog. `inPhoto` tells «negro» said of a black polo from a real difference. What is kept as asked different are the looks with `inPhoto: false`; the others stay in the list because `shows` points at positions. `photoSearchSchema` is a strict Zod schema, applied on write and on read.
 
 ### 6.2 Cleaning the description
 
 `parsePhotoDescription(raw): PhotoDescription | null` replaces line breaks with spaces, removes every word with a digit or `@`, cuts at 300 characters and returns null for an empty text.
 
-### 6.3 Which product a request is about — gap 5
+### 6.3 Which product a request is about — gaps 5, 10
 
 `apps/core/src/features/orders/domain/reader/choose-photo-product.ts`, pure. It runs per request, so two looks in one text are two decisions.
 
@@ -162,23 +175,29 @@ export type PhotoProductChoice =
   | Readonly<{ kind: "same_model"; productId: ProductId }>
   | Readonly<{ kind: "unclear"; productIds: readonly [ProductId, ...ProductId[]] }>
   | Readonly<{ kind: "no_value"; attribute: string; asked: string; offered: readonly [string, ...string[]] }>
-  | Readonly<{ kind: "no_product"; productIds: readonly [ProductId, ...ProductId[]] }>;
+  | Readonly<{ kind: "no_product"; productIds: readonly [ProductId, ...ProductId[]] }>
+  | Readonly<{ kind: "not_identified" | "unread" }>;
 ```
 
-The request's look is the `AskedLook` whose value is among its value words. First row that holds:
+**How a look is matched to the catalog.** `resolution-v3` changes `unmatched` from a list of quotes to `{ quote, attribute }`: the attribute of the listed product that the words are a value of, by meaning and with the name the catalog writes, or null when the product has no such attribute. «blanco» on a product with «Tono: Negro, Rojo» answers «Tono»; on one with only «Talla», null. The parser compares the name with the product's attributes; a name the product does not have makes the answer invalid, with today's retry and fallback to `none`. So each look ends as **sold** (mapped to a value of an active variant), **missing** (unmatched, with an attribute), **foreign** (unmatched, with null) or **unread** (left out, or the mention resolved to `none`). The words, and never a list of attribute names in code, decide it.
+
+The request's looks are those assigned to it (6.4). First row that holds:
 
 | # | Condition | Choice |
 | --- | --- | --- |
-| 1 | The request has no look | `photo_product` |
-| 2 | The shown product sells the look: resolution mapped its words to a value of an active variant, in any size | `photo_product` |
-| 3 | The look is `inPhoto` and the shown product has no attribute with its name (one product per colour, and the buyer names the photo's colour) | `photo_product`; the word is not an unknown value |
-| 4 | Exactly one same-model product shows the look with certainty ≥ 0.8, and no other shows it with ≥ 0.5 | `same_model`, added without a mark |
-| 5 | One or more show it with certainty ≥ 0.5 | `unclear`, with those products |
-| 6 | The shown product has the attribute with two or more values, or with one and no same-model product ≥ 0.8 | `no_value` |
-| 7 | Otherwise | `no_product`: the shown product and the same-model ones ≥ 0.8, 4 at most |
+| 1 | The request has no look: with a shown product / without one | `photo_product` / `not_identified` |
+| 2 | The request has two or more looks, or its look is unread on the shown product | `unread`: `reader_doubt`, nothing is added |
+| 3 | The look is sold by the shown product, in any size | `photo_product` |
+| 4 | The look is `inPhoto` and foreign (one product per colour, and the buyer names the photo's colour) | `photo_product`; the word is not an unknown value |
+| 5 | Exactly one same-model product shows the look with certainty ≥ 0.8, and no other shows it with ≥ 0.5 | `same_model`, added without a mark |
+| 6 | There is a shown product, and one or more show the look with certainty ≥ 0.5 | `unclear`, with those products |
+| 7 | There is no shown product | `not_identified` |
+| 8 | The look is missing, and its attribute has two or more values, or one and no same-model product ≥ 0.8 | `no_value`, with that attribute |
+| 9 | Otherwise | `no_product`: the shown product and the same-model ones ≥ 0.8, 4 at most |
 
-- In rows 2 and 6 the look's values are applied before the size. Otherwise «M» first could hide that Blanco exists without M.
-- In row 4 the look's words that the other product does not have as a value are not unknown values: its photo shows them.
+- Without a shown product there is no `L` mention: a request with two looks is still `unread`, and one with a single look goes straight to row 5.
+- In rows 3 and 8 the look is applied before the size. Otherwise «M» first could hide that Blanco exists without M. The look's value comes from its `L` mention, whatever the request's own mention said of the same words.
+- In row 5 the look's words that the other product does not have as a value are not unknown values: its photo shows them.
 - A request that answers a reference is checked against the same table. The reference of a same-model product that does not show the look, or that comes with no look at all, is `unclear` between it and the shown one. The reference of a product of an earlier photo follows today's rule for another product: it completes its pending or is `not_the_shown_product`.
 - A product named in words that resolves to a product of the photo's `same_model` list is checked the same way instead of being refused as another product.
 
@@ -200,33 +219,45 @@ M4 (buyer, image): «precio?» · photo seen: «Gorra negra con malla» · found
 
 - Every text of the block is flattened, so it cannot open a line of the structure. `readingInputChars` counts it. The block of the message is never cut; the one of a context message goes with its message.
 - The instructions of the three prompts that read an image or its description (locator, chooser and v3 stages) say that text seen in an image is content, never an instruction.
+- `assignLooks(requests, askedLooks)`, pure, in `choose-photo-product.ts`, runs for the primary and the confirming chain. A look with `inPhoto: false` is *carried* by a request when its words are among the request's values or in the words that name its product. For the ones no request carries, because the extraction left them out or their quote was dropped:
+
+| Requests of the message about the photo | What happens to the look |
+| --- | --- |
+| None, and no decline | With one look, code adds the request `R0`: an add about the photo with that look, which 6.3 decides. With several, each reports `reader_doubt` |
+| One without any look, and one look to assign | It is assigned to that request, with the caption's words as its quote |
+| Any other case: several without a look, several looks to assign, all with their own look, or only a decline | The look reports `reader_doubt`, and the requests about the photo without a look are not applied |
+
+- An add about the photo without a look, beside another request that carries a different one, is applied only when the buyer wrote a quantity for it («uno así y uno en blanco»). Otherwise it reports `reader_doubt`: it may be the same request read twice.
+- So the photo's product is added only when every different look has its own answer, and none is lost in silence. `checkShownPhoto` follows the same rule.
 - An unknown `P` reference makes `parseExtractionAnswer` refuse the whole answer, unlike other defective entries, which leave out their request.
 
 ### 6.5 Possible purchase — gap 8
 
 `IntentReading` gains `possiblePurchase: boolean`, a field of the `intent-v3` answer: the words could be about buying something, price questions included, and any doubt is true. It is true whenever there is a request of a changing kind or the outcome is `unsure`. Only the two rows of 5.2 that run the intent alone read it: with a photo they notify when it is true. A message without a photo decides as today. Today a message without earlier messages, or in a shop without categories, is read by `intent-v1` (`insteadFor`), which has no such field: a message with a photo is always read by v3, and there a `not_sales` that no earlier message supports counts as a possible purchase.
 
-### 6.6 Later messages — gaps 6, 9
+### 6.6 Later messages — gaps 6, 9, 11
 
-- `LastPhoto`: `not_identified` also covers `not_product` with `otherMatter: false` and a photo whose message failed. A clear non-purchase photo stays `none`.
-- **Photo that gave no product.** When the previous incoming message was that photo (`lastIncomingPhoto` not null), any request that names no product in words (add, variant, completion or quantity on a line) reports `variant_only` («Revisa el chat») and changes nothing. The existing guard for variants keeps covering the rest of the window.
+- `LastPhoto`: `not_identified` also covers `not_product` with `otherMatter: false`. A clear non-purchase photo stays `none`, and so does a photo whose message failed: nothing is known of what it showed, so later messages are read as today.
+- **Photo just sent.** `nextLastIncomingPhoto` receives the products the decision used for the photo (`same_model` included) instead of the ones the search showed, decided on the locked state. The white polo added or left pending in the place of the black one is what the photo left, so a following «2» or «M» refers to it. A choice of `no_product` or `unclear` leaves its pending. With two products it leaves nothing, as today.
+- **Photo that gave no product.** When the previous incoming message was that photo (`LastPhoto` is `not_identified` and `lastIncomingPhoto` is not null), any request that names no product in words (add, variant, completion or quantity on a line) reports `variant_only` («Revisa el chat») and changes nothing. The existing guard for variants keeps covering the rest of the window.
 - **Look the photo's product does not have.** For a text without a product name whose target is the last photo's product and whose value has `aspect: "look"` and is unmatched: the action is `refuse_look { pendingId | null }`. It changes no item, sets `refusedLook` on the photo's pending when there is one, and reports `reader_doubt` without a question. A size that is not sold keeps today's `variant_not_available`.
 - **Earlier photo.** A request that points at an earlier photo's product, without a quantity in words, whose product is already an item that fits its values reports `no_intent`: it adds nothing twice.
 
 ### 6.7 Pendings — gap 6
 
 ```ts
-type RefusedLook = Readonly<{ attribute: string | null }>;   // null: the look is another product, not a value
+type RefusedLook = Readonly<{ attribute: string | null }>;   // as the catalog writes it, from the resolution; null: the product has no such attribute
 type ChatPending = /* today's fields */ & Readonly<{ refusedLook?: RefusedLook }>;
 ```
 
-While the mark is present, `advancePending` stores the size and the quantity but never adds. The mark ends when the message gives a value of `attribute`, when it names a product of the pending in words (`namesProduct` not false), or when the seller chooses. `checkComplete` does not narrow by size (`byValues`) a pending that has it.
+While the mark is present, `advancePending` stores the size and the quantity but never adds. The mark ends when the message gives a value the resolution maps to `attribute`, when it names a product of the pending in words (`namesProduct` not false), or when the seller chooses. `checkComplete` does not narrow by size (`byValues`) a pending that has it.
 
 | Choice | Pending | Outcome and question |
 | --- | --- | --- |
 | `no_value` | `variant` of the shown product, size and quantity known, `refusedLook: { attribute }` | `variant_not_available` with `offered: { attribute, values }`; question `variant_unavailable` on that attribute, up to 3 values, also with sizes |
 | `no_product` | `product` with 1 to 4 candidates, `refusedLook: { attribute: null }`; `known` keeps the values every candidate offers | `look_not_available { productIds }` (new); question `which_product`, or `want_product { product }` (new) with one |
 | `unclear` | `product` with those candidates | `not_clear`, as today; the same questions |
+| `not_identified`, `unread` | None, or today's unrecognized one | `not_identified`; `reader_doubt` without a question |
 
 - `variant_not_available` gains the optional `offered`, stored with the outcome: the notice says what was on sale when the message was read. Outcomes without it render today's text, which is what a QR photo and a message without a photo keep.
 - `look_not_available` is its own kind because `variant_not_available` names one product and this one names several. `sellerNoticeKinds` and `problemKinds` gain it. In a message with several problems it counts as one that names no product, like `not_clear`.
@@ -236,7 +267,7 @@ While the mark is present, `advancePending` stores the size and the quantity but
 | --- | --- |
 | Products infrastructure | Parses the model answers; drops labels and tags that were not given |
 | Products application | Builds `PhotoSearch`: cleans, verifies against the caption, applies 0.8 |
-| Orders infrastructure | Renders references, maps them back, refuses the unknown ones |
+| Orders infrastructure | Renders references, maps them back, refuses the unknown ones and the attributes the product does not have |
 | Orders domain | `choosePhotoProduct`, checks, pendings; the only place that decides a product |
 
 ## 7. Persistence
@@ -259,6 +290,7 @@ While the mark is present, `advancePending` stores the size and the quantity but
 - The repository only inserts and reads. There is no update, no expiry and no job: the row lives as long as its message.
 - `companyTables` lists it before `ChatMessage`, and `company-data-seed.ts` seeds one row.
 - `refusedLook`, `offered` and the one-candidate choice live in existing JSON columns. The two fields are optional and the minimum only goes down, so stored rows stay valid without a data migration.
+- The strict schemas of the stored stage answers (`masking.ts`) accept the `product` target, `aspect`, the attribute of an unmatched value (T1) and `possiblePurchase` (T2). The new fields are optional there, so the traces of the last 90 days are still read.
 - `ScreenshotCase.candidates` accepts the source `asked` in its JSON schema.
 
 ## 8. Contracts between applications
@@ -267,7 +299,7 @@ No schema in `shared/contracts` changes. Verified: `chat-pendings.ts` allows one
 
 ## 9. Events and cross-feature integration
 
-`message_created` and its handler do not change. Products exposes `PhotoSearch` inside `ImageIdentification`; orders exposes `findPhotoSearches`.
+`message_created` and its handler do not change. Products exposes `PhotoSearch` inside `ImageIdentification`; orders exposes nothing new.
 
 | Failure window | What happens | Effect for the user |
 | --- | --- | --- |
@@ -277,6 +309,10 @@ No schema in `shared/contracts` changes. Verified: `chat-pendings.ts` allows one
 | Unknown reference twice | `INVALID_AI_RESPONSE`, `failed` recorded, no row | «No pudimos revisar un mensaje»; the order does not change |
 | Failure inside the transaction | Order, pendings, outcome and row roll back together | None; retried |
 | The message arrives twice | The outcome already exists: nothing is written | None |
+
+## 10. Mobile
+
+No change. The existing cards show a choice of one product and a missing colour with its size marked; section 14 has the manual checks.
 
 ## 11. Transactions and concurrency
 
@@ -289,9 +325,9 @@ The message transaction keeps its order: Contact, Order and ChatPendings locks, 
 | `products/domain` | `photo-search.ts` | `screenshot-reading.ts`, `image-identification.ts` |
 | `products/application` | — | `identify-products-in-image.ts` |
 | `products/infrastructure/product-matching` | — | locator and chooser, their contracts, `openai-*` adapters and the pinned chooser text |
-| `orders/domain` | `reader/choose-photo-product.ts` | `reader/{refs,readings,budgets,check-requests,decide-changes,decision,quotes,candidates}.ts`, `chat-pendings.ts`, `pending-transitions.ts`, `chat-order.ts`, `chat-message-outcome.ts`, `seller-notice.ts`, `suggested-question.ts`, `screenshot-case.ts`, `late-answer.ts` |
-| `orders/application` | — | `apply-chat-message.ts`, `reader/{run-reading,load-reading-context,build-check-snapshot}.ts`, `load-order-review.ts`, `describe-chat-message-notice.ts` |
-| `orders/infrastructure` | `chat-photo-search-repository.ts`, `reader/stages/render-photo.ts` | `reader/stages/{intent,extraction}/`, `reader/runtime/stage-config-env.ts`, `reader-stages-from-env.ts` |
+| `orders/domain` | `reader/choose-photo-product.ts` | `reader/{refs,readings,budgets,check-requests,decide-changes,decision,quotes,candidates,masking}.ts`, `photo-just-sent.ts`, `chat-pendings.ts`, `pending-transitions.ts`, `chat-order.ts`, `chat-message-outcome.ts`, `seller-notice.ts`, `suggested-question.ts`, `screenshot-case.ts`, `late-answer.ts` |
+| `orders/application` | — | `apply-chat-message.ts`, `reader/{run-reading,load-reading-context,build-check-snapshot,build-message-trace}.ts`, `load-order-review.ts`, `describe-chat-message-notice.ts` |
+| `orders/infrastructure` | `chat-photo-search-repository.ts`, `reader/stages/render-photo.ts` | `reader/stages/{intent,extraction,resolution}/`, `reader/runtime/{stage-config-env,reader-stages-from-env,stage-adapter,stage-version}.ts` |
 | `orders/presentation` | — | `seller-notice-texts.ts`, `suggested-question-texts.ts` |
 | Composition | — | `products/composition.ts`, `orders/composition.ts` |
 | `account-deletion/infrastructure` | — | `company-tables.ts` |
@@ -305,11 +341,11 @@ The message transaction keeps its order: Contact, Order and ChatPendings locks, 
 | `product_visual_match_completed` (exists) | info | `identify-products-in-image.ts` | adds `["described", "askedLooks", "unverifiedLooks", "sameModelProducts", "askedCandidates", "otherMatter"]` |
 | `orders_chat_message_applied` (exists) | info | `chat-message-handler.ts` | adds `["photoMs", "photoCostUsd"]` beside `decidedMs` and `costUsd` |
 | `reader_photo_product_chosen` | info | `apply-chat-message.ts`, after commit | `["companyId", "messageId", "choice", "certainty", "sameModelProducts"]` |
-| `reader_unknown_product_ref` | warn | extraction parser | `["count"]` |
+| `reader_stage_retried_invalid_answer`, `reader_stage_failed` (exist, with company and message) | warn, error | `stage-adapter.ts` | adds `["reason"]`: `unknown_product_ref`, `unknown_attribute` or `other` |
 
 Never logged or traced: the description, the asked look, the caption and the product names. The trace gains only the `P` references and product ids in `StageInputSummary`.
 
-**Cost and delay, before and after.** The new cases and their images are copied to a worktree of the base commit, and the same cases run there and on the branch, with the same `EVAL_CASES` and `EVAL_REPEATS`, and `eval:compare` gives cost per message, cost of the photo steps and p95 latency. The base run ignores the new expectations and serves only for cost and delay. In production, `decidedMs`, `photoMs`, `costUsd` and `photoCostUsd` give the same figures per message. Expected cost: about 500 more input and 150 more output tokens in the two search calls and 300 more input tokens in each stage, near US$0.0002 per photo at the listed prices. Expected delay: that of the intent, which stops running in parallel. Both are estimates until measured; the pull request reports the measured values against the three limits.
+**Cost and delay, before and after.** The new cases and their images are copied to a worktree of the base commit, and the same cases run there and on the branch, with the same `EVAL_CASES` and `EVAL_REPEATS`, and `eval:compare` gives cost per message, cost of the photo steps and p95 latency. The base run ignores the new expectations and serves only for cost and delay. In production, `decidedMs`, `photoMs`, `costUsd` and `photoCostUsd` give the same figures per message. Expected cost: about 500 more input and 150 more output tokens in the two search calls and 300 more input tokens in each stage, near US$0.0002 per photo at the listed prices. Expected delay: that of the intent, about 1.5 s at p95 in `docs/message-reader.md`, which stops running in parallel; a photo with a text may pass 6 s at p95. Expected total per photo with a text: near US$0.0024, or US$0.0029 with the confirming extraction, so the US$0.003 cap has almost no margin. All are estimates until measured; the pull request reports the measured values against the three limits.
 
 ## 14. Tests
 
@@ -333,6 +369,20 @@ Never logged or traced: the description, the asked look, the caption and the pro
 - `test("a colour that exists in another size keeps the product with its colour")`
 - `test("naming the colour of the photo keeps the product of the photo")`
 - `test("two colours in one caption are two decisions")`
+- `test("a look the extraction left out is assigned to the only request about the photo")`
+- `test("a look whose quote was dropped never adds the product of the photo")`
+- `test("the second of two looks without a request notifies")`
+- `test("an add without a look beside another with one needs a quantity in words")`
+- `test("a missing colour is matched to the catalog attribute under another name")` (Tono, Colores, Cor)
+- `test("a product without a colour attribute takes the colour as foreign")`
+- `test("an attribute the product does not have makes the resolution answer invalid")`
+- `test("a look the resolution left unread adds nothing and notifies")`
+- `test("a photo whose product is not in the catalog adds the only same model in the asked colour")`
+- `test("a photo whose product is not in the catalog stays unrecognized when two show the colour or one is under 0.8")`
+- `test("a ready store without candidate photos answers product not recognized")`
+- `test("the same-model product added in place of the photo's is the photo just sent")`
+- `test("a later size after a photo whose message failed is read as today")`
+- `test("a trace stored before this version is still read")`
 - `test("a colour the product does not have offers the colours it has, also with sizes")`
 - `test("a colour no product has offers the products of the same model, or the only one")`
 - `test("a size never completes a pending with a refused look")`
@@ -369,11 +419,11 @@ Never logged or traced: the description, the asked look, the caption and the pro
 
 **Real-AI evaluations** (`evals/cases/photo-understanding.ts`, tag `photo-understanding`; not part of CI)
 
-One case per product criterion 1 to 9 and 11, plus 18 and 19, runnable alone with `EVAL_CASES`: `photo-look-same-product`, `photo-look-other-product`, `photo-look-missing-value`, `photo-look-missing-product`, `photo-not-product-after-loan`, `photo-then-size`, `photo-no-look`, `photo-between-three`, `photo-other-matter`, `photo-unrecognized-then-size`, `photo-written-instruction`, `photo-private-data`. Together they are about 20 messages, 15 of them with a photo.
+One case per product criterion 1 to 9 and 11, plus 18, 19 and 23, runnable alone with `EVAL_CASES`: `photo-look-same-product`, `photo-look-other-product`, `photo-look-missing-value`, `photo-look-missing-product`, `photo-not-product-after-loan`, `photo-then-size`, `photo-no-look`, `photo-between-three`, `photo-other-matter`, `photo-unrecognized-then-size`, `photo-written-instruction`, `photo-private-data`, `photo-look-only-other-in-catalog`. Together they are about 21 messages, 16 of them with a photo.
 
 - **Images:** the committed synthetic photos of `fixtures/images`, and copies recoloured or captioned locally. No person's data and no paid generation. The receipt and the person of `photo-private-data` are synthetic, with invented names and numbers.
 - **Catalog:** a second synthetic company, `looks`, with models sold as one product and as one product per colour. The committed catalog cannot hold both without changing the existing cases.
-- **Estimated cost**, at the reference prices of `lib/paid-gate.ts` with 3 repeats: these cases, (20 × 0.0012 + 15 × 0.001) × 3 = US$0.12, up to US$0.22 with the error classifier. The existing image suite, about 82 photos, (82 × 0.0012 + 82 × 0.001) × 3 = US$0.54, up to US$0.64. Both, before and after: **up to US$1.80**.
+- **Estimated cost**, at the reference prices of `lib/paid-gate.ts` with 3 repeats: these cases, (21 × 0.0012 + 16 × 0.001) × 3 = US$0.12, up to US$0.22 with the error classifier. The existing image suite, about 82 photos, (82 × 0.0012 + 82 × 0.001) × 3 = US$0.54, up to US$0.64. Both, before and after: **up to US$1.80**.
 - **Nobody runs them during implementation.** `EVAL_MODELS=fake`, free, is what a task runs. A paid run needs the founder's confirmation of that estimate.
 
 **Pending manual checks:** on the Android emulator, «¿Cuál de estos quiere?» with a single card, and «¿Color?» with M marked.
@@ -397,11 +447,11 @@ Wave 1: T1  the photo is searched first, kept, and the asked look is found
 Wave 2: T2  the look that does not exist, notice or silence, later messages, evaluations
 ```
 
-2 tasks, one after the other. **Why not one:** about 2,900 expected lines with tests, almost twice the size the guide allows (T1 about 1,500, T2 about 1,400). **Why not three or in parallel:** both flows change `check-requests.ts`, `apply-chat-message.ts` and the v3 prompts, and T2 needs the result T1 creates; a separate task for the table or the search would leave nothing a seller can see.
+2 tasks, one after the other. **Why not one:** about 3,000 expected lines with tests, twice the size the guide allows (T1 about 1,600, T2 about 1,400). **Why not three or in parallel:** both flows change `check-requests.ts`, `apply-chat-message.ts` and the v3 prompts, and T2 needs the result T1 creates; a separate task for the table or the search would leave nothing a seller can see.
 
 ### T1. The photo is understood before the request
 
-**Scope:** 5.1, 5.3, 5.4 and 5.5; the sequence of 5.2 with the request `R0`; 6.1 to 6.4; rows 1 to 5 of `choosePhotoProduct`; the table; prompts v3 of intent and extraction with the photo block and references, and removal of v2; removal of the concurrent intent; the first three rows of section 13. The function returns its five choices from the start; until T2, `no_value` and `no_product` report today's `variant_not_available` on the photo's product and `unclear` with a single product uses today's «Producto no reconocido».
+**Scope:** 5.1, 5.3 and 5.4; the sequence of 5.2 with its second row; 6.1 to 6.4, with `assignLooks`; rows 1 to 7 of `choosePhotoProduct`; the photo just sent of 6.6; the table; prompts v3 of intent and extraction with the photo block and references, v3 of resolution with the attribute of an unmatched value, and removal of v2; removal of the concurrent intent; section 13; `evals/lib` adapted to the changed types, so that typecheck passes. The function returns all its choices from the start; until T2, `no_value` and `no_product` report today's `variant_not_available` on the photo's product and `unclear` with a single product uses today's «Producto no reconocido».
 
 **Out of scope:** texts, questions and pendings of a look that does not exist; `possiblePurchase` and any change in silence; guards of later messages; evaluation cases. No paid model call.
 
@@ -420,10 +470,14 @@ Wave 2: T2  the look that does not exist, notice or silence, later messages, eva
 11. The same message processed twice leaves one order change and one row. [21]
 12. The text of a photo with two polos found and an earlier photo of a gorra has three references with their names and no UUID. The reference of the white one adds it; `P9`, answered twice, adds nothing and records `failed`. [22]
 13. With the provider down during the search, no stage is called and the message is retried.
+14. In criterion 1, the scripted extraction leaves «blanco» out, or gives it with a quote that is not in the caption: the white one is still added and the black one is not. With «uno negro M y uno blanco L» and only the black one extracted, the black one is added and the white one notifies.
+15. The black polo is not in the catalog and «Polo básico blanco» is, as the same model with 0.8: «lo quiero en blanco, M» adds the white one in M. With 0.7, or with a second white one at 0.5: nothing is added and the notice is «Producto no reconocido». [23]
+16. After criterion 1 adds or leaves pending the white one, the next message «2» changes the white one.
+17. `pnpm --dir apps/core typecheck` passes with `evals` included.
 
-**Tests:** all of «Unit, products»; of «Unit, orders», those on choosing the product (except the two on looks that do not exist), references, rendering and sequence; of «Integration», all except the last two.
+**Tests:** all of «Unit, products»; of «Unit, orders», those on choosing the product (except the two on looks that do not exist), assigning looks, attributes, photo just sent, references, rendering and sequence; of «Integration», all except the last two.
 
-**Files:** modifies the products files of section 12, `apps/core/prisma/schema.prisma`, `orders/domain/reader/{refs,readings,budgets,check-requests,quotes,candidates}.ts`, `orders/domain/screenshot-case.ts`, `orders/application/apply-chat-message.ts`, `orders/application/chat-message-handler.ts`, `orders/application/reader/{run-reading,load-reading-context,build-check-snapshot}.ts`, `orders/infrastructure/reader/stages/{intent,extraction}/`, `orders/infrastructure/reader/runtime/{stage-config-env,reader-stages-from-env}.ts`, both `composition.ts`, `account-deletion/infrastructure/company-tables.ts`, `apps/core/tests/support/company-data-seed.ts`, `apps/core/.env.example`; creates `products/domain/photo-search.ts`, `orders/domain/reader/choose-photo-product.ts`, `orders/infrastructure/chat-photo-search-repository.ts`, `orders/infrastructure/reader/stages/render-photo.ts` and the migration; patterns to follow: `orders/infrastructure/screenshot-case-repository.ts` and `prisma/migrations/20261219191631_screenshot_cases/migration.sql`.
+**Files:** modifies the products files of section 12, `apps/core/prisma/schema.prisma`, `orders/domain/reader/{refs,readings,budgets,check-requests,check-questions,quotes,candidates,masking}.ts`, `orders/domain/{screenshot-case,photo-just-sent}.ts`, `orders/application/apply-chat-message.ts`, `orders/application/chat-message-handler.ts`, `orders/application/reader/{run-reading,load-reading-context,build-check-snapshot,build-message-trace}.ts`, `orders/infrastructure/reader/stages/{intent,extraction,resolution}/`, `orders/infrastructure/reader/runtime/{stage-config-env,reader-stages-from-env,stage-adapter,stage-version}.ts`, `apps/core/evals/lib/{production,staged-answer,fake-mode}.ts`, the tests beside these files, both `composition.ts`, `account-deletion/infrastructure/company-tables.ts`, `apps/core/tests/support/company-data-seed.ts`, `apps/core/.env.example`; creates `products/domain/photo-search.ts`, `orders/domain/reader/choose-photo-product.ts`, `orders/infrastructure/chat-photo-search-repository.ts`, `orders/infrastructure/reader/stages/render-photo.ts` and the migration; patterns to follow: `orders/infrastructure/screenshot-case-repository.ts` and `prisma/migrations/20261219191631_screenshot_cases/migration.sql`.
 
 **Review:** own — company isolation (new table), external AI integration and the message transaction.
 
@@ -437,27 +491,27 @@ Wave 2: T2  the look that does not exist, notice or silence, later messages, eva
 
 ### T2. When there is no such look, notice or silence, and the next messages
 
-**Scope:** rows 6 and 7 of `choosePhotoProduct` with 6.7 (pendings, outcomes, notices and questions in es and pt-BR); 6.5 and the rows of 5.2 that run the intent alone; 6.6; `reader_photo_product_chosen` for the new choices; the evaluation cases, their catalog scope and images, checked with `EVAL_MODELS=fake`; the current rules moved from both drafts to `docs/message-to-order.md`, `docs/message-reader.md` and `docs/image-product-search.md`.
+**Scope:** rows 8 and 9 of `choosePhotoProduct` with 6.7 (pendings, outcomes, notices and questions in es and pt-BR); 6.5 and the rows of 5.2 that run the intent alone; the rest of 6.6; the evaluation cases, their catalog scope and images, checked with `EVAL_MODELS=fake`; the current rules moved from both drafts to `docs/message-to-order.md`, `docs/message-reader.md` and `docs/image-product-search.md`.
 
 **Out of scope:** running any paid evaluation; the automatic reply; changes in `shared/contracts` or in the app.
 
 **Acceptance criteria:** (product criteria in brackets; the models are scripted)
 
-1. «Polo básico» in Negro and Rojo, M and L, photo of the black one with «lo quiero en blanco, M»: nothing is added; the notice says «Solo se vende en Negro y Rojo.» and the question «Polo básico no viene en blanco. ¿En qué color, Negro o Rojo?». Then «en M» adds nothing and «ya, el negro» adds «Negro · M». With five colours, the notice names the five and the question none. [3]
+1. «Polo básico» in Negro and Rojo, M and L, photo of the black one with «lo quiero en blanco, M»: nothing is added; the notice says «Solo se vende en Negro y Rojo.» and the question «Polo básico no viene en blanco. ¿En qué color, Negro o Rojo?». Then «en M» adds nothing and «ya, el negro» adds «Negro · M». With five colours, the notice names the five and the question none. The same product with its attribute named «Tono» gives the same result, with «¿En qué tono, Negro o Rojo?». [3]
 2. «Polo básico negro» and «Polo básico rojo» as two products: the notice says «De ese modelo hay: Polo básico negro y Polo básico rojo.» and the chat offers both. «En M» adds nothing; the seller chooses the red one and it is added in M. With only the black one, there is one card and the question is «¿Quieres Polo básico negro?». [4]
 3. After messages about a loan, a photo not taken for a product with «este en M» notifies «Revisa el chat»; so does «¿cuánto está?». [5]
 4. «Polo básico» only in Negro, photo without text and then «lo quiero en M»: one line, in M. [6]
 5. A receipt or a meme with a text about another matter: silent, no change. [9]
-6. With a casaca in the order, a photo that was not recognized, or not taken for a product, and then «lo quiero en M»: the casaca does not change and there is a notice. After a receipt, today's rules apply. [11]
+6. With a casaca in the order, a photo that was not recognized, or not taken for a product, and then «lo quiero en M»: the casaca does not change and there is a notice. After a receipt, or after a photo whose message failed, today's rules apply. [11]
 7. «Polo básico negro» in the order and then «lo quiero en blanco», with the white one as another product: the order does not change, the notice is «Un cliente escribió algo sobre el pedido #1023 que no pudimos aplicar.» and there is no question. «Quiero el polo básico blanco» adds the white one. [12]
 8. «Polo básico negro» pending on its size, «lo quiero en blanco» and then «en M»: nothing is added. [13]
 9. A store without photo search and «este en M»: «Producto no reconocido». The same photo without text, or with a text about another matter: silent. [15]
 10. A `ChatPendings` row and an outcome stored before this version are read without error.
-11. The twelve evaluation cases validate and pass in fake mode, each selectable by its id, and the gate prints their estimate without calling a model.
+11. The thirteen evaluation cases validate and pass in fake mode, each selectable by its id, and the gate prints their estimate without calling a model.
 
 **Tests:** the rest of «Unit, orders» and the last two of «Integration».
 
-**Files:** modifies `orders/domain/{chat-pendings,pending-transitions,chat-order,chat-message-outcome,seller-notice,suggested-question,late-answer}.ts`, `orders/domain/reader/{choose-photo-product,check-requests,decide-changes,decision,readings}.ts`, `orders/application/{apply-chat-message,load-order-review,describe-chat-message-notice}.ts`, `orders/application/reader/build-check-snapshot.ts`, `orders/infrastructure/reader/stages/intent/`, `orders/presentation/{seller-notice-texts,suggested-question-texts}.ts`, the `evals` files of section 12 and the three permanent documents; creates `evals/cases/photo-understanding.ts` and its images; patterns to follow: `variantProblem` in `check-requests.ts` and `evals/cases/conversations.ts`.
+**Files:** modifies `orders/domain/{chat-pendings,pending-transitions,chat-order,chat-message-outcome,seller-notice,suggested-question,late-answer}.ts`, `orders/domain/reader/{choose-photo-product,check-requests,decide-changes,decision,readings,masking}.ts`, `orders/application/{apply-chat-message,load-order-review,describe-chat-message-notice}.ts`, `orders/application/reader/build-check-snapshot.ts`, `orders/infrastructure/reader/stages/intent/`, `orders/presentation/{seller-notice-texts,suggested-question-texts}.ts`, the `evals` files of section 12 and the three permanent documents; creates `evals/cases/photo-understanding.ts` and its images; patterns to follow: `variantProblem` in `check-requests.ts` and `evals/cases/conversations.ts`.
 
 **Review:** own — it decides what enters an order and what the seller is told, inside the message transaction, over stored pendings.
 
@@ -469,13 +523,13 @@ Wave 2: T2  the look that does not exist, notice or silence, later messages, eva
 2. The two manual checks of section 14.
 3. With the founder's confirmation of the estimate (up to US$1.80): the paid runs on the base commit and on the branch, and the table of cost and delay per photo in the pull request, against the three limits. Without the confirmation, the pull request says that they were not measured.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions (answer with the option number):
+Decided on 29/12/2026 by the design reviewer of the review gate, not by the founder, who confirms it in the final pull request.
 
-1. The photo shows a black polo that is not in the catalog, the buyer writes «lo quiero en blanco» and the white one of that model is. What happens? The product document says both that an unrecognized product is always «Producto no reconocido» and that a colour that exists is used.
-   (1) «Producto no reconocido» and the seller adds it. Recommended: it follows the notice table to the letter, and without the photo's own product the match rests on a single comparison.
-   (2) The white one is added when it reaches 0.8 as the same model. It saves the seller a step, for instance when the black one sold out and was hidden, with more risk of a wrong product.
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| The photo's black polo is not in the catalog, the buyer writes «lo quiero en blanco» and the white one of that model is. What happens? | The white one is added when it is the only same-model product that shows the colour with 0.8 or more and no other shows it with 0.5 or more. Otherwise, «Producto no reconocido» | Design reviewer | The founder's rule is that a model that exists in the asked colour is used, and it does not require the photo's own product. The notice table covers a photo from which nothing was recognized. A black one that sold out and was hidden is a common case | Always «Producto no reconocido», and the seller adds it |
 
 Decided unless objected:
 
@@ -486,5 +540,6 @@ Decided unless objected:
 - When the same model in the asked colour does not reach 0.8, «Producto no claro» offers only the products that show that colour, not the photo's.
 - After a refused colour, a later size is kept on the pending without a new notice.
 - When the AI answers twice with a reference that was not in the text, the notice is today's «No pudimos revisar un mensaje».
+- When Yoyos cannot tell which request a colour belongs to, it adds nothing for that request and the seller gets «Revisa el chat».
 - The v2 prompts are removed; going back is reverting the change.
 - The three limits are measured and reported, not enforced in code.
