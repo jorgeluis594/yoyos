@@ -315,13 +315,22 @@ describe("applyChatMessage: the staged pipeline", () => {
     expect(h.signals[0]!.aborted).toBe(false);
   });
 
-  test("starts the intent stage concurrently with the photo cascade on a captioned photo", async () => {
+  test("the intent of a caption starts after the photo search has finished", async () => {
     const h = harness({ message: photoMessage({ caption: "hola" }), identification: visual(productCap) });
+    const stagesAtSearch: string[][] = [];
+    const search = h.deps.identifyProductsInImage;
+    Object.assign(h.deps, { identifyProductsInImage: async (...args: Parameters<typeof search>) => { const found = await search(...args); stagesAtSearch.push([...h.stageLog]); return found; } });
     await succeeded(h.run());
 
-    expect(h.calls.indexOf("loadReadingContext")).toBeLessThan(h.calls.indexOf("readImage"));
+    expect(stagesAtSearch).toEqual([[]]);
     expect(h.stageLog[0]).toBe("intent:primary");
-    expect(h.calls).toContain("identifyProductsInImage");
+  });
+
+  test("a failed photo search starts no reading stage", async () => {
+    const h = harness({ message: photoMessage({ caption: "lo quiero" }), overrides: { identifyProductsInImage: async () => err({ code: "PRODUCT_MATCHER_UNAVAILABLE" as const, message: "down" }) } });
+
+    expect(await h.run()).toMatchObject({ success: false, error: { code: "PRODUCT_MATCHER_UNAVAILABLE" } });
+    expect(h.stageLog).toEqual([]);
   });
 
   test("a locator outage on a photo fails the message as retryable and records nothing", async () => {

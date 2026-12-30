@@ -391,7 +391,6 @@ async function applyText(message: ChatSourceMessage, state: ChatState, deps: App
 type StagedRead = Readonly<{
   message: ChatSourceMessage; state: ChatState; deps: ApplyChatMessageDependencies; signal: AbortSignal; startedAt: Date; context: ReadingContextData;
   kind: "text" | "photo_product" | "photo_not_product"; shown: readonly ShownProduct[]; photo: TracePhoto | null;
-  intent?: ReturnType<ReaderStages["readIntent"]>;
   /** The store's tags when the photo path already read them. */
   vocabulary?: TagVocabulary;
 }>;
@@ -405,7 +404,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   const runDeps: RunReadingDependencies = { stages: deps.stages!, findMentionCandidates: deps.findMentionCandidates, findProductsForReading: deps.findProductsForReading, findTagVocabulary: deps.findTagVocabulary,
     candidatesPerMention: deps.limits.candidatesPerMention, withAbort: deps.withAbort };
   const shownIds = shown.map(({ productId }) => productId);
-  const started = await runReading(runDeps, context, shownIds, read.signal, { intent: read.intent, ...(read.vocabulary ? { vocabulary: read.vocabulary } : {}) });
+  const started = await runReading(runDeps, context, shownIds, read.signal, read.vocabulary ? { vocabulary: read.vocabulary } : {});
   if (!started.success) {
     const { records, intent, ...error } = started.error;
     return err({ ...error, trace: { intent, context, photo: read.photo, started: null, records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] } });
@@ -499,7 +498,7 @@ async function readVocabulary(message: ChatSourceMessage, deps: ApplyChatMessage
     if (read.success) return read.data;
     log.warn({ ...ids, errorCode: read.error.code }, ids.event);
   } catch (cause) {
-    // It runs while the image is read, when nothing awaits it yet: a rejection would be unhandled.
+    // A rejection must not fail the photo: the search only loses the tags.
     log.warn({ ...ids, err: cause }, ids.event);
   }
   return noVocabulary;
@@ -517,15 +516,14 @@ async function readRecentProducts(message: ChatSourceMessage, deps: ApplyChatMes
 async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date): Promise<Result<Staged, RunFailure>> {
   const caption = hasReadableText(message.caption) && deps.stages ? message.caption : null;
   const readable = caption !== null && caption.length <= deps.limits.maxReaderTextChars;
-  // A captioned photo reads its intent while the cascade runs: intent does not need what the cascade finds in the photo.
-  const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto);
-  if (!context.success) return context;
-  const vocabularyRead = readVocabulary(message, deps);
-  const intent = readable ? vocabularyRead.then((read) => deps.stages!.readIntent(withVocabulary({ ...context.data.input, photo: null }, read), "primary", signal)) : undefined;
+  // The photo is searched first and the reading starts when the search has finished. Only the search needs the loads above, so they run together.
   const cascadeStarted = performance.now();
-  const image = await deps.readImage(imageId, signal);
+  const [context, image, vocabulary, recentProductIds] = await Promise.all([
+    deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto),
+    deps.readImage(imageId, signal), readVocabulary(message, deps), readRecentProducts(message, deps),
+  ]);
+  if (!context.success) return context;
   if (!image.success) return image;
-  const [vocabulary, recentProductIds] = await Promise.all([vocabularyRead, readRecentProducts(message, deps)]);
   const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary }, signal);
   if (!identified.success) return identified;
   if (signal.aborted) return err({ code: "DEADLINE_EXCEEDED", message: "The attempt deadline passed" });
@@ -542,7 +540,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
     const shown = products === "not_product" ? [] : products;
     if (shown.length && (!readable || caption === null)) return fixedPhoto(message, shown, caption !== null && !readable, state, deps, signal, startedAt, photo);
     if (!deps.stages || caption === null) return ok({ plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false });
-    return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, intent, vocabulary });
+    return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, vocabulary });
   };
   const result = await staged();
   return result.success && photoCase ? ok({ ...result.data, photoCase }) : result;

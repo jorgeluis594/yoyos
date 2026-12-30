@@ -191,7 +191,7 @@ type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageE
  * (a retry decided by the handler); the confirming chain never fails the message: it only leaves its actions without a second opinion.
  */
 export async function runReading(deps: RunReadingDependencies, context: ReadingContextData, photoProductIds: readonly ProductId[], signal: AbortSignal,
-  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>>; /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). Every stage and the search read it. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
+  started: Readonly<{ /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). Every stage and the search read it. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
   const { stages } = deps;
   const base: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
   // The store's tags are read before the intent, which reads from them what the shop sells; a text with nothing to read, or a read that fails, leaves the message searched by name.
@@ -206,7 +206,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   let read: IntentReading | null = null;
   const fail = (error: StageError | PersistenceError): Result<never, RunReadingError> => err({ ...error, records, intent: read });
 
-  const intentResult = await (started.intent ?? stages.readIntent(input, "primary", signal));
+  const intentResult = await stages.readIntent(input, "primary", signal);
   const addresses = intentResult.success ? intentResult.data.value.addresses : [];
   record("intent", intentResult, inputSummary(base), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses) : null);
   if (!intentResult.success) return fail(intentResult.error);
