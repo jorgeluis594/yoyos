@@ -4,7 +4,8 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { photoSearchSchema, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
+import type { PhotoSearch } from "@core/src/features/products/domain/photo-search";
+import { photoSearchSchema } from "@core/src/features/products/photo-search-composition";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;

@@ -1,3 +1,4 @@
+import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { describe, expect, test } from "vitest";
 import { answerEntry, contextMessage, currentQuote, extractionInput, intent, item, pending, readingInput } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-test-support";
 import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
@@ -163,5 +164,14 @@ describe("extraction parser, version 2", () => {
     const untagged = extractionInput(readingInput(), [intent(1, "add", "quiero dos")]);
 
     expect(parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T1"] }), untagged)).toMatchObject({ success: true, data: [{ tags: [] }] });
+  });
+});
+
+describe("extraction parser, version 3", () => {
+  test("an unknown product reference refuses the whole extraction answer", () => {
+    const parse = promptRegistry.extraction["extraction-v3"]!.parse;
+    const pointed = answerEntry("R1", { target: { kind: "product", ref: "P9", named: null, basis: null } });
+    const version3 = { ...pointed, tags: [] };
+    expect(parse(answer(version3, { ...answerEntry("R2"), tags: [] }), input)).toMatchObject({ success: false, error: { reason: "unknown_product_ref" } });
   });
 });

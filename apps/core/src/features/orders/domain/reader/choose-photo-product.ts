@@ -46,7 +46,7 @@ const wordsOf = (text: string): readonly string[] => normalizeValue(text).match(
 export const comparableValue = (text: string): string => wordsOf(text).join(" ");
 
 const holds = (container: string, words: string): boolean => words !== "" && ` ${container} `.includes(` ${words} `);
-const nameHolds = (product: ProductForReading, text: string): boolean => holds(comparableValue(product.name), comparableValue(text));
+export const nameHolds = (product: ProductForReading, text: string): boolean => holds(comparableValue(product.name), comparableValue(text));
 
 /** The attribute and catalog value equal to the words letter by letter, when exactly one attribute has it. */
 export function soldAsWritten(product: ProductForReading, text: string): Readonly<{ attribute: string; value: string }> | null {

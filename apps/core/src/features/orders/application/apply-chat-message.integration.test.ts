@@ -1,5 +1,5 @@
 import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
-import { emptyPhotoSearch } from "@core/src/features/products/domain/photo-search";
+import { emptyPhotoSearch, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
@@ -1977,5 +1977,89 @@ test("«en L» after a history photo completes a live pending that L fits", asyn
     await say(f, "en L", completeFirst({ Talla: "L" }));
     expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "L", "Negro")]]);
     expect(await pendingCount(f)).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+const storedSearches = (f: Fixture) => inTenant(f, () => prisma.chatPhotoSearch.findMany({ orderBy: { messageId: "asc" } }));
+
+/** The search of a photo that showed this product. */
+const shownSearch = (productId: string, seen = "Polo negro"): PhotoSearch => ({ result: "found", seen: seen as PhotoSearch["seen"], askedValues: [], otherMatter: false,
+  products: [{ productId: productId as ProductId, role: "shown", confidence: 0.95 as never, shows: [] }] });
+const identifiedAs = (productId: string): Partial<ApplyChatMessageDependencies> => ({ identifyProductsInImage: async () =>
+  ok({ kind: "found", method: "visual", productId: productId as ProductId, confidence: 0.95 as never, candidates: 1, topDistance: 0, search: shownSearch(productId) }) });
+
+test("the same photo processed twice stores one search and changes the order once", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const messageId = await message(f, { codes: [] });
+
+    const results = [await apply(f, messageId, identifiedAs(catalog.gorra.productId)), await apply(f, messageId, identifiedAs(catalog.gorra.productId))];
+
+    expect(results.map(kind)).toEqual(["applied", "already_processed"]);
+    expect((await chatOrders(f)).map(quantities)).toEqual([{ [catalog.gorra.variantIds[0]!]: 1 }]);
+    expect(await storedSearches(f)).toMatchObject([{ messageId, result: "found" }]);
+  } finally { await f.cleanup(); }
+});
+
+test("two companies with the same photo find only their own products", async () => {
+  const companies = [await fixture(), await fixture()] as const;
+  try {
+    const codes = companies.map((f) => f.variantIds[0]!);
+    for (const f of companies) {
+      const messageId = await message(f, { codes });
+      expect(kind(await apply(f, messageId))).toBe("applied");
+      expect((await chatOrders(f)).map(quantities)).toEqual([{ [f.variantIds[0]!]: 1 }]);
+      const stored = await storedSearches(f);
+      expect(stored).toHaveLength(1);
+      expect((stored[0]!.products as { productId: string }[]).map(({ productId }) => productId)).toEqual([f.productId]);
+    }
+  } finally { for (const f of companies) await f.cleanup(); }
+});
+
+test("a photo message stores its order change and its photo search in one transaction", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    const result = await apply(f, await message(f, { codes: [] }), { ...identifiedAs(catalog.gorra.productId),
+      recordOrderMessage: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "boom" }) });
+
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(await inTenant(f, () => prisma.order.count())).toBe(0);
+    expect(await storedSearches(f)).toEqual([]);
+  } finally { await f.cleanup(); }
+});
+
+/** Applies a text and gives the context the stages were given. */
+async function readingAfter(f: Fixture, text: string): Promise<ReadingInput["context"]> {
+  let context: ReadingInput["context"] = [];
+  await say(f, text, (_, input) => { if (input) context = input.context; return noIntent(_, input); });
+  return context;
+}
+
+test("the next message reads what the photo showed", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    await apply(f, await message(f, { codes: [] }), identifiedAs(catalog.polo.productId));
+
+    const photos = (await readingAfter(f, "en M")).flatMap(({ photo }) => photo ? [photo] : []);
+
+    expect(photos).toMatchObject([{ seen: "Polo negro", products: [{ ref: "P1", productId: catalog.polo.productId, name: "Polo básico" }] }]);
+  } finally { await f.cleanup(); }
+});
+
+test("a hidden product with the asked value is neither a candidate nor named", async () => {
+  const f = await fixture();
+  try {
+    const hidden = await inTenant(f, () => seedProduct({ name: "Polo básico blanco", variants: [{ salePrice: 40 }] }));
+    await apply(f, await message(f, { codes: [] }), identifiedAs(hidden.productId));
+    await hideProduct(f, hidden.productId);
+
+    const candidates = await inTenant(f, () => products.findMentionCandidates([{ words: "blanco", tagIds: [] }]));
+    const named = (await readingAfter(f, "en M")).flatMap(({ photo }) => photo?.products ?? []);
+
+    expect(candidates.success && candidates.data.mentions.flatMap(({ productIds }) => productIds)).toEqual([]);
+    expect(named).toEqual([]);
   } finally { await f.cleanup(); }
 });

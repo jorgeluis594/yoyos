@@ -28,7 +28,7 @@ export type StageVersion<Input, Output> = Readonly<{
    * `lastAnswer` is the JSON of the last attempt, or `undefined` when that attempt was not valid JSON.
    */
   fallback?: (input: Input, lastAnswer: unknown) => Output | null;
-  /** Another version that reads this input in its place, for an input where what this one adds does not apply (null: this one reads it). The call is recorded under this version. */
+  /** Another version that reads this input in its place, for an input where what this one adds does not apply (null: this one reads it). The call is recorded under the one that ran. */
   insteadFor?: (input: Input) => StageVersion<Input, Output> | null;
 }>;
 

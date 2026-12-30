@@ -24,7 +24,7 @@ describe("intent stage with its registered version", () => {
     const result = await createStage(config, promptRegistry, { openai: null, fake: model })!(input, new AbortController().signal);
 
     const v1 = promptRegistry.intent["intent-v1"]!;
-    expect(result).toMatchObject({ success: true, data: { value: { kind: "unsure" }, call: { promptVersion: "intent-v3" } } });
+    expect(result).toMatchObject({ success: true, data: { value: { kind: "unsure" }, call: { promptVersion: "intent-v1" } } });
     expect(model.requests[0]).toMatchObject({ instructions: v1.instructions, jsonSchema: v1.jsonSchema, input: v1.renderInput(input) });
   });
 
@@ -38,7 +38,7 @@ describe("intent stage with its registered version", () => {
     const result = await run(readingInput({ context: [contextMessage(1, { text: "confirmo" })], tagVocabulary }), new AbortController().signal);
 
     expect(result).toMatchObject({ success: true, data: { value: { kind: "requests", language: "pt", requests: [{ id: "R1", kind: "ready" }], addresses: [{ message: "current", text: "Rua das Flores 12" }] },
-      call: { stage: "intent", promptVersion: "intent-v3", attempts: 1 } } });
+      call: { stage: "intent", promptVersion: "intent-v2", attempts: 1 } } });
     expect(model.requests[0]).toMatchObject({ stage: "intent", schemaName: "intent_answer", instructions: promptRegistry.intent["intent-v2"]!.instructions });
     expect(model.requests[0]!.input).toContain("M1 (buyer, unmasked, text): confirmo");
   });

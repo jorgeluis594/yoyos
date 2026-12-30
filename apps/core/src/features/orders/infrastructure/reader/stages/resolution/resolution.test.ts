@@ -82,6 +82,19 @@ describe("resolution rendering", () => {
 describe("resolution parser", () => {
   const answer = (results: unknown[]) => ({ results });
 
+  test("an attribute the product does not have is read as none and keeps the product and its values", () => {
+    const result = parseResolution(answer([{ request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "Talla", value: "M", quote: "mediana" }],
+      unmatched: [{ quote: "vainilla", attribute: "Sabor" }] }]), { ...input, mentions: [mention(1, "polo basico", [value("mediana"), value("vainilla")])] }, budget, { withAttribute: true });
+    expect(result.success && result.data[0]).toEqual({ request: "R1", kind: "chosen", productId: productId(1),
+      values: [{ attribute: "Talla", value: "M", quote: quote("mediana") }], unmatched: [{ ...quote("vainilla"), attribute: null }] });
+  });
+
+  test("a value mention answered none is foreign and not unread", () => {
+    const only: ResolutionInput = { mentions: [{ ...mention(1, "morado", [value("morado")], [productId(1)]), valuesOnly: true, asked: true }], candidates: [polo], photoResult: true };
+    const result = parseResolution(answer([{ request: "R1", kind: "none", products: [], values: [] }]), only, budget, { withAttribute: true });
+    expect(result.success && result.data[0]).toEqual({ request: "R1", kind: "chosen", productId: productId(1), values: [], unmatched: [{ ...quote("morado"), attribute: null }] });
+  });
+
   test("maps a chosen product and its catalog values with the buyer's quote", () => {
     const result = parseResolution(answer([
       { request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "talla", value: "m", quote: "Mediana" }] },

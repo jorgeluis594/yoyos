@@ -1,4 +1,4 @@
-import { assignAskedValues, choosePhotoProduct, comparableValue, has, soldAsWritten, valueState,
+import { assignAskedValues, choosePhotoProduct, comparableValue, has, nameHolds, soldAsWritten, valueState,
   type PhotoProductChoice, type PhotoValue, type RequestAbout, type SameModelProduct, type ValueAnswer } from "@core/src/features/orders/domain/reader/choose-photo-product";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ExtractedRequest, ExtractedValue, ProductRef, ProductResolution, RequestRef, ResolvedValue, UnmatchedValue } from "@core/src/features/orders/domain/reader/readings";
@@ -59,6 +59,39 @@ const positionOf = (asked: readonly AskedValue[], text: string): number | null =
   return at < 0 ? null : at;
 };
 
+export type ResolvedReferences = Readonly<{
+  requests: readonly VerifiedRequest[];
+  resolutions: readonly ProductResolution[];
+  /** Requests other than an add that point at a same-model product: nothing proves it is the one of the photo, so none may become an add. */
+  unproven: ReadonlySet<RequestRef>;
+}>;
+
+/**
+ * Turns every request that points at a product by its reference into what the checks already read: the photo itself, or the product named. It runs before
+ * any check. An add that points at a same model, or at one of several shown products, keeps its reference: the photo's table decides it.
+ */
+export function resolveReferences(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[],
+  state: Pick<PhotoState, "photo" | "products" | "shownIds">): ResolvedReferences {
+  const { photo, products, shownIds } = state;
+  const named = new Map<RequestRef, ProductResolution>();
+  const unproven = new Set<RequestRef>();
+  const resolved = requests.map((entry): VerifiedRequest => {
+    const { target, request, kind } = entry.request;
+    if (target.kind !== "product") return entry;
+    const found = photo.refs.get(target.ref);
+    if (!found) return entry;
+    const shown = found.current && shownIds.includes(found.productId);
+    if (shown && shownIds.length === 1) return { ...entry, request: { ...entry.request, target: { kind: "photo_same_message" } } };
+    if (found.current && kind === "add") return entry;
+    if (found.current && !shown) unproven.add(request);
+    const own = resolutions.find((resolution) => resolution.request === request);
+    named.set(request, own?.kind === "chosen" && own.productId === found.productId ? own : { request, kind: "chosen", productId: found.productId, values: [], unmatched: [] });
+    const name = products.find((product) => product.productId === found.productId)?.name ?? "";
+    return { ...entry, request: { ...entry.request, target: { kind: "named", words: { source: "current", text: name } } } };
+  });
+  return { requests: resolved, resolutions: [...resolutions.filter(({ request }) => !named.has(request)), ...named.values()], unproven };
+}
+
 /** Reads the asked values of the message's photo into its requests and says, per request about the photo, which product it is about. */
 export function readPhotoRequests(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], state: PhotoState): PhotoReading {
   const { photo, shownIds } = state;
@@ -67,24 +100,8 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
   const shown = shownIds.length === 1 ? productOf(shownIds[0]!) : null;
   const sameIds = photo.sameModels.map(({ productId }) => productId);
   const ofPhoto = new Set([...shownIds, ...sameIds]);
-  const synthetic = new Map<RequestRef, ProductResolution>();
-  const unchanged: PhotoReading = { requests, directives: new Map(), doubt: false };
-
-  // A reference to a product of an earlier photo is that product named: today's rules for another product apply.
-  const earlier = requests.map((entry): VerifiedRequest => {
-    const { target, request } = entry.request;
-    if (target.kind !== "product") return entry;
-    const found = photo.refs.get(target.ref);
-    if (!found || found.current) return entry;
-    synthetic.set(request, { request, kind: "chosen", productId: found.productId, values: [], unmatched: [] });
-    return { ...entry, request: { ...entry.request, target: { kind: "named", words: { source: "current", text: productOf(found.productId)?.name ?? "" } } } };
-  });
-  const earlierDirectives = () => new Map(earlier.flatMap((entry): [RequestRef, PhotoDirective][] => {
-    const resolution = synthetic.get(entry.request.request);
-    return resolution ? [[entry.request.request, { kind: "choose", entry, shown: shownIds, resolution }]] : [];
-  }));
-  const referencesPhoto = earlier.some(({ request }) => request.target.kind === "product");
-  if (photo.askedValues.length === 0 && sameIds.length === 0 && !referencesPhoto) return { ...unchanged, requests: earlier, directives: earlierDirectives() };
+  const referencesPhoto = requests.some(({ request }) => request.target.kind === "product");
+  if (photo.askedValues.length === 0 && sameIds.length === 0 && !referencesPhoto) return { requests, directives: new Map(), doubt: false };
 
   const answerFor = (resolution: ProductResolution | undefined, product: ProductForReading, text: string) => answerOf(resolution, product.productId, text);
   const valueOf = (text: string, own: ProductResolution | undefined): PhotoValue => {
@@ -105,7 +122,6 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
   const among = (ids: readonly ProductId[]): RequestAbout => (ids.some((id) => ofPhoto.has(id)) ? "photo" : "other");
   const aboutOf = ({ request }: VerifiedRequest): RequestAbout => {
     const { target } = request;
-    if (synthetic.has(request.request)) return "other";
     switch (target.kind) {
       case "item": { const id = state.itemProducts.get(target.ref); return id ? among([id]) : "other"; }
       case "pending": return among(state.pendingProducts.get(target.ref) ?? []);
@@ -119,10 +135,10 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       default: return "photo";
     }
   };
-  const about = new Map(earlier.map((entry) => [entry.request.request, aboutOf(entry)]));
-  const confirmed = new Set(earlier.filter(({ request }) => request.values.some(({ valueWords }) => valueOf(valueWords.text, byRef.get(request.request)).state.kind === "sold"))
+  const about = new Map(requests.map((entry) => [entry.request.request, aboutOf(entry)]));
+  const confirmed = new Set(requests.filter(({ request }) => request.values.some(({ valueWords }) => valueOf(valueWords.text, byRef.get(request.request)).state.kind === "sold"))
     .map(({ request }) => request.request));
-  const assigned = assignAskedValues({ requests: earlier, about, values: asked, hasShown: shown !== null, complete: photo.complete, confirmed });
+  const assigned = assignAskedValues({ requests, about, values: asked, hasShown: shown !== null, complete: photo.complete, confirmed });
 
   const sameModelsFor = (): readonly SameModelProduct[] => photo.sameModels.flatMap((same) => {
     const product = productOf(same.productId);
@@ -152,7 +168,7 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
       const sold = written ?? (answer && "value" in answer ? answer : null);
       if (sold) mapped.push({ attribute: sold.attribute, value: sold.value, quote });
       else if (isShown ? read.state.kind === "covered" : (read.position !== null && sameModels.some((same) => same.product.productId === product.productId && same.shows.includes(read.position!)))
-        || comparableValue(product.name).includes(comparableValue(quote.text))) continue;
+        || nameHolds(product, quote.text)) continue;
       else unmatched.push(quote);
       kept.push(value);
     }
@@ -171,6 +187,10 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     const pointed = target.kind === "product" ? photo.refs.get(target.ref)?.productId
       : target.kind === "named" && own?.kind === "chosen" ? own.productId : undefined;
     const named = pointed !== undefined && !shownIds.includes(pointed) ? pointed : undefined;
+    // One of several QR products: the photo's add limited to it, which keeps the variant of its QR.
+    if (target.kind === "product" && shownIds.length > 1 && pointed !== undefined && shownIds.includes(pointed)) {
+      return { kind: "choose", entry: { ...entry, request: { ...request, target: { kind: "photo_same_message" } } }, shown: [pointed], resolution: own ?? null };
+    }
     const report = (problem: "not_identified" | "doubt"): PhotoDirective => ({ kind: "report", entry, problem });
     // One product alone cannot be offered until the seller has a card for it: it is today's product not recognized.
     const several = (productIds: readonly ProductId[]): PhotoDirective => (productIds.length > 1
@@ -200,7 +220,7 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     }
     }
   };
-  const directives = earlierDirectives();
+  const directives = new Map<RequestRef, PhotoDirective>();
   for (const entry of assigned.requests) {
     const directive = directiveOf(entry);
     if (directive) directives.set(entry.request.request, directive);

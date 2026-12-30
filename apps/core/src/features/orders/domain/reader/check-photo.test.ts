@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { catalog, id as fixtureId, productId, variantOf } from "@core/src/features/orders/domain/chat-reading-fixtures";
+import { catalog, id as fixtureId, pendingOf, productId, variantOf } from "@core/src/features/orders/domain/chat-reading-fixtures";
 import { checkRequests, checkShownPhoto, type CheckSnapshot } from "@core/src/features/orders/domain/reader/check-requests";
 import type { CheckPhoto } from "@core/src/features/orders/domain/reader/photo-requests";
-import type { ExtractedRequest, ProductResolution, Quote, RequestRef } from "@core/src/features/orders/domain/reader/readings";
+import type { ExtractedRequest, ItemRef, PendingRef, ProductRef, ProductResolution, Quote, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
@@ -165,5 +165,121 @@ describe("checkRequests for any option of a product", () => {
 
   test("a lost value of a request without its own quantity and value never adds the photo's product", () => {
     expect(addedOf(checkRequests([request()], answers, two))).toMatchObject([lost]);
+  });
+});
+
+describe("checkRequests for a request that points at a product by its reference", () => {
+  const polo = made(20, "Polo de la foto", { Talla: ["M", "L"] }, true);
+  const gorra = made(21, "Gorra azul", {});
+  const lines = [{ ref: "I1" as ItemRef, variantId: gorra.variants[0]!.variantId, productId: gorra.productId, productName: gorra.name, variantAttributes: {}, quantity: 1, unitPrice: gorra.variants[0]!.unitPrice }];
+  const refs = (...entries: readonly (readonly [string, Made, boolean])[]) => new Map(entries.map(([ref, product, current]) => [ref as ProductRef, { productId: product.productId, current }]));
+  const onRef = (ref: string, over: Partial<ExtractedRequest> = {}) => request({ target: { kind: "product", ref: ref as ProductRef }, ...over });
+  const two = { value: 3, mode: "set" as const, quote: say("3") };
+  const price = { amount: 20, currency: "order" as const, basis: "unit" as const, quote: say("20") };
+  const withGorra = (): CheckSnapshot => ({ ...shot([polo, gorra], { refs: refs(["P1", polo, true]) }), items: lines });
+
+  test.each([["change_quantity", { quantity: two }], ["remove", {}], ["mention_price", { price }]] as const)("%s on the shown product acts on it and never on the order's only line", (kind, over) => {
+    const pointed = [onRef("P1", { kind, ...over })];
+    const same = [request({ kind, ...over })];
+    const actions = checkRequests(pointed, [], withGorra());
+    expect(actions).toEqual(checkRequests(same, [], withGorra()));
+    expect(JSON.stringify(actions)).not.toContain(gorra.variants[0]!.variantId);
+    expect(checkShownPhoto(withGorra(), pointed, [])).toEqual(checkShownPhoto(withGorra(), same, []));
+  });
+
+  test("an add on one of two QR products adds that one with its variant", () => {
+    const red = { ...made(23, "Taza roja", {}, true), shownVariantId: null };
+    const blue = made(24, "Taza azul", {}, true);
+    const actions = addedOf(checkRequests([onRef("P1")], [], shot([red, blue], { refs: refs(["P1", red, true], ["P2", blue, true]) })));
+    expect(actions).toMatchObject(addsVariant(red, {}));
+    expect(checkShownPhoto(shot([red, blue], { refs: refs(["P1", red, true]) }), [onRef("P1")], [])).toEqual([]);
+  });
+
+  test("a value the resolution mapped is kept on a product of an earlier photo", () => {
+    const earlier = made(25, "Polera", { Talla: ["M", "L"] });
+    const state: CheckSnapshot = { ...shot([earlier], { refs: refs(["P3", earlier, false]) }), messageKind: "text" };
+    const actions = addedOf(checkRequests([onRef("P3", { values: [value("mediana")] })], [about("R1", earlier, [], [["Talla", "M", "mediana"]])], state));
+    expect(actions).toMatchObject(addsVariant(earlier, { Talla: "M" }));
+  });
+
+  test("a quantity change on a same model nothing proves adds nothing", () => {
+    const other = made(26, "Polo blanco", {});
+    const state: CheckSnapshot = { ...shot([polo, other], { sameModels: [sameAs(other, 0.9)], refs: refs(["P1", polo, true], ["P2", other, true]) }), items: lines };
+    const actions = addedOf(checkRequests([onRef("P2", { kind: "change_quantity", quantity: two })], [], state));
+    expect(actions.map((action) => action.kind)).not.toContain("add");
+    expect(actions.map((action) => action.kind)).not.toContain("draft_pending");
+  });
+
+  test.each([["sells other sizes", { Talla: ["S", "L"] }, "Talla"], ["has a single variant", {}, null]])(
+    "a value is compared with whole words of the name, on a product that %s", (_, options, attribute) => {
+      const product = made(27, "Polo marron", options, true);
+      const actions = run(["marron", "M"], [about("V1", product, [["marron", null]]), about("V2", product, [["M", attribute]])],
+        shot([product], { askedValues: [asked("marron", "yes"), asked("M", "unknown")] }));
+      expect(actions).toMatchObject([{ kind: "report", outcome: { kind: "variant_not_available", productId: product.productId } }]);
+    });
+});
+
+describe("checkRequests with a photo and the rest of the order", () => {
+  const polo = made(30, "Polo básico", { Talla: ["M", "L"] }, true);
+  const white = made(31, "Polo básico blanco", { Talla: ["M", "L"] });
+  const trucker = made(32, "Gorra trucker", {});
+  const azul = [asked("blanco", "no")];
+  const photo = (over: Partial<CheckPhoto> = {}) => shot([polo, white, trucker], { askedValues: azul, sameModels: [sameAs(white, 0.9, [0])], ...over });
+  const named = (words: string, over: Partial<ExtractedRequest> = {}) => request({ target: { kind: "named", words: say(words) }, ...over });
+  /** The white one is sold in two sizes and none was asked. */
+  const pendingOfWhite = [{ kind: "draft_pending", draft: { subject: { kind: "variant", productId: white.productId }, problem: "variant_missing" } }];
+  const addsNothing = (actions: ReturnType<typeof addedOf>) => expect(actions.map((action) => action.kind)).not.toContain("add");
+
+  test("a lost value of a request that names another product adds nothing of the photo", () => {
+    const actions = addedOf(checkRequests([named("gorra trucker")], [about("R1", trucker, []), about("V1", polo, [["blanco", "Color"]])], photo()));
+    addsNothing(actions);
+    expect(actions.length).toBeGreaterThan(0);
+  });
+
+  test("a value beside a name that resolved to nothing notifies", () => {
+    const actions = checkRequests([named("chompa rara", { values: [value("blanco")] })], [{ request: "R1" as RequestRef, kind: "none" }], photo());
+    addsNothing(addedOf(actions));
+    expect(actions.some(({ urgent }) => urgent !== null)).toBe(true);
+  });
+
+  test("a name made only of asked values is about the photo", () => {
+    const actions = addedOf(checkRequests([named("blanco", { values: [value("blanco")] })], [{ request: "R1" as RequestRef, kind: "none" }, about("V1", polo, [["blanco", "Color"]])], photo()));
+    expect(actions).toMatchObject(pendingOfWhite);
+  });
+
+  test.each([["a price", { kind: "mention_price" as const, price: { amount: 20, currency: "order" as const, basis: "unit" as const, quote: say("20") } }],
+    ["a quantity", { kind: "change_quantity" as const, quantity: { value: 2, mode: "set" as const, quote: say("2") } }]])("%s folded into the photo's add keeps a single request for the value", (_, over) => {
+    const add = request({ target: { kind: "photo_same_message" }, values: [value("blanco")] });
+    const extra = request({ request: "R2" as RequestRef, target: { kind: "photo_same_message" }, ...over });
+    const actions = addedOf(checkRequests([add, extra], [about("V1", polo, [["blanco", "Color"]])], photo()));
+    expect(actions).toMatchObject(pendingOfWhite);
+  });
+
+  test("a reference to an unproven product adds nothing", () => {
+    const refs = new Map([["P2" as ProductRef, { productId: white.productId, current: true }]]);
+    const actions = addedOf(checkRequests([request({ target: { kind: "product", ref: "P2" as ProductRef } })], [], photo({ askedValues: [], sameModels: [sameAs(white, 0.6)], refs })));
+    addsNothing(actions);
+  });
+
+  test("a named gorra on the photo of a polo adds nothing and a pending gorra is completed", () => {
+    const cap = made(33, "Gorra trucker", { Talla: ["M", "L"] });
+    const state = shot([polo, cap], {});
+    const actions = checkRequests([named("gorra trucker")], [about("R1", cap, [])], state);
+    expect(addedOf(actions)).toEqual([{ kind: "report", outcome: { kind: "invalid_action", orderId: null, reason: "not_the_shown_product" } }]);
+    const pending = { ...pendingOf("polo"), subject: { kind: "variant" as const, productId: cap.productId } };
+    const completed = checkRequests([named("gorra trucker en M", { values: [value("M")] })], [about("R1", cap, [], [["Talla", "M", "M"]])], { ...state, pendings: [{ ref: "Q1" as PendingRef, pending }] });
+    expect(addedOf(completed).map((action) => action.kind)).toEqual(["advance_pending"]);
+  });
+});
+
+describe("checkRequests on the confirming chain", () => {
+  test("assigns the same values as the primary one", () => {
+    const polo = made(40, "Polo", { Color: ["Negro", "Blanco"] }, true);
+    const state = shot([polo], { askedValues: [asked("blanco", "no")] });
+    const resolutions = [about("V1", polo, [], [["Color", "Blanco", "blanco"]])];
+    const primary = addedOf(checkRequests([request({ values: [value("blanco")] })], resolutions, state));
+    const confirming = addedOf(checkRequests([request()], resolutions, state));
+    expect(primary).toMatchObject(addsVariant(polo, { Color: "Blanco" }));
+    expect(confirming).toEqual(primary);
   });
 });

@@ -460,7 +460,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
       const lost = read.kind === "photo_not_product" ? [] : lostRequests(primary.droppedRequests, primary.intents.map(({ id }) => id), checks, chain.absorbed);
       const decided = decideChanges([...checks, ...lost, ...checkShownPhoto(snapshot, chain.requests, chain.resolutions), ...tooManyActions(primary.overflow)], confirmed, { captionUnread: primary.questionCaption === true });
       const actions = nonEmpty(decided.actions, { kind: "report", outcome: { kind: "no_intent" } });
-      return { actions, decided, ...checkPhoto?.sameModels.length ? { photoProductIds: productsUsed(actions, shownIds) } : {} };
+      return { actions, decided, ...checkPhoto?.sameModels.length ? { photoProductIds: productsUsed(actions, shownIds, checkPhoto.sameModels) } : {} };
     } };
   return ok({ plan, data: { ...data, confirmingRun, answer: "actions", actionKinds: chain.requests.map(({ request }) => request.kind) }, hasTextMiss: read.kind === "text" && early.some(({ action }) => isTextMiss(action)) });
 }
@@ -475,13 +475,15 @@ function checkPhotoOf({ context, messagePhoto }: StagedRead, complete: boolean):
     sameModels: (messagePhoto?.search.products ?? []).flatMap(({ productId, role, confidence, shows }) => (role === "same_model" ? [{ productId, confidence: confidence ?? 0, shows }] : [])) };
 }
 
-/** The products the decision used for the photo, which is what the photo leaves; the ones it showed when the decision used none. */
-function productsUsed(actions: readonly ResolvedChatAction[], shownIds: readonly ProductId[]): readonly ProductId[] {
-  const used = actions.flatMap((action): readonly ProductId[] => {
+/** The products the decision used for the photo, which is what the photo leaves; the ones it showed when the decision used none. Another product the caption names is not the photo's. */
+function productsUsed(actions: readonly ResolvedChatAction[], shownIds: readonly ProductId[], sameModels: CheckPhoto["sameModels"]): readonly ProductId[] {
+  const ofPhoto = new Set([...shownIds, ...sameModels.map(({ productId }) => productId)]);
+  const added = actions.flatMap((action): readonly ProductId[] => {
     if (action.kind === "add") return [action.identification.productId];
     if (action.kind === "draft_pending" && action.draft.subject.kind === "variant") return [action.draft.subject.productId];
     return action.kind === "advance_pending" ? [action.request.productId] : [];
   });
+  const used = added.filter((productId) => ofPhoto.has(productId));
   return used.length ? [...new Set(used)] : shownIds;
 }
 

@@ -62,7 +62,7 @@ const hasPhoto = (message: RecentChatMessage) => message.type === "image" && mes
 function contextPhotoOf(search: PhotoSearch, products: ReadonlyMap<ProductId, ProductForReading>): Omit<ContextPhoto, "products"> & { products: readonly Omit<ContextPhoto["products"][number], "ref">[] } {
   return { seen: search.seen, askedValues: search.askedValues, products: shownProductsOf(search).flatMap((productId) => {
     const product = products.get(productId);
-    return product ? [{ productId, name: product.name }] : [];
+    return product && !product.hidden ? [{ productId, name: product.name }] : [];
   }) };
 }
 

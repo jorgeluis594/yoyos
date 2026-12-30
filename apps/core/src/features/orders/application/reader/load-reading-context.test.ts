@@ -108,6 +108,14 @@ describe("loadReadingContext", () => {
     expect(loaded.success && loaded.data.photoOutcome).toBeNull();
   });
 
+  test("a later value after a photo whose message failed is read as today", async () => {
+    const { deps } = fakes({ messages: [recent(2), recent(1, { type: "image", text: null, imageId: id(5) })] });
+    const loaded = await loadReadingContext(deps, message({ text: "en M" }), noTarget, noPendings, null);
+
+    // Without an outcome nor a stored search, the failed photo gives the checks no guard and the stages no photo.
+    expect(loaded.success && [loaded.data.photoOutcome, loaded.data.input.context.map(({ photo }) => photo ?? null)]).toEqual([null, [null, null]]);
+  });
+
   test("makes no outcome read when the window holds no incoming photo", async () => {
     const { deps, calls } = fakes({ messages: [recent(1), recent(2, { type: "image", direction: "outgoing", text: null, imageId: id(7) })] });
     const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
@@ -241,5 +249,16 @@ describe("loadReadingContext", () => {
     expect(loaded.data.input.context.map(({ photo }) => photo?.products.map(({ ref, name }) => `${ref} ${name}`) ?? null)).toEqual([["P1 Polo"], null, ["P2 Gorra", "P1 Polo"]]);
     expect(reads).toEqual([[polo, gone, cap]]);
     expect(loaded.data.photoOutcome).toBeNull();
+  });
+
+  test("gives a hidden product of a recent photo no reference and no name", async () => {
+    const [polo, hidden] = [1, 2].map((n) => id(500 + n) as ProductId);
+    const search = { result: "found" as const, seen: null, askedValues: [], otherMatter: false,
+      products: [hidden!, polo!].map((productId) => ({ productId, role: "shown" as const, confidence: null, shows: [] })) };
+    const { deps } = fakes({ messages: [recent(1, { type: "image", imageId: id(6) })], findPhotoSearches: async () => ok(new Map([[id(101) as ChatMessageId, search]])),
+      findProductsForReading: async () => ok([{ productId: hidden!, name: "Polo oculto", hidden: true }, { productId: polo!, name: "Polo", hidden: false }] as unknown as ProductForReading[]) });
+    const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
+
+    expect(loaded.success && loaded.data.input.context[0]!.photo?.products.map(({ ref, name }) => `${ref} ${name}`)).toEqual(["P1 Polo"]);
   });
 });

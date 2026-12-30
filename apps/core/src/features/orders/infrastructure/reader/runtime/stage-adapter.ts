@@ -41,10 +41,10 @@ export function createStageAdapter<Input, Output>({ config, version: configured,
   return async (input, signal) => {
     const version = configured.insteadFor?.(input) ?? configured;
     const started = now();
-    const fields = { ...logMetaOf(signal), stage: config.stage, reading: config.reading, model: config.model, promptVersion: config.promptVersion };
+    const fields = { ...logMetaOf(signal), stage: config.stage, reading: config.reading, model: config.model, promptVersion: version.version };
     let usage: ModelUsage | null = null;
     let attempts = 0;
-    const call = (): StageCall => ({ stage: config.stage, reading: config.reading, provider: config.provider, model: config.model, promptVersion: config.promptVersion,
+    const call = (): StageCall => ({ stage: config.stage, reading: config.reading, provider: config.provider, model: config.model, promptVersion: version.version,
       usage, costUsd: costOf(config.provider, config.model, usage), durationMs: Math.max(0, now() - started), attempts: Math.max(1, attempts) as 1 | 2 });
     const fail = (code: StageError["code"], message: string): Result<never, StageError> => {
       const error: StageError = { code, stage: config.stage, call: attempts === 0 ? null : call(), message };

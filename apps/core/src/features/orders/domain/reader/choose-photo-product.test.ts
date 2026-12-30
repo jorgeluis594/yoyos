@@ -80,6 +80,30 @@ describe("choosePhotoProduct", () => {
     expect(choosePhotoProduct(black, [value(black, "blanco", "no", none)], [same(white, 0.9, [0], ["blanco"])])).toMatchObject({ kind: "no_product" });
   });
 
+  test("1.5 L is not 5 L", () => {
+    const big = product("w15", "Agua San Luis 1.5 L", { Capacidad: ["1.5 L"] });
+    expect(comparableValue("1,5 L")).not.toBe(comparableValue("5 L"));
+    expect(valueState(big, "5 L", "unknown", undefined)).toEqual({ kind: "unread" });
+    expect(valueState(big, "1,5L", "unknown", undefined)).toEqual({ kind: "sold", attribute: "Capacidad", value: "1.5 L" });
+  });
+
+  test("the other values of the request narrow two certain matches", () => {
+    const tall = product("tall", "Polo básico blanco largo", { Talla: ["XL"] });
+    const values = [value(black, "blanco", "no", none, 0), value(black, "XL", "unknown", missing("Talla"), 1)];
+    expect(choosePhotoProduct(black, values, [same(white, 0.9, [0]), same(tall, 0.9, [0])])).toEqual({ kind: "same_model", productId: tall.productId });
+  });
+
+  test("a value sold in another combination keeps the product with that value", () => {
+    const shirt = product("s", "Camisa", { Color: ["Negro", "Blanco"], Talla: ["M", "L"] });
+    const values = [value(shirt, "blanco", "no", { kind: "mapped", attribute: "Color", value: "Blanco" }, 0), value(shirt, "M", "unknown", undefined, 1)];
+    expect(choosePhotoProduct(shirt, values, [same(white, 0.9, [0])])).toEqual({ kind: "photo_product" });
+  });
+
+  test.each(["Tono", "Cor", "Sabor", "Presentación"])("a missing value is matched to the catalog attribute under any name, such as %s", (attribute) => {
+    const shop = product("p", "Base", { [attribute]: ["Uno", "Dos"] });
+    expect(choosePhotoProduct(shop, [value(shop, "tres", "no", missing(attribute))], [])).toEqual({ kind: "no_value", attribute, asked: "tres", offered: ["Uno", "Dos"] });
+  });
+
   test("without a shown product only a certain match proven by its photo is added", () => {
     expect(choosePhotoProduct(null, [value(null, "blanco", "no")], [same(white, 0.9, [0])])).toEqual({ kind: "same_model", productId: white.productId });
     expect(choosePhotoProduct(null, [value(null, "blanco", "no")], [same(white, 0.6, [0])])).toEqual({ kind: "not_identified" });

@@ -51,6 +51,13 @@ export function productLocatorContract(harness: LocatorHarness) {
     expect(adapter.lastText()).toContain("seller: Hola, hay stock");
   });
 
+  test("the locator keeps values of any option and says when the photo cannot tell", async () => {
+    const askedValues = [{ attribute: "color", value: "blanco", inPhoto: "no" as const }, { attribute: "talla", value: "M", inPhoto: "unknown" as const },
+      { attribute: "sabor", value: "vainilla", inPhoto: "yes" as const }, { attribute: "capacidad", value: "1L", inPhoto: "unknown" as const }];
+    const adapter = harness({ kind: "answer", answer: { kind: "located", box, tagIds: [], askedValues } });
+    expect(await adapter.locate(await input("blanco M, vainilla 1L"))).toMatchObject({ success: true, data: { notes: { askedValues } } });
+  });
+
   test("returns several, nothing standing out and not a product without a box", async () => {
     for (const kind of ["several", "nothing_stands_out", "not_product"] as const) {
       expect(await harness({ kind: "answer", answer: { kind, box: null, tagIds: [] } }).locate(await input())).toMatchObject({ success: true, data: { location: { kind } } });

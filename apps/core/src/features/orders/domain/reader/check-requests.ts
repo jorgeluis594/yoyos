@@ -8,7 +8,7 @@ import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, r
 import { choicesFromWords, openAttributes, questionValues } from "@core/src/features/orders/domain/reader/check-questions";
 import { notAvailableReason, refusesRaise } from "@core/src/features/orders/domain/product-availability";
 import type { CheckedAction } from "@core/src/features/orders/domain/reader/decide";
-import { readPhotoRequests, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
+import { readPhotoRequests, resolveReferences, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
 import type { CertaintySignals, DoubtReason, ProblemKind } from "@core/src/features/orders/domain/reader/decision";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { BuyerLanguage, ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, RequestRef } from "@core/src/features/orders/domain/reader/readings";
@@ -47,7 +47,7 @@ type Urgent = NonNullable<CheckedAction["urgent"]>;
 type Said = Readonly<{ request: ExtractedRequest; complete: boolean }>;
 type Env = Readonly<{ snapshot: CheckSnapshot; resolutions: readonly ProductResolution[]; claims: ReadonlyMap<string, number>; added: ReadonlySet<ProductId>;
   /** Completions that took a quantity change of the same message, and adds a photo caption made of words with no product: their target is only as named as that was. */ contextual?: ReadonlySet<RequestRef>;
-  /** Requests the code aimed at the photo just sent (the model did not say so): their target is only as named as the model's own was, which is context. */ retargeted?: ReadonlySet<RequestRef> }>;
+  /** Requests the code aimed at the photo just sent (the model did not say so): their target is only as named as the model's own was, which is context. */ retargeted?: ReadonlySet<RequestRef>; /** See `resolveReferences`. */ unproven?: ReadonlySet<RequestRef> }>;
 type Named = CertaintySignals["targetNamed"];
 
 const changeKinds: ReadonlySet<ExtractedRequest["kind"]> = new Set(["add", "remove", "change_quantity", "change_variant", "complete_pending", "mention_price"]);
@@ -77,7 +77,8 @@ const whole = (value: number | undefined, minimum: number): boolean => value ===
  * Turns the verified readings and product resolutions into resolved actions with their certainty signals, against the locked state.
  * Pure: no value of a model reaches the order except through a catalog variant, and every failed check is a report that leaves the rest applied.
  */
-export function checkRequests(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): readonly CheckedAction[] {
+export function checkRequests(read: readonly VerifiedRequest[], stageResolutions: readonly ProductResolution[], snapshot: CheckSnapshot): readonly CheckedAction[] {
+  const { requests, resolutions, unproven } = referencesOf(read, stageResolutions, snapshot);
   if (snapshot.messageKind === "photo_not_product") {
     const first = requests.find((entry) => changeKinds.has(entry.request.kind));
     return first ? [checked(first, report({ kind: "image_with_request" }), signalsOf(first, "context"), { urgent: { problem: "image_with_request", question: null } })] : [];
@@ -92,7 +93,7 @@ export function checkRequests(requests: readonly VerifiedRequest[], resolutions:
   const doubtful = new Set(requests.filter((entry, index) => retargeted[index]?.request.target.kind === "photo_same_message" && entry.request.target.kind === "named").map((entry) => entry.request.request));
   const contextual = new Set([...completing, ...doubtful]);
   const aimedByCode = new Set(retargeted.flatMap((entry, index) => entry.request.target.kind === "photo_just_sent" && requests[index]?.request.target.kind !== "photo_just_sent" ? [entry.request.request] : []));
-  const env: Env = { snapshot, resolutions, claims, added: new Set(retargeted.flatMap((entry) => addedProductsOf(entry, resolutions, snapshot))), contextual, retargeted: aimedByCode };
+  const env: Env = { snapshot, resolutions, claims, added: new Set(retargeted.flatMap((entry) => addedProductsOf(entry, resolutions, snapshot))), contextual, retargeted: aimedByCode, unproven };
   const reading = photoReadingOf(folded, resolutions, snapshot);
   const actions = (reading?.requests ?? folded).flatMap((entry) => {
     const directive = reading?.directives.get(entry.request.request);
@@ -102,6 +103,10 @@ export function checkRequests(requests: readonly VerifiedRequest[], resolutions:
   // A value no request could take is reported once, unless the message already reports a problem.
   return reading?.doubt && !actions.some(({ urgent }) => urgent !== null) ? [...actions, lostValue()] : actions;
 }
+
+const referencesOf = (requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot) => (snapshot.photo
+  ? resolveReferences(requests, resolutions, { photo: snapshot.photo, products: snapshot.products, shownIds: [...shownProductIds(snapshot)] })
+  : { requests, resolutions, unproven: new Set<RequestRef>() });
 
 const photoReadingOf = (requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): PhotoReading | null => (snapshot.photo
   ? readPhotoRequests(requests, resolutions, { photo: snapshot.photo, products: snapshot.products, shownIds: [...shownProductIds(snapshot)],
@@ -451,8 +456,9 @@ function coversShown(request: ExtractedRequest, snapshot: CheckSnapshot, resolut
 }
 
 /** The photo is the request: the products a product photo shows, added with their QR values, for a message whose requests leave them out. */
-export function checkShownPhoto(snapshot: CheckSnapshot, requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[]): readonly CheckedAction[] {
+export function checkShownPhoto(snapshot: CheckSnapshot, read: readonly VerifiedRequest[], stageResolutions: readonly ProductResolution[]): readonly CheckedAction[] {
   if (snapshot.messageKind !== "photo_product") return [];
+  const { requests, resolutions } = referencesOf(read, stageResolutions, snapshot);
   const retargeted = requests.map((entry) => photoRetargeted(shownIfUnresolved(namedOnlyIfResolved(entry, resolutions, snapshot), resolutions, snapshot), snapshot));
   // A request code adds for a lost value, or a doubt about it, answers for the photo too.
   const reading = photoReadingOf(retargeted, resolutions, snapshot);
@@ -596,7 +602,7 @@ function findItem(request: ExtractedRequest, env: Env): FoundItem {
     if (line) return others.length === 0 ? { kind: "found", item: line, named: true } : { kind: "many", productId: null, named: true };
     return { kind: "none", productId, named: true };
   }
-  if (target.kind === "pending" || target.kind === "photo_same_message") return { kind: "none", productId: null, named: false };
+  if (target.kind === "pending" || target.kind === "photo_same_message" || target.kind === "product") return { kind: "none", productId: null, named: false };
   const [only, ...more] = items;
   if (only && more.length === 0) return { kind: "found", item: only, named: false };
   return more.length > 0 ? { kind: "many", productId: null, named: false } : { kind: "none", productId: null, named: false };
@@ -671,7 +677,7 @@ function checkQuantity(said: Said, env: Env): CheckedAction {
   const pending = pendingOfRequest(request, env);
   if (pending) return pendingQuantity(said, pending, quantity, pendingTargetNamed(request));
   const found = findItem(request, env);
-  const unordered = found.kind === "none" && found.named && !(found.productId !== null && env.added.has(found.productId)) && quantity.mode !== "decrease" && quantity.value >= 1 ? addUnordered(said, env, found.productId, quantity.value) : null;
+  const unordered = found.kind === "none" && found.named && !(found.productId !== null && env.added.has(found.productId)) && quantity.mode !== "decrease" && quantity.value >= 1 && !env.unproven?.has(request.request) ? addUnordered(said, env, found.productId, quantity.value) : null;
   if (unordered) return unordered;
   if (found.kind !== "found") {
     if (found.kind === "none" && !found.named && env.snapshot.items.length === 0) return problem(said, { kind: "unnamed_add" }, "unnamed_add", { language: env.snapshot.language, kind: "another_of_which" });
