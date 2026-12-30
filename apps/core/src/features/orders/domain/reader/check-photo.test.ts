@@ -283,3 +283,88 @@ describe("checkRequests on the confirming chain", () => {
     expect(confirming).toEqual(primary);
   });
 });
+
+describe("checkRequests with a quantity or a price on the same reference as an add", () => {
+  const red = made(50, "Taza", { Color: ["Roja", "Azul"] }, true);
+  const variant = red.variants[0]!;
+  const qr = { ...red, shownVariantId: variant.variantId as unknown as null };
+  const other = made(51, "Vaso", {}, true);
+  const onRef = (ref: string, id: string, over: Partial<ExtractedRequest> = {}) => request({ request: id as RequestRef, target: { kind: "product", ref: ref as ProductRef }, ...over });
+  const amount = (value: number, mode: "add" | "set") => ({ value, mode, quote: say(String(value)) });
+  const twoQr = shot([qr, other], { refs: new Map([["P1" as ProductRef, { productId: qr.productId, current: true }], ["P2" as ProductRef, { productId: other.productId, current: true }]]) });
+  const add = onRef("P1", "R1");
+  const set = onRef("P1", "R2", { kind: "change_quantity", quantity: amount(3, "set") });
+
+  test.each([["the add first", [add, set]], ["the quantity first", [set, add]]])("adds one of several QR products once with the quantity, %s", (_, requests) => {
+    const actions = checkRequests(requests, [], twoQr);
+    expect(addedOf(actions)).toMatchObject([{ kind: "add", item: { variantId: variant.variantId }, quantity: 3 }]);
+    expect(actions[0]!.absorbed).toHaveLength(1);
+  });
+
+  test("puts a price on the reference in its add", () => {
+    const price = { amount: 20, currency: "order" as const, basis: "unit" as const, quote: say("20") };
+    const actions = checkRequests([add, onRef("P1", "R2", { kind: "mention_price", price })], [], twoQr);
+    expect(addedOf(actions)).toMatchObject([{ kind: "add", mentionedPrice: expect.anything() }]);
+    expect(actions.every(({ urgent }) => urgent === null)).toBe(true);
+  });
+
+  test("never adds a product twice when the add on its reference has its own quantity", () => {
+    const actions = checkRequests([onRef("P1", "R1", { quantity: amount(2, "add") }), set], [], twoQr);
+    expect(actions.map(({ action }) => action.kind)).toEqual(["add", "change_unfound_item"]);
+    expect(actions[1]!.urgent).toMatchObject({ problem: "unclear_item" });
+  });
+
+  test("a quantity of the photo goes to the add on a same model and adds nothing of the photo's product", () => {
+    const black = made(52, "Polo básico negro", {}, true);
+    const white = made(53, "Polo básico blanco", {});
+    const state = shot([black, white], { askedValues: [asked("blanco", "no")], sameModels: [sameAs(white, 0.9, [0])],
+      refs: new Map([["P2" as ProductRef, { productId: white.productId, current: true }]]) });
+    const actions = addedOf(checkRequests([onRef("P2", "R1", { values: [value("blanco")] }),
+      request({ request: "R2" as RequestRef, kind: "change_quantity", target: { kind: "photo_same_message" }, quantity: amount(2, "set") })], [about("V1", black, [["blanco", null]])], state));
+    expect(actions).toMatchObject([{ kind: "add", identification: { productId: white.productId }, quantity: 2 }]);
+  });
+
+  describe("and the product is one of an earlier photo", () => {
+    const old = made(54, "Polera", {});
+    const line = { ref: "I1" as ItemRef, variantId: old.variants[0]!.variantId, productId: old.productId, productName: old.name, variantAttributes: {}, quantity: 1, unitPrice: old.variants[0]!.unitPrice };
+    const state = (items: CheckSnapshot["items"] = []): CheckSnapshot => ({ ...shot([old], { refs: new Map([["P3" as ProductRef, { productId: old.productId, current: false }]]) }), messageKind: "text", items });
+    const change = (id: string) => onRef("P3", id, { kind: "change_quantity", quantity: amount(2, "add") });
+    const added = onRef("P3", "R2", { quantity: amount(2, "add") });
+
+    test("counts the same quantity words read twice once", () => {
+      const actions = addedOf(checkRequests([change("R1"), change("R2")], [], state([line])));
+      expect(actions).toMatchObject([{ kind: "increase_quantity", quantity: 2 }]);
+    });
+
+    test.each([["the change first", [change("R1"), added]], ["the add first", [added, change("R1")]]])("keeps the add of a change and an add over the same words, %s", (_, requests) => {
+      expect(addedOf(checkRequests(requests, [], state()))).toMatchObject([{ kind: "add", quantity: 2 }]);
+    });
+
+    test("keeps two changes named in words apart", () => {
+      const named = (id: string) => request({ request: id as RequestRef, kind: "change_quantity", target: { kind: "named", words: say("polera") }, quantity: amount(2, "add") });
+      const resolutions = [about("R1", old, []), about("R2", old, [])];
+      expect(addedOf(checkRequests([named("R1"), named("R2")], resolutions, state([line])))).toHaveLength(2);
+    });
+  });
+
+  test("the reference of a proven same model adds it, and the photo's product is not added", () => {
+    const black = made(55, "Polo básico negro", { Talla: ["M", "L"] }, true);
+    const white = made(56, "Polo básico blanco", { Talla: ["M", "L"] });
+    const state = shot([black, white], { askedValues: [asked("blanco", "no"), asked("M", "unknown")], sameModels: [sameAs(white, 0.9, [0])],
+      refs: new Map([["P2" as ProductRef, { productId: white.productId, current: true }]]) });
+    const requests = [onRef("P2", "R1", { values: [value("blanco"), value("M")] })];
+    const resolutions = [about("V1", black, [["blanco", null]]), about("V2", black, [], [["Talla", "M", "M"]]), about("R1s1", white, [], [["Talla", "M", "M"]])];
+    expect(addedOf(checkRequests(requests, resolutions, state))).toMatchObject(addsVariant(white, { Talla: "M" }));
+    expect(checkShownPhoto(state, requests, resolutions)).toEqual([]);
+  });
+
+  test("a value lost by a request that names the photo's product leaves one line of the asked one", () => {
+    const black = made(57, "Polo negro", {}, true);
+    const white = made(58, "Polo blanco", {});
+    const state = shot([black, white], { askedValues: [asked("blanco", "no")], sameModels: [sameAs(white, 0.9, [0])] });
+    const requests = [request({ target: { kind: "named", words: say("polo") }, quantity: amount(1, "add") })];
+    const resolutions = [about("R1", black, []), about("V1", black, [["blanco", null]])];
+    expect(addedOf(checkRequests(requests, resolutions, state))).toMatchObject(addsVariant(white, {}));
+    expect(checkShownPhoto(state, requests, resolutions)).toEqual([]);
+  });
+});

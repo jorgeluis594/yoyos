@@ -11,7 +11,7 @@ import type { CheckedAction } from "@core/src/features/orders/domain/reader/deci
 import { readPhotoRequests, resolveReferences, type CheckPhoto, type PhotoDirective, type PhotoReading } from "@core/src/features/orders/domain/reader/photo-requests";
 import type { CertaintySignals, DoubtReason, ProblemKind } from "@core/src/features/orders/domain/reader/decision";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
-import type { BuyerLanguage, ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, RequestRef } from "@core/src/features/orders/domain/reader/readings";
+import type { BuyerLanguage, ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, ProductRef, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { MatchConfidence } from "@core/src/features/products/domain/image-identification";
@@ -89,7 +89,8 @@ export function checkRequests(read: readonly VerifiedRequest[], stageResolutions
     const id = claimedPending(entry.request, snapshot);
     if (id) claims.set(id, (claims.get(id) ?? 0) + 1);
   }
-  const { requests: folded, absorbedBy, contextual: completing } = foldSameMessage(retargeted, resolutions, snapshot);
+  const referenced = new Map(read.flatMap(({ request: { request, target } }): [RequestRef, ProductRef][] => (target.kind === "product" ? [[request, target.ref]] : [])));
+  const { requests: folded, absorbedBy, contextual: completing } = foldSameMessage(retargeted, resolutions, snapshot, referenced);
   const doubtful = new Set(requests.filter((entry, index) => retargeted[index]?.request.target.kind === "photo_same_message" && entry.request.target.kind === "named").map((entry) => entry.request.request));
   const contextual = new Set([...completing, ...doubtful]);
   const aimedByCode = new Set(retargeted.flatMap((entry, index) => entry.request.target.kind === "photo_just_sent" && requests[index]?.request.target.kind !== "photo_just_sent" ? [entry.request.request] : []));
@@ -238,12 +239,17 @@ const chosenProductOf = (request: ExtractedRequest, resolutions: readonly Produc
 };
 
 /** The product a named add of the message adds, when its resolution chose one. */
-const addedProductOf = (entry: VerifiedRequest, resolutions: readonly ProductResolution[]): ProductId | null => (entry.request.kind === "add" && entry.request.target.kind === "named" ? chosenProductOf(entry.request, resolutions) : null);
+const addedProductOf = (entry: VerifiedRequest, resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): ProductId | null => {
+  const { kind, target } = entry.request;
+  if (kind !== "add") return null;
+  if (target.kind === "product") return snapshot.photo?.refs.get(target.ref)?.productId ?? null;
+  return target.kind === "named" ? chosenProductOf(entry.request, resolutions) : null;
+};
 
 /** Every product a request of the message adds: the named one, or the products the photo shows when the add points at the photo. */
 const addedProductsOf = (entry: VerifiedRequest, resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): readonly ProductId[] => {
   if (entry.request.kind === "add" && entry.request.target.kind === "photo_same_message") return [...shownProductIds(snapshot)];
-  const named = addedProductOf(entry, resolutions);
+  const named = addedProductOf(entry, resolutions, snapshot);
   return named === null ? [] : [named];
 };
 
@@ -267,13 +273,13 @@ const absorb = (absorbedBy: Map<RequestRef, readonly RequestRef[]>, into: Reques
 };
 
 /** Folds the requests of one message that speak about what another request of the same message creates or completes, so that none is counted twice or looks for a target the message itself is making. */
-function foldSameMessage(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot): Folded {
+function foldSameMessage(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, referenced: ReadonlyMap<RequestRef, ProductRef>): Folded {
   const absorbedBy = new Map<RequestRef, readonly RequestRef[]>();
   const contextual = new Set<RequestRef>();
   const named = foldIntoNamedAdds(requests, resolutions, snapshot, absorbedBy);
   const photo = foldIntoPhotoAdd(named, resolutions, snapshot, absorbedBy);
   const pending = foldIntoCompletions(photo, snapshot, absorbedBy, contextual);
-  return { requests: foldOtherCurrency(foldSameQuantity(pending, absorbedBy), snapshot, absorbedBy), absorbedBy, contextual };
+  return { requests: foldOtherCurrency(foldSameQuantity(pending, referenced, absorbedBy), snapshot, absorbedBy), absorbedBy, contextual };
 }
 
 const photoKinds: ReadonlySet<ExtractedRequest["kind"]> = new Set(["mention_price", "change_quantity", "change_variant"]);
@@ -296,8 +302,9 @@ function foldIntoPhotoAdd(requests: readonly VerifiedRequest[], resolutions: rea
   const shownIds = shownProductIds(snapshot);
   const aimed = requests.filter((entry) => aimsAtPhoto(entry.request));
   const photoAdds = requests.filter((entry) => {
-    const named = addedProductOf(entry, resolutions);
-    return (entry.request.kind === "add" && entry.request.target.kind === "photo_same_message") || (named !== null && shownIds.has(named)) || betweenShown(entry, resolutions, shownIds);
+    const named = addedProductOf(entry, resolutions, snapshot);
+    // An add that still points at a reference is one of this photo's: a same model or one of several QR products.
+    return (entry.request.kind === "add" && (entry.request.target.kind === "photo_same_message" || entry.request.target.kind === "product")) || (named !== null && shownIds.has(named)) || betweenShown(entry, resolutions, shownIds);
   });
   if (aimed.length === 0 || photoAdds.length > 1) return requests;
   const [first] = aimed;
@@ -374,17 +381,25 @@ const sameTarget = (one: ExtractedRequest["target"], other: ExtractedRequest["ta
  * Two quantity requests of one message that point at the same target and carry the very same quantity words and mode are the same words read twice (an intent «2» and an intent «pásame 2 de esos»):
  * the first answers for both, so the quantity is applied, or asked about, once. Values and prices make a request its own, and a different target is another request.
  */
-function foldSameQuantity(requests: readonly VerifiedRequest[], absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
+function foldSameQuantity(requests: readonly VerifiedRequest[], referenced: ReadonlyMap<RequestRef, ProductRef>, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
   const plain = (entry: VerifiedRequest): boolean => quantityKinds.has(entry.request.kind) && entry.request.quantity !== null && entry.request.values.length === 0 && entry.request.price === null;
+  // Two requests that pointed at one reference have the same target, though they are read as that product named.
+  const onSameReference = (one: VerifiedRequest, other: VerifiedRequest): boolean => {
+    const ref = referenced.get(one.request.request);
+    return ref !== undefined && referenced.get(other.request.request) === ref;
+  };
   const gone = new Set<VerifiedRequest>();
   requests.forEach((entry, index) => {
-    if (gone.has(entry) || !plain(entry)) return;
     for (const other of requests.slice(index + 1)) {
+      if (gone.has(entry) || !plain(entry)) return;
       const { quantity } = other.request;
       if (gone.has(other) || !plain(other) || !quantity || !entry.request.quantity) continue;
-      if (quantity.value !== entry.request.quantity.value || quantity.mode !== entry.request.quantity.mode || !sameQuote(quantity.quote, entry.request.quantity.quote) || !sameTarget(entry.request.target, other.request.target)) continue;
-      gone.add(other);
-      absorb(absorbedBy, entry.request.request, other.request.request);
+      if (quantity.value !== entry.request.quantity.value || quantity.mode !== entry.request.quantity.mode || !sameQuote(quantity.quote, entry.request.quantity.quote)
+        || !(sameTarget(entry.request.target, other.request.target) || onSameReference(entry, other))) continue;
+      // Of an add and a change on a reference the add stays: it is the one that names the product to add.
+      const [kept, absorbed] = onSameReference(entry, other) && other.request.kind === "add" && entry.request.kind !== "add" ? [other, entry] : [entry, other];
+      gone.add(absorbed);
+      absorb(absorbedBy, kept.request.request, absorbed.request.request);
     }
   });
   return requests.filter((entry) => !gone.has(entry));
@@ -401,7 +416,7 @@ function foldOtherCurrency(requests: readonly VerifiedRequest[], snapshot: Check
 }
 
 function foldIntoNamedAdds(requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot, absorbedBy: Map<RequestRef, readonly RequestRef[]>): readonly VerifiedRequest[] {
-  const addedProduct = (entry: VerifiedRequest): ProductId | null => addedProductOf(entry, resolutions);
+  const addedProduct = (entry: VerifiedRequest): ProductId | null => addedProductOf(entry, resolutions, snapshot);
   const addsOf = (productId: ProductId): number => requests.filter((other) => addedProduct(other) === productId).length;
   const folds = (entry: VerifiedRequest, add: VerifiedRequest): boolean => {
     const { request } = entry;
@@ -410,7 +425,8 @@ function foldIntoNamedAdds(requests: readonly VerifiedRequest[], resolutions: re
     if (productId === null || productId !== addedProduct(add) || addsOf(productId) !== 1) return false;
     if (snapshot.items.some((item) => item.productId === productId) || snapshot.pendings.some((entry) => productsOfPending(entry.pending).includes(productId))) return false;
     const mine = mappedValuesOf(request, resolutions);
-    const theirs = mappedValuesOf(add.request, resolutions);
+    // An add on a reference may have no resolution of its own: it has no values, which is no reason to refuse the fold.
+    const theirs = mappedValuesOf(add.request, resolutions) ?? (add.request.target.kind === "product" && add.request.values.length === 0 ? { values: [], complete: true } : null);
     if (!mine?.complete || !theirs) return false;
     if (!mine.values.every((choice) => theirs.values.some((other) => folded(other.name) === folded(choice.name) && folded(other.value) === folded(choice.value)))) return false;
     return (request.price === null || add.request.price === null) && (request.quantity === null || add.request.quantity === null);
