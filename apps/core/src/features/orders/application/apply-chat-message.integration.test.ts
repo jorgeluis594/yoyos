@@ -2167,9 +2167,8 @@ test.each(rows)("a $subject refused $refused, $count pending(s) of the product, 
     const lines = await linesOf(f);
     const total = (entries: readonly { quantity: number }[]) => entries.reduce((sum, { quantity }) => sum + quantity, 0);
     expect(total(after) + total(lines)).toBe(total(before));
-    const { order: _now, ...cap } = after.find(({ subject: held }) => held.productId === twins.cap) as Stored & { order?: unknown };
-    const { order: _then, ...capBefore } = before.at(-1) as Stored & { order?: unknown };
-    expect(cap).toEqual(capBefore);
+    // The order the message creates takes the other product's pending too; nothing else of it changes.
+    expect(after.find(({ subject: held }) => held.productId === twins.cap)).toEqual({ ...before.at(-1), order: expect.toSatisfy(() => true) });
     const said = words ? Object.fromEntries(words.map((word) => (word === "L" ? ["Talla", "L"] : ["Color", "Negro"]))) : {};
     for (const line of lines) {
       expect(shows).toBe("one");
