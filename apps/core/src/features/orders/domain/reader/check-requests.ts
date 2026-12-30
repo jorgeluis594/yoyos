@@ -165,8 +165,8 @@ function photoRetargeted(verified: VerifiedRequest, snapshot: CheckSnapshot): Ve
   const aimed = target.kind === "item" && target.named === null ? itemOfRef(target.ref, snapshot)
     : target.kind === "context" && target.basis === "only_item" ? itemOfRef(target.ref, snapshot) : undefined;
   const shownIds = shownProductIds(snapshot);
-  if (!aimed || (aimed.productId !== null && shownIds.has(aimed.productId))) return verified;
-  const lines = snapshot.items.filter((item) => item.productId !== null && shownIds.has(item.productId));
+  if (!aimed || isLineOf(aimed, shownIds, snapshot)) return verified;
+  const lines = linesOf(shownIds, snapshot);
   const [line, ...more] = lines;
   if (!line) return { ...verified, request: { ...request, kind: "add", target: { kind: "photo_same_message" } } };
   if (more.length > 0) return verified;
@@ -335,7 +335,7 @@ function foldAimed(requests: readonly VerifiedRequest[], aimed: readonly Verifie
   if (aimed.length === 0 || photoAdds.length > 1) return requests;
   const [first] = aimed;
   const [existing] = photoAdds;
-  const lines = snapshot.items.filter((item) => item.productId !== null && shownIds.has(item.productId));
+  const lines = linesOf(shownIds, snapshot);
   const [line] = lines;
   const pendingOfShown = snapshot.pendings.some((entry) => productsOfPending(entry.pending).some((id) => shownIds.has(id)));
   if (existing && (lines.length > 0 || pendingOfShown || betweenShown(existing, resolutions, shownIds))) return requests;
@@ -417,10 +417,9 @@ function foldSameQuantity(requests: readonly VerifiedRequest[], referenced: Read
   const hasLine = ({ request }: VerifiedRequest): boolean => {
     if (request.target.kind !== "named") return false;
     const productId = chosenProductOf(request, resolutions);
-    const product = snapshot.products.find((candidate) => candidate.productId === productId);
-    // Of a product in this photo only the line of the variant the add would use is one of its lines.
-    const variantId = product?.shownVariantId ?? (product?.variants.length === 1 ? product.variants[0]!.variantId : null);
-    return snapshot.items.some((item) => item.productId === productId && (!product?.shown || item.variantId === variantId));
+    // Of a product in this photo whose variant is unknown no line is its own: which one the add would use is still to be asked.
+    const shownUnknown = productId !== null && snapshot.products.some((product) => product.productId === productId && product.shown) && photoVariantOf(productId, snapshot) === null;
+    return productId !== null && !shownUnknown && linesOf([productId], snapshot).length > 0;
   };
   const gone = new Set<VerifiedRequest>();
   requests.forEach((entry, index) => {
@@ -459,7 +458,7 @@ function foldIntoNamedAdds(requests: readonly VerifiedRequest[], resolutions: re
     if ((request.kind !== "mention_price" && request.kind !== "change_quantity") || request.target.kind !== "named" || request.quantity?.mode === "decrease") return false;
     const productId = chosenProductOf(request, resolutions);
     if (productId === null || productId !== addedProduct(add) || addsOf(productId) !== 1) return false;
-    if (snapshot.items.some((item) => item.productId === productId) || snapshot.pendings.some((entry) => productsOfPending(entry.pending).includes(productId))) return false;
+    if (linesOf([productId], snapshot).length > 0 || snapshot.pendings.some((entry) => productsOfPending(entry.pending).includes(productId))) return false;
     const mine = mappedValuesOf(request, resolutions);
     // An add on a reference may have no resolution of its own: it has no values, which is no reason to refuse the fold.
     const theirs = mappedValuesOf(add.request, resolutions) ?? (add.request.target.kind === "product" && add.request.values.length === 0 ? { values: [], complete: true } : null);
@@ -594,6 +593,23 @@ type FoundItem =
   | Readonly<{ kind: "none"; productId: ProductId | null; named: boolean }>;
 
 const itemOfRef = (ref: string, snapshot: CheckSnapshot): CheckItem | undefined => snapshot.items.find((item) => item.ref === ref);
+
+/** The variant a photo says it shows: the one of its QR, or the only one its product has. Null when the photo cannot tell, and for any other product. */
+function photoVariantOf(productId: ProductId, snapshot: CheckSnapshot): VariantId | null {
+  const product = snapshot.products.find((candidate) => candidate.productId === productId);
+  if (!product?.shown) return null;
+  return product.shownVariantId ?? (product.variants.length === 1 ? product.variants[0]!.variantId : null);
+}
+
+/** Whether an order line stands for what a request about these products means: a line of another variant than the one the photo shows does not. */
+function isLineOf(item: CheckItem, productIds: ReadonlySet<ProductId> | readonly ProductId[], snapshot: CheckSnapshot): boolean {
+  if (item.productId === null || !new Set(productIds).has(item.productId)) return false;
+  const variantId = photoVariantOf(item.productId, snapshot);
+  return variantId === null || item.variantId === variantId;
+}
+
+const linesOf = (productIds: ReadonlySet<ProductId> | readonly ProductId[], snapshot: CheckSnapshot): readonly CheckItem[] =>
+  snapshot.items.filter((item) => isLineOf(item, productIds, snapshot));
 const resolutionOf = (request: ExtractedRequest, env: Env): ProductResolution | undefined => env.resolutions.find((resolution) => resolution.request === request.request);
 
 const folded = (text: string) => normalizeValue(text.trim());
@@ -633,8 +649,10 @@ function onlyItemOf(request: ExtractedRequest, env: Env): CheckItem | undefined 
 }
 
 /** The order item a request points to: by reference, by the product it names, or the only item the order has. */
-function findItem(request: ExtractedRequest, env: Env): FoundItem {
+function findItem(request: ExtractedRequest, env: Env, /** A change of variant starts from any line of the product. */ anyVariant = false): FoundItem {
   const { items } = env.snapshot;
+  const linesFor = (productIds: readonly ProductId[]) => (anyVariant
+    ? items.filter((item) => item.productId !== null && productIds.includes(item.productId)) : linesOf(productIds, env.snapshot));
   const { target } = request;
   if (target.kind === "item" || (target.kind === "context" && target.basis === "only_item")) {
     const item = target.kind === "item" ? itemOfRef(target.ref, env.snapshot) : onlyItemOf(request, env);
@@ -645,11 +663,11 @@ function findItem(request: ExtractedRequest, env: Env): FoundItem {
   if (target.kind === "named") {
     const resolution = resolutionOf(request, env);
     const productId = resolution?.kind === "chosen" ? resolution.productId : null;
-    const matching = productId ? items.filter((item) => item.productId === productId) : [];
+    const matching = productId ? linesFor([productId]) : [];
     const [only, ...more] = matching;
     if (only) return more.length === 0 ? { kind: "found", item: only, named: true } : { kind: "many", productId, named: true };
     // Between a few products: the order line of one of them, when exactly one line is among them.
-    const among = resolution?.kind === "between" ? items.filter((item) => item.productId !== null && resolution.productIds.includes(item.productId)) : [];
+    const among = resolution?.kind === "between" ? linesFor(resolution.productIds) : [];
     const [line, ...others] = among;
     if (line) return others.length === 0 ? { kind: "found", item: line, named: true } : { kind: "many", productId: null, named: true };
     return { kind: "none", productId, named: true };
@@ -677,7 +695,7 @@ function namedPending(request: ExtractedRequest, env: Env): StoredChatPending | 
   if (request.target.kind !== "named") return undefined;
   const resolution = resolutionOf(request, env);
   const ids = resolution?.kind === "chosen" ? [resolution.productId] : resolution?.kind === "between" ? resolution.productIds : [];
-  if (env.snapshot.items.some((item) => item.productId !== null && ids.includes(item.productId))) return undefined;
+  if (linesOf(ids, env.snapshot).length > 0) return undefined;
   const matching = env.snapshot.pendings.filter((entry) => productsOfPending(entry.pending).some((id) => ids.includes(id)));
   const [only, ...more] = matching;
   return only && more.length === 0 ? only.pending : undefined;
@@ -833,7 +851,7 @@ function checkVariant(said: Said, env: Env): CheckedAction {
     const asks = valueWord !== "" && (kind === "which_product_for_value" || attribute !== "");
     return problem(said, { kind: "variant_only" }, "variant_only", asks ? orNull(names(items), question) : null);
   };
-  let found = findItem(request, env);
+  let found = findItem(request, env, true);
   if (found.kind === "many" && !found.named) {
     const fitting = snapshot.items.filter((item) => offersValues(item, choicesOf, snapshot));
     const [only, ...more] = fitting;
@@ -853,6 +871,11 @@ function checkVariant(said: Said, env: Env): CheckedAction {
   if (resolution.kind !== "resolved") {
     const urgent = variantProblem(product, resolution.kind === "open" ? "variant_missing" : "variant_not_available", resolution.known, choices, snapshot.language);
     return checked(said, report({ kind: urgent.problem as "variant_missing" | "variant_not_available", productId: product.productId, identification: null }), signals, { urgent });
+  }
+  // A change aimed at a photo product never leaves a line of another variant than the one the photo shows.
+  const photoVariant = item.productId === null ? null : photoVariantOf(item.productId, snapshot);
+  if (photoVariant !== null && item.variantId !== photoVariant && resolution.item.variantId !== photoVariant) {
+    return unfoundItem(said, { kind: "many", productId: item.productId, named: found.named }, env);
   }
   const to: ChangeVariantResolution = { kind: "resolved", item: resolution.item };
   const mentionedPrice = request.price ? mentionedPriceOf(statedOf(request.price), item.quantity, resolution.item.unitPrice) : null;
@@ -971,7 +994,7 @@ function checkReferencedAdd(said: Said, env: Env, quantity: number, snapshot: Ch
   }
   const [only, ...more] = [...new Set(productIds)];
   if (!only || more.length > 0) return [unnamedAdd(said, snapshot.language)];
-  const inOrder = snapshot.items.filter((item) => item.productId === only);
+  const inOrder = linesOf([only], snapshot);
   const [line, ...others] = inOrder;
   if (line && others.length === 0 && fits(line)) return raise(line);
   const product = snapshot.products.find((candidate) => candidate.productId === only);
@@ -989,7 +1012,7 @@ function checkNamedAdd(said: Said, env: Env, quantity: number): readonly Checked
   }
   const added: DoubtReason = { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null };
   if (resolution.kind === "between") {
-    const among = snapshot.items.filter((item) => item.productId !== null && resolution.productIds.includes(item.productId));
+    const among = linesOf(resolution.productIds, snapshot);
     const [line, ...others] = among;
     const ordered = line && others.length === 0 ? snapshot.products.find((candidate) => candidate.productId === line.productId) : undefined;
     // The one product of the order among those the words may mean: read as that one, still marked as read by reference.
