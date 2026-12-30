@@ -84,6 +84,7 @@ export function parseChooserAnswer(output: unknown, input: ChooserInput, labels:
   const parsed = chooserAnswerSchema(labels).safeParse(output);
   if (!parsed.success || parseMatchConfidence(parsed.data.confidence) === null) return invalid;
   const { choice, confidence, couldBe, sameModel, shows } = parsed.data;
+  if (input.askedValues.length > 0 && !shows) return invalid;
   // Only the listed positions are read: another number the model adds is dropped, never trusted.
   const sameModels = labels.map((label, index): CandidateModel => ({ productId: input.candidates[index]!.productId, probability: parseMatchConfidence(sameModel[label] ?? 0)!,
     shows: input.askedValues.flatMap((_, position) => (shows?.[position]?.includes(label) ? [position] : [])) }));

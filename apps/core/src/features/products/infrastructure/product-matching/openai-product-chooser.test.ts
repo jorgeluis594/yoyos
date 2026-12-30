@@ -53,7 +53,7 @@ describe("createOpenAIProductChooser", () => {
   });
 
   test("asks for each value which candidates show it, and nothing about values when the caption asks for none", async () => {
-    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 }, sameModel: { A: 1 } })));
+    const adapter = counting(() => completed(JSON.stringify({ choice: "A", confidence: 0.9, couldBe: { A: 0.9 }, sameModel: { A: 1 }, shows: {} })));
     const input = await oneCandidate();
     await adapter.choose(input);
     await adapter.choose({ ...input, askedValues: [{ attribute: "sabor", value: "fresa", inPhoto: "no" }, { attribute: "tamaño", value: "familiar", inPhoto: "unknown" }] });

@@ -39,7 +39,7 @@ const perKey = (keys: readonly string[], value: object) =>
   ({ type: "object", additionalProperties: false, required: [...keys], properties: Object.fromEntries(keys.map((key) => [key, value])) });
 
 /** The strict schema of chooserAnswerSchema. Every label has its own probabilities and every asked value its own list of labels, so that none is left without an answer. */
-const answerJsonSchema = (labels: readonly string[], askedValues: number) => ({
+export const answerJsonSchema = (labels: readonly string[], askedValues: number) => ({
   type: "object", additionalProperties: false, required: ["choice", "confidence", "couldBe", "sameModel", ...askedValues ? ["shows"] : []], properties: {
     choice: { type: "string", enum: [...labels, BETWEEN, NONE] },
     confidence: { type: "number", minimum: 0, maximum: 1 },

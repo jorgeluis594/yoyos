@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
 import { brightenedInstructions, buildChooserPrompt, chooserInstructions, parseChooserAnswer, type ChooserInput } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
-import { answerInstructions } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
+import { answerInstructions, answerJsonSchema } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 const png = async (width: number, height: number) => ({ bytes: new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#888" } }).png().toBuffer()), contentType: "image/png" });
@@ -35,7 +35,10 @@ describe("product chooser", () => {
   });
 
   test("the chooser prompt pins its model text for version v3", async () => {
-    await expect(`${JSON.stringify({ version: "v3", instructions: chooserInstructions, brightened: brightenedInstructions, answer: answerInstructions }, null, 2)}\n`).toMatchFileSnapshot("product-chooser.v3.model-text.json");
+    const prompt = await buildChooserPrompt(await input(2, { askedValues: (["yes", "no", "unknown"] as const).map((inPhoto) => ({ attribute: "option", value: inPhoto, inPhoto })) }));
+    const askedValues = textsOf(prompt).find((text) => text.startsWith("Values"));
+    await expect(`${JSON.stringify({ version: "v3", instructions: chooserInstructions, brightened: brightenedInstructions, answer: answerInstructions, askedValues,
+      schema: answerJsonSchema(["A", "B"], 3) }, null, 2)}\n`).toMatchFileSnapshot("product-chooser.v3.model-text.json");
   });
 
   test("maps the chosen label back to its product id", async () => {
@@ -59,6 +62,11 @@ describe("product chooser", () => {
     const outputs = [{ choice: "D", confidence: 0.9, couldBe: {} }, { choice: "A", confidence: 1.2, couldBe: {} }, { choice: "A", couldBe: {} }, { choice: "A", confidence: 0.9 },
       { choice: "A", confidence: 0.9, couldBe: {}, reason: "x" }, { choice: "A", confidence: 0.9, couldBe: { A: 2 } }, "A", null];
     for (const output of outputs) expect(parseChooserAnswer(output, await input(), ["A", "B", "C"])).toMatchObject({ success: false });
+  });
+
+  test("an answer that leaves out which candidates show the asked values is invalid", async () => {
+    const asked = await input(1, { askedValues: [{ attribute: "color", value: "rojo", inPhoto: "no" }] });
+    expect(parseChooserAnswer({ choice: "A", confidence: 0.9, couldBe: {}, sameModel: {} }, asked, ["A"])).toMatchObject({ success: false });
   });
 
   test("resizes images larger than 1024 px before sending", async () => {
