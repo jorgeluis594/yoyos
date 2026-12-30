@@ -15,6 +15,7 @@ const mockRegister = jest.fn();
 const mockReject = jest.fn();
 const mockLoadOrder = jest.fn();
 const mockClear = jest.fn();
+jest.mock("@mobile/features/tickets/composition", () => ({ tickets: { prepare: jest.fn(), print: jest.fn(), share: jest.fn() } }));
 jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000001000" }));

@@ -9,6 +9,8 @@ import { ThemedText } from '@mobile/components/themed-text';
 import { ThemedView } from '@mobile/components/themed-view';
 import { Button } from '@mobile/components/ui/button';
 import { ListRow } from '@mobile/components/ui/list-row';
+import { CashRegisterHomeRow } from '@mobile/features/cash-register/presentation/home-row';
+import { InStoreSaleHomeRow } from '@mobile/features/in-store-sales/presentation/home-row';
 import { paymentReaderControllerFor } from '@mobile/composition/payment-reader-controller';
 import { readerOwnerKey } from '@mobile/features/payment-reader/domain/reader-owner';
 import { ReaderIndicator } from '@mobile/features/payment-reader/presentation/reader-indicator';
@@ -44,6 +46,8 @@ export default function HomeScreen() {
           <ThemedText themeColor="textSecondary">{t('homeOrdersDescription')}</ThemedText>
           <View style={[styles.actions, { backgroundColor: theme.backgroundElement }]}>
             <ListRow title={t('newOrder')} leading={<SymbolView name={{ ios: 'plus.circle', android: 'add_circle_outline' }} size={24} tintColor={theme.primary} />} onPress={() => router.push('/orders/new')} />
+            <InStoreSaleHomeRow />
+            <CashRegisterHomeRow />
             <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }} />
             <ListRow title={t('viewOrders')} leading={<SymbolView name={{ ios: 'bag', android: 'shopping_bag' }} size={24} tintColor={theme.text} />} onPress={() => router.navigate('/orders')} />
           </View>

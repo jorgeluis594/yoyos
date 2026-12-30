@@ -77,13 +77,18 @@ describe("nextStep", () => {
 
 describe("link buttons", () => {
   test("print leads when the label can be printed, then send or copy", () => {
-    expect(linkButtons(true, true)).toEqual(["print", "send"]);
-    expect(linkButtons(true, false)).toEqual(["print", "copy"]);
+    expect(linkButtons("label", true)).toEqual(["print", "send"]);
+    expect(linkButtons("label", false)).toEqual(["print", "copy"]);
+  });
+
+  test("an in-store sale leads with its ticket", () => {
+    expect(linkButtons("ticket", true)).toEqual(["ticket", "send"]);
+    expect(linkButtons("ticket", false)).toEqual(["ticket", "copy"]);
   });
 
   test("without a label: send and copy, or copy and share without a sendable contact", () => {
-    expect(linkButtons(false, true)).toEqual(["send", "copy"]);
-    expect(linkButtons(false, false)).toEqual(["copy", "share"]);
+    expect(linkButtons(null, true)).toEqual(["send", "copy"]);
+    expect(linkButtons(null, false)).toEqual(["copy", "share"]);
   });
 
   test("the menu adds only the link actions not on screen, then Abrir enlace", () => {

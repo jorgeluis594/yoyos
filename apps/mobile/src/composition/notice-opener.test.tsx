@@ -6,6 +6,7 @@ import { createNoticesController } from "@mobile/features/notifications/applicat
 import { createFakeApi, createFakeGateway, createFakeStore } from "@mobile/features/notifications/application/fakes";
 import { NoticeResponseCapture } from "@mobile/features/notifications/presentation/notice-responses";
 import { NoticeOpener } from "@mobile/composition/notice-opener";
+import { LeaveGuardProvider, useLeaveGuard, type LeaveGuard } from "@mobile/components/leave-guard";
 import i18n from "@mobile/i18n";
 
 const company = "6f1d5c1e-5b0b-4c53-9a53-0d6a0b3b2a11";
@@ -25,7 +26,9 @@ const mockFindByCoreMessageId = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ navigate: mockNavigate }),
   useRootNavigationState: () => ({ key: mockNavigationKey }),
+  useNavigation: () => ({ dispatch: jest.fn() }),
 }));
+jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: mockAccess }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime }) }));
 jest.mock("@mobile/features/products/presentation/draft-guard", () => ({ useProductDraft: () => mockProductDraft }));
@@ -43,17 +46,23 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
-function setup(resolveOrder: jest.Mock = jest.fn(async () => ok(orderId))) {
+function GuardedScreen({ guard }: { guard: LeaveGuard | null }) {
+  useLeaveGuard(guard);
+  return null;
+}
+
+function setup(resolveOrder: jest.Mock = jest.fn(async () => ok(orderId)), guard: LeaveGuard | null = null) {
   const gateway = createFakeGateway();
   const controller = createNoticesController({
     gateway: gateway.gateway, store: createFakeStore().store, api: createFakeApi().api, platform: "android",
     readSessionId: async () => "s", locale: () => "es", confirm: async () => true,
   });
   const inbox = createNoticeInbox();
-  const tree = () => (<>
+  const tree = () => (<LeaveGuardProvider>
+    <GuardedScreen guard={guard} />
     <NoticeResponseCapture controller={controller} inbox={inbox} />
     <NoticeOpener inbox={inbox} resolveOrder={resolveOrder} />
-  </>);
+  </LeaveGuardProvider>);
   return { gateway, inbox, tree, resolveOrder };
 }
 
@@ -104,6 +113,59 @@ test("asks to discard a dirty sale before opening a notice", async () => {
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
   expect(mockOrderDraft.discard).toHaveBeenCalled();
   expect(mockProductDraft.discard).not.toHaveBeenCalled();
+});
+
+type AlertButton = Readonly<{ text: string; onPress: () => void }>;
+const press = async (alert: jest.SpyInstance, call: number, label: string) => {
+  const button = (alert.mock.calls[call][2] as AlertButton[]).find(({ text }) => text === label);
+  await act(async () => { button?.onPress(); });
+};
+const guardOf = (onLeave: LeaveGuard["onLeave"]): LeaveGuard =>
+  ({ title: "¿Salir de la venta?", description: "Se pierde.", confirmLabel: "Salir", cancelLabel: "Seguir", onLeave });
+
+test("a notice asks the guard of the open screen", async () => {
+  mockOrderDraft.dirty = true;
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  let answer: (result: "leave") => void = () => undefined;
+  const onLeave = jest.fn(() => new Promise<"leave">((resolve) => { answer = resolve; }));
+  const { gateway, tree } = setup(undefined, guardOf(onLeave));
+  const view = render(tree());
+  await act(async () => { gateway.emitResponse({ id: "n1", data: data() }); });
+  await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+  await press(alert, 0, "Descartar");
+  expect(alert.mock.calls[1][0]).toBe("¿Salir de la venta?");
+  expect(onLeave).not.toHaveBeenCalled();
+  await press(alert, 1, "Salir");
+  expect(view.getByTestId("leaving-overlay")).toBeTruthy();
+  expect(mockOrderDraft.discard).not.toHaveBeenCalled();
+  expect(mockNavigate).not.toHaveBeenCalled();
+  await act(async () => { answer("leave"); });
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+  expect(mockOrderDraft.discard).toHaveBeenCalled();
+  expect(view.queryByTestId("leaving-overlay")).toBeNull();
+});
+
+test("a notice waits for the guard and is dropped when it stays", async () => {
+  mockOrderDraft.dirty = true;
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  const onLeave = jest.fn<Promise<"leave" | "stay">, []>()
+    .mockResolvedValueOnce("stay")
+    .mockRejectedValueOnce(new Error("offline"));
+  const { gateway, tree } = setup(undefined, guardOf(onLeave));
+  render(tree());
+  for (const [index, id] of ["n1", "n2"].entries()) {
+    await act(async () => { gateway.emitResponse({ id, data: data() }); });
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(index * 2 + 1));
+    await press(alert, index * 2, "Descartar");
+    await press(alert, index * 2 + 1, "Salir");
+  }
+  await act(async () => { gateway.emitResponse({ id: "n3", data: data() }); });
+  await waitFor(() => expect(alert).toHaveBeenCalledTimes(5));
+  await press(alert, 4, "Descartar");
+  await press(alert, 5, "Seguir");
+  expect(onLeave).toHaveBeenCalledTimes(2);
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(mockOrderDraft.discard).not.toHaveBeenCalled();
 });
 
 test("keeps a notice tapped while signed out and goes to its destination after signing in to the same company", async () => {

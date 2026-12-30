@@ -1,10 +1,14 @@
 # In-store sale and cash register
 
-Whoever stands at the counter taps, scans or searches the products, charges and hands over the ticket on one full screen. The cash register of each [branch](branches.md) records the opening money and the expenses, and closing it says how much cash is missing or left over. Both are web only and also work in the phone's browser.
+Whoever stands at the counter taps, scans or searches the products, charges and hands over the ticket on one full screen. The cash register of each [branch](branches.md) records the opening money and the expenses, and closing it says how much cash is missing or left over. Both are on the web, which also works in the phone's browser, and in the Yoyos app. The rules below hold for both; [In the app](#in-the-app) says what the app does differently. Several people can work in the same register at once, some on the web and some in the app.
 
 They are one business feature, `in_store_sales` («Venta en tienda»), off by default ([Access](access.md#business-features)). Reason: neither is useful alone. Every text is in Spanish and Portuguese.
 
-Sources of truth, under `apps/core/`: `src/features/in-store-sales/` (charge, scan, ticket), `src/features/cash-register/` (shift, expenses, summary), the routes in `app/routes/{in-store-sale,cash-register}*` and `app/routes/order-ticket.ts`, and `CashRegister`, `RegisterShift` and `RegisterExpense` in `prisma/schema.prisma`. The request and answer schemas live in each feature's `presentation/schemas.ts`, not in `shared/contracts`, because only the web calls these routes.
+Sources of truth:
+
+- Core, under `apps/core/`: `src/features/in-store-sales/` (charge, scan, ticket), `src/features/cash-register/` (shift, expenses, summary), the web routes in `app/routes/{in-store-sale,cash-register}*` and `app/routes/order-ticket.ts`, and `CashRegister`, `RegisterShift` and `RegisterExpense` in `prisma/schema.prisma`.
+- App, under `apps/mobile/src/features/`: `in-store-sales/`, `cash-register/` and `tickets/`.
+- Shared by both: the sale logic in `shared/in-store-*.ts` and the bodies in `shared/contracts/{in-store-sales,cash-register,order-ticket,order-in-store}.ts`.
 
 ## Vocabulary
 
@@ -38,6 +42,8 @@ An unfinished sale is not kept: leaving with products asks «¿Descartar esta ve
 
 ### Sale screen
 
+The web's screen; the app's is in [Sale in the app](#sale-in-the-app).
+
 - **Menu:** «Venta en tienda» and «Caja», after «Ventas», for administrators and sellers while the feature is on.
 - **Full screen:** without the menu or the header of Yoyos, because at the counter every centimeter goes to the products and the sale. The top bar has **Salir**, the search, the state of the register («Caja abierta»), which leads to «Caja», and the seller, followed by the branch when [branches are on](branches.md#choosing-the-branch-of-a-sale).
 - **Layout:** the catalog on the left and the sale always visible on the right, with its total and **Cobrar** fixed at the bottom; only the list of products scrolls. On a phone, the catalog takes the screen and a bar at the bottom has the number of products, **Ver venta**, which opens the sale from below, and **Cobrar S/ 89.00**. It is used by touch, with the keyboard and with a reader.
@@ -54,6 +60,8 @@ An unfinished sale is not kept: leaving with products asks «¿Descartar esta ve
 
 ### Scanning
 
+With a reader on the web; the app uses [the camera](#scanning-with-the-camera).
+
 A reader types like a keyboard. A burst of 3 or more characters less than 50 ms apart, ended by Enter, is a scan; no reader needs configuring (initial values, adjustable).
 
 | Situation | Behavior |
@@ -66,7 +74,7 @@ A reader types like a keyboard. A burst of 3 or more characters less than 50 ms 
 | Unknown code, deactivated variant, failed lookup, order limit reached | Nothing is added and the screen says which. A hidden product can be sold |
 | Enter typed by hand in the search | Looks the text up as a code, which covers slow readers and codes shorter than a burst |
 
-The scanner reads the SKU. A variant without SKU is found only by name, and the QR of the labels Yoyos prints is not the SKU, so it is not read.
+The web's scanner reads the SKU. A variant without SKU is found only by name, and the QR of the labels Yoyos prints is not the SKU, so the web does not read it. The [app's camera](#scanning-with-the-camera) reads both.
 
 ### Charging
 
@@ -87,8 +95,8 @@ The scanner reads the SKU. A variant without SKU is found only by name, and the 
 | The same, without the connection to the invoicing provider | The same four. Charging with boleta or factura records nothing and says why; the other choices work |
 
 - At most one voucher per sale, chosen before charging. Its buyer data is checked before anything is recorded, with the same checks as issuing; the fields start with the chosen customer's billing data when it matches. A nota de venta asks nothing and carries the customer's name or «Público general».
-- The voucher proposed is the last one used in that browser among nota de venta, boleta and none; the first time, nota de venta. Factura is chosen each time, because it asks for a RUC.
-- The voucher is issued after the sale is recorded, by a second request from the browser with an id created before charging. Reason: issuing is idempotent by that id, so a lost answer still gives one voucher, and the sale does not wait on it (rejected: issuing inside the charge, which makes the customer wait for both and can leave a partial result).
+- The voucher proposed is the last one used in that browser (in the app, on that phone) among nota de venta, boleta and none; the first time, nota de venta. Factura is chosen each time, because it asks for a RUC.
+- The voucher is issued after the sale is recorded, by a second request with an id created before charging. Reason: issuing is idempotent by that id, so a lost answer still gives one voucher, and the sale does not wait on it (rejected: issuing inside the charge, which makes the customer wait for both and can leave a partial result).
 - A voucher that fails or is unknown does not undo the sale, because the money was already received. Nothing prints by itself; the screen says «No se pudo emitir la boleta.» or «No sabemos si se emitió la boleta.», «Revísala en el pedido.». A page closed between the charge and the voucher leaves the sale without one, and it is issued from the order.
 
 ### When a charge fails
@@ -105,7 +113,7 @@ The scanner reads the SKU. A variant without SKU is found only by name, and the 
 | Not sent, or refused by role or feature | The sale and its payments stay, so it can be charged again without risk |
 | No answer | «No sabemos si la venta se registró. Verificando…»: the sale is read by its order id until 10 s after the charge was sent (initial value, adjustable). Recorded, it ends as a normal sale; not recorded, «La venta no se registró. Cobra de nuevo.». If it cannot be verified, **Verificar de nuevo**, and no other sale starts until it is known |
 
-The order id is created in the browser and kept until a sale is recorded or discarded, so a repeated charge can never create a second sale. If an earlier attempt was recorded after all, what counts is that sale: the screen shows its number, and no change when its total differs.
+The order id is created by the browser or the app and kept until a sale is recorded or discarded, so a repeated charge can never create a second sale. If an earlier attempt was recorded after all, what counts is that sale: the screen shows its number, and no change when its total differs.
 
 ## Ticket
 
@@ -120,7 +128,7 @@ With branches and warehouses on, the branch's name, address and phone follow the
 
 Every ticket adds the payments by method and «Atendido por» with the seller, never the received amount or the change. Names wrap and are never cut. An order that has a voucher is never printed as a plain ticket: with invoicing off, its ticket is refused.
 
-After charging, the browser's print dialog opens with it; on a touch device, which cannot print a hidden frame, it opens from the **Imprimir ticket** tap. Yoyos never says «impreso», because it cannot know. The order also prints it ([Order view](order-view.md#saved-order-header)), for anyone who can see orders and also with the feature off.
+On the web, after charging, the browser's print dialog opens with it; on a touch device, which cannot print a hidden frame, it opens from the **Imprimir ticket** tap. Yoyos never says «impreso», because it cannot know. The order also prints it ([Order view](order-view.md#saved-order-header)), for anyone who can see orders and also with the feature off. The app [prints or shares it](#ticket-in-the-app).
 
 ## Cash register
 
@@ -171,7 +179,8 @@ After charging, the browser's print dialog opens with it; on a touch device, whi
 | Sell in store, open, record expenses, close, see the open shift with every seller's sales | `orders.sell` (administrator and seller) | Required |
 | See the summary of a closed shift one closed, until another is opened | `orders.sell` | Required |
 | Void an expense, see earlier shifts | `payments.void` (administrator) | Required |
-| Print the ticket of an order | `orders.view` | Not required |
+| Print or share the ticket of an order | `orders.view` | Not required |
+| Issue the voucher of an in-store sale | `sale_documents.issue` (administrator and seller) | Required |
 | Add a «Tarjeta» payment method | `settings.manage` | Required |
 
 Sellers see the expected cash before counting, since they see the shift's summary. Buyers see nothing of the register, the seller or the cashier. AI assistants read in-store sales as orders and cannot use the register. A business never sees or charges in another's register. A shift goes on when a person is deactivated or changes role: anyone else closes it, and their sales keep their name.
@@ -180,25 +189,103 @@ When a person deletes their account, the shifts, expenses, sales by seller and �
 
 With the feature off, there are no menu entries, origin filter or «Tarjeta» to add, and core refuses selling in store and using the register. Existing in-store sales stay as orders with their origin, seller, cashier and ticket, and an open shift returns when the feature is switched on again.
 
-## Installed mobile apps
+## In the app
 
-The app has no screen for either. So that published builds keep parsing what core sends:
+The app has «Venta en tienda» and «Caja» with the same rules, permissions, messages and feature switch as the web. Reason: stock, the register and reports must not depend on where a sale was charged. They are two rows of the «Ventas» section of Inicio, not tabs, because the tab bar is full; without the feature or the permission the rows are absent. «Nueva venta» stays apart: it is for orders with delivery or payment pending.
+
+### Sale in the app
+
+- **Full screen:** above the tabs, vertical, with back, the search («Nombre o código») and the scan button at the top. With branches on, the line «Sucursal: Miraflores» is under it, with **Cambiar** when the person has several.
+- **Catalog:** the web's catalog in two columns, with categories in a row that slides sideways. It loads more as it scrolls, and pulling down reads it again. A part that fails to load leaves the products already on screen.
+- **Search:** the keyboard does not open by itself, and its search key only closes it: typing a code never adds a product. The text and the category stay after tapping a product and are cleared on a new sale.
+- **Size and color:** a sheet from the bottom; with two options it lists, under each value of the first, one button per value of the second, so nothing slides sideways.
+- **Bottom bar:** number of products, **Ver venta** and **Cobrar S/ 94.00**. **Ver venta** is a sheet with the register's state (which opens «Caja» over the sale), the seller, the customer, the lines, the total and **Cobrar**.
+- **Charge:** its own screen with **Volver a la venta** and, fixed at the bottom, **Confirmar cobro** with the reason it is disabled right above it. With branches on, its title is «Cobrar en Miraflores».
+- **After a sale:** «Venta #1042 cobrada», the change, **Nueva venta**, [**Imprimir o compartir**](#ticket-in-the-app) and **Ver pedido**. A voucher adds one line («Boleta emitida.»).
+- **Register closed:** the opening form takes the place of the catalog, and a sale already on screen is kept under it.
+- **Configured on the web:** the app has no screen for payment methods or invoicing, so it says where they are («Configúralos en la web, en Medios de cobro.», or «Pídeselo a quien administra la tienda.» to a seller) instead of offering a button.
+- **Cards** are offered in «Venta en tienda» only; «Nueva venta» in the app keeps its own list.
+- **Leaving:** back, the gesture and tapping a notice ask «¿Descartar esta venta?» while the sale has products. With a charge unanswered they ask the unconfirmed-charge question, «La revisaremos cuando vuelvas a Venta en tienda.».
+- **Background:** the sale stays as it was. On returning, the register, the payment methods, the voucher choices and the units on screen are read again.
+- **Never queued:** a sale, an opening, an expense or a closing is never kept to be sent later, unlike «Nueva venta». Reason: the goods or the cash leave at once, so the register and the stock must answer then.
+
+### Scanning with the camera
+
+The scan button opens the camera over the sale and is the only way to it. It is disabled while the register is not open, the branch is unknown, **Cobrar** is waiting or an earlier code is still being looked up. **Listo** and back return to the sale with what was added.
+
+| Aspect | Rule |
+| --- | --- |
+| What adds | The variant whose SKU is exactly the code read, ignoring case and surrounding spaces; a partial match never adds. The QR of a label Yoyos prints also adds its variant. The sizes sheet does not open |
+| Codes read | Common barcodes and QR. UPC-A and EAN-13 are one number with or without a leading zero, so the other form is looked up only when the one read has no product |
+| In the frame | A code counts when its center is inside the frame on screen (an iPhone does not report where a Code 39 is, so it counts anywhere). Two different codes read at the same moment add neither and show «Apunta a un solo código.»; when the phone reads only one of two labels in view, that one is added |
+| First read of a product in a sale | Adds one unit, also when tapping had already added it |
+| Same code still in view | Still seen more than 2.5 s after its read (adjustable), it asks «¿Cuántas unidades?»; if the phone misses it for more than 1 s it may ask a little earlier |
+| The same product read again | Shown again after more than about 1 s out of view (adjustable), and also after closing and opening the camera, it never adds by itself: it asks the same question. A second unit passed less than about 1 s after the first is not noticed. The product is the variant, so its SKU and its label's QR are the same one. A new sale starts clean; a sale recovered after the app was closed does not remember what the camera read |
+| «¿Cuántas unidades?» | The phone vibrates and a sheet shows the product, size and color, price and the quantity in the sale, 0 when its line was removed. **Confirmar** sets that quantity, and 0 leaves the product out; **Cancelar**, back or a tap outside keep it as it was. Stock and limits work as in the sale's lines |
+| While it asks | The camera adds nothing and what it sees is ignored; reads made before still count. A label that never left the view does not ask again when the sheet closes, however long the phone missed it while the sheet was open; afterwards it asks again only if the phone misses it for more than 2.5 s |
+| Confirming a read | The phone vibrates and a card shows the product, size and color, price and quantity with **−** and **+**; **−** at one unit removes it. No sound |
+| A read that adds nothing | A different vibration and the reason: unknown code, deactivated, sold out, order limit reached or failed lookup. Nothing is kept to look up later, and its code does not ask the question when it stays; read again after that time out of view, it is looked up again |
+| Several in a row | Each counts, in order, also while the previous one is looked up. **Cobrar** waits for all of them; after the camera is closed, one that adds nothing is said by the sale and **Cobrar** does not open. That includes a product read again, which changes nothing and says «Revisa la cantidad de {{name}}.» |
+| Camera permission | Asked only on tapping the scan button. Denied, **Permitir cámara** asks again; denied for good, **Abrir ajustes** opens the phone's settings. A camera that does not start offers **Reintentar**. The sale is intact in every case |
+
+A read adds at most the first unit of a product, and more are chosen with the question or with **+**. Reason: the phone's detector can stop reporting a label that does not move (gaps of up to 4.4 s were measured on an Android emulator), so it cannot be told apart from a label shown again (rejected: counting it again after 2.5 s out of view, which charged units nobody passed; and leaving repeats to **+** alone, which does nothing when the label is shown again).
+
+### A charge in the app
+
+The charge behaves as [When a charge fails](#when-a-charge-fails) says. The app adds what a phone needs, because the system can close it at any moment.
+
+- **Kept on the phone:** before a charge is sent, the phone stores it (products, customer, seller, payments, amount received and voucher data), protected, for that person in that business. If it cannot, «No pudimos preparar el cobro en este teléfono. Inténtalo de nuevo.» and nothing is sent. Reason: otherwise a customer could be charged twice and the stock taken twice. Without connection nothing is kept or sent.
+- **One in flight:** only one charge is kept. Charging another sale first looks for the kept one; if it was recorded, «La venta anterior sí se registró: #1041.», and if it cannot be read, the new one is not sent.
+- **Verification:** an unanswered charge is read by its order id for 10 s after the sending ends (longer than on the web, so a request cut by its time limit is still looked for), starting over when the app returns from the background. Only «not found» means not recorded; otherwise **Verificar de nuevo**.
+- **On returning:** while a charge is kept, Inicio says «Tienes un cobro por revisar.» under «Venta en tienda». Opening it verifies before anything is sold: recorded, its voucher is requested if it had not ended and the charged sale appears with its change; not recorded, the charge comes back as it was, to confirm again or discard.
+- **When it ends:** what was kept is deleted when the sale is recorded and its voucher request ended (issued, failed or unknown), when Yoyos refuses the charge (the sale stays on screen with the same ids), or when the seller discards a sale that was not recorded. Discarding reads the sale once more first: recorded, it is shown as charged; unreadable, it stays to be reviewed. Signing out keeps it, and another account does not see it. The app never charges it by itself.
+- **Voucher:** one request, and core previews and issues it. Reason: after the app is closed the web's preview is lost, and repeating with the same id must answer the same document. A lost answer is repeated once. A voucher that failed or is unknown is resolved on the web, from the order («Emítela desde la web, en el pedido.»).
+
+### Ticket in the app
+
+The same [80 mm ticket](#ticket), drawn by core each time, on the charged sale and on the [order detail](orders.md#mobile-order-detail) of an in-store sale, wherever it was charged and also with the feature off.
+
+- **Imprimir o compartir** opens a small sheet: **Imprimir** opens the phone's print screen and **Compartir** its share sheet with the PDF «ticket-1042.pdf». Reason: phones do not all offer both in one place. There is no direct connection to ticket printers, and Yoyos does not choose the recipient.
+- While it says «Preparando ticket…», leaving, **Nueva venta** or sending the app to the background cancels it, so nothing opens over the next sale.
+- Yoyos never says «impreso» or «enviado», because it cannot know.
+- No connection, or no answer within 15 s: «No se pudo preparar el ticket. Revisa tu conexión e inténtalo de nuevo.». A ticket with a voucher while invoicing is off says so and does not invite to try again.
+- The file stays private to the app until the next ticket or the next start, because the print screen or the receiving app may still be reading it.
+
+### «Caja» in the app
+
+All of the web's [«Caja»](#caja), with the same refusals. Opened from Inicio it offers **Cambiar** when the person has several branches; opened from a sale it shows that sale's branch and cannot change it, so a sale never moves to another register unseen. **Cerrar caja** is a full screen, so a stray touch cannot close it. **Turnos anteriores** loads 20 more with **Cargar más**. **Registrar gasto** and **Cerrar caja** ask «¿Descartar cambios?» before losing something typed.
+
+### Installed mobile apps
+
+Versions without these screens show neither «Venta en tienda» nor «Caja»; the business sells on the web. So that they keep parsing what core sends:
 
 - An in-store sale reaches them as a `manual` order; in stock movements it goes out as `in_store`, which they show as «Venta».
+- The order says it was sold in store only to a client that asks for it (header `x-order-in-store`), because their order schema is strict. The app uses the mark to offer the ticket.
 - A card payment goes out as a `digital_wallet` payment without provider; where the app reads method names it shows «Tarjeta».
-- Their method list leaves cards out (only the web asks with `?include=card`), because an installed app rejects the whole list if it holds a type it does not know and then cannot record any payment. A business whose only method is a card looks to them like one with no methods.
+- The method list leaves cards out unless asked with `?include=card` (the web and the app's in-store sale), because an installed app rejects the whole list if it holds a type it does not know and then cannot record any payment. A business whose only method is a card looks to them like one with no methods.
+
+### Accepted limits
+
+- A sale not charged, or one whose charge was refused, is lost if the person or the phone closes the app.
+- Only one charge in flight is kept and verified.
+- A person who loses the role or the feature keeps a pending charge unverified on the phone until the access returns.
+- A sale that core records after the whole verification, or after the read before discarding, is seen only in the list of orders.
+- An expense or a closing cut by closing the app is not remembered: «Caja» shows the register as it is, and the list is checked before recording the expense again.
+- A failed or unknown voucher is resolved only on the web.
 
 ## Design
 
 - **A sale is an `Order` with `registerShiftId` and `cashierId`**, both or neither; `sellerId` keeps who sold. The origin `in_store` is derived from having a shift, so there is no origin column.
 - **The open shift's summary is computed on each read** from its orders, payments and expenses, so payments and voids need nothing extra. **A closed one is stored whole**, as one versioned JSON snapshot.
 - **Sale against closing:** a charge, an expense and a void take the shift's row shared, and closing takes it alone, then reads sales and expenses. The shift is always the first lock. Payments and voids of an order do not wait for a closing: what commits before it reads is in the summary.
-- **Idempotency:** the browser creates the ids of the shift, the expense and the order before the first attempt; no separate idempotency table exists.
+- **Idempotency:** the browser or the app creates the ids of the shift, the expense and the order before the first attempt; no separate idempotency table exists.
 - **The charge** reuses the order creation with immediate delivery, comparing the total inside its transaction, so the prices compared are the ones recorded.
 - **Isolation:** the three register tables are tenant data under [RLS](rls-with-prisma.md), with composite foreign keys that include `companyId`.
 
-Logs: `in_store_sale_charged`, `in_store_sale_refused`, `register_opened`, `register_closed`, `register_close_refused`, `register_expense_recorded`, `register_expense_voided`, `stored_shift_invalid` and `order_ticket_failed`. Amounts, differences, motives, names, buyer data and scanned codes are never logged.
+The app uses the same core use cases through Bearer-session `/api` routes (`/api/in-store-sales`, `/api/cash-register`, `/api/orders/:id/ticket`).
+
+Logs: `in_store_sale_charged`, `in_store_sale_refused` and `register_closed` say whether they came from the web or the app (`surface`), which the order does not store. `in_store_sale_charged`, `in_store_sale_refused`, `in_store_voucher_refused`, `register_opened`, `register_closed`, `register_close_refused`, `register_expense_recorded`, `register_expense_voided`, `stored_shift_invalid` and `order_ticket_failed`. Amounts, differences, motives, names, buyer data and scanned codes are never logged.
 
 ## Not offered
 
-Several registers in one branch, counting by denomination, accounting, mobile screens, discounts, seller codes, commissions, sale by weight, tables or kitchen, card terminals (a card payment is only a record), printing without a dialog, offline sale, returns and exchanges, reading the Yoyos label QR with the scanner, cash of other orders in the shift, adding cash during a shift, printing or exporting the shift summary, closing notes, notices of open shifts, automatic closing and register tools for AI assistants. Each needs the founder's request.
+Several registers in one branch, counting by denomination, accounting, discounts, seller codes, commissions, sale by weight, tables or kitchen, card terminals (a card payment is only a record), printing without a dialog, offline sale, returns and exchanges, reading the Yoyos label QR with a reader on the web, cash of other orders in the shift, adding cash during a shift, printing or exporting the shift summary, closing notes, notices of open shifts, automatic closing and register tools for AI assistants. In the app also: direct connection to Bluetooth ticket printers, special support for Bluetooth readers, flashlight and sounds when scanning, the A4 of a voucher, seeing or issuing vouchers from an order, and configuring payment methods or invoicing. Each needs the founder's request.

@@ -23,7 +23,7 @@ import type { MatchConfidence, VariantQrCode } from "@core/src/features/products
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { readStockByWarehouse, readVariantHoldings } from "@core/src/features/products/infrastructure/stock-by-warehouse-read";
 import { readSaleCatalog, readSaleCategories } from "@core/src/features/products/infrastructure/sale-catalog";
-import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantPricing, searchPickerCatalog, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
+import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantByScannedCode, findVariantPricing, searchPickerCatalog, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { brightenDimPhoto } from "@core/src/features/products/infrastructure/product-matching/dim-photo";
@@ -310,6 +310,7 @@ export const products = {
   listSaleCategories: async () => map(await readSaleCategories(), (categories) => [...categories].sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" }))),
   /** The variant of a scanned code; `null` when no variant has it. */
   findVariantByCode,
+  findVariantByScannedCode,
   readStockByWarehouse,
   readVariantHoldings,
   listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0], scope: StockScope) =>

@@ -8,7 +8,7 @@ import { PageHeader } from "@core/app/components/ui/page-header";
 import { Pagination, PaginationContent, PaginationItem, PaginationLink } from "@core/app/components/ui/pagination";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { differenceText, momentOf, money } from "@core/src/features/cash-register/presentation/register-format";
-import type { ShiftListJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { ShiftListJson } from "@shared/contracts/cash-register";
 import { personNameText } from "@core/src/features/users/client-composition";
 
 type Row = ShiftListJson["shifts"][number];

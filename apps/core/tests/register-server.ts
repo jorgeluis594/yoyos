@@ -1,5 +1,6 @@
 import { vi } from "vitest";
-import type { CashRegisterAction, CashRegisterErrorJson, ClosedShiftJson, OpenShiftJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { CashRegisterAction, CashRegisterErrorJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { ClosedShiftJson, OpenShiftJson, RegisterStateJson } from "@shared/contracts/cash-register";
 
 type Save<T> = Readonly<{ kind: "ok"; body: T }> | Readonly<{ kind: "refused"; error: CashRegisterErrorJson }> | Readonly<{ kind: "in_doubt" }>
   | Readonly<{ kind: "refused_access"; reason: "signed_out" }>;

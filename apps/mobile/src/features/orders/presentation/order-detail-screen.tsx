@@ -58,7 +58,8 @@ import { variantLabel, type PickerPlace } from "@mobile/features/orders/domain/v
 import { ReviewPoints } from "@mobile/features/orders/presentation/review-points";
 import { ActionMenu, type ActionMenuAction } from "@mobile/components/ui/action-menu";
 import { DetailCard } from "@mobile/features/orders/presentation/order-detail-card";
-import { detailBarAction, linkButtons, linkMenuActions, nextStep, type LinkButton } from "@mobile/features/orders/presentation/order-detail-bar";
+import { detailBarAction, documentButton, linkButtons, linkMenuActions, nextStep, type LinkButton, type OrderDocument } from "@mobile/features/orders/presentation/order-detail-bar";
+import { TicketAction, type TicketParts } from "@mobile/features/tickets/ui-composition";
 import { OrderDetailBottomBar } from "@mobile/features/orders/presentation/order-detail-bottom-bar";
 import { OrderDetailCustomerCard } from "@mobile/features/orders/presentation/order-detail-customer-card";
 import { OrderDetailDeliveryCard } from "@mobile/features/orders/presentation/order-detail-delivery-card";
@@ -685,12 +686,13 @@ function OrderDetail() {
   const marks = reviewShown ? doubtsByItem(reviewShown) : new Map<string, never[]>();
   const counts = reviewShown ? countsText(reviewShown.status, t) : null;
   const reasonContext = { t, money: (amount: number) => money(amount, order.total.currency, locale) };
-  // The label goes first when it can be printed (a batch in progress included); the link otherwise.
+  // An in-store sale has its ticket first, also cancelled; otherwise the label when it can be printed (a batch in progress included).
   const canPrint = !order.cancelled && order.delivery !== null && order.delivery.method !== "store";
   const linkReady = !order.cancelled && checkoutLink.kind === "ready";
   const canSend = checkoutLink.kind === "ready" && checkoutLink.sendUrl !== null && !!order.buyerContact?.phone;
-  const shown = order.cancelled ? (canPrint ? ["print" as const] : []) : linkButtons(canPrint, canSend);
-  const pressLink = (button: LinkButton) => { if (button === "print") { if (print.active) print.show(); else print.open([{ id: order.id, number: order.number }]); } else requestLink(button); };
+  const orderDocument: OrderDocument = order.inStore ? "ticket" : canPrint ? "label" : null;
+  const shown = order.cancelled ? (orderDocument ? [documentButton(orderDocument)] : []) : linkButtons(orderDocument, canSend);
+  const pressLink = (button: LinkButton) => { if (button === "print") { if (print.active) print.show(); else print.open([{ id: order.id, number: order.number }]); } else if (button !== "ticket") requestLink(button); };
   const menu: ActionMenuAction[] = [
     ...(linkReady && !itemsDraft ? linkMenuActions(shown).map(action => ({ id: action, icon: menuIcons[action], label: t(action === "copy" ? "copyCheckoutLink" : action === "share" ? "shareCheckoutLink" : "openCheckoutLink"), onSelect: () => requestLink(action) })) : []),
     { id: "internal", icon: menuIcons.internal, label: t("detailInternal"), onSelect: () => { if (internalOpen) scroll.current?.scrollToEnd({ animated: true }); else { internalToShow.current = true; setInternalOpen(true); } } },
@@ -712,6 +714,13 @@ function OrderDetail() {
   const additionStatus = doubtBlock ?? (failure ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{failureText()}</ThemedText> : null);
   const itemsDone = !itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
     ? t(`itemsEdit.${itemsNotice}`, { total: savedTotal }) : null;
+  const linkActions = (ticket: TicketParts | null) => <OrderLinkActions link={order.cancelled ? null : checkoutLink} buttons={shown} ticket={ticket}
+    printLabel={print.active ? t("dispatchViewBatch") : t("orderDetail.print")}
+    sendLabel={order.buyerContact?.phone ? t('sendLinkLabel', { phone: formatPhone(order.buyerContact.phone) }) : null}
+    disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} review={needsReview ? { counts } : null}
+    copied={copied} copyFailedUrl={copyFailed && checkoutLink.kind === "ready" ? checkoutLink.url : null} sendFailed={sendFailed} meanwhile={meanwhile}
+    onPress={pressLink} onRetry={() => { setLinkResult(null); setLinkRefresh(count => count + 1); }}
+    onAppearance={canConfigure ? () => router.push("/settings/appearance?focus=catalog") : undefined} />;
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
     <View style={styles.container}>
       <View style={styles.header}>
@@ -724,13 +733,7 @@ function OrderDetail() {
       </View>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <OrderDetailSummary order={order} locale={locale} format={format} confirmation={confirmation}
-          actions={<OrderLinkActions link={order.cancelled ? null : checkoutLink} buttons={shown}
-            printLabel={print.active ? t("dispatchViewBatch") : t("orderDetail.print")}
-            sendLabel={order.buyerContact?.phone ? t('sendLinkLabel', { phone: formatPhone(order.buyerContact.phone) }) : null}
-            disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} review={needsReview ? { counts } : null}
-            copied={copied} copyFailedUrl={copyFailed && checkoutLink.kind === "ready" ? checkoutLink.url : null} sendFailed={sendFailed} meanwhile={meanwhile}
-            onPress={pressLink} onRetry={() => { setLinkResult(null); setLinkRefresh(count => count + 1); }}
-            onAppearance={canConfigure ? () => router.push("/settings/appearance?focus=catalog") : undefined} />} />
+          actions={order.inStore ? <TicketAction orderId={order.id}>{linkActions}</TicketAction> : linkActions(null)} />
         {order.cancelled ? <ThemedText accessibilityRole="alert">{t("orderCancellation.cancelled")}</ThemedText> : null}
         {cancellationBusy ? <ThemedText accessibilityRole="alert">{t(cancellation.kind === "verifying" ? "orderCancellation.verifying" : "orderCancellation.submitting")}</ThemedText> : null}
         {cancellation.kind === "failed" ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(`orderCancellation.${cancellation.error.code}`, { defaultValue: t("orderCancellation.failed") })}</ThemedText> : null}

@@ -24,11 +24,11 @@ Code: `apps/core/src/features/invoicing` (profile, series, sale documents, tax s
 
 ## Scope
 
-In: the fiscal profile per company (Peru only); at most one boleta or factura and at most one nota de venta per order from the core web order view; buyer data typed per tax document and prefilled from the order's billing data; Yoyos's own PDF printed at once; background delivery to the provider with a visible state and XML; the structured logs of every failure; the founder's [alert of a failed boleta or factura and the commands to list and check it](#failed-documents-alerts-and-commands); the nota de venta with its own series and PDF; the save confirmation of an order with a document; company isolation.
+In: the fiscal profile per company (Peru only); at most one boleta or factura and at most one nota de venta per order from the core web order view or when charging an [in-store sale](cash-register.md#charging); buyer data typed per tax document and prefilled from the order's billing data; Yoyos's own PDF printed at once; background delivery to the provider with a visible state and XML; the structured logs of every failure; the founder's [alert of a failed boleta or factura and the commands to list and check it](#failed-documents-alerts-and-commands); the nota de venta with its own series and PDF; the save confirmation of an order with a document; company isolation.
 
 Out, each with its trigger to revisit:
 
-- **Any issuing, viewing or downloading on mobile.** Trigger: sellers asking to issue from the phone. A seller on the phone uses the web in the phone's browser; the header button and the dialog work at phone width.
+- **Issuing from a saved order, viewing or downloading the A4 on mobile.** The app issues only the voucher of an in-store sale when charging it, and that voucher leaves the phone on its [ticket](cash-register.md#ticket-in-the-app). Trigger: sellers asking for the rest. A seller on the phone uses the web in the phone's browser; the header button and the dialog work at phone width.
 - **Issuing a replacement through Yoyos after a rejection** (see «A rejected document»), **automatic issue when the order is paid, redrawing documents issued before the own PDF, storing PDFs.**
 - **Voiding or editing a nota de venta.** A mistaken one stays on the order until voiding exists (trigger: voiding scheduled, with the credit notes of tax documents); like every document it is voided and issued again, never edited.
 - **Converting a nota de venta into a boleta or factura** (copying its buyer or content), **a list of documents or reports of notas de venta, more than one nota de venta series per company, an 80 mm format outside the [in-store sale ticket](cash-register.md#ticket), sending the PDF from Yoyos.**
@@ -293,11 +293,11 @@ Changing the products or the delivery of an order that already has a document do
 
 Cancelling is allowed and does not void the tax document (nor the nota de venta): its number stays in the header line, it keeps being sent, and **Imprimir comprobante** and **Descargar XML** keep working on the cancelled order. The cancel confirmation uses one text for every state except «Rechazada», because the document exists in Yoyos and will be sent whatever its state: web «Este pedido tiene la boleta B001-124. Cancelarlo no la anula. Escríbenos si necesitas anularla.»; mobile, which has no type or number, «Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla.». A «Rechazada» document adds no line, and neither does a nota de venta. A cancelled order gets no new document of any kind. Payments are their own process: approving, rejecting or voiding one never touches the tax document, even if the order stops being covered.
 
-**Mobile** reads `taxSubmissionLock: { status } | null` from the order aggregate it already loads, only to add the cancel line. Mobile does not call invoicing and does not issue tax documents. **Checkout** never sees the tax document.
+**Mobile** reads `taxSubmissionLock: { status } | null` from the order aggregate it already loads, only to add the cancel line. From a saved order, mobile neither calls invoicing nor issues documents; only its [in-store sale](cash-register.md#a-charge-in-the-app) issues a voucher. **Checkout** never sees the tax document.
 
 ## Order view
 
-The [in-store sale](cash-register.md#charging) also issues: the voucher chosen before charging is checked with the same rules before the sale is recorded, issued right after through these same routes, and printed as an 80 mm ticket.
+The [in-store sale](cash-register.md#charging) also issues: the voucher chosen before charging is checked with the same rules before the sale is recorded, issued right after and printed as an 80 mm ticket. The web issues it through these same routes; the app sends [one request](cash-register.md#a-charge-in-the-app) in which core previews and issues, and prints or shares the ticket from the phone.
 
 Issuing prints at once: when the dialog's issue answers, the view downloads Yoyos's PDF, and **Imprimir comprobante** prints it again later, in every state. The only server point that decides which PDF is served is `download-sale-document-file.ts`.
 

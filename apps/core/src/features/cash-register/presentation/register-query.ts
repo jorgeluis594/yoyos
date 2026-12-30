@@ -2,8 +2,8 @@ import type { z } from "zod";
 import { localizedPath } from "@core/app/locale";
 import { refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { jsonBody, requestJson, RequestError } from "@core/app/lib/request";
-import { cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema, registerStateSchema, type CashRegisterAction,
-  type CashRegisterErrorJson } from "@core/src/features/cash-register/presentation/schemas";
+import { cashRegisterErrorSchema, type CashRegisterAction, type CashRegisterErrorJson } from "@core/src/features/cash-register/presentation/schemas";
+import { closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema, registerStateSchema } from "@shared/contracts/cash-register";
 
 /** The data route under the page's own locale: without the prefix, the access guard redirects and the browser repeats a POST as a GET. */
 const dataPath = (query = "") => localizedPath(window.location.pathname, `/cash-register/data${query}`);

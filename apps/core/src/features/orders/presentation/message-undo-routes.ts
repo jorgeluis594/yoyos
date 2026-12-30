@@ -17,6 +17,7 @@ import { toOrderReviewJson, undoRefusalJson } from "@core/src/features/orders/pr
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { readsChatPendings } from "@core/src/shared/presentation/reads-chat-pendings";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
+import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
 
 export type MessageUndoRoutesDependencies = Readonly<{
   undo: (input: UndoMessageInput, access: OrderAccess) => Promise<Result<UndoneMessage, UndoMessageError>>;
@@ -39,7 +40,7 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
     if (!undone.success) return undoFailure(response, input, undone.error, readsDiscounts(request));
     const review = await deps.loadReview({ orderId: input.orderId }, access);
     if (!review.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Order review unavailable");
-    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(undone.data.order.id, response) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
+    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), place: await requestOrderPlace(undone.data.order.id, response) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
     if (!body.success) {
       log.error({ event: "order_message_undo_response_invalid", errorCode: "INVALID_STORED_DATA" }, "order_message_undo_response_invalid");
       return apiError(response, 500, "INTERNAL_ERROR", "Internal error");

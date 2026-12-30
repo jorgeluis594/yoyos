@@ -14,7 +14,7 @@ import { ExpenseDialog, VoidExpenseDialog } from "@core/src/features/cash-regist
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
 import { momentOf, money, timeOf, dayOf } from "@core/src/features/cash-register/presentation/register-format";
 import { registerQuery, registerRefusal } from "@core/src/features/cash-register/presentation/register-query";
-import type { ClosedShiftJson, ExpenseJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { ClosedShiftJson, ExpenseJson, RegisterStateJson } from "@shared/contracts/cash-register";
 import { ShiftSummaryView } from "@core/src/features/cash-register/presentation/shift-summary";
 import { personNameText } from "@core/src/features/users/client-composition";
 

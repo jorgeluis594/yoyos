@@ -20,6 +20,10 @@ import { translations as paymentReaderTranslations } from '@mobile/features/paym
 import { translations as branchTranslations } from '@mobile/features/branches/presentation/translations';
 import { translations as printTranslations } from '@mobile/features/printing/presentation/translations';
 import { translations as appUpdateTranslations } from '@mobile/features/app-updates/presentation/translations';
+import { translations as cashRegisterTranslations } from '@mobile/features/cash-register/presentation/translations';
+import { translations as inStoreSaleTranslations } from '@mobile/features/in-store-sales/presentation/translations';
+import { translations as inStoreScanTranslations } from '@mobile/features/in-store-sales/presentation/scan-translations';
+import { translations as ticketTranslations } from '@mobile/features/tickets/presentation/translations';
 
 const i18n = createInstance();
 export const languageForLocale = (locale: string) => locale.toLowerCase().startsWith('pt') ? 'pt-BR' : 'es';
@@ -45,6 +49,10 @@ const resources = {
     ...noticeTranslations.es,
     ...paymentReaderTranslations.es,
     ...appUpdateTranslations.es,
+    ...cashRegisterTranslations.es,
+    ...inStoreSaleTranslations.es,
+    ...inStoreScanTranslations.es,
+    ...ticketTranslations.es,
   } },
   'pt-BR': { translation: {
     ...commonTranslations['pt-BR'],
@@ -66,6 +74,10 @@ const resources = {
     ...noticeTranslations['pt-BR'],
     ...paymentReaderTranslations['pt-BR'],
     ...appUpdateTranslations['pt-BR'],
+    ...cashRegisterTranslations['pt-BR'],
+    ...inStoreSaleTranslations['pt-BR'],
+    ...inStoreScanTranslations['pt-BR'],
+    ...ticketTranslations['pt-BR'],
   } },
 } as const;
 

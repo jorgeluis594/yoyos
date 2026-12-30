@@ -11,8 +11,7 @@ import { inStoreSalesFeature } from "@core/src/features/business-features/domain
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { cashRegister } from "@core/src/features/cash-register/composition";
-import { shiftsPageSize } from "@core/src/features/cash-register/application/read-shifts";
-import { shiftListSchema } from "@core/src/features/cash-register/presentation/schemas";
+import { shiftListJson } from "@core/src/features/cash-register/presentation/register-json";
 import { ShiftsList } from "@core/src/features/cash-register/presentation/shifts-list";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
@@ -32,10 +31,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const listed = await cashRegister.listShifts({ page: Number(asked), branchId: branch as BranchId | null },
     { companyId: company.id as CompanyId, userId: user.id as UserId, permissions, features });
   if (!listed.success) throw new Response("Unable to load the shifts", { status: 503 });
-  const { shifts, page, total } = listed.data;
+  const { shifts, page } = listed.data;
   if (shifts.length === 0 && page > 1) throw redirect(branch ? `${base}?branch=${branch}` : base);
-  const list = shiftListSchema.parse(JSON.parse(JSON.stringify({ page, total, pageSize: shiftsPageSize,
-    shifts: shifts.map(({ id, branch: of, openedAt, openedByName, closedAt, closedByName, soldAmount, difference }) => ({ id, branch: of, openedAt, openedByName, closedAt, closedByName, soldAmount, difference })) })));
+  const list = shiftListJson(listed.data);
   return { list, base, registerHref: companyPath(url.pathname, company.country, "/cash-register"), branches: options, branch };
 }
 

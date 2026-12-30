@@ -9,6 +9,12 @@ export function isCurrency(value: unknown): value is Currency {
   return typeof value === "string" && currencies.some((currency) => currency === value);
 }
 
+/** The bills in use of each currency, from the smallest one worth offering. */
+export const bills: Readonly<Record<Currency, readonly number[]>> = {
+  PEN: [10, 20, 50, 100, 200], USD: [5, 10, 20, 50, 100], BRL: [5, 10, 20, 50, 100, 200],
+  COP: [5_000, 10_000, 20_000, 50_000, 100_000], ARS: [1_000, 2_000, 10_000, 20_000], CLP: [1_000, 2_000, 5_000, 10_000, 20_000],
+};
+
 export type Money = {
   readonly amount: number;
   readonly currency: Currency;

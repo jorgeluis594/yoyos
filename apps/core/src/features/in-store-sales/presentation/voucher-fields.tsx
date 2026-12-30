@@ -12,7 +12,7 @@ import type { BuyerIssue } from "@core/src/features/invoicing/domain/invoicing-c
 import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
 import { cn } from "@core/app/lib/utils";
 import { choiceClass } from "@core/src/features/in-store-sales/presentation/choice-class";
-import { offeredKinds, type BusinessFields, type ConsumerFields, type VoucherKind } from "@core/src/features/in-store-sales/presentation/voucher-state";
+import { offeredKinds, type BusinessFields, type ConsumerFields, type VoucherKind } from "@shared/in-store-voucher";
 
 const documentTypes = ["national_id", "foreign_id", "passport"] as const satisfies readonly BuyerDocumentType[];
 

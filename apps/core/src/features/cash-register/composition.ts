@@ -120,7 +120,7 @@ export const cashRegister = {
       log.info({ event: "register_expense_voided", companyId: access.companyId, userId: access.userId, shiftId: voided.data.shiftId, expenseId: input.expenseId }, "register_expense_voided");
     return voided;
   },
-  closeRegister: async (input: CloseRegisterInput, access: CloseRegisterAccess & RegisterActor) => {
+  closeRegister: async (input: CloseRegisterInput, access: CloseRegisterAccess & RegisterActor, surface: "web" | "app" = "web") => {
     const started = performance.now();
     let stored = false;
     const closed = await closeRegister(input, companyOf(access), { ...summary, transaction: <T,>(work: () => Promise<Result<T, CloseRegisterError>>) => transaction(work), lockShift, clock, mayUseShiftBranch: mayUseShiftBranch(access),
@@ -129,7 +129,7 @@ export const cashRegister = {
         stored = saved.success;
         return saved;
       } });
-    const fields = { companyId: access.companyId, userId: access.userId, shiftId: input.shiftId };
+    const fields = { companyId: access.companyId, userId: access.userId, shiftId: input.shiftId, surface };
     if (!closed.success) log.info({ event: "register_close_refused", ...fields, errorCode: closed.error.code }, "register_close_refused");
     else if (stored) log.info({ event: "register_closed", ...fields, branchId: closed.data.branchId, salesCount: closed.data.summary.salesCount, balanced: closed.data.difference.amount === 0,
       durationMs: Math.round(performance.now() - started) }, "register_closed");

@@ -87,7 +87,7 @@ The stock is distributed, not added again, because the main warehouse still hold
 
 ## Choosing the branch of a sale
 
-- «Venta en tienda», «Caja» and «Nueva venta» on web, and «Nueva venta» on mobile, show «Sucursal: Miraflores», with **Cambiar** only when the person has several.
+- «Venta en tienda», «Caja» and «Nueva venta», on web and mobile, show «Sucursal: Miraflores», with **Cambiar** only when the person has several (the app's «Caja» names it in its title, and [cannot change it when opened from a sale](cash-register.md#caja-in-the-app)).
 - The choice is remembered on that device for that account (web: a cookie, so the page opens in it; app: secure storage) and is not kept on the server. An administrator starts in the main branch; a seller with several is asked once: «¿En qué sucursal estás?».
 - Products, stock and stock warnings are those of the branch's warehouse. Changing branch keeps the products of the sale and reads their stock again; it cannot be changed while a charge or a save is unanswered. In «Nueva venta» it also keeps the delivery, its day and its quotation, and choosing a delivery keeps the branch: delivery options are the whole business's ([Delivery](delivery.md)).
 - On mobile the remembered branch also decides [where order labels come out](dispatch-preparation.md#stores-printer).

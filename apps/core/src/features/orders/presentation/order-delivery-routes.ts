@@ -15,6 +15,7 @@ import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domai
 import { operationError, unexpected } from "@core/src/features/orders/presentation/order-api-errors";
 import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
+import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
 
 /** Authenticated: mounted after `requireApiCompany`, so every read and write runs in the session's company. */
 export const orderDeliveryRoutes = express.Router();
@@ -25,7 +26,7 @@ orderDeliveryRoutes.put("/:id/delivery", requireApiPermission("orders.sell"), as
   const parsed = changeOrderDeliveryRequestSchema.safeParse(request.body);
   if (!parsedId.success || !parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid delivery input");
   const context = { companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId };
-  const client = { discounts: readsDiscounts(request), dispatch: readsDispatch(request) };
+  const client = { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request) };
   try {
     const change = routeChangeOf(parsed.data);
     if (!change.success) return operationError(response, change.error);

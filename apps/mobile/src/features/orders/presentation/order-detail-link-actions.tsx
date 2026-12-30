@@ -1,8 +1,10 @@
+import { Fragment } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import type { LinkButton } from "@mobile/features/orders/presentation/order-detail-bar";
+import type { TicketParts } from "@mobile/features/tickets/ui-composition";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -20,8 +22,10 @@ const icons = {
 type Props = Readonly<{
   /** Null on a cancelled order: it offers no link. */
   link: CheckoutLinkState | null;
-  /** The pair to show; print shows alone while the link is not ready. */
+  /** The pair to show; the document shows alone while the link is not ready. */
   buttons: readonly LinkButton[];
+  /** What the `ticket` button draws. */
+  ticket: TicketParts | null;
   printLabel: string;
   sendLabel: string | null;
   /** Why the link actions are disabled now (unsaved product edits), or null. */
@@ -40,19 +44,21 @@ type Props = Readonly<{
 }>;
 
 /** The two main buttons of the order and what the link says around them: loading, the review first, copied, a failed copy or send, no store link, an error. */
-export function OrderLinkActions({ link, buttons, printLabel, sendLabel, disabledReason, review, copied, copyFailedUrl, sendFailed, meanwhile, onPress, onRetry, onAppearance }: Props) {
+export function OrderLinkActions({ link, buttons, ticket, printLabel, sendLabel, disabledReason, review, copied, copyFailedUrl, sendFailed, meanwhile, onPress, onRetry, onAppearance }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const ready = link?.kind === "ready";
-  const shown = ready ? buttons : buttons.filter(button => button === "print");
-  const label = (button: LinkButton) => button === "print" ? printLabel : button === "send" ? t("sendLink") : button === "copy" ? t("copyCheckoutLink") : t("shareCheckoutLink");
+  const shown = ready ? buttons : buttons.filter(button => button === "print" || button === "ticket");
+  const label = (button: Exclude<LinkButton, "ticket">) => button === "print" ? printLabel : button === "send" ? t("sendLink") : button === "copy" ? t("copyCheckoutLink") : t("shareCheckoutLink");
   return <View style={styles.block}>
     {shown.length > 0 ? <View style={styles.row}>
       {shown.map(button => <View key={button} style={styles.flex}>
-        <Button variant="outline" icon={icons[button]} disabled={button !== "print" && disabledReason !== null} accessibilityHint={button !== "print" ? disabledReason ?? undefined : undefined}
-          accessibilityLabel={button === "send" ? sendLabel ?? undefined : undefined} onPress={() => onPress(button)}>{label(button)}</Button>
+        {button === "ticket" ? <Fragment>{ticket?.button}</Fragment>
+          : <Button variant="outline" icon={icons[button]} disabled={button !== "print" && disabledReason !== null} accessibilityHint={button !== "print" ? disabledReason ?? undefined : undefined}
+            accessibilityLabel={button === "send" ? sendLabel ?? undefined : undefined} onPress={() => onPress(button)}>{label(button)}</Button>}
       </View>)}
     </View> : null}
+    {ticket?.message}
     {link?.kind === "loading" ? <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel={t("checkoutLoading")}>
       <ActivityIndicator color={theme.text} /><ThemedText type="small" themeColor="textSecondary">{t("checkoutLoading")}</ThemedText>
     </View> : null}

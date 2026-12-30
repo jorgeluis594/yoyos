@@ -106,6 +106,8 @@ Ningún dato se procesa solo en memoria («ephemerally»: No) y ninguno se usa p
 
 No se recoge: ubicación (el permiso de Android 11 o anterior solo busca impresoras Bluetooth), contactos del teléfono, audio, archivos, calendario, historial de navegación, registros de fallos ni diagnósticos de la app, datos de salud.
 
+El escáner de códigos de la cámara usa ML Kit de Google, que [envía a Google datos del equipo, de la app y de rendimiento para diagnóstico y analítica](https://developers.google.com/ml-kit/android-data-disclosure). Antes de publicar en Play un build con el escáner, este formulario y la política de privacidad deben declararlo.
+
 **Por qué «no comparte»**, según las excepciones de la propia página:
 
 | Quién recibe | Excepción |
@@ -201,7 +203,7 @@ El build de release falla si aparece uno fuera de esta lista (`apps/mobile/relea
 | `INTERNET` | — | Hablar con Yoyos, WhatsApp e impresoras en red |
 | `ACCESS_NETWORK_STATE` | — | Saber si hay conexión |
 | `ACCESS_WIFI_STATE` | — | Encontrar impresoras de rótulos en la red local |
-| `CAMERA` | — | Fotos de productos |
+| `CAMERA` | — | Fotos de productos y lectura de sus códigos al vender en tienda |
 | `READ_EXTERNAL_STORAGE` | 32 | Elegir fotos hasta Android 12 |
 | `WRITE_EXTERNAL_STORAGE` | 32 | Guardar las fotos elegidas y tomadas hasta Android 12 |
 | `POST_NOTIFICATIONS` | — | Avisos de chats y pedidos |

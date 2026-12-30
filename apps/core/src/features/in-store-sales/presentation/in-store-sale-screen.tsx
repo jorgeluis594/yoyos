@@ -21,19 +21,23 @@ import { cn } from "@core/app/lib/utils";
 import { SaleBranch, type SaleBranchChoice, type SaleBranchOption } from "@core/src/features/branches/client-composition";
 import { ChargeView } from "@core/src/features/in-store-sales/presentation/charge-view";
 import { ChargedView } from "@core/src/features/in-store-sales/presentation/charged-view";
-import { chargeReducer, checkRows, firstRows, initialCharge, isCashRow, newAttempt, rowsFor, typedAmount, type Attempt, type EditedRows, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { chargeReducer, initialCharge, newAttempt, type Attempt, type Sent } from "@shared/in-store-charge";
+import { checkRows, firstRows, isCashRow, rowsFor, typedAmount, type EditedRows, type PaymentRow, type SaleMethodsState } from "@shared/in-store-payment-rows";
 import { chargeFailure, chargeMutation, codeQuery, lineStockQuery, saleVerificationQuery, staleCatalog, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { issueVoucher } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { VoucherFields } from "@core/src/features/in-store-sales/presentation/voucher-fields";
-import { prefilled, rememberedVoucherKind, rememberVoucherKind, untouchedVoucher, voucherKindOf, voucherRequestOf } from "@core/src/features/in-store-sales/presentation/voucher-state";
+import { prefilled, untouchedVoucher, voucherKindOf, voucherRequestOf } from "@shared/in-store-voucher";
+import { rememberedVoucherKind, rememberVoucherKind } from "@core/src/features/in-store-sales/presentation/voucher-state";
 import { ProductOptions, type OpenProduct } from "@core/src/features/in-store-sales/presentation/product-options";
 import { SaleCatalog } from "@core/src/features/in-store-sales/presentation/sale-catalog";
 import { SalePanel } from "@core/src/features/in-store-sales/presentation/sale-panel";
 import { RegisterLink, SaleSearch, SaleTopBar, SellerSelect } from "@core/src/features/in-store-sales/presentation/sale-top-bar";
-import { limitReached, saleReducer, totalOf, unitsOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
-import type { ChargedSaleJson, ChargeErrorJson, CatalogProductJson, ChargeRequest, CodeMatchJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
-import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
+import { limitReached, saleReducer, totalOf, unitsOf, type SaleAction, type SaleLine } from "@shared/in-store-sale-lines";
+import type { ChargeRefusal, ChargedSale, CodeMatch, SaleProduct, SaleVariant } from "@shared/in-store-sale";
+import type { ChargeRequest } from "@shared/contracts/in-store-sales";
+import { useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
+import { createScanQueue } from "@shared/scan-queue";
 import { usePhone } from "@core/src/features/in-store-sales/presentation/use-phone";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
@@ -181,7 +185,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     // With no products left there is nothing to charge: a **Cobrar** still waiting for a scan is forgotten, and so are the payments.
     if (current.current.length === 0) { setChargeRequested(false); setEditedRows(null); }
   };
-  const addVariant = (variant: SaleVariantJson) => {
+  const addVariant = (variant: SaleVariant) => {
     setProduct(null);
     setAdded({ variantId: variant.variantId });
     // The first product of the next sale takes the last one's number and change away.
@@ -200,13 +204,13 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   };
   /** One code of the queue, which never rejects: a lookup that failed says why. */
   const lookUp = (code: string) => queryClient.fetchQuery(codeQuery(code, branchId)).then(({ match }) => ({ match }), (error: unknown) => ({ reason: refusalOf(error) }));
-  const found = (code: string, lookup: Readonly<{ match: CodeMatchJson } | { reason: AccessRefusal | null }>) => {
+  const found = (code: string, lookup: Readonly<{ match: CodeMatch } | { reason: AccessRefusal | null }>) => {
     if ("reason" in lookup) return addedNothing(lookup.reason ? t(accessRefusalKeys[lookup.reason]) : t("inStoreSale.scan.failed", { code }));
     if (!lookup.match) return addedNothing(t("inStoreSale.scan.unknownCode", { code }));
     if (lookup.match.status === "deactivated") return addedNothing(t("inStoreSale.scan.deactivated", { name: lookup.match.name }));
     add(lookup.match.variant);
   };
-  const add = (variant: SaleVariantJson) => {
+  const add = (variant: SaleVariant) => {
     const limit = limitReached(current.current, variant.variantId);
     if (limit === "lines") return addedNothing(t("inStoreSale.scan.maxLines", { name: variant.productName, max: maxOrderLines }));
     if (limit === "quantity") return addedNothing(t("inStoreSale.scan.maxQuantity", { name: variant.productName, max: maxOrderLineQuantity }));
@@ -239,7 +243,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     clearSaid();
     (queue.current ??= createScanQueue(lookUp, found, setPending))(code);
   };
-  const pick = (variant: SaleVariantJson) => {
+  const pick = (variant: SaleVariant) => {
     clearSaid();
     add(variant);
   };
@@ -276,7 +280,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     setIssues([]);
     ticket.reset();
     setBlockedScan(false);
-    dispatch({ type: "open", attempt: newAttempt() });
+    dispatch({ type: "open", attempt: newAttempt(() => crypto.randomUUID()) });
     setProduct(null);
     setSaleOpen(false);
     setChargeRequested(true);
@@ -295,7 +299,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   };
 
   /** The sale is recorded: its voucher is issued with the id created before charging, and then the ticket prints. */
-  const recorded = async (sale: ChargedSaleJson, attempt: Attempt, sent: Sent) => {
+  const recorded = async (sale: ChargedSale, attempt: Attempt, sent: Sent) => {
     dispatch({ type: "recorded", sale });
     // Where nothing was offered, nobody chose «Sin comprobante».
     if (sent.voucherOffered) rememberVoucherKind(sent.voucher.kind);
@@ -315,7 +319,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   };
 
   /** Nothing was recorded: what each refusal does to the sale and to the charge. */
-  const refused = (error: ChargeErrorJson) => {
+  const refused = (error: ChargeRefusal) => {
     dispatch({ type: "not_recorded" });
     const close = (said: string | null) => { closeCharge(); setNotice(said); };
     // The catalog showed older units or prices than the ones that refused the charge.
@@ -363,7 +367,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   };
 
   const verify = async (attempt: Attempt, sent: Sent) => {
-    let sale: ChargedSaleJson;
+    let sale: ChargedSale;
     try { ({ sale } = await queryClient.fetchQuery(saleVerificationQuery(attempt.orderId, sent.at))); }
     catch (error) {
       const reason = refusalOf(error);
@@ -402,7 +406,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     const sent: Sent = { total, change: check.change, at: sentAt, voucher: request.voucher, customerName: buyer?.name ?? "",
       voucherOffered: voucherOptions !== "unavailable" };
     dispatch({ type: "confirm", sent });
-    let sale: ChargedSaleJson;
+    let sale: ChargedSale;
     try { ({ sale } = await charging.mutateAsync(request)); }
     catch (error) {
       const failure = chargeFailure(error);
@@ -447,7 +451,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     } })}</div>;
 
   /** A product with one variant goes in with the tap; the others open their combinations, or close them with a second tap. */
-  const tapProduct = (tapped: CatalogProductJson, card: HTMLElement) => {
+  const tapProduct = (tapped: SaleProduct, card: HTMLElement) => {
     const [only, ...others] = tapped.variants;
     if (only && others.length === 0) return pick(only);
     setProduct((open) => open?.product.productId === tapped.productId ? null : { product: tapped, card });

@@ -5,7 +5,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm } from "@core/app/components/ui/description-list";
 import { differenceText, momentOf, money } from "@core/src/features/cash-register/presentation/register-format";
-import type { ExpenseJson, MoneyJson, ShiftSummaryJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { ExpenseJson, MoneyJson, ShiftSummaryJson } from "@shared/contracts/cash-register";
 import { personNameText } from "@core/src/features/users/client-composition";
 
 function Block({ title, children }: Readonly<{ title: string; children: ReactNode }>) {

@@ -41,6 +41,7 @@ const mockFindPrices = jest.fn();
 const mockCheckCancellation = jest.fn();
 let mockUserId = "seller";
 const mockPrint = { open: jest.fn(), active: false, show: jest.fn() };
+jest.mock("@mobile/features/tickets/composition", () => ({ tickets: { prepare: jest.fn(), print: jest.fn(), share: jest.fn() } }));
 jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
@@ -1980,4 +1981,21 @@ test("a deducted order says where its units left from, and one deducting where t
   mockOrder = waitingOrder({ place, stockDue: { kind: "deducting" } });
   const deducting = render(<OrderDetailScreen />);
   await deducting.findByText("Ya hay stock en el almacén Surco para este pedido; se descontará en menos de un minuto.");
+});
+
+test("an in-store order offers its ticket and the copy link", async () => {
+  mockOrder = { ...initialOrder, inStore: true };
+  const screen = render(<OrderDetailScreen />);
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Imprimir o compartir" })).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Imprimir o compartir" }));
+  expect(screen.getByRole("button", { name: "Imprimir" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Compartir" })).toBeTruthy();
+});
+
+test("a cancelled in-store order still offers its ticket, and no link", async () => {
+  mockOrder = { ...initialOrder, inStore: true, status: "cancelled", cancelled: true, cancelledAt: "2026-09-29T13:00:00.000Z" };
+  const screen = render(<OrderDetailScreen />);
+  expect(await screen.findByRole("button", { name: "Imprimir o compartir" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Copiar enlace" })).toBeNull();
 });

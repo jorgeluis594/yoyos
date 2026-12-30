@@ -11,7 +11,7 @@ import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/
 import { cashRegister } from "@core/src/features/cash-register/composition";
 import type { ExpenseId } from "@core/src/features/cash-register/domain/expense";
 import type { RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
-import { closedShiftResponseSchema, expenseResponseSchema, registerStateSchema } from "@core/src/features/cash-register/presentation/schemas";
+import { closedShiftResponseSchema, expenseResponseSchema, registerStateSchema } from "@shared/contracts/cash-register";
 import { createConfiguredOrder, orders } from "@core/src/features/orders/composition";
 import type { OrderId, PaymentId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
