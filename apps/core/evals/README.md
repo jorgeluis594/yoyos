@@ -82,7 +82,7 @@ retried up to three attempts, like the queue would.
 ## Cases
 
 `cases/*.ts` are TypeScript tables validated with Zod (`cases/schema.ts`) when loaded. Image cases are not written by hand: each
-manifest photo outside `catalog/` is one case, expected to be found (`match`; `label` also by the color of the QR variant), not
+manifest photo outside `catalog/` and `understanding/` is one case, expected to be found (`match`; `label` also by the color of the QR variant), not
 identified (`no_match`) or not a product (`not_product`), with its `scenario` as kind. `catalog/` photos are what the seller
 uploads: they are indexed and never used as queries, since they would match their own embedding; the first photo of each answer and the first worn photo are tagged `consistency`. End-to-end cases pick
 their photo from the manifest by product, folder and a hint (`photo({ folder: "customer", productKey: "polo-basico", hint: "worn" })`)
@@ -100,6 +100,15 @@ that field unscored (conversation steps always state the notice; `null` means si
 `cases/paraphrases.ts` holds Peruvian-chat rewrites of the message cases, generated once by
 `pnpm exec tsx evals/scripts/generate-paraphrases.ts` with the judge model, reviewed by hand and committed. Evals never regenerate them,
 so runs stay comparable. Conversations are not paraphrased. Prompt injection cases are not paraphrased.
+
+### Photo understanding cases
+
+`cases/photo-understanding.ts` (tag `photo-understanding`) checks that a chat photo is understood before its text. Its cases run
+in a second synthetic company, `variants` (`variantsCatalog` in `fixtures/catalog.ts`), which sells models both as one product
+with options and as one product per value; the committed catalog cannot hold both without changing the existing cases. Their photos
+are the buyer photos of `fixtures/images/understanding/`, drawn locally with its catalog photos by
+`pnpm exec tsx evals/scripts/draw-understanding-fixtures.ts` (no model call); they are never image cases. Run them alone with
+`EVAL_CASES`. Like every paid run, they need the founder's approval of the printed estimate.
 
 ## Dev and test splits
 
