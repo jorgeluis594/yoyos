@@ -60,7 +60,7 @@ function signatureOf(action: ResolvedChatAction): string {
     case "draft_pending": return JSON.stringify([action.kind, action.draft.subject, action.draft.quantity, action.draft.known]);
     case "advance_pending": return JSON.stringify([action.kind, action.request.pendingId, action.request.mode, action.request.quantity, action.request.values]);
     case "decline_pending": return JSON.stringify([action.kind, action.pendingId]);
-    case "refuse_value": return JSON.stringify([action.kind, action.pendingId, action.option]);
+    case "refuse_value": return JSON.stringify([action.kind, action.pendingId, action.options]);
     case "caption_doubt": return JSON.stringify([action.kind, action.productId]);
     case "resolve_pending": return JSON.stringify([action.kind, action.pendingId, action.item.variantId, action.quantity]);
     case "ready": return action.kind;

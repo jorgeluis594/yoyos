@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { applyChatActions, type NewChatOrderSeed } from "@core/src/features/orders/domain/chat-order";
 import { isRecognized, type ChatPendingId, type ChatPendings, type RecognizedSubject, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { id as fixtureId } from "@core/src/features/orders/domain/chat-reading-fixtures";
-import { refuseOption } from "@core/src/features/orders/domain/pending-transitions";
+import { refuseOptions } from "@core/src/features/orders/domain/pending-transitions";
 import { checkRequests, type CheckSnapshot } from "@core/src/features/orders/domain/reader/check-requests";
 import { decideChanges } from "@core/src/features/orders/domain/reader/decide-changes";
 import type { CheckPhoto } from "@core/src/features/orders/domain/reader/photo-requests";
@@ -92,7 +92,7 @@ describe("a pending with a refused value never loses a unit, gains what was not 
 
   test.each(rows)("known before $knownBefore, $quantity units, answer of $part by $by on a $subject saying $words", ({ knownBefore, quantity, part, by, subject, words }) => {
     const known: Record<string, string> = knownBefore ? { Color: "Negro" } : {};
-    const before = refuseOption(setOf(pendingWith(subject === "single" ? single : choiceOfBoth, known, quantity)), pendingId, "Color", at);
+    const before = refuseOptions(setOf(pendingWith(subject === "single" ? single : choiceOfBoth, known, quantity)), pendingId, ["Color"], at);
     expect(pendingsOf(before)).toMatchObject([{ known: {}, refusedOptions: ["Color"] }]);
     const mapped: Mapped = words === "M" ? talla : color;
     const product = subject === "single" ? poloA : poloB;
@@ -145,14 +145,14 @@ describe("a refused value across messages", () => {
   });
 
   test("3 units and «2 en M» leave 2 and 1, both refused", () => {
-    const start = refuseOption(setOf(pendingWith(single, {}, 3)), pendingId, "Color", at);
+    const start = refuseOptions(setOf(pendingWith(single, {}, 3)), pendingId, ["Color"], at);
     const step = answerText(start, poloA, talla, 2);
 
     expect(pendingsOf(step.set)).toMatchObject([{ known: {}, quantity: 1, refusedOptions: ["Color"] }, { known: { Talla: "M" }, quantity: 2, refusedOptions: ["Color"] }]);
   });
 
   test("2 units and «uno M y otro L» leave one of each", () => {
-    const start = refuseOption(setOf(pendingWith(single, {}, 2)), pendingId, "Color", at);
+    const start = refuseOptions(setOf(pendingWith(single, {}, 2)), pendingId, ["Color"], at);
     const one = (ref: string, size: string) => request({ request: ref as RequestRef, kind: "complete_pending", target: { kind: "pending", ref: "Q1" as PendingRef, named: null }, values: [value(size)], quantity: units(1) });
     const step = message(start, [one("R1", "M"), one("R2", "L")], [about("R1", poloA, [["Talla", "M", "M"]]), about("R2", poloA, [["Talla", "L", "L"]])], snapshot(start, [poloA]));
 
@@ -161,7 +161,7 @@ describe("a refused value across messages", () => {
   });
 
   test("a partial answer with a value that is not sold changes nothing and notifies", () => {
-    const start = refuseOption(setOf(pendingWith(single, {}, 3)), pendingId, "Color", at);
+    const start = refuseOptions(setOf(pendingWith(single, {}, 3)), pendingId, ["Color"], at);
     const step = message(start, [request({ kind: "complete_pending", target: { kind: "pending", ref: "Q1" as PendingRef, named: null }, values: [value("XL")], quantity: units(2) })],
       [about("R1", poloA, [], [["XL", "Talla"]])], snapshot(start, [poloA]));
 
@@ -181,7 +181,7 @@ describe("a refused value across messages", () => {
   });
 
   test("a choice with a refused value keeps «M» and asks the seller on «negro»", () => {
-    const start = refuseOption(setOf(pendingWith(choiceOfBoth, {}, 1)), pendingId, "Color", at);
+    const start = refuseOptions(setOf(pendingWith(choiceOfBoth, {}, 1)), pendingId, ["Color"], at);
     const size = answerText(start, poloA, talla);
     expect(pendingsOf(size.set)).toMatchObject([{ subject: choiceOfBoth, known: { Talla: "M" } }]);
 
@@ -195,7 +195,7 @@ describe("a photo of one product of a refused choice", () => {
   const oneColor = (product: Made): Made => ({ ...product, attributes: [{ name: "Talla", values: ["M"] }], variants: [{ ...product.variants[0]!, variantAttributes: { Talla: "M" } }] });
   const a = oneColor(poloA);
   const b = oneColor(poloB);
-  const choice = (): ChatPendings => refuseOption(setOf(pendingWith(choiceOfBoth, {}, 2)), pendingId, null, at);
+  const choice = (): ChatPendings => refuseOptions(setOf(pendingWith(choiceOfBoth, {}, 2)), pendingId, [null], at);
   const photo = (set: ChatPendings, shownProducts: readonly Made[], asked: readonly string[] = []) => message(set,
     [request({ values: asked.map(value) })], [about("R1", b, [], asked.map((word) => [word, null] as const))],
     snapshot(set, [a, b].map((each) => (shownProducts.includes(each) ? shown(each) : each)), { messageKind: "photo_product" }));

@@ -133,7 +133,7 @@ describe("a text after a photo", () => {
     const state = text({ items: [lineOf(cap)], lastPhoto: last, pendings: [{ ref: "Q1" as PendingRef, pending: pendingOf(cap) }] });
     const [checked] = checkRequests([onLastPhoto("M")], [about("R1", cap, [["M", null]])], state);
 
-    expect(checked!.action).toEqual({ kind: "refuse_value", pendingId: fixtureId(801), option: null, outcome: { kind: "reader_doubt", orderId: null } });
+    expect(checked!.action).toEqual({ kind: "refuse_value", pendingId: fixtureId(801), options: [null], outcome: { kind: "reader_doubt", orderId: null } });
     expect(checked!.urgent).toEqual({ problem: "reader_doubt", question: null });
   });
 
@@ -141,7 +141,7 @@ describe("a text after a photo", () => {
     const state = text({ lastPhoto: last });
     const [checked] = checkRequests([onLastPhoto("azul")], [about("R1", cap, [["azul", "Color"]])], state);
 
-    expect(checked!.action).toMatchObject({ kind: "refuse_value", pendingId: null, option: "Color", outcome: { kind: "variant_not_available", productId: cap.productId } });
+    expect(checked!.action).toMatchObject({ kind: "refuse_value", pendingId: null, options: ["Color"], outcome: { kind: "variant_not_available", productId: cap.productId } });
     expect(checked!.urgent?.question).toMatchObject({ kind: "variant_unavailable", asked: "azul", attribute: "Color" });
   });
 

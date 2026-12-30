@@ -5,7 +5,7 @@ import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order"
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import express from "express";
@@ -2083,4 +2083,260 @@ test("the seller chooses the only product of a pending and it is added with the 
     expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "M", "Negro")]]);
     expect(await pendingCount(f)).toBe(0);
   } finally { await f.cleanup(); }
+});
+
+// ---- a refused value: photos and texts over the stored pendings ----
+
+/** Two polos of one model with a QR per variant (Polo B sells no black L), and an unrelated cap. */
+async function seedTwins(f: Fixture) {
+  const twin = async (name: string, rows: readonly (readonly [string, string])[]) => {
+    const variants = rows.map(([Talla, Color]) => ({ id: randomUUID(), attributes: { Talla, Color }, salePrice: 40, qrCode: randomUUID() }));
+    const seeded = await inTenant(f, () => seedProduct({ name, variants }));
+    return { productId: seeded.productId as string, qr: (key: string) => variants.find(({ attributes }) => `${attributes.Talla}/${attributes.Color}` === key)!.qrCode };
+  };
+  const a = await twin("Polo A", [["M", "Negro"], ["M", "Blanco"], ["L", "Negro"], ["L", "Blanco"]]);
+  const b = await twin("Polo B", [["M", "Negro"], ["M", "Blanco"], ["L", "Blanco"]]);
+  const cap = await inTenant(f, () => seedProduct({ name: "Gorra", variants: [{ salePrice: 25 }] }));
+  return { a, b, cap: cap.productId as string };
+}
+type Twins = Awaited<ReturnType<typeof seedTwins>>;
+type Held = Readonly<{ id?: string; subject: object; known?: Record<string, string>; quantity?: number; refusedOptions?: readonly (string | null)[] }>;
+type Stored = { id: string; subject: { kind: string; productId?: string; candidates?: string[] }; known: Record<string, string>; quantity: number; refusedOptions?: (string | null)[] };
+
+const choiceOf = (twins: Twins) => ({ kind: "product", candidates: [twins.a.productId, twins.b.productId] });
+const variantPendingOf = (productId: string) => ({ kind: "variant", productId });
+const storedOf = async (f: Fixture) => ((await storedPendings(f))?.pendings ?? []) as unknown as Stored[];
+
+/** Leaves exactly these pendings in the chat. A photo of Polo B was the last one and left the pending marked `left`. */
+async function holding(f: Fixture, twins: Twins, pendings: readonly (Held & Readonly<{ left?: boolean }>)[]) {
+  // With what the search saw, so a later text about «the last photo» finds its product.
+  await apply(f, await message(f, { codes: [] }), identifiedAs(twins.b.productId));
+  const [created] = (await storedPendings(f))!.pendings as Record<string, unknown>[];
+  const rows = pendings.map(({ left, subject, known = {}, quantity = 1, refusedOptions }) => {
+    const id = left ? created!.id as string : randomUUID();
+    return { ...created, id, requestId: id, subject, known, quantity, ...(refusedOptions ? { refusedOptions } : {}) };
+  });
+  await inTenant(f, () => prisma.chatPendings.update({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } }, data: { pendings: rows as unknown as Prisma.InputJsonArray } }));
+}
+
+/** Resolves the caption's words the way the model would: a product named, else the only one shown, else between the two. */
+const captionReader = (twins: Twins, shows: "one" | "several", words: readonly string[], namesA = false): Reader => (text) => {
+  const mapped = words.map((word) => ({ attribute: word === "L" || word === "M" ? "Talla" : "Color", value: word === "negro" ? "Negro" : word, quote: quote(word) }));
+  const chosenId = namesA ? twins.a.productId : shows === "one" ? twins.b.productId : null;
+  return { intent: requests("add", text),
+    extraction: [{ request: "R1" as RequestRef, kind: "add", target: namesA ? { kind: "named", words: quote("polo a") } : { kind: "photo_same_message" },
+      values: words.map((word) => ({ attributeWords: null, valueWords: quote(word) })), quantity: null, price: null, changeVerb: null }],
+    resolutions: [(chosenId ? { request: "R1", kind: "chosen", productId: chosenId, values: mapped }
+      : { request: "R1", kind: "between", productIds: [twins.a.productId, twins.b.productId] }) as unknown as ProductResolution] };
+};
+
+/** A photo through the whole use case: of Polo B by its look, or of the QR labels of both polos, with or without a caption. */
+async function sendPhoto(f: Fixture, twins: Twins, shows: "one" | "several", caption: string | null, reader: Reader = noIntent) {
+  if (shows === "one") return showProduct(f, twins.b.productId, reader, caption);
+  const messageId = await message(f, { codes: [twins.a.qr("M/Blanco"), twins.b.qr("M/Blanco")] });
+  if (caption) await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { caption } }));
+  const result = await apply(f, messageId, asReader(reader));
+  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+  return { messageId, applied: result.data };
+}
+
+const linesOf = async (f: Fixture) => (await chatOrders(f)).flatMap((order) => order.items.map((item) => ({
+  name: item.productName, values: item.variantAttributes as Record<string, string>, quantity: Number(item.quantity) })));
+
+const refusals = [[null], ["Color"], ["Color", "Talla"]] as const;
+const captions = { none: null, sold: ["negro"], unsold: ["negro", "L"] } as const;
+const rows = (["choice", "narrowed"] as const).flatMap((subject) => (subject === "choice" ? ["one", "several"] as const : ["one"] as const).flatMap((shows) =>
+  (["none", "sold", "unsold"] as const).flatMap((caption) => [1, 2].flatMap((count) => refusals.map((refused) => ({ subject, shows, caption, count, refused }))))));
+
+test.each(rows)("a $subject refused $refused, $count pending(s) of the product, a photo of $shows with caption $caption keeps every unit and nothing unchosen", async ({ subject, shows, caption, count, refused }) => {
+  const f = await fixture();
+  try {
+    const twins = await seedTwins(f);
+    // Without a caption the combination that is not sold is what the pending already knows.
+    const asKnown: Record<string, string> = caption === "unsold" ? { Color: "Negro", Talla: "L" } : {};
+    const known = Object.fromEntries(Object.entries(asKnown).filter(([name]) => !(refused as readonly (string | null)[]).includes(name)));
+    const gorra = { subject: variantPendingOf(twins.cap), known: {}, quantity: 3 };
+    await holding(f, twins, [{ subject: subject === "choice" ? choiceOf(twins) : variantPendingOf(twins.b.productId), known, quantity: 2, refusedOptions: refused, left: count === 1 },
+      ...(count === 2 ? [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, left: true }] : []), gorra]);
+    const before = await storedOf(f);
+    const words = captions[caption];
+
+    const done = await sendPhoto(f, twins, shows, words ? words.join(" en ") : null, words ? captionReader(twins, shows, words) : noIntent);
+
+    const after = await storedOf(f);
+    const lines = await linesOf(f);
+    const total = (entries: readonly { quantity: number }[]) => entries.reduce((sum, { quantity }) => sum + quantity, 0);
+    expect(total(after) + total(lines)).toBe(total(before));
+    const { order: _now, ...cap } = after.find(({ subject: held }) => held.productId === twins.cap) as Stored & { order?: unknown };
+    const { order: _then, ...capBefore } = before.at(-1) as Stored & { order?: unknown };
+    expect(cap).toEqual(capBefore);
+    const said = words ? Object.fromEntries(words.map((word) => (word === "L" ? ["Talla", "L"] : ["Color", "Negro"]))) : {};
+    for (const line of lines) {
+      expect(shows).toBe("one");
+      expect(line.name).toBe("Polo B");
+      for (const [name, value] of Object.entries({ ...known, ...said })) expect(line.values[name]).toBe(value);
+    }
+    // Whatever was known or said is kept on a pending or a line, or the seller is told.
+    for (const [name, value] of Object.entries({ ...known, ...said })) {
+      if (![...after.map((pending) => pending.known), ...lines.map((line) => line.values)].some((values) => values[name] === value)) expect(noticeDue(done)).toBe(true);
+    }
+    if (shows === "several") {
+      expect(lines).toEqual([]);
+      expect(after.filter((pending) => pending.subject.kind === "product")).toEqual(before.filter((pending) => pending.subject.kind === "product"));
+      expect(noticeDue(done)).toBe(true);
+    }
+  } finally { await f.cleanup(); }
+});
+
+describe.each([null, "qué linda se ve"])("a photo without a readable request, caption %s", (caption) => {
+  test.each([{ subject: "choice", refused: [null] }, { subject: "choice", refused: ["Color"] }, { subject: "narrowed", refused: [null] }] as const)(
+    "of the one product of a $subject refused $refused ends the refusal and adds it as without it", async ({ subject, refused }) => {
+      const f = await fixture();
+      try {
+        const twins = await seedTwins(f);
+        // Black of Polo B comes in M only, so a kept black completes it; a refused colour is forgotten and leaves it pending.
+        const known: Record<string, string> = refused[0] === null ? { Color: "Negro" } : {};
+        await holding(f, twins, [{ subject: subject === "choice" ? choiceOf(twins) : variantPendingOf(twins.b.productId), known, quantity: 2, refusedOptions: refused, left: true }]);
+
+        const done = await sendPhoto(f, twins, "one", caption, noIntent);
+
+        expect(done.applied.kind === "applied" && done.applied.trace.answer).toBe("fixed");
+        if (refused[0] === null) {
+          expect(await linesOf(f)).toEqual([{ name: "Polo B", values: { Talla: "M", Color: "Negro" }, quantity: 2 }]);
+          expect(await storedOf(f)).toEqual([]);
+        } else {
+          expect(await storedOf(f)).toMatchObject([{ subject: variantPendingOf(twins.b.productId), quantity: 2 }]);
+          expect((await storedOf(f))[0]!.refusedOptions).toBeUndefined();
+        }
+      } finally { await f.cleanup(); }
+    });
+
+  test("of one product keeps a refusal that names an option on a narrowed pending", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await holding(f, twins, [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, refusedOptions: ["Color"], left: true }]);
+
+      await sendPhoto(f, twins, "one", caption, noIntent);
+
+      expect(await linesOf(f)).toEqual([]);
+      expect(await storedOf(f)).toMatchObject([{ known: { Talla: "M" }, refusedOptions: ["Color"] }]);
+    } finally { await f.cleanup(); }
+  });
+});
+
+describe("a photo of one product of a refused choice with a caption", () => {
+  test("that asks for a combination it does not sell narrows the choice, still refused, and notifies", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await holding(f, twins, [{ subject: choiceOf(twins), refusedOptions: [null], left: true }]);
+
+      const done = await sendPhoto(f, twins, "one", "negro en L", captionReader(twins, "one", ["negro", "L"]));
+
+      expect(await linesOf(f)).toEqual([]);
+      expect(await storedOf(f)).toMatchObject([{ subject: variantPendingOf(twins.b.productId), refusedOptions: [null] }]);
+      expect(outcomeKindsOf(done)).toContain("variant_not_available");
+    } finally { await f.cleanup(); }
+  });
+});
+
+describe("a photo of several products of a refused choice", () => {
+  test.each([null, "negro"])("chooses nothing and tells the seller once, caption %s, with and without a known size", async (caption) => {
+    for (const known of [{}, { Talla: "M" }] as Record<string, string>[]) {
+      const f = await fixture();
+      try {
+        const twins = await seedTwins(f);
+        await holding(f, twins, [{ subject: choiceOf(twins), known, refusedOptions: ["Color"], left: true }]);
+        const before = await storedOf(f);
+
+        const done = await sendPhoto(f, twins, "several", caption, caption ? captionReader(twins, "several", ["negro"]) : noIntent);
+
+        expect(await linesOf(f)).toEqual([]);
+        expect(await storedOf(f)).toEqual(before);
+        expect(outcomeKindsOf(done).filter((kind) => kind === "variant_only")).toHaveLength(1);
+      } finally { await f.cleanup(); }
+    }
+  });
+
+  test("still chooses the one its caption names", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await holding(f, twins, [{ subject: choiceOf(twins), known: { Talla: "M" }, refusedOptions: ["Color"], left: true }]);
+
+      await sendPhoto(f, twins, "several", "polo a negro", captionReader(twins, "several", ["negro"], true));
+
+      expect(await linesOf(f)).toEqual([{ name: "Polo A", values: { Talla: "M", Color: "Negro" }, quantity: 1 }]);
+      expect(await storedOf(f)).toEqual([]);
+    } finally { await f.cleanup(); }
+  });
+});
+
+describe("a value refused by a text after a photo", () => {
+  /** «en rojo» (and more) about the last photo, which shows Polo B. */
+  const refusing = (twins: Twins, lacked: readonly (readonly [string, string])[], kind: "add" | "change_variant" = "add"): Reader => (text) => ({ intent: requests(kind, text),
+    extraction: [{ request: "R1" as RequestRef, kind, target: { kind: "context", basis: "last_photo", ref: "M1" as never }, values: lacked.map(([word]) => ({ attributeWords: null, valueWords: quote(word) })),
+      quantity: null, price: null, changeVerb: null }],
+    resolutions: [{ request: "R1", kind: "chosen", productId: twins.b.productId, values: [], unmatched: lacked.map(([word, attribute]) => ({ ...quote(word), attribute })) } as unknown as ProductResolution] });
+  const two = (twins: Twins) => [{ subject: variantPendingOf(twins.b.productId), known: { Color: "Negro" } }, { subject: variantPendingOf(twins.b.productId), known: { Color: "Blanco" } }] as const;
+
+  test("marks only the pending the photo left", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      const [black, white] = two(twins);
+      await holding(f, twins, [black, { ...white, left: true }]);
+      const before = await storedOf(f);
+
+      const done = await say(f, "en rojo", refusing(twins, [["rojo", "Color"]]));
+
+      const after = await storedOf(f);
+      expect(after[0]).toEqual(before[0]);
+      expect(after[1]).toMatchObject({ known: {}, refusedOptions: ["Color"] });
+      expect(noticeDue(done)).toBe(true);
+    } finally { await f.cleanup(); }
+  });
+
+  test("changes neither of two pendings when the photo left none of them, and still notifies", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await holding(f, twins, two(twins));
+      const before = await storedOf(f);
+
+      const done = await say(f, "en rojo", refusing(twins, [["rojo", "Color"]]));
+
+      expect(await storedOf(f)).toEqual(before);
+      expect(noticeDue(done)).toBe(true);
+    } finally { await f.cleanup(); }
+  });
+
+  test("by a change of variant aimed at an order line leaves the pending alone", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await sendPhoto(f, twins, "several", null);
+      await holding(f, twins, [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, left: true }]);
+      const before = await storedOf(f);
+
+      await say(f, "en rojo", refusing(twins, [["rojo", "Color"]], "change_variant"));
+
+      expect(await storedOf(f)).toEqual(before);
+    } finally { await f.cleanup(); }
+  });
+
+  test("lists every option it lacks, so one of them alone adds nothing", async () => {
+    const f = await fixture();
+    try {
+      const twins = await seedTwins(f);
+      await holding(f, twins, [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, left: true }]);
+
+      await say(f, "en rojo y XL", refusing(twins, [["rojo", "Color"], ["XL", "Talla"]]));
+      expect(await storedOf(f)).toMatchObject([{ known: {}, refusedOptions: ["Color", "Talla"] }]);
+
+      await say(f, "negro", completeFirst({ Color: "Negro" }));
+      expect(await linesOf(f)).toEqual([]);
+    } finally { await f.cleanup(); }
+  });
 });

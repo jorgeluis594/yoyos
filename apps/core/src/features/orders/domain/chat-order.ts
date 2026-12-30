@@ -4,8 +4,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
-import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
-import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, draftUnrecognized, refuseOption, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
+import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type StoredChatPending, type RefusedOptions } from "@core/src/features/orders/domain/chat-pendings";
+import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, draftUnrecognized, refuseOptions, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -60,7 +60,7 @@ export type ResolvedChatAction =
   | Readonly<{ kind: "advance_pending"; request: AdvanceRequest; otherwise: ResolvedChatAction }>
   | Readonly<{ kind: "decline_pending"; pendingId: ChatPendingId }>
   /** A later text asks a value the photo's product does not sell: nothing changes, its pending marks the option (null: it has no such option) and `outcome` tells the seller. */
-  | Readonly<{ kind: "refuse_value"; pendingId: ChatPendingId | null; option: string | null; outcome: ReportOutcome }>
+  | Readonly<{ kind: "refuse_value"; pendingId: ChatPendingId | null; options: RefusedOptions; outcome: ReportOutcome }>
   /** A seller chose the product of a pending: the pending leaves whole and the chosen quantity goes to the order. */
   | Readonly<{ kind: "resolve_pending"; pendingId: ChatPendingId; item: ChatOrderCatalogItem; productId: ProductId; quantity: PositiveInteger }>
   /** The caption of this product's photo was doubted: the order domain tells the seller what the photo did. */
@@ -315,7 +315,7 @@ function draft(state: State, pendingDraft: PendingDraft, ids: ChatOrderIds, now:
 }
 
 function refuseValue(state: State, action: Extract<ResolvedChatAction, { kind: "refuse_value" }>, ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Step {
-  if (action.pendingId) state.pendings = refuseOption(state.pendings, action.pendingId, action.option, now);
+  if (action.pendingId) state.pendings = refuseOptions(state.pendings, action.pendingId, action.options, now);
   return report(state, { kind: "report", outcome: action.outcome }, ids, now, limits, seed);
 }
 

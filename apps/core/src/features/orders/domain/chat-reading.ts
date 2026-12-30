@@ -4,7 +4,7 @@ import type { ItemTarget, ReportOutcome, ResolvedChatAction } from "@core/src/fe
 import { maxPendingCandidates, type StoredChatPending, type ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { mentionedPriceOf, type StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
-import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, resolveVariant, type AdvanceRequest, type AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
+import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, resolveVariant, type AdvanceRequest, type AttributeChoice, photoOfRefused } from "@core/src/features/orders/domain/pending-transitions";
 import { notAvailableReason, refusesRaise } from "@core/src/features/orders/domain/product-availability";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
@@ -118,6 +118,8 @@ const textIdentification = (productId: ProductId): ProductIdentification => ({ m
 const identificationOf = (product: ReadingProduct): ProductIdentification => product.identification ?? textIdentification(product.productId);
 const changeKinds: ReadonlySet<ReaderAction["kind"]> = new Set(["add", "complete_pending", "remove", "change_quantity", "change_variant", "set_price"]);
 
+const isVariantOnly = (action: ResolvedChatAction): boolean => action.kind === "report" && action.outcome.kind === "variant_only";
+
 /** A stated quantity must be a whole number from 1; null means the reader did not state one. */
 const wholeQuantity = (quantity: number | null): boolean => quantity === null || (Number.isInteger(quantity) && quantity >= 1);
 
@@ -147,7 +149,8 @@ export function checkReaderAnswer(answer: ReaderAnswer, context: ChatReadingCont
   });
   if (answer.moreActions || answer.actions.length > maxReaderActions) resolved.push(invalid("too_many_actions"));
   if (options.captionDoubt) for (const product of context.products) if (product.shown) resolved.push({ kind: "caption_doubt", productId: product.productId, identification: product.identification });
-  const [first, ...rest] = resolved;
+  // Several products of one photo can report the same «variant only»: the seller reads it once.
+  const [first, ...rest] = resolved.filter((action, index) => !isVariantOnly(action) || resolved.findIndex(isVariantOnly) === index);
   return first ? [first, ...rest] : [report({ kind: "no_intent" })];
 }
 
@@ -294,8 +297,11 @@ function resolveAdd(action: Extract<ReaderAction, { kind: "add" }>, target: Pend
   const fresh = photo && !product.shown ? invalid("not_the_shown_product") : freshAdd(product, choices, quantity, action.price);
   if (target.kind === "several") return [report({ kind: "variant_for_several_pendings", ...describePendings(target.pendings) })];
   if (target.kind === "none") return [fresh];
+  const shownIds = world.context.products.flatMap((candidate) => (candidate.shown ? [candidate.productId] : []));
+  const said = photo ? photoOfRefused(target.pending, product, shownIds, choices) : {};
+  if (said === "several") return [report({ kind: "variant_only" })];
   const request: AdvanceRequest = { pendingId: target.pending.id, mode: shared ? "assign" : "total", product, productId: product.productId, identification: identificationOf(product),
-    values: choices, quantity: shared ? quantity : action.quantity, price: action.price };
+    values: choices, quantity: shared ? quantity : action.quantity, price: action.price, ...said };
   return [{ kind: "advance_pending", request, otherwise: fresh }];
 }
 

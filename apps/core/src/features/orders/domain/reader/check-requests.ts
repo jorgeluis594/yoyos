@@ -1,10 +1,10 @@
 import type { Money } from "@shared/money";
 import type { ChatMessageOutcome, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChangeVariantResolution, ItemTarget, ReportOutcome, ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
-import { maxPendingCandidates, type StoredChatPending, type PhotoLeft } from "@core/src/features/orders/domain/chat-pendings";
+import { maxPendingCandidates, type StoredChatPending, type PhotoLeft, type ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { mentionedPriceOf, type StatedPrice } from "@core/src/features/orders/domain/mentioned-price";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
-import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, resolveVariant, type AdvanceRequest, type AttributeChoice } from "@core/src/features/orders/domain/pending-transitions";
+import { conflictsWithKnown, describePendings, normalizeValue, pendingPriceOf, resolveVariant, type AdvanceRequest, type AttributeChoice, photoOfRefused } from "@core/src/features/orders/domain/pending-transitions";
 import { choicesFromWords, openAttributes, questionValues } from "@core/src/features/orders/domain/reader/check-questions";
 import { notAvailableReason, refusesRaise } from "@core/src/features/orders/domain/product-availability";
 import type { CheckedAction } from "@core/src/features/orders/domain/reader/decide";
@@ -193,7 +193,8 @@ function unnamedTargetProducts(target: ExtractedRequest["target"], snapshot: Che
 
 /**
  * A value the last photo's product does not have, in a text that names no product: it changes no line. When the product has the option, the seller reads today's
- * variant that is not sold; when it has none, a doubt, because the value may be another product's. The pending of the photo, if any, keeps it as refused.
+ * variant that is not sold; when it has none, a doubt, because the value may be another product's. The pending the message is about, if any, keeps every
+ * option it lacks as refused.
  */
 function refusedValue(said: Said, target: ExtractedRequest["target"], env: Env): CheckedAction | null {
   const { request } = said;
@@ -209,16 +210,30 @@ function refusedValue(said: Said, target: ExtractedRequest["target"], env: Env):
   const missing = lacked.find(({ attribute }) => attribute !== undefined && attribute !== null);
   const foreign = lacked.find((value) => (value.attribute === undefined || value.attribute === null) && !nameHolds(product, value.text));
   if (!missing && !foreign) return null;
-  const pending = (target.kind === "pending" ? snapshot.pendings.find((entry) => entry.ref === target.ref)
-    : snapshot.pendings.find((entry) => productsOfPending(entry.pending).includes(product.productId)))?.pending;
-  const pendingId = pending?.id ?? null;
+  const pendingId = refusedPending(request, target, product.productId, snapshot)?.id ?? null;
   if (!missing) {
-    return checked(said, { kind: "refuse_value", pendingId, option: null, outcome: { kind: "reader_doubt", orderId: null } }, signalsOf(said, "context"),
+    return checked(said, { kind: "refuse_value", pendingId, options: [null], outcome: { kind: "reader_doubt", orderId: null } }, signalsOf(said, "context"),
       { urgent: { problem: "reader_doubt", question: null } });
   }
   const urgent = variantProblem(product, "variant_not_available", {}, choicesFor(request, product, env), snapshot.language);
-  return checked(said, { kind: "refuse_value", pendingId, option: missing.attribute ?? null,
+  const [option = null, ...others] = [...new Set(lacked.flatMap(({ attribute }) => attribute ?? []))];
+  return checked(said, { kind: "refuse_value", pendingId, options: [option, ...others],
     outcome: { kind: "variant_not_available", productId: product.productId, identification: identificationOf(product) } }, signalsOf(said, "context"), { urgent });
+}
+
+/**
+ * The pending a refused value belongs to: the one the request cites; none when it is about an order line; the one the photo just left; otherwise the
+ * product's pending when there is exactly one.
+ */
+function refusedPending(request: ExtractedRequest, target: ExtractedRequest["target"], productId: ProductId, snapshot: CheckSnapshot): StoredChatPending | undefined {
+  if (target.kind === "pending") return snapshot.pendings.find((entry) => entry.ref === target.ref)?.pending;
+  const left = snapshot.photoJustSent;
+  const onLine = target.kind === "item" || (target.kind === "context" && target.basis === "only_item") || (target.kind === "photo_just_sent" && left?.kind === "item")
+    || (request.kind === "change_variant" && snapshot.items.some((item) => item.productId === productId));
+  if (onLine) return undefined;
+  const mine = snapshot.pendings.map((entry) => entry.pending).filter((pending) => productsOfPending(pending).includes(productId));
+  const justLeft = left?.kind === "pending" ? mine.find((pending) => pending.id === left.pendingId) : undefined;
+  return justLeft ?? (mine.length === 1 ? mine[0] : undefined);
 }
 
 const referencesOf = (requests: readonly VerifiedRequest[], resolutions: readonly ProductResolution[], snapshot: CheckSnapshot) => (snapshot.photo
@@ -1192,7 +1207,19 @@ function checkShown(said: Said, env: Env, quantity: number): readonly CheckedAct
     return [checked(said, unrecognized("photo", quantity), signalsOf(said, "photo_same_message"), { urgent: { problem: "not_identified", question: null } })];
   }
   const added: DoubtReason = { kind: "added_by_reference", quantity: quantity as PositiveInteger, quote: null };
-  return shown.map((product) => withProduct(said, env, product, choicesFor(said.request, product, env), quantity, signalsOf(said, env.contextual?.has(said.request.request) ? "context" : "photo_same_message"), added, qrChoices(product))).flat();
+  const signals = signalsOf(said, env.contextual?.has(said.request.request) ? "context" : "photo_same_message");
+  const held = new Set<ChatPendingId>();
+  return shown.flatMap((product) => {
+    const choices = choicesFor(said.request, product, env);
+    // A photo of several candidates of a refused choice chooses nothing: the seller is told once.
+    const matched = matchPendings(product, [...qrChoices(product), ...choices], env.snapshot);
+    if (matched.kind === "one" && photoOfRefused(matched.pending, product, [...shownProductIds(env.snapshot)], []) === "several") {
+      if (held.has(matched.pending.id)) return [];
+      held.add(matched.pending.id);
+      return [problem(said, { kind: "variant_only" }, "variant_only", null)];
+    }
+    return withProduct(said, env, product, choices, quantity, signals, added, qrChoices(product));
+  });
 }
 
 /** A doubtful pending between products, with the question of which one. */
@@ -1248,12 +1275,11 @@ function withChoices(said: Said, env: Env, product: CheckProduct, choices: reado
   if (matched.kind === "several") return checked(said, report({ kind: "variant_for_several_pendings", ...describePendings(matched.pendings) }), signals, { urgent: { problem: "variant_for_several_pendings", question: null } });
   if (matched.kind === "none") return checked(said, fresh, signals, { doubt, urgent });
   const shared = (env.claims.get(matched.pending.id) ?? 0) > 1;
-  // A photo of exactly one of the products of a refused choice chooses it as naming it does, unless its text asks again for what the product does not sell.
   const { pending } = matched;
-  const picked = env.snapshot.messageKind === "photo_product" && pending.subject.kind === "product" && resolution.kind !== "not_offered"
-    && pending.subject.candidates.filter((candidate) => shownProductIds(env.snapshot).has(candidate)).join() === product.productId;
+  const photo = env.snapshot.messageKind === "photo_product" ? photoOfRefused(pending, product, [...shownProductIds(env.snapshot)], choices) : {};
   const advance: AdvanceRequest = { pendingId: pending.id, mode: shared ? "assign" : "total", product, productId: product.productId, identification, values: choices,
-    quantity: shared ? quantity : request.quantity?.value ?? null, price: stated, ...(pending.refusedOptions && (picked || namesProductIn(request, env)) ? { namesProduct: true } : {}) };
+    quantity: shared ? quantity : request.quantity?.value ?? null, price: stated, ...(photo === "several" ? {} : photo),
+    ...(pending.refusedOptions && namesProductIn(request, env) ? { namesProduct: true } : {}) };
   return checked(said, { kind: "advance_pending", request: advance, otherwise: fresh }, signals, { doubt, urgent });
 }
 
