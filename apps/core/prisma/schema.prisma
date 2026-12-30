@@ -247,6 +247,9 @@ model Company {
   unrecognizedPendings       UnrecognizedPending[]
   pendingResolutions         PendingResolution[]
   branchLabelPrinters        BranchLabelPrinter[]
+  automaticReplySettings     AutomaticReplySettings?
+  replyTurns                 ReplyTurn[]
+  buyerReplies               BuyerReply[]
 }
 
 model DeliveryZone {
@@ -954,6 +957,8 @@ model Chat {
 
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
+  replyTurns                ReplyTurn[]
+  buyerReplies              BuyerReply[]
 
   @@unique([companyId, id])
   @@unique([companyId, contactId])
@@ -995,6 +1000,8 @@ model ChatMessage {
 
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
+  replyTurn             ReplyTurn?
+  buyerReply            BuyerReply?
 
   @@unique([companyId, id])
   @@unique([companyId, chatId, whatsappMessageId])
@@ -1069,6 +1076,7 @@ model Order {
 
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
+  buyerReplies          BuyerReply[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1149,6 +1157,8 @@ model ChatMessageOutcome {
   message      ChatMessage @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   outcomes     Json
   noticeSentAt DateTime?   @db.Timestamptz(3)
+  /// Which notice a message with a turn deserves (`noticeDecisionSchema`); null keeps today's rules.
+  noticeDecision Json?
   createdAt    DateTime    @default(now()) @db.Timestamptz(3)
 
   @@id([companyId, messageId])
@@ -1543,8 +1553,9 @@ model OrderLinkAction {
   company   Company             @relation(fields: [companyId], references: [id])
   orderId   String              @db.Uuid
   order     Order               @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
-  userId    String
-  user      User                @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// Null only for the link Yoyos sent (CHECK: then `action` is `send`).
+  userId    String?
+  user      User?               @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   action    OrderLinkActionKind
   reviewId  String?             @db.Uuid
   takenAt   DateTime            @db.Timestamptz(3)
@@ -2064,5 +2075,97 @@ model PendingResolution {
   // A partial unique index on (companyId, pendingId) WHERE undoneAt IS NULL lives in the SQL migration.
   @@index([companyId, chatId, createdAt])
   @@index([companyId, messageId])
+  @@index([companyId, orderId])
+}
+
+/// No row: off, with a pause of 30 minutes.
+model AutomaticReplySettings {
+  companyId    String    @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company      Company   @relation(fields: [companyId], references: [id])
+  /// On means not null.
+  switchedOnAt DateTime? @db.Timestamptz(3)
+  pauseMinutes Int       @default(30)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+enum ReplyTurnState {
+  open
+  waiting
+  replied
+  closed
+}
+
+/// The work a buyer message leaves for its chat's reply. CHECKs tie `dueAt` and `replyMessageId` to `state`.
+model ReplyTurn {
+  companyId      String         @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company        Company        @relation(fields: [companyId], references: [id])
+  messageId      String         @db.Uuid
+  message        ChatMessage    @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  chatId         String         @db.Uuid
+  chat           Chat           @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  reading        Json
+  state          ReplyTurnState
+  replyMessageId String?        @db.Uuid
+  reply          BuyerReply?    @relation(fields: [companyId, replyMessageId], references: [companyId, messageId], onDelete: Cascade, onUpdate: NoAction)
+  dueAt          DateTime?      @db.Timestamptz(3)
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@id([companyId, messageId])
+  @@index([companyId, chatId, state])
+  @@index([companyId, replyMessageId])
+  // Two partial indexes on `dueAt` live in the SQL migration.
+}
+
+enum BuyerReplyState {
+  saved
+  sent
+  not_sent
+  in_doubt
+  cancelled
+}
+
+enum BuyerReplyReason {
+  window_closed
+  unknown_time
+  out_of_stock
+  refused
+  disconnected
+  other
+  seller_wrote
+  switched_off
+  superseded
+}
+
+enum BuyerReplyWriter {
+  ai
+  fixed
+}
+
+/// A reply of Yoyos, keyed by the newest buyer message it covers. At most one `saved` per chat (partial unique index in the SQL migration).
+model BuyerReply {
+  companyId         String            @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company           Company           @relation(fields: [companyId], references: [id])
+  messageId         String            @db.Uuid
+  message           ChatMessage       @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  id                String            @unique @db.Uuid
+  chatId            String            @db.Uuid
+  chat              Chat              @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  orderId           String?           @db.Uuid
+  order             Order?            @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  content           Json
+  text              String
+  writtenBy         BuyerReplyWriter
+  state             BuyerReplyState
+  reason            BuyerReplyReason?
+  sendStartedAt     DateTime?         @db.Timestamptz(3)
+  sentAt            DateTime?         @db.Timestamptz(3)
+  externalMessageId String?
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  settledAt         DateTime?         @db.Timestamptz(3)
+  turns             ReplyTurn[]
+
+  @@id([companyId, messageId])
+  @@unique([companyId, externalMessageId])
+  @@index([companyId, chatId, createdAt])
   @@index([companyId, orderId])
 }
