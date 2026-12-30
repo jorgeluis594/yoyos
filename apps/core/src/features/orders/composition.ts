@@ -1600,3 +1600,6 @@ export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {
 }
 
 export { findOrderReferences } from "@core/src/features/orders/infrastructure/order-references";
+
+/** The stored shapes of what a reply keeps of a message; `automatic-replies` reads and writes them. */
+export { replyReadingSchema, unavailableChoiceSchema } from "@core/src/features/orders/domain/reply-facts";

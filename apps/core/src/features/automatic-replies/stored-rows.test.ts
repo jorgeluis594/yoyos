@@ -1,5 +1,9 @@
 import { expect, test } from "vitest";
-import { replyContentSchema } from "@core/src/features/automatic-replies/domain/reply-content";
+import type { CompanyId } from "@shared/identity";
+import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import { replyContentSchema } from "@core/src/features/automatic-replies/infrastructure/reply-content-row";
+import { notConnectedReplySender } from "@core/src/features/automatic-replies/composition";
 import { parsePauseMinutes } from "@core/src/features/automatic-replies/domain/reply-settings";
 import { noticeDecisionSchema } from "@core/src/features/orders/domain/notice-decision";
 import { replyReadingSchema } from "@core/src/features/orders/domain/reply-facts";
@@ -31,4 +35,10 @@ test("the stored reading and notice decision are strict", () => {
 
 test("a pause is a whole number of minutes from 1 to 1440", () => {
   expect([1, 1440, 0, 1441, 1.5, "30"].map((value) => parsePauseMinutes(value).success)).toEqual([true, true, false, false, false, false]);
+});
+
+test("until the official connection exists nothing is connected and nothing leaves", async () => {
+  expect(await notConnectedReplySender.connectionState(uuid as CompanyId)).toEqual({ success: true, data: "not_connected" });
+  const reply = { companyId: uuid as CompanyId, replyId: uuid as BuyerReplyId, chatId: uuid as ChatId, text: "Listo" };
+  expect(await notConnectedReplySender.send(reply, AbortSignal.timeout(1000))).toEqual({ kind: "not_sent", reason: "disconnected", retryable: false });
 });
