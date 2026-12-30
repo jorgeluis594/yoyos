@@ -11,7 +11,7 @@ const completed = (text: string) => json({ id: "resp_1", object: "response", sta
 
 function respond(reply: LocatorReply, signal: AbortSignal | null | undefined): Promise<Response> {
   switch (reply.kind) {
-    case "answer": return Promise.resolve(completed(JSON.stringify(reply.answer)));
+    case "answer": return Promise.resolve(completed(JSON.stringify({ seen: "", askedLooks: [], otherMatter: false, ...reply.answer })));
     case "malformed": return Promise.resolve(completed("not json"));
     case "status": return Promise.resolve(json({ error: { message: "failure" } }, reply.status));
     case "network": return Promise.reject(new TypeError("fetch failed"));
@@ -44,8 +44,8 @@ describe("createOpenAIProductLocator", () => {
   };
 
   test("asks without reasoning and leaves room for the answer", async () => {
-    const adapter = counting(() => completed(JSON.stringify({ kind: "not_product", box: null, tagIds: [] })));
-    await adapter.locate({ image: await image(), caption: null, vocabulary: [red] });
+    const adapter = counting(() => completed(JSON.stringify({ kind: "not_product", box: null, tagIds: [], seen: "", askedLooks: [], otherMatter: false })));
+    await adapter.locate({ image: await image(), caption: null, vocabulary: [red], recentMessages: [] });
     expect(adapter.bodies[0]).toMatchObject({ reasoning: { effort: "none" }, max_output_tokens: 1000 });
   });
 
@@ -56,7 +56,7 @@ describe("createOpenAIProductLocator", () => {
       output: [{ type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "refusal", refusal: "no" }] }] });
     for (const reply of [cut, refused]) {
       const adapter = counting(reply);
-      expect(await adapter.locate({ image: await image(), caption: null, vocabulary: [red] })).toMatchObject({ success: false, error: { code: "INVALID_LOCATOR_RESPONSE", call: { attempts: 1 } } });
+      expect(await adapter.locate({ image: await image(), caption: null, vocabulary: [red], recentMessages: [] })).toMatchObject({ success: false, error: { code: "INVALID_LOCATOR_RESPONSE", call: { attempts: 1 } } });
       expect(adapter.bodies).toHaveLength(1);
     }
   });
@@ -65,6 +65,6 @@ describe("createOpenAIProductLocator", () => {
     const client = new OpenAI({ apiKey: "test-key", fetch: async (_url, init) => respond({ kind: "answer", answer: { kind: "not_product", box: null, tagIds: [] } }, init?.signal) });
     const locate = createOpenAIProductLocator({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" });
     const image = { bytes: new Uint8Array(await (await import("sharp")).default({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).jpeg().toBuffer()), contentType: "image/jpeg" };
-    expect(await locate({ image, caption: null, vocabulary: [red] })).toMatchObject({ success: true, data: { call: { step: "locate", usage: { inputTokens: 800, outputTokens: 40 }, costUsd: (800 * 0.1 + 40 * 0.5) / 1_000_000 } } });
+    expect(await locate({ image, caption: null, vocabulary: [red], recentMessages: [] })).toMatchObject({ success: true, data: { call: { step: "locate", usage: { inputTokens: 800, outputTokens: 40 }, costUsd: (800 * 0.1 + 40 * 0.5) / 1_000_000 } } });
   });
 });

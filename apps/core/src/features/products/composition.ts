@@ -140,6 +140,9 @@ const visualEnvSchema = z.object({
   PRODUCT_MATCH_FINAL_CANDIDATES: z.coerce.number().int().min(1).max(MAX_CANDIDATES).default(6),
   PRODUCT_MATCH_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.8),
   PRODUCT_MATCH_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
+  // The recent chat the locator reads with a photo: its last messages, each cut.
+  PRODUCT_LOCATOR_CONTEXT_MESSAGES: z.coerce.number().int().min(0).max(12).default(6),
+  PRODUCT_LOCATOR_CONTEXT_CHARS: z.coerce.number().int().min(1).max(1_000).default(300),
 });
 
 /** The candidates of every mention of a message, searched in one statement; the screenshot cascade searches its caption and located tags with it. */
@@ -169,6 +172,7 @@ export function createVisualSearch(env: Env): VisualSearchSetup {
   }
   return { embedder, visual: { model: embedder.model, embedImage: embedder.embedImage, brightenDimPhoto, cropPostPhoto, cropImage, imageCandidates: config.PRODUCT_MATCH_CANDIDATES,
     finalCandidates: config.PRODUCT_MATCH_FINAL_CANDIDATES, companyId: getCompanyId, minConfidence: config.PRODUCT_MATCH_MIN_CONFIDENCE as MatchConfidence, locateProduct, chooseProduct,
+    contextMessages: config.PRODUCT_LOCATOR_CONTEXT_MESSAGES, contextChars: config.PRODUCT_LOCATOR_CONTEXT_CHARS,
     hasIndexedProducts, findNearestProductImages, findFirstPhotos, findMentionCandidates: findMentions, readImage: (imageId) => readImageBytes(imageId, imageStorage, imageRepository) } };
 }
 
