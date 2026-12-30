@@ -28,6 +28,8 @@ export const chatPendingsResponseSchema = z.strictObject({
     quantity,
     question: z.string().min(1),
     seen: seenSchema.nullable(),
+    /** Yoyos already asked it; only for a client that sends `x-automatic-replies: 1`. */
+    askedByYoyos: z.literal(true).optional(),
   }).nullable(),
   resolutions: z.array(z.strictObject({
     id: z.uuid(), messageId: z.uuid(), byMe: z.boolean(),

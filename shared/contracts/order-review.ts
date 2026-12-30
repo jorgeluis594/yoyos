@@ -56,6 +56,8 @@ export const reviewPointSchema = z.strictObject({
   question: z.string().min(1),
   /** The buyer's message the point comes from, only for a client that sends `x-chat-pendings: 1`. */
   messageId: z.uuid().optional(),
+  /** Yoyos already asked it; only for a client that sends `x-automatic-replies: 1`. */
+  askedByYoyos: z.literal(true).optional(),
 });
 /** What the client sends back unchanged: the snapshot the review was shown against. */
 export const reviewLoadedSchema = z.strictObject({

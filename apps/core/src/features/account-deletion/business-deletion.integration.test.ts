@@ -83,6 +83,16 @@ test("deletes every row and file of the business and leaves another business and
   expect(await snapshot(kept.companyId)).toEqual(before);
 });
 
+test("deleting a business deletes its settings, turns and replies", async () => {
+  const seeded = await business("Kira Store");
+  const replyTables = ["AutomaticReplySettings", "ReplyTurn", "BuyerReply"];
+  expect(await tablesWithRows(seeded.companyId)).toEqual(expect.arrayContaining(replyTables));
+
+  expect(await eraser.erase(seeded.companyId)).toEqual(ok(null));
+
+  for (const table of replyTables) expect(await rowsOf(table, seeded.companyId)).toEqual([]);
+});
+
 /** Queues one job for each business, runs the work and answers whose jobs are left. */
 async function withQueuedJobs(companyIds: readonly string[], work: () => Promise<void>) {
   const queue = `deletion-test-${randomUUID()}`;
