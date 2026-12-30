@@ -1,3 +1,4 @@
+import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { mainStock } from "@core/tests/support/main-stock";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
@@ -92,6 +93,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     ...orderDiscountDependencies,
     mainBranchId: async () => ok(companyId as string as BranchId),
     findOutcome,
+    savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,

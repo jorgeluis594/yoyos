@@ -1,4 +1,4 @@
-import type { ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
+import type { ContextPhoto, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
 
 /** The deterministic input bounds of the staged reader (technical design 6.8). Characters, never tokens. */
 export type ReadingBudgets = Readonly<{
@@ -52,10 +52,16 @@ function baseChars(input: ReadingInput): number {
   return frameChars + input.current.text.length + input.current.kind.length + elementOverhead + (input.photoMemory ? elementOverhead : 0) + (input.photo ? elementOverhead : 0);
 }
 
+/** The block of what a context message's photo showed: it stays or goes with its message. */
+function photoChars(photo: ContextPhoto): number {
+  return (photo.seen?.length ?? 0) + photo.askedLooks.reduce((sum, look) => sum + Object.values(look).join(" ").length + 4, 0)
+    + photo.products.reduce((sum, { name }) => sum + name.length + elementOverhead, 0) + elementOverhead;
+}
+
 /** The deterministic size of a reading input: the rendering accounts for each element with at most these characters. */
 export function readingInputChars(input: ReadingInput): number {
   return baseChars(input)
-    + input.context.reduce((sum, message) => sum + (message.text?.length ?? 0) + message.kind.length + contextOverhead, 0)
+    + input.context.reduce((sum, message) => sum + (message.text?.length ?? 0) + message.kind.length + contextOverhead + (message.photo ? photoChars(message.photo) : 0), 0)
     + input.items.reduce((sum, item) => sum + itemChars(item), 0)
     + input.pendings.reduce((sum, pending) => sum + pendingChars(pending), 0)
     + (input.endedPendings ?? []).reduce((sum, pending) => sum + pendingChars({ ...pending, doubtful: false }), 0);

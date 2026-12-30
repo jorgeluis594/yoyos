@@ -34,7 +34,7 @@ import type { ReadChatMessage } from "@core/src/features/orders/application/read
 import { buildCheckSnapshot, type SnapshotInput } from "@core/src/features/orders/application/reader/build-check-snapshot";
 import { legacyAnswerFor, legacyReadingContextOf } from "@core/src/features/orders/application/reader/legacy-reading";
 import type { ReadingContextData, ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
-import { runReading, traceStagesOf, withVocabulary, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
+import { runReading, traceStagesOf, type ChainResult, type RunReadingDependencies, type StageRecord, type StartedReading } from "@core/src/features/orders/application/reader/run-reading";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { awaitShadow } from "@core/src/features/orders/application/reader/legacy-shadow-reader";
 import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/orders/application/reader/trace-ports";
@@ -44,6 +44,7 @@ import type { ScreenshotReading } from "@core/src/features/products/domain/scree
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import { maxPendingCandidates } from "@core/src/features/orders/domain/chat-pendings";
 import type { MentionCandidates, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
+import type { PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -214,6 +215,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** In the reader transaction, one set-based statement: the product that completed a screenshot doubt's pending, for the case that holds it. A message without such a pending sends no query. */
   recordCaseResolution: (pendingId: ChatPendingId, productId: ProductId) => Promise<Result<null, PersistenceError>>;
   /** After commit, best effort: keeps the screenshot read as a case. A failure logs `screenshot_case_save_failed` and never fails the job. */
+  savePhotoSearch: (messageId: ChatMessageId, search: PhotoSearch) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   saveScreenshotCase: (input: SaveScreenshotCaseInput) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   /** Phase 5 only; null when off. */
   shadowReader: LegacyShadowReader | null;
@@ -248,6 +250,8 @@ type Plan = Readonly<{
   shownProductIds: readonly ProductId[];
   /** Which request each variant's change belongs to, to point its row at the request's quote. */
   quoteIds: ReadonlyMap<string, QuoteId>;
+  /** What the search of a photo message answered, stored with its outcome; absent for a text. */
+  photoSearch?: PhotoSearch;
 }>;
 
 /** What the after-commit steps need of the reading. */
@@ -524,7 +528,8 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   ]);
   if (!context.success) return context;
   if (!image.success) return image;
-  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary }, signal);
+  const recentMessages = context.data.input.context.flatMap(({ direction, text }) => text ? [{ from: direction === "incoming" ? "buyer" as const : "seller" as const, text }] : []);
+  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages }, signal);
   if (!identified.success) return identified;
   if (signal.aborted) return err({ code: "DEADLINE_EXCEEDED", message: "The attempt deadline passed" });
   const products = productsOf(identified.data);
@@ -543,7 +548,8 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
     return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: products === "not_product" ? "photo_not_product" : "photo_product", shown, photo, vocabulary });
   };
   const result = await staged();
-  return result.success && photoCase ? ok({ ...result.data, photoCase }) : result;
+  if (!result.success) return result;
+  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search }, ...(photoCase ? { photoCase } : {}) });
 }
 
 /** A photo that matched nothing is a miss; it stays silent while the catalog cannot recognize photos at all. A screenshot of several products hands the choice to the seller with its own question. */
@@ -824,6 +830,11 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   }
   const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now });
   if (!recordedOutcome.success) return recordedOutcome;
+  // After the outcome: its key already turned a second run of this message into `MESSAGE_ALREADY_PROCESSED`.
+  if (plan.photoSearch) {
+    const savedSearch = await deps.savePhotoSearch(message.id, plan.photoSearch);
+    if (!savedSearch.success) return savedSearch;
+  }
   const discountsRemoved = removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;
   return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId,
     lateAnswer: late.data.kind === "none" ? null : { resolutionId: late.data.resolutionId, kind: late.data.kind, noticed: late.data.kind === "value_only" && !late.data.satisfied } },

@@ -1,3 +1,5 @@
+import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
+import { emptyPhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
@@ -104,6 +106,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     ...orderDiscountDependencies,
     mainBranchId: async () => ok(companyId as string as BranchId),
     findOutcome,
+    savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
@@ -470,7 +473,7 @@ async function showProduct(f: Fixture, productId: string, reader: Reader = noInt
   const messageId = await message(f, { codes: [] });
   if (caption) await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { caption } }));
   const result = await apply(f, messageId, { ...asReader(reader),
-    identifyProductsInImage: async () => ok({ kind: "found", method: "visual", productId: productId as ProductId, confidence: 0.95 as never, candidates: 1, topDistance: 0 }) });
+    identifyProductsInImage: async () => ok({ kind: "found", method: "visual", productId: productId as ProductId, confidence: 0.95 as never, candidates: 1, topDistance: 0, search: emptyPhotoSearch("found") }) });
   if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
   return { messageId, applied: result.data };
 }
@@ -1137,7 +1140,7 @@ test("completing a screenshot doubt pending by a later message records the resol
     setNow("2026-10-01T10:00:00Z");
     const photoId = await message(f, { codes: [] });
     const reading = { location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, candidates: [], choice: { kind: "between", productIds: [catalog.polo.productId, catalog.gorra.productId] }, calls: [], durationMs: 20 } as never;
-    const doubt = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], reading }) });
+    const doubt = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], reading, search: emptyPhotoSearch("between") }) });
     expect(doubt.success && doubt.data.kind === "applied" && doubt.data.photoCase?.pendingId).toBeTruthy();
     const before = await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }));
     expect(before).toMatchObject({ decision: "between", resolvedProductId: null, pendingId: expect.any(String) });
@@ -1161,7 +1164,7 @@ test("an edit that adds one product after an undo fills the right product of the
     setNow("2026-10-01T10:05:00Z");
     const photoId = await message(f, { codes: [] });
     const reading = { location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, candidates: [], choice: { kind: "product", productId: modelo015.productId, confidence: 0.9 }, calls: [], durationMs: 20 } as never;
-    const picked = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "found", method: "visual", productId: modelo015.productId as ProductId, confidence: 0.9 as never, candidates: 1, topDistance: 0, reading }) });
+    const picked = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "found", method: "visual", productId: modelo015.productId as ProductId, confidence: 0.9 as never, candidates: 1, topDistance: 0, reading, search: emptyPhotoSearch("found") }) });
     if (!picked.success || picked.data.kind !== "applied") throw new Error("the screenshot was not applied");
     const [order] = await chatOrders(f);
     expect(await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }))).toMatchObject({ decision: "chosen", chosenProductId: modelo015.productId, orderId: order!.id, correctedProductId: null });
@@ -1290,7 +1293,7 @@ const frozenOutcomes = z.array(z.discriminatedUnion("kind", [
 
 async function unrecognizedPhoto(f: Fixture, over: Partial<ApplyChatMessageDependencies> = {}) {
   const messageId = await message(f, { codes: [] });
-  const result = await apply(f, messageId, { identifyProductsInImage: async () => ok({ kind: "not_found", reason: "low_confidence" }), catalogSearchReadiness: async () => ok("ready"), ...over });
+  const result = await apply(f, messageId, { identifyProductsInImage: async () => ok({ kind: "not_found", reason: "low_confidence", search: emptyPhotoSearch("not_found") }), catalogSearchReadiness: async () => ok("ready"), ...over });
   if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
   return { messageId, applied: result.data };
 }

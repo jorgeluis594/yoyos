@@ -34,6 +34,7 @@ function fakes(over: Partial<LoadReadingContextDependencies> & { messages?: read
     findRecentChatMessages: async (query) => { calls.recent.push(query); return ok(over.messages ?? []); },
     findMaskedTexts: async (ids) => { calls.masks.push(ids); return ok(over.masks ?? new Map()); },
     findShopCurrency: async () => ok("PEN" as const),
+    findPhotoSearches: async () => ok(new Map()),
     findProductsForReading: async () => ok([]),
     findOutcome: async (messageId) => { calls.outcomes.push(messageId); return ok(over.outcomes?.get(messageId) ?? null); },
     findChatOrdersOpenedSince: async (_chat, since) => { calls.openedSince.push(since); return ok([]); },
@@ -92,13 +93,13 @@ describe("loadReadingContext", () => {
     const { deps, calls } = fakes({ messages: photos, outcomes: new Map([[id(105), outcome]]) });
     const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
     expect(calls.outcomes).toEqual([id(105)]);
-    expect(loaded.success && loaded.data.photoOutcome).toEqual({ ref: "M4", messageId: id(105), outcome });
+    expect(loaded.success && loaded.data.photoOutcome).toEqual({ ref: "M4", messageId: id(105), outcome, search: null });
   });
 
   test("an unread history photo is reported as not identified", async () => {
     const { deps } = fakes({ messages: [recent(2), recent(1, { type: "image", text: null, imageId: id(5), fromHistory: true })] });
     const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
-    expect(loaded.success && loaded.data.photoOutcome).toEqual({ ref: "M1", messageId: id(101), outcome: null });
+    expect(loaded.success && loaded.data.photoOutcome).toEqual({ ref: "M1", messageId: id(101), outcome: null, search: null });
   });
 
   test("a new photo without an outcome still counts as none", async () => {
@@ -223,5 +224,22 @@ describe("loadReadingContext", () => {
   ])("fails with the persistence error when the %s read fails", async (_name, over) => {
     const { deps } = fakes(over);
     expect(await loadReadingContext(deps, message(), noTarget, noPendings, null)).toEqual({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "down" } });
+  });
+
+  test("gives each recent photo what it showed, with the current names of its products and one numbering, from one product read", async () => {
+    const [polo, cap, gone] = [1, 2, 3].map((n) => id(500 + n) as ProductId);
+    const shown = (...products: ProductId[]) => ({ result: "found" as const, seen: null, askedLooks: [], otherMatter: false,
+      products: products.map((productId) => ({ productId, role: "shown" as const, confidence: null, shows: [] })) });
+    const reads: (readonly ProductId[])[] = [];
+    const { deps } = fakes({ messages: [recent(3, { type: "image", imageId: id(5) }), recent(2), recent(1, { type: "image", imageId: id(6) })],
+      findPhotoSearches: async () => ok(new Map([[id(101) as ChatMessageId, shown(polo!, gone!)], [id(103) as ChatMessageId, shown(cap!, polo!)]])),
+      findProductsForReading: async (ids) => { reads.push(ids); return ok([{ productId: polo!, name: "Polo" }, { productId: cap!, name: "Gorra" }] as unknown as ProductForReading[]); } });
+    const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null);
+    expect(loaded.success).toBe(true);
+    if (!loaded.success) return;
+
+    expect(loaded.data.input.context.map(({ photo }) => photo?.products.map(({ ref, name }) => `${ref} ${name}`) ?? null)).toEqual([["P1 Polo"], null, ["P2 Gorra", "P1 Polo"]]);
+    expect(reads).toEqual([[polo, gone, cap]]);
+    expect(loaded.data.photoOutcome).toBeNull();
   });
 });

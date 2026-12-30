@@ -6,9 +6,10 @@ import type { OrderItemId, PositiveInteger } from "@core/src/features/orders/dom
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
 
-import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
+import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, ProductRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
+import type { PhotoSearch } from "@core/src/features/products/domain/photo-search";
 
-export type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, QuoteId, RequestRef };
+export type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, ProductRef, QuoteId, RequestRef };
 
 export type ReaderStage = "intent" | "extraction" | "resolution";
 export type Reading = "primary" | "confirming";
@@ -72,10 +73,17 @@ export type ProductResolution =
     namesProduct?: false }>
   | Readonly<{ request: RequestRef; kind: "none" }>;
 
+/** A product of a photo as the stages read it: its reference and its current name in the catalog, never its identifier. */
+export type NamedPhotoProduct = Readonly<{ ref: ProductRef; productId: ProductId; name: string }>;
+/** What an earlier photo of the recent chat showed. */
+export type ContextPhoto = Readonly<Pick<PhotoSearch, "seen" | "askedLooks"> & { products: readonly NamedPhotoProduct[] }>;
+
 /** What the three stages read: built by code from a bounded context, rendered into prompts by infrastructure. */
 export type ReadingContextMessage = Readonly<{ ref: ContextMessageRef; direction: "incoming" | "outgoing"; kind: string; text: string | null; sentAt: Date;
   /** True once a mask is stored for the message; while it is false the intent stage reports the message's address spans. */
-  masked: boolean }>;
+  masked: boolean;
+  /** What the search of this message's photo answered; absent for a text and for a photo without a stored search. */
+  photo?: ContextPhoto }>;
 export type ReadingItem = Readonly<{ ref: ItemRef; itemId: OrderItemId; productId: ProductId | null; variantId: VariantId; productName: string;
   variantAttributes: Readonly<Record<string, string>>; quantity: PositiveInteger }>;
 export type ReadingPending = Readonly<{ ref: PendingRef; pendingId: ChatPendingId; productIds: readonly ProductId[]; known: Readonly<Record<string, string>>;
