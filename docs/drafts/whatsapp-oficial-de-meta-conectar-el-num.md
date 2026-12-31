@@ -1,6 +1,6 @@
 # Official WhatsApp connection on the web: product definition
 
-**Status:** draft with the first review's answers applied, waiting for its second round, 30/12/2026. Todoist task `6jHGhJhFJrqMRwmV`. Complements [WhatsApp](../whatsapp.md) (today's link by QR) and [Access](../access.md) (roles, business features, deletion). Approved screens: `wa-oficial-1-sin-conectar.png`, `wa-oficial-2-conectado.png` and `wa-oficial-3-desconectado.png`, in the founder's folder `yoyos-tmp/whatsapp-oficial/`.
+**Status:** definition ready to implement, 30/12/2026. Todoist task `6jHGhJhFJrqMRwmV`. Complements [WhatsApp](../whatsapp.md) (today's link by QR) and [Access](../access.md) (roles, business features, deletion). Approved screens: `wa-oficial-1-sin-conectar.png`, `wa-oficial-2-conectado.png` and `wa-oficial-3-desconectado.png`, in the founder's folder `yoyos-tmp/whatsapp-oficial/`.
 
 ## Problem and situation
 
@@ -10,7 +10,7 @@ A seller attends buyers on WhatsApp Business on their phone. Yoyos reads those c
 
 An administrator connects the business's WhatsApp Business number to Yoyos through Meta from the web, keeps using WhatsApp Business on the phone, and can see at any time whether the connection is alive.
 
-Hypothesis: a seller can finish the connection without help from Yoyos. It would show in the share of businesses with the feature on that reach «Conectado».
+Hypothesis: with the message and the company of Yoyos the first time, a business finishes the connection in one session and keeps it. It would show in the share of businesses with the feature on that reach «Conectado» the same day and are still connected after 30 days.
 
 ## Users and surfaces
 
@@ -132,6 +132,8 @@ Texts in both languages:
 
 A number that is not «Conectado» anywhere can be connected by any business, because Meta already asks for authorization on that phone.
 
+**Freeing a number held by another business.** A business with the feature off, or with a [false «Conectado»](#what-cuts-the-connection), still holds its number, and the business that wants it is refused. An administrator of the business that holds it presses **Desconectar**; if its feature is off, Yoyos switches it on for that moment with the features command and off again afterwards. Accepted limit: without an administrator of that business who can enter, the number is freed only when Yoyos deletes the business.
+
 ### What connecting changes on the phone
 
 Meta's rules, not Yoyos's ([onboarding of WhatsApp Business app users][onboarding]):
@@ -158,7 +160,7 @@ This happens on every connection: the first one, **Volver a conectar** and a cha
 
 The text is the same for every cut, «WhatsApp cortó la conexión el…», also when the seller made it. Meta does not state that a disabled account ends the connection; Yoyos treats it as cut because the number cannot be used.
 
-A cut that Yoyos never learned about, because the feature was off or the notice did not arrive, leaves a false «Conectado». It is corrected by hand: on the phone, WhatsApp Business → Ajustes → Cuenta → Plataforma para empresas shows whether Yoyos is still there; if it is not, the administrator presses **Desconectar** and then **Conectar WhatsApp**. Yoyos asks for this check whenever it switches the feature on again for a business that had a connection.
+A cut that Yoyos never learned about, because the feature was off or the notice did not arrive, leaves a false «Conectado». It is corrected by hand: on the phone, WhatsApp Business → Ajustes → Cuenta → Plataforma para empresas shows whether Yoyos is still there; if it is not, the administrator presses **Desconectar** and then **Conectar WhatsApp**. Connecting unlinks the QR again, so steps 2, 4 and 5 of the [procedure](#switching-it-on-for-a-business) are repeated, message included. Yoyos asks for this check whenever it switches the feature on again for a business that had a connection.
 
 ## Switching it on for a business
 
@@ -169,9 +171,13 @@ The person of Yoyos who runs the features command follows this, in order, once t
 
    > «Al conectar tu WhatsApp Business con Meta se cierran todos los dispositivos vinculados, también Yoyos. Apenas termines, vuelve a escanear el código QR en cada celular que usa Yoyos: lo que te escriban antes de escanear no crea pedidos y Yoyos no te avisa, así que regístralo a mano. WhatsApp Web se vuelve a vincular, pero WhatsApp para Windows ya no se puede usar. Tus listas de difusión quedan solo para leer. Lo mismo pasa cada vez que vuelvas a conectar o cambies de número, así que guarda este mensaje.»
 
+   In Portuguese:
+
+   > «Ao conectar seu WhatsApp Business com a Meta, todos os dispositivos conectados são desconectados, inclusive o Yoyos. Assim que terminar, escaneie de novo o código QR em cada celular que usa o Yoyos: o que escreverem para você antes de escanear não cria pedidos e o Yoyos não avisa, então registre à mão. O WhatsApp Web pode ser conectado de novo, mas o WhatsApp para Windows não pode mais ser usado. Suas listas de transmissão ficam só para leitura. O mesmo acontece sempre que você conectar de novo ou mudar de número, então guarde esta mensagem.»
+
 3. **Switch the feature on.** The administrator connects from the web.
 4. **Link by QR again at once**, on every phone from step 1: in the app, WhatsApp → **Volver a vincular**.
-5. **Test each one.** Someone writes to the number asking for a product, and the order appears in Yoyos. Record by hand what buyers wrote between steps 3 and 4.
+5. **Test each one.** Someone writes to the number asking for a product, and the order appears in Yoyos. An administrator then cancels that test order, so it is not dispatched or counted as a sale. Record by hand what buyers wrote between steps 3 and 4.
 6. **If a phone does not link again or does not read the test,** go back: the administrator presses **Desconectar**, removes Yoyos on the phone, and scans the QR again. Yoyos switches the feature off and does not switch it on for anyone else until it knows why.
 
 **Later connections** happen without Yoyos present: **Volver a conectar**, or a change of number. The message of step 2 says what to do, and the administrator tells the sellers whose phones are linked. If they forget, each linked phone shows «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» only when its WhatsApp screen is opened. Accepted limit while Yoyos switches on business by business; a notice in the screen is considered when businesses start connecting without Yoyos's help.
@@ -299,12 +305,12 @@ External dependency: clients' numbers can be connected only once Meta approves t
 
 ## Questions decided by the review gate
 
-For the founder to confirm in the final pull request. Decided by the product reviewer and confirmed by the coordinator.
+For the founder to confirm in the final pull request.
 
-1. **How does the business find out that connecting unlinks WhatsApp Web and the link by QR?** Yoyos tells them by hand before switching the feature on, following the [procedure](#switching-it-on-for-a-business). Reason: it keeps the approved screens without added text, and nobody reaches the button without that conversation. Discarded: a notice before Meta's window, which adds a step to every connection.
-2. **What does Desconectar do, if only the phone can remove the permission in Meta?** Yoyos deletes its access at once and the confirmation says where to remove the permission. Reason: the button does what it says and the seller knows what is left. Discarded: saying nothing about the phone, which hides a step that can block connecting again; and only giving instructions, which leaves a button that disconnects nothing.
+1. **How does the business find out that connecting unlinks WhatsApp Web and the link by QR?** Yoyos tells them by hand before switching the feature on, following the [procedure](#switching-it-on-for-a-business). Reason: it keeps the approved screens without added text, and nobody reaches the button without that conversation. Decided by: product reviewer. Discarded: a notice before Meta's window, which adds a step to every connection.
+2. **What does Desconectar do, if only the phone can remove the permission in Meta?** Yoyos deletes its access at once and the confirmation says where to remove the permission. Reason: the button does what it says and the seller knows what is left. Decided by: product reviewer. Discarded: saying nothing about the phone, which hides a step that can block connecting again; and only giving instructions, which leaves a button that disconnects nothing.
 
-Routine decisions, accepted by the gate:
+Routine decisions, accepted by the product reviewer:
 
 - Disconnecting from Yoyos returns to the first screen; «Desconectado» is only for cuts from outside.
 - The cut text is the same for every cause, also when the seller made it on the phone.
