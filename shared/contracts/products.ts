@@ -133,7 +133,8 @@ const variantResponseSchema = z.object({
   purchasePrice: moneySchema.nullable(),
   // Sorted by minimum quantity; every variant carries the list, empty when it has no tiers.
   volumePrices: z.array(z.object({ minQuantity: z.number().int(), unitPrice: moneySchema })),
-  qrCode: uuidSchema,
+  // Installed apps reject a detail or save response without this and the product `qrCode` below; keep sending both until none is in use. Newer clients never read them.
+  qrCode: uuidSchema.optional(),
   // Clients treat every value other than "active" as not on sale.
   status: z.string(),
   stock: z.number().int().nonnegative(),
@@ -150,7 +151,7 @@ const productDetailBaseSchema = z.object({
     hidden: z.boolean(),
     photos: z.array(productImageSchema).max(productPhotoLimits.maxPhotos),
     currency: z.enum(currencies),
-    qrCode: uuidSchema,
+    qrCode: uuidSchema.optional(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     structureVersion: z.number().int().nonnegative(),

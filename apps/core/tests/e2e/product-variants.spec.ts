@@ -209,7 +209,7 @@ test("prints a variant label from the panel", async ({ page }) => {
     await browserExpect(label).toContainText("Polo básico");
     await browserExpect(label).toContainText("L / Azul");
     await browserExpect(label).toContainText("POLO-L-AZ");
-    await browserExpect(label.locator("svg path")).toHaveCount(1);
+    await browserExpect(label.locator("img, svg, canvas")).toHaveCount(0);
     await page.emulateMedia({ media: "print" });
     await browserExpect(label).toBeVisible();
     await browserExpect(page.getByRole("heading", { name: "L / Azul" })).toBeHidden();

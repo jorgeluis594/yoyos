@@ -42,7 +42,7 @@ test("an old image record that met the visual gate gets its found product as the
   const image = (confidence: number, actual: unknown): CaseRecord => ({ ...record, caseId: `img-${confidence}`, pass: "image", expected: [{ kind: "found", product: "polo-rayas" }],
     actual, certainties: [{ source: "visual", confidence, gate: 0.8 }] });
   const meta = { runId: "run", startedAt: "", finishedAt: "", settings: {} };
-  const files = [image(0.9, { kind: "found", products: ["polo-rayas"], colors: [null] }), image(0.7, { kind: "not_found", reason: "low_confidence" })];
+  const files = [image(0.9, { kind: "found", products: ["polo-rayas"] }), image(0.7, { kind: "not_found", reason: "low_confidence" })];
 
   const { report, records } = rebuildResult({ report: buildReport(files, meta), records: files });
 

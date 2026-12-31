@@ -100,7 +100,7 @@ test("rated snapshots require complete pricing and geographic references and rej
     expect(deliverySnapshotSchema.safeParse(value).success).toBe(false);
     expect(parseDeliverySnapshot(value).success).toBe(false);
   }
-  expect(parseDeliverySnapshot({ ...home, destination: { ...home.destination, districtCode: "999999" } }).success).toBe(false);
+  expect(parseDeliverySnapshot({ ...home, destination: { ...home.destination, districtCode: "1501" } }).success).toBe(false);
 });
 
 test("rated requests require a rate for shipping, reject manual charge decisions and forbid rates for pickup", async () => {

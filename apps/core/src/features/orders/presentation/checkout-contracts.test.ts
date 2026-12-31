@@ -68,7 +68,7 @@ test("checkout delivery options contract accepts offered methods with places and
   expect(checkoutDeliveryOptionsSchema.safeParse(options).success).toBe(true);
   expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, agency: { offered: true } }).success).toBe(false);
   expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, agency: { offered: false, places } }).success).toBe(false);
-  expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, home: { offered: true, places: { ...places, districtCodes: ["999999"] } } }).success).toBe(false);
+  expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, home: { offered: true, places: { ...places, districtCodes: ["1501"] } } }).success).toBe(false);
   expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, home: { offered: true, places: { ...places, districtCodes: [] }, name: "Zone" } }).success).toBe(false);
   expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, home: { enabled: true } }).success).toBe(false);
   expect(checkoutDeliveryOptionsSchema.safeParse({ ...options, home: { offered: true, places: { departmentCodes: [], provinceCodes: [], districtCodes: [] } } }).success).toBe(false);

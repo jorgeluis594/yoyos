@@ -103,20 +103,20 @@ export function assertKnownProducts(loaded: EvalCatalog, products: readonly stri
   if (missing.length) throw new Error(`Cases name products outside the catalog: ${missing.join(", ")}`);
 }
 
-/** A stable UUID for a fixture key, so case files, labels and the seeded database agree across runs. */
+/** A stable UUID for a fixture key, so case files, photos and the seeded database agree across runs. */
 export function evalId(key: string): string {
   const hex = createHash("sha256").update(`yoyos-evals:${key}`).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-/** Ids are namespaced by company: the committed company keeps the original keys (printed QR labels carry them). */
+/** Ids are namespaced by company: the committed company keeps the original keys (the label photos carry them in their QR). */
 const scoped = (scope: CatalogScope, key: string) => scope === "eval" ? key : `${scope}:${key}`;
 export const productIdOf = (product: ProductKey, scope: CatalogScope = "eval") => evalId(scoped(scope, `product:${product}`));
 
 /** The variant key is the product key plus its attribute values in stored order: `polo-basico/M/Negro`. */
 export const variantKey = (product: ProductKey, attributes: Readonly<Record<string, string>>) => [product, ...Object.values(attributes)].join("/");
 
-/** Variant ids are their QR code too, as printed labels carry them. */
+/** Variant ids are the QR of the label photos too, as old printed labels carry them. */
 export const variantIdOf = (product: ProductKey, attributes: Readonly<Record<string, string>>, scope: CatalogScope = "eval") =>
   evalId(scoped(scope, `variant:${variantKey(product, attributes)}`));
 

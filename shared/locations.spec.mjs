@@ -1,11 +1,16 @@
 import { expect, test } from "vitest";
-import { departments, getProvinces, getDistricts, getDistrict, parseDistrictCode, parseAreaSelection, areaDistricts, areaIncludes, areaEntries, selectArea,
-  canonicalArea, codesWithinDepartments, departmentOfDistrict, offeredDepartments, offeredProvinces, offeredDistricts,
-  keepCoveredPlace, isNewUpperPlace, isCompleteLocation, settleLocation } from "@shared/locations";
+import { areaIncludes, isCompleteLocation, matchesPlaceName } from "@shared/locations";
+import { locationsFor } from "@shared/countries/locations";
+import { twoLevelPlaces } from "@shared/two-level-places.fixture";
 import { areaSelectionSchema, deliveryDistrictSchema } from "@shared/contracts/location";
-import { isLocationCountry, locationCountry, locationCurrency, matchesPlaceName, provinceLabel, deliveryDistrict } from "@shared/locations";
 import { searchPlaces } from "@shared/place-search";
 import { countries } from "@shared/country";
+
+const peruPlaces = locationsFor("PE");
+
+const { departments, getProvinces, getDistricts, getDistrict, parseDistrictCode, parseAreaSelection, areaDistricts, areaEntries, selectArea,
+  canonicalArea, codesWithinDepartments, departmentOfDistrict, offeredDepartments, offeredProvinces, offeredDistricts,
+  keepCoveredPlace, isNewUpperPlace, settleLocation, provinceLabel, deliveryDistrict } = peruPlaces;
 
 test("official catalog preserves every geographic level, unique district and parent relationship", () => {
   const provinces = departments.flatMap(department => getProvinces(department.code));
@@ -159,15 +164,16 @@ test("settling keeps the levels already chosen and fills only below them", () =>
   expect(settleLocation(area, { kind: "district", code: "080101" })).toEqual({ location: { kind: "district", code: "080101" }, filled: "none" });
 });
 
-test("area selection contract accepts canonical catalog selections and rejects empty, unknown, non-canonical and oversized ones", () => {
+test("area selection contract accepts selections by the shape of their codes and rejects empty, malformed and oversized ones", () => {
   const value = sel(["04"], ["1501"], ["080101"]);
   expect(areaSelectionSchema.parse(value)).toEqual(value);
   const fails = input => areaSelectionSchema.safeParse(input).success === false;
   expect(fails(sel())).toBe(true);
-  expect(fails(sel(["99"]))).toBe(true);
-  expect(fails(sel(["15"], ["1501"]))).toBe(true);
-  expect(fails(sel([], [], ["999999"]))).toBe(true);
-  expect(fails(sel(Array.from({ length: 26 }, (_, index) => String(index + 1).padStart(2, "0"))))).toBe(true);
+  expect(fails(sel(["1501"]))).toBe(true);
+  expect(fails(sel([], [], ["1501"]))).toBe(true);
+  // Whether the codes exist and do not overlap depends on the country: the domain checks it with its places.
+  expect(parseAreaSelection(sel(["99"])).success).toBe(false);
+  expect(fails(sel(Array.from({ length: 101 }, (_, index) => String(index + 1).padStart(2, "0"))))).toBe(true);
   expect(fails({ ...value, extra: 1 })).toBe(true);
 });
 
@@ -181,15 +187,17 @@ test("a new department or province value is a new upper place, while a clear, th
   expect(isNewUpperPlace(miraflores, { kind: "district", code: "150101" }, "district")).toBe(false);
 });
 
-test("only the chosen country has a place catalog", () => {
-  expect(countries.filter(isLocationCountry)).toEqual([locationCountry]);
-  expect({ locationCountry, locationCurrency }).toEqual({ locationCountry: "PE", locationCurrency: "PEN" });
-  expect(isLocationCountry(undefined)).toBe(false);
+test("Peru has a catalog, and a country without one has no places at all", () => {
+  expect(countries.filter(country => locationsFor(country))).toEqual(["PE"]);
+  expect({ country: peruPlaces.country, currency: peruPlaces.currency, usesDistricts: peruPlaces.usesDistricts })
+    .toEqual({ country: "PE", currency: "PEN", usesDistricts: true });
+  expect(locationsFor("US")).toBeNull();
+  expect(locationsFor("")).toBeNull();
 });
 
 test("the province of Lima is shown and found as Lima", () => {
   expect(provinceLabel("1501", "LIMA METROPOLITANA")).toBe("Lima");
-  expect(searchPlaces("lima lima", 6)).toContainEqual({ kind: "province", code: "1501" });
+  expect(searchPlaces(peruPlaces, "lima lima", 6)).toContainEqual({ kind: "province", code: "1501" });
   // What a delivery stores keeps the catalog's name.
   expect(deliveryDistrict("150122")).toEqual({ country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" });
 });
@@ -200,8 +208,22 @@ test("a place name matches without case or accents and never by its code", () =>
   expect(matchesPlaceName("MIRAFLORES", "150122")).toBe(false);
 });
 
-test("the delivery district contract accepts the stored country and rejects any other", () => {
+test("the delivery district contract accepts a known country and a district code by shape", () => {
   const stored = { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" };
   expect(deliveryDistrictSchema.parse(stored)).toEqual(stored);
-  for (const country of ["US", "CO", "pe", ""]) expect(deliveryDistrictSchema.safeParse({ ...stored, country }).success).toBe(false);
+  for (const change of [{ country: "pe" }, { country: "" }, { country: "ZZ" }, { districtCode: "1501" }, { districtCode: "Miraflores" }])
+    expect(deliveryDistrictSchema.safeParse({ ...stored, ...change }).success).toBe(false);
+});
+
+test("a two-level country takes the province as the complete place", () => {
+  expect(twoLevelPlaces.usesDistricts).toBe(false);
+  expect(twoLevelPlaces.wholeProvinceDistrict("1301")).toBe("130101");
+  expect(peruPlaces.wholeProvinceDistrict("1501")).toBeNull();
+  const area = twoLevelPlaces.canonicalArea(loose([], ["1302"]));
+  expect(twoLevelPlaces.settleLocation(area, null)).toEqual({ location: { kind: "district", code: "130201" }, filled: "complete" });
+  expect(twoLevelPlaces.deliveryDistrict("130101")).toMatchObject({ country: "CL", province: "SANTIAGO", department: "METROPOLITANA" });
+});
+
+test("a two-level country finds each place once, never its stand-in district", () => {
+  expect(searchPlaces(twoLevelPlaces, "santiago", 6)).toEqual([{ kind: "province", code: "1301" }]);
 });

@@ -116,11 +116,8 @@ describe("create product", () => {
     expect(context.stored?.createdAt).toEqual(new Date("2026-09-24T00:00:00.000Z"));
     expect(context.stored?.updatedAt).toEqual(context.stored?.createdAt);
     expect(context.stored?.id).not.toBe(context.stored?.variants[0].id);
-    expect(context.stored?.qrCode).not.toBe(context.stored?.variants[0].qrCode);
     expect(context.stored?.id).toBe("00000000-0000-4000-8000-000000000001");
     expect(context.stored?.variants[0].id).toBe("00000000-0000-4000-8000-000000000002");
-    expect(context.stored?.variants[0].qrCode).toBe("00000000-0000-4000-8000-000000000003");
-    expect(context.stored?.qrCode).toBe("00000000-0000-4000-8000-000000000004");
     expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 0, variantCount: 1, photoCount: 0, variantPhotoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });
 
@@ -134,7 +131,6 @@ describe("create product", () => {
     expect(context.stored?.options.map((option) => option.name)).toEqual(["Talla", "Color"]);
     expect(context.stored?.variants).toHaveLength(5);
     expect(context.stored?.variants.map((variant) => Object.values(variant.combination))).toEqual(combos);
-    expect(new Set(context.stored?.variants.map((variant) => variant.qrCode)).size).toBe(5);
     expect(context.stored?.variants.every((variant) => variant.status === "active" && variant.stock.quantity === 2)).toBe(true);
     expect(context.created).toEqual([{ productId: context.stored?.id, optionCount: 2, variantCount: 5, photoCount: 0, variantPhotoCount: 0, hidden: false, volumePriceVariants: 0, categoryCount: 0, createdCategories: 0 }]);
   });

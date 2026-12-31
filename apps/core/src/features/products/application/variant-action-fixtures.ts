@@ -18,13 +18,13 @@ export const when = new Date("2026-10-01T00:00:00.000Z");
 const text = (value: string) => value as OptionText;
 
 function variant(variantId: VariantId, combination: Record<OptionId, OptionValueId>, stock: number, extra: Partial<ProductVariant> = {}): ProductVariant {
-  return { id: variantId, productId, combination, salePrice: { amount: 20, currency: "PEN" }, volumePrices: [], photoId: null, qrCode: `qr-${variantId}`, status: "active", stock: { variantId, quantity: stock }, ...extra };
+  return { id: variantId, productId, combination, salePrice: { amount: 20, currency: "PEN" }, volumePrices: [], photoId: null, status: "active", stock: { variantId, quantity: stock }, ...extra };
 }
 
 /** Talla M/L by Color Negro/Azul, four variants without stock unless said otherwise. */
 export function shirts(stock: Partial<Record<VariantId, number>> = {}): Product {
   return {
-    id: productId, name: "Polo", photoIds: [] as unknown as Product["photoIds"], currency: "PEN", qrCode: "qr-product", status: "active", hidden: false, createdAt: when, updatedAt: when, structureVersion: 3,
+    id: productId, name: "Polo", photoIds: [] as unknown as Product["photoIds"], currency: "PEN", status: "active", hidden: false, createdAt: when, updatedAt: when, structureVersion: 3,
     options: [
       { id: talla, name: text("Talla"), values: [{ id: medium, name: text("M") }, { id: large, name: text("L") }] },
       { id: color, name: text("Color"), values: [{ id: negro, name: text("Negro") }, { id: azul, name: text("Azul") }] },

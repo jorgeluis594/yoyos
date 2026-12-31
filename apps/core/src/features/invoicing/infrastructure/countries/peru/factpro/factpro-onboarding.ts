@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { getDepartment, getDistrict, getProvince } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
 import type { ProviderToken, SealedToken, TokenSealUnavailable } from "@core/src/features/invoicing/domain/fiscal-profile";
 import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { OnboardingFailure, OnboardingIssuer, OnboardingSeries, ProviderOnboarding } from "@core/src/features/invoicing/application/provider-onboarding";
@@ -89,9 +89,9 @@ export function createFactproOnboarding(config: FactproOnboardingConfig): Provid
   async function createEstablishment(sealed: SealedToken, issuer: OnboardingIssuer): Promise<Result<null, OnboardingFailure>> {
     const token = open(sealed, "establishment");
     if (!token.success) return token;
-    const district = getDistrict(issuer.districtCode);
-    const province = district && getProvince(district.provinceCode);
-    const department = district && getDepartment(district.departmentCode);
+    const district = peruPlaces.getDistrict(issuer.districtCode);
+    const province = district && peruPlaces.getProvince(district.provinceCode);
+    const department = district && peruPlaces.getDepartment(district.departmentCode);
     if (!district || !province || !department) return unavailable("establishment", null);
     return simpleStep("establishment", token.data, "POST", "/establecimientos", {
       codigo: issuer.establishmentCode, nombre_establecimiento: issuer.tradeName ?? issuer.legalName, telefono: "", correo_electronico: "",

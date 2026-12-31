@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import type { Locations } from "@shared/locations";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { addMissingCouriers, initialDeliverySettings, parseDeliverySettings, type CourierCatalogEntry, type CourierCatalogId, type CourierId, type DeliverySettings, type DeliverySettingsError, type DeliverySettingsReadError } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -12,6 +13,8 @@ import { checkDeliveryCountry } from "@core/src/features/delivery-settings/domai
 export type DeliveryZonesState = Readonly<{
   home: DeliverySettings["home"]; agency: DeliverySettings["agency"]; version: number; currency: Currency; zones: readonly DeliveryZone[];
   agencies: readonly DeliveryAgency[]; // the active catalog agencies of the couriers in use
+  /** The places of the company's country, to name the agencies' districts. */
+  locations: Locations;
   /** Set by a save: how many agency options changed courier. */
   courierChangedCount?: number;
 }>;
@@ -23,8 +26,8 @@ export type SaveDeliveryZonesDependencies = Readonly<{
   transaction: <T>(companyId: string, work: () => Promise<Result<T, DeliveryZonesError>>) => Promise<Result<T, DeliveryZonesError>>;
   readForUpdate: ReadDeliveryConfiguration;
   saveSettings: (companyId: string, settings: DeliverySettings) => Promise<Result<null, DeliverySettingsError>>;
-  readAgencies: (ids: readonly string[]) => Promise<Result<readonly DeliveryAgency[], QuotationStorageError>>;
-  readCourierAgencies: (courierIds: readonly CourierCatalogId[]) => Promise<Result<readonly DeliveryAgency[], QuotationStorageError>>;
+  readAgencies: (ids: readonly string[], locations: Locations) => Promise<Result<readonly DeliveryAgency[], QuotationStorageError>>;
+  readCourierAgencies: (courierIds: readonly CourierCatalogId[], locations: Locations) => Promise<Result<readonly DeliveryAgency[], QuotationStorageError>>;
   readCourierCatalog: () => Promise<Result<readonly CourierCatalogEntry[], DeliverySettingsReadError>>; // every catalog courier, enabled or not: quotation gates on catalog availability
   saveZones: (companyId: string, zones: readonly DeliveryZone[], currency: Currency) => Promise<Result<null, QuotationStorageError>>;
   generateZoneId: () => string;
@@ -32,9 +35,9 @@ export type SaveDeliveryZonesDependencies = Readonly<{
   generateCourierId: () => CourierId;
 }>;
 
-function zonesState(configuration: DeliveryConfiguration): DeliveryZonesState {
+function zonesState(configuration: DeliveryConfiguration, locations: Locations): DeliveryZonesState {
   return { home: configuration.settings.home, agency: configuration.settings.agency, version: configuration.settings.version,
-    currency: configuration.currency, zones: configuration.zones, agencies: configuration.agencies };
+    currency: configuration.currency, zones: configuration.zones, agencies: configuration.agencies, locations };
 }
 
 export async function getDeliveryZones(context: DeliverySettingsAccess, read: ReadDeliveryConfiguration): Promise<Result<DeliveryZonesState, DeliveryZonesError>> {
@@ -42,7 +45,7 @@ export async function getDeliveryZones(context: DeliverySettingsAccess, read: Re
   if (!loaded.success) return loaded;
   const supported = checkDeliveryCountry(loaded.data);
   if (!supported.success) return supported;
-  return ok(zonesState(loaded.data));
+  return ok(zonesState(loaded.data, supported.data));
 }
 
 export async function saveDeliveryZones(input: SaveDeliveryZonesInput, context: DeliverySettingsAccess, deps: SaveDeliveryZonesDependencies): Promise<Result<DeliveryZonesState, DeliveryZonesError>> {
@@ -58,10 +61,10 @@ export async function saveDeliveryZones(input: SaveDeliveryZonesInput, context: 
     if (configuration.settings.version !== input.expectedVersion)
       return err({ code: "DELIVERY_SETTINGS_CONFLICT", reason: "stale_version", currentVersion: configuration.settings.version, message: "Settings changed since they were loaded" });
     const requested = [...new Set(input.zones.flatMap(zone => zone.options.flatMap(option => option.method === "agency" ? option.agencyIds : [])))];
-    const agencies = await deps.readAgencies(requested);
+    const agencies = await deps.readAgencies(requested, supported.data);
     if (!agencies.success) return agencies;
     const zones = prepareDeliveryZones(input.zones, { current: configuration.zones, agencies: agencies.data,
-      currency: configuration.currency, generateZoneId: deps.generateZoneId, generateOptionId: deps.generateOptionId });
+      currency: configuration.currency, locations: supported.data, generateZoneId: deps.generateZoneId, generateOptionId: deps.generateOptionId });
     if (!zones.success) return zones;
     const used = courierIdsOf(zones.data);
     const known = configuration.settings.couriers;
@@ -73,14 +76,14 @@ export async function saveDeliveryZones(input: SaveDeliveryZonesInput, context: 
     if (!savedSettings.success) return savedSettings;
     const savedZones = await deps.saveZones(context.companyId, zones.data, configuration.currency);
     if (!savedZones.success) return savedZones;
-    const offered = await deps.readCourierAgencies(used);
+    const offered = await deps.readCourierAgencies(used, supported.data);
     if (!offered.success) return offered;
     const before = new Map(configuration.zones.flatMap(zone => zone.options.map(option => [option.id, option] as const)));
     const courierChangedCount = zones.data.flatMap(zone => zone.options).filter(option => {
       const stored = before.get(option.id);
       return option.method === "agency" && stored?.method === "agency" && stored.courierId !== option.courierId;
     }).length;
-    return ok({ ...zonesState({ ...configuration, settings, zones: zones.data, agencies: offered.data }), courierChangedCount });
+    return ok({ ...zonesState({ ...configuration, settings, zones: zones.data, agencies: offered.data }, supported.data), courierChangedCount });
   });
 }
 

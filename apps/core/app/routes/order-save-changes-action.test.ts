@@ -66,7 +66,7 @@ test("rejects charge decisions, snapshot claims, a missing reviewed price and un
   const edit = vi.spyOn(orders, "edit");
   const change = rated.delivery.change;
   const place = (patch: object) => ({ ...rated, delivery: { ...rated.delivery, change: { ...change, selection: { ...ratedSelection, ...patch } } } });
-  for (const body of [{ ...rated, obsoleteCharge: false }, place({ recordedBy: { kind: "buyer" } }), place({ destination: { ...ratedSelection.destination, districtCode: "999999" } }),
+  for (const body of [{ ...rated, obsoleteCharge: false }, place({ recordedBy: { kind: "buyer" } }), place({ destination: { ...ratedSelection.destination, districtCode: "1501" } }),
     { ...rated, delivery: { ...rated.delivery, change: { kind: "replace", selection: ratedSelection } } }]) {
     expect(await save(body)).toEqual(invalid);
   }

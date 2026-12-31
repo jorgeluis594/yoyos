@@ -1,7 +1,6 @@
 import type { APIRequestContext } from "@playwright/test";
 import { vi } from "vitest";
 import { err, ok } from "@shared/functional";
-import { productDetailResponseSchema } from "@shared/contracts/products";
 import { createProductApi } from "@mobile/features/products/infrastructure/product-api";
 import { createProductPrintingOperations, type ProductPrintingDependencies } from "@mobile/features/products/application/product-printing";
 import type { ProductId } from "@mobile/features/products/domain/product";
@@ -21,7 +20,7 @@ function mobileProducts(request: APIRequestContext, sessionGeneration: () => num
   }, sessionGeneration);
 }
 
-test("mobile prepares only the core-generated variant QR and rejects foreign or anonymous reads", async ({ page, request }) => {
+test("mobile prepares the label of the created variant and rejects foreign or anonymous reads", async ({ page, request }) => {
   const emails = [`print-${crypto.randomUUID()}@example.test`, `print-other-${crypto.randomUUID()}@example.test`];
   let sessionGeneration = 0;
   try {
@@ -47,12 +46,7 @@ test("mobile prepares only the core-generated variant QR and rejects foreign or 
     const execution = { isSessionCurrent: () => true, onStage: () => {} };
     expect(await printing.printProductLabel({ kind: "created-product", productId: id }, copies.data, execution, choosePrinter))
       .toMatchObject({ success: true, data: { status: "completed" } });
-    const raw = await page.request.get(`/api/products/${id}`);
-    expect(raw.status()).toBe(200);
-    const detail = productDetailResponseSchema.parse(await raw.json());
-    expect(loaded.data.variants[0].qrCode).toBe(detail.product.variants[0].qrCode);
-    expect(loaded.data.variants[0].qrCode).not.toBe(detail.product.qrCode);
-    expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", sku: "CAM-S", qrCode: detail.product.variants[0].qrCode }, expect.anything());
+    expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", sku: "CAM-S" }, expect.anything());
 
     await page.request.post("/api/auth/sign-out");
     await prepareVerifiedCompany(page, { email: emails[1], name: "Other owner", companyName: "Other owner", country: "PE" });

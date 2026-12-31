@@ -3,7 +3,8 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compareOptionalPrice, type Currency, type Money } from "@shared/money";
 import { salesCalendarDay } from "@shared/orders-date";
-import { isLocationCountry, locationCountry, locationCurrency, parseDistrictCode, type DistrictCode } from "@shared/locations";
+import { countries, type Country } from "@shared/country";
+import type { DistrictCode, Locations } from "@shared/locations";
 import { offeredDispatchDays, transitDaysSchema, type OfferedDispatch, type TransitDays } from "@shared/dispatch-days";
 import { courierCoverage, type CoverageCourier, type DeliveryCoverage } from "@shared/delivery-coverage";
 import type { Result } from "@shared/result";
@@ -17,7 +18,7 @@ import { nearestAgencies, type AgencyLevel } from "@core/src/features/delivery-s
 export type QuotationId = string & { readonly __brand: "QuotationId" };
 export type DeliveryRateId = string & { readonly __brand: "DeliveryRateId" };
 export type DeliverySettingsVersion = number & { readonly __brand: "DeliverySettingsVersion" };
-export type QuotationDestination = Readonly<{ country: typeof locationCountry; districtCode: DistrictCode; address: string | null; instructions: string | null }>;
+export type QuotationDestination = Readonly<{ country: Country; districtCode: DistrictCode; address: string | null; instructions: string | null }>;
 export type Quotation = Readonly<{ id: QuotationId; companyId: CompanyId; destination: QuotationDestination; createdAt: Date }>;
 export type DeliveryRate = Readonly<{
   id: DeliveryRateId; companyId: CompanyId; quotationId: QuotationId; price: Money | null; deliveryPayment: DeliveryPayment;
@@ -28,7 +29,8 @@ export type DeliveryRate = Readonly<{
 }>;
 type NonEmpty<T> = readonly [T, ...T[]];
 export type DeliveryConfiguration = Readonly<{
-  country: string; currency: Currency; settings: DeliverySettings; zones: readonly DeliveryZone[];
+  /** The places of the company's country; null when it has no catalog. */
+  locations: Locations | null; currency: Currency; settings: DeliverySettings; zones: readonly DeliveryZone[];
   agencies: readonly DeliveryAgency[]; // the active catalog agencies of the couriers in use
 }>;
 /** What coverage and the offered options need: where each courier has agencies, without reading them. */
@@ -61,8 +63,9 @@ const destinationSchema = z.strictObject({
   country: z.string(), districtCode: z.string(), address: optionalText(500), instructions: optionalText(1000),
 });
 const companyIdSchema = z.uuid().transform(value => value as CompanyId);
-const districtCodeSchema = z.string().refine(value => parseDistrictCode(value).success).transform(value => value as DistrictCode);
-const storedDestinationSchema = z.strictObject({ country: z.literal(locationCountry), districtCode: districtCodeSchema,
+// Stored places are checked by shape: which ones exist was decided with the catalog when they were written.
+const districtCodeSchema = z.string().regex(/^\d{6}$/).transform(value => value as DistrictCode);
+const storedDestinationSchema = z.strictObject({ country: z.enum(countries), districtCode: districtCodeSchema,
   address: z.string().min(1).max(500).nullable(), instructions: z.string().min(1).max(1000).nullable() });
 
 export function parseQuotation(value: unknown): Result<Quotation, QuotationError> {
@@ -103,23 +106,31 @@ export function parseQuotationCompanyId(value: string): Result<CompanyId, Quotat
 const unsupportedCountry = () => err({ code: "UNSUPPORTED_COUNTRY" as const, message: "Delivery zones are not available in this country" });
 
 /** Delivery works only where the company's country has a place catalog, in that country's currency. */
-export function checkDeliveryCountry(configuration: Pick<DeliveryConfiguration, "country" | "currency">):
-  Result<null, Readonly<{ code: "UNSUPPORTED_COUNTRY" | "INVALID_DELIVERY_SETTINGS"; message: string }>> {
-  if (!isLocationCountry(configuration.country)) return unsupportedCountry();
-  return configuration.currency === locationCurrency ? ok(null)
+export function checkDeliveryCountry(configuration: Pick<DeliveryConfiguration, "locations" | "currency">):
+  Result<Locations, Readonly<{ code: "UNSUPPORTED_COUNTRY" | "INVALID_DELIVERY_SETTINGS"; message: string }>> {
+  const { locations } = configuration;
+  if (!locations) return unsupportedCountry();
+  return configuration.currency === locations.currency ? ok(locations)
     : err({ code: "INVALID_DELIVERY_SETTINGS", message: "Delivery settings must use the country's currency" });
 }
 
-export function parseQuotationDestination(value: unknown): Result<QuotationDestination, QuotationDestinationError> {
+export type DestinationRequest = Readonly<{ country: string; districtCode: string; address: string | null; instructions: string | null }>;
+
+/** The shape of a destination, before the places of the company's country are read. */
+export function parseDestinationRequest(value: unknown): Result<DestinationRequest, QuotationDestinationError> {
   const parsed = destinationSchema.safeParse(value);
-  if (!parsed.success) {
-    const field = parsed.error.issues[0].path[0];
-    return err({ code: "INVALID_DESTINATION", message: "Invalid quotation destination",
-      field: field === "address" || field === "instructions" ? field : "destination" });
-  }
-  if (!isLocationCountry(parsed.data.country)) return unsupportedCountry();
-  const district = parseDistrictCode(parsed.data.districtCode);
-  return district.success ? ok({ ...parsed.data, country: locationCountry, districtCode: district.data })
+  if (parsed.success) return ok(parsed.data);
+  const field = parsed.error.issues[0].path[0];
+  return err({ code: "INVALID_DESTINATION", message: "Invalid quotation destination",
+    field: field === "address" || field === "instructions" ? field : "destination" });
+}
+
+export function parseQuotationDestination(value: unknown, locations: Locations): Result<QuotationDestination, QuotationDestinationError> {
+  const parsed = parseDestinationRequest(value);
+  if (!parsed.success) return parsed;
+  if (parsed.data.country !== locations.country) return unsupportedCountry();
+  const district = locations.parseDistrictCode(parsed.data.districtCode);
+  return district.success ? ok({ ...parsed.data, country: locations.country, districtCode: district.data })
     : err({ ...district.error, districtCode: parsed.data.districtCode });
 }
 
@@ -137,28 +148,32 @@ function coverageCouriers(configuration: CoverageConfiguration): readonly Covera
 /** Places each method offers the buyer: enabled switch plus department-bounded coverage. */
 export function checkoutCoverage(configuration: CoverageConfiguration): DeliveryCoverage {
   const { settings } = configuration;
-  const coverage = courierCoverage({ zones: configuration.zones, couriers: coverageCouriers(configuration) });
+  const { locations } = configuration;
+  const coverage = locations ? courierCoverage({ zones: configuration.zones, couriers: coverageCouriers(configuration) }, locations) : { home: null, agency: null };
   return { home: settings.home.enabled ? coverage.home : null, agency: settings.agency.enabled ? coverage.agency : null };
 }
 
 /** The zones without the agency options that reach none of their places, so what the cart says agrees with the coverage of the checkout. */
 export function offeredZones(configuration: CoverageConfiguration): readonly DeliveryZone[] {
   const couriers = coverageCouriers(configuration);
+  const { locations } = configuration;
+  if (!locations) return [];
   return configuration.zones.map(zone => ({ ...zone, options: zone.options.filter(option => option.method === "home"
-    || courierCoverage({ zones: [{ ...zone, enabled: true, options: [{ ...option, enabled: true }] }], couriers }).agency !== null) }));
+    || courierCoverage({ zones: [{ ...zone, enabled: true, options: [{ ...option, enabled: true }] }], couriers }, locations).agency !== null) }));
 }
 
 export function applicableDeliveryOptions(configuration: DeliveryConfiguration, districtCode: DistrictCode): readonly ApplicableDeliveryOption[] {
-  const { settings } = configuration;
+  const { settings, locations } = configuration;
+  if (!locations) return [];
   const couriers = shippingCouriers(settings);
   const active = configuration.agencies.filter(agency => agency.enabled && agency.courierEnabled);
-  const applicable = configuration.zones.filter(zone => zone.enabled && zoneCoversDistrict(zone, districtCode)).flatMap((zone): ApplicableDeliveryOption[] =>
+  const applicable = configuration.zones.filter(zone => zone.enabled && zoneCoversDistrict(zone, districtCode, locations)).flatMap((zone): ApplicableDeliveryOption[] =>
     zone.options.flatMap((option): ApplicableDeliveryOption[] => {
       if (!option.enabled) return [];
       if (option.method === "home") return settings.home.enabled ? [{ zone, option }] : [];
       const courier = settings.agency.enabled && option.courierId !== null ? couriers.get(option.courierId) : undefined;
       if (!courier) return [];
-      const nearest = nearestAgencies(active.filter(agency => agency.courierId === courier.catalogId), districtCode);
+      const nearest = nearestAgencies(active.filter(agency => agency.courierId === courier.catalogId), districtCode, locations);
       if (!nearest) return [];
       const [first, ...rest] = nearest.agencies;
       return [{ zone, option, level: nearest.level, agencies: [{ agency: first, courier }, ...rest.map(agency => ({ agency, courier }))] }];
@@ -174,7 +189,9 @@ export type BuildQuotationInput = Readonly<{
 }>;
 
 export function buildQuotationWithRates(input: BuildQuotationInput): Result<QuotationWithRates, QuotationError> {
-  const destination = parseQuotationDestination(input.destination);
+  const { locations } = input.configuration;
+  if (!locations) return unsupportedCountry();
+  const destination = parseQuotationDestination(input.destination, locations);
   if (!destination.success) return destination;
   const header = z.strictObject({ id: z.uuid(), companyId: companyIdSchema, createdAt: z.date(), rateIds: z.array(z.uuid()) }).safeParse({
     id: input.id, companyId: input.companyId, createdAt: input.createdAt, rateIds: input.rateIds,
@@ -184,7 +201,7 @@ export function buildQuotationWithRates(input: BuildQuotationInput): Result<Quot
   if (!settings.success) return err({ code: "INVALID_DELIVERY_SETTINGS", message: settings.error.message });
   const zones: DeliveryZone[] = [];
   for (const value of input.configuration.zones) {
-    const zone = parseDeliveryZone(value, input.configuration.currency);
+    const zone = parseDeliveryZone(value, input.configuration.currency, locations);
     if (!zone.success) return err({ code: zone.error.field === "price" ? "INVALID_DELIVERY_RATE" : "INVALID_DELIVERY_SETTINGS", message: zone.error.message });
     zones.push(zone.data);
   }

@@ -188,7 +188,7 @@ export type ProductStructureChange = Readonly<{
   /** Tiers written after the variant rows: each variant's whole new list (`[]` removes all). Only variants whose sent list differs from the stored one, and new variants with tiers. */
   volumePrices: Readonly<{ replace: ReadonlyMap<VariantId, readonly VolumePrice[]> }>;
   insertVariants: readonly Readonly<{
-    id: VariantId; combination: Combination; combinationKey: string; sku?: string; salePrice: number; purchasePrice?: number; qrCode: string; initialStock: number; photoId: ImageId | null;
+    id: VariantId; combination: Combination; combinationKey: string; sku?: string; salePrice: number; purchasePrice?: number; initialStock: number; photoId: ImageId | null;
   }>[];
   deleteVariantIds: readonly VariantId[];
   /** Empty when nothing changed; otherwise the changed fields, `updatedAt` and, for a structural change, the next `structureVersion`. */
@@ -403,7 +403,7 @@ function buildChange(current: Product, input: SaveRequest, built: Built, ids: Re
   const insertVariants = newData.map((variant, index) => {
     const combination = built.combinations[remaining.length + index];
     return {
-      id: ids.newId() as VariantId, combination, combinationKey: combinationKey(combination), salePrice: variant.salePrice, qrCode: ids.newId(), initialStock: variant.initialStock,
+      id: ids.newId() as VariantId, combination, combinationKey: combinationKey(combination), salePrice: variant.salePrice, initialStock: variant.initialStock,
       photoId: typeof input.newVariants[index].photoId === "string" ? input.newVariants[index].photoId as ImageId : null,
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: variant.purchasePrice }),

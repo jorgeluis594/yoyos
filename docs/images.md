@@ -17,7 +17,7 @@ Code: `apps/core/src/shared/images/` (application, R2 adapter, record repository
 | Feature rules (who may change a product photo, how many images) stay in each feature | The storage port receives no entity type or id. |
 | An image imported from a link records that link in `Image.sourceUrl`; an uploaded image has none | A feature can tell that a link already refers to one of its images and repeat an edit without duplicating photos. A link refers to an image only while the image belongs to the entity that asks; the column has no index |
 | Link imports never download from a private or internal address and cannot be switched off by configuration | A link chosen by someone else must not make Yoyos read its own network |
-| The QR reader (`infrastructure/qr-code-reader.ts`) lives in this module; what a decoded QR means stays in each feature | It is generic, products (code identification) and payment settings (wallet QR) both use it, and placing it in products would create a dependency cycle between features. |
+| The QR reader (`infrastructure/qr-code-reader.ts`) lives in this module; what a decoded QR means stays in each feature | It is generic, products (ruling out photos of something else) and payment settings (wallet QR) both use it, and placing it in products would create a dependency cycle between features. |
 
 ## Product photo sizes
 

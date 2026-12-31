@@ -74,7 +74,7 @@ test("rated creation reviews one full delivery price and keeps only its selected
   expect(prepareOrder({ ...draft, ratedDelivery: { ...ratedDelivery, expectedPrice: { amount: 8.001, currency: "PEN" } } })).toMatchObject({ success: false });
   expect(prepareOrder({ ...draft, ratedDelivery: { ...ratedDelivery, expectedPrice: { amount: 8, currency: "USD" } } })).toMatchObject({ success: false });
   expect(prepareOrder({ ...draft, ratedDelivery: { ...ratedDelivery, delivery: { ...ratedDelivery.delivery,
-    destination: { ...ratedDelivery.delivery.destination, districtCode: "999999" } } } })).toMatchObject({ success: false });
+    destination: { ...ratedDelivery.delivery.destination, districtCode: "1501" } } } })).toMatchObject({ success: false });
   const changed = changeDraftQuantity(draft, id(1), 2);
   expect(changed.success && prepareOrder(changed.data)).toMatchObject({ success: true, data: { shownTotal: { amount: 108, currency: "PEN" } } });
   const pickup = { expectedPrice: { amount: 0, currency: "PEN" as const }, delivery: {

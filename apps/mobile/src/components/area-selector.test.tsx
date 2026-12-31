@@ -5,6 +5,8 @@ import { type AreaSelection, type DepartmentCode, type DistrictCode, type Provin
 import "@mobile/i18n";
 import "@mobile/features/delivery-settings/presentation/translations";
 
+jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "company", country: "PE" } } }) }));
+
 function Harness({ initial, changes }: Readonly<{ initial: AreaSelection; changes: AreaSelection[] }>) {
   const [value, setValue] = useState(initial);
   return <AreaSelector value={value} onChange={next => { changes.push(next); setValue(next); }} />;

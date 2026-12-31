@@ -1,6 +1,7 @@
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { randomUUID } from "node:crypto";
 import { err, ok } from "@shared/functional";
+import { locationsFor } from "@shared/countries/locations";
 import { offeredDispatchDays } from "@shared/dispatch-days";
 import { salesCalendarDay } from "@shared/orders-date";
 import { readOptionDispatchPlan } from "@core/src/features/delivery-settings/infrastructure/option-dispatch-repository";
@@ -84,7 +85,7 @@ export const deliverySettings = {
       transaction: (_companyId, work) => settingsTransaction(context, "save_delivery_zones", input.expectedVersion, work),
       readForUpdate: companyId => readDeliveryConfiguration(companyId, "exclusive"),
       saveSettings: writeDeliverySettings, saveZones: writeDeliveryZones,
-      readAgencies: ids => agencyRead(readAgencies(ids)), readCourierAgencies: courierIds => agencyRead(readCourierAgencies(courierIds)),
+      readAgencies: (ids, locations) => agencyRead(readAgencies(ids, locations)), readCourierAgencies: (courierIds, locations) => agencyRead(readCourierAgencies(courierIds, locations)),
       readCourierCatalog: () => readCourierCatalog("all"), generateZoneId: randomUUID, generateOptionId: randomUUID, generateCourierId: () => randomUUID() as CourierId,
     });
     if (!result.success) return result;
@@ -98,8 +99,15 @@ export const deliverySettings = {
   get: (context: DeliverySettingsAccess, operation = "get_delivery_settings") => settingsTransaction(context, operation, undefined,
     () => getDeliverySettings(context, (companyId) => readDeliverySettings(companyId, "shared", undefined, operation))),
   getCourierCatalog: (context: DeliverySettingsAccess) => settingsTransaction(context, "get_courier_catalog", undefined, () => getCourierCatalog(() => readCourierCatalog())),
-  getAgencyCatalog: (courierId: CourierCatalogId, context: DeliverySettingsAccess) => settingsTransaction(context, "get_agency_catalog", undefined,
-    () => getAgencyCatalog(courierId, { readCourierCatalog: () => readCourierCatalog(), readAgencyCatalog })),
+  /** Agencies are named with the places of the company's country; a country without a catalog has none to show. */
+  getAgencyCatalog: (courierId: CourierCatalogId, context: DeliverySettingsAccess, country: string) => {
+    const locations = locationsFor(country);
+    return settingsTransaction(context, "get_agency_catalog", undefined, async () => {
+      const found = await getAgencyCatalog(courierId, { readCourierCatalog: () => readCourierCatalog(),
+        readAgencyCatalog: async id => locations ? readAgencyCatalog(id, locations) : ok([]) });
+      return found.success ? ok({ agencies: found.data, locations }) : found;
+    });
+  },
   async save(input: SaveDeliverySettingsInput, context: DeliverySettingsAccess) {
     const started = performance.now();
     const result = await saveDeliverySettings(input, context, {

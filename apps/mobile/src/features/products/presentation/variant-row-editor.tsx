@@ -21,7 +21,6 @@ import { uncertainCodes } from "./product-form-state";
 import { ProductPrintSheet, useStartProductPrint } from "./product-print-sheet";
 import { useProductEditor } from "./product-editor-state";
 import { InlineNotice } from "./inline-notice";
-import { VariantQr } from "./variant-qr";
 import { variantIssueText } from "./variant-row-issues";
 import { checkVariantForm, sameTiers, type FieldErrors, type VariantForm } from "./variant-fields";
 import { StockMovementsLink } from "./stock-movements-link";
@@ -269,13 +268,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} stockField={stockField} stockHelp={stockField?.help(row.id)} stockLink={<StockMovementsLink variantId={row.id} disabled={working} />} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
-    <View style={styles.qr}>
-      <VariantQr value={product.variants.find((candidate) => candidate.id === row.id)?.qrCode ?? row.id} label={t("variantQrHeading")} />
-      <View style={styles.qrText}>
-        <ThemedText type="small" themeColor="textSecondary">{t("variantQrHelp")}</ThemedText>
-        <Button variant="secondary" onPress={() => setPrinting(true)} disabled={working}>{t("printLabel")}</Button>
-      </View>
-    </View>
+    <Button variant="secondary" onPress={() => setPrinting(true)} disabled={working}>{t("printLabel")}</Button>
     {inactive
       ? <Button variant="secondary" onPress={() => changeStatus("active")} disabled={working}>{busy === "activate" ? t("activatingVariant") : t("activateVariant")}</Button>
       : <Button variant="secondary" onPress={confirmDeactivate} disabled={working}>{busy === "deactivate" ? t("deactivatingVariant") : t("deactivateVariant")}</Button>}
@@ -374,7 +367,6 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
   return <View style={[styles.editor, { borderTopColor: theme.border }]}>
     {rowError && !tierMark.marked ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{rowError}</ThemedText> : null}
     <VariantFields form={form} errors={{ ...errors, salePrice: errors.salePrice ?? tierMark.salePrice }} working={false} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} stockField={stockField} stockHelp={stockField?.help(null)} />
-    <ThemedText type="small" themeColor="textSecondary">{t("qrCreatedOnSave")}</ThemedText>
     <Button onPress={apply}>{t("apply")}</Button>
     <Button variant="secondary" onPress={onCancel}>{t("cancel")}</Button>
     <Button variant="destructive" onPress={onRemove}>{t("removeVariant")}</Button>
@@ -384,7 +376,5 @@ export function NewVariantEditor({ row, form, onChange, tiers, onOpenTiers, onAp
 const styles = StyleSheet.create({
   editor: { gap: tokens.spacing["3"], paddingHorizontal: tokens.spacing["3"], paddingVertical: tokens.spacing["3"] },
   notice: { borderRadius: tokens.radius.control, padding: tokens.spacing["3"] },
-  qr: { flexDirection: "row", gap: tokens.spacing["4"], alignItems: "flex-start" },
-  qrText: { flex: 1, minWidth: 0, gap: tokens.spacing["3"] },
   reason: { textAlign: "center" },
 });

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { data, isRouteErrorResponse, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { CountryPlaces } from "@core/app/components/places";
 import { companyPath } from "@core/app/locale";
 import { salesCalendarDay } from "@shared/orders-date";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -44,7 +45,7 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
   log.debug({ event: "customer_detail_loaded", companyId: company.id, customerId, ordersLoaded: found.success, orderCount: found.success ? found.data.total : 0,
     durationMs: Date.now() - started }, "customer_detail_loaded");
   return toCustomerDetailLoaderJson({ customer: read.data.customer, revision: read.data.revision, orders: found.success ? toOrderAggregateListJson(found.data) : null,
-    base: companyPath(url.pathname, company.country, "/orders"), today: salesCalendarDay(new Date()) });
+    base: companyPath(url.pathname, company.country, "/orders"), today: salesCalendarDay(new Date()), country: company.country });
 }
 
 export async function action({ params, request, context }: ActionFunctionArgs) {
@@ -96,7 +97,9 @@ export default function CustomerDetailRoute() {
   if (loaded && loaded !== kept?.data) setKept({ data: loaded, at: address });
   const shown = loaded ?? (kept?.at === address ? kept.data : null);
   if (!shown) return <DetailLoadError missing={false} />;
-  return <CustomerDetail data={shown} dataActions={<EditCustomer customer={shown.customer} reload={{ token: reloaded, failed: loaded === null }} />} />;
+  return <CountryPlaces country={shown.country}>
+    <CustomerDetail data={shown} dataActions={<EditCustomer customer={shown.customer} reload={{ token: reloaded, failed: loaded === null }} />} />
+  </CountryPlaces>;
 }
 
 function DetailLoadError({ missing }: Readonly<{ missing: boolean }>) {

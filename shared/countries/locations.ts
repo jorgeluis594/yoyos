@@ -1,7 +1,11 @@
-// The choice of the place catalog, apart from index.ts so pages without places do not load it.
-// The annotation fails to compile if the two files choose different countries.
-import type { LocationCatalog } from "../location-catalog.js";
-import type { country } from "./index.js";
-import { peruCatalog } from "./peru/geography.js";
+// The selection of the place catalog by country, apart from index.ts so pages without places do not load it.
+// Relative imports: the country folders are read where @shared may not resolve.
+import type { Locations } from "../locations.js";
+import { peruPlaces } from "./peru/places.js";
 
-export const locationCatalog: LocationCatalog<typeof country.code> = peruCatalog;
+const catalogs: readonly Locations[] = [peruPlaces];
+
+/** The places of a country, or null when Yoyos has no catalog for it. */
+export function locationsFor(country: string): Locations | null {
+  return catalogs.find(locations => locations.country === country) ?? null;
+}

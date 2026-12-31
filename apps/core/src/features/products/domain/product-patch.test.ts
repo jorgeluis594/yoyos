@@ -8,11 +8,11 @@ const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "
 const photos = (...ids: ImageId[]) => ids as unknown as ProductPhotos;
 
 function variant(id: string, size: string, extra: Partial<Product["variants"][number]> = {}): Product["variants"][number] {
-  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], photoId: null, qrCode: `qr-${id}`,
+  return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], photoId: null,
     status: "active", stock: { variantId: id as VariantId, quantity: 7 }, ...extra };
 }
 
-const stored: Product = { id: productId, name: "Polo", description: "Algodón", photoIds: photos(image(1), image(2), image(3)), currency: "PEN", qrCode: "q", status: "active", hidden: false,
+const stored: Product = { id: productId, name: "Polo", description: "Algodón", photoIds: photos(image(1), image(2), image(3)), currency: "PEN", status: "active", hidden: false,
   createdAt: new Date(0), updatedAt: new Date(0), structureVersion: 3, options: [talla],
   variants: [variant("a", "v-m", { sku: "SKU-A", purchasePrice: { amount: 4, currency: "PEN" } }), variant("b", "v-l", { status: "inactive", salePrice: { amount: 12, currency: "PEN" } })] };
 

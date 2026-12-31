@@ -1,9 +1,21 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { useState } from "react";
 import { fireEvent, render } from "@testing-library/react-native";
 import { DistrictSelector } from "@mobile/components/district-selector";
 import { zoneEntries } from "@mobile/components/zone-entries";
-import { getDistrict, type DistrictCode } from "@shared/locations";
+import { type DistrictCode } from "@shared/locations";
 import i18n from "@mobile/i18n";
+
+let mockCountry = "PE";
+jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "company", country: mockCountry } } }) }));
+// «CL» stands for a test-only country with two levels.
+jest.mock("@shared/countries/locations", () => {
+  const actual = jest.requireActual<typeof import("@shared/countries/locations")>("@shared/countries/locations");
+  const { twoLevelPlaces } = jest.requireActual<typeof import("@shared/two-level-places.fixture")>("@shared/two-level-places.fixture");
+  return { locationsFor: (country: string) => country === "CL" ? twoLevelPlaces : actual.locationsFor(country) };
+});
+afterEach(() => { mockCountry = "PE"; });
+const { getDistrict } = peruPlaces;
 
 const lima = getDistrict("150122")!;
 
@@ -43,7 +55,7 @@ test("no option, summary or zone entry shows the district code", () => {
   fireEvent(field(screen, "district"), "focus");
   expect(screen.queryByText(/\d{6}/)).toBeNull();
   expect(screen.getByRole("menuitem", { name: "Miraflores" }).props.accessibilityState.selected).toBe(true);
-  expect(zoneEntries({ departmentCodes: [], provinceCodes: [], districtCodes: ["150122"] }, i18n.t)).toBe("Miraflores");
+  expect(zoneEntries({ departmentCodes: [], provinceCodes: [], districtCodes: ["150122"] }, i18n.t, peruPlaces)).toBe("Miraflores");
 });
 
 test("the summary announces the chosen district, province and department", () => {
@@ -87,4 +99,19 @@ test("a disabled selector keeps the chosen district and opens no list", () => {
   expect(field(screen, "district").props.value).toBe("Miraflores");
   expect(screen.queryByRole("menuitem")).toBeNull();
   expect(change).not.toHaveBeenCalled();
+});
+
+test("a two-level country shows two selectors and reports the chosen province", () => {
+  mockCountry = "CL";
+  const changes: (DistrictCode | null)[] = [];
+  const screen = render(<Selection initial={null} changes={changes} />);
+  pick(screen, "department", "Metropolitana");
+  pick(screen, "province", "Santiago");
+  expect(screen.queryByTestId("delivery-district")).toBeNull();
+  expect(changes.at(-1)).toBe("130101");
+});
+
+test("a country without a catalog shows no place selector", () => {
+  mockCountry = "US";
+  expect(render(<Selection initial={null} />).toJSON()).toBeNull();
 });

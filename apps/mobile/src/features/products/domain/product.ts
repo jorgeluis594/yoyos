@@ -2,7 +2,6 @@ import type { Currency, Money } from "@shared/money";
 
 export type ProductId = string & { readonly __brand: "ProductId" };
 export type VariantId = string & { readonly __brand: "VariantId" };
-export type VariantQrCode = string & { readonly __brand: "VariantQrCode" };
 export type ImageId = string & { readonly __brand: "ImageId" };
 
 export type CategoryId = string & { readonly __brand: "CategoryId" };
@@ -21,7 +20,6 @@ export type ProductCategory = Readonly<{ id: CategoryId; name: string }>;
 
 export type ProductVariant = Readonly<{
   id: VariantId;
-  qrCode: VariantQrCode;
   /** One entry per option, in saved option order. Empty for a product without options. */
   combination: readonly Readonly<{ optionId: OptionId; valueId: OptionValueId }>[];
   sku?: string;

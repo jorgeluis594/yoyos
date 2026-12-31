@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { randomUUID } from "node:crypto";
 import { insertAgency, withCatalogAdmin, deleteCouriers, insertCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { expect, test } from "vitest";
@@ -39,7 +40,7 @@ test("zone saves keep general settings, retain disabled zones and options and ne
   const f = await fixture();
   try {
     await f.run(async () => {
-      expect(await deliverySettings.getZones(f.context)).toEqual(ok({ home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN", zones: [], agencies: [] }));
+      expect(await deliverySettings.getZones(f.context)).toEqual(ok({ home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN", zones: [], agencies: [], locations: peruPlaces }));
       expect(await prisma.companyDeliverySettings.count()).toBe(0);
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [
         { kind: "new", ...fields },

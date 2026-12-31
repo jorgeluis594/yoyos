@@ -17,7 +17,8 @@ import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-
 import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
 import { DispatchDayField, formatDispatchDay } from "@core/app/components/dispatch-day-field";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { getDistrict, isNewUpperPlace, deliveryDistrict, type Area, districtPlaceNames, titleCase } from "@shared/locations";
+import { titleCase, type Area, type Locations } from "@shared/locations";
+import { usePlaces } from "@core/app/components/places";
 import { subtract, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { checkoutDeliveryChangeSchema, type CheckoutDeliveryOptions, type ConfirmCheckoutDeliveryRequest, type PublicCheckoutResponse } from "@shared/contracts/order-checkout";
@@ -50,13 +51,14 @@ function DispatchSummary({ dispatch }: Readonly<{ dispatch: PublicCheckoutRespon
 }
 
 /** The first method on the page, and the form's location and notice for it; the saved delivery, else the customer's last one, is the starting point. */
-function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"], last: PublicCheckoutResponse["lastDelivery"]) {
+function initialLocation(locations: Locations | null, options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"], last: PublicCheckoutResponse["lastDelivery"]) {
   const lastMode = last && options[last.method].offered ? last.method : null;
   const mode: Draft["mode"] = saved ? "keep" : lastMode ?? (options.home.offered ? "home" : options.agency.offered ? "agency" : options.store.enabled ? "store" : "");
   const savedCode = saved && "destination" in saved && "districtCode" in saved.destination ? saved.destination.districtCode : last?.districtCode ?? null;
-  const start: Area | null = savedCode && getDistrict(savedCode) ? { kind: "district", code: getDistrict(savedCode)!.code } : null;
+  const district = savedCode ? locations?.getDistrict(savedCode) : null;
+  const start: Area | null = district ? { kind: "district", code: district.code } : null;
   const places = mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : null;
-  const step: LocationStep = places ? enterLocationMethod(places, start) : { location: start, notice: { kind: "none" } };
+  const step: LocationStep = places && locations ? enterLocationMethod(locations, places, start) : { location: start, notice: { kind: "none" } };
   return { mode, location: step.location, notice: step.notice };
 }
 
@@ -72,12 +74,14 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
 }>) {
   const { t, i18n } = useTranslation();
   const ready = useClientReady();
+  // The places of the store that owns the order; without them no method that asks for one is offered.
+  const locations = usePlaces();
   const saved = checkout.delivery;
   const homeEnabled = options.home.offered;
   const agencyEnabled = options.agency.offered;
   const districtRef = useRef<HTMLDivElement>(null);
   // Computed once: the server render already shows the preselected levels, and `defaultValues` would otherwise be evaluated on every render.
-  const [initial] = useState(() => initialLocation(options, saved, checkout.lastDelivery));
+  const [initial] = useState(() => initialLocation(locations, options, saved, checkout.lastDelivery));
   const last = saved ? undefined : checkout.lastDelivery;
   const lastDocument = last?.recipientDocument ?? null;
   const [notice, setNotice] = useState<LocationNotice>(initial.notice);
@@ -96,9 +100,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const districtSource = draft.districtSource ?? "automatic";
   const current = received && received.districtCode === districtCode && received.revision === revision && received.recoveryVersion === recoveryVersion ? received.result : null;
   const rates = useMemo(() => current?.success ? current.data.rates : [], [current]);
-  const known = districtCode ? getDistrict(districtCode) : null;
-  const place = known ? deliveryDistrict(known.code) : null;
-  const buyerDistrict = place ? districtPlaceNames(place) : null;
+  const known = districtCode ? locations?.getDistrict(districtCode) : null;
+  const place = known ? locations?.deliveryDistrict(known.code) : null;
+  const buyerDistrict = place ? locations!.districtPlaceNames(place) : null;
   const homeRates = useMemo(() => rates.filter(item => item.method === "home"), [rates]);
   // The buyer chooses an option, not a quotation's rate: each quotation creates new rate ids, so the re-quotation after a recovery finds the choice again.
   const chosen = draft.mode === "home" && homeEnabled ? homeRates.filter(item => item.optionId === draft.optionId) : [];
@@ -120,7 +124,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   // What the page last asked for, so a retry repeats its trigger and a recovery re-quotation (which the buyer did not start) is automatic.
   const lastRequest = useRef<Readonly<{ key: string; trigger: "picked" | "automatic"; recoveryVersion: number | object }> | null>(null);
   useEffect(() => {
-    if (!ready || !quoting || !districtCode) { lastRequest.current = null; return; }
+    if (!ready || !quoting || !districtCode || !locations) { lastRequest.current = null; return; }
     const key = `${draft.mode}:${districtCode}`;
     const last = lastRequest.current;
     const trigger = last && last.recoveryVersion !== recoveryVersion ? "automatic" : last?.key === key ? last.trigger : districtSource;
@@ -129,14 +133,14 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     // The loading text comes from this state, so it always lands in an update after the notice's (the design's «Announcements»).
     const request = async () => {
       setInFlight(true);
-      const result = await requestBuyerDeliveryQuotation({ orderId, districtCode, trigger }, controller.signal);
+      const result = await requestBuyerDeliveryQuotation({ orderId, districtCode, trigger }, locations, controller.signal);
       if (controller.signal.aborted) return;
       setReceived({ districtCode, revision, recoveryVersion, result });
       setInFlight(false);
     };
     void request();
     return () => { controller.abort(); setInFlight(false); };
-  }, [ready, quoting, draft.mode, districtCode, districtSource, orderId, revision, recoveryVersion]);
+  }, [ready, quoting, draft.mode, districtCode, districtSource, orderId, revision, recoveryVersion, locations]);
   // A refused day is dropped, even when the store offers it again: the buyer chooses among the current ones.
   useEffect(() => { if (dayRefused) form.setValue("day", ""); }, [dayRefused, recoveryVersion, form]);
   const savedPayment = saved && saved.method !== "store" ? saved.pricing.deliveryPayment : null;
@@ -181,15 +185,15 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   // One handler writes mode, location and notice together, so the quotation never sees the new method with the old district.
   const changeMode = (mode: Draft["mode"]) => {
     const entered = placesOf(mode);
-    if (entered) applyStep(enterLocationMethod(entered, form.getValues("location"))); else setNotice({ kind: "none" });
+    if (entered && locations) applyStep(enterLocationMethod(locations, entered, form.getValues("location"))); else setNotice({ kind: "none" });
     form.setValue("mode", mode); form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("day", ""); form.setValue("dayChoice", ""); setReceived(null);
   };
   const changeLocation = (next: Area | null, level: "department" | "province" | "district") => {
-    if (places && next && isNewUpperPlace(form.getValues("location"), next, level)) applyStep(chooseUpperLevel(places, next));
+    if (places && next && locations?.isNewUpperPlace(form.getValues("location"), next, level)) applyStep(chooseUpperLevel(locations, places, next));
     else { form.setValue("location", next); form.setValue("districtSource", level === "district" && next?.kind === "district" ? "picked" : "automatic"); setNotice({ kind: "none" }); }
     form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("dayChoice", "");
   };
-  const noticeDistrict = notice.kind === "cleared" ? getDistrict(notice.place.code) : null;
+  const noticeDistrict = notice.kind === "cleared" ? locations?.getDistrict(notice.place.code) : null;
   const noticeParams = { method: draft.mode === "agency" ? t("checkoutDelivery.method.agency") : t("checkoutDelivery.method.home"), district: noticeDistrict ? titleCase(noticeDistrict.name) : "" };
   const noticeText = !ready || notice.kind === "none" ? null : notice.kind === "preselected" ? t("checkoutDelivery.notice.preselected")
     : t(notice.filled === "none" ? "checkoutDelivery.notice.clearedNone" : notice.filled === "partial" ? "checkoutDelivery.notice.clearedPartial" : "checkoutDelivery.notice.clearedComplete", noticeParams);

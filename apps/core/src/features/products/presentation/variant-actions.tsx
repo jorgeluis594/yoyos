@@ -20,7 +20,7 @@ type Body = Readonly<{ intent: "status"; status: "active" | "inactive" } | { int
 export const variantFetcherKey = "variant-actions";
 
 export type VariantActionsConfig = Readonly<{
-  /** The product as the page loaded it: names, combinations and QR codes. */
+  /** The product as the page loaded it: names and combinations. */
   product: Product;
   /** Where a variant's status change and deletion go. */
   action: (variantId: string) => string;
@@ -102,7 +102,7 @@ export function VariantActions({ config, row, disabled }: Readonly<{ config: Var
         : config.pendingEdits ? <p className="text-sm text-muted-foreground">{t("variantDetail.deleteBlockedByEdits")}</p>
         : <Button type="button" variant="ghost" size="sm" className="text-destructive hover:text-destructive" disabled={lock} onClick={() => setConfirming("delete")}>{pendingIntent === "delete" ? t("variantDetail.deleting") : t("variantDetail.delete")}</Button>}
     </div>
-    <VariantLabel ref={label} productName={product.name} combination={variantLabel(product, variant)} sku={original.sku} qrCode={variant.qrCode} />
+    <VariantLabel ref={label} productName={product.name} combination={variantLabel(product, variant)} sku={original.sku} />
     {confirming === "deactivate" && <DeactivateDialog product={product} variant={shownVariant} pending={busy} onClose={() => setConfirming(null)} onConfirm={() => { setConfirming(null); submit({ intent: "status", status: "inactive" }); }} />}
     {confirming === "delete" && <DeleteDialog product={product} variant={shownVariant} pending={busy} onClose={() => setConfirming(null)} onConfirm={() => { setConfirming(null); submit({ intent: "delete" }); }} />}
   </div>;

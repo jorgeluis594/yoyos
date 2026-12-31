@@ -14,11 +14,11 @@ const size: ProductOption = { id: optionId("o-talla"), name: text("Talla"), valu
 
 function variant(id: string, combination: Record<string, string>, photoId: string | null = null): ProductVariant {
   return { id: id as VariantId, productId: "p" as ProductId, combination: combination as ProductVariant["combination"], volumePrices: [], photoId: photoId as ProductVariant["photoId"],
-    salePrice: { amount: 10, currency }, qrCode: id, status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
+    salePrice: { amount: 10, currency }, status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
 }
 
 function product(options: readonly ProductOption[], variants: readonly ProductVariant[], photos: readonly string[] = []): Product {
-  return { id: "p" as ProductId, name: "Polo", photoIds: photos as unknown as Product["photoIds"], currency, qrCode: "q", status: "active", hidden: false, createdAt: new Date(0), updatedAt: new Date(0),
+  return { id: "p" as ProductId, name: "Polo", photoIds: photos as unknown as Product["photoIds"], currency, status: "active", hidden: false, createdAt: new Date(0), updatedAt: new Date(0),
     structureVersion: 1, options, variants: variants as Product["variants"] };
 }
 
@@ -198,7 +198,7 @@ describe("planProductSave", () => {
     expect(result.insertValues).toEqual([{ id: "v-xl", optionId: "o-talla", name: "XL", position: 2 }]);
     expect(result.insertVariants.map((item) => [item.combination, item.initialStock])).toEqual([
       [{ "o-talla": "v-xl", "o-color": "v-negro" }, 0], [{ "o-talla": "v-xl", "o-color": "v-azul" }, 4]]);
-    expect(result.insertVariants.every((item) => item.qrCode && item.id && item.combinationKey)).toBe(true);
+    expect(result.insertVariants.every((item) => item.id && item.combinationKey)).toBe(true);
     expect(result.rekeyVariants).toEqual([]);
     expect(result.product).toEqual({ updatedAt: now, structureVersion: 2 });
   });

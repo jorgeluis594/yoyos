@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
@@ -65,27 +66,27 @@ const withOwnCourier = (state: DeliveryOptionsResponse) => ({ ...state, couriers
 test("the app saves one zone and one option and reads a stale save as a conflict", async () => {
   const mobile = adapterFor(await signedInSeller());
 
-  const zoned = await mobile.saveZone(null, { expectedVersion: 0, name: "Lima", ...zone });
+  const zoned = await mobile.saveZone(peruPlaces, null, { expectedVersion: 0, name: "Lima", ...zone });
   expect(zoned).toMatchObject({ success: true, data: { version: 1, zones: [{ name: "Lima", options: [] }] } });
   if (!zoned.success) return;
   const zoneId = zoned.data.zones[0].id;
 
-  const created = await mobile.createOption(zoneId, { expectedVersion: 1, method: "home", ...option });
+  const created = await mobile.createOption(peruPlaces, zoneId, { expectedVersion: 1, method: "home", ...option });
   expect(created).toMatchObject({ success: true, data: { version: 2 } });
   if (!created.success) return;
   const optionId = created.data.zones[0].options[0].id;
 
-  const priced = await mobile.saveOption(optionId, { expectedVersion: 2, ...option, price: { amount: 14, currency: "PEN" } });
+  const priced = await mobile.saveOption(peruPlaces, optionId, { expectedVersion: 2, ...option, price: { amount: 14, currency: "PEN" } });
   expect(priced).toMatchObject({ success: true, data: { version: 3, zones: [{ options: [{ id: optionId, price: { amount: 14 } }] }] } });
-  const renamed = await mobile.saveZone(zoneId, { expectedVersion: 3, ...zone, name: "Lima sur" });
+  const renamed = await mobile.saveZone(peruPlaces, zoneId, { expectedVersion: 3, ...zone, name: "Lima sur" });
   expect(renamed).toMatchObject({ success: true, data: { version: 4, zones: [{ id: zoneId, name: "Lima sur" }] } });
 
-  expect(await mobile.saveOption(optionId, { expectedVersion: 2, ...option })).toMatchObject({
+  expect(await mobile.saveOption(peruPlaces, optionId, { expectedVersion: 2, ...option })).toMatchObject({
     success: false, error: { code: "DELIVERY_SETTINGS_CONFLICT", currentVersion: 4, reason: "stale_version" },
   });
   if (!renamed.success) return;
   const expected = withOwnCourier(renamed.data);
   expect(expected.couriers).toEqual([{ id: courierId, name: courierName, selectable: true, departmentCodes: ["15"] }]);
-  const read = await mobile.getOptions();
+  const read = await mobile.getOptions(peruPlaces);
   expect(read.success && withOwnCourier(read.data)).toEqual(expected);
 });
