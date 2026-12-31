@@ -53,7 +53,7 @@ import type { ChatPending, ChatPendingId } from "@core/src/features/orders/domai
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
-import { findOrderSourceMessage } from "@core/src/features/chats";
+import { findOrderSourceMessage } from "@core/src/features/chats/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { metered, type ModelCall } from "@core/evals/lib/model-meter";

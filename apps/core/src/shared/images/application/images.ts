@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Result } from "@shared/result";
 import { imageUploadLimits } from "@shared/contracts/images";
 import { fileTypeFromBuffer } from "file-type";
@@ -19,8 +20,8 @@ export type ImageLookupError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; messa
 export type StoredImage = Readonly<{ id: string; storageKey: string }>;
 
 export type ImageRepository = {
-  /** `sourceUrl` is the https link an assistant imported the image from. */
-  create(storageKey: string, options?: Readonly<{ sourceUrl: string }>): Promise<Result<{ id: string }>>;
+  /** `contentHash` is the SHA-256 of the stored bytes; `sourceUrl` is the https link an assistant imported the image from. */
+  create(storageKey: string, options: Readonly<{ contentHash: string; sourceUrl?: string }>): Promise<Result<{ id: string }>>;
   find(id: string): Promise<Result<StoredImage | null, ImageLookupError>>;
   /** Looks up several images in one query; missing IDs are simply absent from the result. */
   findMany(ids: readonly string[]): Promise<Result<readonly StoredImage[], ImageLookupError>>;
@@ -66,7 +67,8 @@ export async function uploadImage(
       await compensate(storage, key);
       return url;
     }
-    const image = options ? await repository.create(key, { sourceUrl: options.sourceUrl }) : await repository.create(key);
+    const contentHash = createHash("sha256").update(input.bytes).digest("hex");
+    const image = await repository.create(key, options ? { contentHash, sourceUrl: options.sourceUrl } : { contentHash });
     if (!image.success) {
       await compensate(storage, key);
       return image;

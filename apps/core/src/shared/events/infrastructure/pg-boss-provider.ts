@@ -6,7 +6,7 @@ import type { Result } from "@shared/result";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type {
   AnyEventSubscription, BlockedKeysReader, QueueRetirer, EventBusError, EventBusProvider, EventMetadata, EventName, EventPayload,
-  EventSubscription, HandlerPolicy, JobScheduler, RetryPolicy, Unsubscribe,
+  EventSubscription, HandlerPolicy, JobScheduler, PublishOptions, RetryPolicy, Unsubscribe,
 } from "@core/src/shared/events/application/contracts";
 
 const metadataSchema = z.strictObject({ eventId: z.uuid(), occurredAt: z.iso.datetime({ offset: false }) });
@@ -216,7 +216,7 @@ export function createPgBossProvider<Events extends object>(options: Options<Eve
 
   const provider: EventBusProvider<Events> = {
     async publish<Name extends EventName<Events>>(
-      name: Name, payload: EventPayload<Events, Name>, metadata: EventMetadata,
+      name: Name, payload: EventPayload<Events, Name>, metadata: EventMetadata, publishOptions: PublishOptions = {},
     ): Promise<Result<void, EventBusError>> {
       if (!started) return err({ code: "EVENT_BUS_UNAVAILABLE", message: "Event bus is not ready" });
       let companyId: string;
@@ -225,7 +225,8 @@ export function createPgBossProvider<Events extends object>(options: Options<Eve
       if (!payload || typeof payload !== "object" || !("companyId" in payload)
         || !z.uuid().safeParse(companyId).success || payload.companyId !== companyId
         || !envelopeSchema.safeParse({ version: 1, name, payload, metadata }).success
-        || !z.json().safeParse(payload).success) {
+        || !z.json().safeParse(payload).success
+        || !isOptionalInt(publishOptions.delaySeconds, 0)) {
         return err({ code: "INVALID_EVENT", message: "Invalid event payload or metadata" });
       }
       const matching = [...subscriptions.values()].filter(subscription => subscription.name === name);
@@ -254,6 +255,7 @@ export function createPgBossProvider<Events extends object>(options: Options<Eve
         for (const subscription of matching) {
           const id = await boss.send(subscription.id, envelope, {
             ...keys.get(subscription.id),
+            ...(publishOptions.delaySeconds === undefined ? {} : { startAfter: publishOptions.delaySeconds }),
             db: { executeSql: (text, values) => client.query(text, values) },
           });
           if (!id) throw new Error("Job was not accepted");

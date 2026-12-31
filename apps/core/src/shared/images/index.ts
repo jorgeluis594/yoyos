@@ -1,7 +1,7 @@
 import { getImage, getImages, readImageBytes as readBytes, uploadImage, validateImage, type DownloadedImage } from "@core/src/shared/images/application/images";
 import { importLinkImage, type ImportLinkImageDependencies } from "@core/src/shared/images/application/link-images";
 import { createPublicLinkDownload } from "@core/src/shared/images/infrastructure/public-link-download";
-import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
+import { deleteImageRecord, imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastructure/r2-image-storage";
 
 const storage = r2ImageStorageFromEnvironment();
@@ -32,6 +32,13 @@ export async function storeCompanyImage(file: DownloadedImage) {
   if (!checked.success) return checked;
   const uploaded = await uploadImage({ bytes: file.bytes, filename: file.filename, contentType: checked.data.contentType }, storage, imageRepository);
   return uploaded.success ? { success: true as const, data: { id: uploaded.data.id, ...checked.data } satisfies StoredCompanyImage } : uploaded;
+}
+
+/** Removes an image of the company that nothing points to, record and file. A file that stays is an orphan like an abandoned upload. */
+export async function deleteCompanyImage(id: string) {
+  const deleted = await deleteImageRecord(id);
+  if (!deleted.success) return deleted;
+  return deleted.data === null ? { success: true as const, data: undefined } : storage.delete(deleted.data);
 }
 
 const downloadPublicLink = createPublicLinkDownload();
