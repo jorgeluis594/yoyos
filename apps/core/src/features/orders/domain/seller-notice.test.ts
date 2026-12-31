@@ -229,3 +229,8 @@ describe("sellerNoticeKinds", () => {
     expectTypeOf<SellerNotice["kind"]>().toEqualTypeOf<SellerNoticeKind>();
   });
 });
+
+test("a payment request on a paid open order names it as open in the notice", () => {
+  const requested = outcomes({ kind: "payment_requested", order: { kind: "open", orderId: order(1) }, productIds: [], unnamed: 0 });
+  expect(chooseSellerNotice(requested)).toMatchObject({ kind: "payment_request", order: { kind: "open", orderId: order(1) } });
+});

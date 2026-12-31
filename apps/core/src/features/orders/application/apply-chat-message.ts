@@ -66,6 +66,7 @@ import { buildReplyReading, type ReadEvidence } from "@core/src/features/orders/
 import type { ReplyReading } from "@core/src/features/orders/domain/reply-facts";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { IntentReading } from "@core/src/features/orders/domain/reader/readings";
+import { isChangeNoticeArmed, type ChangeNoticeFacts } from "@core/src/features/orders/domain/change-notice";
 import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
@@ -227,7 +228,7 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
   /** The order's changes that no one judged yet and no message superseded, and its highest change `seq`; plain reads under the order lock. */
   findUnverdictedChanges: (orderId: OrderId) => Promise<Result<UnverdictedChanges, PersistenceError | InvalidStoredData>>;
   /** True when a link action is newer than the last message whose notice closed a cycle; two indexed single-row reads under the order lock. */
-  findLinkNoticeArming: (orderId: OrderId) => Promise<Result<boolean, PersistenceError>>;
+  findChangeNoticeFacts: (orderId: OrderId) => Promise<Result<ChangeNoticeFacts, PersistenceError>>;
   /** Writes the change rows, the supersessions and the touched pendings of the message; after `recordOrderMessage`. */
   saveMessageChanges: (changes: MessageChanges) => Promise<Result<null, PersistenceError>>;
   newChangeId: () => OrderItemChangeId;
@@ -938,11 +939,13 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
     const diffed = await diffChanges(orderId, message.id, items, { before: aliveRecognized, after: recognizedAfter }, now, decisionOf, quoteOf, deps);
     if (!diffed.success) return diffed;
     rows = { ...diffed.data, discountsBefore: removed };
-    // Any change after the seller took the link arms «Pedido #N cambió»: an applied one, a «Con duda» mark or a new or changed «Por resolver» point.
-    if (rows.changes.length > 0 || pointChanged) {
-      const armed = await deps.findLinkNoticeArming(orderId);
-      if (!armed.success) return armed;
-      if (armed.data) outcomes.push({ kind: "changed_after_link", orderId });
+    // Any change after the seller took the link arms «Pedido #N cambió»: an applied one, a «Con duda» mark or a new or changed «Por resolver»
+    // point. On a confirmed or paid order only a changed line does: a point alone does not say that the order changed. A new order has no history.
+    const before = target.data.kind === "open" ? target.data.order : null;
+    if (before && (committedOrder ? changedOrder !== null : rows.changes.length > 0 || pointChanged)) {
+      const facts = await deps.findChangeNoticeFacts(orderId);
+      if (!facts.success) return facts;
+      if (isChangeNoticeArmed(before, facts.data)) outcomes.push({ kind: "changed_after_link", orderId, ...(committedOrder ? { afterCommitment: true as const } : {}) });
     }
   }
   if (decided && decided.questions.length > 0) outcomes.push({ kind: "questions", questions: decided.questions });

@@ -28,7 +28,7 @@ import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain
 import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import type { MessageTrace, TraceShadow } from "@core/src/features/orders/domain/reader/trace";
 import type { ReadChatMessage } from "@core/src/features/orders/application/read-chat-message";
 import { createLegacyShadowReader } from "@core/src/features/orders/application/reader/legacy-shadow-reader";
@@ -245,7 +245,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     get stages() { return createReaderStagePorts(); },
     createDeadline: (budgetMs, meta, jobSignal) => createReadingDeadline(budgetMs, meta, Date.now, jobSignal).signal,
     withAbort,
-    findLinkNoticeArming,
+    findChangeNoticeFacts,
     buildMessageTrace,
     // The reading trace is the per-stage scoring input (lib/staged-answer.ts): it is kept for the case that is running and stored nowhere.
     saveMessageTrace: async (trace) => { const observation = current(); if (observation) observation.trace = trace; return ok(null); },
