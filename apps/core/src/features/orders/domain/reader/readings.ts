@@ -24,12 +24,20 @@ export type RequestKind = "add" | "remove" | "change_quantity" | "change_variant
 export type NoIntentReason = "greeting" | "thanks" | "question" | "payment_report" | "other";
 export type IntentReading = Readonly<{
   /** Whether the words could be about buying, price questions included; any doubt is true. Only a version that says so gives it: absent is false. */
-  possiblePurchase?: boolean }> & (
+  possiblePurchase?: boolean;
+  /** Only the version with the reply facts gives it. */
+  reply?: IntentReplyAnswer }> & (
   | Readonly<{ kind: "requests"; requests: readonly RequestIntent[]; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   /** The message belongs to a conversation that is not about buying from the shop: it is silent, and stored apart from `no_intent`. */
   | Readonly<{ kind: "not_sales"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "unsure"; language: BuyerLanguage; addresses: readonly AddressSpan[] }>);
+/** What the appended block of the intent answer says, with any doubt as true; the pick is still unchecked. */
+export type IntentReplyAnswer = Readonly<{
+  facts: Readonly<{ otherLanguage: boolean; alsoForSeller: boolean; complaint: boolean; waitsForSeller: boolean }> | "unavailable";
+  /** `request` is the 1-based position among the requests; `position` the line of the numbered list. */
+  listChoice: Readonly<{ request: number; position: number }> | null;
+}>;
 export type RequestIntent = Readonly<{ id: RequestRef; kind: RequestKind; quote: Quote }>;
 /** Only for messages marked unmasked. */
 export type AddressSpan = Readonly<{ message: "current" | ContextMessageRef; text: string }>;
@@ -121,6 +129,8 @@ export type ReadingInput = Readonly<{
   currency?: Currency;
   /** The tags of the store's offered products, absent when empty. The intent reads its categories as what the shop sells; the extraction lists it to the model as refs T1..., which the parser maps back to ids. */
   tagVocabulary?: readonly TagVocabularyEntry[];
+  /** Present only when the message is read with automatic replies on; `list` is the numbered list of products Yoyos last sent. */
+  reply?: Readonly<{ list: readonly string[] | null }>;
 }>;
 
 /** Whether the message or one of its context has what a photo search answered: only then do the prompt versions that read it apply. */

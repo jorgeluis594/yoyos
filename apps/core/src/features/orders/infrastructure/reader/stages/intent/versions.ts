@@ -6,6 +6,7 @@ import { parseIntentAnswer, parseIntentAnswerV2, parseIntentAnswerV3 } from "@co
 import { intentInstructions, intentJsonSchema } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 import { intentInstructionsV2, intentJsonSchemaV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
 import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
+import { withReplyFacts } from "@core/src/features/orders/infrastructure/reader/stages/intent/reply-facts.v1";
 import { renderIntentInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/render-intent-input";
 
 /** `intent-v1` rendering under the stage input budget (technical design 6.8). */
@@ -43,5 +44,15 @@ const intentV3 = (maxChars: number): StageVersion<ReadingInput, IntentReading> =
   };
 };
 
+/** With a reply context, the version that would read the input gives way to its variant with the facts. */
+const forReply = (version: StageVersion<ReadingInput, IntentReading>): StageVersion<ReadingInput, IntentReading> => ({
+  ...version,
+  insteadFor: (input) => {
+    const other = version.insteadFor?.(input) ?? null;
+    return input.reply ? withReplyFacts(other ?? version) : other;
+  },
+});
+
 /** The prompt versions of the intent stage, keyed by version («intent-v1»). */
-export const createIntentVersions = (maxChars: number): PromptRegistry["intent"] => ({ "intent-v1": intentV1(maxChars), "intent-v2": intentV2(maxChars), "intent-v3": intentV3(maxChars) });
+export const createIntentVersions = (maxChars: number): PromptRegistry["intent"] =>
+  ({ "intent-v1": forReply(intentV1(maxChars)), "intent-v2": forReply(intentV2(maxChars)), "intent-v3": forReply(intentV3(maxChars)) });
