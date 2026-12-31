@@ -285,7 +285,7 @@ test("a lower price stops its message, and the next answer gets the real total a
   const cheap = turn(asksSize("p1"), { lowerPrice: true });
   const stopped = planReply(state({ turns: [cheap], pendings: [pending("p1", polo)], products: catalog(basicPolo) }));
   expect(stopped.kind).toBe("none");
-  expect(stopped.notices.get(cheap.messageId)).toMatchObject({ alsoWrote: true });
+  expect(noticeOf(stopped, cheap)).toMatchObject({ kind: "variant_missing", alsoWrote: true });
 
   const next = turn([completed("p1"), added("polo-M", polo)]);
   const plan = planReply(state({ turns: [next], order: orderOf([poloLine()], 35), products: catalog(basicPolo) }));
@@ -406,7 +406,7 @@ test("one notice is chosen by precedence", () => {
   const outcomes = [{ kind: "failed", errorCode: "INVALID_ORDER" }] as const;
   const all = { outcomes, positions: [0], stock: { kind: "without_stock" as const, productId: polo }, lowerPrice: true, paymentReported: true, needsAnswer: true, unanswered: true };
   expect(chooseNoticeDecision(all)).toEqual({ kind: "reply", notice: all.stock, alsoWrote: true });
-  expect(chooseNoticeDecision({ ...all, stock: null })).toEqual({ kind: "outcomes", positions: [0], alsoWrote: true });
+  expect(chooseNoticeDecision({ ...all, stock: null })).toEqual({ kind: "outcomes", positions: [0], others: [{ kind: "lower_price" }, { kind: "payment_reported" }, { kind: "needs_answer" }] });
   expect(chooseNoticeDecision({ ...all, stock: null, positions: [] })).toEqual({ kind: "reply", notice: { kind: "lower_price" }, alsoWrote: true });
   expect(chooseNoticeDecision({ ...all, stock: null, positions: [], lowerPrice: false })).toEqual({ kind: "reply", notice: { kind: "payment_reported" }, alsoWrote: true });
   expect(chooseNoticeDecision({ ...all, stock: null, positions: [], lowerPrice: false, paymentReported: false })).toEqual({ kind: "reply", notice: { kind: "needs_answer" }, alsoWrote: false });

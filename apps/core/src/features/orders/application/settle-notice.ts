@@ -5,7 +5,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import { closesLinkCycle, noticeOfDecision } from "@core/src/features/orders/domain/seller-notice";
+import { closesLinkCycle, noticeOfDecision, noticeOfPositions } from "@core/src/features/orders/domain/seller-notice";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -18,6 +18,14 @@ export type SettleNoticeDependencies = Readonly<{
 
 const isFailedReply = (decision: NoticeDecision) => decision.kind === "reply"
   && (decision.notice.kind === "reply_not_sent" || decision.notice.kind === "short_stock" || decision.notice.kind === "without_stock");
+
+/** The decision without the change another message already told: what else applied takes its place when nothing of today's is left. */
+function withoutChange(outcomes: ChatMessageOutcomes, decision: Extract<NoticeDecision, { kind: "outcomes" }>): NoticeDecision {
+  const positions = decision.positions.filter((position) => outcomes[position]?.kind !== "changed_after_link");
+  if (noticeOfPositions(outcomes, positions)) return { ...decision, positions };
+  const [first, ...rest] = decision.others;
+  return first ? { kind: "reply", notice: first, alsoWrote: rest.length > 0 } : { kind: "none" };
+}
 
 /**
  * Writes which notice a message with a turn deserves, and closes the «Pedido #N cambió» cycle when that notice tells the change. It runs
@@ -35,7 +43,7 @@ export async function settleNotice(messageId: ChatMessageId, decision: NoticeDec
     const armed = await deps.findLinkNoticeArming(changed.orderId);
     if (!armed.success) return armed;
     // Another message already told this change.
-    if (!armed.data) decided = { ...decision, positions: decision.positions.filter((position) => outcomes[position]?.kind !== "changed_after_link") };
+    if (!armed.data) decided = withoutChange(outcomes, decision);
     closes = closesLinkCycle(noticeOfDecision(outcomes, decided));
   }
   // A reply that waited for a pause had its notice decided then: the failure found at the end of it is a notice of its own.

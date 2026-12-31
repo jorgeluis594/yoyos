@@ -139,7 +139,8 @@ export function noticeOfDecision(outcomes: ChatMessageOutcomes, decision: Notice
   if (!decision) return chooseSellerNotice(outcomes);
   if (decision.kind !== "outcomes" && decision.kind !== "reply") return null;
   const notice = decision.kind === "reply" ? decision.notice : noticeOfPositions(outcomes, decision.positions);
-  return notice && decision.alsoWrote ? { ...notice, alsoWrote: true } : notice;
+  const alsoWrote = decision.kind === "reply" ? decision.alsoWrote : decision.others.length > 0;
+  return notice && alsoWrote ? { ...notice, alsoWrote: true } : notice;
 }
 
 /** A notice closes the link cycle when it is «Pedido #N cambió» or an urgent notice that carries the changed-after-link sentence. */

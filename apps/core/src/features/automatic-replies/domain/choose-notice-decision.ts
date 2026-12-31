@@ -22,8 +22,9 @@ export function chooseNoticeDecision(facts: NoticeFacts): NoticeDecision {
   if (facts.lowerPrice) candidates.push({ kind: "lower_price" });
   if (facts.paymentReported) candidates.push({ kind: "payment_reported" });
   if (facts.needsAnswer || (candidates.length === 0 && facts.unanswered)) candidates.push({ kind: "needs_answer" });
-  const [first] = candidates;
+  const [first, ...rest] = candidates;
   if (!first) return { kind: "none" };
-  const alsoWrote = candidates.length > 1;
-  return first === "outcomes" ? { kind: "outcomes", positions: facts.positions, alsoWrote } : { kind: "reply", notice: first, alsoWrote };
+  // Today's notice appears once, so what follows it is all of the reply's kind.
+  return first === "outcomes" ? { kind: "outcomes", positions: facts.positions, others: rest.filter((other) => other !== "outcomes") }
+    : { kind: "reply", notice: first, alsoWrote: rest.length > 0 };
 }

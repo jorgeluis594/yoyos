@@ -264,8 +264,8 @@ A retryable refusal clears `sendStartedAt` and fails the job. After the retries,
 ```ts
 type NoticeDecision =
   | Readonly<{ kind: "undecided" | "none" }>
-  /** Today's rules over the outcomes nobody answered. */
-  | Readonly<{ kind: "outcomes"; positions: readonly number[]; alsoWrote: boolean }>
+  /** Today's rules over the outcomes nobody answered. `others`: what else applies, by precedence, used when dropping a change already told leaves nothing. */
+  | Readonly<{ kind: "outcomes"; positions: readonly number[]; others: readonly ReplyNotice[] }>
   | Readonly<{ kind: "reply"; notice: ReplyNotice; alsoWrote: boolean }>;
 type ReplyNotice =
   | Readonly<{ kind: "reply_not_sent" | "lower_price" | "payment_reported" | "needs_answer" }>

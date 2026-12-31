@@ -37,7 +37,7 @@ async function fixture() {
   });
   const takeLink = () => inTenant(() => prisma.orderLinkAction.create({ data: { id: randomUUID(), orderId, userId: sellerId, action: "copy", takenAt: new Date() } }));
   const settle = (messageId: ChatMessageId, positions: number[]) =>
-    inTenant(() => withinTransaction(() => settleConfiguredNotice(messageId, positions.length ? { kind: "outcomes", positions, alsoWrote: false } : { kind: "none" })));
+    inTenant(() => withinTransaction(() => settleConfiguredNotice(messageId, positions.length ? { kind: "outcomes", positions, others: [] } : { kind: "none" })));
   const claim = (messageId: ChatMessageId) => inTenant(async () => {
     const claimed = await claimNotice(messageId);
     return claimed.success ? claimed.data?.notice.kind ?? null : claimed.error.code;
