@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { countNewChatsPerBucket, findLastBuyerMessage, findRecentChatMessages, firstMessageReceivedAt } from "@core/src/features/chats/composition";
 import { storeOnce } from "@core/src/features/chats/store-mobile-message";
@@ -80,10 +80,16 @@ test("recent context messages break a tie on sentAt by id and exclude the anchor
   } finally { await a.cleanup(); }
 });
 
+/** Stores at the reception time the test states: core takes it from its clock, under the contact lock. */
+async function storeAt(input: NewMobileMessage & Readonly<{ receivedAt?: Date }>) {
+  vi.useFakeTimers({ toFake: ["Date"], now: input.receivedAt });
+  try { return await storeOnce(input); }
+  finally { vi.useRealTimers(); }
+}
 const incoming = (companyId: string, contact: string, key: string, sentAt: Date | null, receivedAt: Date, direction: "incoming" | "outgoing" = "incoming") => ({
   id: randomUUID(), companyId, uploadedByUserId: "uploader", registeredBySessionId: "session", externalId: `wa-message:v1:${Buffer.from(JSON.stringify(["999@lid", `${contact}@lid`, key])).toString("base64url")}`, accountId: "999@lid", remoteChatId: `${contact}@lid`,
   whatsappMessageId: key, direction, sentAt, receivedAt, contact: {}, history: false, content: { type: "text", text: key },
-}) as unknown as NewMobileMessage;
+}) as unknown as NewMobileMessage & { receivedAt: Date };
 const firstIncoming = (companyId: string, contact: string) => withTenantIsolation(companyId, async () => {
   const found = await prisma.contact.findFirstOrThrow({ where: { whatsappLid: `${contact}@lid` } });
   return (await prisma.chat.findFirstOrThrow({ where: { contactId: found.id } })).firstIncomingAt;
@@ -94,16 +100,16 @@ test("keeps the earliest incoming time when an older message arrives after a new
   try {
     const sunday = new Date("2026-11-09T04:50:00.000Z"); // Sunday 8 nov 23:50 Lima
     const stored = new Date("2026-11-09T05:20:00.000Z"); // Monday 00:20 Lima
-    expect(await storeOnce(incoming(a.id, "1001", "m-new", sunday, stored))).toMatchObject({ success: true });
+    expect(await storeAt(incoming(a.id, "1001", "m-new", sunday, stored))).toMatchObject({ success: true });
     expect(await firstIncoming(a.id, "1001")).toEqual(sunday);
     const older = new Date("2026-11-08T10:00:00.000Z");
-    await storeOnce(incoming(a.id, "1001", "m-old", older, stored));
+    await storeAt(incoming(a.id, "1001", "m-old", older, stored));
     expect(await firstIncoming(a.id, "1001")).toEqual(older);
-    await storeOnce(incoming(a.id, "1001", "m-newer", new Date("2026-11-09T04:55:00.000Z"), stored));
+    await storeAt(incoming(a.id, "1001", "m-newer", new Date("2026-11-09T04:55:00.000Z"), stored));
     expect(await firstIncoming(a.id, "1001")).toEqual(older);
-    await storeOnce(incoming(a.id, "1002", "m-nodate", null, stored));
+    await storeAt(incoming(a.id, "1002", "m-nodate", null, stored));
     expect(await firstIncoming(a.id, "1002")).toEqual(stored);
-    await storeOnce(incoming(a.id, "1003", "m-future", new Date("2026-11-20T00:00:00.000Z"), stored));
+    await storeAt(incoming(a.id, "1003", "m-future", new Date("2026-11-20T00:00:00.000Z"), stored));
     expect(await firstIncoming(a.id, "1003")).toEqual(stored);
   } finally { await a.cleanup(); }
 });
@@ -112,9 +118,9 @@ test("a chat opened by the seller gets its first incoming time from the contact'
   const a = await company();
   try {
     const out = new Date("2026-11-08T15:00:00.000Z"), reply = new Date("2026-11-09T15:00:00.000Z");
-    await storeOnce(incoming(a.id, "1004", "m-out", out, out, "outgoing"));
+    await storeAt(incoming(a.id, "1004", "m-out", out, out, "outgoing"));
     expect(await firstIncoming(a.id, "1004")).toBeNull();
-    await storeOnce(incoming(a.id, "1004", "m-reply", reply, reply));
+    await storeAt(incoming(a.id, "1004", "m-reply", reply, reply));
     expect(await firstIncoming(a.id, "1004")).toEqual(reply);
   } finally { await a.cleanup(); }
 });

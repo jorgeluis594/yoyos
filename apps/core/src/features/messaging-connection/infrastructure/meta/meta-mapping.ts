@@ -11,6 +11,8 @@ const numberPageSchema = z.object({
   data: z.array(z.object({ id: z.string() })),
   paging: z.object({ cursors: z.object({ after: z.string().min(1) }).optional(), next: z.string().optional() }).optional(),
 });
+const mediaSchema = z.object({ url: z.url(), mime_type: z.string().min(1) });
+const syncSchema = z.object({ request_id: z.string().min(1) });
 const subscriptionSchema = z.object({ success: z.literal(true) });
 const errorSchema = z.object({ error: z.object({ code: z.number(), error_subcode: z.number().optional(), is_transient: z.boolean().optional() }) });
 
@@ -30,6 +32,9 @@ export function failureOf(status: number, body: unknown): MessagingProviderError
     ? { code: "PROVIDER_UNAVAILABLE", message: "The provider is not available.", providerErrorCode }
     : { code: "PROVIDER_REJECTED", message: "The provider rejected the request.", providerErrorCode };
 }
+
+/** Meta's code for contacts or history it was already asked for, its limit of once each. It can come as the code or the subcode, with any status. */
+export const isAlreadyRequested = ({ providerErrorCode }: MessagingProviderError): boolean => providerErrorCode?.split("/").includes("2593107") ?? false;
 
 /** `expires_in` missing or 0 means the access does not expire. */
 export function grantedAccessOf(body: unknown, now: Date): Result<GrantedAccess, MessagingProviderError> {
@@ -64,5 +69,16 @@ export function numberPageOf(body: unknown): Result<Readonly<{ ids: readonly str
 
 export function subscriptionOf(body: unknown): Result<null, MessagingProviderError> {
   const answer = read(subscriptionSchema, body);
+  return answer.success ? ok(null) : answer;
+}
+
+/** Where a photo is downloaded from. The address lasts a few minutes. */
+export function mediaOf(body: unknown): Result<Readonly<{ url: string; mimeType: string }>, MessagingProviderError> {
+  const media = read(mediaSchema, body);
+  return media.success ? ok({ url: media.data.url, mimeType: media.data.mime_type }) : media;
+}
+
+export function syncRequestedOf(body: unknown): Result<null, MessagingProviderError> {
+  const answer = read(syncSchema, body);
   return answer.success ? ok(null) : answer;
 }

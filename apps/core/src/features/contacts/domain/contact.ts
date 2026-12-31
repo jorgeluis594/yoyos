@@ -15,6 +15,9 @@ export type ContactDetails = Readonly<{ phone: PhoneNumber | null; username: Con
 /** What the phone reported with one message; an absent field is "not reported", never "remove". */
 export type ContactReport = Readonly<{ phone?: PhoneNumber; username?: ContactUsername }>;
 
+/** A contact as the provider way sees it: it may have no LID. */
+export type ProviderContact = Readonly<{ id: string }>;
+
 /** 1 to 64 bytes, no whitespace, no leading «@». */
 export function parseContactUsername(raw: string): Result<ContactUsername, Readonly<{ code: "INVALID_CONTACT"; message: string }>> {
   const bytes = new TextEncoder().encode(raw).length;

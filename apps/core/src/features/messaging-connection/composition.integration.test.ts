@@ -43,6 +43,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => {
     await prisma.messagingConnection.deleteMany();
+    await prisma.messagingNumberMark.deleteMany();
     const admin = new pg.Client({ connectionString: adminUrl });
     await admin.connect();
     try { await admin.query(`DELETE FROM "BusinessFeature" WHERE "companyId" = $1`, [companyId]); } finally { await admin.end(); }
@@ -227,7 +228,7 @@ test("a company cannot read, cut or delete the connection of another", async () 
   expect(await messagingConnection.read(other)).toEqual(ok({ kind: "not_connected" }));
   await cut(other.companyId);
   expect(await messagingConnection.disconnect(other)).toEqual(ok({ disconnected: false }));
-  expect(await withTenantIsolation(other.companyId, () => repository.deleteConnected())).toEqual(ok(null));
+  expect(await withTenantIsolation(other.companyId, () => repository.deleteConnected(new Date()))).toEqual(ok(null));
   expect(await rows(demo.companyId)).toMatchObject([{ status: "connected" }]);
 });
 

@@ -179,7 +179,7 @@ A message affects the order once: a matched copy never has a second row, the eve
 
 ### 5.7 `reportLinkedNumber`, `readNumberConnection` and `holdsPhoneMessage` (messaging-connection, new)
 
-- `reportLinkedNumber({ accountId, phoneNumber }, access)`: finds who has that number connected, saves the pair unless it is connected in another business, and answers `free`, `connected_here` or `connected_elsewhere`. It works without the feature, because another business may have the number and because the number must be known before connecting.
+- `reportLinkedNumber({ accountId, phoneNumber }, access)`: finds who has that number connected, always saves the pair in the reporting company, and answers `free`, `connected_here` or `connected_elsewhere`. It works without the feature, because another business may have the number and because the number must be known before connecting. With `connected_elsewhere` the account also counts as reported, so what its phone already received keeps uploading (section 10); the other business is not named.
 - `readNumberConnection(access)`: `none`, `connected` or `cut`, with the number. `none` with the feature off.
 - `holdsPhoneMessage({ accountId, sentAt })`: true when the company is connected with the feature on, the account never reported its number, and `sentAt` is null or later than `connectedAt`.
 
@@ -511,6 +511,7 @@ No external call happens inside a transaction.
 - `test("a store failure answers 503 and the repeated delivery completes it")`
 - `test("an unreported number is held after the connection and accepted before it")`
 - `test("a number connected in another business is reported without its name")`
+- `test("a history request Meta says was already made counts as done")`
 - `test("warehouse keepers and other businesses get no notice")`
 - `test("the notice opens the open order and otherwise the customer message")`
 - `test("deleting a business deletes its linked numbers and number marks")`
@@ -539,18 +540,20 @@ Manual checks: section [Final verification](#final-verification) and the product
 - When some phones of a team received a notice and one failed twice, that one does not get it. Repeating would notify the others twice.
 - If the phone's photo has another identifier and Meta's copy can never be brought, the phone's is read and the other still gives «No pudimos revisar un mensaje»: nothing proves that they are the same.
 - A message that Meta delivers between the end of its window and the request that finishes the connection finds neither connection nor mark. It only happens if the account was already subscribed, and lasts what the browser takes to send the request.
+- When one way stored only the second of two equal messages and the other brings them in separate deliveries, or in separate groups of 100, the first joins that stored row by its content and the second finds it by its identifier: one of the two does not enter. It follows from step 2 of 5.3.
 - A held message of an old app is asked again up to every 5 minutes.
 - After the 24 hours Yoyos only logs the error of the history request; the business must connect again.
 
 **Checked in Meta's pages on 31/12/2026, not tried**
 
 - Contacts and history are requested with `POST /{number id}/smb_app_data` and `sync_type` `smb_app_state_sync` or `history`; a photo is `GET /{media id}` followed by a download with the access, whose address lasts 5 minutes.
+- «Synchronization errors» of the error codes page: `2593107`, the request was already made (once for contacts, once for history), which the adapter answers as success; `2593108`, outside the 24 hours, which stays a failure.
 
 **To check while implementing**
 
 | Check | If it is not so |
 | --- | --- |
-| The code of «already requested» is not documented | Until it is known, a refusal is retried; the arrival of the notices also marks the request as done, and the worst case is a false error at 24 hours |
+| With an own number: what Meta answers for a photo it no longer has. Only `404` means gone; the Graph API may answer `400`, code 100, subcode 33 (not confirmed for media) | The photo is retried for about 3 hours before the seller is told; that answer is mapped to gone too |
 | A later history photo of an outgoing message says who the other person is (the page shows `from` but no thread) | Those photos cannot be placed and do not enter; it is said in `docs/whatsapp.md` |
 | How a group message is marked (no page read says it; onboarding excludes groups). Assumption: a `group_id` field | The trial with a group decides; without a mark nothing else tells it apart |
 | How long Meta waits for the answer | Each group of 100 is committed apart, so a repeated delivery continues where it was |

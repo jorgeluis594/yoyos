@@ -46,10 +46,18 @@ async function chat(shop: SalesStore, createdAt: Date, firstIncomingAt: Date | n
 }
 const sell = (shop: SalesStore, at: Date) => shop.sell({ number: orderNumber++, createdAt: at, items: 50 });
 
+/** Stores at the reception time the test states: core takes it from its clock, under the contact lock. */
+async function storeAt(input: NewMobileMessage & Readonly<{ receivedAt?: Date }>) {
+  // The file already fakes the date: only the time moves, and it goes back.
+  const previous = Date.now();
+  vi.setSystemTime(input.receivedAt!);
+  try { return await storeOnce(input); }
+  finally { vi.setSystemTime(previous); }
+}
 const message = (companyId: string, contact: string, key: string, sentAt: Date | null, receivedAt: Date, direction: "incoming" | "outgoing" = "incoming") => ({
   id: randomUUID(), companyId, uploadedByUserId: "uploader", registeredBySessionId: "session", externalId: `wa-message:v1:${Buffer.from(JSON.stringify(["999@lid", `${contact}@lid`, key])).toString("base64url")}`, accountId: "999@lid", remoteChatId: `${contact}@lid`,
   whatsappMessageId: key, direction, sentAt, receivedAt, contact: {}, history: false, content: { type: "text", text: key },
-}) as unknown as NewMobileMessage;
+}) as unknown as NewMobileMessage & { receivedAt: Date };
 
 type WeekRow = { label: { week: string; withYear: boolean }; publications: { total: number; byKind: Record<string, number> }; views: number | null; newChats: number; sales: number; salesPerChat: number | null };
 async function weeksOf(shop: SalesStore) {
@@ -89,15 +97,15 @@ describe("the weekly read", () => {
   test("counts a returning contact only in the week of its first message", async () => {
     const shop = await historyStore("Returning");
     const first = message(shop.companyId, "2001", "r1", lima("2026-11-03", "10:00"), lima("2026-11-03", "10:00"));
-    expect(await storeOnce(first)).toMatchObject({ success: true });
-    for (const [key, day] of [["r2", "2026-11-10"], ["r3", "2026-11-17"]] as const) await storeOnce(message(shop.companyId, "2001", key, lima(day, "10:00"), lima(day, "10:00")));
+    expect(await storeAt(first)).toMatchObject({ success: true });
+    for (const [key, day] of [["r2", "2026-11-10"], ["r3", "2026-11-17"]] as const) await storeAt(message(shop.companyId, "2001", key, lima(day, "10:00"), lima(day, "10:00")));
     expect((await weeksOf(shop)).weeks.map((row) => row.newChats)).toEqual([0, 0, 0, 0, 1, 0, 0, 0]);
   });
 
   test("counts a contact the store wrote first on Sunday 8 nov in the week of 9 nov when it replies on Monday", async () => {
     const shop = await historyStore("Seller first");
-    await storeOnce(message(shop.companyId, "2002", "out", lima("2026-11-08", "15:00"), lima("2026-11-08", "15:00"), "outgoing"));
-    await storeOnce(message(shop.companyId, "2002", "reply", lima("2026-11-09", "09:00"), lima("2026-11-09", "09:00")));
+    await storeAt(message(shop.companyId, "2002", "out", lima("2026-11-08", "15:00"), lima("2026-11-08", "15:00"), "outgoing"));
+    await storeAt(message(shop.companyId, "2002", "reply", lima("2026-11-09", "09:00"), lima("2026-11-09", "09:00")));
     const weeks = (await weeksOf(shop)).weeks;
     expect(weeks.find((row) => row.label.week === "2026-11-02")!.newChats).toBe(0);
     expect(weeks.find((row) => row.label.week === "2026-11-09")!.newChats).toBe(1);
@@ -105,7 +113,7 @@ describe("the weekly read", () => {
 
   test("counts a message sent Sunday 8 nov 23:50 Lima and stored Monday 00:20 in the week of 2 nov", async () => {
     const shop = await historyStore("Sent vs stored");
-    await storeOnce(message(shop.companyId, "2003", "late", lima("2026-11-08", "23:50"), lima("2026-11-09", "00:20")));
+    await storeAt(message(shop.companyId, "2003", "late", lima("2026-11-08", "23:50"), lima("2026-11-09", "00:20")));
     const weeks = (await weeksOf(shop)).weeks;
     expect(weeks.find((row) => row.label.week === "2026-11-02")!.newChats).toBe(1);
     expect(weeks.find((row) => row.label.week === "2026-11-09")!.newChats).toBe(0);
