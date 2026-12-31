@@ -1,6 +1,6 @@
 import type { EvalCaseInput } from "@core/evals/cases/schema";
 import { pickPhoto, type ImageManifest, type PhotoPick } from "@core/evals/fixtures/image-manifest";
-import { after, kept, line, L_NEGRO, M_NEGRO } from "@core/evals/cases/builders";
+import { after, kept, line, M_NEGRO } from "@core/evals/cases/builders";
 
 /**
  * End-to-end pass: real photos through the identification cascade, reader and the order transaction (apply-chat-message).
