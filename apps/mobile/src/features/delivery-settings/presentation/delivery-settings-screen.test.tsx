@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { TextInput } from "react-native";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
@@ -83,7 +84,7 @@ test("saving an option sends only that option and keeps the draft on a conflict"
   await waitFor(() => expect(screen.getByRole("button", { name: "Guardar envío" }).props.accessibilityState.disabled).toBe(false));
   fireEvent.press(screen.getByText("Guardar envío"));
   await waitFor(() => expect(screen.queryByText("Guardar envío")).toBeNull());
-  expect(saveOption).toHaveBeenLastCalledWith(agency.id, { expectedVersion: 7, courierId: shalom.id, enabled: true, price: money(14), deliveryPayment: "prepaid",
+  expect(saveOption).toHaveBeenLastCalledWith(peruPlaces, agency.id, { expectedVersion: 7, courierId: shalom.id, enabled: true, price: money(14), deliveryPayment: "prepaid",
     extraFee: null, dispatch: { weekdays: [2, 4], transitDays: 4 } });
   expect(screen.getByText("S/ 14.00")).toBeTruthy();
   expect(saveZone).not.toHaveBeenCalled();
@@ -127,7 +128,7 @@ test("a method switch saves at once and the next save uses the answered version"
   expect(save).toHaveBeenCalledWith({ expectedVersion: 5, home: { enabled: false }, agency: { enabled: true }, store: settings.store });
   fireEvent.press(screen.getByLabelText("Editar zona Provincias"));
   fireEvent.press(screen.getByText("Guardar zona"));
-  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(zone.id, { expectedVersion: 6, name: "Provincias", enabled: true, departmentCodes: [], provinceCodes: [],
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(peruPlaces, zone.id, { expectedVersion: 6, name: "Provincias", enabled: true, departmentCodes: [], provinceCodes: [],
     districtCodes: ["150122"] }));
 });
 
@@ -221,7 +222,7 @@ test("a new agency option names its courier and starts on working days", async (
   fireEvent.changeText(price(screen), "12");
   choose(screen, 1, 3);
   fireEvent.press(screen.getByText("Guardar envío"));
-  await waitFor(() => expect(createOption).toHaveBeenCalledWith(zone.id, { method: "agency", expectedVersion: 5, courierId: shalom.id, enabled: true, price: money(12),
+  await waitFor(() => expect(createOption).toHaveBeenCalledWith(peruPlaces, zone.id, { method: "agency", expectedVersion: 5, courierId: shalom.id, enabled: true, price: money(12),
     deliveryPayment: "prepaid", extraFee: null, dispatch: { weekdays: [1, 2, 3, 4, 5], transitDays: 3 } }));
 });
 
@@ -247,7 +248,7 @@ test("a district is found by its exact name, and by its province when many share
   fireEvent.changeText(search, "santa rosa lima");
   fireEvent.press(screen.getByText("Santa Rosa · distrito, Lima"));
   fireEvent.press(screen.getByText("Guardar zona"));
-  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(null, { expectedVersion: 5, name: "Norte", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150139"] }));
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(peruPlaces, null, { expectedVersion: 5, name: "Norte", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150139"] }));
 });
 
 test("places are found by two letters, say what they are and are removed by their chip", async () => {
@@ -270,7 +271,7 @@ test("places are found by two letters, say what they are and are removed by thei
   fireEvent.press(screen.getByText("Arequipa · departamento"));
   fireEvent.press(screen.getByLabelText("Quitar Miraflores · distrito, Lima"));
   fireEvent.press(screen.getByText("Guardar zona"));
-  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(null, { expectedVersion: 5, name: "Sur", enabled: true, departmentCodes: ["04"], provinceCodes: [], districtCodes: [] }));
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(peruPlaces, null, { expectedVersion: 5, name: "Sur", enabled: true, departmentCodes: ["04"], provinceCodes: [], districtCodes: [] }));
 });
 
 test("a load failure offers Reintentar and is never an empty list", async () => {
@@ -345,7 +346,7 @@ test("a valid extra fee is sent and shown in its row", async () => {
   fireEvent.changeText(screen.getByLabelText("Monto del cargo (S/)"), "2.50");
   fireEvent.changeText(price(screen), "0");
   fireEvent.press(screen.getByText("Guardar envío"));
-  await waitFor(() => expect(saveOption).toHaveBeenCalledWith(home.id, expect.objectContaining({ price: money(0), extraFee })));
+  await waitFor(() => expect(saveOption).toHaveBeenCalledWith(peruPlaces, home.id, expect.objectContaining({ price: money(0), extraFee })));
   expect(await screen.findByText("Embalaje · S/ 2.50")).toBeTruthy();
   expect(screen.getByText("Gratis")).toBeTruthy();
 });

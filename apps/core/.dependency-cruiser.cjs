@@ -54,7 +54,8 @@ module.exports = {
       comment: "shared/countries/ holds the country choice: only general shared/ modules, composition files and country folders read it.",
       severity: "error",
       from: { pathNot: ["^\\.\\./\\.\\./shared/[^/]+\\.ts$", "(^|/)countries/", "(^|/)[a-z-]*composition\\.ts$", "^src/composition/", TEST_FILE] },
-      to: { path: "^\\.\\./\\.\\./shared/countries/" },
+      // The selector by country is itself a general module: any layer outside domain and application may ask it.
+      to: { path: "^\\.\\./\\.\\./shared/countries/", pathNot: "shared/countries/locations\\.ts$" },
     },
     {
       name: "inner-layer-imports-package",

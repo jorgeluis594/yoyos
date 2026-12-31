@@ -80,7 +80,7 @@ test("the order is read under the company of the brand host only, so another com
 });
 
 test("public loader preserves wire amounts and privacy headers without requiring an authenticated context", async () => {
-  const settings = vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  const settings = vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
   expect(await loader({ params, context } as unknown as LoaderFunctionArgs)).toMatchObject({ data: { checkout: publicView }, init: { headers: headers() } });
   await expect(loader({ params: { orderId: "1001" }, context } as unknown as LoaderFunctionArgs)).rejects.toMatchObject({ status: 404 });
@@ -92,7 +92,7 @@ test("public loader preserves wire amounts and privacy headers without requiring
 test("never reads the storefront content for the checkout", async () => {
   const read = vi.spyOn(storefrontContent, "read");
   const names = vi.spyOn(storefrontContent, "paymentMethodNames");
-  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
   await loader({ params, context } as unknown as LoaderFunctionArgs);
   expect(read).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ test("never reads the storefront content for the checkout", async () => {
 test("projects each item's current photo URL and no variant id", async () => {
   const [first] = view.items;
   const second = { ...first, variantId: "00000000-0000-4000-8000-000000000005" as VariantId, productName: "Taza blanca" };
-  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page({ ...view, items: [first, second] }, new Map([[first.variantId, "https://cdn.example/polo.webp"]]))));
   const result = await loader({ params, context } as unknown as LoaderFunctionArgs) as unknown as { data: { checkout: { items: Record<string, unknown>[] } } };
   expect(result.data.checkout.items.map((item) => item.imageUrl)).toEqual(["https://cdn.example/polo.webp", null]);
@@ -110,7 +110,7 @@ test("projects each item's current photo URL and no variant id", async () => {
 });
 
 test("loads the checkout with markers when the photos cannot be read", async () => {
-  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view, new Map())));
   expect(await loader({ params, context } as unknown as LoaderFunctionArgs)).toMatchObject({ data: { checkout: { items: [{ imageUrl: null }] } } });
 });
@@ -279,7 +279,7 @@ const arequipa = { departmentCodes: ["04"], provinceCodes: [], districtCodes: []
 
 test("public checkout exposes current pickup configuration without courier names or seller identity", async () => {
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
-  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 7, home: { enabled: true }, agency: { enabled: false }, couriers: [],
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 7, home: { enabled: true }, agency: { enabled: false }, couriers: [],
     store: { enabled: true, pickupPoint: { name: "Shop", address: "Pickup address", instructions: "Door 2" } } }, coverage: { home: lima as never, agency: null } }));
   const result = await loader({ params, context } as unknown as LoaderFunctionArgs);
   expect(result.data.deliveryOptions).toEqual({ home: { offered: true, places: lima }, agency: { offered: false },
@@ -290,7 +290,7 @@ test("public checkout exposes current pickup configuration without courier names
 
 test("checkout loader maps uncovered methods to not offered and sends only the covered places", async () => {
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
-  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 7, home: { enabled: false }, agency: { enabled: true },
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 7, home: { enabled: false }, agency: { enabled: true },
     couriers: [{ id: "private" }] as never, store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: arequipa as never } }));
   const result = await loader({ params, context } as unknown as LoaderFunctionArgs);
   expect(result.data.deliveryOptions).toEqual({ home: { offered: false }, agency: { offered: true, places: arequipa }, store: { enabled: false, pickupPoint: null } });
@@ -300,12 +300,12 @@ test("checkout loader maps uncovered methods to not offered and sends only the c
 test("an invalid options projection logs checkout_delivery_options_invalid and shows the load error", async () => {
   vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
   const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
-  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 7, home: { enabled: true }, agency: { enabled: false }, couriers: [],
-    store: { enabled: false, pickupPoint: null } }, coverage: { home: { departmentCodes: ["99"], provinceCodes: [], districtCodes: [] } as never, agency: null } }));
+  vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 7, home: { enabled: true }, agency: { enabled: false }, couriers: [],
+    store: { enabled: false, pickupPoint: null } }, coverage: { home: { departmentCodes: ["1501"], provinceCodes: [], districtCodes: [] } as never, agency: null } }));
   const failure = await loader({ params, context } as unknown as LoaderFunctionArgs).catch(value => value);
   expect(failure).toBeInstanceOf(Response);
   expect(failure.status).toBe(503);
-  expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "checkout_delivery_options_invalid", field: "home.places.departmentCodes", issueCode: "custom" }), expect.any(String));
+  expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "checkout_delivery_options_invalid", field: "home.places.departmentCodes.0", issueCode: "invalid_format" }), expect.any(String));
 });
 
 test("failed coverage read answers 503 without manufacturing delivery options", async () => {
@@ -355,7 +355,7 @@ test("confirmed checkout logs and answers 503 for an invalid payment view", asyn
 describe("the private design's fixed payment method", () => {
   const rosa = { logoUrl: null, theme: "rosa" as const };
   const fixed = { firstTimeMethodId: "00000000-0000-4000-8000-0000000000a1", favoriteMethodId: "00000000-0000-4000-8000-0000000000b2" };
-  const pendingSettings = () => vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  const pendingSettings = () => vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
   beforeEach(() => {
     vi.mocked(storeAppearance.getPublic).mockResolvedValue({ kind: "custom", appearance: rosa });
     vi.spyOn(storeAppearance, "checkoutPaymentsOf").mockImplementation((theme) => theme === "rosa" ? fixed : null);
@@ -404,7 +404,7 @@ describe("the private design's fixed payment method", () => {
 
 describe("checkout appearance", () => {
   const custom = { logoUrl: "https://images.example.test/logo.png", theme: "boutique" as const };
-  const pendingSettings = () => vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+  const pendingSettings = () => vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
   const load = () => loader({ params, context } as unknown as LoaderFunctionArgs);
 
   test("includes the company appearance after authorizing the order", async () => {
@@ -486,7 +486,7 @@ describe("checkout appearance", () => {
 
 describe("checkout theme tag and color scheme", () => {
   test("tags the request with the checkout theme", async () => {
-    vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
+    vi.spyOn(deliverySettings, "getCheckoutDeliveryOptions").mockResolvedValue(ok({ country: "PE", settings: { version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }, coverage: { home: null, agency: null } }));
     vi.spyOn(orders, "getCheckout").mockResolvedValue(ok(page(view)));
     const tagged = async (result: Awaited<ReturnType<typeof storeAppearance.getPublic>>) => {
       vi.mocked(storeAppearance.getPublic).mockResolvedValue(result);

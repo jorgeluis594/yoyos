@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { expect, test } from "vitest";
 import { prepareOption, prepareZone, type CourierChoice, type OptionEdit, type ZoneEdit } from "@core/src/features/delivery-settings/domain/delivery-option-edit";
 import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
@@ -80,7 +81,7 @@ test("an unknown zone or option is not found", () => {
 
 test("a zone needs a name and at least one valid place", () => {
   const zone: ZoneEdit = { zone: { kind: "new" }, name: " Lima ", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"] };
-  const save = (input: Partial<ZoneEdit>) => prepareZone({ ...zone, ...input }, zones, () => newId);
+  const save = (input: Partial<ZoneEdit>) => prepareZone({ ...zone, ...input }, zones, () => newId, peruPlaces);
   const zoneRefused = (field: string, reason: string) => ({ success: false, error: { code: "INVALID_DELIVERY_ZONE", field, reason } });
   expect(save({})).toMatchObject({ success: true, data: { id: newId, name: "Lima" } });
   expect(save({ zone: { kind: "existing", id: zoneId } })).toMatchObject({ success: true, data: { id: zoneId } });

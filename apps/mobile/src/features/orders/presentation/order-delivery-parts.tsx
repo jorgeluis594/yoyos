@@ -10,7 +10,8 @@ import { Button } from "@mobile/components/ui/button";
 import { StatusPill } from "@mobile/features/orders/presentation/order-payment-parts";
 import { deliveryBadgeLabel, deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
 import { useTheme } from "@mobile/hooks/use-theme";
-import { getDistrict, getProvince, titleCase } from "@shared/locations";
+import { usePlaces } from "@mobile/components/places";
+import { titleCase } from "@shared/locations";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Symbol = Readonly<{ ios: string; android: string }>;
@@ -62,12 +63,13 @@ type ShippingChoice =
 /** One-line shipping summary shared by the new sale and the order detail. */
 export function useShippingSummary() {
   const { t } = useTranslation();
+  const locations = usePlaces();
   return (choice: ShippingChoice | null) => {
     if (!choice) return t('shippingEmpty');
     if (choice.method === "store") return t('shippingSummaryStore');
-    const code = "districtCode" in choice ? getDistrict(choice.districtCode) : null;
+    const code = "districtCode" in choice ? locations?.getDistrict(choice.districtCode) : null;
     const district = titleCase("district" in choice ? choice.district : code?.name ?? "");
-    const provinceName = "province" in choice ? choice.province : code ? getProvince(code.provinceCode)?.name : undefined;
+    const provinceName = "province" in choice ? choice.province : code ? locations?.getProvince(code.provinceCode)?.name : undefined;
     const province = provinceName ? titleCase(provinceName) : undefined;
     if (choice.method === "home") return district ? t('shippingSummaryHome', { district }) : t('shippingSummaryHomeShort');
     return [t('shippingSummaryAgency'), [district, province].filter(Boolean).join(", ")].filter(Boolean).join(" · ");

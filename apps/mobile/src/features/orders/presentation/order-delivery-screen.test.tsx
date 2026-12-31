@@ -7,7 +7,9 @@ import { orders } from "@mobile/features/orders/composition";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import OrderDeliveryScreen from "@mobile/features/orders/presentation/order-delivery-screen";
 import i18n from "@mobile/i18n";
-import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
+import { titleCase, type District } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
+const { getDistrict, getProvinces, departments, provinceLabel } = peruPlaces;
 const mockId = "00000000-0000-4000-8000-000000000003";
 const mockBack = jest.fn();
 const mockPush = jest.fn();
@@ -559,7 +561,7 @@ describe("Delivery of an order", () => {
   test("correcting only the recipient sends an amendment and quotes nothing", async () => {
     const screen = await open(delivered);
     await screen.findByRole("radio", { name: /^Standard/ });
-    expect(quote).toHaveBeenCalledWith("150122", firstRate.optionId);
+    expect(quote).toHaveBeenCalledWith(peruPlaces, "150122", firstRate.optionId);
     fireEvent.changeText(screen.getByLabelText("Nombre del destinatario *"), "Recipient");
     fireEvent.press(saveButton(screen));
     await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, { amendment: { method: "home",

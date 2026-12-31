@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { DeliveryOptionsResponse, ZoneOptionContract } from "@shared/contracts/delivery-settings";
 import { lacksAgencies } from "@mobile/features/delivery-settings/application/delivery-settings";
+import { usePlaces } from "@mobile/components/places";
 import { zoneEntries } from "@mobile/components/zone-entries";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
@@ -42,13 +43,15 @@ export function DeliveryZonesSection({ options, disabled, onEditZone, onEditOpti
   onEditZone: (zoneId: string | null) => void; onEditOption: (zoneId: string, optionId: string | null) => void;
 }>) {
   const { t } = useTranslation();
+  // The zones are only read for a country with a catalog.
+  const locations = usePlaces()!;
   const theme = useTheme();
   return <View testID="delivery-zones" style={styles.section}>
     <ThemedText type="subtitle" accessibilityRole="header">{t("zonesTitle")}</ThemedText>
     {options.zones.length === 0 ? <ThemedText themeColor="textSecondary">{t("zonesEmpty")}</ThemedText> : null}
     {options.zones.map(zone => <View key={zone.id} style={[styles.zone, { borderColor: theme.input }]}>
       <ThemedText style={styles.name}>{zone.name}</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">{zoneEntries(zone, t)}</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">{zoneEntries(zone, t, locations)}</ThemedText>
       {zone.enabled ? null : <ThemedText type="small">{t("zonesInactive")}</ThemedText>}
       <Button variant="secondary" disabled={disabled} accessibilityLabel={t("zonesEditNamed", { name: zone.name })} onPress={() => onEditZone(zone.id)}>{t("zonesEdit")}</Button>
       {zone.options.length === 0 ? <ThemedText type="small" themeColor="textSecondary">{t("zoneNoOptions")}</ThemedText> : null}

@@ -14,7 +14,7 @@ const content = (overrides: Partial<ReplyContent> = {}): ReplyContent =>
   ({ language: "es", changes: [], unavailable: [], stillMissing: [], question: null, complete: null, ...overrides });
 const complete = content({
   changes: [{ ...polo, kind: "added" }, { ...gorra, kind: "added" }],
-  complete: { orderId: "o1" as OrderId, lines: [polo, gorra], total: { amount: 100, currency: "PEN" }, link },
+  complete: { orderId: "o1" as OrderId, lines: [polo, gorra], total: { amount: 100, currency: "PEN" }, link, payment: null, linkPurpose: "confirm" },
 });
 
 const say = (about: DraftSentence["about"], text: string, position: number | null = null): DraftSentence => ({ about, position, text });
@@ -49,7 +49,7 @@ describe("checkDraft", () => {
       data: `¡Hola! Listo, 2 Polo básico negro en M. Y una Gorra trucker azul. Total: S/ 100.00. Revísalo y confírmalo aquí: ${link} ¡Gracias!` });
 
     const portuguese = content({ language: "pt", changes: [{ ...polo, kind: "added" }],
-      complete: { orderId: "o1" as OrderId, lines: [polo], total: { amount: 70, currency: "BRL" }, link } });
+      complete: { orderId: "o1" as OrderId, lines: [polo], total: { amount: 70, currency: "BRL" }, link, payment: null, linkPurpose: "confirm" } });
     expect(checkDraft([say("change", "Pronto, 2 Polo básico negro M.", 0), total, say("link", "Confirme aqui: {{link}}")], portuguese, [], formatAmount))
       .toEqual({ success: true, data: `Pronto, 2 Polo básico negro M. Total: R$ 70,00. Confirme aqui: ${link}` });
   });

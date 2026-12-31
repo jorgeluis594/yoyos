@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CountryPlaces } from "@core/app/components/places";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -21,7 +22,7 @@ const offered = { offered: true as const, places };
 const notOffered = { offered: false as const };
 const options = { home: offered, agency: notOffered, store: { enabled: false as const, pickupPoint: null } };
 const pickup = { enabled: true as const, pickupPoint: { name: "Shop", address: "Street", instructions: null } };
-const render = (value = checkout, settings: CheckoutDeliveryOptions = options) => renderToStaticMarkup(withI18n(<CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={value} options={settings} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={() => undefined} />));
+const render = (value = checkout, settings: CheckoutDeliveryOptions = options) => renderToStaticMarkup(withI18n(<CountryPlaces country="PE"><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={value} options={settings} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={() => undefined} /></CountryPlaces>));
 
 test("delivery controls wait for client hydration before accepting selections", () => {
   expect(render()).toMatch(/<fieldset disabled=""/);

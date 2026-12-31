@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { effectOf, planReply, type PlannedTurn, type ReplyPlan, type ReplyState } from "@core/src/features/automatic-replies/domain/plan-reply";
 import { chooseNoticeDecision } from "@core/src/features/automatic-replies/domain/choose-notice-decision";
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
+import type { PaymentStanding } from "@core/src/features/orders/domain/payment-standing";
 import type { ReplyOrderLine, ReplyPendingState, ReplyProductState } from "@core/src/features/orders/domain/reply-state";
 import { chatMessageOutcomesSchema, type ChatMessageOutcome, type ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
@@ -28,12 +29,12 @@ const sizes = (stock: Record<string, number>) => product(polo, "Polo básico", [
 const basicPolo = sizes({ S: 5, M: 5, L: 5, XL: 0 });
 const capProduct = product(cap, "Gorra trucker", [], [variant("cap-1", {})]);
 
-const line = (variantId: string, productId: ProductId, name: string, values: string[], quantity: number, stock = 5): ReplyOrderLine =>
-  ({ variantId: id<VariantId>(variantId), productId, product: name, values, quantity, stock });
+const line = (variantId: string, productId: ProductId, name: string, values: string[], quantity: number, stock = 5, undeducted = quantity): ReplyOrderLine =>
+  ({ variantId: id<VariantId>(variantId), productId, product: name, values, quantity, undeducted, stock });
 const poloLine = (quantity = 1, stock = 5) => line("polo-M", polo, "Polo básico", ["Negro", "M"], quantity, stock);
 const capLine = line("cap-1", cap, "Gorra trucker", ["Negra"], 1);
 
-const orderOf = (lines: ReplyOrderLine[], total: number) => ({ orderId, lines, total: { amount: total, currency: "PEN" as const }, stockDeducted: false });
+const orderOf = (lines: ReplyOrderLine[], total: number) => ({ orderId, lines, total: { amount: total, currency: "PEN" as const }, confirmed: false, standing: { kind: "none" } as const });
 const pending = (pendingId: string, productId: ProductId, known: Record<string, string> = {}, quantity = 1): ReplyPendingState =>
   ({ id: id<ChatPendingId>(pendingId), subject: { kind: "variant", productId }, known, quantity, refused: false });
 
@@ -299,11 +300,44 @@ test("a short product and a question give the stock notice, which says something
   expect(noticeOf(plan, message)).toEqual({ kind: "short_stock", orderId, productIds: [polo], more: 0, alsoWrote: true });
 });
 
-test("stock is judged over all the lines of a variant, and never for units already taken", () => {
+test("stock is judged over all the lines of a variant", () => {
   const message = turn([added("polo-M", polo)]);
-  const twice = { ...orderOf([poloLine(1, 1), poloLine(1, 1)], 70), stockDeducted: false };
+  const twice = orderOf([poloLine(1, 1), poloLine(1, 1)], 70);
   expect(planReply(state({ turns: [message], order: twice, products: catalog(basicPolo) })).kind).toBe("none");
-  expect(planReply(state({ turns: [message], order: { ...twice, stockDeducted: true }, products: catalog(basicPolo) })).kind).toBe("reply");
+});
+
+test("only undeducted units count as short", () => {
+  const message = turn([added("cap-1", cap)]);
+  // The polo is already taken from stock, which has none left.
+  const taken = line("polo-M", polo, "Polo básico", ["Negro", "M"], 1, 0, 0);
+  expect(planReply(state({ turns: [message], order: orderOf([taken, capLine], 60), products: catalog(basicPolo, capProduct) })).kind).toBe("reply");
+  const short = planReply(state({ turns: [message], order: orderOf([taken, line("cap-1", cap, "Gorra trucker", ["Negra"], 1, 0)], 60), products: catalog(basicPolo, capProduct) }));
+  expect(noticeOf(short, message)).toMatchObject({ kind: "short_stock", productIds: [cap] });
+});
+
+describe("the reply of an order with payments", () => {
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  const message = turn([added("cap-1", cap)]);
+  const replyOf = (confirmed: boolean, standing: PaymentStanding, total = 120) =>
+    planReply(state({ turns: [message], order: { ...orderOf([capLine], total), confirmed, standing }, products: catalog(capProduct) }));
+  const paid = (amount: number, balance: number): PaymentStanding => ({ kind: "confirmed", paid: pen(amount), balance: pen(balance) });
+
+  test("the complete reply says what was paid and what is left, in es and pt", () => {
+    const owing = contentOf(replyOf(true, paid(95, 25)));
+    expect(fixedReplyText(owing)).toContain(`Total: S/ 120.00. Ya pagaste S/ 95.00, te falta S/ 25.00. Paga aquí: ${link}`);
+    expect(fixedReplyText(owing, "pt")).toContain(`Total: S/ 120.00. Você já pagou S/ 95.00, faltam S/ 25.00. Pague aqui: ${link}`);
+    const covered = contentOf(replyOf(true, paid(110, 0), 103));
+    expect(fixedReplyText(covered)).toContain(`Total: S/ 103.00. Tu pedido ya está pagado. Míralo aquí: ${link}`);
+    expect(fixedReplyText(covered, "pt")).toContain(`Total: S/ 103.00. Seu pedido já está pago. Veja aqui: ${link}`);
+    expect(fixedReplyText(contentOf(replyOf(true, { kind: "none" })))).toContain(`Total: S/ 120.00. Paga aquí: ${link}`);
+    expect(fixedReplyText(contentOf(replyOf(false, { kind: "none" })))).toContain(`Total: S/ 120.00. Revísalo y confírmalo aquí: ${link}`);
+  });
+
+  test("a receipt to review leaves only the total and the see link", () => {
+    const content = contentOf(replyOf(true, { kind: "to_review" }));
+    expect(content.complete).toMatchObject({ payment: null, linkPurpose: "see" });
+    expect(fixedReplyText(content)).toContain(`Total: S/ 120.00. Míralo aquí: ${link}`);
+  });
 });
 
 test("a photo that may be a payment screenshot notifies without stating a payment", () => {

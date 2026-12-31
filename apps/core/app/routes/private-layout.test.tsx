@@ -28,12 +28,12 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove
 async function mount(path: string, lng = "es", role: Role = "admin", features: string[] = []) {
   const context = new RouterContextProvider();
   context.set(privateUserContext, { company: { name: "Tienda Lucía", country: "PE" }, user: { name: "Lucía Ramos" }, permissions: permissionsOf(role), features } as never);
-  const { sellsInStore } = layoutLoader({ context, request: new Request(`http://localhost${path}`) } as never);
+  const { sellsInStore, connectsMessaging } = layoutLoader({ context, request: new Request(`http://localhost${path}`) } as never);
   await i18n.changeLanguage(lng);
   const Stub = createRoutesStub([{
     path: "/",
     Component: PrivateLayout,
-    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos", permissions: permissionsOf(role), sellsInStore }),
+    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos", permissions: permissionsOf(role), sellsInStore, connectsMessaging }),
     children: [
       // A page that names itself in the breadcrumb, as the order detail does.
       { path: "es-PE/orders/:orderId", Component: () => <p>Pedido</p>, loader: () => ({ order: { number: 1126 } }),
@@ -167,4 +167,18 @@ test("signing out keeps the list on screen, without asking again, until sign in 
   expect(fetched).toHaveBeenCalledTimes(1);
   expect(cleared).toHaveBeenCalled();
   cleared.mockRestore();
+});
+
+test("the menu shows WhatsApp only to an administrator of a business with the feature on", async () => {
+  const whatsApp = () => links().find((link) => link.getAttribute("href") === "/es-PE/settings/messaging");
+  for (const [role, features] of [["admin", []], ["seller", ["official_whatsapp"]]] as const) {
+    await mount("/es-PE/dashboard", "es", role, [...features]);
+    expect(whatsApp()).toBeUndefined();
+    act(() => root?.unmount()); root = undefined; container.remove();
+  }
+  await mount("/es-PE/settings/messaging", "es", "admin", ["official_whatsapp"]);
+  const names = links().map((link) => link.textContent);
+  expect(names.slice(names.indexOf("Publicaciones en redes"), names.indexOf("Publicaciones en redes") + 3)).toEqual(["Publicaciones en redes", "WhatsApp", "Modalidades de entrega"]);
+  expect(whatsApp()!.getAttribute("aria-current")).toBe("page");
+  expect(breadcrumb()).toBe("Tienda LucíaWhatsApp");
 });

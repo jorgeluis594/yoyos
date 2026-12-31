@@ -30,7 +30,7 @@ import type { ReaderStages } from "@core/src/features/orders/application/reader/
 import type { ExtractedRequest, IntentReading, ProductResolution, ReadingInput, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
@@ -169,7 +169,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveItemChanges: saveChatItemChanges,
     recordOrderMessage: recordProcessedMessage,
     findUnverdictedChanges,
-    findLinkNoticeArming,
+    findChangeNoticeFacts,
     saveMessageChanges,
     newChangeId: () => randomUUID() as OrderItemChangeId,
     recordOutcome,

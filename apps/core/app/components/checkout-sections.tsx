@@ -22,7 +22,7 @@ import { StoreTheme } from "@core/src/features/store-appearance/presentation/sto
 import { PaidAtDestinationMark, destinationDeliveryOf, type DestinationDelivery, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
 import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
 import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
-import { districtPlaceNames } from "@shared/locations";
+import { locationsFor } from "@shared/countries/locations";
 
 const checkoutAmount = (money: Money, language: string) => formatCurrency(money.amount, money.currency, language);
 
@@ -162,8 +162,9 @@ type Delivery = NonNullable<PublicCheckoutResponse["delivery"]>;
 /** A place as the buyer reads it, as lines: the name first when it has one, then the street, the district line and any reference or instructions (muted). */
 type PlaceLines = Readonly<{ label: "agency" | "address" | "pickupPoint"; name: string | null; lines: readonly string[]; notes: readonly string[] }>;
 
-const areaLine = (place: Readonly<{ districtCode: string; district: string; province: string; department: string }>) => {
-  const { district, province, department } = districtPlaceNames(place);
+// The stored place says its own country; the names as stored when that country has no catalog.
+const areaLine = (place: Readonly<{ country: string; districtCode: string; district: string; province: string; department: string }>) => {
+  const { district, province, department } = locationsFor(place.country)?.districtPlaceNames(place) ?? place;
   return [district, province, department].join(", ");
 };
 

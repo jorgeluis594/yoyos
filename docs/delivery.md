@@ -24,7 +24,7 @@ A company offers up to three methods, each enabled independently in its delivery
 
 ## Zones and options
 
-- **Zone:** a company-defined area of Peru with a name and an enabled flag. It has no method and no price. Reason: one zone can offer several ways to ship (for example "Lima" with "Home S/10", "Shalom S/8" and "Olva S/9").
+- **Zone:** a company-defined area of its country with a name and an enabled flag. It has no method and no price. Reason: one zone can offer several ways to ship (for example "Lima" with "Home S/10", "Shalom S/8" and "Olva S/9").
 - A zone's area combines whole departments, whole provinces and loose districts, with at least one entry. A whole department or province is stored as that unit, never expanded into districts. Reason: the zone reopens as the seller marked it and covers districts the catalog adds later; marking 225 districts one by one was impractical.
 - The area is canonical: no duplicates, no province inside a whole department and no district inside a whole province or department. Adding a whole unit absorbs the entries it covers; removing it does not restore them. The geography helpers live in [`shared/locations.ts`](../shared/locations.ts).
 - No district can be excluded from a whole unit. A different price for one district is a separate zone with that district.

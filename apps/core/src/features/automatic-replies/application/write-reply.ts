@@ -38,7 +38,7 @@ export type ComposeReplyTextDependencies = Readonly<{
   findCatalogTerms: FindCatalogTerms;
   /** `fixedReplyText` of the content. */
   fallbackText: (content: ReplyContent) => string;
-  /** `replyAmount`, so the AI's text and the fixed one write the total alike. */
+  /** The amount format of the fixed text, so the AI's text and the fixed one write the total alike. */
   formatAmount: (amount: Money) => string;
   now?: () => number;
 }>;
@@ -63,18 +63,22 @@ async function checkedText(draft: WrittenDraft, { companyId, content }: ComposeR
   return checked.success ? { text: checked.data } : { failure: checked.error.code };
 }
 
+/** A reply that says what was paid, or does not ask to confirm, is core's alone: the writer only knows how to ask for a confirmation. */
+const isFixedOnly = ({ complete }: ReplyContent) => complete !== null && (complete.payment !== null || complete.linkPurpose !== "confirm");
+
 /** The text of a reply: the AI's when it passes the check, the fixed one in any other case, so the buyer always gets an answer. */
 export async function composeReplyText(input: ComposeReplyTextInput, deps: ComposeReplyTextDependencies, signal: AbortSignal): Promise<ReplyText> {
   const now = deps.now ?? Date.now;
   const started = now();
   const { content } = input;
-  const written = await deps.writeReply({ content: { ...content, complete: content.complete !== null }, recentChat: input.recentChat, buyerText: input.buyerText }, signal);
-  const checked = written.success ? await checkedText(written.data, input, deps) : null;
+  const written = isFixedOnly(content) ? null
+    : await deps.writeReply({ content: { ...content, complete: content.complete !== null }, recentChat: input.recentChat, buyerText: input.buyerText }, signal);
+  const checked = written?.success ? await checkedText(written.data, input, deps) : null;
   const result: ReplyText = checked && "text" in checked ? { text: checked.text, writtenBy: "ai" } : { text: deps.fallbackText(content), writtenBy: "fixed" };
   log.info({ event: "buyer_reply_written", companyId: input.companyId, replyId: input.replyId, writtenBy: result.writtenBy,
-    checkFailure: checked && "failure" in checked ? checked.failure : undefined, writerError: written.success ? undefined : written.error.code,
-    model: written.success ? written.data.model : undefined, inputTokens: written.success ? written.data.usage?.inputTokens : undefined,
-    outputTokens: written.success ? written.data.usage?.outputTokens : undefined, costUsd: written.success ? written.data.costUsd : undefined,
+    checkFailure: checked && "failure" in checked ? checked.failure : undefined, writerError: written && !written.success ? written.error.code : undefined,
+    model: written?.success ? written.data.model : undefined, inputTokens: written?.success ? written.data.usage?.inputTokens : undefined,
+    outputTokens: written?.success ? written.data.usage?.outputTokens : undefined, costUsd: written?.success ? written.data.costUsd : undefined,
     durationMs: Math.max(0, now() - started) }, "buyer_reply_written");
   return result;
 }

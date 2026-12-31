@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { districtCodeSchema } from "@shared/contracts/location";
 import { err, ok } from "@shared/functional";
-import { getDistrict } from "@shared/locations";
+import type { Locations } from "@shared/locations";
 import type { AppError, Result } from "@shared/result";
 
 /** System catalog files (`prisma/catalog/`) loaded by `scripts/seed-courier-catalog.ts` and `scripts/load-catalog.ts`. */
@@ -24,13 +23,13 @@ const courierCatalogSchema = z.array(z.strictObject({
 })).refine((values) => new Set(values.map((value) => value.code)).size === values.length, "Courier codes must be unique");
 
 const agencyHeader = ["id", "courier", "external_id", "name", "address", "district_code", "enabled"] as const;
-const agencyRowSchema = z.strictObject({
+const agencyRowSchema = (locations: Locations) => z.strictObject({
   id: z.uuid(),
   courier: z.string().min(1).max(40),
   external_id: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().min(1).max(500),
-  district_code: districtCodeSchema.refine((code) => getDistrict(code) !== null, "Unknown district"),
+  district_code: z.string().refine((code) => locations.getDistrict(code) !== null, "Unknown district"),
   enabled: z.enum(["true", "false"]),
 });
 
@@ -73,7 +72,7 @@ export function parseCsv(text: string): Result<readonly (readonly string[])[], C
 }
 
 /** Validates every agency row and reports all problems with their CSV line, so one load fixes the whole file. */
-export function parseAgencyCatalog(text: string, courierCodes: ReadonlySet<string>): Result<readonly CatalogAgency[], CatalogFileError> {
+export function parseAgencyCatalog(text: string, courierCodes: ReadonlySet<string>, locations: Locations): Result<readonly CatalogAgency[], CatalogFileError> {
   const csv = parseCsv(text);
   if (!csv.success) return csv;
   const [header, ...rows] = csv.data;
@@ -82,10 +81,11 @@ export function parseAgencyCatalog(text: string, courierCodes: ReadonlySet<strin
   const agencies: CatalogAgency[] = [];
   const ids = new Set<string>();
   const externalIds = new Set<string>();
+  const rowSchema = agencyRowSchema(locations);
   rows.forEach((values, position) => {
     const line = position + 2;
     if (values.length !== agencyHeader.length) { problems.push(`line ${line}: expected ${agencyHeader.length} fields, got ${values.length}`); return; }
-    const parsed = agencyRowSchema.safeParse(Object.fromEntries(agencyHeader.map((key, column) => [key, values[column]])));
+    const parsed = rowSchema.safeParse(Object.fromEntries(agencyHeader.map((key, column) => [key, values[column]])));
     if (!parsed.success) { problems.push(`line ${line}: ${z.prettifyError(parsed.error).replaceAll("\n", " ")}`); return; }
     const row = parsed.data;
     const externalKey = `${row.courier}:${row.external_id}`;

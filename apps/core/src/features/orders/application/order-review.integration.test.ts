@@ -25,10 +25,10 @@ import { ensureCustomerForContact, lockContact } from "@core/src/features/contac
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -148,7 +148,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveItemChanges: saveChatItemChanges,
     recordOrderMessage: recordProcessedMessage,
     findUnverdictedChanges,
-    findLinkNoticeArming,
+    findChangeNoticeFacts,
     saveMessageChanges,
     newChangeId: () => randomUUID() as OrderItemChangeId,
     recordOutcome,
@@ -325,11 +325,11 @@ test("a recorded send of the link arms the change notice, and without it the cha
   const f = await fixture();
   try {
     const order = await orderWithDoubtfulItem(f);
-    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: false });
+    expect(await inTenant(f, () => isConfiguredChangeNoticeArmed(order.id as OrderId))).toMatchObject({ success: true, data: false });
     const input = { id: randomUUID() as OrderLinkActionId, orderId: order.id as OrderId, action: "send" as const };
     expect(await inTenant(f, () => orders.recordLinkAction(input, access(f)))).toMatchObject({ success: true });
     expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true } }))).toEqual([{ action: "send" }]);
-    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: true });
+    expect(await inTenant(f, () => isConfiguredChangeNoticeArmed(order.id as OrderId))).toMatchObject({ success: true, data: true });
   } finally { await f.cleanup(); }
 });
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CountryPlaces } from "@core/app/components/places";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -44,10 +45,10 @@ describe("SavedDeliveryCard", () => {
   function Harness({ initial, unsaved, busy }: { initial: OrderViewState; unsaved: boolean; busy: boolean }) {
     const [state, setState] = useState(initial);
     latest = state;
-    return <I18nextProvider i18n={i18n}><MemoryRouter>
+    return <CountryPlaces country="PE"><I18nextProvider i18n={i18n}><MemoryRouter>
       <SavedDeliveryCard state={state} settings={settings} invalid={[]} settingsHref="/pe/settings/delivery" unsaved={unsaved} busy={busy} onFulfill={onFulfill} onDeliverImmediatelyChange={() => {}}
         onChange={(delivery) => setState(current => ({ ...current, draft: { ...current.draft, delivery } }))} />
-    </MemoryRouter></I18nextProvider>;
+    </MemoryRouter></I18nextProvider></CountryPlaces>;
   }
   async function mount(initial: OrderViewState, { unsaved = false, busy = false } = {}) {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));

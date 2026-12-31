@@ -25,13 +25,13 @@ export function toCustomerDetailJson(customer: NamedCustomer, revision: Customer
 export type CustomerDetailParts = Readonly<{
   customer: NamedCustomer; revision: CustomerRevision;
   /** The orders page already in the projection «Ventas» shows (the route builds it); the loader schema validates it. */
-  orders: z.input<typeof customerOrderPageSchema> | null; base: string; today: string;
+  orders: z.input<typeof customerOrderPageSchema> | null; base: string; today: string; country: string;
 }>;
 
-export function toCustomerDetailLoaderJson({ customer, revision, orders, base, today }: CustomerDetailParts) {
+export function toCustomerDetailLoaderJson({ customer, revision, orders, base, today, country }: CustomerDetailParts) {
   return customerDetailLoaderSchema.parse({
     customer: toCustomerDetailJson(customer, revision),
     orders: orders ? { kind: "loaded", list: orders } : { kind: "failed" },
-    base, today,
+    base, today, country,
   });
 }

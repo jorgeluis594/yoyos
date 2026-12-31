@@ -1,4 +1,4 @@
-import { canonicalArea, codesWithinDepartments, type AreaSelection } from "@shared/locations";
+import type { AreaSelection, Locations } from "@shared/locations";
 
 /** A courier that can be shipped with, and the departments where it has active agencies. */
 export type CoverageCourier = Readonly<{ id: string; departmentCodes: readonly string[] }>;
@@ -23,9 +23,10 @@ const orNull = (area: AreaSelection): AreaSelection | null =>
  * Places each method covers, ignoring the method switches. Linear in the codes of the zones: each zone counts once per
  * method and canonicalization runs once per method. Agency coverage is bounded to the departments of the zone's couriers.
  */
-export function courierCoverage(input: Readonly<{ zones: readonly CourierCoverageZone[]; couriers: readonly CoverageCourier[] }>): DeliveryCoverage {
+export function courierCoverage(input: Readonly<{ zones: readonly CourierCoverageZone[]; couriers: readonly CoverageCourier[] }>,
+  locations: Locations): DeliveryCoverage {
   const departmentsOf = new Map(input.couriers.map(courier => [courier.id, courier.departmentCodes]));
-  return coverageOf(input.zones, option => option.courierId === null ? [] : departmentsOf.get(option.courierId) ?? []);
+  return coverageOf(input.zones, locations, option => option.courierId === null ? [] : departmentsOf.get(option.courierId) ?? []);
 }
 
 type CoveredOption = Readonly<{ enabled: boolean; method: "home" | "agency" }>;
@@ -33,7 +34,7 @@ type CoveredZone<Option extends CoveredOption> = Readonly<{
   enabled: boolean; departmentCodes: readonly string[]; provinceCodes: readonly string[]; districtCodes: readonly string[]; options: readonly Option[];
 }>;
 
-function coverageOf<Option extends CoveredOption>(zones: readonly CoveredZone<Option>[],
+function coverageOf<Option extends CoveredOption>(zones: readonly CoveredZone<Option>[], locations: Locations,
   departmentsOfOption: (option: Extract<Option, { method: "agency" }>) => readonly string[]): DeliveryCoverage {
   const home = collector();
   const agency = collector();
@@ -46,7 +47,7 @@ function coverageOf<Option extends CoveredOption>(zones: readonly CoveredZone<Op
       if (!option.enabled || option.method !== "agency") continue;
       for (const department of departmentsOfOption(option as Extract<Option, { method: "agency" }>)) departments.add(department);
     }
-    if (departments.size > 0) addCodes(agency, codesWithinDepartments(zone, departments));
+    if (departments.size > 0) addCodes(agency, locations.codesWithinDepartments(zone, departments));
   }
-  return { home: orNull(canonicalArea(home)), agency: orNull(canonicalArea(agency)) };
+  return { home: orNull(locations.canonicalArea(home)), agency: orNull(locations.canonicalArea(agency)) };
 }

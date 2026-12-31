@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeliveryOptionsResponse, SaveDeliveryZoneRequest, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
-import type { AreaSelection } from "@shared/locations";
+import type { AreaSelection, Locations } from "@shared/locations";
+import { usePlaces } from "@core/app/components/places";
 import { AreaSelector } from "@core/app/components/area-selector";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -16,9 +17,9 @@ export type ZoneInput = Omit<SaveDeliveryZoneRequest, "expectedVersion">;
 type ZoneDraft = Readonly<{ name: string; enabled: boolean; places: AreaSelection }>;
 type ZoneErrors = Readonly<{ name?: "nameRequired"; places?: "placesRequired" }>;
 
-export function zoneDraft(zone: ZoneWithOptionsContract | null): ZoneDraft {
+export function zoneDraft(zone: ZoneWithOptionsContract | null, locations: Locations): ZoneDraft {
   return { name: zone?.name ?? "", enabled: zone?.enabled ?? true,
-    places: zone ? toSelection(zone) : { departmentCodes: [], provinceCodes: [], districtCodes: [] } };
+    places: zone ? toSelection(zone, locations) : { departmentCodes: [], provinceCodes: [], districtCodes: [] } };
 }
 
 export function zoneInput(draft: ZoneDraft): Readonly<{ input: ZoneInput } | { errors: ZoneErrors }> {
@@ -46,8 +47,10 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
 }>) {
   const { t, i18n } = useTranslation();
   const id = useId();
+  // The page opens this editor only for a company whose country has places.
+  const locations = usePlaces()!;
   // The draft is taken when the editor opens: a refresh of the settings never overwrites what is being typed.
-  const [initial] = useState(() => zoneDraft(zone));
+  const [initial] = useState(() => zoneDraft(zone, locations));
   const [draft, setDraft] = useState(initial);
   const [invalid, setInvalid] = useState<ZoneErrors>({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
@@ -55,7 +58,7 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
 
   const refused = status.kind === "refused" && status.error?.code === "INVALID_DELIVERY_ZONE" ? status.error.field : undefined;
   const errors: ZoneErrors = { ...invalid, ...(refused === "name" ? { name: "nameRequired" } : refused ? { places: "placesRequired" } : {}) };
-  const overlaps = zoneOverlaps(draft.places, zones, zone?.id ?? null);
+  const overlaps = zoneOverlaps(draft.places, zones, zone?.id ?? null, locations);
   const change = (next: Partial<ZoneDraft>) => setDraft(current => ({ ...current, ...next }));
   return <form noValidate className="flex min-w-0 flex-col gap-4" onSubmit={event => {
     event.preventDefault();
