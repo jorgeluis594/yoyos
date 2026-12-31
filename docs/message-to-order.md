@@ -404,14 +404,14 @@ Stock, settled in the same transaction as the message, the choice or the undo, a
 
 #### Order closing setting
 
-**«Cierre de pedidos»** («Fechamento de pedidos») is an entry in the web side menu (`/settings/order-closing`) and a row in the app's **Configuración**, for whoever has `settings.manage` ([Access](access.md)). It offers one choice of two to the question «¿Cuándo se cierra un pedido?», with the saved one marked:
+**«Cierre de pedidos»** («Fechamento de pedidos») is an entry in the web side menu (`/settings/order-closing`) and a row in the app's **Configuración**, for whoever has `settings.manage` ([Access](access.md)). It offers one choice of two to the question «¿Cuándo se cierra un pedido?», with the saved one marked, under the line «Elige hasta cuándo tus clientes pueden sumar productos al mismo pedido por WhatsApp.»:
 
 | Option | Text under it |
 | --- | --- |
-| «Al confirmar o pagar» (default) | «Se cierra apenas el cliente confirma su pedido o paga.» |
-| «Al despachar» | «El cliente puede seguir sumando productos después de pagar, hasta que marques el pedido como enviado o entregado, o emitas su boleta o factura. Lo que agregue queda por cobrar.» |
+| «Al confirmar o pagar» (default) | «Cada compra va por separado. Si tu cliente quiere algo más después de confirmar o pagar, se crea otro pedido.» |
+| «Al despachar» | «Deja que tus clientes acumulen compras y envíales todo junto. Pueden seguir sumando productos hasta que lo envíes y solo pagan la diferencia.» |
 
-- With «Al despachar» chosen, a note says «Registra el pago y marca tus pedidos como enviados: los que no marques seguirán recibiendo productos.» It names the payment because an order without a confirmed payment cannot be marked as sent or delivered. On mobile the texts of both options are shown under the selector.
+- With «Al despachar» chosen, a note says «Cuando envíes un pedido, márcalo como enviado para que la próxima compra empiece en uno nuevo. También se cierra al emitir su boleta o factura.» On mobile the texts of both options are shown under the selector.
 - **Guardar** is disabled without changes; success says «Cierre de pedidos guardado.». The last save wins. A save that was not sent keeps the choice and says so; an unknown result shows «No sabemos si se guardó. Verificando…» and blocks the controls until the saved value is read; a load error shows «No se pudo cargar.» with **Reintentar** and no option marked; leaving with an unsaved choice asks «¿Descartar los cambios?».
 - A change applies from the next message to every order of the business, also earlier ones. It alters no products, payments or stock and sends nothing. An order that opens again behaves as any open one: unreviewed changes and unresolved products show again and ask for the [review](order-review.md) before its link goes out.
 - A message uses the value in force when it is applied. If it cannot be read the message is retried like any failure of the reading; no default is assumed.
