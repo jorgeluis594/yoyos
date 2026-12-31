@@ -12,14 +12,14 @@ import type { ConnectionAccess, ConnectionLog } from "@core/src/features/messagi
 import type { PersistenceError } from "@core/src/features/messaging-connection/application/errors";
 import type { MessagingConnectionId } from "@core/src/features/messaging-connection/domain/messaging-connection";
 import * as repository from "@core/src/features/messaging-connection/infrastructure/messaging-connection-repository";
-import { readMessagingConnectionEnv } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-env";
+import { messagingConnectionEnv } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-env";
 import { sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
 import { readMetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
 import { configuredMessagingProvider } from "@core/src/features/messaging-connection/infrastructure/meta/meta-messaging-provider";
 
 // Read once at startup.
 const metaEnv = readMetaEnv(process.env);
-const { tokenKey } = readMessagingConnectionEnv(process.env);
+const { tokenKey } = messagingConnectionEnv;
 const provider = configuredMessagingProvider(metaEnv);
 
 /** A database failure while opening, timing out or committing the transaction becomes PERSISTENCE_UNAVAILABLE. */

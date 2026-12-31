@@ -16,11 +16,14 @@ function persistenceFailure(stage: string, cause: unknown): Result<never, Persis
 /** Only the number's unique index means «taken»; any other constraint is a persistence failure. */
 function isNumberTaken(cause: unknown): boolean {
   if (!(cause instanceof Prisma.PrismaClientKnownRequestError) || cause.code !== "P2002") return false;
-  return /phoneNumber/.test(JSON.stringify(cause.meta ?? {}));
+  let meta = "";
+  try { meta = JSON.stringify(cause.meta ?? {}); } catch { /* circular driver detail: the message is enough */ }
+  return /phoneNumber/.test(`${cause.message} ${meta}`);
 }
 
 /**
- * One upsert by company: the row is replaced by a connected one with a new id. Two tabs serialize on the company's unique index and the last one wins.
+ * One upsert by company: the row is replaced by a connected one with a new id. Two tabs serialize on the company's unique index and the last one wins,
+ * except that two simultaneous first connections of a company can, rarely, refuse one tab with «taken»: only the company's index arbitrates the upsert.
  * Two companies with the same number serialize on the number's index, and the second is refused.
  */
 export async function saveConnection(connection: NewMessagingConnection): Promise<Result<null, NumberTaken | PersistenceError>> {

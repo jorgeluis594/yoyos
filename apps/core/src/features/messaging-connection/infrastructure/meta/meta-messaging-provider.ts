@@ -60,11 +60,13 @@ export function createMetaMessagingProvider(config: MetaConfig, now: () => Date 
         call({ method: "GET", path: encodeURIComponent(externalNumberId), query: { fields: "display_phone_number,is_on_biz_app" }, accessToken, signal }),
         accountHolds(externalAccountId, externalNumberId, accessToken, signal),
       ]);
-      if (!details.success) return details;
-      const number = providerNumberOf(details.data);
+      const number = details.success ? providerNumberOf(details.data) : details;
+      // An unreadable answer about the number stays an error. A number the account does not hold is refused even when Meta will not show it.
+      if (details.success && !number.success) return number;
+      if (held.success && !held.data) return ok(null);
       if (!number.success) return number;
       if (!held.success) return held;
-      return ok(held.data ? number.data : null);
+      return ok(number.data);
     },
     async subscribeToNotices({ externalAccountId, accessToken }) {
       const answer = await call({ method: "POST", path: `${encodeURIComponent(externalAccountId)}/subscribed_apps`, accessToken, signal: deadline() });

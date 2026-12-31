@@ -52,6 +52,15 @@ test("the provider adapter reports an unreadable answer, not a refused number, w
   expect(await adapter.readNumber(query)).toMatchObject({ success: false, error: { code: "PROVIDER_INVALID_RESPONSE" } });
 });
 
+test("the provider adapter answers null when the account does not hold the number, even if Meta will not show it, but not for an unreadable answer", async () => {
+  const { adapter, query } = await signedIn();
+  const notHeld = { ...query, externalNumberId: "111" };
+  // The fake rejects a number it does not know, as Meta may for one of another account.
+  expect(await adapter.readNumber(notHeld)).toEqual(ok(null));
+  fake.script.override = (request) => request.path.endsWith("/111") ? { kind: "status", status: 200, body: { unexpected: true } } : null;
+  expect(await adapter.readNumber(notHeld)).toMatchObject({ success: false, error: { code: "PROVIDER_INVALID_RESPONSE" } });
+});
+
 test("the provider adapter turns a rejection, a time limit and an unreadable answer into their errors", async () => {
   const { adapter, accessToken, query } = await signedIn(200);
   expect(await adapter.readNumber({ ...query, accessToken: "revoked" })).toMatchObject({ success: false, error: { code: "PROVIDER_REJECTED", providerErrorCode: "190" } });
