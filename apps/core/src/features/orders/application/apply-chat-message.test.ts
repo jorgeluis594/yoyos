@@ -217,7 +217,7 @@ function harness(options: Options = {}) {
     saveItemChanges: async (order) => { calls.push("saveItemChanges"); store.orders.set(order.id, order); return ok(null); },
     recordOrderMessage: async (orderId, key, linkChangeNotice) => { calls.push("recordOrderMessage"); store.messages.set(key, orderId); store.linkNotices.push(linkChangeNotice); return ok(null); },
     findUnverdictedChanges: async () => ok({ open: store.changes.filter((change) => change.verdict === null && change.supersededBy === null), lastSeq: Math.max(0, ...store.changes.map((change) => change.seq)) }),
-    findLinkNoticeArming: async () => ok(options.armed ?? false),
+    findChangeNoticeFacts: async () => ok({ personLinkAt: null, linkAt: options.armed ? at : null, reviewedAt: null, noticedAt: null }),
     saveMessageChanges: async (saved) => {
       changeSaves.push(saved);
       store.changes = [...store.changes.map((change) => saved.supersedes.includes(change.id) ? { ...change, supersededBy: saved.changes[0]!.id } : change), ...saved.changes];
@@ -938,6 +938,22 @@ describe("applyChatMessage: link notice", () => {
     expect(h.changeSaves[0]!.pendingsAfter).toHaveLength(1);
     expect(applied).toMatchObject({ kind: "applied", pendingsAfter: 1, outcomes: expect.arrayContaining([{ kind: "changed_after_link", orderId: id(9) }]) });
     expect(h.store.linkNotices).toEqual([true]);
+  });
+
+  const confirmedTarget = (): ChatOrderTarget => {
+    const order = { ...poloOrder(), checkoutConfirmedAt: hourBefore };
+    return { kind: "open", order, productIds: new Map(order.items.map((item) => [item.variantId, productPolo])) };
+  };
+
+  test("marks the change of a confirmed order, and tells none for a «Por resolver» point alone", async () => {
+    const grown = await succeeded(harness({ ...sureAdd(), target: confirmedTarget(), armed: false,
+      overrides: { findChangeNoticeFacts: async () => ok({ personLinkAt: null, linkAt: null, reviewedAt: null, noticedAt: null }) } }).run());
+    expect(grown.kind === "applied" && grown.outcomes).toContainEqual({ kind: "changed_after_link", orderId: id(9), afterCommitment: true });
+
+    const poloNoValue = extracted("R1", "add", { target: { kind: "named", words: current("el polo") } });
+    const point = await succeeded(harness({ message: textMessage("dame el polo"), target: confirmedTarget(), armed: true, script: { intent: requestsOf(intent("R1", "add", "el polo")),
+      extraction: [poloNoValue], resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productPolo, values: [] }] } }).run());
+    expect(point.kind === "applied" && point.outcomes.some(({ kind }) => kind === "changed_after_link")).toBe(false);
   });
 
   test("sends nothing for a message that changes neither the lines nor the points", async () => {

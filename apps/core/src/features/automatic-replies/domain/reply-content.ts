@@ -13,6 +13,8 @@ export type ReplyQuestion =
   | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; known: Readonly<Record<string, string>>; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
   | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 
+export type LinkPurpose = "confirm" | "pay" | "see";
+
 export type ReplyContent = Readonly<{
   /** Of the fixed text: the country's with `otherLanguage`; without text, the buyer's last known, then the country's. */
   language: BuyerLanguage;
@@ -21,5 +23,7 @@ export type ReplyContent = Readonly<{
   /** A product with options missing, or a doubtful one as the names of its candidates. */
   stillMissing: readonly (Readonly<{ product: string; options: readonly string[] }> | Readonly<{ candidates: readonly string[] }>)[];
   question: ReplyQuestion | null;
-  complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
+  complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string;
+    /** Only with a confirmed payment and no receipt to review. */ payment: Readonly<{ paid: Money; balance: Money }> | null;
+    /** What the buyer is asked to do with the link. */ linkPurpose: LinkPurpose }> | null;
 }>;

@@ -14,6 +14,8 @@ import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
 import { readReplyState } from "@core/src/features/orders/application/read-reply-state";
 import { settleNotice } from "@core/src/features/orders/application/settle-notice";
+import { isChangeNoticeArmed } from "@core/src/features/orders/domain/change-notice";
+import { paymentStandingOf } from "@core/src/features/orders/domain/payment-standing";
 import { markLinkChangeNotice } from "@core/src/features/orders/infrastructure/order-repository";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import { removeOrderPersonName } from "@core/src/features/orders/infrastructure/person-name-remover";
@@ -133,7 +135,7 @@ import type { PickerCatalogQuery } from "@core/src/features/products";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
 import { recordLinkAction, recordReplyLink, type RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
 import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/features/orders/application/load-order-link-message";
-import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangesAfter, findChangesByIds, findChangeNoticeFacts, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { pointsOfOrder, reviewStatus } from "@core/src/features/orders/domain/order-review";
 import { findLaterChanges, findLaterMessageChanges, findMessageChanges, findNextChangePosition, findResolutionChanges, saveResolutionChanges, findUnverdictedChanges, markMessageUndone, releaseSupersededChanges, saveMessageChanges, saveSellerActedAt, setUndoneVerdicts, setVerdictsForEdit } from "@core/src/features/orders/infrastructure/message-change-repository";
 import { clearUnrecognizedAnswered, findAnsweredUnrecognizedByMessage, findUnrecognizedMessageIds } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
@@ -1178,7 +1180,7 @@ export const orders = {
   // Notice capabilities for notifications. They run inside the company's tenant context.
   claimChatMessageNotice: (messageId: ChatMessageId) => claimNotice(messageId),
   describeChatMessageNotice: (claim: ClaimedNotice, locale: NoticeLocale) => describeNotice(claim, locale, {
-    companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, render: renderSellerNotice }),
+    companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, findOrderStanding: findNoticeStanding, render: renderSellerNotice }),
   releaseChatMessageNotice: (messageId: ChatMessageId) => releaseNotice(messageId),
   findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists }),
   findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findOrderClosing, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
@@ -1505,7 +1507,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   saveItemChanges: saveChatItemChanges,
   recordOrderMessage: recordProcessedMessage,
   findUnverdictedChanges,
-  findLinkNoticeArming,
+  findChangeNoticeFacts,
   saveMessageChanges,
   newChangeId: () => randomUUID() as OrderItemChangeId,
   recordOutcome,
@@ -1669,7 +1671,25 @@ export function readConfiguredReplyState(chatId: ChatId, messageIds: readonly Ch
 
 /** Writes the notice a message with a turn deserves; inside the caller's transaction, with the chat's contact locked. */
 export function settleConfiguredNotice(messageId: ChatMessageId, decision: NoticeDecision) {
-  return settleNotice(messageId, decision, { findNoticeState, findLinkNoticeArming, saveNoticeDecision, markLinkChangeNotice });
+  return settleNotice(messageId, decision, { findNoticeState, isChangeNoticeArmed: isConfiguredChangeNoticeArmed, saveNoticeDecision, markLinkChangeNotice });
+}
+
+/** Whether the next change of this order is still to be told. */
+export async function isConfiguredChangeNoticeArmed(orderId: OrderId) {
+  const order = await findOrderAggregate(orderId, getCompanyId() as CompanyId);
+  if (!order.success) return err({ code: order.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" as const : order.error.code, message: order.error.message });
+  if (!order.data) return ok(false);
+  const facts = await findChangeNoticeFacts(orderId);
+  return facts.success ? ok(isChangeNoticeArmed(order.data, facts.data)) : facts;
+}
+
+/** What «Pedido #N cambió» says about the money of a confirmed or paid order. */
+async function findNoticeStanding(orderId: OrderId) {
+  const order = await findOrderAggregate(orderId, getCompanyId() as CompanyId);
+  if (!order.success) return err({ ...order.error, retryable: order.error.code === "PERSISTENCE_UNAVAILABLE" });
+  if (!order.data) return ok(null);
+  const standing = paymentStandingOf(order.data);
+  return standing.success ? ok({ standing: standing.data, total: order.data.total }) : err({ ...standing.error, retryable: false });
 }
 
 /** Which of these messages still wait for their notice to be decided. */

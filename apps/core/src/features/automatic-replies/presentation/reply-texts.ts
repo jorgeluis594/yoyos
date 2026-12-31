@@ -1,16 +1,10 @@
-import type { Currency, Money } from "@shared/money";
-import type { ReplyContent, ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
+import type { LinkPurpose, ReplyContent, ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
+import { formatAmount } from "@core/src/shared/presentation/format-amount";
 
 type Unavailable = ReplyContent["unavailable"][number];
 
 const maxListedLines = 5;
-
-/** Each currency is written as its country writes it, whatever language the buyer writes in. */
-const currencyLocales: Readonly<Record<Currency, string>> = { PEN: "es-PE", USD: "en-US", COP: "es-CO", ARS: "es-AR", CLP: "es-CL", BRL: "pt-BR" };
-
-export const replyAmount = ({ amount, currency }: Money) =>
-  new Intl.NumberFormat(currencyLocales[currency], { style: "currency", currency, minimumFractionDigits: 2 }).format(amount).replace(/\s/g, " ");
 
 /** «A», «A y B», «A, B y C». */
 const listOf = (items: readonly string[], conjunction: string) =>
@@ -22,7 +16,10 @@ const counted = (line: ReplyLine) => `${line.quantity} × ${named(line)}`;
 type Texts = Readonly<{
   and: string;
   or: (next: string) => string;
-  complete: (lines: string, total: string, link: string) => string;
+  complete: (lines: string, total: string, paid: string | null, invitation: string, link: string) => string;
+  partlyPaid: (paid: string, balance: string) => string;
+  paidInFull: string;
+  invitations: Readonly<Record<LinkPurpose, string>>;
   moreLines: (count: number) => string;
   added: (lines: string) => string;
   changed: (lines: string) => string;
@@ -42,7 +39,10 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     and: "y",
     // «u» before a word that sounds with an o: «Polo u Oversize». The h of «Hoo…» sounds like a j: «Polo o Hoodie».
     or: (next) => /^(?:[oó]|h[oó](?!o))/i.test(next) ? "u" : "o",
-    complete: (lines, total, link) => `Tu pedido: ${lines}. Total: ${total}. Revísalo y confírmalo aquí: ${link}`,
+    complete: (lines, total, paid, invitation, link) => `Tu pedido: ${lines}. Total: ${total}. ${paid ? `${paid} ` : ""}${invitation}: ${link}`,
+    partlyPaid: (paid, balance) => `Ya pagaste ${paid}, te falta ${balance}.`,
+    paidInFull: "Tu pedido ya está pagado.",
+    invitations: { confirm: "Revísalo y confírmalo aquí", pay: "Paga aquí", see: "Míralo aquí" },
     moreLines: (count) => `y ${count} más`,
     added: (lines) => `Agregamos ${lines}.`,
     changed: (lines) => `Ahora tu pedido lleva ${lines}.`,
@@ -59,7 +59,10 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
   pt: {
     and: "e",
     or: () => "ou",
-    complete: (lines, total, link) => `Seu pedido: ${lines}. Total: ${total}. Revise e confirme aqui: ${link}`,
+    complete: (lines, total, paid, invitation, link) => `Seu pedido: ${lines}. Total: ${total}. ${paid ? `${paid} ` : ""}${invitation}: ${link}`,
+    partlyPaid: (paid, balance) => `Você já pagou ${paid}, faltam ${balance}.`,
+    paidInFull: "Seu pedido já está pago.",
+    invitations: { confirm: "Revise e confirme aqui", pay: "Pague aqui", see: "Veja aqui" },
     moreLines: (count) => `e mais ${count}`,
     added: (lines) => `Adicionamos ${lines}.`,
     changed: (lines) => `Agora seu pedido tem ${lines}.`,
@@ -98,10 +101,11 @@ function unavailableText(choice: Unavailable, text: Texts): string {
 export function fixedReplyText(content: ReplyContent, language: BuyerLanguage = content.language): string {
   const text = texts[language];
   if (content.complete) {
-    const { lines, total, link } = content.complete;
+    const { lines, total, link, payment, linkPurpose } = content.complete;
+    const paid = !payment ? null : payment.balance.amount > 0 ? text.partlyPaid(formatAmount(payment.paid), formatAmount(payment.balance)) : text.paidInFull;
     const listed = lines.slice(0, maxListedLines).map(counted).join(", ");
     const rest = lines.length - maxListedLines;
-    return text.complete(rest > 0 ? `${listed} ${text.moreLines(rest)}` : listed, replyAmount(total), link);
+    return text.complete(rest > 0 ? `${listed} ${text.moreLines(rest)}` : listed, formatAmount(total), paid, text.invitations[linkPurpose], link);
   }
   const changes = (["added", "changed", "removed"] as const).map((kind) => {
     const lines = content.changes.filter((line) => line.kind === kind);
