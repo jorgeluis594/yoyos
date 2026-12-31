@@ -1,7 +1,7 @@
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { WhatsAppError } from "@mobile/modules/whatsapp/types";
-import { emptyInbox, type Inbox } from "@mobile/features/whatsapp/application/link-account";
+import { emptyInbox, readWholeInbox, type Inbox } from "@mobile/features/whatsapp/application/link-account";
 import type { Clock, ConnectedIdentity, GatewayConfigurationError, LinkStore, Session } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
@@ -71,13 +71,9 @@ export function createLinkedNumberCheck(deps: CheckLinkedNumberDeps) {
 
     const loggedOut = await deps.logout();
     if (!loggedOut.success && loggedOut.error.code !== "REMOTE_LOGOUT_UNCONFIRMED") return;
-    if (checked) {
-      // What a checked link received is kept and uploads; it is read once more before the link ends.
-      for (let more = true; more;) {
-        const drained = await deps.drain();
-        more = drained.success && drained.data.more;
-      }
-    } else if (!(await emptyInbox(deps.inbox)).success) return;
+    // What a checked link received is kept and uploads; what an unchecked one received is discarded.
+    const read = checked ? await readWholeInbox(deps.drain) : await emptyInbox(deps.inbox);
+    if (!read.success) return;
     if ((await deps.links.end(linkId, deps.now())).success) reject(decision.reason);
   }
 

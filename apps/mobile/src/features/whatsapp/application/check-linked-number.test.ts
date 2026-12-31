@@ -133,3 +133,16 @@ test("a connection queued before unlinking does not check the next link", async 
   expect(phone.api.reportLinkedNumber).toHaveBeenCalledTimes(1);
   expect(await phone.links.active()).toMatchObject({ data: { id: "link-2", phoneNumber: null, numberCheckedAt: null } });
 });
+
+test("a checked link that got connected reads every batch and stays if one cannot be stored", async () => {
+  const phone = await setup({ answer: "connected_here", checked: true });
+  const batch = (more: boolean) => ok({ read: 1, stored: 1, duplicates: 0, unresolved: 0, skipped: 0, settled: 0, more, resolution: null });
+  phone.drain.mockResolvedValueOnce(batch(true))
+    .mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED", message: "x", stage: "store" }) as never);
+  await phone.check.run(identity);
+  expect(phone.drain).toHaveBeenCalledTimes(2);
+  expect(await phone.links.active()).toMatchObject({ data: { id: "link-1" } });
+
+  await phone.check.run(identity);
+  expect(await phone.links.active()).toEqual({ success: true, data: null });
+});

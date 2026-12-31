@@ -308,3 +308,17 @@ test("drainInbox stores contact profiles in the same transaction as the batch me
     .toEqual([{ chat_id: "2@lid", username: "carla.rios2" }, { chat_id: "3@lid", username: "otro" }]);
   ctx.database.close();
 });
+
+test("unlinking keeps every unread message, also after another link is started and cancelled", async () => {
+  const ctx = await setup();
+  await linkCheckedAccount(ctx);
+  ctx.fake.put(Array.from({ length: 150 }, (_, at) => message(at + 1)));
+  expect(await ctx.runtime.unlinkAccount()).toMatchObject({ success: true });
+
+  expect(await ctx.runtime.linkAccount()).toMatchObject({ success: true });
+  expect(await ctx.runtime.unlinkAccount()).toMatchObject({ success: true });
+
+  expect(await ctx.count("SELECT COUNT(*) AS n FROM whatsapp_messages WHERE link_id = 'link-1'")).toBe(150);
+  expect(ctx.fake.size()).toBe(0);
+  ctx.database.close();
+});

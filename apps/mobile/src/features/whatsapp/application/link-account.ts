@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Clock, GatewayConfigurationError, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { ReceptionHandle, StartError } from "@mobile/features/whatsapp/application/reception-lifecycle";
 import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 
@@ -40,13 +41,14 @@ export function linkAccount(deps: LinkAccountDeps): () => Promise<Result<WhatsAp
 }
 
 export type UnlinkOutcome = Readonly<{ remoteLogoutConfirmed: boolean }>;
-export type UnlinkError = StoreError | WhatsAppError | GatewayConfigurationError | Readonly<{ code: "NOT_LINKED"; message: string }>;
+export type UnlinkError = StoreError | WhatsAppError | GatewayConfigurationError | DrainInboxError | Readonly<{ code: "NOT_LINKED"; message: string }>;
 
 export type UnlinkAccountDeps = Readonly<{
   links: LinkStore;
   /** Stops reception, initializes the client if needed and logs out of WhatsApp. */
   logout: () => Promise<Result<void, WhatsAppError | GatewayConfigurationError>>;
   inbox: Inbox;
+  drain: Drain;
   now: Clock;
 }>;
 
@@ -63,6 +65,26 @@ export async function emptyInbox(inbox: Inbox): Promise<Result<void, WhatsAppErr
   }
 }
 
+type Drain = () => Promise<Result<DrainInboxOutcome, DrainInboxError>>;
+
+/**
+ * Stores everything a checked link left unread. It has to happen before the link ends: an ended link without an account
+ * can no longer claim its messages, and the next link may empty the inbox.
+ */
+export async function readWholeInbox(drain: Drain): Promise<Result<void, DrainInboxError>> {
+  for (;;) {
+    const drained = await drain();
+    if (drained.success) {
+      if (!drained.data.more) return ok(undefined);
+    } else if (drained.error.stage !== "resolve") {
+      return drained;
+    } else if (!drained.error.more) {
+      // The batch was stored and deleted; its identities are resolved later.
+      return ok(undefined);
+    }
+  }
+}
+
 /** UC-06. Pending messages of the ended link keep syncing; local data is not deleted. */
 export function unlinkAccount(deps: UnlinkAccountDeps): () => Promise<Result<UnlinkOutcome, UnlinkError>> {
   return async () => {
@@ -73,10 +95,8 @@ export function unlinkAccount(deps: UnlinkAccountDeps): () => Promise<Result<Unl
     const loggedOut = await deps.logout();
     if (!loggedOut.success && loggedOut.error.code !== "REMOTE_LOGOUT_UNCONFIRMED") return loggedOut;
 
-    if (active.data.numberCheckedAt === null) {
-      const emptied = await emptyInbox(deps.inbox);
-      if (!emptied.success) return emptied;
-    }
+    const read = active.data.numberCheckedAt === null ? await emptyInbox(deps.inbox) : await readWholeInbox(deps.drain);
+    if (!read.success) return read;
 
     const ended = await deps.links.end(active.data.id, deps.now());
     if (!ended.success) return ended;

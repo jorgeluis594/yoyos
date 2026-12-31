@@ -146,7 +146,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     loadOrderForReview: (orderId: string) => deps.orders.loadOrderForReview(orderId),
     undoOrderMessage: (orderId: string, messageId: string, onInDoubt: () => void) => deps.orders.undoMessage(orderId, messageId, onInDoubt),
     linkAccount: () => { numberCheck.clearRejection(); return startLink(); },
-    unlinkAccount: unlinkAccount({ links, logout: reception.logout, inbox: deps.gateway, now: deps.now }),
+    unlinkAccount: unlinkAccount({ links, logout: reception.logout, inbox: deps.gateway, drain, now: deps.now }),
     viewImage: viewImage({ store, whatsapp: deps.gateway }),
     releaseImage: releaseImage({ whatsapp: deps.gateway }),
   } as const;
