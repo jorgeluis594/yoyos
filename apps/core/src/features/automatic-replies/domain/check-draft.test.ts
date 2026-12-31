@@ -1,3 +1,4 @@
+import type { Money } from "@shared/money";
 import { describe, expect, test } from "vitest";
 import { checkDraft, uncoveredWords, type DraftSentence } from "@core/src/features/automatic-replies/domain/check-draft";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
@@ -33,8 +34,10 @@ const products = content({
   question: { kind: "which_product", pendingId: "q1" as ChatPendingId, products: [{ productId: "p1" as ProductId, name: "Casaca jean" }, { productId: "p2" as ProductId, name: "Casaca cuero" }] },
 });
 
+const formatAmount = ({ amount, currency }: Money) => (currency === "BRL" ? `R$ ${amount.toFixed(2).replace(".", ",")}` : `S/ ${amount.toFixed(2)}`);
+
 const codeOf = (draft: readonly DraftSentence[], of: ReplyContent, catalog: readonly string[] = []) => {
-  const checked = checkDraft(draft, of, catalog);
+  const checked = checkDraft(draft, of, catalog, formatAmount);
   return checked.success ? "passed" : checked.error.code;
 };
 const replacing = (about: DraftSentence["about"], text: string, position: number | null = null) =>
@@ -42,12 +45,12 @@ const replacing = (about: DraftSentence["about"], text: string, position: number
 
 describe("checkDraft", () => {
   test("a right text in Spanish and one in Portuguese pass, with the total and the link put by core", () => {
-    expect(checkDraft(right, complete, [])).toEqual({ success: true,
+    expect(checkDraft(right, complete, [], formatAmount)).toEqual({ success: true,
       data: `¡Hola! Listo, 2 Polo básico negro en M. Y una Gorra trucker azul. Total: S/ 100.00. Revísalo y confírmalo aquí: ${link} ¡Gracias!` });
 
     const portuguese = content({ language: "pt", changes: [{ ...polo, kind: "added" }],
       complete: { orderId: "o1" as OrderId, lines: [polo], total: { amount: 70, currency: "BRL" }, link } });
-    expect(checkDraft([say("change", "Pronto, 2 Polo básico negro M.", 0), total, say("link", "Confirme aqui: {{link}}")], portuguese, []))
+    expect(checkDraft([say("change", "Pronto, 2 Polo básico negro M.", 0), total, say("link", "Confirme aqui: {{link}}")], portuguese, [], formatAmount))
       .toEqual({ success: true, data: `Pronto, 2 Polo básico negro M. Total: R$ 70,00. Confirme aqui: ${link}` });
   });
 

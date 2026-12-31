@@ -1,5 +1,6 @@
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
+import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { checkDraft, uncoveredWords, type CheckFailure, type DraftSentence } from "@core/src/features/automatic-replies/domain/check-draft";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
@@ -31,6 +32,8 @@ export type ComposeReplyTextDependencies = Readonly<{
   findCatalogNames: (words: string) => Promise<Result<readonly string[], CatalogError>>;
   /** `fixedReplyText` of the content. */
   fallbackText: (content: ReplyContent) => string;
+  /** `replyAmount`, so the AI's text and the fixed one write the total alike. */
+  formatAmount: (amount: Money) => string;
   now?: () => number;
 }>;
 export type ComposeReplyTextInput = Readonly<{
@@ -51,7 +54,7 @@ async function checkedText(draft: WrittenDraft, content: ReplyContent, deps: Com
   const names = words ? await deps.findCatalogNames(words) : ok([]);
   // Without the catalog, another product cannot be ruled out.
   if (!names.success) return { failure: "CATALOG_UNREAD" };
-  const checked = checkDraft(draft.sentences, content, names.data);
+  const checked = checkDraft(draft.sentences, content, names.data, deps.formatAmount);
   return checked.success ? { text: checked.data } : { failure: checked.error.code };
 }
 

@@ -19,7 +19,7 @@ const sentences = [
 ] as const;
 const writer: WriteReply = async () => ok({ sentences, model: "gpt-6-luna", usage: null, costUsd: null });
 const deps = (overrides: Partial<ComposeReplyTextDependencies> = {}): ComposeReplyTextDependencies =>
-  ({ writeReply: writer, findCatalogNames: async () => ok([]), fallbackText: () => "fixed", ...overrides });
+  ({ writeReply: writer, findCatalogNames: async () => ok([]), fallbackText: () => "fixed", formatAmount: ({ amount }) => `S/ ${amount.toFixed(2)}`, ...overrides });
 const compose = (overrides: Partial<ComposeReplyTextDependencies> = {}) => composeReplyText(input, deps(overrides), new AbortController().signal);
 
 describe("composeReplyText", () => {

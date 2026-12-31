@@ -1,7 +1,7 @@
 import { foldedText } from "@shared/comparable-text";
 import { err, ok } from "@shared/functional";
+import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import { replyAmount } from "@core/src/features/automatic-replies/domain/reply-amount";
 import type { ReplyContent, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
 
 export const sentenceKinds = ["greeting", "change", "unavailable", "still_missing", "question", "list", "total", "link", "closing"] as const;
@@ -234,9 +234,11 @@ function checkForeign(sentence: DraftSentence, content: ReplyContent, catalogNam
 
 /**
  * The AI's text against what had to be said. It passes with the total and the link put by core; any doubt fails, and the fixed text goes
- * out. `catalogNames` are the catalog's products whose name matches the words left (`uncoveredWords`). A promise in words is not detected.
+ * out. `catalogNames` are the catalog's products whose name matches the words left (`uncoveredWords`). `formatAmount` writes the total as
+ * the fixed text does. A promise in words is not detected.
  */
-export function checkDraft(draft: readonly DraftSentence[], content: ReplyContent, catalogNames: readonly string[]): Result<string, CheckFailure> {
+export function checkDraft(draft: readonly DraftSentence[], content: ReplyContent, catalogNames: readonly string[],
+  formatAmount: (amount: Money) => string): Result<string, CheckFailure> {
   if (!hasExactElements(draft, content) || draft.length === 0) return failure("WRONG_ELEMENTS", "The sentences are not those of the content");
   for (const sentence of draft) {
     const foreign = checkForeign(sentence, content, catalogNames);
@@ -246,7 +248,7 @@ export function checkDraft(draft: readonly DraftSentence[], content: ReplyConten
   }
   const complete = content.complete;
   const text = draft.map((sentence) => {
-    if (sentence.about === "total") return `Total: ${replyAmount(complete!.total)}.`;
+    if (sentence.about === "total") return `Total: ${formatAmount(complete!.total)}.`;
     if (sentence.about === "link") return sentence.text.trim().replace(linkMark, () => complete!.link);
     return sentence.text.trim();
   }).join(" ");
