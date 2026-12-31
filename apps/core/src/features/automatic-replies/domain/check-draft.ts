@@ -45,13 +45,19 @@ const contactData = /https?:|www\.|@|[\p{L}\p{N}-]\.(com|pe|lat|co|net|org|br|ar
 
 const folded = (text: string) => foldedText(text).replace(/\s+/g, " ").trim();
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The edges of a whole word. A letter joined by an apostrophe is part of it: the «m» of «I'm» is not the size M. */
+/**
+ * The edges of a whole word. A letter joined by an apostrophe is part of it: the «m» of «I'm» is not the size M. A longer name is one
+ * beside an apostrophe too: «d'Oversize» names «Oversize».
+ */
+const plainStart = "(?<![\\p{L}\\p{N}])";
+const plainEnd = "(?![\\p{L}\\p{N}])";
 const wordStart = "(?<![\\p{L}\\p{N}]|\\p{L}['’])";
 const wordEnd = "(?![\\p{L}\\p{N}]|['’]\\p{L})";
 /** The names as whole words, the longest first, so that a name inside a longer one is not found apart. */
 function namesPattern(names: readonly string[]): RegExp | null {
-  const alternatives = [...new Set(names.map(folded).filter(Boolean))].sort((a, b) => b.length - a.length).map(escaped);
-  return alternatives.length ? new RegExp(`${wordStart}(?:${alternatives.join("|")})${wordEnd}`, "gu") : null;
+  const alternatives = [...new Set(names.map(folded).filter(Boolean))].sort((a, b) => b.length - a.length)
+    .map((name) => (name.length === 1 ? `${wordStart}${escaped(name)}${wordEnd}` : `${plainStart}${escaped(name)}${plainEnd}`));
+  return alternatives.length ? new RegExp(alternatives.join("|"), "gu") : null;
 }
 const has = (text: string, name: string) => namesPattern([name])?.test(text) ?? false;
 
