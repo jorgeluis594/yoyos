@@ -96,7 +96,7 @@ export async function startFakeMetaServer(options: Readonly<{ port?: number }> =
       return void response.end(file.bytes);
     }
     if (path in script.media) {
-      return send(response, 200, { messaging_product: "whatsapp", url: `${url.origin}/media-download/${path}`, mime_type: script.media[path].mimeType, id: path });
+      return send(response, 200, { messaging_product: "whatsapp", url: `http://${request.headers.host}/media-download/${path}`, mime_type: script.media[path].mimeType, id: path });
     }
     return send(response, 400, graphError(100, "Unsupported request"));
   });
