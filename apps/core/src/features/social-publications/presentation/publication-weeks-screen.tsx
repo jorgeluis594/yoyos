@@ -8,7 +8,7 @@ import { Skeleton } from "@core/app/components/ui/skeleton";
 import type { PublicationWeeksJson } from "./publication-weeks-json";
 import { PublicationWeeksChart } from "./publication-weeks-chart";
 import { PublicationWeeksTable } from "./publication-weeks-table";
-import { useFocusDestination } from "./use-focus-destination";
+import { useFocusDestination } from "@core/src/shared/presentation/use-focus-destination";
 import { useWeekSelection } from "./use-week-selection";
 import { formatAvailableFrom } from "./week-labels";
 import { ConnectResultAlert } from "./connect-result-alert";
