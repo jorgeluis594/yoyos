@@ -7,6 +7,8 @@ import { courierCoverage, type DeliveryCoverage } from "@shared/delivery-coverag
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent } from "@core/app/components/ui/card";
 import { zoneEntries } from "@core/app/components/zone-entries";
+import { usePlaces } from "@core/app/components/places";
+import type { Locations } from "@shared/locations";
 import { formatCurrency } from "@core/app/format-currency";
 
 type Couriers = DeliveryOptionsResponse["couriers"];
@@ -16,16 +18,16 @@ export const lacksAgencies = (option: ZoneOptionContract, couriers: Couriers) =>
   option.method === "agency" && option.courierId !== null && !couriers.some(courier => courier.id === option.courierId && courier.selectable);
 
 /** Coverage of the saved zones; ignores the switches, so it only changes when zones or couriers change. */
-export const zonesCoverage = (zones: DeliveryOptionsResponse["zones"], couriers: Couriers): DeliveryCoverage =>
-  courierCoverage({ zones, couriers: couriers.filter(courier => courier.selectable) });
+export const zonesCoverage = (zones: DeliveryOptionsResponse["zones"], couriers: Couriers, locations: Locations): DeliveryCoverage =>
+  courierCoverage({ zones, couriers: couriers.filter(courier => courier.selectable) }, locations);
 
 /** A method that is on and covers no place cannot be quoted. Without loaded zones (`null`) there is no warning. */
 export const coverageWarnings = (coverage: DeliveryCoverage | null, switches: Readonly<{ home: boolean; agency: boolean }>) =>
   ({ home: coverage !== null && switches.home && coverage.home === null, agency: coverage !== null && switches.agency && coverage.agency === null });
 
 /** Memoized on the zones and couriers, so typing or an optimistic toggle does not recompute it. `null` while the data is missing. */
-export const useZonesCoverage = (zones: DeliveryOptionsResponse["zones"] | null, couriers: Couriers | null) =>
-  useMemo(() => zones && couriers ? zonesCoverage(zones, couriers) : null, [zones, couriers]);
+export const useZonesCoverage = (zones: DeliveryOptionsResponse["zones"] | null, couriers: Couriers | null, locations: Locations | null) =>
+  useMemo(() => zones && couriers && locations ? zonesCoverage(zones, couriers, locations) : null, [zones, couriers, locations]);
 
 /** What an option's row says: the line under its name, the notes, its price and the same words for a screen reader. */
 export function optionSummary(option: ZoneOptionContract, couriers: Couriers, t: TFunction, language: string) {
@@ -84,6 +86,8 @@ export function DeliveryZonesSection({ options, editing, disabled, onEdit, zoneE
 }>) {
   const { t } = useTranslation();
   const id = useId();
+  // The page draws this section only for a company whose country has places.
+  const locations = usePlaces()!;
   const editingZone = (zoneId: string | null) => editing?.kind === "zone" && editing.zoneId === zoneId;
   const editingOption = (zoneId: string, optionId: string | null) => editing?.kind === "option" && editing.zoneId === zoneId && editing.optionId === optionId;
   const addZone = <Button type="button" variant="outline" className="self-start max-md:min-h-touch" disabled={disabled} onClick={() => onEdit({ kind: "zone", zoneId: null })}>{t("deliveryZones.add")}</Button>;
@@ -93,7 +97,7 @@ export function DeliveryZonesSection({ options, editing, disabled, onEdit, zoneE
     {options.zones.map(zone => <Card key={zone.id} className="min-w-0" role="region" aria-label={zone.name}><CardContent className="flex min-w-0 flex-col gap-3 p-4">
       {editingZone(zone.id) ? zoneEditor(zone) : <div className="flex min-w-0 flex-col gap-1">
         <h3 className="font-semibold break-words">{zone.name}</h3>
-        <p className="text-sm break-words text-muted-foreground">{zoneEntries(zone, t)}</p>
+        <p className="text-sm break-words text-muted-foreground">{zoneEntries(zone, t, locations)}</p>
         {!zone.enabled && <p className="text-sm">{t("deliveryZones.inactive")}</p>}
         <Button type="button" variant="outline" className="mt-2 self-start max-md:min-h-touch" disabled={disabled} aria-label={t("deliveryZones.editNamed", { name: zone.name })}
           onClick={() => onEdit({ kind: "zone", zoneId: zone.id })}>{t("deliveryZones.edit")}</Button>

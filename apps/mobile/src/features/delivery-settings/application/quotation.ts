@@ -1,4 +1,5 @@
 import type { QuotedAgencyContract } from "@shared/contracts/quotations";
+import type { Locations } from "@shared/locations";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { FreeDeliveryTerms } from "@shared/discounts";
@@ -25,4 +26,4 @@ export type QuotationError = Readonly<{
   field?: "destination" | "address" | "instructions";
   districtCode?: string;
 }>;
-export type CreateDeliveryQuotation = (districtCode: string, savedOptionId?: string) => Promise<Result<DeliveryQuotation, QuotationError>>;
+export type CreateDeliveryQuotation = (locations: Locations, districtCode: string, savedOptionId?: string) => Promise<Result<DeliveryQuotation, QuotationError>>;

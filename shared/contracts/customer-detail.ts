@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { countries } from "@shared/country";
 import { orderBillingSchema } from "@shared/orders-billing";
 import { internationalPhonePattern } from "@shared/phone";
 import { customerDocumentSchema, customerRefSchema, customerRevisionSchema } from "@shared/contracts/customers";
@@ -20,6 +21,8 @@ export const customerDetailLoaderSchema = z.strictObject({
     z.strictObject({ kind: z.literal("failed") }),
   ]),
   base: z.string(), today: z.iso.date(),
+  /** The company's country: it selects the places the addresses are named with. */
+  country: z.enum(countries),
 });
 export type CustomerDetailLoaderJson = z.output<typeof customerDetailLoaderSchema>;
 

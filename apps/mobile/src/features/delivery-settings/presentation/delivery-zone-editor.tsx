@@ -5,6 +5,7 @@ import type { ZoneWithOptionsContract } from "@shared/contracts/delivery-setting
 import { zoneDraft, zoneInput, type ZoneErrors, type ZoneInput } from "@mobile/features/delivery-settings/application/delivery-settings";
 import type { SaveStatus } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
 import { overlapMessage, zoneOverlaps } from "@mobile/components/zone-entries";
+import { usePlaces } from "@mobile/components/places";
 import { AreaSelector } from "@mobile/components/area-selector";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
@@ -30,7 +31,9 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
 }>) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const [initial] = useState(() => zoneDraft(zone));
+  // The editor only opens from the options, which a country without a catalog does not read.
+  const locations = usePlaces()!;
+  const [initial] = useState(() => zoneDraft(zone, locations));
   const [draft, setDraft] = useState(initial);
   const [invalid, setInvalid] = useState<ZoneErrors>({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
@@ -38,7 +41,7 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
 
   const refused = status.kind === "refused" && status.target === "editor" && status.error.code === "INVALID_DELIVERY_ZONE" ? status.error.field : undefined;
   const errors: ZoneErrors = { ...invalid, ...(refused === "name" ? { name: "nameRequired" } : refused ? { places: "placesRequired" } : {}) };
-  const overlaps = zoneOverlaps(draft.places, zones, zone?.id ?? null);
+  const overlaps = zoneOverlaps(draft.places, zones, zone?.id ?? null, locations);
   const submit = () => {
     const result = zoneInput(draft);
     if ("errors" in result) { setInvalid(result.errors); return; }

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { CountryPlaces, PlacesContext } from "@core/app/components/places";
+import { twoLevelPlaces } from "@shared/two-level-places.fixture";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -7,7 +9,9 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test } from "vitest";
 import { DistrictSelector, LocationFields } from "@core/app/components/district-selector";
-import { getDistrict, type Area, type ProvinceCode } from "@shared/locations";
+import { type Area, type ProvinceCode } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
+const { getDistrict } = peruPlaces;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,7 +23,7 @@ const district = getDistrict("150122");
 if (!district) throw new Error("Official district missing");
 
 test("hierarchy preselects the department, province and district by name, never showing the ubigeo", () => {
-  const html = renderToStaticMarkup(withI18n(<DistrictSelector value={district.code} onChange={() => undefined} />));
+  const html = renderToStaticMarkup(withI18n(<CountryPlaces country="PE"><DistrictSelector value={district.code} onChange={() => undefined} /></CountryPlaces>));
   expect(html).toContain('value="Lima"');
   expect(html).toContain('value="Miraflores"');
   expect(html).not.toMatch(/\d{6}/);
@@ -27,7 +31,7 @@ test("hierarchy preselects the department, province and district by name, never 
 });
 
 test("empty selection requires hierarchy and provides labelled comboboxes", () => {
-  const html = renderToStaticMarkup(withI18n(<DistrictSelector value={null} onChange={() => undefined} />));
+  const html = renderToStaticMarkup(withI18n(<CountryPlaces country="PE"><DistrictSelector value={null} onChange={() => undefined} /></CountryPlaces>));
   for (const label of ["Departamento", "Provincia", "Distrito"]) expect(html).toContain(label);
   expect(html).not.toContain("Buscar distrito");
   expect((html.match(/<input[^>]*role="combobox"/g) ?? []).length).toBe(3);
@@ -36,7 +40,7 @@ test("empty selection requires hierarchy and provides labelled comboboxes", () =
 });
 
 test("a failed save marks an empty Departamento as invalid", () => {
-  const html = renderToStaticMarkup(withI18n(<DistrictSelector value={null} invalid onChange={() => undefined} />));
+  const html = renderToStaticMarkup(withI18n(<CountryPlaces country="PE"><DistrictSelector value={null} invalid onChange={() => undefined} /></CountryPlaces>));
   const inputs = html.match(/<input[^>]*role="combobox"[^>]*>/g) ?? [];
   expect(inputs).toHaveLength(3);
   expect(inputs[0]).toContain('aria-invalid="true"');
@@ -46,15 +50,27 @@ test("a failed save marks an empty Departamento as invalid", () => {
 
 test("an invalid hierarchy marks the first level still empty and nothing once it is complete", () => {
   const marked = (value: Parameters<typeof LocationFields>[0]["value"]) =>
-    (renderToStaticMarkup(withI18n(<LocationFields value={value} invalid onChange={() => undefined} />)).match(/<input[^>]*role="combobox"[^>]*>/g) ?? []).map(input => input.includes('aria-invalid="true"'));
+    (renderToStaticMarkup(withI18n(<CountryPlaces country="PE"><LocationFields value={value} invalid onChange={() => undefined} /></CountryPlaces>)).match(/<input[^>]*role="combobox"[^>]*>/g) ?? []).map(input => input.includes('aria-invalid="true"'));
   expect(marked({ kind: "department", code: district.departmentCode })).toEqual([false, true, false]);
   expect(marked({ kind: "province", code: district.provinceCode })).toEqual([false, false, true]);
   expect(marked({ kind: "district", code: district.code })).toEqual([false, false, false]);
 });
 
 test("themed, department and province stay in two columns, also on phones, inside one field of the group", () => {
-  const html = renderToStaticMarkup(withI18n(<DistrictSelector themed value={district.code} onChange={() => undefined} />));
+  const html = renderToStaticMarkup(withI18n(<CountryPlaces country="PE"><DistrictSelector themed value={district.code} onChange={() => undefined} /></CountryPlaces>));
   expect(html).toMatch(/data-store-part="field" class="min-w-0"><div class="grid min-w-0 gap-3 grid-cols-2">[\s\S]*-department[\s\S]*-province/);
+});
+
+test("a two-level country shows two selectors and takes the province as the complete place", () => {
+  const html = renderToStaticMarkup(withI18n(<PlacesContext value={twoLevelPlaces}><DistrictSelector value={"130101" as never} onChange={() => undefined} /></PlacesContext>));
+  expect(html.match(/<input[^>]*role="combobox"/g)).toHaveLength(2);
+  expect(html).toContain('value="Santiago"');
+  expect(html).not.toContain(">Distrito</label>");
+});
+
+test("a country without a catalog shows no place selector", () => {
+  const html = renderToStaticMarkup(withI18n(<CountryPlaces country="US"><DistrictSelector value={null} onChange={() => undefined} /></CountryPlaces>));
+  expect(html).toBe("");
 });
 
 const mounted: (() => void)[] = [];
@@ -63,7 +79,7 @@ afterEach(() => { mounted.splice(0).forEach(unmount => unmount()); document.body
 async function mount(initial: string | null, changes: (string | null)[]) {
   function Harness() {
     const [code, setCode] = useState<string | null>(initial);
-    return withI18n(<DistrictSelector value={code as never} onChange={next => { changes.push(next); setCode(next); }} />);
+    return withI18n(<CountryPlaces country="PE"><DistrictSelector value={code as never} onChange={next => { changes.push(next); setCode(next); }} /></CountryPlaces>);
   }
   const container = document.createElement("div");
   document.body.append(container);
@@ -104,7 +120,7 @@ test("a parent re-render while typing keeps the typed district query", async () 
   function Harness() {
     const [, setTick] = useState(0);
     rerender = () => setTick(tick => tick + 1);
-    return withI18n(<DistrictSelector value={"040101" as never} onChange={() => undefined} />);
+    return withI18n(<CountryPlaces country="PE"><DistrictSelector value={"040101" as never} onChange={() => undefined} /></CountryPlaces>);
   }
   const container = document.createElement("div");
   document.body.append(container);
@@ -146,7 +162,7 @@ const typeOnly = (input: HTMLInputElement, text: string) => act(async () => {
 async function mountFields(initial: Area | null, props: Partial<React.ComponentProps<typeof LocationFields>>, changes: [Area | null, string][] = []) {
   function Harness() {
     const [area, setArea] = useState<Area | null>(initial);
-    return withI18n(<LocationFields value={area} onChange={(next, level) => { changes.push([next, level]); setArea(next); }} {...props} />);
+    return withI18n(<CountryPlaces country="PE"><LocationFields value={area} onChange={(next, level) => { changes.push([next, level]); setArea(next); }} {...props} /></CountryPlaces>);
   }
   const container = document.createElement("div");
   document.body.append(container);

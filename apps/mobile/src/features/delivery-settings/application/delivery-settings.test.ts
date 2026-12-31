@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { coverageWarnings, newOptionDraft, optionInput, pickupStore, saveIsInDoubt, settingsRequest, zoneInput, type Confirmed } from "@mobile/features/delivery-settings/application/delivery-settings";
 
 const point = { name: "Tienda Cercado", address: "Calle Mercaderes 210", instructions: null };
@@ -54,8 +55,8 @@ test("a zone needs a name and at least one place", () => {
 
 test("a method is warned about when it is on and covers no place", () => {
   const options = { zones: [zone], couriers: [shalom] };
-  expect(coverageWarnings(options, { home: true, agency: true })).toEqual({ home: true, agency: false });
-  expect(coverageWarnings({ zones: [zone], couriers: [olva] }, { home: false, agency: true })).toEqual({ home: false, agency: true });
+  expect(coverageWarnings(options, { home: true, agency: true }, peruPlaces)).toEqual({ home: true, agency: false });
+  expect(coverageWarnings({ zones: [zone], couriers: [olva] }, { home: false, agency: true }, peruPlaces)).toEqual({ home: false, agency: true });
 });
 
 test("only an answer that may have been saved is in doubt", () => {

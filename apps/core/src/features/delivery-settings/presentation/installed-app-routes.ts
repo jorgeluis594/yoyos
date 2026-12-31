@@ -61,7 +61,7 @@ installedAppRoutes.get("/agency-catalog", requireApiPermission("orders.view"), a
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid agency catalog request");
   const context = { companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id };
   try {
-    const result = await deliverySettings.getAgencyCatalog(parsed.data.courierId as CourierCatalogId, context);
+    const result = await deliverySettings.getAgencyCatalog(parsed.data.courierId as CourierCatalogId, context, response.locals.auth.company.country);
     if (!result.success) return agencyCatalogHttpError(response, result.error);
     const body = parseAgencyCatalogResponse(result.data);
     if (body.success) return response.json(body.data);

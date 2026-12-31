@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CountryPlaces } from "@core/app/components/places";
 import { act } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -10,8 +11,9 @@ import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/co
 import { enterLocationMethod } from "@core/app/components/checkout-location";
 import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { err, ok } from "@shared/functional";
-import { canonicalArea } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
 import type { CheckoutDeliveryOptions, PublicCheckoutResponse } from "@shared/contracts/order-checkout";
+const { canonicalArea } = peruPlaces;
 
 vi.mock("@core/app/components/checkout-location", async importOriginal => {
   const actual = await importOriginal<typeof import("@core/app/components/checkout-location")>();
@@ -47,8 +49,8 @@ beforeEach(() => { requests.mockReset(); requests.mockResolvedValue(ok({ rates: 
 afterEach(() => { mounted.splice(0).forEach(unmount => unmount()); document.body.innerHTML = ""; });
 
 function element(options: CheckoutDeliveryOptions, value = checkout, language: "es" | "pt" = "es") {
-  return <I18nextProvider i18n={instances[language]}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={value} options={options}
-    recipient={{ name: "Ana", phone: "+51977909427" }} onChange={() => undefined} /></I18nextProvider>;
+  return <CountryPlaces country="PE"><I18nextProvider i18n={instances[language]}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={value} options={options}
+    recipient={{ name: "Ana", phone: "+51977909427" }} onChange={() => undefined} /></I18nextProvider></CountryPlaces>;
 }
 async function mount(options: CheckoutDeliveryOptions, value = checkout, language: "es" | "pt" = "es") {
   const container = document.createElement("div");
@@ -381,9 +383,9 @@ test("a re-quotation caused by a confirmation recovery is quoted with trigger au
   document.body.append(container);
   const root = createRoot(container);
   mounted.push(() => root.unmount());
-  const render = (recoveryVersion: number | object) => act(async () => root.render(<I18nextProvider i18n={instances.es}>
+  const render = (recoveryVersion: number | object) => act(async () => root.render(<CountryPlaces country="PE"><I18nextProvider i18n={instances.es}>
     <CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout} options={options}
-      recipient={{ name: "Ana", phone: "+51977909427" }} onChange={() => undefined} recoveryVersion={recoveryVersion} /></I18nextProvider>));
+      recipient={{ name: "Ana", phone: "+51977909427" }} onChange={() => undefined} recoveryVersion={recoveryVersion} /></I18nextProvider></CountryPlaces>));
   await render(0);
   await choose(input("district"), "miraflores");
   await render({});
@@ -403,9 +405,9 @@ async function mountRecovering(options: CheckoutDeliveryOptions) {
   const root = createRoot(container);
   mounted.push(() => root.unmount());
   const onChange = vi.fn();
-  const render = (recoveryVersion: number | object) => act(async () => root.render(<I18nextProvider i18n={instances.es}>
+  const render = (recoveryVersion: number | object) => act(async () => root.render(<CountryPlaces country="PE"><I18nextProvider i18n={instances.es}>
     <CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout} options={options}
-      recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} recoveryVersion={recoveryVersion} /></I18nextProvider>));
+      recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} recoveryVersion={recoveryVersion} /></I18nextProvider></CountryPlaces>));
   await render(0);
   return { render, prepared: () => onChange.mock.calls.at(-1)![0] };
 }
@@ -523,8 +525,8 @@ test("a catalog order whose buyer is outside the covered place has no saved deli
   document.body.append(container);
   const root = createRoot(container);
   mounted.push(() => root.unmount());
-  await act(async () => root.render(<I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001"
-    checkout={checkout} options={optionsOf(lima, null)} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider>));
+  await act(async () => root.render(<CountryPlaces country="PE"><I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001"
+    checkout={checkout} options={optionsOf(lima, null)} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider></CountryPlaces>));
   expect(values()).toEqual(["Lima", "Lima", ""]);
   expect(container.querySelectorAll("a")).toHaveLength(0);
   expect([...container.querySelectorAll("button")].map(button => button.textContent).join(" ")).not.toMatch(/contact|chat|whatsapp/i);
@@ -601,10 +603,10 @@ test("store pickup on an order with an order discount totals the products after 
   document.body.append(container);
   const root = createRoot(container);
   mounted.push(() => root.unmount());
-  await act(async () => root.render(<I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001"
+  await act(async () => root.render(<CountryPlaces country="PE"><I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001"
     checkout={{ ...checkout, itemsTotal: { amount: 50, currency: "PEN" }, discountAmount: { amount: 49, currency: "PEN" }, total: { amount: 11, currency: "PEN" } }}
     options={{ home: { offered: false }, agency: { offered: false }, store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } } }}
-    recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider>));
+    recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider></CountryPlaces>));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ orderTotal: { amount: 1, currency: "PEN" } }));
 });
 
@@ -620,8 +622,8 @@ async function mountStep(props: DispatchProps = {}, options = optionsOf(lima, nu
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  const render = (next: DispatchProps) => act(async () => root.render(<I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout}
-    options={options} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} {...next} /></I18nextProvider>));
+  const render = (next: DispatchProps) => act(async () => root.render(<CountryPlaces country="PE"><I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout}
+    options={options} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} {...next} /></I18nextProvider></CountryPlaces>));
   await render(props);
   mounted.push(() => root.unmount());
   await choose(input("district"), "miraflores");

@@ -4,7 +4,7 @@ import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import { saveIsInDoubt, settingsRequest, type DeliverySettingsError, type SettingsChange } from "@mobile/features/delivery-settings/application/delivery-settings";
-import { isLocationCountry } from "@shared/locations";
+import type { Locations } from "@shared/locations";
 
 /** Where the state of a save shows: under a method switch, or inside the open editor. */
 export type SaveTarget = "store" | "home" | "agency" | "editor";
@@ -23,7 +23,7 @@ export type SaveStatus =
  * The settings screen's data and its single save lane: one save at a time, and nothing else is saved while one is unanswered. Every save answers the
  * new state, so nothing is read again; only a conflict reloads, to show what changed elsewhere under the kept draft.
  */
-export function useDeliverySettings(companyId: string, country: string) {
+export function useDeliverySettings(companyId: string, locations: Locations | null) {
   const [settings, setSettings] = useState<DeliverySettingsResponse | null>(null);
   const [options, setOptions] = useState<DeliveryOptionsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,14 +36,14 @@ export function useDeliverySettings(companyId: string, country: string) {
     if (!companyId || reading.current) return;
     reading.current = true;
     setLoading(true);
-    const [next, zones] = await Promise.all([deliverySettings.get(), isLocationCountry(country) ? deliverySettings.getOptions() : Promise.resolve(ok(null))]);
+    const [next, zones] = await Promise.all([deliverySettings.get(), locations ? deliverySettings.getOptions(locations) : Promise.resolve(ok(null))]);
     const read = next.success && zones.success;
     if (read) { setSettings(next.data); setOptions(zones.data); setLoadFailed(false); }
     else setLoadFailed(true);
     reading.current = false;
     setLoading(false);
     return read ? zones.data : null;
-  }, [companyId, country]);
+  }, [companyId, locations]);
   const initialized = useRef(false);
   useEffect(() => {
     if (companyId && !initialized.current) { initialized.current = true; void load(); }

@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
 import type { Currency, Money } from "@shared/money";
-import { parseAreaSelection, type AreaSelection } from "@shared/locations";
+import type { AreaSelection, Locations } from "@shared/locations";
 import type { Result } from "@shared/result";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
 import { parseDeliveryExtraFee, type DeliveryExtraFee, type DeliveryMethodWithRate, type DeliveryOption, type DeliveryOptionId, type DeliveryPayment,
@@ -45,12 +45,12 @@ function nameOf(value: string | undefined): Readonly<{ name: string }> | Readonl
   return name.length > maxNameLength ? { reason: "invalid" } : { name };
 }
 
-export function prepareZone(edit: ZoneEdit, zones: readonly DeliveryZone[], generateId: () => string): Result<ZoneWrite, DeliveryEditError> {
+export function prepareZone(edit: ZoneEdit, zones: readonly DeliveryZone[], generateId: () => string, locations: Locations): Result<ZoneWrite, DeliveryEditError> {
   const id = edit.zone.kind === "existing" ? edit.zone.id : null;
   if (id !== null && !zones.some(zone => zone.id === id)) return err({ code: "ZONE_NOT_FOUND", message: "Zone not found" });
   const name = nameOf(edit.name);
   if ("reason" in name) return invalidZone("name", name.reason);
-  const area = parseAreaSelection(edit);
+  const area = locations.parseAreaSelection(edit);
   if (!area.success) return invalidZone(area.error.field, area.error.reason === "empty" ? "required" : "invalid");
   return ok({ id: (id ?? generateId()) as DeliveryZoneId, name: name.name, enabled: edit.enabled, ...area.data });
 }
