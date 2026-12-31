@@ -11,11 +11,13 @@ import { AppVersionLine } from "@mobile/features/app-updates/presentation/app-ve
 import { PaymentReaderSettingsRow } from "@mobile/features/payment-reader/presentation/payment-reader-settings-row";
 import { StorePrinterSettingsRow } from "@mobile/features/printing/presentation/store-printer-settings-row";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useFeature } from "@mobile/features/users/ui-composition";
 
 export default function SettingsIndex() {
   const { t } = useTranslation();
   const router = useRouter();
   const { state } = useAccess();
+  const answersByItself = useFeature("automatic_replies");
   const readerOffered = state.status === "ready" && isPaymentReaderOffered(state.company.country);
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
     <ScrollView contentContainerStyle={styles.content}>
@@ -23,6 +25,7 @@ export default function SettingsIndex() {
       <ListRow title={t("deliverySettingsTitle")} onPress={() => router.push("/settings/delivery")} />
       <ListRow title={t("appearanceTitle")} description={t("appearanceMenuDescription")} onPress={() => router.push("/settings/appearance")} />
       <ListRow title={t("catalogSettingsTitle")} description={t("catalogSettingsDescription")} onPress={() => router.push("/settings/catalog")} />
+      {answersByItself ? <ListRow title={t("repliesTitle")} onPress={() => router.push("/settings/automatic-replies")} /> : null}
       <StorePrinterSettingsRow onPress={() => router.push("/label-printer")} />
       <PaymentReaderSettingsRow offered={readerOffered} onPress={() => router.push("/settings/payment-reader")} />
       <ListRow title={t("deletionAccount")} onPress={() => router.push("/account")} />
