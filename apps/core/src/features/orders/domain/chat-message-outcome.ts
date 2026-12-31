@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import { suggestedQuestionSchema, type SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -51,7 +52,8 @@ export type OfferedOption = Readonly<{ attribute: string; values: readonly [stri
 export type ChatMessageOutcomes = readonly [ChatMessageOutcome, ...ChatMessageOutcome[]];
 
 /** What is stored for a read message: its outcomes and whether its notice was already claimed. */
-export type StoredChatMessageOutcome = Readonly<{ outcomes: ChatMessageOutcomes; noticeSentAt: Date | null }>;
+export type StoredChatMessageOutcome = Readonly<{ outcomes: ChatMessageOutcomes; noticeSentAt: Date | null;
+  /** Only of a message that left a turn. */ noticeDecision?: NoticeDecision }>;
 
 const uuid = z.uuid();
 const orderId = uuid.transform((value) => value as OrderId);

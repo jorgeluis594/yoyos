@@ -115,6 +115,19 @@ export const chatRepository = {
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
     }
   },
+  /** Whether anybody wrote in the chat after `after` and before `before`, leaving out the message with that external id. */
+  async hasMessageBetween(chatId: string, after: Date, before: Date, exceptExternalId: string | null): Promise<Result<boolean, ChatError>> {
+    const companyId = getCompanyId();
+    try {
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, fromHistory: false, receivedAt: { gt: after, lt: before },
+        ...(exceptExternalId ? { externalId: { not: exceptExternalId } } : {}) }, select: { id: true } });
+      return ok(found !== null);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_read_chat_messages", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_messages");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
+    }
+  },
   /**
    * Reads under the company's RLS. The row comparison and the order match the index `(companyId, chatId, sentAt, id)`;
    * a message without `sentAt` never satisfies the comparison.
