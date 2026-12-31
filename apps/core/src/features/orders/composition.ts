@@ -130,7 +130,8 @@ import { confirmOrderReview, type ConfirmOrderReviewInput } from "@core/src/feat
 import { loadOrderReview, type LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
 import { readOrderItemPhotos } from "@core/src/features/orders/application/read-order-item-photos";
 import type { PickerCatalogQuery } from "@core/src/features/products";
-import { recordLinkAction, type RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
+import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
+import { recordLinkAction, recordReplyLink, type RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
 import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/features/orders/application/load-order-link-message";
 import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { pointsOfOrder, reviewStatus } from "@core/src/features/orders/domain/order-review";
@@ -1515,7 +1516,7 @@ export const loadReadingContext: ReadingContextLoader = (message, target, pendin
 type Persistence = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
 /** The notice is published after the commit; a failure never raises: the order change stands and the notice is lost. */
-const publishChatMessageProcessed: PublishChatMessageProcessed = async (payload) => {
+export const publishChatMessageProcessed: PublishChatMessageProcessed = async (payload) => {
   try {
     return await applicationEventBus().provider.publish("chat_message_processed", payload, { eventId: payload.messageId, occurredAt: new Date().toISOString() });
   } catch (cause) {
@@ -1653,3 +1654,18 @@ export function readConfiguredReplyState(chatId: ChatId, messageIds: readonly Ch
 export function settleConfiguredNotice(messageId: ChatMessageId, decision: NoticeDecision) {
   return settleNotice(messageId, decision, { findNoticeState, findLinkNoticeArming, saveNoticeDecision, markLinkChangeNotice });
 }
+
+/** Which of these messages still wait for their notice to be decided. */
+export async function findConfiguredUndecidedNotices(messageIds: readonly ChatMessageId[]) {
+  const undecided = new Set<ChatMessageId>();
+  for (const messageId of messageIds) {
+    const state = await findNoticeState(messageId);
+    if (!state.success) return state;
+    if (state.data?.decision?.kind === "undecided") undecided.add(messageId);
+  }
+  return ok(undecided as ReadonlySet<ChatMessageId>);
+}
+
+/** The link a reply carried, recorded for the order with no person behind it. */
+export const recordConfiguredReplyLink = (input: Readonly<{ id: OrderLinkActionId; orderId: OrderId }>) =>
+  recordReplyLink(input, { saveLinkAction, clock: () => new Date() });
