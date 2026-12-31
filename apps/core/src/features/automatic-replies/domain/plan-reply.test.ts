@@ -503,3 +503,33 @@ describe("a doubtful product that still waits", () => {
     }
   });
 });
+
+describe("declining a pending product", () => {
+  const declined: ChatMessageOutcome = { kind: "pending_ended", pendingId: id<ChatPendingId>("p1"), reason: "declined" };
+  const asked = [sizeQuestion];
+
+  test("with no order there is no reply and no notice, also when its question waited", () => {
+    const message = turn([declined]);
+    const plan = planReply(state({ turns: [message], asked, products: catalog(basicPolo) }));
+    expect(plan.kind).toBe("none");
+    expect(noticeOf(plan, message)).toBeNull();
+  });
+
+  test("another matter in the same message still notifies", () => {
+    const message = turn([declined], { facts: { ...facts, alsoForSeller: true } });
+    expect(noticeOf(planReply(state({ turns: [message], asked, products: catalog(basicPolo) })), message)).toEqual({ kind: "needs_answer" });
+  });
+
+  test("completing an order gets the link, or the stock notice", () => {
+    const message = turn([declined, { kind: "ready", orderId }]);
+    const complete = (stock: number) => planReply(state({ turns: [message], order: orderOf([{ ...poloLine(), stock }], 35), asked, products: catalog(basicPolo) }));
+    expect(contentOf(complete(5)).complete?.link).toBe(link);
+    expect(noticeOf(complete(0), message)).toMatchObject({ kind: "short_stock" });
+  });
+
+  test.each(["only_item_kept", "order_closed", "no_open_order"] as const)("%s keeps today's notice", (kind) => {
+    const message = turn([declined, kind === "no_open_order" ? { kind } : { kind, orderId }]);
+    const plan = planReply(state({ turns: [message], asked, products: catalog(basicPolo) }));
+    expect(noticeOf(plan, message)).not.toBeNull();
+  });
+});

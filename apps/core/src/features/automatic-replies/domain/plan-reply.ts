@@ -301,6 +301,8 @@ export function planReply(state: ReplyState): ReplyPlan {
       const positions = everyPosition(turn).filter((position) => {
         const outcome = turn.outcomes[position]!;
         if (settled.has(outcome)) return false;
+        // With no order, declining what waited leaves nothing to say to anyone.
+        if (outcome.kind === "pending_ended" && !state.order?.lines.length) return false;
         const short = stock.get(turn.messageId);
         // The stock notice already says why that product is not asked about.
         if (short?.kind === "without_stock" && productsOfProblem(outcome).includes(short.productId)) return false;
