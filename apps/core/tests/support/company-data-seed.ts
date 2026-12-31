@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import type pg from "pg";
 
 export type SeededBusiness = Readonly<{
@@ -128,6 +128,8 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "TaxSubmissionXml" ("companyId", "saleDocumentId", content, sha256, "byteSize", "fetchedAt") VALUES (${c}, ${u("document")}, '<xml/>', 'hash', 6, now())`,
 
     `INSERT INTO "SocialAccountConnection" (id, "companyId", channel, "accountId", "displayName", status, access, "connectedByUserId", "connectedAt", "updatedAt") VALUES (${u("social")}, ${c}, 'tiktok', '${id("social")}', 'Store', 'connected', '\\x00', ${owner}, now(), now())`,
+    // A connected number is unique across businesses, so each seed makes its own.
+    `INSERT INTO "MessagingConnection" (id, "companyId", "phoneNumber", "externalAccountId", "externalNumberId", status, access, "connectedAt", "updatedAt") VALUES (${u("messaging")}, ${c}, '+519${randomInt(10_000_000, 100_000_000)}', '1', '2', 'connected', '\\x00', now(), now())`,
     `INSERT INTO "SocialPublication" (id, "companyId", channel, "contentType", "startedAt", "updatedAt") VALUES (${u("publication")}, ${c}, 'tiktok', 'video', now(), now())`,
     `INSERT INTO "SocialPublicationProduct" ("companyId", "publicationId", "productId") VALUES (${c}, ${u("publication")}, ${u("product")})`,
 

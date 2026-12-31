@@ -4,4 +4,4 @@ import { businessFeatureRepository } from "@core/src/features/business-features/
 export const isFeatureOn = businessFeatureRepository.isFeatureOn;
 export const findFeatureSwitchedOnAt = businessFeatureRepository.findSwitchedOnAt;
 
-export { automaticRepliesFeature, branchesFeature, inStoreSalesFeature, whatsappHistoryFeature } from "@core/src/features/business-features/domain/feature";
+export { automaticRepliesFeature, branchesFeature, inStoreSalesFeature, messagingConnectionFeature, whatsappHistoryFeature } from "@core/src/features/business-features/domain/feature";

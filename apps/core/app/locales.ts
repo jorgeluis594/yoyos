@@ -280,6 +280,21 @@ const es = {
       link: "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.",
     },
   },
+  messagingConnection: {
+    title: "WhatsApp", emptyTitle: "Conecta tu WhatsApp Business", emptyText: "Lo sigues usando en tu celular como siempre.",
+    connect: "Conectar WhatsApp", connecting: "Conectando…", connected: "Conectado", connectedOn: "Conectado el {{date}}",
+    disconnected: "Desconectado", cutOn: "WhatsApp cortó la conexión el {{date}}", disconnect: "Desconectar", reconnect: "Volver a conectar", retry: "Reintentar",
+    unreadable: "No pudimos ver tu conexión con WhatsApp.",
+    notOpened: "No pudimos abrir la ventana de Meta. Inténtalo otra vez.",
+    numberTaken: "Este número ya está conectado en otro negocio de Yoyos.",
+    connectFailed: "No pudimos conectar tu WhatsApp. Inténtalo otra vez.",
+    disconnectFailed: "No pudimos desconectar WhatsApp. Inténtalo otra vez.",
+    dialog: {
+      title: "¿Desconectar WhatsApp?",
+      body: "Yoyos dejará de usar este número. Para quitar también el permiso, en tu celular entra a WhatsApp Business → Ajustes → Cuenta → Plataforma para empresas, elige Yoyos y toca Desconectar.",
+      confirm: "Desconectar WhatsApp", keep: "Mantener conectado", disconnecting: "Desconectando…",
+    },
+  },
   socialConnection: {
     region: "Conexión con TikTok", connect: "Conectar TikTok", reconnect: "Reconectar TikTok", connecting: "Abriendo TikTok…", disconnect: "Desconectar", retry: "Reintentar", close: "Cerrar",
     disconnected: "Desconectaste TikTok.", disconnectFailed: "No pudimos desconectar TikTok. Inténtalo otra vez.",
@@ -1194,6 +1209,21 @@ const pt = {
       publications: "Seus vídeos do TikTok.", views: "Visualizações dos seus vídeos do TikTok, atualizadas todos os dias.", newChats: "Pessoas que escreveram para o seu WhatsApp pela primeira vez.", sales: "Pedidos não cancelados, pagos ou não.",
       salesPerChat: "Vendas divididas pelos novos chats da semana; pode passar de 100% porque há vendas sem novo chat.",
       link: "Ao vincular seu WhatsApp, seus clientes de sempre contam como novos chats na primeira vez que escrevem.",
+    },
+  },
+  messagingConnection: {
+    title: "WhatsApp", emptyTitle: "Conecte seu WhatsApp Business", emptyText: "Você continua usando no celular como sempre.",
+    connect: "Conectar WhatsApp", connecting: "Conectando…", connected: "Conectado", connectedOn: "Conectado em {{date}}",
+    disconnected: "Desconectado", cutOn: "O WhatsApp encerrou a conexão em {{date}}", disconnect: "Desconectar", reconnect: "Conectar novamente", retry: "Tentar novamente",
+    unreadable: "Não conseguimos ver sua conexão com o WhatsApp.",
+    notOpened: "Não conseguimos abrir a janela da Meta. Tente novamente.",
+    numberTaken: "Este número já está conectado em outro negócio do Yoyos.",
+    connectFailed: "Não conseguimos conectar seu WhatsApp. Tente novamente.",
+    disconnectFailed: "Não conseguimos desconectar o WhatsApp. Tente novamente.",
+    dialog: {
+      title: "Desconectar o WhatsApp?",
+      body: "O Yoyos deixará de usar este número. Para remover também a permissão, no celular entre em WhatsApp Business → Configurações → Conta → Plataforma para empresas, escolha Yoyos e toque em Desconectar.",
+      confirm: "Desconectar WhatsApp", keep: "Manter conectado", disconnecting: "Desconectando…",
     },
   },
   socialConnection: {
