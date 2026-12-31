@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import type { ReaderStage, Reading } from "@core/src/features/orders/domain/reader/readings";
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import type { PromptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
-import type { Provider } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { Provider } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 type Env = Readonly<Record<string, string | undefined>>;
 

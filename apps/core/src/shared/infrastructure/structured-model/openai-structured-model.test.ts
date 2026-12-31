@@ -1,7 +1,7 @@
 import type OpenAI from "openai";
 import { describe, expect, test, vi } from "vitest";
-import { createOpenAiStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/openai-structured-model";
-import type { StructuredModelRequest } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import { createOpenAiStructuredModel } from "@core/src/shared/infrastructure/structured-model/openai-structured-model";
+import type { StructuredModelRequest } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 const request: StructuredModelRequest = { stage: "intent", model: "gpt-6-luna", instructions: "fixed", input: "the message", schemaName: "intent_answer", jsonSchema: { type: "object" }, reasoningEffort: "none", maxOutputTokens: 500 };
 const response = (overrides: Record<string, unknown> = {}) => ({

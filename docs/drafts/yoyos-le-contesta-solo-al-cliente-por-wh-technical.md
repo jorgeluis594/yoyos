@@ -208,12 +208,12 @@ type DraftSentence = Readonly<{
 
 **`checkDraft(draft, content, catalogNames): Result<string, CheckFailure>`**, pure. It passes only when:
 
-1. Every element of the content appears exactly once and nothing else does. `total` and `link` exist exactly when the content is complete, and their `text` is only the mark `{{total}}` or a phrase that contains `{{link}}` once.
+1. Every element of the content appears exactly once and nothing else does. `total` and `link` exist exactly when the content is complete, and their `text` is only the mark `{{total}}` or a phrase that ends with `{{link}}`, once, with a space or the start of the text before it.
 2. A `change` sentence contains its product, every value of its variant and its quantity in digits (or «un», «una», «um», «uma» for 1), and no other number outside those names, in digits or in Spanish or Portuguese words.
-3. An `unavailable` sentence contains the value, or every value of the combination. For a combination it follows the sentence form given in the instructions, with the values joined as `Blanco · M`; otherwise it fails.
-4. A `question` contains its product and options, and exactly the values offered. A `list` has the products numbered in order.
+3. An `unavailable` sentence contains the value, or every value of the combination. For a combination it contains the product and the values joined as `Blanco · M`, and names none of them again apart; the words around them are free, in any language.
+4. A `question` contains its product and options, and exactly the values offered, as one list that ends its clause and joins its last two with any single word, so it reads right in any language. A `list` has the products numbered in order.
 5. `greeting` and `closing` have at most 80 characters, no digits, and no words of money.
-6. No sentence has a currency symbol, an address, an e-mail, a phone, or the name of a product or value that is not its own. `catalogNames` are the products whose name matches the words left, from `products.findMentionCandidates`.
+6. No sentence of any kind has a currency symbol, an address, an e-mail, a phone, or a product name or variant value that it was not given to say, of the content or of the store's catalog. `catalogTerms` come from the port `findCatalogTerms(companyId, text)`: every product name and variant value of the company's catalog that appears in `text`, which is all the sentences whole, without regard to case or accents and however short («S», «38»). Names are matched at once, the longest first, so a longer catalog name is never taken for the ordered one. The quantity and the list numbers of a sentence are not foreign even when the catalog has that value. A false rejection only costs the fixed text.
 7. The result has at most 600 characters.
 
 Comparison ignores case and accents. Any failure uses **`fixedReplyText(content, language)`** in `presentation/reply-texts.ts`, with the sentences and order of the product document. Core then puts `Total: S/ 70.00` and the link. A false rejection only costs the natural wording.
@@ -563,6 +563,8 @@ T1's tests check the reading up to the turn; the notice of AC 32 is checked by T
 - Nothing is sent and no turn is created in production: §5.1 refuses to switch on. The whole path runs only in tests.
 - No test or script calls a paid provider. Estimates for the pull request, to be recalculated from the final prompts with `model-prices.ts`: about 1,500 input and 200 output tokens per reply, US$ 0.00025; about US$ 0.00005 more per reading for the new facts; 2 to 4 seconds for the AI text, 10 at most before the fixed text. They are estimates, not measurements, and the price table itself asks to be verified.
 - The check cannot see a promise in words («te llega mañana»); only the instructions prevent it.
+- Accepted limit (product question 8, founder): the check does not judge meaning, so a sentence can state the opposite of the data and pass, as «Polo básico sí viene en XL» when XL does not exist, or a removed line said as added. Only the instructions prevent it. A second AI that judges the text comes later, in another task.
+- A numeric catalog value equal to a sentence's quantity or list number passes there, and a catalog value that is also a common word («No») sends the fixed text whenever a reply uses that word.
 - A quantity in words of a third language is not recognized. The digits of the right quantity are always required.
 - Check that the id of a point in `message-questions` is its pending's; if not, `findOpenQuestions` maps it.
 - Check that the message trace accepts the version names with `+reply-facts-v1`, without storing the new facts in a strict schema.
@@ -714,6 +716,7 @@ Shared files. `src/app.ts` and `apps/mobile/src/i18n.ts` are touched by T3 and T
 7. Off and on again before the job runs: nothing that arrived earlier is answered, and its notice is today's.
 8. A seller message that arrives late, timed before the buyer's: the saved reply does not leave and the turn waits for the pause.
 **Tests:** AC 8, 9, 10, 15, 16, 17, 18, 31 and 35, and those marked T6 in §14.
+**Writing the text:** `composeReplyText` takes `findCatalogTerms` (§5.4 rule 6), which T6 writes: a read of the company's product names and variant values, under its isolation. `products.findMentionCandidates` gives only products, so it does not serve. `replyWriterFromEnv` is called when the process starts, not on the first reply, so a wrong configuration stops the start.
 **Files:** modifies `orders/infrastructure/order-review-repository.ts`, `orders/application/record-link-action.ts`, `chats/composition.ts`, `chats/infrastructure/chat-repository.ts`, `src/composition/{event-handlers,scheduled-jobs}.ts`, `automatic-replies/composition.ts`; creates `automatic-replies/application/{advance-chat-replies,republish-due-replies,confirm-reply-sent,policy}.ts`, `infrastructure/{reply-repository,event-payloads}.ts`, `tests/support/simulated-reply-sender.ts`; pattern: `invoicing/application/{send-tax-submission,run-due-tax-submission-checks}.ts`.
 **Review:** own — concurrency, idempotency, money and an external integration.
 **Depends on:** T1, T2, T5.

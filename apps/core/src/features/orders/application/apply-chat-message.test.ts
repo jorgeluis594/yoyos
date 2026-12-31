@@ -28,9 +28,9 @@ import type { CatalogSearchReadiness } from "@core/src/features/products/domain/
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { createReaderStages } from "@core/src/features/orders/infrastructure/reader/runtime/create-stage";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
-import type { StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { testBranchId } from "@core/tests/support/test-branch";
 

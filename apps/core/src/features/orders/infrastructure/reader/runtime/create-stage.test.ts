@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { createReaderStages } from "@core/src/features/orders/infrastructure/reader/runtime/create-stage";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import type { PromptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { testVersion } from "@core/src/features/orders/infrastructure/reader/runtime/runtime-test-support";
-import type { StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 import type { ReadingInput } from "@core/src/features/orders/domain/reader/readings";
 
 const registry = {
