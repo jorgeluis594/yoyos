@@ -74,6 +74,10 @@ services:
       TIKTOK_MIN_CALL_INTERVAL_MS: ${TIKTOK_MIN_CALL_INTERVAL_MS:-250}
       TIKTOK_AUTH_URL: ${TIKTOK_AUTH_URL:-https://www.tiktok.com/v2/auth/authorize/}
       SOCIAL_CONNECT_REQUEST_SECONDS: ${SOCIAL_CONNECT_REQUEST_SECONDS:-600}
+      # Official WhatsApp: the app id, the secrets and the access key are read from apps/core/.env (env_file) and are not listed here. Without them connecting stays unconfigured.
+      META_API_URL: ${META_API_URL:-https://graph.facebook.com}
+      META_API_VERSION: ${META_API_VERSION:-v27.0}
+      META_TIMEOUT_MS: ${META_TIMEOUT_MS:-10000}
       SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
       SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
       # Seals the sender name of read payments (pgcrypto). Web and worker share it; this default only seals local data.
