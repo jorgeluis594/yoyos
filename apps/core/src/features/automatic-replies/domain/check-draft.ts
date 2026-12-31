@@ -24,6 +24,8 @@ export type CheckFailure = Readonly<{
 export const totalMark = "{{total}}";
 export const linkMark = "{{link}}";
 export const maxReplyLength = 600;
+/** The link mark ends its sentence, apart from what is before it: text stuck to the link would break it. */
+const endsWithLinkMark = /(?:^|\s)\{\{link\}\}$/u;
 const maxCourtesyLength = 80;
 
 /** The only form in which a combination is denied, so that a text can never deny one of its values alone. */
@@ -223,7 +225,8 @@ function checkElement(sentence: DraftSentence, content: ReplyContent): Result<tr
     case "total":
       return sentence.text.trim() === totalMark ? ok(true) : failure("WRONG_MARK", "The total is not only its mark");
     case "link":
-      if (sentence.text.split(linkMark).length !== 2) return failure("WRONG_MARK", "The link sentence does not have its mark once");
+      if (sentence.text.split(linkMark).length !== 2 || !endsWithLinkMark.test(sentence.text.trim()))
+        return failure("WRONG_MARK", "The link sentence does not end with its mark, once");
       return saysNoOtherNumber(words, []) ? ok(true) : failure("WRONG_NUMBER", "A sentence has a number of its own");
     case "greeting":
     case "closing":

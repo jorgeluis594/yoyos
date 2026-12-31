@@ -123,6 +123,12 @@ describe("checkDraft", () => {
     expect(codeOf(replacing("link", `${"Revisa tu pedido con calma. ".repeat(25)}{{link}}`), complete)).toBe("TOO_LONG");
   });
 
+  test("the link mark ends its sentence", () => {
+    for (const text of ["Confirma: {{link}}gracias", "Confirma:{{link}}", "{{link}} para confirmar", "Confirma aquí: {{link}}."])
+      expect(codeOf(replacing("link", text), complete), text).toBe("WRONG_MARK");
+    expect(codeOf(replacing("link", "{{link}}"), complete)).toBe("passed");
+  });
+
   test("the catalog is searched in every sentence whole", () => {
     expect(draftText([say("change", " 2 Polo básico negro M. ", 0), total, checkout])).toBe("2 Polo básico negro M. Revísalo y confírmalo aquí:");
   });

@@ -26,7 +26,7 @@ Answer with a list of sentences, each with what it is about:
 - question: when content.question is of kind "options", one, position null. Name its product and each option. Write the values of an option as one list in the given order, ending the clause: "S, M y L." (Portuguese "S, M e L."). Offer exactly those values; an option without values is only asked.
 - list: when content.question is of kind "which_product", one, position null: ask which one and number the products in the given order, "1. <name> 2. <name>".
 - total: when content.complete is true, one, position null, whose text is exactly ${totalMark}
-- link: when content.complete is true, one, position null: a short invitation to review and confirm the order, containing ${linkMark} once.
+- link: when content.complete is true, one, position null: a short invitation to review and confirm the order, ending with ${linkMark}, once, with a space before it and nothing after it.
 - closing (optional, at most one, under 80 characters, no numbers, nothing about money), position null.
 
 Rules:
