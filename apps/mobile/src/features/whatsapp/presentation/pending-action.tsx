@@ -213,7 +213,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     const unmatched = choice.pending.kind === "unrecognized" || choice.pending.kind === "unavailable";
     const controls = <View style={styles.row}>
       <View style={cell}><Button compact variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={action.openSearch}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
-      <View style={[cell, asked && styles.centered]}>{asked ?? <Button compact variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button>}</View>
+      <View style={[cell, asked && styles.centered, asked && styles.middle]}>{asked ?? <Button compact variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button>}</View>
       <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
     </View>;
     body = <>
