@@ -28,11 +28,6 @@ export const maxReplyLength = 600;
 const endsWithLinkMark = /(?:^|\s)\{\{link\}\}$/u;
 const maxCourtesyLength = 80;
 
-/** The only form in which a combination is denied, so that a text can never deny one of its values alone. */
-export const combinationSentences = {
-  es: (product: string, values: string) => `${product} no viene en esta combinación: ${values}.`,
-  pt: (product: string, values: string) => `${product} não vem nesta combinação: ${values}.`,
-} as const;
 export const joinedCombination = (values: readonly string[]) => values.join(" · ");
 
 /** Spanish and Portuguese, without accents. «un», «una», «um» and «uma» are apart: they are also articles. */
@@ -160,11 +155,25 @@ function saysQuantity(words: string, quantity: number): boolean {
 const saysNoOtherNumber = (words: string, allowed: readonly number[]) =>
   digitsOf(words).every((value) => allowed.includes(value)) && !wordsOf(words).some((word) => numberWords.has(word));
 
-/** The values offered, written as one list that ends its clause, so none can be added to it. */
+/**
+ * The values offered, written as one list that ends its clause, so none can be added to it. Any one word joins the last two, so the list
+ * reads right in every language.
+ */
 function offersExactly(text: string, values: readonly string[]): boolean {
   const names = values.map((value) => escaped(folded(value)));
-  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join("\\s?,\\s?")} (?:y|e|o|ou) ${names.at(-1)}`;
+  const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join("\\s?,\\s?")},? \\p{L}+ ${names.at(-1)}`;
   return new RegExp(`(?<![\\p{L}\\p{N}])(?<!, )${list}(?=\\s?(?:[.?!;)]|,\\s?¿|$))`, "u").test(text);
+}
+
+/**
+ * A missing combination is said with its values together, «Blanco · M», and none of them again apart, so that a text never denies one of
+ * them alone. The words around them are free.
+ */
+function deniesCombination(text: string, product: string, values: readonly string[]): boolean {
+  const together = namesPattern([joinedCombination(values)]);
+  if (!together || !has(text, product) || !has(text, joinedCombination(values))) return false;
+  const apart = text.replace(together, " ").replace(namesPattern([product])!, " ");
+  return !values.some((value) => has(apart, value));
 }
 
 function asksExactly(text: string, question: Extract<ReplyQuestion, { kind: "options" }>): boolean {
@@ -197,11 +206,9 @@ function checkElement(sentence: DraftSentence, content: ReplyContent): Result<tr
     case "unavailable": {
       const choice = content.unavailable[position]!;
       if (!saysNoOtherNumber(words, [])) return failure("WRONG_NUMBER", "A sentence has a number of its own");
-      if (choice.kind === "combination") {
-        const joined = joinedCombination(choice.values.map(({ value }) => value));
-        const expected = Object.values(combinationSentences).map((form) => folded(form(choice.product ?? "", joined)).replace(/\.$/, ""));
-        return expected.includes(text.replace(/\.$/, "")) ? ok(true) : failure("WRONG_UNAVAILABLE", "A missing combination is not said in its form");
-      }
+      if (choice.kind === "combination")
+        return deniesCombination(text, choice.product ?? "", choice.values.map(({ value }) => value)) ? ok(true)
+          : failure("WRONG_UNAVAILABLE", "A missing combination is not said with its values together");
       return has(text, choice.value) && (!choice.product || has(text, choice.product)) ? ok(true)
         : failure("WRONG_UNAVAILABLE", "What does not exist is not said");
     }

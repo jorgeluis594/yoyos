@@ -88,6 +88,17 @@ describe("checkDraft", () => {
     expect(codeOf(sentence("Polo básico não vem nesta combinação: Blanco · M."), combination)).toBe("passed");
   });
 
+  test("a reply in English passes, with its own list word and words around the combination", () => {
+    const values = ["S", "M", "L", "XL", "Blanco", "Negro"];
+    for (const list of ["S, M and L.", "S, M, and L.", "S, M or L."])
+      expect(codeOf([say("question", `Which Talla of the Polo básico would you like? We have ${list}`)], sizes, values), list).toBe("passed");
+    expect(codeOf([say("question", "Which Talla of the Polo básico? We have S, M and L and XL.")], sizes, values)).toBe("FOREIGN_NAME");
+    expect(codeOf([say("question", "Which Talla of the Polo básico? We have S, M and also L.")], sizes, values)).toBe("WRONG_QUESTION");
+    expect(codeOf([say("unavailable", "Sorry, we do not have the Polo básico in Blanco · M.", 0)], combination, values)).toBe("passed");
+    expect(codeOf([say("unavailable", "Sorry, we do not have the Polo básico in M.", 0)], combination, values)).toBe("WRONG_UNAVAILABLE");
+    expect(codeOf([say("unavailable", "Sorry, no Blanco · M.", 0)], combination, values)).toBe("WRONG_UNAVAILABLE");
+  });
+
   test("a value that does not exist is said with its product and no other value", () => {
     const value = content({ unavailable: [{ kind: "value", productId: "p1" as ProductId, attribute: "Talla", value: "XL", product: "Polo básico" }] });
     expect(codeOf([say("unavailable", "Polo básico no viene en XL.", 0)], value)).toBe("passed");

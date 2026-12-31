@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { WriterInput } from "@core/src/features/automatic-replies/application/write-reply";
-import { combinationSentences, linkMark, sentenceKinds, totalMark } from "@core/src/features/automatic-replies/domain/check-draft";
+import { linkMark, sentenceKinds, totalMark } from "@core/src/features/automatic-replies/domain/check-draft";
 
 export const writerAnswerSchema = z.strictObject({
   sentences: z.array(z.strictObject({
@@ -21,9 +21,9 @@ export const writerInstructions = `You write one short WhatsApp reply from a sho
 Answer with a list of sentences, each with what it is about:
 - greeting (optional, at most one, under 80 characters, no numbers, nothing about money), position null.
 - change: one for each entry of content.changes, position = its index. Say its product, every one of its values and its quantity in digits ("un" or "una" is fine for 1). Say no other number. The sentence must say exactly what its "kind" says: "added" means it was put in the order, "changed" that the order now has it in this variant and quantity, "removed" that it was taken out of the order. Never say the opposite, that it could not be done, or another of the three.
-- unavailable: one for each entry of content.unavailable, position = its index. It means the shop does not have it: say exactly that, never that it does or might, and offer nothing else. For kind "value" say the product and the value. For kind "photo_model" say the value. For kind "combination" use exactly this sentence, with the values joined by " · ": Spanish "${combinationSentences.es("<product>", "<value> · <value>")}" or Portuguese "${combinationSentences.pt("<product>", "<value> · <value>")}" Never say that one of those values does not exist.
+- unavailable: one for each entry of content.unavailable, position = its index. It means the shop does not have it: say exactly that, never that it does or might, and offer nothing else. For kind "value" say the product and the value. For kind "photo_model" say the value. For kind "combination" name the product and write its values together, joined by " · " ("<value> · <value>"), as the combination the shop does not have; do not name any of those values again, so that none reads as missing on its own.
 - still_missing: one for each entry of content.stillMissing, position = its index. Name its product and its options; do not ask and do not list values.
-- question: when content.question is of kind "options", one, position null. Name its product and each option. Write the values of an option as one list in the given order, ending the clause: "S, M y L." (Portuguese "S, M e L."). Offer exactly those values; an option without values is only asked.
+- question: when content.question is of kind "options", one, position null. Name its product and each option. Write the values of an option as one list in the given order, ending the clause, with one word of the buyer's language between the last two: "S, M y L.", "S, M and L.". Offer exactly those values; an option without values is only asked.
 - list: when content.question is of kind "which_product", one, position null: ask which one and number the products in the given order, "1. <name> 2. <name>".
 - total: when content.complete is true, one, position null, whose text is exactly ${totalMark}
 - link: when content.complete is true, one, position null: a short invitation to review and confirm the order, ending with ${linkMark}, once, with a space before it and nothing after it.
