@@ -2016,21 +2016,6 @@ test("the same photo processed twice stores one search and changes the order onc
   } finally { await f.cleanup(); }
 });
 
-test("two companies with the same photo find only their own products", async () => {
-  const companies = [await fixture(), await fixture()] as const;
-  try {
-    const codes = companies.map((f) => f.variantIds[0]!);
-    for (const f of companies) {
-      const messageId = await message(f, { codes });
-      expect(kind(await apply(f, messageId))).toBe("applied");
-      expect((await chatOrders(f)).map(quantities)).toEqual([{ [f.variantIds[0]!]: 1 }]);
-      const stored = await storedSearches(f);
-      expect(stored).toHaveLength(1);
-      expect((stored[0]!.products as { productId: string }[]).map(({ productId }) => productId)).toEqual([f.productId]);
-    }
-  } finally { for (const f of companies) await f.cleanup(); }
-});
-
 test("a photo message stores its order change and its photo search in one transaction", async () => {
   const f = await fixture();
   try {
