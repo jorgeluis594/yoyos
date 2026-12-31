@@ -13,6 +13,8 @@ import { pendingLife, recognizedPendings, type StoredChatPending, type ChatPendi
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { capContextText, fitReadingInput, type BudgetCut, type ReadingBudgets } from "@core/src/features/orders/domain/reader/budgets";
+import type { SentList } from "@core/src/features/orders/domain/reader/list-pick";
+import type { ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { numberPhotoProducts } from "@core/src/features/orders/domain/reader/photo-refs";
 import type { ContextMessageRef, ContextPhoto, ItemRef, PendingRef, ReadingContextMessage, ReadingEndedPending, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
 
@@ -54,6 +56,8 @@ export type ReadingContextData = Readonly<{
   /** The outcome of the latest incoming photo of the window, kept or cut from the input; a null outcome is a history photo nobody read. */
   photoOutcome: Readonly<{ ref: ContextMessageRef; messageId: ChatMessageId; outcome: StoredChatMessageOutcome | null; search: PhotoSearch | null }> | null;
   cut: BudgetCut;
+  /** The numbered list the reading may pick from; absent unless the message is read with automatic replies on. */
+  replyList?: SentList | null;
 }>;
 
 const hasPhoto = (message: RecentChatMessage) => message.type === "image" && message.direction === "incoming";
@@ -130,23 +134,39 @@ async function openedSinceOf(deps: LoadReadingContextDependencies, chatId: ChatI
   return await deps.findChatOrdersOpenedSince(chatId, new Date(Math.min(...orderless.map((pending) => pending.lastChangedAt.getTime()))));
 }
 
+/** The sent replies inside the context window, keyed by an id no chat message has. */
+function sentRepliesOf(reply: ReplyReadingContext | null, anchor: Date, budgets: ReadingBudgets): ReadonlyMap<ChatMessageId, RecentChatMessage> {
+  const since = anchor.getTime() - budgets.contextHours * 3_600_000;
+  const inWindow = (reply?.sentReplies ?? []).filter(({ at }) => at.getTime() >= since && at.getTime() < anchor.getTime());
+  return new Map(inWindow.map(({ at, text }, index) => {
+    const id = `sent-reply-${index}` as ChatMessageId;
+    return [id, { id, direction: "outgoing", type: "text", text, caption: null, sentAt: at, imageId: null, fromHistory: false }];
+  }));
+}
+
+/** The chat's messages and Yoyos' own replies by time, the newest `limit` of both, oldest first. */
+const withSentReplies = (messages: readonly RecentChatMessage[], sent: ReadonlyMap<ChatMessageId, RecentChatMessage>, limit: number): readonly RecentChatMessage[] =>
+  sent.size === 0 ? messages : [...messages, ...sent.values()].sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()).slice(-limit);
+
 /**
  * The reading input of one message: the chat's recent messages (both directions, within the window, newest `contextMessages`), their stored masks,
  * the outcome of the latest incoming photo of the window, the order lines and the alive pendings, with short refs, under the stage input budget.
  * All reads are outside the message transaction.
  */
 export async function loadReadingContext(deps: LoadReadingContextDependencies, message: ReadingMessage, target: ChatOrderTarget, stored: ChatPendings,
-  photoMemory: LastIncomingPhoto | null): Promise<Result<ReadingContextData, LoadReadingContextError>> {
+  photoMemory: LastIncomingPhoto | null, reply: ReplyReadingContext | null = null): Promise<Result<ReadingContextData, LoadReadingContextError>> {
   const { budgets } = deps;
   // Unrecognized products are never part of what the stages read.
   const pendings = { ...stored, pendings: recognizedPendings(stored.pendings) };
   const found = await deps.findRecentChatMessages({ chatId: message.chatId, anchor: message.sentAt ?? message.receivedAt, messageId: message.id,
     limit: budgets.contextMessages, windowHours: budgets.contextHours });
   if (!found.success) return found;
-  const recent = [...found.data].reverse();
+  const anchor = message.sentAt ?? message.receivedAt;
+  const sent = sentRepliesOf(reply, anchor, budgets);
+  const recent = withSentReplies([...found.data].reverse(), sent, budgets.contextMessages);
   const latestPhoto = [...recent].reverse().find(hasPhoto);
   const [masks, searches, photo, openedSince, currency] = await Promise.all([
-    deps.findMaskedTexts(recent.map(({ id }) => id)),
+    deps.findMaskedTexts(recent.filter(({ id }) => !sent.has(id)).map(({ id }) => id)),
     deps.findPhotoSearches(recent.filter(hasPhoto).map(({ id }) => id)),
     latestPhoto ? deps.findOutcome(latestPhoto.id) : Promise.resolve(ok<StoredChatMessageOutcome | null>(null)),
     openedSinceOf(deps, message.chatId, pendings),
@@ -164,15 +184,16 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
   if (!catalog.success) return catalog;
   const life = pendingLife(pendings, { target, openedSince: openedSince.data }, deps.clock(), deps.pendingTtlMs);
   const productsById = new Map(catalog.data.map((product) => [product.productId, product] as const));
-  const context = contextOf(recent, masks.data, budgets.contextMessageChars, searches.data, productsById);
+  // A reply of Yoyos has nothing to mask, and is no chat message the trace or the masks may point at.
+  const context = contextOf(recent, masks.data, budgets.contextMessageChars, searches.data, productsById).map((line, index) => (sent.has(recent[index]!.id) ? { ...line, masked: true } : line));
   const current = { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" };
-  const anchor = message.sentAt ?? message.receivedAt;
   const endedPendings = endedPendingsOf(life, pendings.pendings, productsById, life.alive.length + 1, new Date(anchor.getTime() - budgets.contextHours * 3_600_000));
-  const fitted = fitReadingInput({ current, context, items: itemsOf(target, budgets.maxItems), pendings: pendingsOf(life.alive, productsById), ...(endedPendings.length ? { endedPendings } : {}), photoMemory, photo: null, ...(currency.data ? { currency: currency.data } : {}) }, budgets.stageInputMaxChars);
+  const fitted = fitReadingInput({ current, context, items: itemsOf(target, budgets.maxItems), pendings: pendingsOf(life.alive, productsById), ...(endedPendings.length ? { endedPendings } : {}), photoMemory, photo: null, ...(currency.data ? { currency: currency.data } : {}),
+    ...(reply ? { reply: { list: reply.lastList?.products.map(({ name }) => name) ?? null } } : {}) }, budgets.stageInputMaxChars);
   const idOf = new Map(context.map(({ ref }, index) => [ref, recent[index]!.id] as const));
-  const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const);
+  const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const).filter(([, id]) => !sent.has(id));
   const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data,
     search: searches.data.get(latestPhoto.id) ?? null } : null;
   return ok({ target, life, input: fitted.input, contextMessageIds: new Map(kept), masks: new Map(kept.flatMap(([, id]) => (masks.data.has(id) ? [[id, masks.data.get(id)!] as const] : []))),
-    photoOutcome, cut: fitted.cut });
+    photoOutcome, cut: fitted.cut, ...(reply ? { replyList: reply.lastList } : {}) });
 }

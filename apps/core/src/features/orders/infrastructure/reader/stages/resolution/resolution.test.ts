@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ReaderStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import { createStageAdapter } from "@core/src/features/orders/infrastructure/reader/runtime/stage-adapter";
 import { createReadingDeadline } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import type { ProductMention, Quote } from "@core/src/features/orders/domain/reader/readings";

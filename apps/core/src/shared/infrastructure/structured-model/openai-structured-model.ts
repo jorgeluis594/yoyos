@@ -2,9 +2,7 @@ import OpenAI from "openai";
 import type { ResponseCreateParamsNonStreaming } from "openai/resources/responses/responses";
 import { err, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
-import type { ModelUsage } from "@core/src/features/orders/domain/reader/readings";
-import type { StageError } from "@core/src/features/orders/application/reader/stages";
-import { failureOf, type StructuredModel, type StructuredModelRequest } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import { failureOf, type ModelUsage, type StructuredModel, type StructuredModelError, type StructuredModelRequest } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 /** The slice of the OpenAI client this adapter calls, so tests pass a fake client. */
 export type OpenAiResponsesClient = Readonly<{
@@ -19,7 +17,7 @@ const usageOf = (usage: OpenAI.Responses.ResponseUsage | undefined): ModelUsage 
 });
 
 /** An aborted signal is the deadline; timeout, network, 429 and 5xx are transient; other 4xx mean the request or the reply is wrong. */
-function failureCodeOf(cause: unknown, signal: AbortSignal): StageError["code"] {
+function failureCodeOf(cause: unknown, signal: AbortSignal): StructuredModelError["code"] {
   if (signal.aborted || cause instanceof OpenAI.APIUserAbortError) return "DEADLINE_EXCEEDED";
   const status = cause instanceof OpenAI.APIError ? cause.status : undefined;
   return status === undefined || status === 429 || status >= 500 ? "AI_PROVIDER_UNAVAILABLE" : "INVALID_AI_RESPONSE";
@@ -34,7 +32,7 @@ function answerTextOf(response: OpenAI.Responses.Response): Result<string, AppEr
   return text ? ok(text) : err({ message: "The AI answer had no text" });
 }
 
-/** `StructuredModel` over the OpenAI Responses API: strict `json_schema`, `store: false`, no retries (the stage adapter and the event bus own them) and the caller's signal. */
+/** `StructuredModel` over the OpenAI Responses API: strict `json_schema`, `store: false`, no retries (the caller and the event bus own them) and the caller's signal. */
 export function createOpenAiStructuredModel(client: OpenAiResponsesClient): StructuredModel {
   return async (request: StructuredModelRequest, signal) => {
     let response: OpenAI.Responses.Response;
