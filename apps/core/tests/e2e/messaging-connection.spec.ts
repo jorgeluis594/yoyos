@@ -22,6 +22,7 @@ const fakeSdk = (accountId: string, numberId: string) => `
 `;
 
 test("an administrator connects WhatsApp, sees the number connected and disconnects it", async ({ page }) => {
+  const switches = () => createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
   const email = `messaging-connection-${crypto.randomUUID()}@example.test`;
   const fake = await startFakeMetaServer({ port: Number(new URL(process.env.META_API_URL!).port) });
   const digits = `519${randomInt(10_000_000, 100_000_000)}`;
@@ -34,7 +35,7 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
       ? route.fulfill({ contentType: "text/javascript", body: fakeSdk(fake.script.accountId, fake.script.numberId) })
       : route.abort());
     companyId = await prepareVerifiedCompany(page, { email, name: "Vendedor Demo", companyName: "Tienda Demo", country: "PE" }) as CompanyId;
-    await createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "").setFeature(companyId, messagingConnectionFeature, true);
+    await switches().setFeature(companyId, messagingConnectionFeature, true);
 
     await page.goto("/es-PE/settings/messaging");
     await browserExpect(page.getByRole("heading", { name: "WhatsApp", level: 1 })).toBeVisible();
@@ -53,8 +54,8 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
       await route.abort();
     });
     await connect.click();
-    // The script was not there yet at that press; once loaded, a second press is not needed.
-    await browserExpect(page.getByText(shownNumber)).toBeVisible();
+    // That press also loaded the script again, and the window opened.
+    await browserExpect(page.getByText(shownNumber, { exact: true })).toBeVisible();
     await browserExpect(page.getByText("Conectado", { exact: true })).toBeVisible();
     await browserExpect(page.getByRole("alert")).toHaveCount(0);
     await browserExpect(page.getByText(/^Tienda Demo · Conectado el \d{1,2} [a-z]{3} \d{4}$/)).toBeVisible();
@@ -68,13 +69,13 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
     await disconnect.click();
     await page.getByRole("button", { name: "Desconectar WhatsApp" }).click();
     await browserExpect(connect).toBeFocused();
-    await browserExpect(page.getByText(shownNumber)).toHaveCount(0);
+    await browserExpect(page.getByText(shownNumber, { exact: true })).toHaveCount(0);
 
     // At a phone's width: number, badge, date and button, one under the other, the button as wide as the card.
     await connect.click();
     await browserExpect(disconnect).toBeVisible();
     await page.setViewportSize({ width: 360, height: 740 });
-    const boxes = await Promise.all([page.getByText(shownNumber), page.getByText("Conectado", { exact: true }), page.getByText(/^Tienda Demo · Conectado el/), disconnect].map(async (found) => (await found.boundingBox())!));
+    const boxes = await Promise.all([page.getByText(shownNumber, { exact: true }), page.getByText("Conectado", { exact: true }), page.getByText(/^Tienda Demo · Conectado el/), disconnect].map(async (found) => (await found.boundingBox())!));
     for (const [index, box] of boxes.slice(1).entries()) browserExpect(box.y).toBeGreaterThanOrEqual(boxes[index]!.y + boxes[index]!.height);
     const card = (await page.locator('[data-slot="messaging-connection"]').boundingBox())!;
     browserExpect(boxes[3]!.width).toBeGreaterThan(card.width - 40);
@@ -92,6 +93,7 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
     await browserExpect(page.getByRole("alert")).toHaveCount(0);
   } finally {
     await fake.close();
+    if (companyId) await switches().setFeature(companyId, messagingConnectionFeature, false);
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.messagingConnection.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });

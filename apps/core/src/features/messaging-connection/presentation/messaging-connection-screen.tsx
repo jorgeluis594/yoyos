@@ -115,7 +115,7 @@ export function MessagingConnectionScreen({ connection, store, connecting, conne
         <Card className="flex flex-col gap-3 p-4 sm:px-6 sm:py-5" data-slot="messaging-connection">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
             <div className="flex min-w-0 flex-1 items-center gap-3">
-              <MessageCircle className="hidden size-6 shrink-0 text-muted-foreground min-[400px]:block" aria-hidden="true" />
+              <MessageCircle className="size-6 shrink-0 text-muted-foreground" aria-hidden="true" />
               <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                   <p className="whitespace-nowrap text-lg font-semibold tabular-nums">{phone}</p>
