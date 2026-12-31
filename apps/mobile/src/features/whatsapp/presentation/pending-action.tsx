@@ -153,7 +153,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   };
   // Another product is a new question: Preguntar comes back.
   const asked = choice.pending.askedByYoyos && askToSave(choice) === undefined
-    ? <ThemedText type="small" themeColor="textSecondary">{t("whatsappAskedByYoyos")}</ThemedText> : null;
+    ? <ThemedText type="small" themeColor="textSecondary" style={styles.askedText}>{t("whatsappAskedByYoyos")}</ThemedText> : null;
   const messages: ReactNode[] = [];
   const say = (key: string, text: string, alert = true) => messages.push(
     <ThemedText key={key} type="small" accessibilityRole={alert ? "alert" : undefined} accessibilityLiveRegion="polite" style={alert ? { color: theme.error } : undefined}>{text}</ThemedText>);
@@ -263,6 +263,8 @@ const styles = StyleSheet.create({
   centered: { alignItems: "center" },
   // The cell is as tall as the button beside it: a text in its place sits in the middle.
   middle: { justifyContent: "center" },
+  // It wraps in a narrow cell: its lines center too.
+  askedText: { textAlign: "center" },
   add: { minWidth: 160 },
   stepper: { width: 144 },
   flex: { flex: 1 },
