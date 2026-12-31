@@ -215,15 +215,6 @@ describe("IT-SEG-01 native diagnostics and the notification", () => {
       expect({ file, hit: /(?:localizedDescription|\.message\b[^"]*emit|getLocalizedMessage|\\\(error\))/.exec(read(file))?.[0] }).toEqual({ file, hit: undefined });
     }
   });
-
-  test("the foreground notification is generic: fixed title, no text, extras or actions", () => {
-    const service = read("android/src/main/java/expo/modules/whatsapp/WhatsAppService.kt");
-    const notification = /private fun notification\(\)[\s\S]*?\.build\(\)/.exec(service)?.[0] ?? "";
-    expect(notification).toContain("setContentTitle(getString(R.string.whatsapp_connection_title))");
-    expect(notification).not.toMatch(/setContentText|setSubText|setStyle|addAction|putExtra|setTicker|setLargeIcon/);
-    const strings = read("android/src/main/res/values/strings.xml");
-    expect(strings).not.toMatch(/%|\{/);
-  });
 });
 
 describe("IT-SEG-02 credentials and reception stay on the phone", () => {
@@ -260,9 +251,8 @@ describe("IT-SEG-02 credentials and reception stay on the phone", () => {
     for (const { file, text } of sources(/\.(tsx?|kt|swift|go)$/)) expect({ file, hit: forbidden.exec(text)?.[0] }).toEqual({ file, hit: undefined });
   });
 
-  test("the Android service is a local foreground service, not a server receiver", () => {
+  test("Android wakes for no server push", () => {
     const manifest = read("android/src/main/AndroidManifest.xml");
-    expect(manifest).toContain('android:exported="false"');
     expect(manifest).not.toMatch(/FirebaseMessaging|gcm|c2dm|\.fcm|BOOT_COMPLETED/i);
   });
 });

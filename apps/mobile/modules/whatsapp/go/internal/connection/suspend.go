@@ -1,6 +1,6 @@
 package connection
 
-// Suspend ends the live generation before the operating system suspends the process (iOS). The
+// Suspend ends the live generation when the app leaves the screen. The
 // request to stay connected is remembered, not kept alive: nothing is received while suspended and
 // nothing here wakes the process. The generation is invalidated, so a QR, a connection result or a
 // download that finishes late is discarded instead of published, and the stored session, pending
