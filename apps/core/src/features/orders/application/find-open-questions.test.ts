@@ -19,6 +19,7 @@ function dependencies(overrides: Partial<FindOpenQuestionsDependencies> = {}): F
       { messageId: plain, outcomes: [{ kind: "no_intent" }] as const, readAt },
     ])),
     findMessageChats: vi.fn(async () => ok(new Map([[message, chat]]))),
+    findOrderClosing: async () => ok("confirmation_or_payment" as const),
     findChatQuestionStates: vi.fn(async () => ok(new Map([[chat, { pendingIds: [pendingId], lastRequestAt: null }]]))),
     findOrderQuestionFacts: vi.fn(async () => ok(new Map())),
     findUnrecognizedMessageIds: vi.fn(async () => ok(new Set<ChatMessageId>())),
@@ -32,7 +33,7 @@ describe("findOpenQuestions", () => {
     const deps = dependencies();
     expect(await findOpenQuestions([message, plain], deps)).toEqual(ok([{ messageId: message, questions: [question] }]));
     expect(deps.findMessageChats).toHaveBeenCalledWith([message]);
-    expect(deps.findChatQuestionStates).toHaveBeenCalledWith([chat]);
+    expect(deps.findChatQuestionStates).toHaveBeenCalledWith([chat], "confirmation_or_payment");
     expect(deps.findOrderQuestionFacts).not.toHaveBeenCalled();
   });
 

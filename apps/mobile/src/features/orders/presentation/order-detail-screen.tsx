@@ -825,6 +825,7 @@ function OrderDetail() {
       candidates={candidates ? <WalletCandidates state={candidates} amount={format(order.total)} locale={locale} disabled={writeBusy}
         onPick={walletPaymentId => void pickCandidate(review.paymentId, walletPaymentId)} onRetry={() => void loadCandidates(review.paymentId)} /> : null}
       editor={<PaymentEditor order={order} busy={writeBusy} format={format} received={review.notice?.amount ?? null} noticeProvider={review.notice?.provider ?? null} choices={choices}
+        amountUnknown={order.payments.some(payment => payment.id === review.paymentId && payment.status === "reported" && payment.data.productsAddedAfterReport === true)}
         onConfirm={(amount, method, deduct) => void confirmPayment(review.paymentId, "buyer_report", amount, method, deduct)} />}
       onClose={closeEditor}
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}

@@ -30,6 +30,7 @@ const pending: StoredChatPending = { id: id(300) as ChatPendingId, subject: { ki
 const deps = (overrides: Partial<LoadOrderReviewDependencies> = {}): LoadOrderReviewDependencies => ({ inSnapshot: (read) => read(), findOrder: async () => ok(order),
   findOrderChanges: async () => ok({ unreviewed: [doubtfulChange], lastSeq: 1 as ChangeSeq, hasPreviousReview: false, rows: [], moreRows: 0, laterChanges: [] }),
   findChatPendings: async () => ok({ pendings: [pending], readyRemembered: false }), findLatestChatOrder: async () => ok(orderId),
+  findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
   findTraceQuotes: async () => ok([{ id: 4 as QuoteId, text: "la quiero en M" }]), findSellableVariants: async () => ok([]),
   findProductNames: async () => ok(new Map([[id(400) as ProductId, { name: "Polo", attributeNames: ["talla", "color"] }]])), clock: () => at, pendingTtlMs: 7_200_000, ...overrides });
 

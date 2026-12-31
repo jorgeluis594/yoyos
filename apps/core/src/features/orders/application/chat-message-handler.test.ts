@@ -10,7 +10,7 @@ const payload = { companyId: "00000000-0000-4000-8000-000000000001", chatId: "00
 const metadata = { eventId: payload.messageId, occurredAt: "2026-10-23T12:00:00.000Z" };
 const context = (attempt = 1, signal = new AbortController().signal) => ({ attempt, signal });
 
-const applied = (noticeDue: boolean): ApplyChatMessageOutcome => ({ kind: "applied", orderId: null, createdOrder: false,
+const applied = (noticeDue: boolean): ApplyChatMessageOutcome => ({ kind: "applied", orderId: null, createdOrder: false, closing: "confirmation_or_payment", additionsOnly: false,
   outcomes: noticeDue ? [{ kind: "unnamed_add" }] : [{ kind: "no_intent" }], noticeDue, pendingsBefore: 1, pendingsAfter: 0, repricedLines: 0, photoCase: null, replyTurn: false, replyDue: false,
   trace: { answer: "no_intent", actionKinds: [], stageCalls: 1, decisionKinds: [], doubtfulCount: 0, urgentCount: 0, confirmingRun: false, contextMessages: 2, queuedMs: 40, decidedMs: 300, costUsd: 0.0004, photoMs: null, photoCostUsd: null,
     candidateMs: 12, candidateMatchCount: 3, candidatesTimedOut: false } });
@@ -127,7 +127,7 @@ describe("apply-chat-message handler", () => {
   test("logs the applied message without any text, caption or product name", async () => {
     await harness({ apply: async () => ok(applied(true)) }).handle(payload, metadata, context(3));
     const [fields] = vi.mocked(log.info).mock.calls[0]!;
-    expect(Object.keys(fields as object).sort()).toEqual(["actionKinds", "answer", "attempt", "candidateMatchCount", "candidateMs", "candidatesTimedOut", "chatId", "companyId", "confirmingRun", "contextMessages",
+    expect(Object.keys(fields as object).sort()).toEqual(["actionKinds", "additionsOnly", "answer", "attempt", "candidateMatchCount", "candidateMs", "candidatesTimedOut", "chatId", "closing", "companyId", "confirmingRun", "contextMessages",
       "costUsd", "createdOrder", "decidedMs", "decisionKinds", "doubtfulCount", "durationMs", "event", "eventId", "messageId", "noticeDue", "orderId", "outcomeKinds", "pendingsAfter", "pendingsBefore", "photoCostUsd", "photoMs",
       "queuedMs", "replyTurn", "repricedLines", "stageCalls", "urgentCount"]);
     expect(fields).toMatchObject({ event: "orders_chat_message_applied", outcomeKinds: ["unnamed_add"], attempt: 3 });

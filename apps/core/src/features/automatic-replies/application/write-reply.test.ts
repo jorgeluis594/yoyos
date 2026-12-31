@@ -10,7 +10,7 @@ const line = { variantId: "v1" as VariantId, product: "Polo básico", values: ["
 const input: ComposeReplyTextInput = {
   companyId: "c1" as CompanyId, replyId: "r1" as BuyerReplyId, recentChat: [], buyerText: "quiero un polo M",
   content: { language: "es", changes: [{ ...line, kind: "added" }], unavailable: [], stillMissing: [], question: null,
-    complete: { orderId: "o1" as OrderId, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://x.test/c" } },
+    complete: { orderId: "o1" as OrderId, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://x.test/c", payment: null, linkPurpose: "confirm" } },
 };
 const sentences = [
   { about: "change", position: 0, text: "Listo, 1 Polo básico M." },
@@ -23,6 +23,17 @@ const deps = (overrides: Partial<ComposeReplyTextDependencies> = {}): ComposeRep
 const compose = (overrides: Partial<ComposeReplyTextDependencies> = {}) => composeReplyText(input, deps(overrides), new AbortController().signal);
 
 describe("composeReplyText", () => {
+  test("a reply on a confirmed order never calls the writer", async () => {
+    let calls = 0;
+    const writeReply: WriteReply = async (...args) => { calls += 1; return writer(...args); };
+    const pen = { amount: 35, currency: "PEN" as const };
+    for (const over of [{ linkPurpose: "pay" as const }, { payment: { paid: pen, balance: pen } }]) {
+      const content = { ...input.content, complete: { ...input.content.complete!, ...over } };
+      expect(await composeReplyText({ ...input, content }, deps({ writeReply }), new AbortController().signal)).toEqual({ writtenBy: "fixed", text: "fixed" });
+    }
+    expect(calls).toBe(0);
+  });
+
   test("gives the AI's text once it passes, and tells the writer only that there is a total and a link", async () => {
     let received: WriterInput | undefined;
 

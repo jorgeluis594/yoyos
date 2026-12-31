@@ -21,7 +21,7 @@ describe("an unrecognized product", () => {
     const left = draftUnrecognized(empty, { source: "photo", quantity: null }, env(1));
     expect(left.set.pendings).toMatchObject([{ id: id(1), subject: { kind: "unrecognized", source: "photo", asked: null }, quantity: 1, price: null, order: null, known: {} }]);
     expect(left.outcomes).toEqual([]);
-    const facts = { target: { kind: "none" as const }, openedSince: [] };
+    const facts = { target: { kind: "none" as const }, openedSince: [], closing: "confirmation_or_payment" as const, documentClosedOrderIds: new Set<never>() };
     expect(pendingLife(left.set, facts, new Date(now.getTime() + week - 1), week).alive).toHaveLength(1);
     expect(pendingLife(left.set, facts, new Date(now.getTime() + week), week).ended).toEqual([{ id: id(1), reason: "expired" }]);
 

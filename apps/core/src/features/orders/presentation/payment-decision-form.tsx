@@ -44,12 +44,15 @@ type FormProps = Readonly<{ kind: DecisionKind; paymentId: string; order: Pick<O
   /** The provider of the report's notice («Recibiste 20.00 por <billetera>»): an approval presets the single wallet of that provider. */
   noticeProvider?: WalletProvider | null;
   /** What the amount opens with instead of the balance: the amount received by a report with the notice. */
-  prefill?: Money }>;
+  prefill?: Money;
+  /** Products came in from the chat after the receipt: an approval opens without an amount and says why. */
+  amountUnknown?: boolean }>;
 
-export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, onSubmit, onCancel, methods, initialChoice, noticeProvider = null, prefill }: FormProps) {
+export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, onSubmit, onCancel, methods, initialChoice, noticeProvider = null, prefill, amountUnknown = false }: FormProps) {
   const { t, i18n } = useTranslation();
   const opening = kind === "approve" && prefill ? prefill : order.balanceDue;
-  const [typedDraft, setDraft] = useState<Omit<PaymentDraft, "choice">>({ amount: opening.amount > 0 ? opening.amount.toFixed(2) : "", deductStockIfPartial: false });
+  const unknown = kind === "approve" && amountUnknown && !prefill;
+  const [typedDraft, setDraft] = useState<Omit<PaymentDraft, "choice">>({ amount: !unknown && opening.amount > 0 ? opening.amount.toFixed(2) : "", deductStockIfPartial: false });
   // The preset follows the list while the seller has not chosen: it may arrive after the form opened.
   const [picked, setPicked] = useState<PaymentChoiceFields | null | undefined>(undefined);
   const choice = picked !== undefined ? picked : initialChoice ?? presetChoice(methods, kind === "approve" ? { kind: "approve", noticeProvider } : { kind: "record" });
@@ -61,7 +64,8 @@ export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, 
   const typed = checked.success ? checked.data : null;
   // A report on an order with nothing left to collect cannot be approved: the only step is to reject it.
   const alreadyPaid = kind === "approve" && order.balanceDue.amount === 0;
-  const problem = kind === "reject" || alreadyPaid || checked.success ? null : checked.error.problem;
+  // An amount left empty on purpose is not an error until something is typed.
+  const problem = kind === "reject" || alreadyPaid || checked.success || (unknown && draft.amount === "") ? null : checked.error.problem;
   const blocked = kind !== "reject" && (alreadyPaid || !checked.success || methods.kind !== "ready" || choice === null);
   const stockBox = kind !== "reject" && offersPartialStockDeduction(order, typed);
   const submitLabel = kind === "reject" ? t("orders.rejectConfirm") : kind === "register" ? t("orders.confirmPayment")
@@ -89,7 +93,7 @@ export function PaymentDecisionForm({ kind, paymentId, order, heading, fetcher, 
         <Input id={`reject-reason-${paymentId}`} className="h-control" maxLength={200} value={reason} onChange={event => setReason(event.target.value)} autoFocus /></Field>
     </> : <>
       {alreadyPaid ? <p role="status" className="col-span-full text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>
-        : <PaymentFields value={draft} onChange={({ choice: next, ...rest }) => { setDraft(rest); if (next !== null && (choice === null || choiceKey(next) !== choiceKey(choice))) setPicked(next); }} methods={methods} chooseHint={kind === "approve"} showStockBox={stockBox} autoFocusAmount error={problem ? paymentAmountMessage(t, i18n.language, problem, order.balanceDue) : null} />}</>}
+        : <PaymentFields value={draft} onChange={({ choice: next, ...rest }) => { setDraft(rest); if (next !== null && (choice === null || choiceKey(next) !== choiceKey(choice))) setPicked(next); }} methods={methods} chooseHint={kind === "approve"} amountNote={unknown ? t("orders.amountAfterChatAdditions") : undefined} showStockBox={stockBox} autoFocusAmount error={problem ? paymentAmountMessage(t, i18n.language, problem, order.balanceDue) : null} />}</>}
     <div className="col-span-full flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       <Button type="button" variant="outline" className="min-h-touch md:min-h-control" onClick={onCancel}>{t(kind === "reject" ? "orders.backDecision" : "orders.cancelDecision")}</Button>
       <Button type="submit" variant={kind === "reject" ? "destructive" : "default"} className="min-h-touch md:min-h-control" disabled={pending || blocked}>{submitLabel}</Button>

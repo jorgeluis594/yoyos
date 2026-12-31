@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { renderSellerNotice } from "@core/src/features/orders/presentation/seller-notice-texts";
-import type { NoticeNames } from "@core/src/features/orders/application/describe-chat-message-notice";
+import type { NoticeNames, NoticeStanding } from "@core/src/features/orders/application/describe-chat-message-notice";
 import type { SellerNotice } from "@core/src/features/orders/domain/seller-notice";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ProductId } from "@core/src/features/products/domain/product";
@@ -16,6 +16,7 @@ const names: NoticeNames = {
     [product(3), { name: "Gorra", attributeNames: [] }],
     [product(4), { name: "Short", attributeNames: [] }],
   ]),
+  standings: new Map(),
 };
 const context = { companyId: id(100), messageId: id(101), chatId: id(102), names };
 const rendered = (result: ReturnType<typeof renderSellerNotice>) => {
@@ -261,4 +262,31 @@ test("the notices of a turn open the message and say when something else was wri
   expect([es({ kind: "needs_answer" }).body, es({ kind: "payment_reported" }).body, es({ kind: "lower_price" }).body])
     .toEqual(["Un cliente escribió algo que necesita tu respuesta.", "Un cliente dice que ya pagó.", "Un cliente pidió otro precio."]);
   expect(pt({ kind: "needs_answer" }).body).toBe("Um cliente escreveu algo que precisa da sua resposta.");
+});
+
+describe("a change of a confirmed or paid order", () => {
+  const changed: SellerNotice = { kind: "order_changed_after_link", orderId: order(1), afterCommitment: true };
+  const money = (amount: number, currency: "PEN" | "BRL") => ({ amount, currency });
+  const rendering = (locale: "es" | "pt-BR", standing: NoticeStanding["standing"], currency: "PEN" | "BRL" = "PEN") =>
+    rendered(renderSellerNotice(changed, locale, { ...context, names: { ...names, standings: new Map([[order(1), { standing, total: money(120, currency) }]]) } }));
+
+  test("the notice says the balance, that nothing is left, or the total with a receipt to review, in es and pt", () => {
+    const owing = (currency: "PEN" | "BRL") => ({ kind: "confirmed" as const, paid: money(95, currency), balance: money(25, currency) });
+    expect(rendering("es", owing("PEN"))).toMatchObject({ title: "Pedido #1023 cambió", body: "Un cliente agregó productos al pedido #1023, que ya tiene un pago. Falta cobrar S/ 25.00." });
+    expect(rendering("pt-BR", owing("BRL"), "BRL")).toMatchObject({ title: "Pedido #1023 mudou", body: "Um cliente adicionou produtos ao pedido #1023, que já tem um pagamento. Falta cobrar R$ 25,00." });
+    const covered = { ...owing("PEN"), balance: money(0, "PEN") };
+    expect(rendering("es", covered).body).toBe("Un cliente agregó productos al pedido #1023, que ya tiene un pago. No falta cobrar nada.");
+    expect(rendering("pt-BR", covered).body).toBe("Um cliente adicionou produtos ao pedido #1023, que já tem um pagamento. Não falta cobrar nada.");
+    expect(rendering("es", { kind: "to_review" }).body).toBe("Un cliente agregó productos al pedido #1023, que tiene un pago por revisar. El total ahora es S/ 120.00.");
+    expect(rendering("pt-BR", { kind: "to_review" }, "BRL").body).toBe("Um cliente adicionou produtos ao pedido #1023, que tem um pagamento para revisar. O total agora é R$ 120,00.");
+    // Confirmed without a payment keeps today's text.
+    expect(rendering("es", { kind: "none" }).body).toBe(es({ kind: "order_changed_after_link", orderId: order(1) }).body);
+  });
+
+  test("a notice carries one ending at most", () => {
+    const notice: SellerNotice = { kind: "short_stock", orderId: order(1), productIds: [product(3)], more: 0, alsoWrote: true, alsoChangedOrderId: order(1) };
+    expect(es(notice).body).toBe("El pedido #1023 no tiene stock suficiente de Gorra. El pedido #1023 también cambió.");
+    expect(pt(notice).body).toContain("O pedido #1023 também mudou.");
+    expect(pt(notice).body).not.toContain("Também escreveu");
+  });
 });
