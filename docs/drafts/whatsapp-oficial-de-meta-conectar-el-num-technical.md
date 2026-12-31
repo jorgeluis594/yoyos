@@ -253,7 +253,7 @@ The account is `value.waba_info.waba_id` for the `PARTNER_*` events, where `entr
 | --- | --- |
 | Two companies connect the same number | The index makes the second wait and refuses it |
 | A company connects a number while its holder is being cut | If the cut commits first, it connects; if not, it is refused and trying again works |
-| Two tabs of one company connect | The last one wins; one row |
+| Two tabs of one company connect | The last one wins; one row. Accepted limit: if both are its first connection at exactly the same instant, one tab can very rarely be refused by the index of the number; the number stays connected and the screen shows «Conectado» |
 | A cut against a new connection of the same company | The new one has another id and a later date, so it is not cut, within the limit of the notice's time in [section 9](#9-events-and-cross-feature-integration) |
 | Disconnect against a cut | One of them finds no connected row and changes nothing |
 
@@ -371,7 +371,7 @@ The number is written with `spacedPhone`. The dates are written with `salesTimeZ
 | `META_TIMEOUT_MS` | `10000`, adjustable | Per operation of the provider; the whole of `readNumber` counts as one |
 | `MESSAGING_CONNECTION_TOKEN_KEY` | empty; 32 bytes in base64 | Seal |
 
-An empty value counts as missing and leaves the feature unconfigured without stopping the startup; a malformed one stops it. In `compose.yaml` the empty ones are not listed, as with TikTok, so they do not blank the `env_file`; in `compose.prod.yaml` they use `:-`.
+An empty value counts as missing and leaves the feature unconfigured without stopping the startup; a malformed `META_*` one stops it. A malformed `MESSAGING_CONNECTION_TOKEN_KEY` does not: it logs an error without the value and leaves only this feature unconfigured, like the invoicing and TikTok keys, because a badly pasted key of an optional feature must not stop Yoyos. In `compose.yaml` the empty ones are not listed, as with TikTok, so they do not blank the `env_file`; in `compose.prod.yaml` they use `:-`.
 
 ## 13. Observability
 
