@@ -22,14 +22,17 @@ export type OrderSourceMessage = Readonly<{
 }>;
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
+type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
 
-export async function findOrderSourceMessage(messageId: string): Promise<Result<OrderSourceMessage | null, PersistenceError>> {
+export async function findOrderSourceMessage(messageId: string): Promise<Result<OrderSourceMessage | null, PersistenceError | InvalidStoredData>> {
   try {
     const message = await prisma.chatMessage.findFirst({
       where: { id: messageId },
-      select: { id: true, companyId: true, chatId: true, direction: true, uploadedByUserId: true, imageId: true, text: true, caption: true, sentAt: true, receivedAt: true, chat: { select: { contactId: true } } },
+      select: { id: true, companyId: true, chatId: true, direction: true, type: true, uploadedByUserId: true, imageId: true, text: true, caption: true, sentAt: true, receivedAt: true, chat: { select: { contactId: true } } },
     });
     if (!message) return ok(null);
+    // A message the provider brought (no uploader) or a photo without its file cannot be read yet.
+    if (message.uploadedByUserId === null || (message.type === "image" && message.imageId === null)) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message" });
     return ok({
       id: message.id as ChatMessageId, companyId: message.companyId as CompanyId, chatId: message.chatId, contactId: message.chat.contactId,
       direction: message.direction === "incoming" ? "incoming" : "outgoing",

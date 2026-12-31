@@ -49,7 +49,7 @@ const limits = { maxItemQuantity: 9999 as PositiveInteger };
 
 export type ResolvePendingDependencies = LockedPendingsDependencies & WriteChatOrderDependencies & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, ResolvePendingError>>) => Promise<Result<T, ResolvePendingError>>;
-  findSourceMessage: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError>>;
+  findSourceMessage: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError | InvalidStoredData>>;
   findOfferedVariants: (ids: readonly VariantId[]) => Promise<Result<readonly OfferedVariant[], PersistenceError | InvalidStoredData>>;
   findResolution: (id: PendingResolutionId) => Promise<Result<PendingResolution | null, PersistenceError | InvalidStoredData>>;
   /** The changes of buyer messages, not undone, of the order past the given `seq`. */

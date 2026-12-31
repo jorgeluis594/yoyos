@@ -29,7 +29,7 @@ export type AskedPending = Readonly<{
 
 export type AskAboutPendingDependencies = LockedPendingsDependencies & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, AskAboutPendingError>>) => Promise<Result<T, AskAboutPendingError>>;
-  findSourceMessage: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError>>;
+  findSourceMessage: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError | InvalidStoredData>>;
   /** The chat's last question that named a product; a chat holds one. */
   findChatLastAsk: (chatId: ChoiceMessage["chatId"]) => Promise<Result<PendingAsk | null, PersistenceError | InvalidStoredData>>;
   saveChatLastAsk: (chatId: ChoiceMessage["chatId"], ask: PendingAsk) => Promise<Result<null, PersistenceError>>;
