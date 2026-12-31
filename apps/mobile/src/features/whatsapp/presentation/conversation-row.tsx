@@ -5,6 +5,7 @@ import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { contactLabelOf } from "@mobile/features/whatsapp/domain/contact-label";
+import type { ChatReply } from "@mobile/features/whatsapp/domain/chat-replies";
 import type { ConversationSummary } from "@mobile/features/whatsapp/domain/stored-message";
 import { listTimeLabel } from "@mobile/features/whatsapp/presentation/chat-dates";
 import { abbreviateLid, messagePreview, rowLabel, spokenLabel } from "@mobile/features/whatsapp/presentation/chat-labels";
@@ -12,15 +13,15 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 /** One conversation: contact, time, preview and «Sin sincronizar». A screen reader reads the row as one element. */
-export function ConversationRow({ conversation, now, onPress }: Readonly<{ conversation: ConversationSummary; now: Date; onPress: () => void }>) {
+export function ConversationRow({ conversation, reply, now, onPress }: Readonly<{ conversation: ConversationSummary; reply?: ChatReply | undefined; now: Date; onPress: () => void }>) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const label = contactLabelOf({ customerName: conversation.customerName, contact: conversation.contact, identifier: abbreviateLid(conversation.chatId) });
   const { title, secondary } = rowLabel(label);
-  const { sentAt } = conversation.lastMessage;
+  const preview = messagePreview(conversation.lastMessage, t, reply);
+  const sentAt = preview.replyAt ?? conversation.lastMessage.sentAt;
   const when = sentAt === null ? t("whatsappUnknownDate")
     : listTimeLabel(sentAt, now, i18n.language, { today: t("whatsappToday"), yesterday: t("whatsappYesterday") });
-  const preview = messagePreview(conversation.lastMessage, t);
   const unsynced = conversation.unsynced > 0;
   const spoken = [spokenLabel(label), when, preview.spoken, unsynced ? t("whatsappUnsyncedSpoken") : null].filter((part) => part !== null).join(", ");
   return (

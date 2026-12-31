@@ -7,16 +7,19 @@ const mockPush = jest.fn();
 const mockListConversations = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockFocused = true;
+jest.mock("@mobile/features/users/presentation/use-can", () => ({ useFeature: () => mockFeature.value }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
 const mockRefreshNames = jest.fn(async () => ok(undefined));
-const mockContext = { runtime: { store: { listConversations: (...args: unknown[]) => mockListConversations(...args) }, refreshContactNames: (...args: unknown[]) => (mockRefreshNames as (...a: unknown[]) => unknown)(...args) }, status: { unsynced: 0, connection: "connected" }, refresh: jest.fn(), messagesVersion: 0 };
+const mockContext = { runtime: { store: { listConversations: (...args: unknown[]) => mockListConversations(...args) }, loadChatReplies: (ids: unknown) => mockReplies(ids), refreshContactNames: (...args: unknown[]) => (mockRefreshNames as (...a: unknown[]) => unknown)(...args) }, status: { unsynced: 0, connection: "connected" }, refresh: jest.fn(), messagesVersion: 0 };
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => mockContext }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; mockFocused = true; mockParams = {}; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; mockFocused = true; mockParams = {}; mockFeature.value = false; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
+const mockFeature = { value: false };
+const mockReplies = jest.fn();
 const summary = (chatId: string, overrides = {}) => ({
   chatId, accountId: "1@lid", contact: { phone: null, username: null }, customerName: null, lastMessage: { preview: "hola", type: "text", sentAt: new Date(1_700_000_000_000), direction: "incoming", send: { kind: "sent" } }, messageCount: 2, unsynced: 0, ...overrides,
 });
@@ -145,4 +148,38 @@ test("the list says No se envió or Sin confirmar for a failed latest message", 
   expect(screen.getAllByTestId("preview-failed")).toHaveLength(3);
   expect(screen.getByRole("button", { name: /Sin confirmar: Te lo separo/ })).toBeTruthy();
   expect(screen.queryByText("Sin sincronizar")).toBeNull();
+});
+
+test("the list previews a reply later than the last message", async () => {
+  mockFeature.value = true;
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastIncomingCoreId: "core-1" }), summary("777777@lid", { lastIncomingCoreId: "core-2" })]));
+  mockReplies.mockResolvedValue(ok([
+    { id: "r1", messageId: "core-1", text: "¿En qué talla?", at: new Date(1_700_000_060_000), state: "sent", reason: null },
+    { id: "r2", messageId: "core-2", text: "Respuesta antigua", at: new Date(1_600_000_000_000), state: "sent", reason: null },
+  ]));
+  const screen = render(<ConversationsScreen />);
+  expect(await screen.findByText("Yoyos: ¿En qué talla?")).toBeTruthy();
+  expect(screen.getByText("hola")).toBeTruthy();
+  expect(mockReplies).toHaveBeenCalledTimes(1);
+  expect(mockReplies).toHaveBeenCalledWith(["core-1", "core-2"]);
+});
+
+test.each(["sending", "not_sent", "in_doubt"])("the list does not preview a %s reply as said", async (state) => {
+  mockFeature.value = true;
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastIncomingCoreId: "core-1" })]));
+  mockReplies.mockResolvedValue(ok([{ id: "r1", messageId: "core-1", text: "¿En qué talla?", at: new Date(1_700_000_060_000), state, reason: state === "not_sent" ? "refused" : null }]));
+  const screen = render(<ConversationsScreen />);
+  await act(async () => {});
+  expect(mockReplies).toHaveBeenCalled();
+  expect(screen.getByText("hola")).toBeTruthy();
+  expect(screen.queryByText("Yoyos: ¿En qué talla?")).toBeNull();
+});
+
+test("a row that previews a reply shows the time of the reply", async () => {
+  mockFeature.value = true;
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastIncomingCoreId: "core-1", lastMessage: { preview: "hola", type: "text", sentAt: day(3), direction: "incoming", send: { kind: "sent" } } })]));
+  mockReplies.mockResolvedValue(ok([{ id: "r1", messageId: "core-1", text: "¿En qué talla?", at: day(1), state: "sent", reason: null }]));
+  const screen = render(<ConversationsScreen />);
+  expect(await screen.findByText("Yoyos: ¿En qué talla?")).toBeTruthy();
+  expect(screen.getByText("Ayer")).toBeTruthy();
 });

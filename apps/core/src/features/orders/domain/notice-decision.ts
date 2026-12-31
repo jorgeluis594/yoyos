@@ -10,8 +10,8 @@ export type ReplyNotice =
 /** Which notice a message with a turn deserves. A message without one keeps the column null and today's rules. */
 export type NoticeDecision =
   | Readonly<{ kind: "undecided" | "none" }>
-  /** Today's rules over the outcomes nobody answered. */
-  | Readonly<{ kind: "outcomes"; positions: readonly number[]; alsoWrote: boolean }>
+  /** Today's rules over the outcomes nobody answered. `others`: what else applies, by precedence, so it is not lost if those end up saying nothing. */
+  | Readonly<{ kind: "outcomes"; positions: readonly number[]; others: readonly ReplyNotice[] }>
   | Readonly<{ kind: "reply"; notice: ReplyNotice; alsoWrote: boolean }>;
 
 const orderId = z.uuid().transform((value) => value as OrderId);
@@ -27,6 +27,6 @@ const replyNoticeSchema = z.discriminatedUnion("kind", [
 /** Validates `ChatMessageOutcome.noticeDecision` on write and on read; a stored mismatch is `INVALID_STORED_DATA`. */
 export const noticeDecisionSchema: z.ZodType<NoticeDecision> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.enum(["undecided", "none"]) }),
-  z.strictObject({ kind: z.literal("outcomes"), positions: z.array(count), alsoWrote: z.boolean() }),
+  z.strictObject({ kind: z.literal("outcomes"), positions: z.array(count), others: z.array(replyNoticeSchema) }),
   z.strictObject({ kind: z.literal("reply"), notice: replyNoticeSchema, alsoWrote: z.boolean() }),
 ]);

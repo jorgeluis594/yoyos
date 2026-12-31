@@ -9,6 +9,8 @@ import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import type { CompanyId } from "@mobile/features/whatsapp/domain/ids";
 import type { ConversationSummary } from "@mobile/features/whatsapp/domain/stored-message";
+import { useFeature } from "@mobile/features/users/ui-composition";
+import { useChatReplies } from "@mobile/features/whatsapp/presentation/use-chat-replies";
 import { ConversationRow } from "@mobile/features/whatsapp/presentation/conversation-row";
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
 
@@ -46,6 +48,12 @@ export default function ConversationsScreen() {
     void runtime.refreshContactNames(items.current.map(({ accountId, chatId }) => ({ accountId, chatId })));
   }, [runtime, companyId, focused, listed]);
 
+  // Asked on focus and every 30 s, not on every stored batch: a history sync would ask core once per message.
+  const answers = useFeature("automatic_replies");
+  const incomingIds = load.kind === "ready" ? load.items.flatMap((item) => item.lastIncomingCoreId ?? []) : [];
+  const replies = useChatReplies(answers ? runtime?.loadChatReplies ?? null : null, companyId as CompanyId | null, incomingIds, focused, { onNewIds: false });
+  const replyOf = new Map(replies.map((reply) => [reply.messageId, reply]));
+
   if (load.kind === "loading") return <ScreenState status="loading" title={t("whatsappChats")} />;
   if (load.kind === "error") return <ScreenState status="error" title={t("whatsappLoadError")} onRetry={() => { setLoad({ kind: "loading" }); setVersion((value) => value + 1); }} />;
   const now = new Date();
@@ -55,6 +63,7 @@ export default function ConversationsScreen() {
       <SafeAreaView style={styles.root}>
         <FlatList
           data={load.items}
+          extraData={replies}
           keyExtractor={(item) => item.chatId}
           ListHeaderComponent={<>
             <ThemedText type="title" accessibilityRole="header" style={styles.title}>{t("whatsappChats")}</ThemedText>
@@ -62,7 +71,7 @@ export default function ConversationsScreen() {
           </>}
           ListEmptyComponent={<ScreenState status="empty" title={t("whatsappNoChats")} description={t("whatsappNoChatsDescription")} />}
           renderItem={({ item }) => (
-            <ConversationRow conversation={item} now={now}
+            <ConversationRow conversation={item} reply={replyOf.get(item.lastIncomingCoreId ?? "")} now={now}
               onPress={() => router.push({ pathname: "/whatsapp/chats/[chatId]", params: { chatId: item.chatId } })} />
           )}
         />

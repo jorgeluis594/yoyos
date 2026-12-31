@@ -34,10 +34,35 @@ describe("listPickOf", () => {
     ["quiero 2 del segundo", "del segundo", "2", 2, true],
     ["dos del 2", "del 2", "dos", 2, true],
     ["el 2, quiero dos", "el 2", "dos", 2, true],
+    ["el 2", "2", "el 2", 2, false],
   ])("in «%s» the number that picks the line is not a quantity, and a quantity is kept", (text, words, quantityWords, value, kept) => {
     const pick = listPickOf(intent(text, { request: 1, position: 2, words }), said(text), list);
     const quantity = { value, mode: "set" as const, quote: { source: "current" as const, text: quantityWords } };
     const [retargeted] = retargetPick([{ complete: true, request: { request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "none" }, values: [], price: null, changeVerb: null, quantity } }], pick);
     expect(retargeted!.request).toMatchObject({ target: { kind: "pending", ref: "Q1", named: { text } }, quantity: kept ? quantity : null });
+  });
+
+  // «el 2» picks the second of the list. A null is no quantity: it was the pick, or which number is the pick cannot be told.
+  test.each([
+    // [message, the request's words, the words that pick, the quantity's quote, its value, units kept]
+    ["el 2", "el 2", "el 2", "2", 2, null],
+    ["el 2", "2", "el 2", "2", 2, null],
+    ["quiero el 2", "el 2", "2", "el 2", 2, null],
+    ["quiero 2 gorras y el 2", "el 2", "2", "2", 2, null],
+    ["quiero 2 gorras y el 2", "2", "2", "2", 2, null],
+    ["quiero 2 gorras y el 2", "2", "el 2", "2", 2, null],
+    ["quiero 2 del 2", "del 2", "2", "2", 2, null],
+    ["quiero 2 del 2", "quiero 2 del 2", "2", "2", 2, 2],
+    ["quiero 2 del 2", "quiero 2 del 2", "del 2", "2", 2, 2],
+    ["el 2, dame 2", "el 2, dame 2", "2", "2", 2, 2],
+    ["el 2, dame 2", "dame 2", "el 2", "2", 2, 2],
+    ["el 2, dame 3", "el 2, dame 3", "el 2", "3", 3, 3],
+    ["dame 2 del rojo", "dame 2 del rojo", "del rojo", "2", 2, 2],
+    ["quiero 2 del segundo", "iero 2 del segundo", "del segundo", "2", 2, 2],
+  ] as const)("in «%s», asked as «%s» and picked by «%s», the quantity «%s» of %i keeps %s units", (text, requestWords, picking, quantityWords, value, units) => {
+    const pick = listPickOf(intent(requestWords, { request: 1, position: 2, words: picking }), said(text), list);
+    const quantity = { value, mode: "set" as const, quote: { source: "current" as const, text: quantityWords } };
+    const [retargeted] = retargetPick([{ complete: true, request: { request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "none" }, values: [], price: null, changeVerb: null, quantity } }], pick);
+    expect(retargeted!.request.quantity?.value ?? null).toBe(units);
   });
 });

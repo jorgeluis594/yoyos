@@ -28,7 +28,7 @@ const combination = content({
   unavailable: [{ kind: "combination", productId: "p1" as ProductId, product: "Polo básico", values: [{ attribute: "Color", value: "Blanco" }, { attribute: "Talla", value: "M" }] }],
 });
 const sizes = content({
-  question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["S", "M", "L"] }] },
+  question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: ["S", "M", "L"] }] },
 });
 const products = content({
   question: { kind: "which_product", pendingId: "q1" as ChatPendingId, products: [{ productId: "p1" as ProductId, name: "Casaca jean" }, { productId: "p2" as ProductId, name: "Casaca cuero" }] },
@@ -117,6 +117,9 @@ describe("checkDraft", () => {
   });
 
   test("what is still missing names its product and options", () => {
+    const doubtful = content({ stillMissing: [{ candidates: ["Gorra trucker", "Gorra clásica"] }] });
+    expect(codeOf([say("still_missing", "Falta elegir entre Gorra trucker o Gorra clásica.", 0)], doubtful)).toBe("passed");
+    expect(codeOf([say("still_missing", "Falta elegir la Gorra trucker.", 0)], doubtful)).toBe("WRONG_STILL_MISSING");
     const missing = content({ stillMissing: [{ product: "Polo básico", options: ["Talla"] }] });
     expect(codeOf([say("still_missing", "Falta la talla del Polo básico.", 0)], missing)).toBe("passed");
     expect(codeOf([say("still_missing", "Falta algo del Polo básico.", 0)], missing)).toBe("WRONG_STILL_MISSING");
@@ -146,8 +149,8 @@ describe("checkDraft", () => {
 
   test("a value of the catalog a sentence was not given is rejected in every kind of sentence", () => {
     const values = ["S", "M", "L", "XL", "Negro", "Azul"];
-    const onlyM = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["M"] }] } });
-    const open = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: [] }] } });
+    const onlyM = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: ["M"] }] } });
+    const open = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: [] }] } });
     const noXl = content({ unavailable: [{ kind: "value", productId: "p1" as ProductId, attribute: "Talla", value: "XL", product: "Polo básico" }] });
     const missing = content({ stillMissing: [{ product: "Polo básico", options: ["Talla"] }] });
     const question = (text: string, of = sizes) => codeOf([say("question", `¿En qué talla quieres el Polo básico? ${text}`)], of, values);
@@ -177,5 +180,25 @@ describe("checkDraft", () => {
 
   test("a longer product of the catalog is never taken for the ordered one", () => {
     expect(codeOf(replacing("change", "Listo, 2 Polo básico oversize negro M.", 0), complete, ["Polo básico", "Polo básico oversize"])).toBe("FOREIGN_NAME");
+  });
+
+  test("a letter after an apostrophe or before it is not a word of its own, so «I'm» does not say size M", () => {
+    const one = content({ changes: [{ ...polo, quantity: 1, values: ["M"], kind: "added" }] });
+    for (const apostrophe of ["'", "’"]) {
+      expect(codeOf([say("change", `I${apostrophe}m adding one Polo básico, un Polo básico.`, 0)], one)).toBe("WRONG_CHANGE");
+    }
+    expect(codeOf([say("change", "I'm adding un Polo básico en M.", 0)], one)).toBe("passed");
+    expect(codeOf([say("greeting", "It's me!"), say("change", "Un Polo básico en M.", 0)], one, ["S"])).toBe("passed");
+  });
+
+  test("the text searched in the catalog has one space between words", () => {
+    expect(draftText([say("change", "Listo,  un Polo básico\n\noversize.", 0), total, say("link", "Aquí:\t{{link}}")])).toBe("Listo, un Polo básico oversize. Aquí:");
+  });
+
+  test("an apostrophe does not hide the name of another product", () => {
+    for (const named of ["d'Oversize", "Oversize’s"]) {
+      expect(codeOf([say("greeting", `¡Mira ${named}!`), say("change", "Un Polo básico en M.", 0)],
+        content({ changes: [{ ...polo, quantity: 1, values: ["M"], kind: "added" }] }), ["Oversize"])).toBe("FOREIGN_NAME");
+    }
   });
 });

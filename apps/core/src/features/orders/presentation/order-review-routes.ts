@@ -28,9 +28,14 @@ import { toOrderAggregateJson } from "@core/src/features/orders/presentation/ord
 import { changeJson, toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
+import { readsAutomaticReplies } from "@core/src/shared/presentation/reads-automatic-replies";
+import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 export type OrderReviewRoutesDependencies = Readonly<{
-  load: (input: LoadOrderReviewInput, access: OrderAccess) => Promise<Result<OrderReviewProjection, LoadOrderReviewError>>;
+  /** Passed on only for a client that sends `x-automatic-replies: 1`. */
+  findAskedByYoyos?: FindAskedByYoyos;
+  load: (input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) => Promise<Result<OrderReviewProjection, LoadOrderReviewError>>;
   confirm: (input: ConfirmOrderReviewInput, access: SellingAccess) => Promise<Result<ConfirmedReview, ConfirmOrderReviewError>>;
   recordLinkAction: (input: RecordLinkActionInput, access: OrderAccess) => Promise<Result<null, RecordLinkActionError>>;
   loadLinkMessage: (input: LoadOrderLinkMessageInput, access: OrderAccess) => Promise<Result<OrderLinkState, LoadOrderLinkMessageError>>;
@@ -50,7 +55,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
   router.get("/:orderId/review", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
     const [id, query] = [orderIdSchema.safeParse(request.params.orderId), querySchema.safeParse(request.query)];
     if (!id.success || !query.success) return apiError(response, 400, "INVALID_INPUT", "Invalid review request");
-    const loaded = await deps.load({ orderId: id.data as OrderId, allRows: query.data.rows === "all" }, accessOf(response));
+    const loaded = await deps.load({ orderId: id.data as OrderId, allRows: query.data.rows === "all" }, accessOf(response), readsAutomaticReplies(request) ? deps.findAskedByYoyos : undefined);
     if (!loaded.success) return loaded.error.code === "ORDER_NOT_FOUND" ? apiError(response, 404, "ORDER_NOT_FOUND", "Order not found") : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
     return response.set("Cache-Control", "no-store").json(toOrderReviewJson(loaded.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }));
   });
@@ -127,5 +132,5 @@ function confirmFailure(response: Response<unknown, PrivateLocals>, input: Confi
   }
 }
 
-export const orderReviewRoutes = createOrderReviewRoutes({ load: orders.loadOrderReview, confirm: orders.confirmOrderReview, recordLinkAction: orders.recordLinkAction,
+export const orderReviewRoutes = createOrderReviewRoutes({ load: orders.loadOrderReview, confirm: orders.confirmOrderReview, recordLinkAction: orders.recordLinkAction, findAskedByYoyos,
   loadLinkMessage: orders.loadOrderLinkMessage, buyerLanguageOf: orders.buyerLanguageOf });

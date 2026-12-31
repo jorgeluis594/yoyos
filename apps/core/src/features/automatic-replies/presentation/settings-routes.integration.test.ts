@@ -1,0 +1,130 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, expect, test } from "vitest";
+import { ok } from "@shared/functional";
+import type { CompanyId, UserId } from "@shared/identity";
+import { app } from "@core/src/app";
+import { privateUserContext } from "@core/app/private-user-context";
+import { loader as menu } from "@core/app/routes/private-layout";
+import { action, loader as page } from "@core/app/routes/automatic-replies";
+import { automaticRepliesFeature } from "@core/src/features/business-features/domain/feature";
+import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
+import { createReplySettings } from "@core/src/features/automatic-replies/composition";
+import { permissionsOf } from "@core/src/features/users";
+import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+
+const server = app.listen(0, "127.0.0.1");
+await new Promise<void>((resolve) => server.once("listening", resolve));
+const address = server.address();
+if (!address || typeof address === "string") throw new Error("Test server did not bind");
+const base = `http://127.0.0.1:${address.port}`;
+const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
+const password = "test-password-123";
+const companies: CompanyId[] = [];
+const people: string[] = [];
+const switches = createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
+
+const inTenant = <T>(companyId: CompanyId, work: () => PromiseLike<T>) => withTenantIsolation(companyId, async () => await work());
+const call = (path: string, cookie: string, body?: unknown, method = body === undefined ? "GET" : "POST") =>
+  fetch(`${base}${path}`, { method, headers: { origin, cookie, ...body === undefined ? {} : { "content-type": "application/json" } },
+    ...body === undefined ? {} : { body: JSON.stringify(body) } });
+const settings = "/api/automatic-replies/settings";
+const change = (cookie: string, value: unknown) => call(settings, cookie, { version: 1, change: value }, "PUT");
+
+async function person(companyId: CompanyId, companyRole: "admin" | "seller") {
+  const email = `replies-${randomUUID()}@example.test`;
+  await call("/api/auth/sign-up/email", "", { name: "Person", email, password });
+  const { id } = await systemPrisma.user.update({ where: { email }, data: { emailVerified: true, companyId, companyRole } });
+  people.push(id);
+  const login = await call("/api/auth/sign-in/email", "", { email, password });
+  return { userId: id as UserId, cookie: login.headers.get("set-cookie")?.split(";")[0] ?? "" };
+}
+
+async function store(withFeature = true) {
+  const id = randomUUID() as CompanyId;
+  companies.push(id);
+  await inTenant(id, () => prisma.company.create({ data: { id, name: "Kira Store", country: "PE" } }));
+  if (withFeature) await switches.setFeature(id, automaticRepliesFeature, true);
+  return { id, admin: await person(id, "admin") };
+}
+
+/** A chat whose buyer message left a turn waiting for the end of a pause. */
+async function waitingTurn(companyId: CompanyId, userId: string, dueAt: Date) {
+  return inTenant(companyId, async () => {
+    const contact = await prisma.contact.create({ data: { whatsappAccountId: `${randomUUID()}@lid`, whatsappLid: `${randomUUID()}@lid` } });
+    const chat = await prisma.chat.create({ data: { contactId: contact.id } });
+    const messageId = randomUUID();
+    await prisma.chatMessage.create({ data: { id: messageId, chatId: chat.id, externalId: messageId, whatsappMessageId: messageId, direction: "incoming",
+      source: "contact", type: "text", text: "hola", uploadedByUserId: userId, sentAt: new Date(), receivedAt: new Date() } });
+    await prisma.replyTurn.create({ data: { messageId, chatId: chat.id, reading: {}, state: "waiting", dueAt } });
+    return messageId;
+  });
+}
+
+afterAll(async () => {
+  for (const id of companies) await inTenant(id, async () => {
+    await prisma.replyTurn.deleteMany(); await prisma.automaticReplySettings.deleteMany(); await prisma.chatMessage.deleteMany();
+    await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
+  });
+  await systemPrisma.user.deleteMany({ where: { id: { in: people } } });
+  for (const id of companies) {
+    await switches.setFeature(id, automaticRepliesFeature, false);
+    await inTenant(id, () => prisma.company.delete({ where: { id } }));
+  }
+  server.close();
+});
+
+test("without the connection the switch is refused, the pause is saved and nothing is sent", async () => {
+  const kira = await store();
+  const refused = await change(kira.admin.cookie, { kind: "switch", on: true });
+  expect([refused.status, (await refused.json()).code]).toEqual([409, "REPLY_CONNECTION_REQUIRED"]);
+  const saved = await change(kira.admin.cookie, { kind: "pause", minutes: 45 });
+  expect([saved.status, await saved.json()]).toEqual([200, { version: 1, on: false, availability: "not_connected", pauseMinutes: 45 }]);
+  expect(await (await call(settings, kira.admin.cookie)).json()).toEqual({ version: 1, on: false, availability: "not_connected", pauseMinutes: 45 });
+  expect((await change(kira.admin.cookie, { kind: "pause", minutes: 1441 })).status).toBe(400);
+  await inTenant(kira.id, async () => expect([await prisma.replyTurn.count(), await prisma.buyerReply.count()]).toEqual([0, 0]));
+});
+
+test("a business without the feature has no entry, page or endpoint", async () => {
+  const plain = await store(false);
+  for (const response of [await call(settings, plain.admin.cookie), await change(plain.admin.cookie, { kind: "pause", minutes: 45 })])
+    expect([response.status, (await response.json()).code]).toEqual([403, "FEATURE_OFF"]);
+
+  const seller = await person((await store()).id, "seller");
+  const forbidden = await call(settings, seller.cookie);
+  expect([forbidden.status, (await forbidden.json()).code]).toEqual([403, "PERMISSION_DENIED"]);
+
+  const context = (role: "admin" | "seller", features: readonly string[]) => ({ get: (key: unknown) => key === privateUserContext
+    ? { permissions: permissionsOf(role), features, company: { id: plain.id, name: "Kira Store", country: "PE" }, user: { id: plain.admin.userId, name: "Rosa" } }
+    : undefined });
+  const request = new Request("http://localhost/es-PE/settings/automatic-replies", { method: "POST", body: "{}" });
+  const entry = (role: "admin" | "seller", features: readonly string[]) =>
+    menu({ context: context(role, features), request, params: {} } as never).answersByItself;
+  expect([entry("admin", [automaticRepliesFeature]), entry("admin", []), entry("seller", [automaticRepliesFeature])]).toEqual([true, false, false]);
+  for (const run of [page, action])
+    await expect(run({ context: context("admin", []), request, params: {} } as never)).rejects.toMatchObject({ data: { reason: "feature_off" } });
+});
+
+test("with a connection the store link is asked, and then the switch turns on and off", async () => {
+  const kira = await store();
+  const connected = createReplySettings({ connectionState: async () => ok("connected") });
+  const access = { companyId: kira.id, userId: kira.admin.userId };
+  await withTenantIsolation(kira.id, async () => {
+    expect(await connected.get(access)).toEqual(ok({ on: false, availability: "store_link_required", pauseMinutes: 30 }));
+    expect(await connected.change({ kind: "switch", on: true }, access)).toMatchObject({ success: false, error: { code: "SUBDOMAIN_REQUIRED" } });
+    await prisma.company.update({ where: { id: kira.id }, data: { catalogSubdomain: `s${kira.id.replaceAll("-", "").slice(0, 20)}` } });
+    expect(await connected.change({ kind: "switch", on: true }, access)).toEqual(ok({ on: true, availability: "available", pauseMinutes: 30 }));
+    expect(await connected.change({ kind: "switch", on: false }, access)).toEqual(ok({ on: false, availability: "available", pauseMinutes: 30 }));
+  });
+});
+
+test("a shorter pause wakes the chats already waiting", async () => {
+  const kira = await store();
+  const other = await store();
+  const later = new Date(Date.now() + 3_600_000);
+  const messageId = await waitingTurn(kira.id, kira.admin.userId, later);
+  const otherMessageId = await waitingTurn(other.id, other.admin.userId, later);
+  expect((await change(kira.admin.cookie, { kind: "pause", minutes: 1 })).status).toBe(200);
+  const dueAt = (companyId: CompanyId, id: string) => inTenant(companyId, () => prisma.replyTurn.findFirstOrThrow({ where: { messageId: id }, select: { dueAt: true } }));
+  expect((await dueAt(kira.id, messageId)).dueAt!.getTime()).toBeLessThanOrEqual(Date.now());
+  expect((await dueAt(other.id, otherMessageId)).dueAt).toEqual(later);
+});

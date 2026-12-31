@@ -10,7 +10,7 @@ export type ReplyLine = Readonly<{ variantId: VariantId; product: string; values
 
 export type ReplyQuestion =
   /** An option with empty `values` has too many to list, so only the option is asked. */
-  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
+  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; known: Readonly<Record<string, string>>; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
   | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 
 export type ReplyContent = Readonly<{
@@ -18,7 +18,8 @@ export type ReplyContent = Readonly<{
   language: BuyerLanguage;
   changes: readonly (ReplyLine & Readonly<{ kind: "added" | "changed" | "removed" }>)[];
   unavailable: readonly (UnavailableChoice & Readonly<{ product: string | null }>)[];
-  stillMissing: readonly Readonly<{ product: string; options: readonly string[] }>[];
+  /** A product with options missing, or a doubtful one as the names of its candidates. */
+  stillMissing: readonly (Readonly<{ product: string; options: readonly string[] }> | Readonly<{ candidates: readonly string[] }>)[];
   question: ReplyQuestion | null;
   complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
 }>;

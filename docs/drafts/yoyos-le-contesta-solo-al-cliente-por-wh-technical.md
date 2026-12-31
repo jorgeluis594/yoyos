@@ -136,7 +136,7 @@ With a context:
 1. `sentReplies` join the recent chat as outgoing messages, by time and within the same limits.
 2. `ReadingInput.reply = { list: readonly string[] | null }` makes each intent version give way, through `insteadFor`, to its own variant with facts: `withReplyFacts(v1 | v2 | v3)`. The variant keeps the instructions, input and schema of its base and appends one block: the three facts (`alsoForSeller`, `complaint`, `waitsForSeller`, each `yes | no | unsure`), `otherLanguage` (the buyer writes in neither Spanish nor Portuguese) and `listChoice: { request, position, words } | null`, where `words` are the shortest words copied from the message that pick the line («el 2», «del segundo»), never the ones that say how many units. `language` is asked and used as today, so suggested questions and traces still see only `es` or `pt`.
 3. The variant parses the order part with the parser of its base, and the block apart. An invalid block gives `facts: "unavailable"` and never fails or repeats the reading. `unsure` becomes `true`. Its version is recorded as the base plus the block (`intent-v3+reply-facts-v1`).
-4. A valid `listChoice` fixes the resolution of that request to the product in that position: its mention becomes `fixed` with that single candidate and counts as named. Values in the same words («el 2 en M») are resolved as today. The choice is dropped when the position is out of the list, the pending is gone, `words` are not in the current message, or the quoted words match the name of one of the listed products. The quantity of that request is cleared only when its value equals the position, its quote is inside `words`, and the quote no longer appears in the request once `words` is removed one time, compared word by word: «el 2» asks for no units and «quiero 2 del segundo» asks for two.
+4. A valid `listChoice` fixes the resolution of that request to the product in that position: its mention becomes `fixed` with that single candidate and counts as named. Values in the same words («el 2 en M») are resolved as today. The choice is dropped when the position is out of the list, the pending is gone, `words` are not in the current message, or the quoted words match the name of one of the listed products. The quantity of that request is cleared only when its value equals the position, its quote shares words with the `words` that pick the line in that request, and the request does not say it again apart from them. Places are those of the message, compared word by word; when the request's quote is not found there or does not touch `words`, the whole message stands for it: «el 2» asks for no units and «quiero 2 del segundo» asks for two.
 5. For a photo, `IdentifyInput.asksPayment` adds `paymentScreenshot: yes | no | unsure` to the locator's instructions and schema. It is read only when `otherMatter` is true.
 6. The transaction builds `ReplyReading` (§6) from the applied state, records the turn, and stores `noticeDecision: { kind: "undecided" }` with the outcome. It records the order message with `linkChangeNotice: false`, whatever the outcomes: §5.6 closes the link cycle.
 7. After commit the handler publishes `buyer_reply_due` instead of `chat_message_processed`, also when a retry finds the message already processed with an undecided notice.
@@ -257,15 +257,15 @@ A retryable refusal clears `sendStartedAt` and fails the job. After the retries,
 
 ### 5.6 Notices (`orders`)
 
-- **`settleNotice(messageId, decision)`**: writes `noticeDecision`. It also clears `noticeSentAt` when the decision is the failure of a reply that waited for a pause, because that notice is its own.
+- **`settleNotice(messageId, decision)`**: writes `noticeDecision`. It also clears `noticeSentAt` when the decision is the failure of a reply that waited for a pause, because that notice is its own. Any other decision leaves a notice already sent as it was, the same decision twice writes nothing, and an order push already delivered still opens its order.
 - **Link cycle.** Today `applyInTransaction` closes the cycle by marking `OrderMessage.linkChangeNotice` from the chosen notice, even before it is sent. With a turn, `settleNotice` does it, in its transaction, only when the decided notice is «Pedido #N cambió» or carries its sentence (`closesLinkCycle`). A change answered by Yoyos tells the seller nothing and leaves the cycle open, so the next change nobody answers still notifies; a reply with the link takes the link again, as any link action. Before deciding, `settleNotice` reads `findLinkNoticeArming`: if another message already closed the cycle, `changed_after_link` is left out, so two messages read together give one such notice.
 - **`claimNotice`** reads the column: null, today's rules; `undecided` or `none`, nothing to send; otherwise the decided notice.
 
 ```ts
 type NoticeDecision =
   | Readonly<{ kind: "undecided" | "none" }>
-  /** Today's rules over the outcomes nobody answered. */
-  | Readonly<{ kind: "outcomes"; positions: readonly number[]; alsoWrote: boolean }>
+  /** Today's rules over the outcomes nobody answered. `others`: what else applies, by precedence, used when dropping a change already told leaves nothing. */
+  | Readonly<{ kind: "outcomes"; positions: readonly number[]; others: readonly ReplyNotice[] }>
   | Readonly<{ kind: "reply"; notice: ReplyNotice; alsoWrote: boolean }>;
 type ReplyNotice =
   | Readonly<{ kind: "reply_not_sent" | "lower_price" | "payment_reported" | "needs_answer" }>
@@ -301,12 +301,12 @@ type ReplyContent = Readonly<{
   language: BuyerLanguage;                       // of the fixed text: the country's with `otherLanguage`; without text, the buyer's last known, then the country's
   changes: readonly Readonly<{ kind: "added" | "changed" | "removed"; variantId: VariantId; product: string; values: readonly string[]; quantity: number }>[];
   unavailable: readonly (UnavailableChoice & Readonly<{ product: string | null }>)[];
-  stillMissing: readonly Readonly<{ product: string; options: readonly string[] }>[];
+  stillMissing: readonly (Readonly<{ product: string; options: readonly string[] }> | Readonly<{ candidates: readonly string[] }>)[];
   question: ReplyQuestion | null;
   complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
 }>;
 type ReplyQuestion =
-  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
+  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; known: Readonly<Record<string, string>>; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
   | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 type ReplyStatus =
   | Readonly<{ kind: "saved"; sendStartedAt: Date | null }>
@@ -580,7 +580,7 @@ T1's tests check the reading up to the turn; the notice of AC 32 is checked by T
 ```text
 Wave 1:  T0
 Wave 2:  T1 · T2 · T3 · T4 · T5   (in parallel, after T0)
-Wave 3:  T6                       (after T1, T2 and T5)
+Wave 3:  T6 · T7                  (in parallel; T6 after T1, T2 and T5; T7 after T1 to T5)
 ```
 
 Seven tasks. Why not fewer: T0 frees five parallel tasks; T1 is the reader and the photo search; T3 is settings screens; T4 is the chat and the review; T2, T5 and T6 share a folder, but any two of them together pass the 1,500 lines with their tests, T2 and T5 advance in parallel, and T6 needs both finished. At most four agents run tests at once on this machine, so T5, which nobody else waits for but T6, starts when the first slot is free.
@@ -722,6 +722,22 @@ Shared files. `src/app.ts` and `apps/mobile/src/i18n.ts` are touched by T3 and T
 **Depends on:** T1, T2, T5.
 
 **Implementation notes:** `findLastSellerMessageTime` is a top-1 read over the existing `(companyId, chatId, sentAt, id)` index, which decides what a null `sentAt` means and excludes only the ids of recent replies; the AI, the search of mentioned products and the sender run outside any transaction; the minute job wakes and republishes with one statement per company, in bounded batches.
+
+### T7. Small fixes left by the reviews
+
+**Scope:** each item with a unit test that fails before the fix, except where it says otherwise.
+1. `check-draft`: an apostrophe counts as a word edge, so «I'm» counts as size M and a missing size passes.
+2. `draftText`: collapse spaces and line breaks.
+3. List pick in the reader facts: «el 2» can keep 2 units when the quotes are cut oddly.
+4. Web setting (`app/routes/automatic-replies.tsx`): the pause is copied once from the loader, so saving can revert a pause changed elsewhere. Use the typed value or, without one, the stored one, as mobile does.
+5. Mobile setting (`reply-settings-api.ts`): saving with an expired session blames the connection and does not go to sign in.
+6. `reply-texts.ts`: «Polo u Hoodie» must be «Polo o Hoodie».
+7. `plan-reply-problems.test.ts`, "a waiting unit of the same product...": assert that the size is asked and «Roja» is denied (test only).
+8. Reported by a review and not reproduced; reproduce each with a test first, fix it if real and say so if not: `run-reading.ts`, the `unread` fallback leaves out `said`; `reply-reads.ts`, one stored reply with invalid content makes the read fail for every chat in the request; `load-reading-context.ts`, a sent reply could appear twice in the reader context; `build-reply-reading.ts`, a lower price may be missed on an unresolved variant change; mobile `chat-labels.ts` and `conversation-row.tsx`, the preview may show a reply that was not sent as sent, or the time of an older message.
+**Out of scope:** everything T6 owns; new behavior; how the list tells that a reply was not sent (a question for the founder).
+**Acceptance criteria:** with the setting off, the reader request stays identical to today's.
+**Review:** own.
+**Depends on:** T1 to T5.
 
 ### Final verification
 

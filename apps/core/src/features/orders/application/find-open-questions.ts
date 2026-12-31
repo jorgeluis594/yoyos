@@ -2,16 +2,26 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatPendingId, ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
+import { recognizedPendings, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { ProductId } from "@core/src/features/products/domain/product";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import { namedOrderIds, openQuestionsOf, type OrderQuestionFacts } from "@core/src/features/orders/domain/open-questions";
+import { namedOrderIds, namedPendingIds, openQuestionsOf, type OrderQuestionFacts } from "@core/src/features/orders/domain/open-questions";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 export type FindOpenQuestionsError = Failure | Readonly<{ code: "INVALID_INPUT"; message: string }>;
 
 export type StoredOutcome = Readonly<{ messageId: ChatMessageId; outcomes: ChatMessageOutcomes; readAt: Date }>;
 export type ChatQuestionState = Readonly<{ pendingIds: readonly ChatPendingId[]; lastRequestAt: Date | null }>;
+
+/** The pendings and product names are read only when a chat has a pending Yoyos asked, to tell which question is about it. */
+export type AskedByYoyosReads = Readonly<{
+  find: FindAskedByYoyos;
+  findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, Failure>>;
+  findProductNames: (ids: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, Readonly<{ name: string }>>, Failure>>;
+}>;
 
 export type FindOpenQuestionsDependencies = Readonly<{
   /** The outcomes of the company's messages among these ids; others are absent. */
@@ -25,13 +35,17 @@ export type FindOpenQuestionsDependencies = Readonly<{
   findUnrecognizedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
   /** The messages among these with a seller's choice that is not undone. */
   findResolvedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
+  /** Absent for a client that does not show what Yoyos asked. */
+  askedByYoyos?: AskedByYoyosReads;
 }>;
 
-export type MessageQuestions = Readonly<{ messageId: ChatMessageId; questions: readonly SuggestedQuestion[] }>;
+export type MessageQuestions = Readonly<{ messageId: ChatMessageId; questions: readonly SuggestedQuestion[];
+  /** The positions of the questions Yoyos already asked. */
+  asked?: readonly number[] }>;
 
 const maxMessages = 100;
 
-/** The open suggested questions of the messages a chat view shows: six batched reads by key, and only messages that have some are returned. */
+/** The open suggested questions of the messages a chat view shows: batched reads by key, and only messages that have some are returned. */
 export async function findOpenQuestions(messageIds: readonly ChatMessageId[], deps: FindOpenQuestionsDependencies): Promise<Result<readonly MessageQuestions[], FindOpenQuestionsError>> {
   if (messageIds.length < 1 || messageIds.length > maxMessages) return err({ code: "INVALID_INPUT", message: "Between 1 and 100 message ids are required" });
   const outcomes = await deps.findOutcomes(messageIds);
@@ -52,6 +66,9 @@ export async function findOpenQuestions(messageIds: readonly ChatMessageId[], de
   const orders = orderIds.length > 0 ? await deps.findOrderQuestionFacts(orderIds) : ok(new Map<OrderId, OrderQuestionFacts>());
   if (!orders.success) return orders;
 
+  const asked = await askedProducts(chatIds, deps.askedByYoyos);
+  if (!asked.success) return asked;
+
   const result: MessageQuestions[] = [];
   for (const stored of withQuestions) {
     const chatId = chats.data.get(stored.messageId);
@@ -65,7 +82,36 @@ export async function findOpenQuestions(messageIds: readonly ChatMessageId[], de
       unrecognizedAlive: unrecognized.data.has(stored.messageId),
       resolved: resolved.data.has(stored.messageId),
     });
-    if (questions.length > 0) result.push({ messageId: stored.messageId, questions });
+    if (questions.length === 0) continue;
+    const pending = asked.data.get(chatId);
+    const positions = pending && namedPendingIds(stored.outcomes).includes(pending.id)
+      ? questions.flatMap((question, position) => (questions.length === 1 && namedPendingIds(stored.outcomes).length === 1) || isAbout(question, pending.products) ? [position] : []) : [];
+    result.push({ messageId: stored.messageId, questions, ...positions.length > 0 ? { asked: positions } : {} });
   }
   return ok(result);
+}
+
+type AskedPending = Readonly<{ id: ChatPendingId; products: readonly string[] }>;
+
+/** Per chat, the pending Yoyos asked with the names of its products: a stored question names products, not pendings. */
+async function askedProducts(chatIds: readonly ChatId[], reads: AskedByYoyosReads | undefined): Promise<Result<ReadonlyMap<ChatId, AskedPending>, Failure>> {
+  const result = new Map<ChatId, AskedPending>();
+  if (!reads) return ok(result);
+  const asked = await reads.find(chatIds);
+  if (!asked.success) return asked;
+  for (const [chatId, pendingId] of asked.data) {
+    const pendings = await reads.findChatPendings(chatId);
+    if (!pendings.success) return pendings;
+    const subject = recognizedPendings(pendings.data.pendings).find((pending) => pending.id === pendingId)?.subject;
+    if (!subject) continue;
+    const names = await reads.findProductNames(subject.kind === "variant" ? [subject.productId] : subject.candidates);
+    if (!names.success) return names;
+    result.set(chatId, { id: pendingId, products: [...names.data.values()].map((product) => product.name) });
+  }
+  return ok(result);
+}
+
+function isAbout(question: SuggestedQuestion, products: readonly string[]): boolean {
+  if ("product" in question) return products.length === 1 && question.product === products[0];
+  return "products" in question && products.length > 1 && products.every((name) => question.products.includes(name));
 }

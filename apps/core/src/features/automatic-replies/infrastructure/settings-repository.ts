@@ -4,7 +4,7 @@ import type { CompanyId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { prisma } from "@core/src/shared/infrastructure/persistance";
-import { parsePauseMinutes, type ReplySettings } from "@core/src/features/automatic-replies/domain/reply-settings";
+import { parsePauseMinutes, type PauseMinutes, type ReplySettings } from "@core/src/features/automatic-replies/domain/reply-settings";
 
 type SettingsReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -22,3 +22,26 @@ export async function findReplySettings(companyId: CompanyId): Promise<Result<Re
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to load reply settings" });
   }
 }
+
+/** A failed write, logged without what was written. Needs the company context. */
+async function write(event: string, companyId: CompanyId, statement: () => Promise<unknown>): Promise<Result<null, SettingsReadError>> {
+  try {
+    await statement();
+    return ok(null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event, companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, event);
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save reply settings" });
+  }
+}
+
+/** Null switches off. The pause keeps what it had. */
+export const saveReplySwitch = (companyId: CompanyId, switchedOnAt: Date | null) => write("unable_to_save_reply_switch", companyId,
+  () => prisma.automaticReplySettings.upsert({ where: { companyId }, create: { companyId, switchedOnAt }, update: { switchedOnAt } }));
+
+export const saveReplyPause = (companyId: CompanyId, pauseMinutes: PauseMinutes) => write("unable_to_save_reply_pause", companyId,
+  () => prisma.automaticReplySettings.upsert({ where: { companyId }, create: { companyId, pauseMinutes }, update: { pauseMinutes } }));
+
+/** Makes every unfinished turn of the company due at `at`: only a closed turn has no due time. */
+export const wakeReplyTurns = (companyId: CompanyId, at: Date) => write("unable_to_wake_reply_turns", companyId,
+  () => prisma.replyTurn.updateMany({ where: { companyId, dueAt: { not: null } }, data: { dueAt: at } }));

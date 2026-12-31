@@ -12,6 +12,10 @@ import { branches, saleBranch, saleStockScope, withMainStock } from "@core/src/f
 import type { OrderPlace } from "@shared/contracts/branches";
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
+import { readReplyState } from "@core/src/features/orders/application/read-reply-state";
+import { settleNotice } from "@core/src/features/orders/application/settle-notice";
+import { markLinkChangeNotice } from "@core/src/features/orders/infrastructure/order-repository";
+import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import { removeOrderPersonName } from "@core/src/features/orders/infrastructure/person-name-remover";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
@@ -152,7 +156,7 @@ import { markCorrectedCases } from "@core/src/features/orders/application/mark-c
 import { countScreenshotCases, deleteExpiredScreenshotCases as deleteCompanyExpiredScreenshotCases, insertScreenshotCase, listCompaniesWithExpiredScreenshotCases, recordCorrectedProduct, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
 import { readScreenshotCaseSettings } from "@core/src/features/orders/infrastructure/screenshot-case-env";
 import { findRecentPhotoProducts } from "@core/src/features/orders/infrastructure/recent-photo-products";
-import { claimNotice, releaseNotice } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
+import { claimNotice, findNoticeState, releaseNotice, saveNoticeDecision } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
 import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-notice";
 import { describeChatMessageNotice as describeNotice, type NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
 import { findSellerNoticeTarget } from "@core/src/features/orders/application/find-seller-notice-target";
@@ -175,6 +179,7 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 const readOrderStock = orderStockReader(findVariantStock);
 
@@ -1022,9 +1027,9 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
 }
 
 /** The review of an order, read from one snapshot. The web loader, the review route and the answer of an undo all call it. */
-function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess) {
+function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
   return loadOrderReview(input, access, { inSnapshot: withinReadSnapshot, findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); }, findOrderChanges, findChatPendings, findLatestChatOrder, findTraceQuotes,
-    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
 /** The photos of an order's lines, a seller read as the detail's. */
@@ -1113,11 +1118,11 @@ async function findOfferedPendingProducts(orderId: OrderId | null, productIds: r
   return err({ code: found.error.code === "INVALID_STORED_DATA" ? "INVALID_STORED_DATA" as const : "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message });
 }
 
-function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess) {
+function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
   return loadChatPendings(messageIds, access, { inSnapshot: withinReadSnapshot, findMessageChats, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings,
     findChatOrdersOpenedSince, findResolutions: findResolutionsOfMessages, findUnverdictedChanges, findResolutionChanges, findLaterChanges, findSellableVariants: findMainSellableVariants,
     findOrderNumbers, findMessageTimes, findOfferedProducts: findOfferedPendingProducts, findProductNames: findProductNoticeNames, findOutcome, findBuyerLanguage,
-    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
 async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess) {
@@ -1163,8 +1168,8 @@ export const orders = {
   describeChatMessageNotice: (claim: ClaimedNotice, locale: NoticeLocale) => describeNotice(claim, locale, {
     companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, render: renderSellerNotice }),
   releaseChatMessageNotice: (messageId: ChatMessageId) => releaseNotice(messageId),
-  findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findOutcome, orderExists }),
-  findOpenQuestions: (messageIds: readonly ChatMessageId[]) => findOpenQuestions(messageIds, { findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
+  findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists }),
+  findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
   findChatOrders: (messageIds: readonly ChatMessageId[]) => findChatOrders(messageIds, { findMessageChats, findOrderMarks, findOrderInProgress }),
   confirmCheckoutDelivery: async (input: ConfirmCheckoutDeliveryInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();
@@ -1617,3 +1622,34 @@ export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {
 }
 
 export { findOrderReferences } from "@core/src/features/orders/infrastructure/order-references";
+
+/** What a reply can be about, for `automatic-replies`: inside the company's tenant context. */
+export function readConfiguredReplyState(chatId: ChatId, messageIds: readonly ChatMessageId[]) {
+  const companyId = getCompanyId() as CompanyId;
+  return readReplyState(chatId, messageIds, {
+    findOutcomes: async (ids) => {
+      const found = await findOutcomes(ids);
+      return found.success ? ok(new Map(found.data.map((stored) => [stored.messageId, stored.outcomes]))) : found;
+    },
+    findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings, findChatOrdersOpenedSince, findProductIdsOfVariants,
+    findProducts: (ids) => products.findProductsForReading(ids), findVariantStock,
+    findWarehouse: async (orderId) => {
+      if (!orderId) return withMainStock(async ({ scope }) => ok(scope[0]!));
+      const place = await findOrderPlaces([orderId]);
+      if (!place.success) return place;
+      return place.data[0] ? ok(place.data[0].stockWarehouseId) : err({ code: "INVALID_STORED_DATA" as const, message: "The order has no warehouse" });
+    },
+    findLink: async (orderId) => {
+      const url = await checkoutUrl(companyId, orderId);
+      if (url.success) return url;
+      return url.error.code === "SUBDOMAIN_REQUIRED" ? ok(null) : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: url.error.message });
+    },
+    findCountryLanguage: () => findBuyerLanguage(companyId),
+    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs,
+  });
+}
+
+/** Writes the notice a message with a turn deserves; inside the caller's transaction, with the chat's contact locked. */
+export function settleConfiguredNotice(messageId: ChatMessageId, decision: NoticeDecision) {
+  return settleNotice(messageId, decision, { findNoticeState, findLinkNoticeArming, saveNoticeDecision, markLinkChangeNotice });
+}

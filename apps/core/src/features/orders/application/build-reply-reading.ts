@@ -97,6 +97,11 @@ function pricedOf(input: BuildReplyReadingInput, evidence: ReadEvidence, ref: st
     case "advance_pending": return ofPending(action.request.pendingId, Object.fromEntries(action.request.values.map(({ name, value }) => [name, value])), action.request.productId);
     case "draft_pending": return { productIds: action.draft.subject.kind === "variant" ? [action.draft.subject.productId] : action.draft.subject.candidates, known: action.draft.known, quantity: action.draft.quantity };
     default: {
+      // A change to a variant that does not exist is reported: the price is about the line that stays.
+      if (action?.kind === "report" && action.outcome.kind === "variant_not_available") {
+        const { productId } = action.outcome;
+        return { productIds: [productId], known: baseOf(input, evidence, ref, productId), quantity: null };
+      }
       const resolution = evidence.resolutions.find(({ request }) => request === ref);
       return resolution?.kind === "chosen" ? { productIds: [resolution.productId], known: values(), quantity: null } : null;
     }
