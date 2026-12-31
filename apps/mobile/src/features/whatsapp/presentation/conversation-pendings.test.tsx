@@ -45,7 +45,7 @@ const mockRuntime = {
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jest.fn(), canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => ({ chatId: "123456@lid" }), useIsFocused: () => true }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: () => undefined }));
-jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => true }));
+jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => true, useFeature: () => false }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: { searchPickerCatalog: (...args: unknown[]) => mockPicker(...args) } }));
 jest.mock("@mobile/features/orders/ui-composition", () => ({ meanwhileText: () => "", OrderReviewModal: () => null }));
 jest.mock("@mobile/shared/infrastructure/is-online", () => ({ isOnline: () => mockOnline() }));

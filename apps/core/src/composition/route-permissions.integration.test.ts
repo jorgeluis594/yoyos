@@ -33,7 +33,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "sale_documents.issue": ["POST /api/in-store-sales/:orderId/voucher"],
   "customers.manage": ["POST /api/customers/search", "POST /api/customers/conflicts"],
   "chats.attend": [
-    "POST /api/messages", "POST /api/messages/questions", "POST /api/messages/orders", "POST /api/messages/pendings", "POST /api/messages/:messageId/pendings/:pendingId/ask", "POST /api/contacts/names", "PUT /api/push-devices/current",
+    "POST /api/messages", "POST /api/messages/questions", "POST /api/messages/orders", "POST /api/messages/pendings", "POST /api/messages/replies", "POST /api/messages/:messageId/pendings/:pendingId/ask", "POST /api/contacts/names", "PUT /api/push-devices/current",
     "GET /api/seller-notices/:messageId", "PUT /api/whatsapp-link/qr",
   ],
   "products.view": [

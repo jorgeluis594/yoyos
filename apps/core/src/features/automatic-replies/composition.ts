@@ -12,8 +12,11 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { automaticRepliesFeature, findFeatureSwitchedOnAt } from "@core/src/features/business-features/composition";
 import { hasMessageBetween } from "@core/src/features/chats/composition";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import { findChatReplies } from "@core/src/features/automatic-replies/application/find-chat-replies";
 import { openReplyReading } from "@core/src/features/automatic-replies/application/open-reply-reading";
 import "@core/src/features/automatic-replies/application/events";
+import { findReplies } from "@core/src/features/automatic-replies/infrastructure/reply-reads";
 import { findSentReplies } from "@core/src/features/automatic-replies/infrastructure/sent-reply-repository";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
 import type { ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
@@ -70,3 +73,8 @@ export function createReplySettings(sender: Pick<ReplySender, "connectionState">
 export type ReplySettingsOperations = ReturnType<typeof createReplySettings>;
 
 export const replySettings: ReplySettingsOperations = createReplySettings(notConnectedReplySender);
+
+export { findAskedByYoyos } from "@core/src/features/automatic-replies/infrastructure/reply-reads";
+export const automaticReplies = {
+  findChatReplies: (messageIds: readonly ChatMessageId[]) => findChatReplies(messageIds, { findReplies }),
+};

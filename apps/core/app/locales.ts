@@ -586,7 +586,7 @@ const es = {
       not_clear: "No quedó claro qué producto: {{product}} ×{{quantity}}.", not_clear_unnamed: "No quedó claro qué producto agregar ×{{quantity}}.",
       variant_not_available: "Variante no disponible: {{product}} ×{{quantity}}.", variant_not_available_unnamed: "Una variante no está disponible ×{{quantity}}.",
       howWeb: "Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.", ask: "Pregúntale al cliente:",
-      copy: "Copiar pregunta", copyAbout: "Copiar pregunta sobre {{product}}", copyUnnamed: "Copiar pregunta", copied: "Pregunta copiada",
+      copy: "Copiar pregunta", copyAbout: "Copiar pregunta sobre {{product}}", copyUnnamed: "Copiar pregunta", copied: "Pregunta copiada", askedByYoyos: "Yoyos ya le preguntó",
     },
     card: {
       reviewFirst: "Revisa el pedido antes de enviar el enlace.", changes_one: "{{count}} cambio con duda", changes_other: "{{count}} cambios con duda",
@@ -1502,7 +1502,7 @@ const pt = {
       not_clear: "Não ficou claro qual produto: {{product}} ×{{quantity}}.", not_clear_unnamed: "Não ficou claro qual produto adicionar ×{{quantity}}.",
       variant_not_available: "Variante indisponível: {{product}} ×{{quantity}}.", variant_not_available_unnamed: "Uma variante está indisponível ×{{quantity}}.",
       howWeb: "Pergunte ao cliente ou adicione em Produtos, depois de fechar esta revisão.", ask: "Pergunte ao cliente:",
-      copy: "Copiar pergunta", copyAbout: "Copiar pergunta sobre {{product}}", copyUnnamed: "Copiar pergunta", copied: "Pergunta copiada",
+      copy: "Copiar pergunta", copyAbout: "Copiar pergunta sobre {{product}}", copyUnnamed: "Copiar pergunta", copied: "Pergunta copiada", askedByYoyos: "O Yoyos já perguntou",
     },
     card: {
       reviewFirst: "Revise o pedido antes de enviar o link.", changes_one: "{{count}} mudança com dúvida", changes_other: "{{count}} mudanças com dúvida",

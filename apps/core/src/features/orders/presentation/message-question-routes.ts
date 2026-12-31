@@ -9,9 +9,14 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { FindOpenQuestionsError, MessageQuestions } from "@core/src/features/orders/application/find-open-questions";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import { suggestedQuestionText } from "@core/src/features/orders/presentation/suggested-question-texts";
+import { readsAutomaticReplies } from "@core/src/shared/presentation/reads-automatic-replies";
+import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 export type MessageQuestionRoutesDependencies = Readonly<{
-  findOpenQuestions: (messageIds: readonly ChatMessageId[]) => Promise<Result<readonly MessageQuestions[], FindOpenQuestionsError>>;
+  findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => Promise<Result<readonly MessageQuestions[], FindOpenQuestionsError>>;
+  /** Passed on only for a client that sends `x-automatic-replies: 1`. */
+  findAskedByYoyos?: FindAskedByYoyos;
 }>;
 
 /** The product name(s) a question asks about, joined with commas; empty when it names none. */
@@ -36,16 +41,17 @@ export function createMessageQuestionRoutes(deps: MessageQuestionRoutesDependenc
   router.post("/questions", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const input = openQuestionsRequestSchema.safeParse(request.body);
     if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid message ids");
-    const found = await deps.findOpenQuestions([...new Set(input.data.messageIds)] as ChatMessageId[]);
+    const found = await deps.findOpenQuestions([...new Set(input.data.messageIds)] as ChatMessageId[], readsAutomaticReplies(request) ? deps.findAskedByYoyos : undefined);
     if (!found.success) {
       if (found.error.code === "INVALID_INPUT") return apiError(response, 400, "INVALID_INPUT", "Invalid message ids");
       return apiError(response, 503, "SERVICE_UNAVAILABLE", "Open questions unavailable");
     }
     const body = openQuestionsResponseSchema.safeParse({
       version: 1,
-      messages: found.data.map(({ messageId, questions }) => ({
+      messages: found.data.map(({ messageId, questions, asked }) => ({
         messageId,
-        points: questions.map((question, index) => ({ id: questionPointId(messageId, index), text: suggestedQuestionText(question), about: questionAbout(question) })),
+        points: questions.map((question, index) => ({ id: questionPointId(messageId, index), text: suggestedQuestionText(question), about: questionAbout(question),
+          ...asked?.includes(index) ? { askedByYoyos: true } : {} })),
       })),
     });
     if (!body.success) {
@@ -57,4 +63,4 @@ export function createMessageQuestionRoutes(deps: MessageQuestionRoutesDependenc
   return router;
 }
 
-export const messageQuestionRoutes = createMessageQuestionRoutes({ findOpenQuestions: orders.findOpenQuestions });
+export const messageQuestionRoutes = createMessageQuestionRoutes({ findOpenQuestions: orders.findOpenQuestions, findAskedByYoyos });

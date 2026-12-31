@@ -20,6 +20,8 @@ import { createContactNamesApi } from "@mobile/features/whatsapp/infrastructure/
 import { loadChatOrders } from "@mobile/features/whatsapp/application/load-chat-orders";
 import { refreshContactNames } from "@mobile/features/whatsapp/application/refresh-contact-names";
 import { createMessageQuestionsApi } from "@mobile/features/whatsapp/infrastructure/message-questions-api";
+import { createChatRepliesApi } from "@mobile/features/whatsapp/infrastructure/chat-replies-api";
+import { loadChatReplies } from "@mobile/features/whatsapp/application/load-chat-replies";
 import { createLinkQrApi } from "@mobile/features/whatsapp/infrastructure/link-qr-api";
 import { shareLinkQrChanges } from "@mobile/features/whatsapp/application/share-link-qr";
 import { createSqliteLinkStore } from "@mobile/features/whatsapp/infrastructure/sqlite-link-store";
@@ -89,6 +91,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     questions: createMessageQuestionsApi(deps.request),
     loadChatOrders: loadChatOrders({ api: createChatOrdersApi(deps.request), debug: deps.debug }),
     loadChatPendings: loadChatPendings({ api: pendingsApi, debug: deps.debug }),
+    loadChatReplies: loadChatReplies({ api: createChatRepliesApi(deps.request), debug: deps.debug }),
     resolvePending: resolvePending({ api: pendingsApi, repeat: repeatWhileInDoubt, afterFailure: afterFailedWrite }),
     refreshContactNames: refreshContactNames({ api: createContactNamesApi(deps.request), store, session, now: deps.now, debug: deps.debug }),
     links,
