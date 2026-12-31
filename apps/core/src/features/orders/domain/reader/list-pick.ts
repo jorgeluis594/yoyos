@@ -40,20 +40,21 @@ const overlap = (one: Span, other: Span) => one.from < other.to && other.from < 
 const inside = (one: Span, other: Span) => one.from >= other.from && one.to <= other.to;
 
 /**
- * The number that picks the line is not a quantity of units: when its words touch the ones that pick, it is one only if the request also says
- * them apart. Positions are those of the message, so it does not matter where the model cut the quotes.
+ * The number that picks the line is not a quantity of units: when its words touch the ones that pick, it is one only if the same request also
+ * says them apart from that pick. Positions are those of the message, so it does not matter where the model cut the quotes.
  */
 function quantityWithoutPick(request: ExtractedRequest, pick: ListPick): ExtractedRequest["quantity"] {
   const { quantity } = request;
   if (quantity?.value !== pick.position) return quantity;
   const words = messageWords(pick.message);
-  const picked = spansOf(words, pick.picking)[0]!;
+  const picks = spansOf(words, pick.picking);
+  // Each place of the request with the pick inside it: the same words may be said elsewhere about something else.
+  const paired = spansOf(words, pick.words).flatMap((of) => picks.filter((picked) => overlap(picked, of)).map((picked) => ({ of, picked })));
+  // A request cut inside a word is not found, or may not reach the pick: the whole message stands for it.
+  const pairs = paired.length ? paired : picks.map((picked) => ({ of: { from: 0, to: words.length }, picked }));
   const said = spansOf(words, quantity.quote.text);
-  if (!said.some((span) => overlap(span, picked))) return quantity;
-  const requested = spansOf(words, pick.words);
-  // A request cut inside a word is not found: the whole message stands for it.
-  const within = requested.length ? requested : [{ from: 0, to: words.length }];
-  return said.some((span) => !overlap(span, picked) && within.some((of) => inside(span, of))) ? quantity : null;
+  if (!pairs.some(({ picked }) => said.some((span) => overlap(span, picked)))) return quantity;
+  return pairs.some(({ of, picked }) => said.some((span) => inside(span, of) && !overlap(span, picked))) ? quantity : null;
 }
 
 /** The picked request aims at the list's pending, named by the buyer's words. */
