@@ -21,13 +21,15 @@ function imageMessage(n: number, coreImageId: string | null = null, direction: "
   return { ...message(n), direction, coreImageId, content: { type: "image", caption: null, mimeType: "image/jpeg", size: 5, reference: "wa-image:v1:secret" as ImageDownloadReference } };
 }
 
+const photoReady = (m: StoredMessage) => m.content.type !== "image" || m.coreImageId !== null;
+
 type Download = Awaited<ReturnType<WhatsAppGateway["downloadImage"]>>;
 type Upload = Awaited<ReturnType<SyncWorkerDeps["uploadImage"]>>;
 const uploaded = (id = "00000000-0000-4000-8000-0000000000aa") => ok({ id });
 
 function setup(initial: StoredMessage[], respond: (m: StoredMessage) => ReturnType<MessageApi["register"]> | Awaited<ReturnType<MessageApi["register"]>>,
   media: { download?: () => Download; upload?: () => Upload | Promise<Upload> } = {},
-  options: { historyAllowed?: () => boolean; takenLinks?: () => readonly TakenLink[]; recordTakenLink?: () => ReturnType<SyncWorkerDeps["orderLinks"]["recordTakenLink"]> } = {}) {
+  options: { historyAllowed?: () => boolean; whatsAppConnected?: () => boolean; takenLinks?: () => readonly TakenLink[]; recordTakenLink?: () => ReturnType<SyncWorkerDeps["orderLinks"]["recordTakenLink"]> } = {}) {
   const rows = new Map(initial.map((m) => [m.id, m]));
   const sent: string[] = [];
   const marks: string[] = [];
@@ -36,13 +38,13 @@ function setup(initial: StoredMessage[], respond: (m: StoredMessage) => ReturnTy
   const reads: MessageKind[] = [];
   let currentSession: Session | null = session();
   const store = {
-    nextPending: async (companyId: CompanyId, at: Date, limit: number, kind: MessageKind) => {
+    nextPending: async (companyId: CompanyId, at: Date, limit: number, kind: MessageKind, photosToo: boolean) => {
       reads.push(kind);
       return ok([...rows.values()]
-        .filter((m) => m.companyId === companyId && m.history === (kind === "history") && m.sync.state === "pending" && m.sync.nextAttemptAt <= at).slice(0, limit));
+        .filter((m) => m.companyId === companyId && m.history === (kind === "history") && m.sync.state === "pending" && m.sync.nextAttemptAt <= at && (photosToo || photoReady(m))).slice(0, limit));
     },
-    nextRetryAt: async (companyId: CompanyId, kind: MessageKind) => {
-      const times = [...rows.values()].flatMap((m) => m.companyId === companyId && m.history === (kind === "history") && m.sync.state === "pending" ? [m.sync.nextAttemptAt.getTime()] : []);
+    nextRetryAt: async (companyId: CompanyId, kind: MessageKind, photosToo: boolean) => {
+      const times = [...rows.values()].flatMap((m) => m.companyId === companyId && m.history === (kind === "history") && m.sync.state === "pending" && (photosToo || photoReady(m)) ? [m.sync.nextAttemptAt.getTime()] : []);
       return ok(times.length === 0 ? null : new Date(Math.min(...times)));
     },
     markSynced: async ({ id }: SentCopy, core: CoreMessageId) => { marks.push(`synced:${id}`); const m = rows.get(id)!; rows.set(id, { ...m, sync: { state: "synced", coreMessageId: core, syncedAt: now } }); return ok(undefined); },
@@ -65,6 +67,7 @@ function setup(initial: StoredMessage[], respond: (m: StoredMessage) => ReturnTy
   const worker = createSyncWorker({
     store, api, orderLinks: { recordTakenLink: options.recordTakenLink ?? (async () => ok(undefined)) }, images, uploadImage, session: () => currentSession, now: () => now, random: () => 0.5,
     historyAllowed: options.historyAllowed ?? (() => true),
+    whatsAppConnected: options.whatsAppConnected ?? (() => true),
     schedule: (ms, run) => { const timer = { ms, run, cancelled: false }; timers.push(timer); return () => { timer.cancelled = true; }; },
   });
   return { worker, sent, marks, retries, rows, timers, calls, reads, setSession: (s: Session | null) => { currentSession = s; } };
@@ -77,6 +80,20 @@ test("sends pending messages one at a time in arrival order", async () => {
   const { worker, sent } = setup([message(2), message(1), message(3)].sort((a, b) => a.arrivalSeq - b.arrivalSeq), () => stored());
   await worker.runOnce();
   expect(sent).toEqual([message(1).id, message(2).id, message(3).id]);
+});
+
+test("without WhatsApp a photo waits for the connection without spending attempts, and the rest goes up", async () => {
+  let connected = false;
+  const { worker, sent, retries, timers, calls } = setup([imageMessage(1), message(2), imageMessage(3, "00000000-0000-4000-8000-0000000000bb")], () => stored(), {}, { whatsAppConnected: () => connected });
+  await worker.runOnce();
+  expect(sent).toEqual([message(2).id, message(3).id]);
+  expect(calls).not.toContain("download");
+  expect(retries).toEqual([]);
+  expect(timers).toEqual([]);
+
+  connected = true;
+  await worker.runOnce();
+  expect(sent).toEqual([message(2).id, message(3).id, message(1).id]);
 });
 
 test("marks stored and duplicate responses as synced with the core message id", async () => {
