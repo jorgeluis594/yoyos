@@ -10,7 +10,7 @@ Core keeps, for each company, at most one messaging connection: its number, its 
 web screen ─▶ signup window (provider) ─▶ { code, account, number }
      │                                            │
      └────────── page action ◀────────────────────┘
-                     │ exchange code ▶ read number ▶ subscribe to notices ▶ seal ▶ save
+                     │ exchange code ▶ read number ▶ seal ▶ subscribe to notices ▶ save
                      ▼
               MessagingConnection (one per company; number unique while connected)
                      ▲
@@ -31,7 +31,7 @@ provider ─▶ POST /messaging-channel/notices ─▶ prove signature ▶ keep 
 | One number, one company | Partial unique index on the number while connected. No previous check across companies: it would not close the race |
 | Notices | Handled in the request, without a queue: a few single-row updates, and answering `503` makes Meta retry for days |
 | Notice types subscribed in Meta's app | Only `account_update`. Without subscribing `messages`, `history`, `smb_app_state_sync` and `smb_message_echoes`, Meta sends no buyer's content. The route also ignores any other type unread |
-| Date of a connection | The instant core receives the finished signup, before calling the provider. The provider's notice time is compared with it |
+| Date of a connection | The instant core receives the finished signup, before calling the provider. The provider's notice time is compared with it. Meta does not settle whether a retried notice keeps its first time, so that is a [condition for the first client](#conditions-for-the-first-client) |
 | Disconnecting | Deletes the row and does not call Meta. Meta offers no way to end a coexistence connection; removing the notice subscription late could silence another company that has just connected the number |
 | Access | AES-256-GCM with the existing `token-seal.ts` and its own key `MESSAGING_CONNECTION_TOKEN_KEY`. This version only writes it; no function opens it |
 | Permission | Existing `settings.manage`, which only administrators have |
@@ -85,7 +85,7 @@ export type ConnectMessagingNumberDependencies = Readonly<{
   clock: () => Date;
   newId: () => MessagingConnectionId;
   exchangeCode: (code: string) => Promise<Result<GrantedAccess, MessagingProviderError>>;
-  /** `null` when the account does not hold that number. */
+  /** `null` when the account does not hold that number. An answer without an expected field is an error, never `null`. */
   readNumber: (query: Readonly<{ externalAccountId: string; externalNumberId: string; accessToken: string }>) =>
     Promise<Result<ProviderNumber | null, MessagingProviderError>>;
   subscribeToNotices: (query: Readonly<{ externalAccountId: string; accessToken: string }>) => Promise<Result<null, MessagingProviderError>>;
@@ -101,8 +101,8 @@ export type ConnectMessagingNumberDependencies = Readonly<{
 1. Take `connectedAt = clock()`.
 2. Exchange the code.
 3. Read the number. `null`, or not in use in the business app, is `NUMBER_NOT_ELIGIBLE`.
-4. Subscribe to the account's notices. It goes before saving so that a «Conectado» without notices cannot exist. It is idempotent and has no effect on another company that holds the number.
-5. Seal the access.
+4. Seal the access. It goes before subscribing, so a wrong key leaves nothing more at the provider.
+5. Subscribe to the account's notices. It goes before saving so that a «Conectado» without notices cannot exist. It is idempotent and has no effect on another company that holds the number.
 6. In a transaction, save the connection: insert it, or replace the company's row with a new id.
 7. Return the connected number.
 
@@ -135,9 +135,9 @@ export type CutMessagingConnectionDependencies = Readonly<{
 // Output: Result<Readonly<{ cut: number }>, PersistenceError>
 ```
 
-1. Find the companies connected with that provider account.
-2. For each one, skip it when its feature is off.
-3. Mark the cut: `disconnected`, access deleted, `disconnectedAt = cutAt`.
+1. Find the companies connected with that provider account. With none, log that the cut matched nobody and succeed.
+2. For each one, skip it when its feature is off, and log it.
+3. Mark the cut: `disconnected`, access deleted, `disconnectedAt = cutAt`. When nothing changed because the connection is newer or was already cut, log it.
 4. A persistence failure is returned, so the route asks for a retry; repeating is safe.
 
 ## 6. Domain and typing
@@ -152,9 +152,6 @@ export type MessagingConnectionState =
   | Readonly<{ kind: "not_connected" }>
   | Readonly<{ kind: "connected"; phoneNumber: PhoneNumber; connectedAt: Date }>
   | Readonly<{ kind: "disconnected"; phoneNumber: PhoneNumber; disconnectedAt: Date }>;
-
-/** A cut counts only when it is newer than the connection: a late notice never undoes a newer one. */
-export function cutApplies(connectedAt: Date, cutAt: Date): boolean;
 ```
 
 | Type | Why an existing one does not work |
@@ -165,10 +162,10 @@ export function cutApplies(connectedAt: Date, cutAt: Date): boolean;
 | `MessagingConnectionView` (`Pick` of the stored row without access and external ids) | What the screen read selects; it never carries the access |
 | `GrantedAccess = { accessToken: string; accessExpiresAt: Date \| null }` | The result of the exchange. `null` means it does not expire |
 | `ProviderNumber = { phoneNumber: PhoneNumber; usedInBusinessApp: boolean }` | Neutral reading of the provider's answer |
-| `PhoneNumber` | Brand with `parsePhoneNumber(text): Result<PhoneNumber, …>`: digits with `+`, validated with `internationalPhonePattern` of `@shared/phone`. It is the uniqueness key, so spaces and hyphens must not create two numbers |
+| `PhoneNumber` | Brand with `parsePhoneNumber(text): Result<PhoneNumber, …>`, which accepts only `+` and digits, validated with `internationalPhonePattern` of `@shared/phone`. It is the uniqueness key, so there is one written form. The adapter brings the provider's forms to it ([section 12](#12-code-organization)) |
 | `MessagingProviderError` | Codes `PROVIDER_UNCONFIGURED`, `PROVIDER_UNAVAILABLE`, `PROVIDER_REJECTED`, `PROVIDER_INVALID_RESPONSE`, with an opaque `providerErrorCode` for the log only |
 
-`cutApplies` is the rule and its unit tests; `markCut` applies the same comparison in its `WHERE`, so a connection saved between the read and the write is not cut.
+The rule «a cut counts only when it is newer than the connection» lives in one place, the condition of `markCut`: checked in the same statement that writes, it cannot cut a connection saved in between. It has no copy in the domain and is tested against the database.
 
 `presentation/connection-json.ts` holds the page's schemas (Zod): the loader's connection (`unreadable`, `not_connected`, `connected`, `disconnected`, dates as ISO text), the action's input and its answer:
 
@@ -240,7 +237,8 @@ The account is `value.waba_info.waba_id` for the `PARTNER_*` events, where `entr
 | --- | --- | --- |
 | Core is down or the database fails while a cut arrives | Meta retries; WhatsApp's documentation says up to 7 days | «Desconectado» appears later, with the date of the cut |
 | The cut arrives twice, or as two different events | The second finds the row disconnected | One cut, first date |
-| An old cut arrives after connecting again | Older than `connectedAt` | None |
+| An old cut arrives late, or again, after connecting again, with its first time | Older than `connectedAt` | None |
+| The same, but Meta stamped the retry with the time of sending | Newer than `connectedAt`: it cuts the live connection and deletes its access | A false «Desconectado». Connecting again unlinks the QR, and orders are lost until it is scanned. Core cannot tell it from a real cut: no cut event carries another usable time. Rare (Meta must be retrying and the business connect again within those days), and accepted only under the [condition for the first client](#conditions-for-the-first-client) |
 | A cut happens in the seconds between finishing the window and saving | No connected row, or an older time | A false «Conectado», with the product's manual correction. Accepted: the seller would have to remove it right then |
 | The feature is off | Not applied | The product's false «Conectado» |
 
@@ -256,7 +254,7 @@ The account is `value.waba_info.waba_id` for the `PARTNER_*` events, where `entr
 | Two companies connect the same number | The index makes the second wait and refuses it |
 | A company connects a number while its holder is being cut | If the cut commits first, it connects; if not, it is refused and trying again works |
 | Two tabs of one company connect | The last one wins; one row |
-| A cut against a new connection of the same company | The new one has another id and a later date, so it is not cut |
+| A cut against a new connection of the same company | The new one has another id and a later date, so it is not cut, within the limit of the notice's time in [section 9](#9-events-and-cross-feature-integration) |
 | Disconnect against a cut | One of them finds no connected row and changes nothing |
 
 No additional lock is used. A person who repeats the action repeats Meta's window with a new code, so no idempotency key is needed.
@@ -293,8 +291,19 @@ src/features/messaging-connection/
 | Operation | Call |
 | --- | --- |
 | `exchangeCode` | `GET /oauth/access_token` with the app id, the secret and the code. `expires_in` missing or `0` is «does not expire» |
-| `readNumber` | `GET /{account}/phone_numbers?fields=id,display_phone_number,is_on_biz_app,platform_type`, looking for the number id. Reading it through the account proves it belongs to it |
+| `readNumber`, 1 | `GET /{number}?fields=display_phone_number,is_on_biz_app`: the number and whether the app uses it. It is the only call for which Meta documents `is_on_biz_app` |
+| `readNumber`, 2 | `GET /{account}/phone_numbers?fields=id&limit=100`: only whether the account holds that number id. It asks for the next pages with `paging.cursors.after`, stops on finding it, and reads 10 pages at most |
 | `subscribeToNotices` | `POST /{account}/subscribed_apps` |
+
+| Answer to `readNumber` | Result |
+| --- | --- |
+| `is_on_biz_app` is `false` | `usedInBusinessApp: false`, so `NUMBER_NOT_ELIGIBLE` |
+| The last page is reached without the number | `null`, so `NUMBER_NOT_ELIGIBLE` |
+| A field is missing or has another type, the number is not readable, or there are more than 10 pages | `PROVIDER_INVALID_RESPONSE`, logged as an error. A wrong assumption about Meta must not look like a number that is not eligible |
+
+**Form of the number.** Meta says `display_phone_number` is in international format, and its examples write it both `15555555555` and `+1 631-555-5555`. `meta-mapping.ts` accepts an optional `+` and digits with spaces, hyphens, dots or parentheses; it keeps the digits, puts the `+` and calls `parsePhoneNumber`. Any other character is not readable. So `51900000100`, `+51 900 000 100` and `+51 900-000-100` are all `+51900000100`.
+
+The fake server answers as Meta documents and not as the adapter would like: one number without `+` and with `is_on_biz_app`, the list without `is_on_biz_app` and in pages.
 
 The number is not registered: Meta says to skip it for numbers of the app.
 
@@ -311,6 +320,7 @@ export type SignupWindow = Readonly<{ prepare: () => void; open: () => Promise<S
 
 - `prepare` loads Meta's script when the screen shows a connect button, so pressing opens the window within the same gesture and the browser does not block it. The script is loaded on no other page, with `autoLogAppEvents: false`.
 - The result is the callback of `FB.login` (the code) plus the window message `WA_EMBEDDED_SIGNUP` (the account and the number). Meta does not document their order, so the adapter waits for both, at most 3 s after the callback.
+- The fields are those of v5: the account is the only element of `data.messaging_account_ids`, a list, and the number is `data.phone_number_id`, one text. `waba_id` belongs to older versions and is not read. A message without a number, or with none or several accounts, is not usable. Both `FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING` and `FINISH` count as finished; whether the app uses the number is decided by core.
 - Messages are accepted only from an `https` origin whose host is `facebook.com` or ends in `.facebook.com`. `endsWith("facebook.com")`, as in Meta's sample, would accept another domain.
 
 | What arrives | Outcome |
@@ -334,7 +344,8 @@ The blocked window is detected by observing the result of `window.open` during t
 | `not_opened` | «No pudimos abrir la ventana de Meta…» |
 | `number_taken` | «Este número ya está conectado en otro negocio de Yoyos.» |
 | `incomplete`, `failed` | «No pudimos conectar tu WhatsApp…» |
-| `cancelled` | None |
+| `cancelled`, or **Mantener conectado** in the dialog | None |
+| Disconnect `failed` | «No pudimos desconectar WhatsApp. Inténtalo otra vez.» It stays «Conectado» |
 
 The number is written with `spacedPhone`. The dates are written with `salesTimeZone`, day, short month without a dot and year. Texts live in `app/locales.ts` under `messagingConnection`, in Spanish and Portuguese.
 
@@ -343,7 +354,7 @@ The number is written with `spacedPhone`. The dates are written with `salesTimeZ
 | File | Change |
 | --- | --- |
 | `prisma/schema.prisma` | Model and relation in `Company` |
-| `src/features/business-features/domain/feature.ts`, `composition.ts` | The feature |
+| `src/features/business-features/domain/feature.ts`, `composition.ts`, `presentation/features-command.test.ts` | The feature; the test compares the exact list |
 | `src/features/account-deletion/infrastructure/company-tables.ts`, `tests/support/company-data-seed.ts` | The table |
 | `src/app.ts` | Mounts the notice route |
 | `app/routes.ts`, `app/routes/private-layout.tsx`, `app/locales.ts` | Page, menu entry with the feature and `settings.manage`, texts |
@@ -368,11 +379,12 @@ An empty value counts as missing and leaves the feature unconfigured without sto
 | --- | --- | --- | --- |
 | `messaging_connection_connected` | info | `connectMessagingNumber`, after commit | `["companyId","userId","connectionId","accessExpires","durationMs"]` |
 | `messaging_connection_rejected` | info | `connectMessagingNumber` | `["companyId","userId","reason"]`, reason `number_taken` or `number_not_eligible` |
-| `messaging_connection_connect_failed` | error | `connectMessagingNumber` | `["companyId","userId","stage","errorCode","providerErrorCode","durationMs"]`, stage `exchange`, `number`, `subscribe`, `seal` or `persist` |
+| `messaging_connection_connect_failed` | error | `connectMessagingNumber` | `["companyId","userId","stage","errorCode","providerErrorCode","durationMs"]`, stage `exchange`, `number`, `seal`, `subscribe` or `persist` |
 | `messaging_connection_read_failed` | error | `readMessagingConnection` | `["companyId","userId","errorCode"]` |
 | `messaging_connection_disconnected` | info | `disconnectMessagingNumber`, after commit | `["companyId","userId","connectionId"]` |
 | `messaging_connection_disconnect_failed` | error | `disconnectMessagingNumber` | `["companyId","userId","errorCode"]` |
 | `messaging_connection_cut` | info | `cutMessagingConnection`, after commit | `["companyId","connectionId"]` |
+| `messaging_connection_cut_skipped` | info | `cutMessagingConnection` | `["companyId","connectionId","reason"]`, reason `no_connection` (without ids), `feature_off` or `not_newer`. A run of `no_connection` while businesses see «Conectado» reveals a wrong reading of the account |
 | `messaging_connection_cut_failed` | error | `cutMessagingConnection` | `["companyId","connectionId","stage","errorCode"]`, without company when finding the holders fails |
 | `messaging_notice_refused` | warn | Notice route | `["reason"]`, reason `unsigned`, `wrong_signature` or `unconfigured` |
 | `messaging_notice_invalid` | error | Notice route | `["invalidCount"]` |
@@ -383,14 +395,16 @@ Never logged: the access, the code, the app secret, the verification token, the 
 
 **Unit**
 
-- `test("a cut newer than the connection applies and an older or simultaneous one does not")`
-- `test("a number written with spaces and hyphens and the same one without them are one number")`
-- `test("connects the number with the access sealed after subscribing to its notices")`
+- `test("the provider's number with or without plus sign, spaces and hyphens is one number")`
+- `test("a number with letters is refused as an unreadable answer")`
+- `test("connects the number and saves its access sealed")`
 - `test("keeps the previous state when the provider fails at any step before saving")`
+- `test("does not subscribe to notices when the access cannot be sealed")`
 - `test("refuses a number that is not in the account or is not used in the business app")`
 - `test("says the number is taken when another company holds it")`
 - `test("a failed read is never reported as not connected")`
-- `test("a cut skips a company whose feature is off")`
+- `test("a cut skips a company whose feature is off and says so in the log")`
+- `test("a cut of an account nobody has connected succeeds and is logged")`
 - `test("a cut that cannot be saved is reported as a failure so it is retried")`
 - `test("logs of a failed connection carry neither the code nor the access")`
 - `test("maps each account notice to a cut or to nothing")` (table of [section 9](#9-events-and-cross-feature-integration))
@@ -399,6 +413,7 @@ Never logged: the access, the code, the app secret, the verification token, the 
 - `test("a readable cut is kept when another notice of the same delivery is not readable")`
 - `test("reads the Meta variables, treats empty ones as missing and refuses a malformed one")`
 - `test("finishes with the code and the message in either order")`
+- `test("takes the account and the number from the message of the current version and treats several accounts or no number as incomplete")`
 - `test("closing the window is a cancellation and finishing without a code is incomplete")`
 - `test("ignores a signup message from an origin that only ends like Meta's")`
 - `test("says the window did not open when the script fails or the browser blocks it, and loads it again on the next press")`
@@ -406,6 +421,8 @@ Never logged: the access, the code, the app secret, the verification token, the 
 - `test("a connection that could not be read offers to retry and never to connect")`
 - `test("the button says it is connecting and cannot be pressed twice")`
 - `test("hides the failure when the state read afterwards is connected")`
+- `test("a failed disconnection says so and keeps the number connected")`
+- `test("keeping it connected closes the dialog and changes nothing")`
 - `test("keeps the number and date of the cut when connecting again fails")`
 - `test("focus goes to the button of the new state, or back to the one pressed after a failure or a cancellation")`
 
@@ -417,10 +434,12 @@ Never logged: the access, the code, the app secret, the verification token, the 
 - `test("a failed attempt against a held number changes neither company")`
 - `test("a cut deletes the access and keeps the number and its date")`
 - `test("the second notice of a cut keeps the first date")`
-- `test("a cut older than the connection leaves it connected")`
+- `test("a cut older than the connection or of the same instant leaves it connected")`
 - `test("disconnecting deletes the row, and after a cut leaves the cut as it was")`
 - `test("a company cannot read, cut or delete the connection of another")`
 - `test("the provider adapter exchanges the code, finds the number in its account and subscribes to notices")`
+- `test("the provider adapter finds a number that is on the second page of its account")`
+- `test("the provider adapter reports an unreadable answer, not a refused number, when Meta omits whether the app uses it")`
 - `test("the provider adapter turns a rejection, a time limit and an unreadable answer into their errors")`
 - `test("deleting a business deletes its connection and frees the number")`
 - `test("answers the address check only with the right token")`
@@ -437,7 +456,7 @@ Never logged: the access, the code, the app secret, the verification token, the 
 
 - `test("an administrator connects WhatsApp, sees the number connected and disconnects it")`, with the fake Meta server, and Meta's script replaced through Playwright's `page.route`.
 
-**Pending manual checks**, with Yoyos's number and the production app: the product's [checks](whatsapp-oficial-de-meta-conectar-el-num.md#checks-before-the-first-client) and those of [section 15](#15-limits-and-checks-during-implementation).
+**Pending manual checks**, with Yoyos's number and the production app: the product's [checks](whatsapp-oficial-de-meta-conectar-el-num.md#checks-before-the-first-client) and the [conditions for the first client](#conditions-for-the-first-client).
 
 ## 15. Limits and checks during implementation
 
@@ -449,15 +468,22 @@ Never logged: the access, the code, the app secret, the verification token, the 
 
 **Configuration in Meta's app**, by whoever has it: a Facebook Login for Business configuration of the «WhatsApp Embedded Signup» variation, with `whatsapp_business_management` and `whatsapp_business_messaging` and an access that does not expire (Meta's quick template is of 60 days); `app.yoyos.lat` in the allowed domains and in the redirect addresses; the notice address with its verification token, subscribed only to `account_update`. Meta requires HTTPS, so the real window is not tried on `localhost`.
 
-**To check, because the documentation does not settle it**
+### Conditions for the first client
+
+Meta's documentation does not settle these, and a test against the fake server cannot. They are tried with Yoyos's number and the production app, and **the feature is not switched on for any client until all pass**, together with the product's check 1 and Meta's approval of the permissions.
+
+| Condition | How it is tried | If it fails |
+| --- | --- | --- |
+| **A real number connects** and is stored as `+51…`, complete | Finish the window with Yoyos's number and compare the screen with the phone | The mapping of `readNumber` is corrected; `errorCode` in the log says which part |
+| **A retried notice keeps its first time.** WhatsApp's page says `entry.time` is «when the webhook was triggered» and the general Graph page «when it was sent» | With the notice address of a Meta test app pointing to a capture of our own: remove the connection on the phone, answer `503`, and compare `entry.time` of the first delivery and of the retry. The bodies are not kept | The feature stays off. The founder decides between accepting the limit and a design that asks Meta before cutting |
+| **Connecting again is not followed by a late cut** of the previous permission | After **Volver a conectar**, «Conectado» is still there an hour and a day later | Same as above |
+| **The connection lives with only `account_update` subscribed.** Meta asks for four types and only says that the others would be missed | «Conectado» and the notices still work the next day | Subscribe the four. The route already ignores them unread, but buyers' messages would reach core and be dropped |
+| **The access does not expire** | `accessExpires` is `false` in the log of the connection | Correct the configuration in Meta and connect again |
+
+### To check while implementing
 
 | Check | If the answer is another one |
 | --- | --- |
-| `is_on_biz_app` is returned when listing the account's numbers; it is documented when reading one number | A second call, `GET /{number}?fields=is_on_biz_app,platform_type,display_phone_number`, inside `readNumber` |
-| `entry.time` of a retried notice is the original one. WhatsApp says «when the webhook was triggered» and the general Graph page «when it was sent». Answer `503` once and compare | An old cut retried after connecting again would cut it. **Real risk**: the founder is told before switching the feature on for a client |
-| Connecting again sends no late cut of the previous permission: «Conectado» stays some minutes after **Volver a conectar** | Same as above |
-| Meta keeps the connection when only `account_update` is subscribed; it asks for four types and only says that others would be missed | Subscribe the four. The route already ignores them unread, but buyers' messages would reach core and be dropped |
-| The configuration allows an access that does not expire | The task that uses the access must renew it, and businesses would connect again |
 | Closing or blocking the window calls the callback of `FB.login`, and the window opens in the same press | Adjust `signup-window.ts`; the screen does not change |
 
 ## 16. Implementation plan
@@ -481,8 +507,8 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 
 **Acceptance criteria:**
 
-1. With the fake provider answering +51 900 000 100, connecting Tienda Demo stores one `connected` row whose `access` does not contain the token in clear, and reading returns the number and the date.
-2. If the exchange, the number, the subscription or the save fails, Tienda Demo stays as it was: without a row, or `disconnected` with its number and date.
+1. With the fake provider answering `51900000100`, without `+`, and the number on the second page of its account, connecting Tienda Demo stores one `connected` row whose `access` does not contain the token in clear, and reading returns `+51900000100` and the date. If the answer omits `is_on_biz_app`, it fails with `PROVIDER_INVALID_RESPONSE` and an error log, not as a refused number.
+2. If the exchange, the number, the sealing, the subscription or the save fails, Tienda Demo stays as it was: without a row, or `disconnected` with its number and date.
 3. With the number connected in Tienda Demo, business B gets `NUMBER_TAKEN` and Tienda Demo's row does not change. If both connect at once, exactly one stays connected.
 4. If Tienda Demo is `disconnected`, B connects the number and both rows remain.
 5. Disconnecting leaves no row; repeating it succeeds; over a `disconnected` row it changes nothing.
@@ -492,7 +518,7 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 
 **Tests:** the unit ones of domain, connect, read and variables; the integration ones from «saves one connection per company» to «deleting a business deletes its connection», except the three about cuts.
 
-**Files:** modifies `prisma/schema.prisma`, `src/features/business-features/{domain/feature,composition}.ts`, `src/features/account-deletion/infrastructure/company-tables.ts`, `tests/support/company-data-seed.ts`, `.env.example`, `scripts/run-tests.sh`, `compose.yaml`, `compose.prod.yaml`; creates the migration, `domain/`, `application/` (not the cut), `infrastructure/` (not `notices.ts` or `signup-window.ts`) and `composition.ts`. Pattern: `social-publications/application/complete-social-account-connection.ts`, `infrastructure/social-account-connection-repository.ts`, `infrastructure/tiktok/`, and migration `20261204214946_add_social_account_connections`.
+**Files:** modifies `prisma/schema.prisma`, `src/features/business-features/{domain/feature,composition}.ts` and its `presentation/features-command.test.ts`, `src/features/account-deletion/infrastructure/company-tables.ts`, `tests/support/company-data-seed.ts`, `.env.example`, `scripts/run-tests.sh`, `compose.yaml`, `compose.prod.yaml`; creates the migration, `domain/`, `application/` (not the cut), `infrastructure/` (not `notices.ts` or `signup-window.ts`) and `composition.ts`. Pattern: `social-publications/application/complete-social-account-connection.ts`, `infrastructure/social-account-connection-repository.ts`, `infrastructure/tiktok/`, and migration `20261204214946_add_social_account_connections`.
 
 **Implementation notes:** `find_connected_messaging_accounts` filters by `externalAccountId`, which no index of [section 7](#7-persistence) covers. The same migration creates `CREATE INDEX "MessagingConnection_externalAccountId_connected_idx" ON "MessagingConnection"("externalAccountId") WHERE status = 'connected'`, and the function repeats that condition. It does not start with `companyId` because the search is across companies. It is not unique: two companies can hold numbers of one account.
 
@@ -514,7 +540,7 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 5. `ACCOUNT_RECONNECTED`, a three-day `ACCOUNT_RESTRICTION`, and a buyer's message change no table and answer `200`.
 6. A body with a changed byte, another secret or no signature: `403` and no change.
 7. With the database stopped, `503`; sent again when it is back, the cut applies.
-8. With the feature off, the row does not change and the answer is `200`.
+8. With the feature off, or with no company connected to that account, no row changes, the answer is `200` and the log says why.
 9. The address check returns the challenge only with the right token.
 
 **Tests:** the unit ones about cuts and notices; the integration ones of the cut (three) and from «answers the address check» to «answers 503».
@@ -535,9 +561,10 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 1. With a row cut on 14/01/2027, the screen shows «WhatsApp cortó la conexión el 14 ene 2027» and **Volver a conectar**; closing Meta's window leaves it the same, with the focus on the button.
 2. With Meta's script blocked: «No pudimos abrir la ventana de Meta. Inténtalo otra vez.», and pressing again tries to load it again.
 3. The connection was saved and its answer was lost: the screen reads again and shows «Conectado» without an error.
-4. With the read failing: «No pudimos ver tu conexión con WhatsApp.» and **Reintentar**, without a connect button.
-5. At 360 px the number, the badge, the date and the button are in that order, the number complete and the button full width.
-6. In Portuguese, every text is the one of the product's table.
+4. **Desconectar** with the save failing: «No pudimos desconectar WhatsApp. Inténtalo otra vez.», and it stays «Conectado». **Mantener conectado** closes the dialog and nothing changes.
+5. With the read failing: «No pudimos ver tu conexión con WhatsApp.» and **Reintentar**, without a connect button.
+6. At 360 px the number, the badge, the date and the button are in that order, the number complete and the button full width.
+7. In Portuguese, every text is the one of the product's table.
 
 **Tests:** the unit ones of the window and the screen; the integration ones of the page and the menu; the E2E.
 
@@ -549,8 +576,8 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 ### Final verification
 
 - The whole branch with `scripts/ci.sh`; captures of the three states in Spanish and Portuguese, light, dark and 360 px, against the approved images.
-- Documentation on the integration branch, in the same pull request: `docs/whatsapp.md` narrows its two decisions to the link by QR and gains the official connection, the procedure and the Meta configuration; `docs/access.md` gains the feature in its table and the page under `settings.manage`; both drafts are deleted.
-- After deploying, with the variables set and Yoyos's number: the checks of the product and of [section 15](#15-limits-and-checks-during-implementation). The feature stays off for every client until check 1 passes and Meta approves the app's permissions.
+- Documentation on the integration branch, in the same pull request: `docs/whatsapp.md` narrows its two decisions to the link by QR and gains the official connection, the procedure, the Meta configuration, the limit of the retried cut with its effect ([section 9](#9-events-and-cross-feature-integration)) and the [conditions for the first client](#conditions-for-the-first-client) as steps of the procedure, because the drafts are deleted; `docs/access.md` gains the feature in its table and the page under `settings.manage`; both drafts are deleted.
+- After deploying, with the variables set and Yoyos's number: the product's checks and the [conditions for the first client](#conditions-for-the-first-client). The feature stays off for every client until **all** of these hold: the product's check 1, every condition of that table, the retried notice's time included, and Meta's approval of the app's permissions.
 
 ## Decided unless objected
 
