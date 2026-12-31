@@ -181,4 +181,24 @@ describe("checkDraft", () => {
   test("a longer product of the catalog is never taken for the ordered one", () => {
     expect(codeOf(replacing("change", "Listo, 2 Polo básico oversize negro M.", 0), complete, ["Polo básico", "Polo básico oversize"])).toBe("FOREIGN_NAME");
   });
+
+  test("a letter after an apostrophe or before it is not a word of its own, so «I'm» does not say size M", () => {
+    const one = content({ changes: [{ ...polo, quantity: 1, values: ["M"], kind: "added" }] });
+    for (const apostrophe of ["'", "’"]) {
+      expect(codeOf([say("change", `I${apostrophe}m adding one Polo básico, un Polo básico.`, 0)], one)).toBe("WRONG_CHANGE");
+    }
+    expect(codeOf([say("change", "I'm adding un Polo básico en M.", 0)], one)).toBe("passed");
+    expect(codeOf([say("greeting", "It's me!"), say("change", "Un Polo básico en M.", 0)], one, ["S"])).toBe("passed");
+  });
+
+  test("the text searched in the catalog has one space between words", () => {
+    expect(draftText([say("change", "Listo,  un Polo básico\n\noversize.", 0), total, say("link", "Aquí:\t{{link}}")])).toBe("Listo, un Polo básico oversize. Aquí:");
+  });
+
+  test("an apostrophe does not hide the name of another product", () => {
+    for (const named of ["d'Oversize", "Oversize’s"]) {
+      expect(codeOf([say("greeting", `¡Mira ${named}!`), say("change", "Un Polo básico en M.", 0)],
+        content({ changes: [{ ...polo, quantity: 1, values: ["M"], kind: "added" }] }), ["Oversize"])).toBe("FOREIGN_NAME");
+    }
+  });
 });

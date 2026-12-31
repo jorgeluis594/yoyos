@@ -45,10 +45,19 @@ const contactData = /https?:|www\.|@|[\p{L}\p{N}-]\.(com|pe|lat|co|net|org|br|ar
 
 const folded = (text: string) => foldedText(text).replace(/\s+/g, " ").trim();
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * The edges of a whole word. A letter joined by an apostrophe is part of it: the «m» of «I'm» is not the size M. A longer name is one
+ * beside an apostrophe too: «d'Oversize» names «Oversize».
+ */
+const plainStart = "(?<![\\p{L}\\p{N}])";
+const plainEnd = "(?![\\p{L}\\p{N}])";
+const wordStart = "(?<![\\p{L}\\p{N}]|\\p{L}['’])";
+const wordEnd = "(?![\\p{L}\\p{N}]|['’]\\p{L})";
 /** The names as whole words, the longest first, so that a name inside a longer one is not found apart. */
 function namesPattern(names: readonly string[]): RegExp | null {
-  const alternatives = [...new Set(names.map(folded).filter(Boolean))].sort((a, b) => b.length - a.length).map(escaped);
-  return alternatives.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}])`, "gu") : null;
+  const alternatives = [...new Set(names.map(folded).filter(Boolean))].sort((a, b) => b.length - a.length)
+    .map((name) => (name.length === 1 ? `${wordStart}${escaped(name)}${wordEnd}` : `${plainStart}${escaped(name)}${plainEnd}`));
+  return alternatives.length ? new RegExp(alternatives.join("|"), "gu") : null;
 }
 const has = (text: string, name: string) => namesPattern([name])?.test(text) ?? false;
 
@@ -109,7 +118,7 @@ function ownWordsOf(sentence: DraftSentence, content: ReplyContent, catalogTerms
 
 /** What the caller searches in the catalog: every sentence whole, so that a longer name that starts like one of the content is found. */
 export function draftText(draft: readonly DraftSentence[]): string {
-  return draft.map((sentence) => unmarked(sentence.text).trim()).filter(Boolean).join(" ");
+  return draft.map((sentence) => unmarked(sentence.text)).join(" ").replace(/\s+/g, " ").trim();
 }
 
 /** The numbers a sentence was given to say, which a numeric value of the catalog («2») does not turn into a foreign one. */
@@ -165,7 +174,7 @@ const saysNoOtherNumber = (words: string, allowed: readonly number[]) =>
 function offersExactly(text: string, values: readonly string[]): boolean {
   const names = values.map((value) => escaped(folded(value)));
   const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join("\\s?,\\s?")},? \\p{L}+ ${names.at(-1)}`;
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?<!, )${list}(?=\\s?(?:[.?!;)]|,\\s?¿|$))`, "u").test(text);
+  return new RegExp(`${wordStart}(?<!, )${list}(?=\\s?(?:[.?!;)]|,\\s?¿|$))`, "u").test(text);
 }
 
 /**
@@ -188,7 +197,7 @@ function asksExactly(text: string, question: Extract<ReplyQuestion, { kind: "opt
 function listsInOrder(text: string, names: readonly string[]): boolean {
   let from = 0;
   return names.every((name, index) => {
-    const entry = new RegExp(`(?<![\\p{L}\\p{N}])${index + 1}\\s?[.):-]?\\s?${escaped(folded(name))}(?![\\p{L}\\p{N}])`, "u").exec(text.slice(from));
+    const entry = new RegExp(`${wordStart}${index + 1}\\s?[.):-]?\\s?${escaped(folded(name))}${wordEnd}`, "u").exec(text.slice(from));
     if (!entry) return false;
     from += entry.index + entry[0].length;
     return true;

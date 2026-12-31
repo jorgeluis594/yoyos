@@ -163,3 +163,23 @@ test("the list previews a reply later than the last message", async () => {
   expect(mockReplies).toHaveBeenCalledTimes(1);
   expect(mockReplies).toHaveBeenCalledWith(["core-1", "core-2"]);
 });
+
+test.each(["sending", "not_sent", "in_doubt"])("the list does not preview a %s reply as said", async (state) => {
+  mockFeature.value = true;
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastIncomingCoreId: "core-1" })]));
+  mockReplies.mockResolvedValue(ok([{ id: "r1", messageId: "core-1", text: "¿En qué talla?", at: new Date(1_700_000_060_000), state, reason: state === "not_sent" ? "refused" : null }]));
+  const screen = render(<ConversationsScreen />);
+  await act(async () => {});
+  expect(mockReplies).toHaveBeenCalled();
+  expect(screen.getByText("hola")).toBeTruthy();
+  expect(screen.queryByText("Yoyos: ¿En qué talla?")).toBeNull();
+});
+
+test("a row that previews a reply shows the time of the reply", async () => {
+  mockFeature.value = true;
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastIncomingCoreId: "core-1", lastMessage: { preview: "hola", type: "text", sentAt: day(3), direction: "incoming", send: { kind: "sent" } } })]));
+  mockReplies.mockResolvedValue(ok([{ id: "r1", messageId: "core-1", text: "¿En qué talla?", at: day(1), state: "sent", reason: null }]));
+  const screen = render(<ConversationsScreen />);
+  expect(await screen.findByText("Yoyos: ¿En qué talla?")).toBeTruthy();
+  expect(screen.getByText("Ayer")).toBeTruthy();
+});

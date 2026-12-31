@@ -18,10 +18,10 @@ export function ConversationRow({ conversation, reply, now, onPress }: Readonly<
   const theme = useTheme();
   const label = contactLabelOf({ customerName: conversation.customerName, contact: conversation.contact, identifier: abbreviateLid(conversation.chatId) });
   const { title, secondary } = rowLabel(label);
-  const { sentAt } = conversation.lastMessage;
+  const preview = messagePreview(conversation.lastMessage, t, reply);
+  const sentAt = preview.replyAt ?? conversation.lastMessage.sentAt;
   const when = sentAt === null ? t("whatsappUnknownDate")
     : listTimeLabel(sentAt, now, i18n.language, { today: t("whatsappToday"), yesterday: t("whatsappYesterday") });
-  const preview = messagePreview(conversation.lastMessage, t, reply);
   const unsynced = conversation.unsynced > 0;
   const spoken = [spokenLabel(label), when, preview.spoken, unsynced ? t("whatsappUnsyncedSpoken") : null].filter((part) => part !== null).join(", ");
   return (

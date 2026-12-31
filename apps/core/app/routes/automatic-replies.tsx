@@ -147,15 +147,17 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const ready = useClientReady();
-  const [pause, setPause] = useState<PauseInput>(() => pauseInputOf(loaded.pauseMinutes));
+  // Without a typed value the field shows the stored one, which another person may change.
+  const [typed, setTyped] = useState<PauseInput | null>(null);
   const [outOfRange, setOutOfRange] = useState(false);
   const [toast, setToast] = useState<number | null>(null);
-  const { settings, phase, failed, sending, change, refusal, verifyAgain } = useReplySettings(loaded, (saved, read) => {
-    if (saved.kind === "pause") setPause(pauseInputOf(read.pauseMinutes));
+  const { settings, phase, failed, sending, change, refusal, verifyAgain } = useReplySettings(loaded, (saved) => {
+    if (saved.kind === "pause") setTyped(null);
     setToast((current) => (current ?? 0) + 1);
   });
 
   const stored = pauseInputOf(settings.pauseMinutes);
+  const pause = typed ?? stored;
   const dirty = pause.value !== stored.value || pause.unit !== stored.unit;
   const busy = !ready || phase !== "idle";
   // A switch that is on can always be turned off.
@@ -169,7 +171,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   }, [dirty]);
 
   const units = [{ value: "minutes", label: t("automaticReplies.minutes") }, { value: "hours", label: t("automaticReplies.hours") }];
-  const edit = (next: PauseInput) => { setPause(next); setOutOfRange(false); };
+  const edit = (next: PauseInput) => { setTyped(next); setOutOfRange(false); };
 
   return <>
     <Card><CardContent className="flex flex-col gap-4 py-4">
