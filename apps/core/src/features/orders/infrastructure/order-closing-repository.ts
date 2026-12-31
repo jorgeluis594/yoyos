@@ -31,6 +31,16 @@ export async function findOrderClosing(): Promise<Result<OrderClosing, Persisten
   }
 }
 
+/** Writes only when the value differs, and says whether it did. */
+export async function saveOrderClosing(closing: OrderClosing): Promise<Result<Readonly<{ changed: boolean }>, PersistenceError>> {
+  try {
+    const { count } = await prisma.company.updateMany({ where: { id: getCompanyId(), orderClosing: { not: closing } }, data: { orderClosing: closing } });
+    return ok({ changed: count > 0 });
+  } catch (cause) {
+    return unavailable("unable_to_save_order_closing", cause, "Unable to save the order closing rule");
+  }
+}
+
 /** Of these orders, the ones not cancelled, not completed, pending of delivery and with a document lock. */
 export async function findDocumentClosedOrderIds(orderIds: readonly OrderId[]): Promise<Result<ReadonlySet<OrderId>, PersistenceError>> {
   try {

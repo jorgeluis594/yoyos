@@ -181,7 +181,9 @@ import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
-import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { findDocumentClosedOrderIds, findOrderClosing, saveOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { changeOrderClosing, getOrderClosing, type OrderClosingAccess } from "@core/src/features/orders/application/order-closing";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 
 const readOrderStock = orderStockReader(findVariantStock);
 
@@ -1166,6 +1168,12 @@ async function undoConfiguredResolution(resolutionId: PendingResolutionId, acces
 }
 
 export const orders = {
+  getClosing: (access: OrderClosingAccess) => getOrderClosing(access, { findOrderClosing }),
+  changeClosing: async (input: Readonly<{ closing: OrderClosing }>, access: OrderClosingAccess) => {
+    const result = await changeOrderClosing(input, access, { saveOrderClosing });
+    if (result.success && result.data.changed) log.info({ event: "order_closing_changed", companyId: access.companyId, userId: access.userId, closing: result.data.closing }, "order_closing_changed");
+    return result;
+  },
   /** Only inside a transaction: empties a deleted person's name in what the orders keep. */
   removePersonName: removeOrderPersonName,
   /** Read-only: what the confirmed payments of a register shift's orders add up to, per order, method and seller. Runs inside the company's tenant context. */
