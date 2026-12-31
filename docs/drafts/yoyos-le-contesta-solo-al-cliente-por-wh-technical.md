@@ -206,7 +206,7 @@ type DraftSentence = Readonly<{
 }>;
 ```
 
-**`checkDraft(draft, content, catalogNames): Result<string, CheckFailure>`**, pure. It passes only when:
+**`checkDraft(draft, content, catalogTerms): Result<string, CheckFailure>`**, pure. It passes only when:
 
 1. Every element of the content appears exactly once and nothing else does. `total` and `link` exist exactly when the content is complete, and their `text` is only the mark `{{total}}` or a phrase that ends with `{{link}}`, once, with a space or the start of the text before it.
 2. A `change` sentence contains its product, every value of its variant and its quantity in digits (or «un», «una», «um», «uma» for 1), and no other number outside those names, in digits or in Spanish or Portuguese words.

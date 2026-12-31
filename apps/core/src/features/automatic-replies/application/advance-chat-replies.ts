@@ -14,6 +14,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ChatMessageOutcome, ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
+import { noticeOfPositions } from "@core/src/features/orders/notice-composition";
 import type { ContactId, OrderId } from "@core/src/features/orders/domain/order";
 import type { ReplyReading } from "@core/src/features/orders/domain/reply-facts";
 import type { ReplyOrdersState } from "@core/src/features/orders/domain/reply-state";
@@ -77,7 +78,11 @@ const replyWindowMs = 24 * 3_600_000;
 
 const stockNoticeKinds = new Set(["short_stock", "without_stock"]);
 const isStockNotice = (decision: NoticeDecision) => decision.kind === "reply" && stockNoticeKinds.has(decision.notice.kind);
-const todaysNotice = (outcomes: ChatMessageOutcomes): NoticeDecision => ({ kind: "outcomes", positions: outcomes.map((_, position) => position), others: [] });
+/** What the message would have told the seller without a reply; `none` when that is nothing, so no notice is left to publish. */
+function todaysNotice(outcomes: ChatMessageOutcomes): NoticeDecision {
+  const positions = outcomes.map((_, position) => position);
+  return noticeOfPositions(outcomes, positions) ? { kind: "outcomes", positions, others: [] } : { kind: "none" };
+}
 
 /** Outcomes that change the order or what it waits for. */
 const orderChanges: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["added", "removed", "quantity_lowered", "quantity_changed", "variant_changed",
@@ -360,6 +365,8 @@ async function lastLook(input: AdvanceChat, saved: ReplyRecord, deps: AdvanceCha
 /** The exit towards the buyer, with no transaction open. Whatever cannot be told apart from a message that left is in doubt. */
 async function send(input: AdvanceChat, reply: ReplyRecord, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Promise<SendOutcome> {
   const deadline = AbortSignal.any([signal, deps.signalAfter(replySendDeadlineMs)]);
+  // The job was stopped before the call: certainly nothing left.
+  if (deadline.aborted) return { kind: "not_sent", reason: "other", retryable: true };
   let abort: (() => void) | undefined;
   const expired = new Promise<SendOutcome>((resolve) => {
     abort = () => resolve({ kind: "in_doubt" });
