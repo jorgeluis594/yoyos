@@ -1,6 +1,6 @@
 import type { Money } from "@shared/money";
 import { describe, expect, test } from "vitest";
-import { checkDraft, uncoveredWords, type DraftSentence } from "@core/src/features/automatic-replies/domain/check-draft";
+import { checkDraft, draftText, type DraftSentence } from "@core/src/features/automatic-replies/domain/check-draft";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { OrderId } from "@core/src/features/orders/domain/order";
@@ -123,7 +123,42 @@ describe("checkDraft", () => {
     expect(codeOf(replacing("link", `${"Revisa tu pedido con calma. ".repeat(25)}{{link}}`), complete)).toBe("TOO_LONG");
   });
 
-  test("the words left are those no name of the sentence covers", () => {
-    expect(uncoveredWords([say("change", "2 Polo básico negro M y chompa", 0)], complete)).toBe("y chompa");
+  test("the catalog is searched in every sentence whole", () => {
+    expect(draftText([say("change", " 2 Polo básico negro M. ", 0), total, checkout])).toBe("2 Polo básico negro M. Revísalo y confírmalo aquí:");
+  });
+
+  test("a value of the catalog a sentence was not given is rejected in every kind of sentence", () => {
+    const values = ["S", "M", "L", "XL", "Negro", "Azul"];
+    const onlyM = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["M"] }] } });
+    const open = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: [] }] } });
+    const noXl = content({ unavailable: [{ kind: "value", productId: "p1" as ProductId, attribute: "Talla", value: "XL", product: "Polo básico" }] });
+    const missing = content({ stillMissing: [{ product: "Polo básico", options: ["Talla"] }] });
+    const question = (text: string, of = sizes) => codeOf([say("question", `¿En qué talla quieres el Polo básico? ${text}`)], of, values);
+    const unavailable = (text: string) => codeOf([say("unavailable", text, 0)], noXl, values);
+
+    expect(question("Hay S, M y L.")).toBe("passed");
+    expect([
+      question("Hay S, M y L. También XL."),
+      question("Hay XL y S, M y L."),
+      question("Hay S y M.", onlyM),
+      question("Hay S, M y L.", open),
+      codeOf(replacing("change", "2 Polo básico negro M y otro en XL.", 0), complete, values),
+      unavailable("Polo básico no viene en XL, pero sí en L."),
+      unavailable("Polo básico no viene en XL ni en M."),
+      codeOf([say("still_missing", "Falta la talla del Polo básico, hay S y XL.", 0)], missing, values),
+      codeOf([say("list", "¿Cuál quieres en XL? 1. Casaca jean 2. Casaca cuero")], products, values),
+      codeOf(replacing("greeting", "Hola, también hay XL"), complete, values),
+      codeOf(replacing("closing", "También hay XL"), complete, values),
+      codeOf(replacing("link", "Quedan pocas en XL. {{link}}"), complete, values),
+    ]).toEqual(Array(12).fill("FOREIGN_NAME"));
+  });
+
+  test("a numeric value of the catalog does not reject the quantity or the list numbers", () => {
+    expect(codeOf(right, complete, ["1", "2"])).toBe("passed");
+    expect(codeOf([say("list", "¿Cuál quieres? 1. Casaca jean 2. Casaca cuero")], products, ["1", "2"])).toBe("passed");
+  });
+
+  test("a longer product of the catalog is never taken for the ordered one", () => {
+    expect(codeOf(replacing("change", "Listo, 2 Polo básico oversize negro M.", 0), complete, ["Polo básico", "Polo básico oversize"])).toBe("FOREIGN_NAME");
   });
 });

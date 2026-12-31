@@ -96,17 +96,29 @@ function ownNames(sentence: DraftSentence, content: ReplyContent): string[] {
 
 const unmarked = (text: string) => text.replaceAll(totalMark, " ").replaceAll(linkMark, " ");
 
-/** The folded sentence with the names it may say taken out, so that what is left is the AI's own words. */
-function ownWordsOf(sentence: DraftSentence, content: ReplyContent): string {
+/**
+ * The folded sentence with the names it may say taken out, so that what is left is the AI's own words. Every known name is matched at once,
+ * the longest first: «Polo básico oversize» of the catalog is never read as the «Polo básico» the sentence may say.
+ */
+function ownWordsOf(sentence: DraftSentence, content: ReplyContent, catalogTerms: readonly string[]): string {
   const text = folded(unmarked(sentence.text));
   const own = new Set(ownNames(sentence, content).map(folded));
-  const every = namesPattern([...own, ...contentNames(content)]);
+  const every = namesPattern([...own, ...contentNames(content), ...catalogTerms]);
   return every ? text.replace(every, (name) => (own.has(name) ? " " : name)) : text;
 }
 
-/** The words of the draft that no name of their sentence covers: what the caller searches in the catalog for products the text should not name. */
-export function uncoveredWords(draft: readonly DraftSentence[], content: ReplyContent): string {
-  return draft.map((sentence) => ownWordsOf(sentence, content)).join(" ").match(/\p{L}[\p{L}\p{N}]*/gu)?.join(" ") ?? "";
+/** What the caller searches in the catalog: every sentence whole, so that a longer name that starts like one of the content is found. */
+export function draftText(draft: readonly DraftSentence[]): string {
+  return draft.map((sentence) => unmarked(sentence.text).trim()).filter(Boolean).join(" ");
+}
+
+/** The numbers a sentence was given to say, which a numeric value of the catalog («2») does not turn into a foreign one. */
+function ownNumbers(sentence: DraftSentence, content: ReplyContent): string[] {
+  const { question } = content;
+  if (sentence.about === "change") return [String(content.changes[sentence.position ?? -1]?.quantity ?? "")];
+  if (sentence.about === "question" && question?.kind === "options") return [String(question.quantity)];
+  if (sentence.about === "list" && question?.kind === "which_product") return question.products.map((_, index) => String(index + 1));
+  return [];
 }
 
 const failure = (code: CheckFailure["code"], message: string): Result<never, CheckFailure> => err({ code, message });
@@ -171,7 +183,7 @@ function listsInOrder(text: string, names: readonly string[]): boolean {
 
 function checkElement(sentence: DraftSentence, content: ReplyContent): Result<true, CheckFailure> {
   const text = folded(sentence.text);
-  const words = ownWordsOf(sentence, content);
+  const words = ownWordsOf(sentence, content, []);
   const position = sentence.position ?? -1;
   const question = content.question;
   switch (sentence.about) {
@@ -221,27 +233,27 @@ function checkElement(sentence: DraftSentence, content: ReplyContent): Result<tr
 }
 
 /** No amount, address, mark out of place or name of another product or value. */
-function checkForeign(sentence: DraftSentence, content: ReplyContent, catalogNames: readonly string[]): Result<true, CheckFailure> {
+function checkForeign(sentence: DraftSentence, content: ReplyContent, catalogTerms: readonly string[]): Result<true, CheckFailure> {
   const bare = folded(sentence.about === "total" || sentence.about === "link" ? unmarked(sentence.text) : sentence.text);
   if (bare.includes("{{") || bare.includes("}}")) return failure("WRONG_MARK", "A mark is out of place");
-  const words = ownWordsOf(sentence, content);
+  const words = ownWordsOf(sentence, content, catalogTerms);
   if (currencySymbol.test(bare) || currencyWords.test(words) || contactData.test(words)) return failure("FOREIGN_DATA", "A sentence has an amount or contact data");
-  const own = new Set(ownNames(sentence, content).map(folded));
-  const foreign = [...contentNames(content), ...catalogNames].filter((name) => !own.has(folded(name)));
+  const own = new Set([...ownNames(sentence, content).map(folded), ...ownNumbers(sentence, content)]);
+  const foreign = [...contentNames(content), ...catalogTerms].filter((name) => !own.has(folded(name)));
   // Looked for in the words left, so a name inside one the sentence may say does not count.
   return namesPattern(foreign)?.test(words) ? failure("FOREIGN_NAME", "A sentence names another product or value") : ok(true);
 }
 
 /**
  * The AI's text against what had to be said. It passes with the total and the link put by core; any doubt fails, and the fixed text goes
- * out. `catalogNames` are the catalog's products whose name matches the words left (`uncoveredWords`). `formatAmount` writes the total as
+ * out. `catalogTerms` are the product names and variant values of the store's catalog found in `draftText`. `formatAmount` writes the total as
  * the fixed text does. A promise in words is not detected.
  */
-export function checkDraft(draft: readonly DraftSentence[], content: ReplyContent, catalogNames: readonly string[],
+export function checkDraft(draft: readonly DraftSentence[], content: ReplyContent, catalogTerms: readonly string[],
   formatAmount: (amount: Money) => string): Result<string, CheckFailure> {
   if (!hasExactElements(draft, content) || draft.length === 0) return failure("WRONG_ELEMENTS", "The sentences are not those of the content");
   for (const sentence of draft) {
-    const foreign = checkForeign(sentence, content, catalogNames);
+    const foreign = checkForeign(sentence, content, catalogTerms);
     if (!foreign.success) return foreign;
     const element = checkElement(sentence, content);
     if (!element.success) return element;

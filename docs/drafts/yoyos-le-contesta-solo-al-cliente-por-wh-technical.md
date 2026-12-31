@@ -213,7 +213,7 @@ type DraftSentence = Readonly<{
 3. An `unavailable` sentence contains the value, or every value of the combination. For a combination it follows the sentence form given in the instructions, with the values joined as `Blanco · M`; otherwise it fails.
 4. A `question` contains its product and options, and exactly the values offered. A `list` has the products numbered in order.
 5. `greeting` and `closing` have at most 80 characters, no digits, and no words of money.
-6. No sentence has a currency symbol, an address, an e-mail, a phone, or the name of a product or value that is not its own. `catalogNames` are the products whose name matches the words left, from `products.findMentionCandidates`.
+6. No sentence of any kind has a currency symbol, an address, an e-mail, a phone, or a product name or variant value that it was not given to say, of the content or of the store's catalog. `catalogTerms` come from the port `findCatalogTerms(companyId, text)`: every product name and variant value of the company's catalog that appears in `text`, which is all the sentences whole, without regard to case or accents and however short («S», «38»). Names are matched at once, the longest first, so a longer catalog name is never taken for the ordered one. The quantity and the list numbers of a sentence are not foreign even when the catalog has that value. A false rejection only costs the fixed text.
 7. The result has at most 600 characters.
 
 Comparison ignores case and accents. Any failure uses **`fixedReplyText(content, language)`** in `presentation/reply-texts.ts`, with the sentences and order of the product document. Core then puts `Total: S/ 70.00` and the link. A false rejection only costs the natural wording.
@@ -714,6 +714,7 @@ Shared files. `src/app.ts` and `apps/mobile/src/i18n.ts` are touched by T3 and T
 7. Off and on again before the job runs: nothing that arrived earlier is answered, and its notice is today's.
 8. A seller message that arrives late, timed before the buyer's: the saved reply does not leave and the turn waits for the pause.
 **Tests:** AC 8, 9, 10, 15, 16, 17, 18, 31 and 35, and those marked T6 in §14.
+**Writing the text:** `composeReplyText` takes `findCatalogTerms` (§5.4 rule 6), which T6 writes: a read of the company's product names and variant values, under its isolation. `products.findMentionCandidates` gives only products, so it does not serve. `replyWriterFromEnv` is called when the process starts, not on the first reply, so a wrong configuration stops the start.
 **Files:** modifies `orders/infrastructure/order-review-repository.ts`, `orders/application/record-link-action.ts`, `chats/composition.ts`, `chats/infrastructure/chat-repository.ts`, `src/composition/{event-handlers,scheduled-jobs}.ts`, `automatic-replies/composition.ts`; creates `automatic-replies/application/{advance-chat-replies,republish-due-replies,confirm-reply-sent,policy}.ts`, `infrastructure/{reply-repository,event-payloads}.ts`, `tests/support/simulated-reply-sender.ts`; pattern: `invoicing/application/{send-tax-submission,run-due-tax-submission-checks}.ts`.
 **Review:** own — concurrency, idempotency, money and an external integration.
 **Depends on:** T1, T2, T5.

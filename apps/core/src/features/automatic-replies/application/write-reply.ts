@@ -1,13 +1,20 @@
-import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import { checkDraft, uncoveredWords, type CheckFailure, type DraftSentence } from "@core/src/features/automatic-replies/domain/check-draft";
+import { checkDraft, draftText, type CheckFailure, type DraftSentence } from "@core/src/features/automatic-replies/domain/check-draft";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 type CatalogError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+
+/** Names as the store wrote them. */
+export type CatalogTerms = Readonly<{ productNames: readonly string[]; values: readonly string[] }>;
+/**
+ * Every product name and every variant value of the company's catalog that appears in the text, without regard to case or accents, however
+ * short the value («S», «38»). A name or value that is missing here can be said by the AI without being noticed.
+ */
+export type FindCatalogTerms = (companyId: CompanyId, text: string) => Promise<Result<CatalogTerms, CatalogError>>;
 
 export type ChatLine = Readonly<{ from: "buyer" | "store"; text: string }>;
 
@@ -28,8 +35,7 @@ export type WriteReply = (input: WriterInput, signal: AbortSignal) => Promise<Re
 
 export type ComposeReplyTextDependencies = Readonly<{
   writeReply: WriteReply;
-  /** The names of the catalog's products that match these words. */
-  findCatalogNames: (words: string) => Promise<Result<readonly string[], CatalogError>>;
+  findCatalogTerms: FindCatalogTerms;
   /** `fixedReplyText` of the content. */
   fallbackText: (content: ReplyContent) => string;
   /** `replyAmount`, so the AI's text and the fixed one write the total alike. */
@@ -49,12 +55,11 @@ type CheckedFailure = CheckFailure["code"] | "CATALOG_UNREAD";
 
 type Checked = Readonly<{ text: string }> | Readonly<{ failure: CheckedFailure }>;
 
-async function checkedText(draft: WrittenDraft, content: ReplyContent, deps: ComposeReplyTextDependencies): Promise<Checked> {
-  const words = uncoveredWords(draft.sentences, content);
-  const names = words ? await deps.findCatalogNames(words) : ok([]);
-  // Without the catalog, another product cannot be ruled out.
-  if (!names.success) return { failure: "CATALOG_UNREAD" };
-  const checked = checkDraft(draft.sentences, content, names.data, deps.formatAmount);
+async function checkedText(draft: WrittenDraft, { companyId, content }: ComposeReplyTextInput, deps: ComposeReplyTextDependencies): Promise<Checked> {
+  const terms = await deps.findCatalogTerms(companyId, draftText(draft.sentences));
+  // Without the catalog, another product or value cannot be ruled out.
+  if (!terms.success) return { failure: "CATALOG_UNREAD" };
+  const checked = checkDraft(draft.sentences, content, [...terms.data.productNames, ...terms.data.values], deps.formatAmount);
   return checked.success ? { text: checked.data } : { failure: checked.error.code };
 }
 
@@ -64,7 +69,7 @@ export async function composeReplyText(input: ComposeReplyTextInput, deps: Compo
   const started = now();
   const { content } = input;
   const written = await deps.writeReply({ content: { ...content, complete: content.complete !== null }, recentChat: input.recentChat, buyerText: input.buyerText }, signal);
-  const checked = written.success ? await checkedText(written.data, content, deps) : null;
+  const checked = written.success ? await checkedText(written.data, input, deps) : null;
   const result: ReplyText = checked && "text" in checked ? { text: checked.text, writtenBy: "ai" } : { text: deps.fallbackText(content), writtenBy: "fixed" };
   log.info({ event: "buyer_reply_written", companyId: input.companyId, replyId: input.replyId, writtenBy: result.writtenBy,
     checkFailure: checked && "failure" in checked ? checked.failure : undefined, writerError: written.success ? undefined : written.error.code,
