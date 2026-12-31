@@ -2,13 +2,14 @@ import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { MessagingConnectionId, PhoneNumber, SealedAccess } from "@core/src/features/messaging-connection/domain/messaging-connection";
-import { connectMessagingNumber, type ConnectMessagingNumberDependencies } from "./connect-messaging-number";
+import { connectMessagingNumber, type ConnectMessagingNumberDependencies, type NumberMarkId } from "./connect-messaging-number";
 
 const access = { companyId: "11111111-1111-4111-8111-111111111111" as CompanyId, userId: "user-1" };
 const input = { code: "signup-code-secret", externalAccountId: "900100200", externalNumberId: "700800900" };
 const now = new Date("2026-12-30T15:00:00.000Z");
 const connectionId = "22222222-2222-4222-8222-222222222222" as MessagingConnectionId;
 const phoneNumber = "+51900000100" as PhoneNumber;
+const markId = "33333333-3333-4333-8333-333333333333" as NumberMarkId;
 const sealed = new Uint8Array([1, 2, 3]) as SealedAccess;
 const unavailable = { code: "PROVIDER_UNAVAILABLE", message: "down", providerErrorCode: "2" } as const;
 
@@ -22,6 +23,8 @@ function setup(overrides: Partial<ConnectMessagingNumberDependencies> = {}) {
     subscribeToNotices: vi.fn<ConnectMessagingNumberDependencies["subscribeToNotices"]>(async () => ok(null)),
     transaction: ((_company, work) => work()) as ConnectMessagingNumberDependencies["transaction"],
     saveConnection: vi.fn<ConnectMessagingNumberDependencies["saveConnection"]>(async () => ok(null)),
+    markConnecting: vi.fn<ConnectMessagingNumberDependencies["markConnecting"]>(async () => ok(markId)),
+    clearConnecting: vi.fn<ConnectMessagingNumberDependencies["clearConnecting"]>(async () => ok(null)),
     ...overrides,
     log: vi.fn<ConnectMessagingNumberDependencies["log"]>(),
   };
@@ -84,4 +87,26 @@ test("logs of a failed connection carry neither the code nor the access", async 
     const logged = JSON.stringify(deps.log.mock.calls);
     for (const secret of ["signup-code-secret", "access-token-secret", phoneNumber, "900100200", "700800900"]) expect(logged).not.toContain(secret);
   }
+});
+
+test("marks the number as being connected before calling the provider, and removes the mark only when it fails", async () => {
+  const connected = setup();
+  await connectMessagingNumber(input, access, connected);
+  expect(connected.markConnecting).toHaveBeenCalledWith({ externalNumberId: "700800900", at: now });
+  expect(vi.mocked(connected.markConnecting).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(connected.exchangeCode).mock.invocationCallOrder[0]);
+  expect(connected.clearConnecting).not.toHaveBeenCalled();
+
+  const refused = setup({ subscribeToNotices: async () => err(unavailable) });
+  await connectMessagingNumber(input, access, refused);
+  expect(refused.clearConnecting).toHaveBeenCalledWith(markId);
+
+  const thrown = setup({ saveConnection: async () => { throw new Error("boom"); } });
+  await expect(connectMessagingNumber(input, access, thrown)).rejects.toThrow("boom");
+  expect(thrown.clearConnecting).toHaveBeenCalledWith(markId);
+});
+
+test("does not call the provider when the mark cannot be written", async () => {
+  const deps = setup({ markConnecting: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
+  expect(await connectMessagingNumber(input, access, deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  expect(deps.exchangeCode).not.toHaveBeenCalled();
 });

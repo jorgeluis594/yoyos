@@ -17,8 +17,6 @@ const config: KnipConfig = {
     // The sales read types are first imported by the sales summary and product reads (MCP 3/4, T1 and T2); drop this entry then.
     "src/features/orders/application/sales-types.ts",
     // Contracts of receiving messages through the provider, first imported by the tasks that build it; drop each entry then.
-    "src/features/messaging-connection/application/mark-sync-answered.ts",
-    "src/features/messaging-connection/domain/number-connection.ts",
     "src/features/messaging-connection/domain/provider-delivery.ts",
     // The AI evals run with their own Vitest config (scripts/run-evals.sh), which the Vitest plugin does not read.
     "vitest.evals.config.ts",

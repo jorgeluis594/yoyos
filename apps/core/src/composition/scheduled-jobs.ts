@@ -9,6 +9,7 @@ import { checkTaxSubmissionsJob } from "@core/src/features/invoicing/sale-docume
 import { sendTaxSubmissionAlertsJob } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
+import { requestDueMessageHistory } from "@core/src/features/messaging-connection/composition";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
@@ -119,6 +120,15 @@ export const republishDueRepliesJob: ScheduledJobHandler = async ({ signal }) =>
   return republished.success ? ok(undefined) : err({ ...republished.error, retryable: true });
 };
 
+/** Contacts and history of newly connected numbers. A job over the connection's columns: a lost event would leave the request unmade. */
+export const requestMessageHistoryJob: ScheduledJobHandler = async ({ signal }) => {
+  const requested = await requestDueMessageHistory(signal);
+  return requested.success ? ok(undefined) : err({ ...requested.error, retryable: true });
+};
+
+/** Once a minute, no retry (the next minute is the retry), expiry below the slot, standard queue: the pattern of the wallet cleanup. */
+export const messageHistoryPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSeconds: 58, queuePolicy: "standard" };
+
 /** Ids of the handlers whose queue holds a chat key while a job is failed (those with an `orderingKey`). */
 export function orderedHandlerIds(handlers: readonly AnyEventSubscription<AppEvents>[]): readonly string[] {
   return handlers.filter(handler => handler.policy.orderingKey !== undefined).map(handler => handler.id);
@@ -171,6 +181,7 @@ export function scheduledJobs(
   deleteScreenshotCases: ScheduledJobHandler = deleteExpiredScreenshotCasesJob(),
   sendTaxSubmissionAlerts: ScheduledJobHandler = sendTaxSubmissionAlertsJob,
   republishDueReplies: ScheduledJobHandler = republishDueRepliesJob,
+  requestHistory: ScheduledJobHandler = requestMessageHistoryJob,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: salesTimeZone,
@@ -183,6 +194,7 @@ export function scheduledJobs(
     { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: salesTimeZone, handler: deleteScreenshotCases },
     { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: salesTimeZone, handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
     { name: "republish-due-buyer-replies", cron: "* * * * *", tz: salesTimeZone, handler: republishDueReplies, policy: dueRepliesPolicy },
+    { name: "request-message-history", cron: "* * * * *", tz: salesTimeZone, handler: requestHistory, policy: messageHistoryPolicy },
   ];
   // The daily TikTok import run is requested by the worker only, at the configured time of the sales time zone.
   const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: salesTimeZone, handler: requestSocialImports }];
