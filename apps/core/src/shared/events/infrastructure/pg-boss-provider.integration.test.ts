@@ -67,6 +67,31 @@ describe("pg-boss event delivery", () => {
     }
   });
 
+  it("keeps a delayed job until its delay passes", async () => {
+    const suffix = randomUUID().slice(0, 8);
+    const companyId = randomUUID();
+    const subscriptions: EventSubscription<Events, "test.completed">[] = [{
+      id: `event-delay-${suffix}`, name: "test.completed", parsePayload, handler: async () => ok(undefined),
+      policy: { retries: 0, retryDelaySeconds: 0, exponentialBackoff: false, concurrency: 1 },
+    }];
+    const producer = createPgBossProvider<Events>({ connectionString: process.env.DATABASE_URL!, subscriptions });
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+    const name = subscriptions[0]!.id;
+    try {
+      await producer.start();
+      expect(await withTenantIsolation(companyId, () => producer.publish("test.completed", { companyId, value: "later" },
+        { eventId: randomUUID(), occurredAt: "2026-09-30T12:00:00.000Z" }, { delaySeconds: 120 }))).toEqual(ok(undefined));
+      const stored = await pool.query<{ waits: number }>("SELECT EXTRACT(EPOCH FROM (start_after - now()))::float AS waits FROM pgboss.job WHERE name = $1", [name]);
+      expect(stored.rows[0]!.waits).toBeGreaterThan(100);
+      expect(stored.rows[0]!.waits).toBeLessThanOrEqual(121);
+    } finally {
+      await producer.stop();
+      await pool.query("DELETE FROM pgboss.job WHERE name = $1", [name]);
+      await pool.query("DELETE FROM pgboss.queue WHERE name = $1", [name]);
+      await pool.end();
+    }
+  });
+
   it("rolls back all jobs when a later queue cannot accept its job", async () => {
     const suffix = randomUUID().slice(0, 8);
     const companyId = randomUUID();
