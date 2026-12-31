@@ -1,0 +1,41 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import sharp from "sharp";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
+import { createImageTextReader } from "@core/src/shared/images/infrastructure/image-text-reader";
+
+const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), "image-text-fixtures/fake-process.mjs");
+const photo = (width: number) => sharp({ create: { width, height: 10, channels: 3, background: "#fff" } }).png().toBuffer();
+const reader = createImageTextReader({ processPath: fake, timeoutMs: 2_000 });
+afterEach(() => vi.unstubAllEnvs());
+afterAll(() => reader.close());
+
+test("an unreadable image answers an error and the next photo is read", async () => {
+  expect(await reader.read(new TextEncoder().encode("not an image"))).toMatchObject({ error: { code: "UNREADABLE_IMAGE" } });
+  expect((await reader.read(await photo(10))).success).toBe(true);
+});
+
+test("an OCR process that dies or hangs answers an error, leaves the caller alive and the next photo is read", async () => {
+  expect(await reader.read(await photo(20))).toMatchObject({ error: { code: "IMAGE_TEXT_UNAVAILABLE" } });
+  expect((await reader.read(await photo(10))).success).toBe(true);
+  const started = Date.now();
+  expect(await reader.read(await photo(30))).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
+  expect(Date.now() - started).toBeLessThan(8_000);
+  expect((await reader.read(await photo(10))).success).toBe(true);
+});
+
+test("a photo that waits for its turn past its time gives up without ending the one being read", async () => {
+  const [hung, waiting] = await Promise.all([reader.read(await photo(30)), reader.read(await photo(10))]);
+  expect(hung).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
+  expect(waiting).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
+  expect((await reader.read(await photo(10))).success).toBe(true);
+});
+
+test("the OCR process receives no variable of the worker", async () => {
+  vi.stubEnv("DATABASE_URL", "postgresql://secret@localhost/db");
+  reader.close();
+  const read = await reader.read(await photo(10));
+  if (!read.success) throw new Error(read.error.code);
+  // Node adds the variables of the channel it talks through.
+  expect((JSON.parse(read.data) as string[]).filter((name) => !name.startsWith("NODE_CHANNEL"))).toEqual([]);
+});
