@@ -50,6 +50,9 @@ type NoticeOfKind =
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }> & NoticeSuffixes
   | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>;
 
+/** Who gets a notice: the session that registered the message, or everyone who attends chats when the provider brought it. */
+export type NoticeRecipients = Readonly<{ kind: "session"; sessionId: string }> | Readonly<{ kind: "attending" }>;
+
 /** A claimed notice: who registered the message, the chat that groups it and the notice the outcomes call for. */
 export type ClaimedNotice = Readonly<{ messageId: ChatMessageId; chatId: string; sessionId: string; notice: SellerNotice }>;
 
