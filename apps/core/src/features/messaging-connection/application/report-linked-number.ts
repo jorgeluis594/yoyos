@@ -17,7 +17,7 @@ export type ReportLinkedNumberDependencies = Readonly<{
 /**
  * The app reports the number of the phone it linked and learns whether it receives through the official connection.
  * It works without the feature: another business may have the number, and it must be known before connecting.
- * A number connected in another business is not saved, and that business is not named.
+ * The pair is always saved, in the reporting company, so that what its phone already received stops being held. Another business is not named.
  */
 export async function reportLinkedNumber(
   input: ReportLinkedNumberInput, access: ConnectionAccess, deps: ReportLinkedNumberDependencies,
@@ -29,10 +29,8 @@ export async function reportLinkedNumber(
   const holder = await deps.findConnectedNumberCompany(input.phoneNumber);
   if (!holder.success) return failed(holder);
   const result: LinkedNumberResult = holder.data === null ? "free" : holder.data === access.companyId ? "connected_here" : "connected_elsewhere";
-  if (result !== "connected_elsewhere") {
-    const saved = await deps.saveLinkedNumber({ ...input, reportedAt: deps.clock() });
-    if (!saved.success) return failed(saved);
-  }
+  const saved = await deps.saveLinkedNumber({ ...input, reportedAt: deps.clock() });
+  if (!saved.success) return failed(saved);
   deps.log("info", "linked_number_reported", { companyId: access.companyId, result });
   return ok(result);
 }

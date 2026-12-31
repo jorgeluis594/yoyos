@@ -64,7 +64,7 @@ export const messagingConnection = {
       newId: () => randomUUID() as MessagingConnectionId,
       sealAccess: (granted) => sealAccess(granted, tokenKey),
       transaction,
-      saveConnection: (connection) => repository.saveConnection(connection, new Date()),
+      saveConnection: (connection, markId) => repository.saveConnection(connection, markId, new Date()),
       markConnecting: repository.markConnecting,
       clearConnecting: repository.clearConnecting,
       log: connectionLog,

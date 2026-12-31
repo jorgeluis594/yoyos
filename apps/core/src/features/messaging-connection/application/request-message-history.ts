@@ -32,13 +32,13 @@ const giveUpAfterMs = 24 * 60 * 60 * 1000;
 
 type Kind = "contacts" | "history";
 
-/** One connection that is due: claim it, ask what is still owed and mark what the provider accepted. */
+/** One connection that is due: claim it, ask what is still owed and mark what the provider accepted, now or before. */
 async function requestFor(holder: ConnectionHolder, deps: RequestMessageHistoryDependencies): Promise<Result<null, RequestMessageHistoryError>> {
   const failed = (error: RequestMessageHistoryError) => {
     deps.log("error", "message_history_request_failed", { ...holder, errorCode: error.code });
     return err(error);
   };
-  // A business without the feature stays due, so it is asked when it is switched on.
+  // A business without the feature stays due: switched on within the 24 hours it is asked, later the request ends without asking.
   const featureOn = await deps.isFeatureOn(holder.companyId);
   if (!featureOn.success) return failed(featureOn.error);
   if (!featureOn.data) return ok(null);

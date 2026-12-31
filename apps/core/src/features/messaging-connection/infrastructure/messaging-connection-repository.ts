@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { getCompanyId, prisma, systemPrisma } from "@core/src/shared/infrastructure/persistance";
-import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import { isLostConnection, isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { InvalidStoredConnection, NumberTaken, PersistenceError } from "@core/src/features/messaging-connection/application/errors";
 import type { NewMessagingConnection, NumberMarkId } from "@core/src/features/messaging-connection/application/connect-messaging-number";
 import type { ConnectionHolder } from "@core/src/features/messaging-connection/application/cut-messaging-connection";
@@ -12,12 +12,6 @@ import type { ClaimedHistoryRequest } from "@core/src/features/messaging-connect
 import type { PhoneHold } from "@core/src/features/messaging-connection/application/holds-phone-message";
 import type { MessagingConnectionId, MessagingConnectionView, PhoneNumber, SealedAccess } from "@core/src/features/messaging-connection/domain/messaging-connection";
 import { parseClaimedHistoryRow, parseConnectionViewRow } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-rows";
-
-/** A connection dropped during a query reaches here as `pg`'s own plain `Error`, which `isPersistenceFailure` does not recognize. */
-function isLostConnection(cause: unknown): boolean {
-  return cause instanceof Error && cause.name === "Error"
-    && (cause.message.startsWith("Connection terminated") || cause.message === "Client has encountered a connection error and is not queryable");
-}
 
 function persistenceFailure(stage: string, cause: unknown): Result<never, PersistenceError> {
   if (!isPersistenceFailure(cause) && !isLostConnection(cause)) throw cause;
@@ -36,9 +30,9 @@ function isNumberTaken(cause: unknown): boolean {
  * One upsert by company: the row is replaced by a connected one with a new id. Two tabs serialize on the company's unique index and the last one wins,
  * except that two simultaneous first connections of a company can, rarely, refuse one tab with «taken»: only the company's index arbitrates the upsert.
  * Two companies with the same number serialize on the number's index, and the second is refused.
- * Runs in the caller's transaction: a replaced row leaves its `ended` mark, and the `connecting` mark gives way to the row.
+ * Runs in the caller's transaction: a replaced row leaves its `ended` mark, and the attempt's `connecting` mark gives way to the row.
  */
-export async function saveConnection(connection: NewMessagingConnection, savedAt: Date): Promise<Result<null, NumberTaken | PersistenceError>> {
+export async function saveConnection(connection: NewMessagingConnection, markId: NumberMarkId, savedAt: Date): Promise<Result<null, NumberTaken | PersistenceError>> {
   const companyId = getCompanyId();
   const connected = { ...connection, access: connection.access, status: "connected", disconnectedAt: null,
     historyRequestDueAt: connection.connectedAt, contactsRequestedAt: null, historyRequestedAt: null };
@@ -48,7 +42,7 @@ export async function saveConnection(connection: NewMessagingConnection, savedAt
     await prisma.messagingConnection.upsert({ where: { companyId }, create: { ...connected, companyId }, update: connected, select: { id: true } });
     if (replaced) await prisma.messagingNumberMark.create({ data:
       { id: randomUUID(), externalNumberId: replaced.externalNumberId, kind: "ended", at: replaced.disconnectedAt ?? savedAt } });
-    await prisma.messagingNumberMark.deleteMany({ where: { companyId, kind: "connecting" } });
+    await prisma.messagingNumberMark.deleteMany({ where: { id: markId, companyId, kind: "connecting" } });
     return ok(null);
   } catch (cause) {
     if (isNumberTaken(cause)) return err({ code: "NUMBER_TAKEN", message: "The number is connected in another business." });

@@ -8,6 +8,12 @@ export function isPersistenceFailure(cause: unknown): boolean {
     || (cause instanceof Error && cause.name === "DriverAdapterError" && typeof cause.cause === "object" && cause.cause !== null);
 }
 
+/** A connection dropped during a query can arrive as `pg`'s own plain `Error`, which `isPersistenceFailure` does not recognize. */
+export function isLostConnection(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "Error"
+    && (cause.message.startsWith("Connection terminated") || cause.message === "Client has encountered a connection error and is not queryable");
+}
+
 /** Prisma timeouts and PostgreSQL lock conflicts are the transaction's to report: the editing writes rethrow them instead of answering with a result. */
 export function transactionFailureStage(error: unknown): "transaction_timeout" | "lock_conflict" | undefined {
   const text = (value: unknown) => {

@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
-import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import { isLostConnection, isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -20,7 +20,7 @@ export async function saveLinkedStoreNumber(
     });
     return ok(null);
   } catch (cause) {
-    if (!isPersistenceFailure(cause)) throw cause;
+    if (!isPersistenceFailure(cause) && !isLostConnection(cause)) throw cause;
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The linked number could not be saved." });
   }
 }

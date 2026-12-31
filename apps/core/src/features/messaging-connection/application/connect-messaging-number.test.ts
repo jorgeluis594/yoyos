@@ -35,7 +35,7 @@ test("connects the number and saves its access sealed", async () => {
   expect(await connectMessagingNumber(input, access, deps)).toEqual(ok({ connectionId, phoneNumber, connectedAt: now }));
   expect(deps.exchangeCode).toHaveBeenCalledWith("signup-code-secret");
   expect(deps.subscribeToNotices).toHaveBeenCalledWith({ externalAccountId: "900100200", accessToken: "access-token-secret" });
-  expect(deps.saveConnection).toHaveBeenCalledWith({ id: connectionId, phoneNumber, externalAccountId: "900100200", externalNumberId: "700800900", access: sealed, connectedAt: now });
+  expect(deps.saveConnection).toHaveBeenCalledWith({ id: connectionId, phoneNumber, externalAccountId: "900100200", externalNumberId: "700800900", access: sealed, connectedAt: now }, expect.any(String));
   expect(deps.log).toHaveBeenCalledWith("info", "messaging_connection_connected", { ...access, connectionId, accessExpires: false, durationMs: 0 });
 });
 

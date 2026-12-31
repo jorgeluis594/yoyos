@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
-import { failureOf, grantedAccessOf, numberPageOf, phoneNumberOf, providerNumberOf } from "./meta-mapping";
+import { failureOf, grantedAccessOf, isAlreadyRequested, numberPageOf, phoneNumberOf, providerNumberOf } from "./meta-mapping";
 
 const now = new Date("2026-12-30T15:00:00Z");
 
@@ -32,4 +32,14 @@ test("a server error, a rate limit or a transient error can be retried and any o
   expect(failureOf(503, null)).toMatchObject({ code: "PROVIDER_UNAVAILABLE", providerErrorCode: "http_503" });
   expect(failureOf(400, { error: { code: 2, is_transient: true } })).toMatchObject({ code: "PROVIDER_UNAVAILABLE", providerErrorCode: "2" });
   expect(failureOf(400, { error: { code: 100, error_subcode: 36008 } })).toMatchObject({ code: "PROVIDER_REJECTED", providerErrorCode: "100/36008" });
+});
+
+test("only Meta's code for a request already made counts as already requested", () => {
+  const made = (status: number, error: object) => isAlreadyRequested(failureOf(status, { error }));
+  expect(made(400, { code: 2593107 })).toBe(true);
+  expect(made(400, { code: 100, error_subcode: 2593107 })).toBe(true);
+  expect(made(429, { code: 2593107 })).toBe(true);
+  expect(made(400, { code: 2593108 })).toBe(false);
+  expect(made(400, { code: 100 })).toBe(false);
+  expect(isAlreadyRequested(failureOf(400, null))).toBe(false);
 });

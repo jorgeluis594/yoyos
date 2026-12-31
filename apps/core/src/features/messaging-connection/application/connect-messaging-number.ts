@@ -22,7 +22,8 @@ export type ConnectMessagingNumberDependencies = Readonly<MessagingProvider & {
   newId: () => MessagingConnectionId;
   sealAccess: (access: GrantedAccess) => Result<SealedAccess, TokenSealUnavailable>;
   transaction: CompanyTransaction;
-  saveConnection: (connection: NewMessagingConnection) => Promise<Result<null, NumberTaken | PersistenceError>>;
+  /** Also removes this attempt's mark, not one a later attempt left. */
+  saveConnection: (connection: NewMessagingConnection, markId: NumberMarkId) => Promise<Result<null, NumberTaken | PersistenceError>>;
   /** Leaves the mark that a number is being connected: its notices are asked again until the connection is saved. */
   markConnecting: (mark: Readonly<{ externalNumberId: string; at: Date }>) => Promise<Result<NumberMarkId, PersistenceError>>;
   clearConnecting: (markId: NumberMarkId) => Promise<Result<null, PersistenceError>>;
@@ -52,6 +53,7 @@ export async function connectMessagingNumber(
   // Before calling the provider, so the mark exists before it is asked to send notices.
   const mark = await deps.markConnecting({ externalNumberId: input.externalNumberId, at: connectedAt });
   if (!mark.success) return failed("mark", mark.error);
+  const markId = mark.data;
   let saved = false;
   try {
     const finished = await finish();
@@ -60,7 +62,7 @@ export async function connectMessagingNumber(
   } finally {
     // Saving removes the mark itself. One that cannot be removed stops counting on its own.
     if (!saved) {
-      const cleared = await deps.clearConnecting(mark.data);
+      const cleared = await deps.clearConnecting(markId);
       if (!cleared.success) deps.log("warn", "messaging_connection_mark_left", { ...base, errorCode: cleared.error.code });
     }
   }
@@ -88,7 +90,7 @@ export async function connectMessagingNumber(
 
     const connectionId = deps.newId();
     const saved = await deps.transaction(access.companyId, () => deps.saveConnection(
-      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt },
+      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt }, markId,
     ));
     if (!saved.success) {
       if (saved.error.code !== "NUMBER_TAKEN") return failed("persist", saved.error);

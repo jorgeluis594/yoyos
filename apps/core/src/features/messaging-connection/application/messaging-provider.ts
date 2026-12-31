@@ -20,7 +20,10 @@ export type MessagingProvider = Readonly<{
 
 type SyncQuery = Readonly<{ externalNumberId: string; accessToken: string }>;
 
-/** Asks the provider to send a number's contacts and message history, as notices. They need only the access, not the app's credentials. */
+/**
+ * Asks the provider to send a number's contacts and message history, as notices. They need only the access, not the app's credentials.
+ * A request the provider says was already made succeeds.
+ */
 export type MessagingSync = Readonly<{
   requestContacts: (query: SyncQuery) => Promise<Result<null, MessagingProviderError>>;
   requestHistory: (query: SyncQuery) => Promise<Result<null, MessagingProviderError>>;

@@ -136,6 +136,30 @@ test("a refused history request is asked again, and stops after 24 hours with on
   expect(await row(demo)).toMatchObject({ status: "connected", historyRequestDueAt: null, historyRequestedAt: null });
 });
 
+test("a history request Meta says was already made counts as done", async () => {
+  const demo = await company();
+  await connect(demo);
+  fake.script.override = (request) => isSync(request) ? { kind: "status", status: 400, body: { error: { code: 2593107 } } } : null;
+  logged.length = 0;
+  await runJob();
+  await runJob(later(30));
+  expect(syncs()).toEqual(["smb_app_state_sync", "history"]);
+  expect(await row(demo)).toMatchObject({ historyRequestDueAt: null, contactsRequestedAt: expect.any(Date), historyRequestedAt: expect.any(Date) });
+  expect(logged.filter((entry) => JSON.stringify(entry).includes("message_history_request_failed"))).toEqual([]);
+});
+
+test("saving a connection leaves the mark of a later attempt", async () => {
+  const demo = await company();
+  const real = globalThis.fetch.bind(globalThis);
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (...args) => {
+    if (String(args[0]).includes("subscribed_apps")) await withTenantIsolation(demo.companyId, () => repository.markConnecting({ externalNumberId: "1234", at: later(0) }));
+    return real(...args);
+  });
+  await connect(demo);
+  spy.mockRestore();
+  expect(await marks(demo)).toMatchObject([{ kind: "connecting", externalNumberId: "1234" }]);
+});
+
 test("two workers request the history once", async () => {
   const demo = await company();
   await connect(demo);
@@ -214,6 +238,19 @@ test("a number connected in another business is reported without its name", asyn
   expect(await answer(other, number())).toEqual({ version: 1, result: "connected_elsewhere" });
   expect(await answer(other, "+51911000333")).toEqual({ version: 1, result: "free" });
   expect(await withTenantIsolation(other.companyId, async () => await prisma.linkedStoreNumber.findMany())).toMatchObject([{ phoneNumber: "+51911000333" }]);
+
+  // Connected on its own number, the other business reports a phone with Kira's: nothing of that account is held any more.
+  const kirasNumber = number();
+  fake.script.numberId = String(randomInt(1_000_000_000, 2_000_000_000));
+  fake.script.displayPhoneNumber = `519${randomInt(10_000_000, 100_000_000)}`;
+  await connect(other);
+  const holds = () => withTenantIsolation(other.companyId, () => composition.messagingNumber.holdsPhoneMessage(
+    { accountId: "789@lid", sentAt: later(1) }, { companyId: other.companyId, featureOn: true }));
+  expect(await holds()).toEqual(ok(true));
+  signIn(other, "seller");
+  const elsewhere = await send("PUT", "/messaging-connection/linked-number", { version: 1, accountId: "789@lid", phoneNumber: kirasNumber });
+  expect(await elsewhere.json()).toEqual({ version: 1, result: "connected_elsewhere" });
+  expect(await holds()).toEqual(ok(false));
 });
 
 test("the app reads the connected or cut number, and a warehouse keeper reads and reports nothing", async () => {

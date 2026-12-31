@@ -33,6 +33,9 @@ export function failureOf(status: number, body: unknown): MessagingProviderError
     : { code: "PROVIDER_REJECTED", message: "The provider rejected the request.", providerErrorCode };
 }
 
+/** Meta's code for contacts or history it was already asked for, its limit of once each. It can come as the code or the subcode, with any status. */
+export const isAlreadyRequested = ({ providerErrorCode }: MessagingProviderError): boolean => providerErrorCode?.split("/").includes("2593107") ?? false;
+
 /** `expires_in` missing or 0 means the access does not expire. */
 export function grantedAccessOf(body: unknown, now: Date): Result<GrantedAccess, MessagingProviderError> {
   const token = read(tokenSchema, body);

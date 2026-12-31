@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { MessagingMedia, MessagingProvider, MessagingProviderError, MessagingSync } from "@core/src/features/messaging-connection/application/messaging-provider";
 import type { MetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
-import { failureOf, grantedAccessOf, invalidAnswer, mediaOf, numberPageOf, providerNumberOf, subscriptionOf, syncRequestedOf } from "@core/src/features/messaging-connection/infrastructure/meta/meta-mapping";
+import { failureOf, grantedAccessOf, invalidAnswer, isAlreadyRequested, mediaOf, numberPageOf, providerNumberOf, subscriptionOf, syncRequestedOf } from "@core/src/features/messaging-connection/infrastructure/meta/meta-mapping";
 
 const numbersPerPage = 100;
 const maxPages = 10;
@@ -102,7 +102,8 @@ export function createMetaAccessOperations(config: ApiConfig): MessagingSync & M
   async function requestSync(externalNumberId: string, accessToken: string, syncType: "smb_app_state_sync" | "history") {
     const answer = await call({ method: "POST", path: `${encodeURIComponent(externalNumberId)}/smb_app_data`, accessToken,
       body: { messaging_product: "whatsapp", sync_type: syncType }, signal: AbortSignal.timeout(config.timeoutMs) });
-    return answer.success ? syncRequestedOf(answer.data) : err(withoutStatus(answer.error));
+    if (answer.success) return syncRequestedOf(answer.data);
+    return isAlreadyRequested(answer.error) ? ok(null) : err(withoutStatus(answer.error));
   }
 
   /** The access goes only over `https`, or to the configured API itself. */

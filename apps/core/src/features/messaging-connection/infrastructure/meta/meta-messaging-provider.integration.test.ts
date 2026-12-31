@@ -87,6 +87,17 @@ test("the access operations ask for contacts and history without the app's crede
   ]);
 });
 
+test("a request Meta says was already made succeeds, and one outside its window is still refused", async () => {
+  const { accessToken } = await signedIn();
+  const query = { externalNumberId: fake.script.numberId, accessToken };
+  const refuse = (code: number) => { fake.script.override = () => ({ kind: "status", status: 400, body: { error: { code } } }); };
+  refuse(2593107);
+  expect(await operations().requestContacts(query)).toEqual(ok(null));
+  expect(await operations().requestHistory(query)).toEqual(ok(null));
+  refuse(2593108);
+  expect(await operations().requestHistory(query)).toMatchObject({ success: false, error: { code: "PROVIDER_REJECTED", providerErrorCode: "2593108" } });
+});
+
 test("a photo the provider no longer has is gone, one over the limit is stopped, and the access only goes to the API or https", async () => {
   const { accessToken } = await signedIn();
   fake.script.override = (request) => request.path.endsWith("/media1") ? { kind: "status", status: 404 } : null;
