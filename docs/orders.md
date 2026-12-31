@@ -20,7 +20,7 @@ Each order has one source, derived from stored data:
 | `whatsapp` | Created from an incoming chat message, whose later messages may add, remove or change its items while it is open; see [message-to-order](message-to-order.md) and [order-review](order-review.md). |
 | `catalog` | Created by a buyer from the public catalog; it has no seller until the seller takes it. |
 
-Every order belongs to one branch, fixed at creation: the main one for `catalog` and `whatsapp`, the register's for `in_store` and the seller's for `manual` ([Branches](branches.md#rules)). Every other order requires a seller, taken from the authenticated session. An in-store sale keeps apart who sold, who can be another active person of the team, and who charged.
+Every order belongs to one branch, fixed at creation: the main one for `catalog` and `whatsapp`, the register's for `in_store` and the seller's for `manual` ([Branches](branches.md#rules)). A `whatsapp` order takes as seller the person whose session registered the message, or the person who resolves one of its products; an order of a message received [through Meta](whatsapp.md#receiving-through-meta) has none, because nobody made that sale. Every other order requires a seller, taken from the authenticated session. An in-store sale keeps apart who sold, who can be another active person of the team, and who charged.
 
 ## Identity and number
 

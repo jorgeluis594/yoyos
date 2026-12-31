@@ -1,6 +1,6 @@
 # Notifications
 
-Yoyos sends push notices to the seller's phone when a chat message needs them ([message-to-order](message-to-order.md#notices) decides which notice and its text; with [automatic replies](automatic-replies.md#seller-notices) on, the choice waits for the reply and has more cases). The notice kinds are those of the choice order in [message-to-order](message-to-order.md#notices), including the payment request («Revisa el chat») and «Pedido #N cambió» (non-urgent, [order-review](order-review.md#after-the-link-was-taken)); a problem notice ends with the first suggested question and, when the order changed after the link was taken, with «El pedido cambió después de enviar el enlace.». Notices are standard alert pushes drawn by the operating system; they only display information.
+Yoyos sends push notices to the sellers' phones when a chat message needs them ([message-to-order](message-to-order.md#notices) decides which notice and its text; with [automatic replies](automatic-replies.md#seller-notices) on, the choice waits for the reply and has more cases). The notice kinds are those of the choice order in [message-to-order](message-to-order.md#notices), including the payment request («Revisa el chat») and «Pedido #N cambió» (non-urgent, [order-review](order-review.md#after-the-link-was-taken)); a problem notice ends with the first suggested question and, when the order changed after the link was taken, with «El pedido cambió después de enviar el enlace.». Notices are standard alert pushes drawn by the operating system; they only display information.
 
 Sources of truth:
 
@@ -14,7 +14,7 @@ Sources of truth:
 ```text
 orders: chat_message_processed { companyId, messageId } (only when a notice is due)
    ▼
-send-chat-message-notice: claim (orders) → device of the registering session → describe in the device locale (orders) → Expo Push → FCM / APNs → phone
+send-chat-message-notice: claim (orders) → device of the registering session, or of everyone who attends chats → describe in the device locale (orders) → Expo Push → FCM / APNs → phone
    ▼
 mobile: system banner and notification list → tap → chat on the message, or the order
 ```
@@ -25,8 +25,9 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 
 | Aspect | Rule | Reason |
 | --- | --- | --- |
-| Recipient | Only the device of the Yoyos session that registered the message (`ChatMessage.registeredBySessionId`, first write wins), while that session is unexpired and its user belongs to the message's company with active access. Administrators and sellers receive the same notices ([Access](access.md)). | The chat lives on that phone, and no notice may reach another company. |
-| Other devices | The same user's other phones, the web and other users of the company receive nothing. Notices on the web are not offered. | WhatsApp lives only on the phone. |
+| Message received [through Meta](whatsapp.md#receiving-through-meta) | Every phone with an unexpired session whose person has active access to the message's company and attends chats (`chats.attend`: administrators and sellers), once each. | The chat no longer lives on one phone, and a missed sale costs more than a repeated notice. |
+| Recipient of a phone message | Only the device of the Yoyos session that registered the message (`ChatMessage.registeredBySessionId`, first write wins), while that session is unexpired and its user belongs to the message's company with active access. Administrators and sellers receive the same notices ([Access](access.md)). | The chat lives on that phone, and no notice may reach another company. |
+| Other devices, for a phone message | The same user's other phones, the web and other users of the company receive nothing. Notices on the web are not offered. | WhatsApp lives only on the phone. |
 | Another user signs in on that phone | They receive the notices of the messages the phone registers from then on, because those messages sync under their session. | — |
 | Sign-out | The session's device row is deleted and the Yoyos notices on the phone, including those in the system list, are dismissed. Notices produced while signed out are never sent later. | — |
 | Sign-out without connection | Sign-out finishes on the phone; the token is stored as a pending unregister and sent when the phone is online. A notice of a company other than the current session's that reaches the app in the foreground is not shown and queues an unregister. | — |
@@ -48,8 +49,8 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 | --- | --- | --- |
 | Provider | Expo Push Service (FCM v1 on Android, APNs on iOS, credentials in EAS) through `expo-server-sdk`; `PUSH_PROVIDER` is `expo` or `none` (default). Android uses the channel `chat-notices`. Receipts are not polled. | One API for both platforms. |
 | Once | Before sending, orders claims the notice by setting `ChatMessageOutcome.noticeSentAt` under a row lock. A claim returns nothing, and writes nothing, when the notice was already claimed, none is due, or no session registered the message. | A repeated event or job sends nothing. |
-| At most once | The claim is released only on a retryable failure before or during sending (device lookup, rendering, provider unavailable). A send that gets no answer within 10 s keeps the claim and drops the notice, because it may have been delivered. A crash after the claim and before sending loses that notice. | A duplicate notice is worse than a lost one; the miss stays visible in the chat. |
-| Retries | Queue `send-chat-message-notice`, no ordering key: 5 retries from 15 s, exponential, capped at 150 s, attempts expire at 15 s, concurrency 4. A provider that stays down ends the job after 6 to 10 minutes and the notice is dropped. The Expo SDK's own backoff on 429 can exceed the 10 s send timeout, so a rate limit can end as a dropped notice. | A notice never holds a chat, and it is useless after the sale moved on. |
+| At most once | The claim is released only on a retryable failure before or during sending (device lookup, rendering, provider unavailable) and only when no phone received the notice or may have received it. Phones are sent to in parallel, and one with a retryable failure gets one more attempt in the same run. A send that gets no answer within 10 s keeps the claim and drops the notice, because it may have been delivered. A crash after the claim and before sending loses that notice. | A duplicate notice is worse than a lost one; the miss stays visible in the chat. |
+| Retries | Queue `send-chat-message-notice`, no ordering key: 5 retries from 15 s, exponential, capped at 150 s, attempts expire at 25 s (two sends of 10 s and the reads around them), concurrency 4. A provider that stays down ends the job after 6 to 10 minutes and the notice is dropped. The Expo SDK's own backoff on 429 can exceed the 10 s send timeout, so a rate limit can end as a dropped notice. | A notice never holds a chat, and it is useless after the sale moved on. |
 | Device not registered | Expo's `DeviceNotRegistered` deletes the device and drops the notice. | The phone registers again on its next sign-in with permission. |
 | No device, permission off, provider rejection | The notice is dropped. | — |
 | Dropped notices | Never stored or sent later; a notice never triggers «No pudimos revisar un mensaje» and never undoes or repeats the order change. | The notice is a secondary effect of the message. |
@@ -59,7 +60,7 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 | Content | Title and body in the device's locale (`es` or `pt-BR`). Never the buyer's text, phone or WhatsApp ID; it may name a catalog product and an order number. | — |
 | Display only | Notices never wake the app, start WhatsApp reception or receive messages. On iOS, WhatsApp receives only while Yoyos is open, so notices follow only those messages. | WhatsApp reception stays on the phone ([whatsapp](whatsapp.md)). |
 
-`GET /api/seller-notices/:messageId` (session, `no-store`) answers `{ version: 1, target: { kind: "message" } | { kind: "order", orderId } }`, or `404 NOTICE_NOT_FOUND` for a message of another company, a message without a notice, or an order that no longer exists.
+`GET /api/seller-notices/:messageId` (session, `no-store`) answers `{ version: 1, target: { kind: "message" } | { kind: "order", orderId } }`, or `404 NOTICE_NOT_FOUND` for a message of another company, a message without a notice, or an order that no longer exists. For a message of Meta, which has no chat on the phone, a target that would be `message` is the chat's open order, or `customer_message` without one: the app then shows «Mensaje de un cliente», with who wrote, when, whether it was a text or a photo and the chat's latest order, never the text (`GET /api/seller-notices/:messageId/customer-message`).
 
 ## Mobile
 
