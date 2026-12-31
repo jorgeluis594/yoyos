@@ -1,6 +1,6 @@
 # Receiving WhatsApp through the official connection: product definition
 
-**Status:** draft with open questions, 31/12/2026. The official connection exists and carries no messages ([whatsapp.md, Official connection](../whatsapp.md#official-connection)); messages enter today only from the phone linked by QR. This document complements [whatsapp.md](../whatsapp.md), [message-to-order.md](../message-to-order.md) and [notifications.md](../notifications.md). Todoist task: 6jHGvrV6J374xpVV.
+**Status:** draft, questions answered by the review gate, 31/12/2026. The official connection exists and carries no messages ([whatsapp.md, Official connection](../whatsapp.md#official-connection)); messages enter today only from the phone linked by QR. This document complements [whatsapp.md](../whatsapp.md), [message-to-order.md](../message-to-order.md) and [notifications.md](../notifications.md). Todoist task: 6jHGvrV6J374xpVV.
 
 ## Problem and situation
 
@@ -43,7 +43,7 @@ Meeting points left ready: the web inbox (6jHGxwx9CVcrRgpV) and the chats in the
 | The address book and profile names that Meta offers | A feature needs them |
 | Merging two chats that already exist, by hand or automatically | Separated customers are seen in real use |
 | Following a buyer who changes their number | Same |
-| **Real risk:** telling the business that Meta cut the connection. The web page shows «Desconectado», but nobody gets a push, and from this version on a cut means that orders stop | The founder asks for its task; recommended before the second client |
+| **Real risk:** telling the business that Meta cut the connection. The web page and the app's WhatsApp screen say it, but nobody gets a push, and from this version on a cut means that orders stop | The founder asks for its task; recommended before the second client |
 
 ## Flow
 
@@ -58,7 +58,7 @@ What the seller writes in WhatsApp Business is stored as an outgoing message: co
 
 ### From QR to Meta
 
-1. The seller updates the app, opens it with WhatsApp linked and waits until nothing says «Sin sincronizar». The app tells Yoyos its own number.
+1. On **every** phone of the business that has WhatsApp linked, someone updates the app, opens it and waits until nothing says «Sin sincronizar». The app tells Yoyos its own number.
 2. The administrator presses **Conectar WhatsApp** on the web and finishes Meta's window. Meta closes the link by QR.
 3. Yoyos asks Meta for the history at once, without anyone asking for it.
 4. Carla, who had Pedido #1042 open, writes «agrega una gorra». The message enters her same chat and changes Pedido #1042.
@@ -68,13 +68,20 @@ What the seller writes in WhatsApp Business is stored as an outgoing message: co
 
 **Web, «WhatsApp»:** unchanged.
 
-**App, WhatsApp, business connected through Meta and no live link on this phone:** this replaces «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» and **Volver a vincular**.
+**App, WhatsApp.** What it shows depends on this phone's own link, so the connection through Meta never hides that another number stopped.
 
-- Title «Conectado con Meta». Text «Yoyos recibe los mensajes de +51 987 654 321 aunque la app esté cerrada. Contesta desde WhatsApp Business.»
-- **Ver conversaciones** while the phone keeps earlier chats, and «Sin sincronizar» while something is left to upload.
-- **Vincular otro número**, secondary: the QR as today, for a different number.
-- The notices banner with **Activar avisos** while they are off. The permission question of the first link is also asked the first time this state is shown. Reason: a phone that was never linked would otherwise never be asked.
-- When it cannot be read: «No pudimos ver tu conexión con WhatsApp.» with **Reintentar**, and no QR.
+| This phone | Shows | Action |
+| --- | --- | --- |
+| Has a live link of another number | As today | As today |
+| Its link ended and was of **another number** | As today: «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» | **Volver a vincular** |
+| Its link ended and Yoyos **does not know its number** | As today, and below: «Si es el +51 987 654 321, no lo vincules: ya recibe por Meta.» | **Volver a vincular**; the check after the scan protects the number |
+| Its link ended and was of the number **connected through Meta**, or it has no link | «Conectado con Meta», «Yoyos recibe los mensajes de +51 987 654 321 aunque la app esté cerrada. Contesta desde WhatsApp Business.» | **Vincular otro número**, secondary: the QR as today |
+| Same as above, but Meta **cut** the connection | «WhatsApp desconectado», «WhatsApp cortó la conexión de +51 987 654 321. Yoyos no recibe sus mensajes. Un administrador puede volver a conectarlo en la web, en WhatsApp.» | **Vincular por QR**, secondary |
+
+- **Ver conversaciones** stays while the phone keeps earlier chats, and «Sin sincronizar» while something is left to upload.
+- With «Conectado con Meta» the notices banner with **Activar avisos** shows while they are off, and the permission question of the first link is asked the first time. Reason: a phone that was never linked would otherwise never be asked.
+- The state is read when the screen opens and when returning to it. Loading: the screen's usual indicator, without a QR or a link button. It could not be read: «No pudimos ver tu conexión con WhatsApp.» with **Reintentar**, and no QR.
+- A business without the feature `official_whatsapp` sees its screen exactly as today, without this loading or error.
 
 **App, linking by QR.** After the scan, and before reading any message, the app checks its number with Yoyos.
 
@@ -83,13 +90,22 @@ What the seller writes in WhatsApp Business is stored as an outgoing message: co
 | Not connected through Meta | Linked, as today |
 | Connected through Meta in this business | The app unlinks by itself: «Este número ya recibe por Meta. No hace falta vincularlo.» |
 | Connected through Meta in another business | The app unlinks by itself: «Este número ya está conectado en otro negocio de Yoyos.» |
-| It could not be checked | It is not linked: «No pudimos comprobar el número. Inténtalo otra vez.» |
+| It could not be checked, business with the feature | It is not linked: «No pudimos comprobar el número. Inténtalo otra vez.» |
+| It could not be checked, business without the feature | Linked, as today. Reason: a check that almost never applies must not stop those who only use the QR |
 
 **App, a chat of the number now in Meta:** what the phone kept can be read. The band says «Este número se conectó con Meta. Contesta desde WhatsApp Business.», without **Volver a vincular**. **Enviar**, **Enviar link** and **Reintentar** are blocked and the text written stays. New messages do not appear there.
 
-**Notice of a Meta message:** same titles and texts as today. It opens the chat's open order; without one, the WhatsApp screen with «Este chat está en tu WhatsApp Business.»
+**Notice of a Meta message:** same titles and texts as today, without the buyer's data. A notice that opens an order today opens the same one. A notice that today opens the chat opens the chat's open order, whose title line already says who the buyer is ([Buyer label](../order-view.md#buyer-label)); without an open order, it opens «Mensaje de un cliente».
 
-Portuguese texts: «Conectado com a Meta»; «O Yoyos recebe as mensagens de +55 … mesmo com o app fechado. Responda pelo WhatsApp Business.»; «Vincular outro número»; «Não conseguimos ver sua conexão com o WhatsApp.»; «Este número já recebe pela Meta. Não é preciso vinculá-lo.»; «Este número já está conectado em outra empresa do Yoyos.»; «Não conseguimos verificar o número. Tente de novo.»; «Este número foi conectado com a Meta. Responda pelo WhatsApp Business.»; «Esta conversa está no seu WhatsApp Business.»
+**App, «Mensaje de un cliente».** It says whom to look for in WhatsApp Business. It is not a chat: it shows neither the text nor the other messages.
+
+- The buyer: the customer's name and number, or the username when there is no number («Carla Ríos · +51 988 111 222», «@carla.rios»).
+- When the message was sent («Hoy, 9:04 p. m.») and whether it was a text or a photo.
+- «Contesta desde WhatsApp Business.»
+- **Ver pedido #1042** when the chat has an earlier order, the latest one, also closed. **Copiar número** when there is a number.
+- Loading: the usual indicator. Error: «No pudimos cargar el mensaje.» with **Reintentar**. A message of another business or one that no longer exists: «Este mensaje ya no está disponible.»
+
+Portuguese texts: «Conectado com a Meta»; «O Yoyos recebe as mensagens de +55 … mesmo com o app fechado. Responda pelo WhatsApp Business.»; «Vincular outro número»; «Não conseguimos ver sua conexão com o WhatsApp.»; «Este número já recebe pela Meta. Não é preciso vinculá-lo.»; «Este número já está conectado em outra empresa do Yoyos.»; «Não conseguimos verificar o número. Tente de novo.»; «Este número foi conectado com a Meta. Responda pelo WhatsApp Business.»; «Se for o +55 …, não vincule: ele já recebe pela Meta.»; «WhatsApp desconectado»; «O WhatsApp cortou a conexão de +55 …. O Yoyos não recebe suas mensagens. Um administrador pode conectá-lo de novo na web, em WhatsApp.»; «Vincular por QR»; «Mensagem de um cliente»; «Responda pelo WhatsApp Business.»; «Ver pedido #1042»; «Copiar número»; «Não conseguimos carregar a mensagem.»; «Esta mensagem não está mais disponível.»
 
 ## Rules
 
@@ -100,10 +116,11 @@ Portuguese texts: «Conectado com a Meta»; «O Yoyos recebe as mensagens de +55
 | Which business | The one that has the receiving number «Conectado» with the feature on. Any other message is dropped without storing or logging its content |
 | New or history | Decided by how Meta delivers it, never by its date, as with the phone. A new message that arrives late still creates its order |
 | Repeated | A message is stored once and affects the order once, however many times Meta sends it |
-| Out of order | Messages are read as they reach Yoyos; those of one delivery, by send time. The context follows the send time. A text waits for an earlier photo of its chat that is still being brought, at most 2 minutes (initial value, adjustable) |
+| Out of order | Messages are read as they reach Yoyos; those of one delivery, by send time. The context follows the send time. A text waits for an earlier photo of its chat that is still being brought, at most 2 minutes (initial value, adjustable); after that the text is read without it |
 | Seller's messages | Stored as outgoing, also to someone who never wrote. They start no notice and change no order |
 | Personal chats | They enter as they do from the phone, and what is not about sales is silent |
-| Order | As any WhatsApp order: main branch, «Desde WhatsApp». Its seller is question 2 |
+| Order | As any WhatsApp order: main branch, «Desde WhatsApp». It has **no seller**, like a catalog order. An order that a person creates by [resolving a product](../message-to-order.md#resolving-from-the-chat) keeps that person as its seller |
+| Notices | Every phone with Yoyos signed in whose person has active access to that business and attends chats (administrators and sellers) gets the message's notice, once per phone. Warehouse keepers and other businesses get none. Messages of the phone keep their single recipient |
 | After **Desconectar** or a cut | Nothing sent afterwards is received. A text sent before a cut that arrives late is still stored |
 
 ### Same customer
@@ -127,11 +144,20 @@ A person of Meta and a contact of the phone are the same contact only when all o
 
 **What replaces the old rule.** «Two contacts with the same number are never merged» and «phone and Meta identities are never joined» become: *the number never joins two contacts of the phone, nor a contact with a customer; it joins a person of Meta with a phone contact only under the four conditions above.* The phone's identity is still its LID, and two chats that already exist are never merged.
 
+**Other recorded rules this version changes,** only for Meta's messages: «every order that is not from the catalog requires a seller» ([orders.md](../orders.md)) and «only the phone that registered the message gets its notice» ([notifications.md](../notifications.md#recipient)).
+
 ### Same message by two ways
 
-Meta does not document whether its message identifier matches the one the phone sees. Yoyos therefore recognizes the same message in two ways: by identifier if they match, and otherwise when **all** of these hold: same chat, same direction, same type, same text or caption, and send times at most 60 seconds apart (initial value, adjustable).
+Meta does not document whether its message identifier matches the one the phone sees.
 
-- The second test only compares a phone copy with a Meta copy, or a history copy with a new one. Two equal messages of the same way are two messages.
+| Compared | It is the same message when |
+| --- | --- |
+| Two copies of Meta, new or history | The identifier matches. Nothing else is compared |
+| A phone copy and a Meta copy | The identifier matches, or the content does |
+| Content of a **text** | Same chat, direction and text, and send times at most 60 seconds apart (initial value, adjustable) |
+| Content of a **photo** | The same, and it is **the same image file**, with or without caption. The time and the caption are never enough: two photos in a row without caption are two messages |
+
+- When in doubt they are two messages. For photos, counting one twice, which the seller sees in the order, is preferred to losing a product in silence; that WhatsApp gives the same file both ways is a [condition before the first client](#before-the-first-client).
 - Each copy pairs with one other: «uno más» written twice stays two.
 - A message without a send time is recognized only by its identifier.
 - The first copy stays. New wins over history: a history copy that later arrives as new is read once.
@@ -143,7 +169,7 @@ Meta does not document whether its message identifier matches the one the phone 
 | Request | Automatic right after each connection, for **every** business, also without the feature `whatsapp_history`. It is retried for the 24 hours Meta gives. The address book has the same deadline: it is requested too and never stored |
 | Request with an unclear answer | Meta accepts it once. A later «already requested» counts as done |
 | Not accepted in 24 hours | The number stays «Conectado» and keeps receiving. Yoyos's team sees an error and decides with the business when to connect again |
-| Without `whatsapp_history` | What arrives is discarded without storing it, except as question 3 decides |
+| Without `whatsapp_history` | What arrives is discarded without storing it, except [the hour of the change](#the-hour-of-the-change) |
 | With `whatsapp_history` | The 30 × 24 hours before the connection are stored, in both directions |
 | The business declines sharing in Meta's window | No history. The connection is complete |
 | Photos | Meta gives only those of about the last 14 days. An older one does not enter, nor its caption, as on the phone |
@@ -151,12 +177,18 @@ Meta does not document whether its message identifier matches the one the phone 
 | Priority | New messages never wait for it |
 | Feature switched on after connecting | It does not bring the past; that needs connecting again. This differs from the phone, which keeps its history. The feature is switched on **before** connecting |
 
+### The hour of the change
+
+If Meta delivers as history what was sent **from one hour before the connection onward**, it is stored for every business, also without `whatsapp_history`. It creates no order, pending, customer or notice, like all history. Reason: without this, what buyers write while the number changes ways would be lost.
+
+The business accepts it before connecting, in [the message it receives](#switching-it-on-for-a-business); a business that does not accept it is not switched on. If the trial shows that Meta delivers those messages as new, this exception and its sentence in the message are removed.
+
 ### One way per number
 
 - A number «Conectado» through Meta is not linked by QR in any business. A business can still link a different number by QR.
 - If a phone still has a live link of that number, the app ends it by itself when it learns of the connection. What it had received keeps uploading.
 - A number that is not connected, or was cut, can be linked by QR. This is the way back.
-- **App without this version.** It still offers the QR and does not report its number. While the business is connected through Meta, Yoyos does not accept from it messages sent after the connection: they wait on the phone, unlost, until the app is updated. Reason: without the number Yoyos cannot tell whether they are a second copy, and a second copy would make a second order.
+- **App without this version.** It still offers the QR and does not report its number. While the business is connected through Meta, Yoyos does not accept from it messages sent after the connection: they wait on the phone, unlost and shown as «Sin sincronizar», until the app is updated. This also holds back an old app linked to a different number, so every linked phone is updated before connecting. Reason: without the number Yoyos cannot tell whether they are a second copy, and a second copy would make a second order.
 
 ### Interactions
 
@@ -173,14 +205,14 @@ Meta does not document whether its message identifier matches the one the phone 
 | The photo cannot be brought at all | «No pudimos revisar un mensaje» | The message stays in the chat without its photo and is not read. The seller sees it in WhatsApp Business |
 | The reader fails | As today | As today |
 | Meta delivers something unreadable | Nothing | It is dropped and Yoyos's team sees an error without its content |
-| The connection is cut | «Desconectado» on the web; the app stops showing «Conectado con Meta» and offers the QR | What buyers write later stays only in WhatsApp Business |
+| The connection is cut | «Desconectado» on the web; the app says that WhatsApp cut it and who can connect it again | What buyers write later stays only in WhatsApp Business |
 
 ## Who sees and does what
 
 | Actor | Can | Cannot |
 | --- | --- | --- |
 | Administrator | Connect and disconnect; everything a seller can | See Meta's access |
-| Seller | See the orders and, per question 1, get the notices; see in the app which number receives through Meta | Connect or disconnect |
+| Seller | See the orders and get the notices; see in the app which number receives through Meta | Connect or disconnect |
 | Warehouse keeper | Nothing new | See chats, notices or the connection |
 
 - Each business receives only what is sent to its number. Risk closed: one store reading another's chats.
@@ -220,40 +252,42 @@ Read on 31/12/2026 in Meta's pages on [onboarding][onb], [messages][msg], [echoe
 
 | Not documented | Safe behavior in both cases |
 | --- | --- |
-| Whether what is written during the change arrives as new or as history | As new, it creates its order. As history, question 3 |
-| Whether the message identifiers match those of the phone | Both tests of [Same message](#same-message-by-two-ways) |
+| Whether what is written during the change arrives as new or as history | As new, it creates its order. As history, it is stored without an order ([the hour of the change](#the-hour-of-the-change)) |
+| Whether the message identifiers match those of the phone | Identifier or content, as in [Same message](#same-message-by-two-ways) |
 | Whether the send times of both ways match | 60 seconds of margin |
+| Whether both ways give the same image file | If not, the photo counts twice and is never lost; the condition fails and the feature stays off |
 | Whether the connection really ends when the history is not requested | It is always requested |
 | Whether a reconnection gives the history again | Whatever repeats is recognized |
 
 ## Before the first client
 
-These conditions replace those of [whatsapp.md](../whatsapp.md#before-the-first-client) that this version makes obsolete. Meta's test number proves receiving texts and photos. It is not a WhatsApp Business app number, so the rest needs **a number of Yoyos's own**, with people doing it; no agent can. No customer is written to.
+These conditions replace those of [whatsapp.md](../whatsapp.md#before-the-first-client) that this version makes obsolete. Meta's test number proves receiving texts and photos. It is not a WhatsApp Business app number, so the rest needs **a number of Yoyos's own**, with people doing it; no agent can. No customer is written to. These trials do not wait for the web inbox; the first client does.
 
 | Condition | How it is tried | If it fails |
 | --- | --- | --- |
-| Receiving works | With the app closed, another phone sends a text and a photo of a product: the order appears once and the notice arrives | The feature stays off |
+| Receiving works | With the app closed, another phone sends a text and a photo of a product: the order appears once and the notice arrives at every phone of the team that attends chats | The feature stays off |
 | The seller's messages enter | Write from WhatsApp Business and from WhatsApp Web: both are in the chat and no order changes | The feature stays off |
 | The change keeps the chat | With an open order by QR, connect through Meta and write «agrega una gorra»: same chat, same order | The feature stays off |
-| **Messages during the change** | Another phone writes a numbered text every 10 seconds from before Meta's window opens until 5 minutes after it finishes. All must be in the chat, once. Note which arrived as new and which as history | One is missing: the feature stays off. Some came as history: the warning to the business stays |
-| Same message by two ways | Compare identifiers and send times of the messages the phone uploaded with those of Meta's history: none is repeated | The margin is adjusted before any client |
-| History | With `whatsapp_history`: 30 days enter and no order is created or changed. Without it: nothing is stored, and the number is still «Conectado» and receiving after 48 hours | The feature stays off |
+| **Messages during the change** | Another phone writes a numbered text every 10 seconds from before Meta's window opens until 5 minutes after it finishes. All must be in the chat, once. Note which arrived as new and which as history | One is missing: the feature stays off. Some came as history: the exception of the hour stays. All came as new: the exception and its sentence are removed |
+| Same message by two ways | Compare identifiers and send times of the messages the phone uploaded with those that Meta sends, including two photos in a row without caption: none is repeated and none is missing | The rule is corrected before any client |
+| History | With `whatsapp_history`: 30 days enter and no order is created or changed. Without it: nothing is stored but the hour of the change, and the number is still «Conectado» and receiving after 48 hours | The feature stays off |
 | The QR is blocked | Scan the QR with that number: the app unlinks by itself | The feature stays off |
 | The four notice types are subscribed | Messages, echoes, history and contacts arrive, besides the connection's | The Meta app is corrected |
+| Brazil, before its first business | Repeat the change and the QR block with a Brazilian number. The store's and the buyer's number must be written the same both ways; it is not verified whether some lines lack the ninth digit on one side | The feature stays off in Brazil |
 
-Still valid as written: a real number connects as `+51…`, a retried notice keeps its first time, no late cut after connecting again, the access does not expire, connecting again after **Desconectar**, numbers from Peru, the way back, and Meta's approval of the permissions. **Replaced:** «lives with only `account_update` subscribed» and «stays without asking for the history».
+Still valid as written: a real number connects as `+51…`, a retried notice keeps its first time, no late cut after connecting again, the access does not expire, connecting again after **Desconectar**, numbers from Peru, the way back, and Meta's approval of the permissions. **Added:** the web inbox (6jHGxwx9CVcrRgpV) exists. **Replaced:** «lives with only `account_update` subscribed» and «stays without asking for the history».
 
 ### Switching it on for a business
 
-1. The seller updates the app and opens it until nothing says «Sin sincronizar».
+1. Every phone of the business with WhatsApp linked has the updated app and was opened until nothing says «Sin sincronizar».
 2. If the business accepts the history, `whatsapp_history` is switched on first.
 3. The administrator receives this message and answers that they accept:
 
-   > «Al conectar tu WhatsApp Business con Meta, Yoyos recibe tus mensajes aunque la app esté cerrada. Se cierran todos los dispositivos vinculados, también Yoyos, que entró con el código QR: no lo vuelvas a escanear para este número. Los chats nuevos ya no se ven en la app de Yoyos: contesta desde WhatsApp Business. Antes de conectar, abre Yoyos y espera a que no diga «Sin sincronizar». Al terminar, revisa en WhatsApp Business lo que te escribieron durante esos minutos y registra tú el pedido que falte. WhatsApp Web se vuelve a vincular, pero WhatsApp para Windows ya no se puede usar. Tus listas de difusión quedan solo para leer. Lo mismo pasa cada vez que vuelvas a conectar o cambies de número, así que guarda este mensaje.»
+   > «Al conectar tu WhatsApp Business con Meta, Yoyos recibe tus mensajes aunque la app esté cerrada. Se cierran todos los dispositivos vinculados, también Yoyos, que entró con el código QR: no lo vuelvas a escanear para este número. Los chats nuevos ya no se ven en la app de Yoyos: contesta desde WhatsApp Business o desde la web. Antes de conectar, actualiza y abre Yoyos en cada celular que lo tenga vinculado y espera a que no diga «Sin sincronizar». Yoyos guarda los mensajes desde una hora antes de conectar, aunque no hayas aceptado guardar tu historial; con ellos no crea pedidos. Si no estás de acuerdo, no conectes. Al terminar, revisa en WhatsApp Business lo que te escribieron durante esos minutos y registra tú el pedido que falte. WhatsApp Web se vuelve a vincular, pero WhatsApp para Windows ya no se puede usar. Tus listas de difusión quedan solo para leer. Lo mismo pasa cada vez que vuelvas a conectar o cambies de número, así que guarda este mensaje.»
 
    In Portuguese:
 
-   > «Ao conectar seu WhatsApp Business com a Meta, o Yoyos recebe suas mensagens mesmo com o app fechado. Todos os dispositivos conectados são desconectados, inclusive o Yoyos, que entrou pelo código QR: não escaneie de novo para este número. As conversas novas não aparecem mais no app do Yoyos: responda pelo WhatsApp Business. Antes de conectar, abra o Yoyos e espere até que não diga «Sem sincronizar». Ao terminar, veja no WhatsApp Business o que escreveram nesses minutos e registre você o pedido que faltar. O WhatsApp Web pode ser conectado de novo, mas o WhatsApp para Windows não pode mais ser usado. Suas listas de transmissão ficam só para leitura. O mesmo acontece sempre que você conectar de novo ou mudar de número, então guarde esta mensagem.»
+   > «Ao conectar seu WhatsApp Business com a Meta, o Yoyos recebe suas mensagens mesmo com o app fechado. Todos os dispositivos conectados são desconectados, inclusive o Yoyos, que entrou pelo código QR: não escaneie de novo para este número. As conversas novas não aparecem mais no app do Yoyos: responda pelo WhatsApp Business ou pela web. Antes de conectar, atualize e abra o Yoyos em cada celular que o tenha vinculado e espere até que não diga «Sem sincronizar». O Yoyos guarda as mensagens desde uma hora antes de conectar, mesmo que você não tenha aceitado guardar seu histórico; com elas não cria pedidos. Se não concordar, não conecte. Ao terminar, veja no WhatsApp Business o que escreveram nesses minutos e registre você o pedido que faltar. O WhatsApp Web pode ser conectado de novo, mas o WhatsApp para Windows não pode mais ser usado. Suas listas de transmissão ficam só para leitura. O mesmo acontece sempre que você conectar de novo ou mudar de número, então guarde esta mensagem.»
 
 4. `official_whatsapp` is switched on, the administrator connects, a test order is made and an administrator cancels it. If it fails, the way back.
 
@@ -265,14 +299,18 @@ Still valid as written: a real number connects as `+51…`, a retried notice kee
 | The block is per number, not per business | A business can have another number on normal WhatsApp, and connecting one must not switch the other off |
 | Joined only by the number that WhatsApp verifies on both sides, for the same store number | A wrong join puts a buyer's request in another person's order |
 | Meta's history never creates or changes orders | Those sales are usually closed |
-| History is always requested and stored only with acceptance | Meta's deadline is technical; keeping the past is the business's choice |
+| History is always requested and stored only with acceptance; the hour of the change is accepted apart, by whoever connects | Meta's deadline is technical; keeping the past is the business's choice |
+| Everyone who attends chats gets the notice | The chat no longer lives on one phone, and a missed sale costs more than a repeated notice |
+| A Meta order has no seller | Nobody is credited with a sale they did not make |
+| The first real business waits for the web inbox | Leaving the QR takes away reading, answering and sending the link from the app |
 | The web page and its approved screens do not change | Receiving needs no decision from the administrator |
 
 ## Accepted limits
 
-- Until the inbox or the app's chats exist, Meta's chats are seen only in WhatsApp Business. The order still shows its «Por resolver» points with **Copiar pregunta**; an [unrecognized product](../message-to-order.md#unrecognized-products), which only the app's chat shows, is told by its notice and added by hand.
+- In the app, Meta's chats are not seen until 6jHGmjCCq339Xhv3. The order still shows its «Por resolver» points with **Copiar pregunta**; an [unrecognized product](../message-to-order.md#unrecognized-products), which only the app's chat shows, is told by its notice, which says who wrote, and added by hand.
 - Two messages that reach Yoyos in the wrong order are read in that order.
-- Two different messages with the same text, one by each way and less than 60 seconds apart during the change, count as one.
+- Two different texts with the same words, one by each way and less than 60 seconds apart during the change, count as one. This does not apply to photos.
+- A store that connects again under another Meta business portfolio gets new identifiers of its buyers, so those already joined get a separate chat, without their open order.
 
 ## Acceptance criteria
 
@@ -288,53 +326,51 @@ Still valid as written: a real number connects as `+51…`, a retried notice kee
 10. A buyer without a known number, or whose number two contacts have, writes through Meta. They get a separate chat and no existing order changes.
 11. The phone uploaded «quiero 2 gorras» as new and Meta's history brings it with another identifier, 3 seconds apart. The chat shows it once and the order stays the same.
 12. A phone uploads, after the connection, a message received before it that Meta had not sent. It enters the same chat and is read once.
-13. A business without `whatsapp_history` connects. The history is requested within 24 hours and no message older than the change is stored.
+13. A business without `whatsapp_history` connects. The history is requested within 24 hours and of what Meta sends as history, only messages from one hour before the connection onward are stored: one from 40 minutes before is, one from 2 hours before is not. Neither creates an order.
 14. A business with `whatsapp_history` connects. A message from 29 days before is stored, one from 31 days before is not, and no order is created.
 15. The first history request fails and a later one within 24 hours succeeds. Nobody at the store does anything.
-16. After connecting, the seller opens WhatsApp in the app. They see «Conectado con Meta» with the number, and **Volver a vincular** does not appear.
+16. After connecting, the seller opens WhatsApp in the app. They see «Conectado con Meta» with the number, and **Volver a vincular** does not appear. On the phone of a second number whose session expired they see that it expired and **Volver a vincular**, not «Conectado con Meta».
 17. The seller scans the QR with the connected number. The app unlinks by itself, says why, and no message is uploaded.
 18. The seller scans the QR with a different number. It is linked.
 19. An app without this version links the connected number again. Its messages create no second order and stay on the phone.
 20. A photo cannot be brought from Meta. The seller gets «No pudimos revisar un mensaje».
 21. With the number connected, «Respuestas automáticas» still says «Aún no disponible» and nothing is sent to a buyer.
 22. The administrator disconnects and scans the QR. The same buyer writes and stays in the same chat.
+23. Kira Store has an administrator, a seller and a warehouse keeper with the app signed in. A Meta message that needs a person gives one notice on the phones of the first two, none on the third and none in another store.
+24. A buyer without an order sends a photo that is not recognized. Opening the notice shows «Carla Ríos · +51 988 111 222», the time and that it was a photo.
+25. A buyer whose Pedido #1042 is already paid asks to remove a product. The notice opens «Mensaje de un cliente» with **Ver pedido #1042**.
+26. The phone uploaded a photo without caption and 5 seconds later Meta brings another, different and also without caption. Both are in the chat and both are read.
+27. A buyer writes «uno más» twice in 10 seconds through Meta. The quantity rises by 2.
+28. A photo takes more than 2 minutes and «en M» came after it. The text is read without waiting longer, and the photo when it arrives.
+29. A Meta message creates an order. It shows no seller.
+30. In a business with the feature, the number cannot be checked after the scan. It is not linked and the app asks to try again. In one without the feature, it is linked as today.
+31. Meta cuts the connection. The seller opens WhatsApp in the app and reads that it was cut and that an administrator can connect it again on the web.
 
-## Open items and questions
+## Questions decided by the review gate
 
-**Questions** (answer with the option number):
+To be confirmed by the founder in the final pull request. Decided by the product reviewer and passed on by the coordinator.
 
-1. **Who gets the notices of a message that came through Meta?** Today only the phone that uploaded the message gets them, and here there is none.
-   (1) Every phone with Yoyos signed in whose person attends chats (administrators and sellers). Recommended: nobody misses a sale, and the reason for a single phone was that the chat lived there. In a team of three, all three get each notice.
-   (2) Only administrators. Fewer repeated notices, but the seller who attends does not learn of them.
-   (3) A person chosen in settings. Adds a setting, and a notice is lost when that person is away.
-
-2. **Who is the seller of an order created by a Meta message?** Today it is the person whose phone uploaded the message.
-   (1) None, like catalog orders. Recommended: nobody is credited with a sale they did not make. The order shows no seller.
-   (2) The administrator who connected the number. There is always a name, but every WhatsApp sale would be theirs, and who connected would have to be stored, which it is not today.
-
-3. **If Meta delivers as history what buyers wrote during the change, what is done with it?** History never creates orders, and without acceptance it is not stored; both together would lose those messages.
-   (1) Store what was sent from one hour before the connection onward, also without `whatsapp_history`, without creating orders; the business is told to review those minutes. Recommended: nothing is lost and history still never touches an order. It keeps up to one hour of chats of a business that did not accept the history.
-   (2) Read them as new. The orders are created, but it breaks «history never creates orders» and could repeat a sale already recorded.
-   (3) Discard them without acceptance. No exception, but those messages exist only in WhatsApp Business.
-
-4. **Can the first real business be switched on before Yoyos shows Meta's chats?** A business that leaves the QR stops seeing new chats, answering and sending the link from the app.
-   (1) Wait for the web inbox (6jHGxwx9CVcrRgpV). Recommended: the business loses nothing it uses daily. It delays the first client; this task is still finished and proved.
-   (2) Switch it on as soon as receiving is proved. Earlier real use, but attending only from WhatsApp Business meanwhile.
+| Question | Answer | Reason | Discarded |
+| --- | --- | --- | --- |
+| 1. Who gets the notices of a Meta message? | Every signed-in phone of administrators and sellers | The single phone was because the chat lived there; missing a sale costs more than a repeated notice | Only administrators: the seller who attends would not know. A chosen person: a setting, and lost notices when absent |
+| 2. Who is the seller of the order? | Nobody, like catalog orders | Naming someone would be false data | The administrator who connected: every sale would be theirs |
+| 3. What is done with messages of the change that arrive as history? | Stored from one hour before connecting, without orders, provided the message to the business says so and the administrator accepts | Nothing is lost and history never touches an order | Reading them as new: breaks that rule. Discarding them: loses them |
+| 4. Can the first real business be switched on before Yoyos shows Meta's chats? | It waits for the web inbox; trials with Yoyos's own number do not | The business would lose reading, answering and sending the link | Switching on when receiving is proved |
 
 **Decided unless objected:**
 
 - The verified datum is the buyer's number given by WhatsApp on both sides, for the same store number and with a single match. If anything is missing, a separate chat, never merged later.
-- The app reports its own number, which it does not do today. This needs a new app version, installed before the change.
+- The app reports its own number, which it does not do today. This needs a new app version on every linked phone before the change.
 - The QR block is per number: another number can still be linked by QR.
 - An old app keeps on the phone what it receives after the connection, until it is updated.
-- The same message by two ways is recognized by identifier or by equal content within 60 seconds.
+- By two ways, a text is the same by identifier or by equal words within 60 seconds; a photo, by identifier or by being the same file.
 - A text waits at most 2 minutes for an earlier photo.
 - The address book is requested, because it shares the 24-hour deadline, and never stored.
-- History without acceptance is discarded; accepting later requires connecting again.
-- A notice opens the order; without an order, a screen that sends the seller to WhatsApp Business.
+- History without acceptance is discarded, except the hour of the change; accepting later requires connecting again.
+- A notice opens the open order; without one, a small screen that says who wrote and when.
 - A photo that cannot be brought gives «No pudimos revisar un mensaje».
 - The web page does not change.
-- Nobody gets a push when Meta cuts the connection. It is the deferred item with real risk.
+- Nobody gets a push when Meta cuts the connection; the app's WhatsApp screen says it. It is the deferred item with real risk.
 
 [onb]: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
 [msg]: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
