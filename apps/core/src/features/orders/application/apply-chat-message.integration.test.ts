@@ -2538,7 +2538,7 @@ async function committedOrder(f: Fixture, options: { paid?: boolean; shirtStock?
   const shirt = f.variantIds[0]!;
   const cap = catalog.gorra.variantIds[0]!;
   await inTenant(f, async () => { await setTestStock(shirt, options.shirtStock ?? 5); await setTestStock(cap, options.capStock ?? 4); });
-  await apply(f, await message(f, { codes: [shirt] }));
+  await apply(f, await message(f, { shows: shirt }));
   const [order] = await chatOrders(f);
   if (options.paid !== false) await pay(f, order!.id, 10);
   return { orderId: order!.id, catalog, shirt, cap };
@@ -2562,7 +2562,7 @@ async function withFixture(work: (f: Fixture) => Promise<void>) {
 test("the SQL rule and the domain rule agree for every order state and both closings", () => withFixture(async (f) => {
   // A confirmed checkout is only valid with the buyer's name and phone.
   await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
   const [order] = await chatOrders(f);
   const warehouseId = (await inTenant(f, () => prisma.warehouse.findFirstOrThrow())).id;
   await saveHomeDelivery(f, order!.id, 0);
@@ -2600,10 +2600,10 @@ test("the SQL rule and the domain rule agree for every order state and both clos
 }));
 
 test("a newer order with a rejected receipt does not hide an older open one", () => withFixture(async (f) => {
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
   const [older] = await chatOrders(f);
   const hold = await addPayment(f, older!.id, "reported", new Date().toISOString());
-  await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[1]! }));
   const [, newer] = await chatOrders(f);
   await voidPayment(f, hold, new Date().toISOString());
   await inTenant(f, async () => {
@@ -2685,7 +2685,7 @@ test("raising a line of a paid order reprices only that line, by its volume pric
 test("the questions of a held pending are not open until its order opens again", () => withFixture(async (f) => {
   await setClosing(f, "dispatch");
   const catalog = await seedCatalog(f);
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
   const [order] = await chatOrders(f);
   const asked = await showProduct(f, catalog.polo.productId);
   const [pending] = (await storedPendings(f))!.pendings as { id: string }[];
@@ -2770,7 +2770,7 @@ test("changing the closing rule applies to the next message of an earlier order"
 test("a product held by a boleta is asked again in the same order once the boleta is rejected", () => withFixture(async (f) => {
   await setClosing(f, "dispatch");
   const catalog = await seedCatalog(f);
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
   const [order] = await chatOrders(f);
   await showProduct(f, catalog.polo.productId);
   const setLock = (lock: Parameters<typeof setTaxSubmissionLock>[2]) => inTenant(f, () => withinTransaction(() => setTaxSubmissionLock(order!.id as OrderId, f.companyId as CompanyId, lock)));
