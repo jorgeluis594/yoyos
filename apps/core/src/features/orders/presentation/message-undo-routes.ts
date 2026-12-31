@@ -24,9 +24,9 @@ import type { FindAskedByYoyos } from "@core/src/features/orders/application/ask
 
 export type MessageUndoRoutesDependencies = Readonly<{
   undo: (input: UndoMessageInput, access: OrderAccess) => Promise<Result<UndoneMessage, UndoMessageError>>;
-  /** The review of the order after the undo, read once the undo is committed. */
   /** Passed on only for a client that sends `x-automatic-replies: 1`. */
   findAskedByYoyos?: FindAskedByYoyos;
+  /** The review of the order after the undo, read once the undo is committed. */
   loadReview: (input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) => Promise<Result<OrderReviewProjection, Readonly<{ code: string; message: string }>>>;
 }>;
 

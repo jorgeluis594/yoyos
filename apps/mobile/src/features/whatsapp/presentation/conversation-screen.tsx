@@ -8,7 +8,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
 import { ScreenState } from "@mobile/components/ui/screen-state";
-import { useFeature } from "@mobile/features/users/presentation/use-can";
+import { useFeature } from "@mobile/features/users/ui-composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useNoticeArrivals } from "@mobile/features/notifications/composition";
 import { locateNoticeMessage, type NoticeSearchProgress } from "@mobile/features/whatsapp/application/locate-notice-message";

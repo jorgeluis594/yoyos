@@ -34,7 +34,6 @@ jest.mock("@mobile/features/notifications/presentation/notices-provider", () => 
 jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => true, useFeature: () => mockFeature.value }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: { searchPickerCatalog: jest.fn() } }));
 jest.mock("@mobile/features/orders/ui-composition", () => ({ meanwhileText: () => "", OrderReviewModal: () => null }));
-jest.mock("@mobile/features/users/ui-composition", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
 jest.mock("@mobile/shared/infrastructure/is-online", () => ({ isOnline: async () => true }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000000900" }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));

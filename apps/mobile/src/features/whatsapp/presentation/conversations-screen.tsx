@@ -9,7 +9,7 @@ import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import type { CompanyId } from "@mobile/features/whatsapp/domain/ids";
 import type { ConversationSummary } from "@mobile/features/whatsapp/domain/stored-message";
-import { useFeature } from "@mobile/features/users/presentation/use-can";
+import { useFeature } from "@mobile/features/users/ui-composition";
 import { useChatReplies } from "@mobile/features/whatsapp/presentation/use-chat-replies";
 import { ConversationRow } from "@mobile/features/whatsapp/presentation/conversation-row";
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
