@@ -183,7 +183,9 @@ describe("a failed change of variant", () => {
   test("a waiting unit of the same product is still asked or told to the seller", () => {
     const result = run({ lines: [capLine], pendings: [waiting("p1", cap)], products: [sized(cap, "Gorra")],
       turns: [turn("m1", [created("p1"), { kind: "variant_missing", productId: cap, identification: identified(cap) }, failed], reading([red]))] });
-    expect(result.content?.question !== null && result.content !== null || result.notices.length > 0).toBe(true);
+    expect(result.content).toMatchObject({ question: { kind: "options", pendingId: "p1", product: "Gorra", options: [{ name: "Talla", values: ["S", "M"] }] },
+      unavailable: [{ kind: "value", productId: cap, value: "Roja" }], complete: null });
+    expect(result.link).toBe(false);
   });
 
   test("changing the variant or removing the line solves it", () => {

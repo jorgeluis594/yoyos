@@ -504,6 +504,10 @@ describe("a doubtful product that still waits", () => {
     const known = catalog(capProduct, oneSize(classic, "Oversize"), basicPolo);
     expect(missing(plan([doubtful(cap, classic)], [listed], "es", known))).toBe("Para terminar tu pedido falta: Gorra trucker u Oversize (cuál).");
     expect(missing(plan([doubtful(cap, classic)], [listed], "pt", known))).toBe("Para terminar seu pedido falta: Gorra trucker ou Oversize (qual).");
+    // «Hoodie» sounds with a j, so it takes «o»; «Hombre» takes «u».
+    for (const [name, joined] of [["Hoodie", "o Hoodie"], ["Hombre", "u Hombre"]] as const) {
+      expect(missing(plan([doubtful(cap, classic)], [listed], "es", catalog(capProduct, oneSize(classic, name), basicPolo)))).toBe(`Para terminar tu pedido falta: Gorra trucker ${joined} (cuál).`);
+    }
   });
 
   test("never asked, or with one candidate left on sale, it is not named and the seller hears", () => {
