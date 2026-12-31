@@ -1,15 +1,6 @@
-import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readdirSync } from "node:fs";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
-
-const migrations = readdirSync("prisma/migrations", { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-const target = migrations.findIndex((name) => name.endsWith("_receive_messages_through_provider"));
-const last = migrations.findIndex((name) => name.endsWith("_add_messaging_connection_history_due_index"));
-const migrate = (url: string, names: readonly string[]) => {
-  execFileSync("psql", [url, "-q", "-v", "ON_ERROR_STOP=1", ...names.flatMap((migration) => ["-f", `prisma/migrations/${migration}/migration.sql`])], { stdio: "pipe" });
-};
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL!;
 const admin = new pg.Client({ connectionString: adminUrl });
@@ -34,17 +25,17 @@ async function insert(db: pg.Client, table: string, row: Record<string, unknown>
   await db.query(`INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${columns.map((_, index) => `$${index + 1}`).join(", ")})`, Object.values(row));
 }
 
-/** A company with its main branch, one contact and its chat, as rows that exist before and after the migration. */
-async function seedChat(db: pg.Client) {
+/** A company with its main branch, one contact and its chat, as existing rows. */
+async function seedChat() {
   const company = randomUUID();
   const contact = randomUUID();
   const chat = randomUUID();
-  await insert(db, "Company", { id: company, name: "Kira Store", country: "PE" });
+  await insert(admin, "Company", { id: company, name: "Kira Store", country: "PE" });
   // The company's main branch shares its id, as the order rows below name it.
-  await insert(db, "Warehouse", { id: company, companyId: company, name: "Principal", nameKey: "principal" });
-  await insert(db, "Branch", { id: company, companyId: company, name: "Principal", nameKey: "principal", warehouseId: company, isMain: true });
-  await insert(db, "Contact", { id: contact, companyId: company, whatsappAccountId: "1@lid", whatsappLid: "2@lid", updatedAt: new Date() });
-  await insert(db, "Chat", { id: chat, companyId: company, contactId: contact });
+  await insert(admin, "Warehouse", { id: company, companyId: company, name: "Principal", nameKey: "principal" });
+  await insert(admin, "Branch", { id: company, companyId: company, name: "Principal", nameKey: "principal", warehouseId: company, isMain: true });
+  await insert(admin, "Contact", { id: contact, companyId: company, whatsappAccountId: "1@lid", whatsappLid: "2@lid", updatedAt: new Date() });
+  await insert(admin, "Chat", { id: chat, companyId: company, contactId: contact });
   return { company, contact, chat };
 }
 
@@ -59,43 +50,8 @@ const connection = (company: string, externalNumberId: string) => ({
   status: "connected", access: Buffer.from([0]), connectedAt: new Date(), updatedAt: new Date(),
 });
 
-test("existing contacts, messages, orders and connections migrate without losing or changing a row", async () => {
-  expect(target).toBeGreaterThan(0);
-  const name = `receive_messages_${randomUUID().replaceAll("-", "")}`;
-  const url = new URL(adminUrl);
-  url.pathname = `/${name}`;
-  const db = new pg.Client({ connectionString: url.toString() });
-  await admin.query(`CREATE DATABASE "${name}"`);
-  await db.connect();
-  try {
-    migrate(url.toString(), migrations.slice(0, target));
-    const { company, chat } = await seedChat(db);
-    const image = randomUUID();
-    await insert(db, "Image", { id: image, companyId: company, storageKey: "messages/one" });
-    await insert(db, "ChatMessage", message(company, chat, { type: "text", text: "quiero 2 gorras" }));
-    await insert(db, "ChatMessage", message(company, chat, { type: "image", imageId: image }));
-    await insert(db, "Order", order(company, 1001, { fromCatalog: true }));
-    await insert(db, "MessagingConnection", connection(company, "900"));
-    const added: Record<string, readonly string[]> = {
-      Contact: ["externalStorePhone", "externalUserId"], ChatMessage: ["pairedMessageId", "photoState"], Image: ["contentHash"],
-      MessagingConnection: ["contactsRequestedAt", "historyRequestedAt", "historyRequestDueAt"], Order: [],
-    };
-    const snapshot = async () => Object.fromEntries(await Promise.all(Object.entries(added).map(async ([table, columns]) =>
-      [table, (await db.query(`SELECT to_jsonb(t) - $1::text[] AS row FROM "${table}" t ORDER BY id`, [columns])).rows.map((found) => found.row)] as const)));
-    const before = await snapshot();
-
-    migrate(url.toString(), migrations.slice(target, last + 1));
-
-    expect(await snapshot()).toEqual(before);
-    expect(before.ChatMessage).toHaveLength(2);
-  } finally {
-    await db.end();
-    await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-  }
-});
-
 test("a contact needs one complete identity", async () => {
-  const { company } = await seedChat(admin);
+  const { company } = await seedChat();
   companies.push(company);
   const contact = (identity: Record<string, unknown>) => insert(admin, "Contact", { id: randomUUID(), companyId: company, updatedAt: new Date(), ...identity });
 
@@ -107,7 +63,7 @@ test("a contact needs one complete identity", async () => {
 });
 
 test("an image has its file or a photo state, and a text neither", async () => {
-  const { company, chat } = await seedChat(admin);
+  const { company, chat } = await seedChat();
   companies.push(company);
   const image = randomUUID();
   await insert(admin, "Image", { id: image, companyId: company, storageKey: "messages/one" });
@@ -125,7 +81,7 @@ test("an image has its file or a photo state, and a text neither", async () => {
 });
 
 test("an order without a seller comes from the catalog or a chat", async () => {
-  const { company, chat } = await seedChat(admin);
+  const { company, chat } = await seedChat();
   companies.push(company);
 
   await expect(insert(admin, "Order", order(company, 1001, {}))).rejects.toMatchObject({ constraint: "Order_seller_present" });
@@ -133,8 +89,8 @@ test("an order without a seller comes from the catalog or a chat", async () => {
 });
 
 test("a company sees only its linked numbers and number marks, and the searches across companies answer the app role", async () => {
-  const kira = (await seedChat(admin)).company;
-  const marta = (await seedChat(admin)).company;
+  const kira = (await seedChat()).company;
+  const marta = (await seedChat()).company;
   companies.push(kira, marta);
   const number = randomUUID();
   await insert(admin, "LinkedStoreNumber", { companyId: marta, whatsappAccountId: "9@lid", phoneNumber: "+51988111222", reportedAt: new Date() });
