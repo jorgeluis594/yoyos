@@ -1,6 +1,6 @@
 # Removing the product QR: technical design
 
-**Status:** design closed, pending implementation. No product draft exists: the behavior is closed by Todoist task 6jHGR878v2vrxRj3 and written in section 2. Base: branch `refactor-quitar-el-qr-de-producto` at `695a91ddd`, which contains `yoyos-le-contesta-solo-al-cliente-por-wh`. The final pull request goes to `main` and merges after that branch's.
+**Status:** design closed, pending implementation. No product draft exists: the behavior is closed by Todoist task 6jHGR878v2vrxRj3 and written in section 2. Base: branch `refactor-quitar-el-qr-de-producto` at `25717adb9`, which contains `yoyos-le-contesta-solo-al-cliente-por-wh`. The final pull request goes to `main` and merges after that branch's.
 
 ## 1. Technical goal
 
@@ -26,6 +26,12 @@ code scanned (web, new app, installed app) ─▶ SKU ─▶ variant | «no prod
 
 A photo of an old label now depends on the visual search. In a store without searchable photos it is a miss with the notices a photo without QR already gets, and the label of a hidden product no longer gives the hidden-product notice.
 
+**With automatic replies on**, the visual search also asks whether a photo of another matter is a payment screenshot. The photo rule runs before that question, so it does not change it:
+
+- A payment screenshot without a QR code reaches the visual search and gets its payment answer, as today.
+- A photo ruled out by its QR codes calls no model, so it has no payment answer, as today, even when it is a receipt that shows a QR. Its caption is still read.
+- A photo with an old Yoyos label can now get a payment answer, only if the search says it shows another matter.
+
 ### Labels, screens and scanning
 
 1. The label printed from the web (50 × 30 mm) and from the app (62 × 29 mm) shows the name, the combination and the SKU, without QR. The text takes the full width. Font sizes and line limits do not change; an SKU that does not fit still stops the print.
@@ -49,6 +55,7 @@ Not touched: the payment-method QR, the WhatsApp link QR, the QR of boletas and 
 | Columns | `Product.qrCode` and `ProductVariant.qrCode` stay, required and unique, with a database default. Application code neither writes nor maps them |
 | Why not drop or null the columns now | During a rolling deploy, and after a rollback, the previous version reads them as required. The default keeps every row valid for it, and the printed codes survive if the CTO's check finds a business that uses them |
 | Scan lookup | `GET /api/in-store-sales/codes` uses `findVariantByCode`, the SKU lookup of the web. `findVariantByScannedCode` is deleted |
+| Payment screenshot | The rule goes before the locator, and a ruled-out photo leaves `paymentScreenshot` absent, never `"no"`: nothing looked at it. Asking the model for those photos would break the rule that a payment QR uses no AI |
 | History | `method: "qr"` stays in the types and schemas of stored outcomes and traces; nothing writes it any more |
 | Preselected variant in orders | `ShownProduct.preselectedVariantId` and `CheckProduct.shownVariantId` stay, always `null` for now, with their rules and tests. Reason: they are the meeting point of the visible garment label, and removing them would rewrite reader files the base branch still changes |
 | Copy | Texts lose the QR and gain no new idea; the delete dialog says «Esta acción no se puede deshacer.» |
@@ -57,11 +64,12 @@ Not touched: the payment-method QR, the WhatsApp link QR, the QR of boletas and 
 
 ## 4. Verified current state
 
-Verified in the code at `695a91ddd`.
+Verified in the code at `25717adb9`.
 
 | Piece | Location (`apps/core/src/` unless stated) | State |
 | --- | --- | --- |
 | Photo cascade | `features/products/application/identify-products-in-image.ts`, `domain/image-identification.ts` | QR first (`selectProductCode`, `findVariantsByCodes`), then visual |
+| Payment screenshot | Same cascade: `asksPayment` in, `paymentScreenshot` out; `applyChatMessage` keeps it as `payment` of the reply reading | Only the locator answers it, and only for a photo of another matter |
 | QR reader | `shared/images/infrastructure/qr-code-reader.ts` | Shared with the wallet QR check of `companies` |
 | QR lookups | `features/products/infrastructure/order-stock.ts` | `findSellableVariantsByQrCodes` (reader, evals); `findVariantByScannedCode` (app scan: SKU, then QR); `findVariantByCode` (web scan: SKU) |
 | Use of the result | `features/orders/application/apply-chat-message.ts` | `productsOf` turns QR items into products with a preselected variant |
@@ -94,19 +102,19 @@ No new use case.
 
 ### `identifyProductsInImage` (products), modified
 
-- `input`, `signal` and the visual steps do not change.
+- `input` (with `asksPayment`), `signal` and the visual steps do not change.
 - `deps` loses `findVariantsByCodes`; it keeps `readQrCodes` and `visual`.
-- Output loses `{ kind: "found"; method: "qr" }` and the reason `unknown_qr_codes`. `found` keeps `method: "visual"`. Errors do not change.
+- Output loses `{ kind: "found"; method: "qr" }` and the reason `unknown_qr_codes`. `found` keeps `method: "visual"`, and `paymentScreenshot` stays. Errors do not change.
 
 Flow:
 
 1. Read the QR codes. Reader unavailable: retryable error. Unreadable image: `not_found(unreadable_image)`.
-2. If `showsOnlyOtherQrCodes(decoded)`: `not_product`, with an empty search.
+2. If `showsOnlyOtherQrCodes(decoded)`: `not_product`, with an empty search and without `paymentScreenshot`.
 3. Otherwise the visual search, or `not_found(visual_search_disabled)` when it is not configured.
 
 ### `applyChatMessage` (orders), modified
 
-`productsOf` loses the QR branch, so a photo shows at most one product, with `preselectedVariantId: null`. The rest of the flow does not change.
+`productsOf` loses the QR branch, so a photo shows at most one product, with `preselectedVariantId: null`. The rest of the flow does not change, including `asksPayment`, the payment answer passed to the turn and the reply turn itself: with no payment answer, `payment` is `null`.
 
 ### `createProduct` and the product save (products), modified
 
@@ -140,7 +148,7 @@ qrCode String @unique @default(dbgenerated("(gen_random_uuid())::text"))
 - It only sets the default on `Product` and `ProductVariant`. No row is rewritten and no index changes. It takes a brief exclusive lock per table, bounded with `lock_timeout = '5s'`.
 - `repository.ts` stops writing and mapping `qrCode`.
 - Row level security, grants and the account deletion list do not change.
-- Rows created after the deploy have a stored value different from the one the response sends. Nothing compares them.
+- Rows created after the deploy have a stored value different from the one the response sends. The new version never compares them. After a rollback the previous version does: a label that an installed app printed in between carries the id, so for a product created after the deploy it finds nothing. This is accepted, because labels stop scanning with this change anyway.
 
 ### What is removed later
 
@@ -218,7 +226,16 @@ The dependency `jsqr` (development only) is removed. `qrcode` stays for the What
 | `app/locales.ts`, `.env.example` | Copy; the comment that says QR labels identify products without the AI key |
 | `prisma/schema.prisma` and its migration | Section 8 |
 
-Files of the reader the base branch also changes: `apply-chat-message.ts` and `prisma/schema.prisma`. Edits there stay within the lines named above.
+**Comments that name the QR as a live source**, reworded without changing logic: `domain/chat-reading.ts` (78, 92), `domain/reader/check-requests.ts` (677, 765), `domain/reader/photo-requests.ts` (232), `domain/pending-transitions.ts` (27), `application/order-snapshots.ts` (7) and, in `apply-chat-message.ts`, 114, 547 and 728, all in `src/features/orders/`. They speak of the variant the photo shows. The private helper `qrChoices` of `chat-reading.ts` and `check-requests.ts` becomes `shownVariantChoices`.
+
+**Fixtures with `qrCode` that are neither tests nor database seeds:**
+
+| File | Change |
+| --- | --- |
+| `src/features/products/application/variant-action-fixtures.ts` | Loses it: it builds the domain `Product` |
+| `src/features/products/presentation/variant-photos-test-kit.tsx`, `app/stories/page-patterns.stories.tsx` | Keep it: they build the detail response, where the contract still requires it in T1 |
+
+**Files the base branch also changes:** `identify-products-in-image.ts`, `chat-message-outcome.ts`, `apply-chat-message.ts` with its tests, `order-review.integration.test.ts`, `event-handlers.integration.test.ts` and `evals/lib/production.ts`. Their changes up to `25717adb9` are merged. Edits there stay within what this design names, and T1 merges the integration branch before starting and before its review.
 
 ### Evals (no run with real AI)
 
@@ -252,6 +269,7 @@ A photo ruled out by its QR stays visible in the message trace as `{ method: "no
 - `test("a photo whose only QR is a payment or a link is ruled out")`
 - `test("a photo with an old product label is not ruled out, even beside a payment QR")`
 - `test("a photo whose only QR is a payment is not a product and calls no model")`
+- `test("a photo ruled out by its QR gives no payment answer, even when it is asked for")`
 - `test("a photo of an old product label is identified by its look, without looking up its code")`
 - `test("an old label in a store without visual search is not found")`
 - `test("an unreadable image stops without calling visual search")`
@@ -319,7 +337,7 @@ Wave 1:  T1 core and web ─┐
 **Scope:** cascade rule, use of its result in orders, SKU-only scan, products without a generated code, migration, ids in the response, web label and copy, terms of use, comment in `.env.example`, evals, and the core tests of section 16.
 **Out of scope:** `shared/contracts/products.ts`, `apps/mobile`, `tests/e2e/mobile-product-printing.spec.ts`, removing `preselectedVariantId` or `shownVariantId`, dropping columns, cleaning `qrCode` from database seeds, runs with real AI, permanent documents.
 **Acceptance criteria:**
-1. A photo whose only QR is a Yape one leaves the order as it was, and no model is called.
+1. A photo whose only QR is a Yape one leaves the order as it was, and no model is called, with automatic replies on or off.
 2. A photo with an old label of «Polo básico» M Negro that the visual search matches gives the product, asks for its size and color, and never adds M Negro because of the code.
 3. `GET /api/in-store-sales/codes` with `cam-1` finds the variant with SKU `CAM-1`; with the `qrCode` stored for that variant it answers `{ match: null }`.
 4. Creating a product with two variants works without the application sending a code, and its detail answers `qrCode` equal to each id.
@@ -327,7 +345,8 @@ Wave 1:  T1 core and web ─┐
 6. The web label of a variant shows name, combination and SKU, and has no image or SVG.
 7. An outcome stored with `method: "qr"` still opens in its order.
 8. The eval suites pass in fake mode, and no text of section 11 says QR.
-**Files:** modifies the files of section 13 (core, evals and landing) and their tests, `tests/e2e/message-to-order.spec.ts` and `src/composition/event-handlers.integration.test.ts`; creates the migration; pattern to follow: `findVariantByCode` for the scan and the visual tests in `identify-products-in-image.test.ts` for the cascade.
+**Expected size:** 1,000 to 1,300 lines with tests and evals, under the limit of about 1,500. If it grows past it, the eval cases, manifest and scorers are the part to separate; the eval seeding stays, because it uses the deleted lookup.
+**Files:** modifies the files of section 13 (core with its comments and fixtures, evals and landing) and their tests, `tests/e2e/message-to-order.spec.ts` and `src/composition/event-handlers.integration.test.ts`; creates the migration; pattern to follow: `findVariantByCode` for the scan and the visual tests in `identify-products-in-image.test.ts` for the cascade.
 **Review:** own — data installed apps require, a migration on existing tables, and the reader that changes orders.
 **Depends on:** nothing.
 
@@ -344,8 +363,20 @@ Wave 1:  T1 core and web ─┐
 6. The app's fingerprint is the one before the change.
 **Files:** modifies the files of section 12 and their tests, `shared/contracts/products.ts`, `shared/contracts/products.test.mjs`, `apps/mobile/package.json` and its lockfile, `apps/core/tests/e2e/mobile-product-printing.spec.ts`; deletes `variant-qr.tsx`; pattern to follow: the text drawing already in `product-label-renderer.ts`.
 **Review:** own — contract between web and mobile.
+**Expected red checks:** until T1 is merged, the core typecheck fails on this branch, because the web label still needs `qrCode`, and `scripts/ci.sh` runs core when `shared/` changes. T2 reports that failure and does not fix it: `apps/core/src` is out of its scope. The mobile and shared checks must pass. After T1 is merged, T2 merges the integration branch and every check must pass.
 **Depends on:** nothing to start; T1 to merge.
 
 ### Final verification
 
 The checks of both applications on the integration branch, the permanent documents of section 13, a search for remaining mentions of a product QR, and the manual checks of section 16. Results go in the pull request description.
+
+## 19. Questions decided by the review gate
+
+The design had no questions, and the gate raised none. It approved the design in round 1 without objections. These are the two decisions it examined against older conventions, for the founder to confirm in the final pull request:
+
+| Decision | Decided by | Reason | Discarded alternative |
+| --- | --- | --- | --- |
+| Core keeps sending `qrCode` | Reviewer | Installed apps must not break, and they reject a detail without it | Changing the contract in place, as is usual without customers |
+| Both columns stay for now | Reviewer | The previous version reads them during a deploy and after a rollback, and the CTO's check on printed labels is open | Dropping them in this change |
+
+Deferred with real risk, without a Todoist task until the founder asks: removing the response fields and dropping the columns (section 8).
