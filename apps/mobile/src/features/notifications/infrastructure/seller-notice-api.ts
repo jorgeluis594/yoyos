@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import { z } from "zod";
 import type { Result } from "@shared/result";
 import { customerMessageResponseSchema, sellerNoticeTargetResponseSchema, type CustomerMessageResponse } from "@shared/contracts/seller-notices";
 import type { TransportError } from "@mobile/shared/application/transport-error";
@@ -22,7 +23,11 @@ export function createSellerNoticeApi(request: Request) {
     /** Who wrote a message the phone does not have, and when. */
     findCustomerMessage: async (messageId: string): Promise<Result<CustomerMessageResponse, TransportError>> => {
       const raw = await request(`${pathOf(messageId)}/customer-message`);
-      if (!raw.success) return raw;
+      if (!raw.success) {
+        // The shared client does not know this code: without this a message that is gone would offer a useless retry.
+        const gone = z.object({ code: z.literal("CUSTOMER_MESSAGE_NOT_FOUND") }).safeParse(raw.error.http?.body).success;
+        return gone ? err({ ...raw.error, code: "NOT_FOUND" as const }) : raw;
+      }
       const parsed = customerMessageResponseSchema.safeParse(raw.data);
       return parsed.success ? ok(parsed.data) : invalidResponse();
     },

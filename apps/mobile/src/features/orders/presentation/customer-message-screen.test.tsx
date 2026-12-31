@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react-nati
 import { err, ok } from "@shared/functional";
 import type { CustomerMessageResponse } from "@shared/contracts/seller-notices";
 import { CustomerMessageScreen } from "@mobile/features/orders/presentation/customer-message-screen";
+import { createSellerNoticeApi } from "@mobile/features/notifications/infrastructure/seller-notice-api";
+import { createApiClient } from "@mobile/shared/infrastructure/api-client";
 import i18n from "@mobile/i18n";
 
 const orderId = "9d3b1f7a-1c52-4c2e-bb0f-2f5d2f3b8a10";
@@ -32,7 +34,11 @@ test("a buyer without number shows the username and no copy action", async () =>
 });
 
 test("a customer message that no longer exists says so", async () => {
-  const load = async () => err({ code: "NOT_FOUND" as const, message: "gone" });
+  const api = createSellerNoticeApi(createApiClient(
+    { getToken: async () => ok("token"), renewToken: async () => ok("token"), generation: () => 0 },
+    async () => new Response(JSON.stringify({ code: "CUSTOMER_MESSAGE_NOT_FOUND", error: "Message not found" }), { status: 404 }),
+  ));
+  const load = () => api.findCustomerMessage("7c9e6679-7425-40de-944b-e07fc1f90ae7");
   const screen = render(<CustomerMessageScreen load={load} onBack={() => undefined} onOpenOrder={() => undefined} />);
   await waitFor(() => expect(screen.getByText("Este mensaje ya no está disponible.")).toBeTruthy());
   expect(screen.queryByText("Reintentar")).toBeNull();

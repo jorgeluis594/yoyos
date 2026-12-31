@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import { createApiClient } from "@mobile/shared/infrastructure/api-client";
 import { createSellerNoticeApi } from "./seller-notice-api";
 
 const messageId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -34,4 +35,14 @@ test("reads the customer message and rejects an answer outside the contract", as
 test("resolves a notice with no order to open as a customer message", async () => {
   const request = jest.fn(async () => ok({ version: 1, target: { kind: "customer_message" } }));
   expect(await createSellerNoticeApi(request).resolveTarget(messageId)).toEqual(ok({ kind: "customer_message" }));
+});
+
+test("takes a missing customer message as gone, and no other failure", async () => {
+  const answering = (status: number, code: string) => createSellerNoticeApi(createApiClient(
+    { getToken: async () => ok("token"), renewToken: async () => ok("token"), generation: () => 0 },
+    async () => new Response(JSON.stringify({ code, error: "Message not found" }), { status }),
+  ));
+  expect(await answering(404, "CUSTOMER_MESSAGE_NOT_FOUND").findCustomerMessage(messageId)).toMatchObject({ success: false, error: { code: "NOT_FOUND" } });
+  expect(await answering(404, "ANOTHER_NOT_FOUND").findCustomerMessage(messageId)).toMatchObject({ success: false, error: { code: "API_ERROR" } });
+  expect(await answering(503, "SERVICE_UNAVAILABLE").findCustomerMessage(messageId)).toMatchObject({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
 });
