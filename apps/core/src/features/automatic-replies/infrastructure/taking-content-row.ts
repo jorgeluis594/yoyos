@@ -6,7 +6,7 @@ import type { ReplyContent } from "@core/src/features/automatic-replies/domain/r
 import { moneySchema, replyContentSchema, replyLineSchema, replyQuestionSchema, stillMissingSchema } from "@core/src/features/automatic-replies/infrastructure/reply-content-row";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
-import { takingData } from "@core/src/features/orders/domain/team-notice";
+import { takingData } from "@core/src/features/orders/reply-facts-composition";
 
 const name = z.string().min(1);
 const optionId = z.uuid().transform((value) => value as DeliveryOptionId);

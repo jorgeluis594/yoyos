@@ -5,7 +5,8 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
-import { handoverRefusals, takingData, type TeamNotice, type TeamNoticeContent, type TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
+import { handoverRefusals, takingData } from "@core/src/features/orders/reply-facts-composition";
+import type { TeamNotice, TeamNoticeContent, TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
