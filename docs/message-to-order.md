@@ -354,14 +354,14 @@ Items go to the most recent order of the chat that is still open (`isOpenForMess
 | What happens to the order | «Al confirmar o pagar» (default) | «Al despachar» |
 | --- | --- | --- |
 | The buyer confirms in the checkout | Closes | Stays open |
-| Payment reported or confirmed, partial or full | Closes | Stays open |
+| Payment reported, confirmed or rejected, partial or full | Closes | Stays open |
 | Stock deducted | Closes | Stays open |
 | Boleta or factura issued, being sent or unconfirmed ([live](electronic-invoicing.md)) | Does not close it | Closes |
 | Marked as sent, or delivered directly (store pickup included) | Closes | Closes |
 | Cancelled or completed | Closes | Closes |
 
 - Only an order of this chat takes messages: orders created by hand or from the catalog never do.
-- A rejected payment closes nothing under either choice, so a newer order whose receipt was rejected does not hide an older open one. Voiding the only payment of an order without checkout confirmation or deducted stock returns it to full editing; under «Al despachar», voiding has no effect on closing.
+- Only a voided payment stops counting. Under «Al confirmar o pagar» an order whose receipt was rejected stays closed, so it does not hide an older open one. Voiding the only payment of an order without checkout confirmation or deducted stock returns it to full editing; under «Al despachar», voiding has no effect on closing.
 - A rejected boleta or factura, and a nota de venta, close nothing. An order whose document ends up rejected is open again.
 - The seller adding a product from the chat targets the same open order as a message.
 - An order with checkout enabled but not confirmed stays open. If its total changes, checkout confirmation detects it under lock and returns `TOTAL_CHANGED`.
@@ -378,7 +378,7 @@ Item requests resolve against the target as it was before the message: «agrega 
 
 #### Adding to a confirmed or paid order
 
-Under «Al despachar» an order stays open after it is confirmed in the checkout, has a payment that is not voided (rejected ones aside) or has its stock deducted. On such an order messages only add:
+Under «Al despachar» an order stays open after it is confirmed in the checkout, has a payment that is not voided (a rejected one counts) or has its stock deducted. On such an order messages only add:
 
 | Request | Result |
 | --- | --- |
