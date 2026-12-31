@@ -5,13 +5,14 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
-import { handoverRefusals, takingData } from "@core/src/features/orders/reply-facts-composition";
-import type { TeamNotice, TeamNoticeContent, TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
+import { handoverRefusals, noticeDocumentKinds, notIssuedReasons, takingData } from "@core/src/features/orders/reply-facts-composition";
+import type { SaleDocumentId, TeamNotice, TeamNoticeContent, TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 const productId = z.uuid().transform((value) => value as ProductId);
+const saleDocument = z.strictObject({ saleDocumentId: z.uuid().transform((value) => value as SaleDocumentId) });
 const noData = z.strictObject({});
 const content = <Kind extends string, Data extends z.ZodType>(kind: Kind, data: Data) => z.strictObject({ kind: z.literal(kind), data });
 
@@ -32,6 +33,9 @@ export const teamNoticeSchema: z.ZodType<TeamNoticeContent> = z.discriminatedUni
   content("free_messages_ending", noData),
   content("free_messages_used", noData),
   content("sending_stopped", noData),
+  content("document_not_issued", z.strictObject({ kind: z.enum(noticeDocumentKinds), reason: z.enum(notIssuedReasons) })),
+  content("document_rejected", saleDocument),
+  content("document_to_send", saleDocument),
 ]);
 
 /**

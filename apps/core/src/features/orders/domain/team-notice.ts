@@ -16,6 +16,17 @@ export const takingData = [
 ] as const;
 export type TakingDatum = (typeof takingData)[number];
 
+/** The tax documents a notice may name. */
+export const noticeDocumentKinds = ["consumer", "business"] as const;
+export type NoticeDocumentKind = (typeof noticeDocumentKinds)[number];
+
+/** Why an order that asked for its document did not get it. */
+export const notIssuedReasons = ["buyer_document_missing", "business_data_missing", "invoicing_unavailable", "failed"] as const;
+export type NotIssuedReason = (typeof notIssuedReasons)[number];
+
+/** A sale document of `invoicing`, which `orders` never imports. */
+export type SaleDocumentId = string & { readonly __brand: "SaleDocumentId" };
+
 type NoData = Readonly<Record<string, never>>;
 type NoticeOf<Kind extends string, Data> = Readonly<{ kind: Kind; data: Data }>;
 
@@ -26,7 +37,9 @@ export type TeamNoticeContent =
   | NoticeOf<"data_missing", Readonly<{ missing: readonly TakingDatum[]; products: readonly Readonly<{ productId: ProductId; options: readonly string[] }>[] }>>
   | NoticeOf<"district_not_covered" | "total_changed" | "delivery_raised_total" | "message_not_sent" | "closing_not_sent", NoData>
   | NoticeOf<"out_of_stock" | "paid_waiting_stock", Readonly<{ productIds: readonly ProductId[] }>>
-  | NoticeOf<"free_messages_ending" | "free_messages_used" | "sending_stopped", NoData>;
+  | NoticeOf<"free_messages_ending" | "free_messages_used" | "sending_stopped", NoData>
+  | NoticeOf<"document_not_issued", Readonly<{ kind: NoticeDocumentKind; reason: NotIssuedReason }>>
+  | NoticeOf<"document_rejected" | "document_to_send", Readonly<{ saleDocumentId: SaleDocumentId }>>;
 
 /**
  * A notice to the team that does not belong to one buyer message. `orderId`, else `messageId`, is where it opens; with neither, the settings
