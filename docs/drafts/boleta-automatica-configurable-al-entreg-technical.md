@@ -1,6 +1,6 @@
 # Automatic tax document on delivery, and dispatch and delivery read from the chat: technical design
 
-**Status:** design closed, pending implementation; section 17 holds the questions for the review gate. Based on [boleta-automatica-configurable-al-entreg.md](boleta-automatica-configurable-al-entreg.md) («the product» below). Base: branch `boleta-automatica-configurable-al-entreg`, commit `6d74a1a24`, which comes from `main` (`8bcf03477`). «Modo ahorro» is the design in the branch `modo-ahorro-el-vendedor-conversa-y-yoyos`; its tasks are cited as M0 to M7.
+**Status:** design closed, pending implementation. Based on [boleta-automatica-configurable-al-entreg.md](boleta-automatica-configurable-al-entreg.md) («the product» below). Base: branch `boleta-automatica-configurable-al-entreg`, commit `6d74a1a24`, which comes from `main` (`8bcf03477`). «Modo ahorro» is the design in the branch `modo-ahorro-el-vendedor-conversa-y-yoyos`; its tasks are cited as M0 to M7.
 
 ## 1. Technical goal
 
@@ -14,7 +14,7 @@ voucher photo ─ OCR ──┘                                              │
                               issueDueDocument ─ SaleDocument + TaxSubmission (exist) + SaleDocumentShare
                                       │                                   │ verdict
                                       ▼                                   ▼
-                                 TeamNotice ─ push to the team     link for the buyer, PDF through the provider (T6)
+                                 TeamNotice ─ push to the team     link for the buyer, PDF through the provider (T8)
 ```
 
 ## 2. Decisions
@@ -24,19 +24,19 @@ voucher photo ─ OCR ──┘                                              │
 | Who owns the request | `orders`. It is a fact of the order («it asks for its document»), written in its transactions. `invoicing` resolves it through capabilities of `orders`, as it does today with `setTaxSubmissionLock`. `orders` never imports `invoicing` |
 | Persisted work | A row `OrderDocumentRequest` per order. The event only speeds it up; the minute job recovers it. No outbox and no in-transaction event: a savepoint contains failures, and here a contained failure would lose the document |
 | Eligible orders | The row is created only on delivering with the setting on. An order delivered before, or with it off, has no row and can never be issued by itself. No date comparison and no history of the setting |
-| Setting | `Company.automaticIssueSince`, null when off, next to `orderClosing`. It is read again inside the issue transaction with a shared lock, so switching off stops whatever has no number |
+| Setting | `Company.automaticIssueSince`, null when off, next to `orderClosing`. It is checked again under a shared lock just before the number is taken, so switching off stops whatever has none |
 | Never two | The order lock, the unique `SaleDocument_tax_order_key` and the unique request per order. The request's `id` is the `SaleDocument.id`, which also says that Yoyos issued it: no column in `SaleDocument` |
 | Issue | The transaction of `issueSaleDocument` is reused: its `record` step is exported as `recordSaleDocument`. Manual issuing does not change |
 | Retries | In the row: one attempt per minute until 10 minutes after the first failure (initial value, adjustable). The handler has no retries of its own |
 | Link of the PDF | `SaleDocumentShare.id`, a random UUID of its own. The id of the document is in logs and in URLs, so it cannot be the credential. Served by the app's host at `/documents/:shareId`, because a business may have no store subdomain |
-| Document in the app | A new endpoint of `invoicing`. The order's contract is strict and an installed app would reject the whole order if it grew |
-| Marks in the order | An optional field of the order's contract, sent only to clients that ask with a header, the pattern of `x-order-chat-additions` |
+| Document in the app | An endpoint of `invoicing`, not a field of the order: it asks another permission, and `orders` does not know `invoicing` |
+| Marks in the order | Two fields of the order's contract, for every client. Contracts change in place: an app installed before cannot read an order until it is updated |
 | Reception | A block appended to the intent stage, as `reply-facts-v1`, only in chats with an order that waits. A second, separate reading runs only when the first one says «received» |
 | Voucher | `readImageText`, the OCR of M2: free, in the worker, without AI. Rules of the voucher in the country's folder |
 | Notices about the document | `TeamNotice` of M0, sent with the use case that M6 describes, built here |
 | Notices about a message | The path that exists: an outcome of the message, claimed once, to the phone that registered it. No new contract |
-| Automatic send | One last task on `sendProviderMessage` of M4. No other port. Without it, nothing else changes |
-| Initial values, constants in code | 10 min of retries; 7 days around the voucher and between two deliveries; 60 openings of the link per IP and minute |
+| Automatic send | The last task, on `sendProviderMessage` of M4. No other port. Without it, nothing else changes |
+| Operational values | Per environment, each with its initial value in the schema that reads it (section 7) |
 
 ## 3. Verified current state
 
@@ -90,11 +90,25 @@ All run in the context of the company. Persistence failures are `PERSISTENCE_UNA
 
 Called inside the transaction of every path that saves a delivery or a completion. The composition of `orders` gives the use cases a `saveFulfillment` and a `saveCompletion` that call it, so no path can forget it. The use cases do not change.
 
-- **Input:** `{ orderId, deliveredNow, completedNow, attended }`. `attended` is true when a seller acted on a screen (web, app, «Es este pago») and false for the reader and the automatic match. The composition sets it per operation, where `fulfillmentDependenciesFor(operation)` is built.
+- **Input:** `{ orderId, deliveredNow, completedNow, attended }`. `attended` is true when a seller acted on a screen (web, app, «Es este pago») and false for the reader and the automatic match. The composition sets it per operation, as the table shows.
+
+| Path in `orders/composition.ts` | Writer | `attended` |
+| --- | --- | --- |
+| `shipOrder`, `deliverOrder` and the shipping edit from web and app: `fulfillmentDependenciesFor(operation)` | `saveFulfillment` | true |
+| The new sale, `createConfiguredOrder`: its payment, and its delivery through `orders.deliver` | both | true |
+| `registerImmediateSale` | `saveFulfillment` | true |
+| `registerPayment` | `saveCompletion` | true |
+| «Es este pago» | `saveCompletion` | true |
+| The automatic match | `saveCompletion` | false |
+| The reader (T4, T7) | `saveFulfillment` | false |
+| `voidPayment` | `saveCompletion` with null | Keeps the plain function: it completes nothing |
+
+- «Es este pago» and the automatic match share `confirmWalletPaymentDependencies()`, which starts to receive `attended`.
+- `completedNow` is a `completedAt` that is not null.
 - **Deps:** `findAutomaticIssueSince()`, `isInStore(orderId)`, `insertDocumentRequest`, `markDocumentRequestDue`, `publishDocumentDue`.
 
 1. Delivered now, setting on and not an in-store sale: insert the request, `due` if the order is also complete, otherwise `waiting`. If it exists, nothing.
-2. Completed now by a payment: a `waiting` request becomes `due`, or `skipped` if the setting is off. Any other state stays. An order without a request writes nothing.
+2. Completed now by a payment: a `waiting` request becomes `due`, or `skipped` if the setting is off. Its `attended` becomes the one of this operation: whoever completes the order last is who may be in front of the screen. Any other state stays. An order without a request writes nothing.
 3. A `due` one registers `afterTransactionCommit` to publish `order_document_due`. A publication that fails is logged; the minute job finds the row.
 
 `voidPayment` does not touch the request: 5.2 checks the payment again.
@@ -106,17 +120,25 @@ Called inside the transaction of every path that saves a delivery or a completio
 
 1. Outside the transaction, read the country's rules and the fiscal profile. Without country, deployment configuration, profile or connection: `invoicing_unavailable`.
 2. One transaction, with the timeouts of issuing: lock the order, then its request. Not `due`: `nothing_due`.
-3. The setting, `FOR SHARE`. Off: `skipped`.
+3. The setting, read without a lock. Off: `skipped`.
 4. The order is no longer fully paid: back to `waiting`.
 5. The order has a tax document. Rejected: `skipped`, with notice `document_rejected`. Any other state: `skipped`, without notice. A nota de venta does not count.
 6. Total zero: `skipped`.
 7. `documentFor(order, rules)` (6) gives the document or a reason. A reason: `not_issued` and notice `document_not_issued`, in this transaction.
-8. `recordSaleDocument` with the request's `id`, insert the share, and the request becomes `issued`.
+8. `recordSaleDocument` with the request's `id`. Just before `takeNextNumber` it reads the setting again, `FOR SHARE`: off, nothing is saved and the request is `skipped`. Then insert the share, and the request becomes `issued`.
 9. After the commit: `tax_submission_queued`, or `team_notice_due`.
 
-**A technical failure** of any step rolls everything back. In another short transaction the request keeps `firstFailedAt` (once) and `dueAt = now + 1 min`. If 10 minutes passed since `firstFailedAt`, it becomes `not_issued: failed` with its notice. The time counts from the first failure and not from the delivery: a worker that was off for an hour still issues.
+**A technical failure** of any step rolls everything back. In another short transaction the request keeps `firstFailedAt` (once) and `dueAt` moves by `INVOICING_AUTOMATIC_RETRY_SECONDS`. If `INVOICING_AUTOMATIC_GIVE_UP_SECONDS` passed since `firstFailedAt`, it becomes `not_issued: failed` with its notice. The time counts from the first failure and not from the delivery: a worker that was off for an hour still issues.
 
-`recordSaleDocument` is today's `record` with `expectedDigest: string | null`. Null means that nobody previewed, and only this use case passes it.
+`recordSaleDocument` is today's `record` with two options that only this use case passes: `expectedDigest: null`, because nobody previewed, and `beforeNumber`, the check of the setting.
+
+**Keys of the notices.** One row per key, whoever writes it first:
+
+| Kind | `dedupeKey` | Written by |
+| --- | --- | --- |
+| `document_not_issued` | `document_not_issued:<orderId>` | 5.2 |
+| `document_rejected` | `document_rejected:<saleDocumentId>` | 5.2 and 5.4: the verdict and the delivery of one order give one notice |
+| `document_to_send` | `document_to_send:<saleDocumentId>` | 5.4, and 5.11 |
 
 ### 5.3 `changeAutomaticIssue` (invoicing, new)
 
@@ -131,16 +153,18 @@ Called inside the transaction of every path that saves a delivery or a completio
 | Change | Effect |
 | --- | --- |
 | To `rejected`, with the setting on, whoever issued it | Notice `document_rejected` |
-| To `issued`, with a share not `attended` nor handed over | Notice `document_to_send`. T6 replaces this row |
+| To `issued`, when the document is an order's request not `attended`, and its share was not handed over | Notice `document_to_send`. T8 replaces this row |
 
 `document_to_send` waits for `issued`, not for the issue: a seller is never asked to send a document that is refused seconds later.
+
+**A document voided by hand.** `pnpm tax-documents:check` also accepts an `issued` document that SUNAT accepted. Its command passes `recheckAccepted` to `checkTaxSubmission`, which then looks it up once; the scheduled checks and the web do not. If the provider says voided, `taxAuthorityStatus` becomes `voided` and the command prints it. The state of the submission does not change, so there is no notice. Whoever voids a document for a business runs it.
 
 ### 5.5 `sendTeamNotice`, `openTeamNotice` (notifications, new; worker and route)
 
 As M6 describes them, with the same names and files.
 
-- `sendTeamNotice({ companyId, noticeId })`: claims the row (`sentAt`), describes it once per language and sends it to `findAttending`: administrators and sellers with a session on a phone. It releases the claim only if no phone may have received it, the rule of `sendChatMessageNotice`.
-- `openTeamNotice(noticeId)`: where it opens. The notices of this feature open the order.
+- `sendTeamNotice({ companyId, noticeId })`: claims the row (`sentAt`), describes it once per language and sends it to `findForPermission(companyId, "sale_documents.issue")`, new in `push-device-repository.ts`: the phones with an open session of the users with access and a role that has that permission, today administrators and sellers. It releases the claim only if no phone may have received it: a push without an answer keeps it, the rule of `sendChatMessageNotice`.
+- `openTeamNotice(noticeId)`: where it opens. The notices of this feature open the order. A kind without text or target answers `NOTICE_NOT_SUPPORTED`, and M6 adds its own.
 - The unsent ones older than a minute are published again by `republishDueReplies`, where M6 puts them.
 
 ### 5.6 `readOrderTaxDocument` (invoicing, new)
@@ -173,7 +197,7 @@ As M6 describes them, with the same names and files.
 - An invalid block is `unsure` and never fails the reading of the order. It applies also to the caption of a photo.
 - The block does not change what the rest of the stage answers, so «ya me llegó, y quiero una gorra» keeps its request.
 
-**Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days, in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
+**Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days (`CHAT_RECEPTION_RECENT_DAYS`), in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
 
 **What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
 
@@ -188,13 +212,13 @@ It writes `invoiceRequestedAt`, in the transaction of the message, in every orde
 Only for an **outgoing** message with a photo. Today's `skipped` stands for everything else, and when `findOrdersAwaitingVoucher(chatId)` finds no order for an agency of a courier with a voucher reader that is not sent.
 
 1. `readImageBytes`, `readImageText`, `voucherOf(text)` (6). Not a voucher: outcome `no_voucher`, no notice.
-2. `UNREADABLE_IMAGE` is «not a voucher». A time-out or an unavailable reader is retried by the job. After its retries, the dead letter records `voucher_not_read`, without the notice «No pudimos revisar un mensaje».
+2. `UNREADABLE_IMAGE` is «not a voucher». A time-out, an unavailable reader or a photo that cannot be downloaded records `voucher_not_read` at once: one attempt, no notice. The messages of a chat are applied in order, and eight retries would hold the buyer's next ones for about 7.5 minutes for an optional reading. A failure of the database is retried as today; if it ends in the dead letter, an outgoing message records `voucher_not_read`, without «No pudimos revisar un mensaje».
 3. One transaction: contact lock; lock the buyer's orders that could match, in order of `id` (chat, customer, or document of who collects); `decideShipment(voucher, orders)`; then `shipOrder`, with courier and number of the voucher, or a doubt.
 4. Outcome `order_shipped { orderId }`, `shipment_doubt { orderId, reason, told }` or `voucher_nothing`.
 
 `told` is false when `Order.toldDoubts` already has that reason, and then there is no notice: at most one per order and reason.
 
-### 5.11 `sendIssuedDocument` (invoicing, new; T6)
+### 5.11 `sendIssuedDocument` (invoicing, new; T8)
 
 - Starts when a share gets `sendDueAt`, written by `noteVerdict` on `issued`. Event `document_send_due`; the minute job recovers it.
 
@@ -202,7 +226,7 @@ Only for an **outgoing** message with a photo. Today's `skipped` stands for ever
 2. No chat, or no connection that can send: `not_sent: no_channel`. The buyer's last message is older than 24 hours: `not_sent: window_closed`.
 3. Commit `sendStartedAt`. Then `sendProviderMessage` with a new `OutgoingMessage` `{ kind: "document", url, filename, text }`, `url` being the link of 5.7, and `afterLimit: "stop"`.
 4. Settle: `sent`, `not_sent` or `in_doubt`. Found started and not settled: `in_doubt`. Never repeated.
-5. Not sent or in doubt, and not `attended`: notice `document_to_send`.
+5. Not sent or in doubt, and the request not `attended`: notice `document_to_send`.
 
 A `retryable` refusal is `not_sent: other`: one attempt, and the seller has the button.
 
@@ -239,7 +263,7 @@ export type SendLine = "sent" | "window_closed" | "to_send" | "not_sent" | "in_d
 | `ShipmentVoucher`, `VoucherReader` | What the decision needs of a voucher, whatever the courier |
 | `documentFor({ billing, invoiceRequested, total }, rules)` | Pure; table below |
 | `billingBuyerOf` | Moves from presentation to `invoicing/domain/billing-buyer.ts`; the dialog imports it from there |
-| `sendLineOf(share, phone)` | Null once handed over. Before T6 it gives only `to_send` and `no_phone` |
+| `sendLineOf(share, phone)` | Null once handed over. Before T8 it gives only `to_send` and `no_phone` |
 
 **`documentFor`, first that applies:**
 
@@ -290,40 +314,60 @@ Migrations follow [the migrations skill](../../.agents/skills/database-migration
 | `TeamNotice` (new, shared with M0) | Exactly the table, indexes, keys and policy of M0. See below |
 | `Company` | `automaticIssueSince TIMESTAMPTZ(3)` nullable |
 | `OrderDocumentRequest` (new) | `id UUID` primary key; `companyId`, `orderId`, `state VARCHAR(20)`, `reason VARCHAR(40)`, `kind VARCHAR(20)`, `attended BOOLEAN`, `dueAt`, `firstFailedAt`, `settledAt`, `createdAt`. Unique `(companyId, orderId)`. Partial indexes `(companyId, dueAt)` and `(dueAt, companyId)` where `state = 'due'`. `CHECK`: known state; `dueAt` exactly when `due`; `reason` and `kind` exactly when `not_issued` |
-| `SaleDocumentShare` (new) | `id UUID` primary key, random; `companyId`, `saleDocumentId` unique, `attended`, `handedOverAt`, `createdAt`. Composite key to `SaleDocument` |
-| `Order` | `invoiceRequestedAt`, `shippedMessageId UUID`, `deliveredMessageId UUID`, `voucherCourierId UUID`, `voucherNumber VARCHAR(40)`, `toldDoubts TEXT[] NOT NULL DEFAULT '{}'`. `CHECK`: courier and number together. Unique partial `(companyId, voucherCourierId, voucherNumber)`. Index on `(companyId, document of who collects)`, an expression over `delivery`, for agency orders |
+| `SaleDocumentShare` (new) | `id UUID` primary key, random; `companyId`, `saleDocumentId`, `handedOverAt`, `createdAt`. Unique `(companyId, saleDocumentId)`. Composite key to `SaleDocument`. Who was in front of the screen is in the request, not here |
+| `Order`, in T1 | `invoiceRequestedAt` |
+| `Order`, in T4 | `deliveredMessageId UUID`, `toldDoubts TEXT[] NOT NULL DEFAULT '{}'` |
+| `Order`, in T7 | `voucherCourierId UUID`, `voucherNumber VARCHAR(40)`. `CHECK`: courier and number together. Unique partial `(companyId, voucherCourierId, voucherNumber)`. Index on `(companyId, document of who collects)`, an expression over `delivery`, for agency orders. Only the reader fills them, so they also say that a voucher marked the order |
 | `Chat` | `invoiceRequestedAt` nullable |
-| `SaleDocumentShare`, in T6 | `sendDueAt`, `sendStartedAt`, `sendState VARCHAR(20)`, `sendReason VARCHAR(40)`, `sentAt`, `externalMessageId`, with their `CHECK` |
+| `SaleDocumentShare`, in T8 | `sendDueAt`, `sendStartedAt`, `sendState VARCHAR(20)`, `sendReason VARCHAR(40)`, `sentAt`, `externalMessageId`, with their `CHECK`. Partial indexes `(companyId, sendDueAt)` and `(sendDueAt, companyId)` where the send is due and not settled |
 
-- The message ids of `Order` have no foreign key: they only say who marked it, and account deletion removes messages before orders.
+- `deliveredMessageId` has no foreign key: it only says who marked the order, and account deletion removes messages before orders.
 - New tables have `companyId` with its default, forced isolation, and enter `companyTables` before `SaleDocument` and `Order`.
-- Functions `SECURITY DEFINER`, execute only for the app role: `orders_companies_with_due_documents(check_time)`, which returns company ids, and `sale_document_of_share(share_id)`, which returns company and document of one id.
+- Functions `SECURITY DEFINER`, execute only for the app role: `orders_companies_with_due_documents(check_time)`, which returns company ids, and `sale_document_of_share(share_id)`, which returns company and document of one id. T8 adds `invoicing_companies_with_due_document_sends(check_time)`, which returns company ids.
 - Indexes on `Order` go `CONCURRENTLY`, each in its file.
 - Zod parses every row. An unknown state is `INVALID_STORED_DATA`.
 
+### Operational values
+
+Read with Zod, as `invoicing-env.ts` does: a wrong value stops the start. The initial value is in the schema, so no compose file has to change. All are initial, adjustable. None switches the feature on or off.
+
+| Variable | Initial | Read in |
+| --- | --- | --- |
+| `INVOICING_AUTOMATIC_RETRY_SECONDS` | 60 | `invoicing/infrastructure/invoicing-env.ts` |
+| `INVOICING_AUTOMATIC_GIVE_UP_SECONDS` | 600 | Same |
+| `INVOICING_DUE_DOCUMENTS_PER_COMPANY` | 50 | Same; also the due sends of T8 |
+| `INVOICING_SHARED_DOCUMENT_OPENINGS_PER_MINUTE` | 60, per IP | Same |
+| `CHAT_RECEPTION_RECENT_DAYS` | 7 | `orders/infrastructure/chat-message-limits-env.ts` |
+| `CHAT_VOUCHER_SENT_BEFORE_DAYS` | 7 | Same |
+
+The 24 hours of 5.11 are a rule of the messaging service, not a value of ours.
+
 ### The shared table
 
-M0's migration `20261231182143_add_order_taking` creates `TeamNotice` together with two tables of its own. Two branches cannot both create it. The table goes to **one file with the same name and content in both branches**, `20261231182142_add_team_notice/migration.sql`: the table, its indexes, keys and policy, and `automatic_replies_companies_with_due_turns` returning companies with due turns or unsent notices.
+M0's migration `20261231182143_add_order_taking` creates `TeamNotice` together with tables of its own, and two branches cannot both create it. Agreed with Modo ahorro: **one migration, `20261231182142_add_team_notice`, with the same bytes in both branches.**
 
 | Step | Who |
 | --- | --- |
-| T0 creates the file with the statements of M0, unchanged | This branch |
-| Modo ahorro adds the identical file and removes those statements from `20261231182143`, which keeps its own version of the function, with takings. Its migrations are not in `main` nor deployed; its development databases are recreated | Modo ahorro, asked by the coordinator |
-| Whichever lands second finds the same file, with the same checksum, already applied | Nobody |
+| T0 writes the file: the table, its indexes, keys and policy, taken from M0, and `automatic_replies_companies_with_due_turns` returning the companies with due turns or with notices unsent for a minute. **It does not mention `OrderTaking`**, which does not exist in this branch | This branch |
+| Takes that file from T0's reviewed commit, and removes those statements from `20261231182143`, which runs later and replaces the function by its version with takings | Modo ahorro |
+| Whichever lands second finds the migration applied, with the same checksum | Nobody |
 
-**If Modo ahorro does not split it:** if it lands first, this branch deletes its file; if this one lands first, Modo ahorro removes the statements when it merges `main`. In both cases, before the second pull request is merged, `prisma migrate deploy` runs on an empty database and on one with only `main`.
+- From T0's review on, nobody edits the file: one byte changes its checksum. A correction is a new migration, or a change agreed in both branches before either lands.
+- No later migration of this branch redefines that function: it would drop the takings.
+- **Exception to the migrations skill.** The skill forbids invented timestamps and files made by hand. This file has a fixed name because two branches share it and it must run before `20261231182143`. It is the only one: Prisma generates every other migration, with its own timestamp.
+- Before the second pull request is merged, `prisma migrate deploy` runs on an empty database and on one with only `main`.
 
 ## 8. Contracts between applications
 
 | Contract | Content |
 | --- | --- |
 | `shared/contracts/order-tax-document.ts` (new), `GET /api/orders/:id/tax-document` | `{ version: 1, document, send, notIssued, preparing }`, the shape of `OrderTaxDocument`. `sale_documents.issue`; 404 for an order of another business, 503. In a country without invoicing it answers all null |
-| `POST /api/orders/:id/tax-document/handed-over` | 204, idempotent; 404 without a share |
-| `shared/contracts/order-marks.ts` (new) | Optional `marks: { shipped: { by: "voucher", courier } \| null, delivered: { by: "buyer_message" } \| null }` in `orderAggregateSchema`, sent only with the header `x-order-marks`. `toOrderAggregateJson` adds the new domain fields to its list of removed ones |
-| `shared/contracts/seller-notices.ts` | `teamNoticeDataSchema` and `teamNoticeTargetResponseSchema`, copied from M0. `GET /api/team-notices/:id/target`, `chats.attend` |
+| `POST /api/orders/:id/tax-document/handed-over` | `sale_documents.issue`, as the `GET`. 204, idempotent; 404 without a share or for an order of another business |
+| `shared/contracts/orders.ts` | `orderAggregateSchema` gains `deliveredBy: "buyer_message" \| null` (T6) and `shippedByVoucher: { courier: string } \| null` (T7), with the courier's name. Required, without a header: the contract changes in place. The lists of orders do not carry them. `toOrderAggregateJson` adds the new domain fields to its list of removed ones |
+| `shared/contracts/seller-notices.ts` | `teamNoticeDataSchema` and `teamNoticeTargetResponseSchema`, brought from M0. This feature answers only the target `order`. `GET /api/team-notices/:id/target`, `chats.attend` |
 | `GET /documents/:shareId` (public) | The PDF, `inline`; `404` or `410` with a page with the text of the product; `429`. `no-store`, `no-referrer`, `noindex` |
 
-The web's own contracts change in place: `settingsActionRequestSchema` gains `{ intent: "automatic_issue", on }`, the answer of the page gains `automaticIssue: { on, availability }`, and the card of the order gains the fields of `OrderTaxDocument`. No version of an installed app reads them.
+The web's own contracts change in place: `settingsActionRequestSchema` gains `{ intent: "automatic_issue", on }`, the answer of the page gains `automaticIssue: { on, availability }`, and the card of the order gains the fields of `OrderTaxDocument`.
 
 ## 9. Events and cross-feature integration
 
@@ -331,9 +375,9 @@ The web's own contracts change in place: `settingsActionRequestSchema` gains `{ 
 | --- | --- | --- | --- |
 | `order_document_due` | `{ companyId, orderId }` | 5.1 after the commit; minute job | `issue-due-document` in invoicing: no retries, concurrency 4, expires at 30 s |
 | `team_notice_due` | `{ companyId, noticeId }` | After the commit that wrote the row; minute job | `send-team-notice`, with the policy of `send-chat-message-notice` |
-| `document_send_due` (T6) | `{ companyId, saleDocumentId }` | 5.4 after the commit; minute job | `send-issued-document`: no retries, expires at 60 s |
+| `document_send_due` (T8) | `{ companyId, saleDocumentId }` | 5.4 after the commit; minute job | `send-issued-document`: no retries, expires at 60 s |
 
-Scheduled job `recover-due-documents`, every minute, with `dueRepliesPolicy`: lists companies with the function and publishes their due rows, at most 50 per company, oldest first. It is registered also with `INVOICING_ENABLED` off, so that a request ends with its reason.
+Scheduled job `recover-due-documents`, every minute, with `dueRepliesPolicy`: lists companies with the function and publishes their due rows, at most `INVOICING_DUE_DOCUMENTS_PER_COMPANY`, oldest first. T8 adds the due sends to it, with their own function. It is registered also with `INVOICING_ENABLED` off, so that a request ends with its reason.
 
 | Failure window | What happens | Effect |
 | --- | --- | --- |
@@ -342,7 +386,7 @@ Scheduled job `recover-due-documents`, every minute, with `dueRepliesPolicy`: li
 | Dead after its commit | Document, request and share are saved; `check-tax-submissions` sends it | None |
 | The event arrives twice | The request is no longer `due` | None |
 | Notice saved, publication lost | The minute job | Up to a minute later |
-| Dead between `sendStartedAt` and the answer (T6) | `in_doubt` | The line asks to look at the chat |
+| Dead between `sendStartedAt` and the answer (T8) | `in_doubt` | The line asks to look at the chat |
 
 ## 10. Mobile
 
@@ -351,14 +395,14 @@ Scheduled job `recover-due-documents`, every minute, with `dueRepliesPolicy`: li
 | `features/orders/infrastructure/order-tax-document-api.ts` (new) | Reads the document and marks it as handed over |
 | `features/orders/presentation/order-detail-tax-document.tsx` (new) | The block and the line under `OrderLinkActions`. Asked only for a delivered order and with `sale_documents.issue`; again every 5 s while `preparing`, at most 1 minute, and on focus. A failure to read shows nothing and never hides the order |
 | `features/orders/presentation/order-detail-screen.tsx` | Places it |
-| `features/orders/presentation/order-detail-delivery-card.tsx`, `infrastructure/order-api.ts` | The marks, and the delivered line, which the card does not have. Header `x-order-marks` |
+| `features/orders/presentation/order-detail-delivery-card.tsx`, `order-detail-translations.ts` | The marks, and the delivered line, which the card does not have |
 | `features/notifications/{application/open-notice,infrastructure/seller-notice-api,domain/notice-destination}.ts`, `composition/{notice-opener.tsx,notifications.ts}` | Reads the push of a team notice, asks its target and opens the order. Any other target opens Inicio until M6 |
 
-Existing components of `components/ui/`; texts in `es` and `pt-BR`. No SQLite migration and no native change. A new APK is needed to see them; an installed one ignores the new push.
+Existing components of `components/ui/`; texts in `es` and `pt-BR`. No SQLite migration and no native change. The app needs a new APK: an installed one cannot read an order after this change, and ignores the new push.
 
 ## 11. Transactions and concurrency
 
-1. Lock order, always: contact, orders by `id`, request, setting, series. Payments and deliveries take order and request; issuing takes order, request, setting and series. No path takes a contact after an order.
+1. Lock order, always: contact, orders by `id`, request, setting, series. The setting is locked last but one because every new order updates the same `Company` row. Payments and deliveries take order and request; issuing takes order, request, setting and series. No path takes a contact after an order.
 2. The reader is the only one that locks several orders, and sorts them.
 3. No lock is held while the AI, the OCR, the provider or the push is called.
 
@@ -376,25 +420,25 @@ Existing components of `components/ui/`; texts in `es` and `pt-BR`. No SQLite mi
 
 ## 12. Code organization
 
-- **orders:** `domain/{document-request,reception,shipment-voucher}.ts`; `application/{note-fulfillment,read-shipment-voucher}.ts`; `infrastructure/{document-request-repository,automatic-issue-setting-repository,buyer-orders-repository}.ts`; `infrastructure/reader/stages/intent/{reception.v1,invoice-request.v1}.ts`, `infrastructure/reader/stages/reception/`; `infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`; `presentation/team-notice-texts.ts`.
-- **invoicing:** `domain/{automatic-document,billing-buyer,document-share}.ts`; `application/{issue-due-document,change-automatic-issue,note-verdict,read-order-tax-document,open-shared-document}.ts`; `infrastructure/document-share-repository.ts`; `presentation/{automatic-issue-card,order-document-line}.tsx`, `presentation/order-tax-document-routes.ts`; T6: `application/send-issued-document.ts`.
+- **orders:** `domain/{document-request,reception,shipment-voucher}.ts`; `application/{note-fulfillment,read-shipment-voucher}.ts`; `infrastructure/{document-request-repository,automatic-issue-setting-repository,buyer-orders-repository}.ts`; `infrastructure/reader/stages/intent/{reception.v1,invoice-request.v1}.ts`, `infrastructure/reader/stages/reception/`; `infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`; `presentation/team-notice-texts.ts`; `tax-document-recipient-composition.ts`, the phone of an order for 5.6, apart from `composition.ts` as `reply-facts-composition.ts` is.
+- **invoicing:** `domain/{automatic-document,billing-buyer,document-share}.ts`; `application/{issue-due-document,change-automatic-issue,note-verdict,read-order-tax-document,open-shared-document}.ts`; `infrastructure/document-share-repository.ts`; `presentation/{automatic-issue-card,order-document-line}.tsx`, `presentation/order-tax-document-routes.ts`; T8: `application/send-issued-document.ts`.
 - **notifications:** `application/{send-team-notice,open-team-notice}.ts`.
-- **app of core:** `app/routes/shared-document.ts`.
+- **app of core:** `app/routes/shared-document.ts`; `src/composition/{define-event-handler,invoicing-event-handlers}.ts`, moved out of `event-handlers.ts` by T0 so that T1 and T2 do not edit the same file.
 
 ### What is shared with Modo ahorro
 
-Finished files are brought with `git checkout modo-ahorro-el-vendedor-conversa-y-yoyos -- <path>`, so that both branches hold the same content. A file that already exists in `main` receives only the lines named here.
+Finished files are brought with `git checkout <commit> -- <path>`, from `origin/modo-ahorro-el-vendedor-conversa-y-yoyos` at `70bf0f013` or later, so that both branches hold the same content. Earlier commits have other imports in `team-notice-repository.ts`. A file that already exists in `main` receives only the lines named here.
 
 | Piece | Files | Task here | If it is not finished |
 | --- | --- | --- | --- |
 | Store of team notices (M0, finished) | `orders/domain/team-notice.ts` and `automatic-replies/infrastructure/team-notice-repository.ts`, whole; the line of `orders/reply-facts-composition.ts`; the `TeamNotice` model and relations; the two team schemas of `shared/contracts/seller-notices.ts` | T0 | Finished |
-| Phones of the team (receiving design, finished) | `notifications/infrastructure/push-device-repository.ts`, whole: it only adds `findAttending` | T2 | Finished |
-| Sending the notice (M6, not started) | `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/team-notice-texts.ts`, the unsent ones in `republishDueReplies` | T2 writes them | This task builds them. M6 then adds its texts and its two targets in the app |
-| Text of a photo (M2, in progress) | `shared/images/infrastructure/{image-text-reader.ts,image-text-process.mjs}`, whole, with their tests; the export of `shared/images/index.ts`; three dependencies in `package.json`, the line of `pnpm-workspace.yaml`; the lockfile is generated again | T5 | T5 is in the last waves. If M2 is not merged in its branch by then, the coordinator is asked; T5 writes nothing of its own |
-| Sending through the provider (M4) | `sendProviderMessage`, `OutgoingMessage` | T6 | T6 waits, or leaves this pull request |
+| Phones of the team | `findForPermission` in `notifications/infrastructure/push-device-repository.ts` | T2 writes it | Nothing is awaited. `findAttending` of the receiving design is not in `main`, and this branch neither brings nor assumes it. When both meet, it equals `findForPermission(companyId, "chats.attend")` |
+| Sending the notice (M6, not started) | `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/{team-notice-texts,team-notice-routes}.ts`, the unsent ones in `republishDueReplies`, the opening in the app | T2 writes them | M6 starts from them: T2's commits touch only files of notices, so they can be brought over on their own. M6 adds its texts, its recipients and its targets. The screen «Mensaje de un cliente» is not in `main` and T2 does not use it |
+| Text of a photo (M2, in progress) | `shared/images/infrastructure/{image-text-reader.ts,image-text-process.mjs}`, whole, with their tests; the export of `shared/images/index.ts`; three dependencies in `package.json`, the line of `pnpm-workspace.yaml`; the lockfile is generated again | T7 | Brought only from M2's merge commit, which Modo ahorro's coordinator announces. Its signature may still change in review: T7 adapts to the merged one. Without that commit T7 does not start |
+| Sending through the provider (M4) | `sendProviderMessage`, `OutgoingMessage` | T8 | T8 waits, or leaves this pull request |
 
-- The kinds of Modo ahorro in `team-notice.ts` arrive unused: 35 lines without effect, in exchange for one file. The new kinds go at the end of the union and of the schema.
-- When the second branch merges, both sides may have added lines to those two files: both are kept.
+- The kinds of Modo ahorro in `team-notice.ts` arrive unused: 35 lines without effect, in exchange for one file. The new kinds go at the end of the union and of the schema, in T0. Modo ahorro takes T0's commit, with them.
+- If both sides add lines to those files later, both are kept.
 - M3 replaces the early exit of an outgoing message by `onSellerMessage`. The voucher goes before it and only for photos, so both stay.
 
 ## 13. Observability
@@ -427,6 +471,7 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `a request for a factura without its data never becomes a boleta`
 - `a request is due when the order is delivered and paid, whichever comes last`
 - `an in-store sale leaves no request`
+- `an operational value that is not a positive number stops the start`
 - `decideReception follows each row of its table` (table)
 - `two readings that disagree mark nothing`
 - `an invalid reception block is doubtful and keeps the order part of the reading`
@@ -440,7 +485,9 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 **Integration (core)**
 
 - `with the setting off a delivered and paid order leaves no request, notice or document`
-- `every path that delivers or completes an order leaves its request` (table: web, app, shipping edit, new sale, immediate sale, payment, automatic match, reader)
+- `voiding a payment neither completes a request nor changes it`
+- `whoever completes the order last decides whether the seller is asked to send the document`
+- `every path that delivers or completes an order leaves its request` (table: every row of 5.1; T4 adds the reader's)
 - `an order delivered before switching on and paid later issues nothing`
 - `delivery and last payment at the same time issue one document with one number`
 - `manual and automatic issue at the same time leave one document`
@@ -452,10 +499,14 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `an order with a rejected document gets a notice and no other document`
 - `an issued manual document gets neither notice nor share`
 - `without complete fiscal data the setting cannot be switched on and can be switched off`
-- `a rejection notifies once, and only with the setting on`
+- `a rejection notifies once, by the verdict or by the delivery, and only with the setting on`
+- `the check command learns that an accepted document was voided, and the scheduled checks do not look it up`
 - `a document issued by an automatic payment asks the seller to send it and one delivered on a screen does not`
 - `a team notice reaches administrators and sellers and not the warehouse keeper`
 - `a team notice of another business answers 404`
+- `the same notice is recorded once`
+- `a company with an unsent notice is listed for the minute job`
+- `a notice whose publication was lost is sent by the minute job`
 - `the shared link opens the PDF without a session and answers 410 once rejected or voided`
 - `an id of a document does not open the shared link`
 - `opening WhatsApp removes the line for every user`
@@ -467,12 +518,14 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `the same doubt about an order notifies once`
 - `a chat without an order that waits calls the same stages with the same versions as before`
 - `a factura asked before the order exists stays with the order the chat creates`
+- `a doubtful request for a factura counts as asked`
 - `the seller's voucher ships its order and the buyer's does nothing`
 - `the same voucher ships one order`
-- `a voucher photo that cannot be read ends without a notice`
-- `an installed app gets the order without the marks`
-- `no log carries the buyer's data, the voucher's text or the link`
-- T6: `the PDF is sent once when the document is issued`, `30 hours after the buyer's last message nothing is sent`, `a send without an answer stays in doubt and is not repeated`
+- `a photo whose reading times out is tried once, without a notice, and the buyer's next message is read`
+- `no log of issuing or of the link carries the buyer's data or the link`
+- `no log of a reception carries the buyer's words`
+- `no log of a voucher carries its text or its number`
+- T8: `the PDF is sent once when the document is issued`, `30 hours after the buyer's last message nothing is sent`, `a send without an answer stays in doubt and is not repeated`
 
 **Web and mobile**
 
@@ -481,6 +534,8 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `an order whose document cannot be read is shown without it` (mobile)
 - `the block and the button appear only for a document Yoyos issued` (mobile)
 - `a team notice opens its order` (mobile)
+- `the order says that a message of the buyer delivered it` (web, mobile)
+- `the order says that a voucher shipped it` (web, mobile)
 
 **E2E (web):** `a paid order marked as delivered shows its boleta`.
 
@@ -492,10 +547,10 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 
 **Left out**
 
-- A document voided in the provider's panel after SUNAT accepted it stays «Emitida», because lookups end with the acceptance. Its link would keep giving the PDF. Question 1 proposes how to close it.
+- A document voided in the provider's panel after SUNAT accepted it stays «Emitida», with a link that works, until whoever voided it runs `pnpm tax-documents:check` (5.4).
 - A failure of the AI in the reception is a doubt, not a wait: the notice asks the seller to look.
 - A request for a factura kept in a chat stays until its next order, however long it takes. At worst the document of that order waits for the seller.
-- A voucher that is not recognized gives no notice, as the product decides.
+- A voucher that is not recognized gives no notice, as the product decides. One whose reading times out neither: the log counts them.
 
 **Checks when implementing**
 
@@ -507,7 +562,7 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - The memory of the worker with the OCR process, about 170 MB while it is used, against the server.
 - Rules of the voucher only with real photos. No fixture with a customer's data enters Git: the founder's photos stay outside, and the tests use their text with names and documents changed.
 
-**Permanent documents to update:** `electronic-invoicing.md` (scope, notices of a rejection), `message-to-order.md`, `message-reader.md`, `orders.md`, `order-view.md`, `delivery.md`, `notifications.md`, `event-bus.md`, `images.md`, `access.md`.
+**Permanent documents to update**, in one pass after the last task, so that two parallel tasks do not edit the same document: `electronic-invoicing.md` (scope, notices of a rejection), `message-to-order.md`, `message-reader.md`, `orders.md`, `order-view.md`, `delivery.md`, `notifications.md`, `event-bus.md`, `images.md`, `access.md`.
 
 ## 16. Implementation plan
 
@@ -515,56 +570,70 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 
 ```text
 Wave 1   T0 store of team notices
-Wave 2   T1 automatic issue                  │ T2 notices to the team
-Wave 3   T3 document in the order and link   │ T4 delivery from the buyer's words
-Wave 4   T5 dispatch from the voucher
-Wave 5   T6 automatic send of the PDF        (after M4; may leave this pull request)
+Wave 2   T1 automatic issue                     │ T2 notices to the team
+Wave 3   T3 setting and verdicts                │ T4 delivery from the buyer's words
+Wave 4   T5 document in the order and its link  │ T6 what the chat leaves in the order
+Wave 5   T7 dispatch from the voucher           (after M2)
+Wave 6   T8 automatic send of the PDF           (after M4; may leave this pull request)
 ```
 
-7 tasks, at most 2 at once. Not fewer:
+9 tasks, at most 2 at once. Estimated lines, with tests: T0 700, T1 1,500, T2 1,100, T3 800, T4 1,500, T5 1,300, T6 900, T7 1,300, T8 900. They are estimates, not measurements. If T1 or T4 grows well past its number, its implementer says so before going on.
 
-- T0 frees T1 and T2, which run together, and is the piece that must be equal in both branches.
-- T1 (orders and invoicing) and T2 (notifications and app) are different areas; together they pass 1,500 lines.
-- T3 (screens and public link) and T4 (reader) are different areas and run together.
-- T5 follows T4 because it uses its columns, outcomes and doubts. Together they pass 1,500 lines, and T5 waits for photos.
-- T6 waits for another branch and must be droppable.
+Not fewer:
 
-Issuing and its notices are complete after wave 2. Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its strings in the es and pt catalogs and uses the existing components; a text written in code is a blocker.
+- T0 frees T1 and T2, and is the commit that Modo ahorro takes.
+- T1 and T3 are two flows: issuing, and who switches it on and what a verdict does. Together they pass 2,000 lines. So do T4 and T6: understanding a reception, and what the order keeps and shows of the chat.
+- T2 goes apart from T3 because Modo ahorro takes its commits alone.
+- T5 with T3 or T6 passes 2,000 lines.
+- T7 waits for M2 and for photos, and T8 for M4: neither may hold the rest.
 
-Shared files of two tasks of a wave, with additions only: `composition/event-handlers.ts` and `docs/` (T1 and T2); `orders/presentation/order-json.ts` and the app's order screen (T3 the block, T4 the marks).
+T6 joins two small pieces, the request for a factura and the mark of «Entrega», because each alone would be a task of some 450 lines on the same feature.
+
+The two tasks of a wave share no file:
+
+| Wave | One | The other |
+| --- | --- | --- |
+| 2 | T1: `orders` (composition, events), `invoicing`, schema, `invoicing-event-handlers.ts`, `scheduled-jobs.ts` | T2: `notifications`, `automatic-replies`, notice texts and routes, `event-handlers.ts`, `app.ts`, notices in the app |
+| 3 | T3: `invoicing` and its settings page | T4: `orders` (reader, composition), schema, evaluations |
+| 4 | T5: `invoicing`, header of the order on web, `app.ts`, `routes.ts`, order screen in the app | T6: `orders` (reader, composition), the order's contract, delivery card on web and app |
+
+Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its strings in the es and pt catalogs and uses the existing components; a text written in code is a blocker. Tests never call the invoicing provider, SUNAT, Meta or paid AI.
 
 ### T0. Store of team notices
 
-**Scope:** the migration `20261231182142_add_team_notice` (7); the pieces of M0 of section 12; the three new kinds; `companyTables`; the event `team_notice_due` with its parser.
-**Out of scope:** sending (T2); deciding (T1).
+**Scope:** the migration `20261231182142_add_team_notice`; the pieces of M0 of section 12; the three new kinds and their data; `companyTables`; the event `team_notice_due` with its parser. In a commit of its own, `defineEventHandler` and the handlers of invoicing move to their files, without a change of behavior.
+**Out of scope:** sending (T2); deciding (T1, T3).
 **Acceptance criteria:**
 1. The same `dedupeKey` twice leaves one row and answers null the second time.
 2. With A's context, B's notices are not visible; deleting B deletes them.
-3. The migrations of this branch apply on an empty database, and so do they with the ones of Modo ahorro once those are split.
-**Tests:** isolation and deletion, for notices.
-**Files:** modifies `apps/core/prisma/schema.prisma`, `account-deletion/infrastructure/company-tables.ts`, `orders/reply-facts-composition.ts`, `orders/application/events.ts`, `shared/contracts/seller-notices.ts`; brings `orders/domain/team-notice.ts`, `automatic-replies/infrastructure/team-notice-repository.ts`; creates the migration. Pattern: M0's `20261231182143_add_order_taking`.
+3. The migration applies on an empty database and on one with only `main`, and its SQL does not contain `OrderTaking`.
+4. A company with a notice unsent for more than a minute is in `automatic_replies_companies_with_due_turns`, and so is one with a due turn, as before.
+5. The registered handlers are the same as before.
+**Tests:** `the same notice is recorded once`; `a company with an unsent notice is listed for the minute job`; `with company A's context, requests, shares and notices of B are not visible` and `deleting a business deletes its requests, shares and notices`, for notices.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `account-deletion/infrastructure/company-tables.ts`, `orders/reply-facts-composition.ts`, `orders/application/events.ts`, `orders/infrastructure/event-payloads.ts`, `shared/contracts/seller-notices.ts`, `composition/event-handlers.ts`; brings `orders/domain/team-notice.ts` and `automatic-replies/infrastructure/team-notice-repository.ts` from `70bf0f013` or later, and adds the kinds; creates the migration, `composition/{define-event-handler,invoicing-event-handlers}.ts`. Pattern: M0's `20261231182143_add_order_taking`.
 **Review:** own — isolation, migration shared with another branch.
-**Depends on:** nothing. The coordinator asks Modo ahorro for the split of section 7 when T0 is merged.
+**Depends on:** nothing. Reviewed, its commit goes to Modo ahorro's coordinator.
 
 ### T1. Automatic issue
 
-**Scope:** 5.1 to 5.4 without T6's row; `documentFor`; migrations of `Company`, `OrderDocumentRequest`, `SaleDocumentShare` and both `invoiceRequestedAt`; the minute job; the card «Emisión automática».
-**Out of scope:** pushing the notices (T2); showing the document in the order (T3); who writes `invoiceRequestedAt` (T4).
+**Scope:** 5.1 and 5.2; `documentFor` and `billingBuyerOf`; the migrations of `Company`, `OrderDocumentRequest`, `SaleDocumentShare` and both `invoiceRequestedAt`; `sale_document_of_share`; the event and the minute job; the variables of retries and of due documents. `orders` exports how to read and write the setting, and how to read a request.
+**Out of scope:** the switch and the verdicts (T3); pushing a notice (T2); any screen (T5); who writes `invoiceRequestedAt` (T6). Tests switch the setting on through its repository.
 **Acceptance criteria:**
 1. Setting off, Pedido #1042 paid and delivered: no request, document or notice.
-2. Setting on, S/ 43.00 with DNI, delivered from the app: one boleta with that DNI, share `attended`.
+2. Setting on, S/ 43.00 with DNI, delivered from the app: one boleta with that DNI, a share, and the request `attended`.
 3. Without billing: S/ 700.00 goes to «Clientes Varios»; S/ 700.10 ends `buyer_document_missing` with one notice; with DNI it goes out.
-4. S/ 20.00 of S/ 43.00 paid: `waiting`. S/ 23.00 confirmed by the automatic match: one boleta, not `attended`.
+4. S/ 20.00 of S/ 43.00 paid and delivered on a screen: `waiting`, `attended`. S/ 23.00 confirmed by the automatic match: one boleta, no longer `attended`. Confirmed with «Es este pago»: `attended`.
 5. RUC and razón social: factura. `invoiceRequestedAt` without RUC: `business_data_missing`, and no boleta.
 6. Delivered yesterday with the setting off, paid today with it on: nothing.
 7. Payment and delivery at once, the event repeated, and a manual issue at once: one document and one number.
 8. The process dies after the delivery: the minute job issues it.
 9. Issuing fails for 10 minutes: the order is still «Completado», the request ends `failed`, one notice.
-10. A rejected document when delivering: one notice, no other document. A rejection by a later lookup: one notice.
+10. A document already rejected when delivering: one notice, no other document.
 11. An in-store sale with «Sin comprobante»: nothing. A nota de venta does not stop the boleta.
-12. Without fiscal data the switch is off, disabled, and says why. A lost answer blocks it until it is read.
-**Tests:** the unit titles of document and request; the integration titles from `with the setting off…` to `a document issued by an automatic payment…`; the switch on the web; isolation and deletion of its tables.
-**Files:** modifies `orders/composition.ts`, `orders/application/events.ts`, `invoicing/application/{issue-sale-document,send-tax-submission,check-tax-submission}.ts`, `invoicing/{sale-document-composition,tax-submission-composition,composition}.ts`, `invoicing/presentation/{order-sale-document-actions.tsx,schemas.ts,invoicing-texts.ts}`, `app/routes/invoicing-settings.tsx`, `composition/{event-handlers,scheduled-jobs}.ts`, `company-tables.ts`; creates the files of section 12 for 5.1 to 5.4 and the card. Pattern: `invoicing/application/issue-sale-document.ts`, `automatic-replies/application/republish-due-replies.ts`, `app/routes/automatic-replies.tsx`.
+12. A voided payment completes no request.
+13. With a retry of 5 s and a limit of 20 s in the environment, those are the ones used; a limit that is not a positive number stops the start.
+**Tests:** the unit titles from `documentFor gives…` to `an operational value that is not…`; the integration titles from `with the setting off…` to `an issued manual document gets neither notice nor share`; isolation and deletion of its tables.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `company-tables.ts`, `orders/composition.ts`, `orders/application/events.ts`, `orders/infrastructure/event-payloads.ts`, `invoicing/application/{issue-sale-document,events}.ts`, `invoicing/infrastructure/{invoicing-env,event-payloads}.ts`, `invoicing/sale-document-composition.ts`, `invoicing/presentation/order-sale-document-actions.tsx` (only the import of `billingBuyerOf`), `composition/{invoicing-event-handlers,scheduled-jobs}.ts`; creates `orders/domain/document-request.ts`, `orders/application/note-fulfillment.ts`, `orders/infrastructure/{document-request-repository,automatic-issue-setting-repository}.ts`, `invoicing/domain/{automatic-document,billing-buyer}.ts`, `invoicing/application/issue-due-document.ts`, `invoicing/infrastructure/document-share-repository.ts`, the migrations. Pattern: `invoicing/application/issue-sale-document.ts`, `automatic-replies/application/republish-due-replies.ts`.
 **Review:** own — money, concurrency, isolation, jobs.
 **Depends on:** T0.
 
@@ -572,128 +641,155 @@ Shared files of two tasks of a wave, with additions only: `composition/event-han
 
 ### T2. Notices to the team
 
-**Scope:** 5.5; texts of the document's notices in es and pt; the target route; opening them in the app; the unsent ones in `republishDueReplies`.
-**Out of scope:** when a notice is due (T1); the kinds and targets of Modo ahorro (M6), whose kinds answer an error if one arrives.
+**Scope:** 5.5; texts of the three kinds in es and pt; the target route; opening them in the app; the unsent ones in `republishDueReplies`.
+**Out of scope:** when a notice is due (T1, T3); the kinds, recipients and targets of Modo ahorro (M6); `findAttending` and the screen «Mensaje de un cliente», which are not in `main`.
+**Commits:** M6 starts from this task. Its commits touch only the files below, build on T0 alone, and mention nothing of T1. The three texts go in a commit apart from the sending.
 **Acceptance criteria:**
 1. Each reason gives the title and body of the product, in the language of the phone, without the buyer's data.
-2. An administrator and a seller receive it once per phone, also without WhatsApp linked; a warehouse keeper does not. A repeated event sends no other.
-3. Touching it opens Pedido #1042. With another business in the session, Inicio.
+2. An administrator and a seller receive it once per phone, also without WhatsApp linked; a warehouse keeper, a closed session and a user without access do not. A repeated event sends no other.
+3. Touching it opens Pedido #1042. With another business in the session, Inicio. A target the app does not know opens Inicio.
 4. A notice whose publication was lost arrives within two minutes.
-5. The provider of pushes fails and returns: one push.
-**Tests:** the titles of team notices; the mobile one.
-**Files:** modifies `notifications/composition.ts`, `composition/event-handlers.ts`, `automatic-replies/application/republish-due-replies.ts` and its repository, `app.ts`, the app files of notices of section 10; brings `push-device-repository.ts`; creates `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/{team-notice-texts,team-notice-routes}.ts`. Pattern: `notifications/application/send-chat-message-notice.ts` of the branch of Modo ahorro, which already sends to several phones.
+5. The provider of pushes fails and returns: one push. Of two phones, one fails and the other receives it: neither gets it twice.
+6. A kind of Modo ahorro answers `NOTICE_NOT_SUPPORTED` and sends nothing.
+**Tests:** `a team notice reaches administrators and sellers and not the warehouse keeper`; `a team notice of another business answers 404`; `a notice whose publication was lost is sent by the minute job`; `a team notice opens its order` (mobile).
+**Files:** modifies `notifications/composition.ts`, `notifications/infrastructure/push-device-repository.ts`, `composition/event-handlers.ts`, `automatic-replies/application/republish-due-replies.ts`, `automatic-replies/composition.ts`, `app.ts`, the app files of notices of section 10; creates `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/{team-notice-texts,team-notice-routes}.ts`. Pattern: `notifications/application/send-chat-message-notice.ts`, `orders/presentation/seller-notice-routes.ts`.
 **Review:** own — who receives a notice, contract between core and app.
 **Depends on:** T0.
 
-### T3. The document in the order, and its link
+### T3. Setting and verdicts
 
-**Scope:** 5.6 and 5.7; the lines and **Enviar boleta** on web and app; the public page and its texts; the E2E.
-**Out of scope:** the marks of «Entrega» (T4); sending by itself (T6).
+**Scope:** 5.3 and its card «Emisión automática»; 5.4 without T8's row; the check command that accepts an accepted document.
+**Out of scope:** issuing (T1); the page of a voided document (T5).
+**Acceptance criteria:**
+1. Without fiscal data the switch is off, disabled, and says «Completa y guarda tus datos para activarla.»; not active, its other text. One already on can be switched off.
+2. An administrator switches it on and off, with a toast. A seller gets 403.
+3. A lost answer leaves the switch blocked until the real value is read.
+4. The provider rejects B001-124, issued by hand, with the setting on: one notice, also if its order is delivered later. With it off: none.
+5. The automatic match completed the order and the boleta becomes «Emitida»: one `document_to_send`. Completed on a screen, or already handed over: none.
+6. B001-124 was accepted and then voided by hand: the command says it is voided. The minute job never asks for it.
+**Tests:** the integration titles from `without complete fiscal data…` to `a document issued by an automatic payment…`; `the switch returns to the saved value when it was not saved`.
+**Files:** modifies `invoicing/application/{send-tax-submission,check-tax-submission,check-tax-document}.ts`, `invoicing/{tax-submission-composition,composition}.ts`, `invoicing/presentation/{schemas,invoicing-texts,tax-documents-command,tax-documents-check-cli}.ts`, `app/routes/invoicing-settings.tsx`; creates `invoicing/application/{change-automatic-issue,note-verdict}.ts`, `invoicing/presentation/automatic-issue-card.tsx`. Pattern: `app/routes/automatic-replies.tsx`.
+**Review:** own — it decides when documents are issued, and changes the transactions of the verdicts.
+**Depends on:** T1.
+
+### T4. Delivery from the buyer's words
+
+**Scope:** 5.8; the columns `deliveredMessageId` and `toldDoubts`; the notices about a reception; the variable of the recent days; the simulated evaluation cases of receptions.
+**Out of scope:** the request for a factura and the mark on the screens (T6); the photo (T7); running the paid evaluation.
+**Acceptance criteria:**
+1. Product criteria 17 to 21, except the mark in «Entrega».
+2. «Sí» after the seller's «¿ya lo recogiste?» delivers. The second reading says otherwise: doubt and notice.
+3. A chat without an order that waits: the same stages, versions and calls as before.
+4. The same doubt in two messages about Pedido #1042: one notice.
+5. With «Respuestas automáticas» on, «ya lo recogí, gracias» gets no reply.
+6. With the setting on, the reception of a paid order issues its boleta, with the request not `attended`.
+**Tests:** the unit titles of reception; the integration titles from `«ya lo recogí, gracias»…` to `a chat without an order that waits…`; `no log of a reception carries the buyer's words`; the reader's row in `every path…`.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `orders/application/{apply-chat-message,chat-source-message}.ts`, `orders/application/reader/{stages,run-reading,load-reading-context,build-message-trace}.ts`, `orders/domain/{chat-message-outcome,seller-notice,reader/readings,reader/trace}.ts`, `orders/infrastructure/chat-message-limits-env.ts`, `orders/infrastructure/reader/stages/intent/versions.ts`, `orders/infrastructure/reader/runtime/stage-config-env.ts`, `orders/presentation/seller-notice-texts.ts`, `orders/composition.ts`, `automatic-replies/domain/plan-reply.ts`, `apps/core/evals/cases/`; creates `orders/domain/reception.ts`, `orders/infrastructure/buyer-orders-repository.ts`, `reader/stages/intent/reception.v1.ts`, `reader/stages/reception/`, the migration. Pattern: `reply-facts.v1.ts`.
+**Review:** own — stock and payments through an irreversible mark, concurrency.
+**Depends on:** T1.
+
+### T5. The document in the order, and its link
+
+**Scope:** 5.6 and 5.7; the lines and **Enviar boleta** on web and app; the public page and its texts; the variable of the openings; the E2E.
+**Out of scope:** the mark of «Entrega» (T6); sending by itself (T8).
 **Acceptance criteria:**
 1. Boleta B001-124 issued by Yoyos: number, state, «Envíale la boleta a tu cliente.» and the button, on web and app. One issued by hand: the order as today.
 2. The button opens the chat of the order with the text and the link. The line does not return on reloading, nor for another seller. If WhatsApp does not open, nothing is recorded.
 3. The link opens the PDF without a session. With the id of the document instead, 404. Rejected or voided: 410 with «Esta boleta ya no es válida. Escríbele a la tienda.», and no button.
 4. S/ 700.10 without document: its line, with **Emitir comprobante** on the web and «Emítela en la web.» in the app. After issuing by hand, the line goes away.
 5. An order without chat uses «Celular»; without any number, «El pedido no tiene el celular del cliente.» and no button.
-6. Delivered in the app: the block appears without leaving the screen. If it cannot be read, the order is shown as today.
-7. A warehouse keeper gets 403.
-**Tests:** the titles of the shared link, handing over and send line; the web and mobile ones of lines and block; the E2E.
-**Files:** modifies `app/routes/order-detail.tsx`, `app/routes.ts`, `invoicing/presentation/{sale-document-card-json.ts,order-sale-document-actions.tsx,invoicing-texts.ts}`, `invoicing/sale-document-composition.ts`, `app.ts`, the app's order screen; creates the files of section 12 for 5.6 and 5.7, `shared/contracts/order-tax-document.ts`, `app/routes/shared-document.ts`, the app files of section 10, `tests/e2e/automatic-document.spec.ts`. Pattern: `app/routes/order-sale-documents-file.ts`, `orders/presentation/chat-send-link.ts`, `catalog/presentation/rate-limit.ts`.
+6. Delivered in the app: the block appears without leaving the screen. If it cannot be read, the order is shown without it.
+7. A warehouse keeper gets 403 in the `GET` and in `handed-over`.
+**Tests:** the integration titles `the shared link opens…`, `an id of a document does not open…`, `opening WhatsApp removes the line…` and `no log of issuing or of the link…`; `the send line disappears once handed over`; the web and mobile ones of lines and block; the E2E.
+**Files:** modifies `app/routes/order-detail.tsx`, `app/routes.ts`, `app.ts`, `orders/presentation/order-view-saved.tsx`, `invoicing/presentation/{sale-document-card-json.ts,order-sale-document-actions.tsx,invoicing-texts.ts}`, `invoicing/sale-document-composition.ts`, `invoicing/infrastructure/{document-share-repository,invoicing-env}.ts`, the app's `order-detail-screen.tsx`; creates `orders/tax-document-recipient-composition.ts`, `invoicing/domain/document-share.ts`, `invoicing/application/{read-order-tax-document,open-shared-document}.ts`, `invoicing/presentation/{order-document-line.tsx,order-tax-document-routes.ts}`, `shared/contracts/order-tax-document.ts`, `app/routes/shared-document.ts`, the new app files of section 10 with their own translations, `tests/e2e/automatic-document.spec.ts`. Pattern: `app/routes/order-sale-documents-file.ts`, `orders/presentation/chat-send-link.ts`, `catalog/presentation/rate-limit.ts`.
 **Review:** own — public access to a document, isolation, contract between web and mobile.
-**Depends on:** T1. The migration of `sale_document_of_share` is in T1.
+**Depends on:** T1, T3 (a voided document, the texts).
 
-### T4. Delivery from the buyer's words
+### T6. What the chat leaves in the order
 
-**Scope:** 5.8 and 5.9; the columns of `Order` for marks and doubts; the new notices about a message; the marks of «Entrega» on web and app with their contract; the simulated evaluation cases.
-**Out of scope:** the photo (T5); running the paid evaluation.
+**Scope:** 5.9 with its simulated cases; `deliveredBy` in the order's contract; the delivered line with its origin in «Entrega», on web and app.
+**Out of scope:** the origin of a dispatch (T7); issuing (T1).
 **Acceptance criteria:**
-1. Product criteria 17 to 21.
-2. «Sí» after the seller's «¿ya lo recogiste?» delivers. The second reading says otherwise: doubt and notice.
-3. A chat without an order that waits: the same stages, versions and calls as before.
-4. The same doubt in two messages about Pedido #1042: one notice.
-5. «¿me das factura?» with an open order marks it; before any order, the one the chat creates next has it; with the setting off nothing is asked or written.
-6. The order says «Entregado el 14 dic, 10:05 a. m. · por un mensaje del cliente» on web and app. An installed app reads the order as before.
-7. With «Respuestas automáticas» on, «ya lo recogí, gracias» gets no reply.
-**Tests:** the unit titles of reception; the integration titles from `«ya lo recogí, gracias»…` to `a factura asked before…`; the installed app.
-**Files:** modifies `orders/application/{apply-chat-message,chat-source-message}.ts`, `orders/application/reader/{stages,run-reading,load-reading-context,build-message-trace}.ts`, `orders/domain/{chat-message-outcome,seller-notice,reader/readings,reader/trace}.ts`, `orders/infrastructure/reader/stages/intent/versions.ts`, `orders/infrastructure/reader/runtime/stage-config-env.ts`, `orders/presentation/{seller-notice-texts,order-json,saved-delivery-card,order-saved-texts}`, `orders/composition.ts`, `automatic-replies/domain/plan-reply.ts`, `shared/contracts/orders.ts`, the app's delivery card, `apps/core/evals/cases/`; creates the reader files and `buyer-orders-repository.ts` of section 12, `shared/contracts/order-marks.ts`. Pattern: `reply-facts.v1.ts`, `shared/contracts/order-chat-additions.ts`.
-**Review:** own — stock and payments through an irreversible mark, concurrency, contract between web and mobile.
-**Depends on:** T1 (setting and `invoiceRequestedAt`).
+1. «¿me das factura?» with an open order marks it; before any order, the one the chat creates next has it; with the setting off nothing is asked or written.
+2. That order, delivered without RUC, ends `business_data_missing` with its notice, and no boleta.
+3. The order says «Entregado el 14 dic, 10:05 a. m. · por un mensaje del cliente» on web and app. Delivered on a screen, the date without an origin.
+4. The lists of orders do not change.
+**Tests:** `a factura asked before the order exists stays with the order the chat creates`; `a doubtful request for a factura counts as asked`; `the order says that a message of the buyer delivered it` (web, mobile).
+**Files:** modifies `shared/contracts/orders.ts`, `orders/presentation/{order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `orders/composition.ts`, `orders/application/apply-chat-message.ts`, `orders/application/reader/{stages,run-reading,load-reading-context,build-message-trace}.ts`, `orders/domain/reader/{readings,trace}.ts`, `reader/stages/intent/versions.ts`, `reader/runtime/stage-config-env.ts`, `apps/core/evals/cases/`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, and the orders of the tests that parse the contract; creates `reader/stages/intent/invoice-request.v1.ts`. Pattern: T4's `reception.v1.ts`.
+**Review:** own — it decides between boleta and factura, contract between web and mobile.
+**Depends on:** T4.
 
-### T5. Dispatch from the voucher
+### T7. Dispatch from the voucher
 
-**Scope:** 5.10; columns and indexes of the voucher; `readImageText` brought from M2; the reader of the courier's voucher; its mark in «Entrega».
+**Scope:** 5.10; columns and indexes of the voucher; `readImageText` brought from M2; the reader of the courier's voucher; its variable; `shippedByVoucher` in the order's contract and its origin in «Entrega», on web and app.
 **Out of scope:** other couriers; PDF; photos of the buyer.
-**Before the real photos** everything but `shalom-voucher.ts` is built and tested, with a voucher reader of the tests. The country's list of readers stays empty, so no photo is read. **After them**, the reader and its cases are added; if the document is not printed, the name with the agency decides, and if neither can be read, the list stays empty and the part is left out.
+**Before the real photos** everything but `shalom-voucher.ts` is built and tested, with a voucher reader of the tests. The country's list of readers stays empty, so no photo is downloaded or read. **After them**, the reader and its cases are added; if the document is not printed, the name with the agency decides.
+**If the photos do not arrive**, the final pull request goes without that reader and says that product criteria 12 to 16 are unmet. A later pull request adds it.
 **Acceptance criteria:**
 1. Product criteria 12 to 16.
 2. The voucher of #1042, marked by hand yesterday, does not mark #1050, and the seller is notified; if #1050 was created today, nothing happens; if #1042 was sent a month ago, #1050 is marked.
 3. A chat without an order for that courier: the photo is not downloaded.
-4. An image that ends the OCR process: the worker goes on, the buyer's next message is read, and the seller gets no notice.
+4. A photo whose reading times out: one attempt, `voucher_not_read`, no notice, and the buyer's next message is read right after.
 5. With the text of about 10 real vouchers, number, date, and document or name with agency are read; with 20 product photos and payment captures, none is a voucher.
-**Tests:** the unit titles of the voucher; the integration titles from `the seller's voucher…` to `a voucher photo…`.
-**Files:** modifies `orders/application/{apply-chat-message,chat-message-handler}.ts`, `orders/composition.ts`, `orders/domain/{chat-message-outcome,seller-notice}.ts`, `orders/presentation/seller-notice-texts.ts`, `shared/images/index.ts`, `package.json`, lockfile, `pnpm-workspace.yaml`; brings the two files of M2; creates the voucher files of section 12. Pattern: `courier-upload-files/infrastructure/countries/peru/formats.ts`, `application/fulfill-order.ts`.
+6. The order says «· por el voucher de Shalom» next to its dispatch, on web and app.
+**Tests:** the unit titles of the voucher; the integration titles from `the seller's voucher…` to `a photo whose reading times out…`; `no log of a voucher carries its text or its number`; `the order says that a voucher shipped it`.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `orders/application/{apply-chat-message,chat-message-handler}.ts`, `orders/composition.ts`, `orders/domain/{chat-message-outcome,seller-notice}.ts`, `orders/infrastructure/{buyer-orders-repository,chat-message-limits-env}.ts`, `orders/presentation/{seller-notice-texts.ts,order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `shared/contracts/orders.ts`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, `shared/images/index.ts`, `package.json`, lockfile, `pnpm-workspace.yaml`; brings the two files of M2; creates `orders/domain/shipment-voucher.ts`, `orders/application/read-shipment-voucher.ts`, `orders/infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`, the migrations. Pattern: `courier-upload-files/infrastructure/countries/peru/formats.ts`, `application/fulfill-order.ts`.
 **Review:** own — stock through an irreversible mark, concurrency, new dependency.
-**Depends on:** T4; M2 merged in its branch; the founder's photos for its last part.
+**Depends on:** T6; M2's merge commit; the founder's photos for its last part.
 
-### T6. Automatic send of the PDF
+### T8. Automatic send of the PDF
 
-**Scope:** 5.11; the columns of the send; the kind `document` in `OutgoingMessage` and in the provider's adapter; the other lines of the send.
+**Scope:** 5.11; the columns, indexes and function of the send; the kind `document` in `OutgoingMessage` and in the provider's adapter; the other lines of the send.
 **Out of scope:** another port, templates, repeating a send.
 **Acceptance criteria:**
 1. Product criteria 22, 23 and 25.
 2. The seller handed it over before «Emitida»: Yoyos sends nothing.
 3. No answer in time: «No sabemos si le llegó. Revisa el chat.», not repeated, counted once.
 4. The month's limit was reached: «No pudimos enviársela.» and, if nobody was acting, the notice.
-5. Without this task, tasks T0 to T5 pass their checks without a change.
-**Tests:** the T6 titles, with the fake server of M4.
-**Files:** modifies `invoicing/application/note-verdict.ts`, `invoicing/domain/document-share.ts`, `messaging-connection/domain/outgoing-message.ts`, `messaging-connection/infrastructure/meta/send-message.ts`, `composition/{event-handlers,scheduled-jobs}.ts`; creates `invoicing/application/send-issued-document.ts` and its migration. Pattern: M4's `send-provider-message.ts`.
+5. The event is lost: the minute job sends it, once.
+6. Without this task, T0 to T7 pass their checks without a change.
+**Tests:** the T8 titles, with the fake server of M4.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `invoicing/application/{note-verdict,events}.ts`, `invoicing/domain/document-share.ts`, `invoicing/infrastructure/document-share-repository.ts`, `invoicing/presentation/invoicing-texts.ts`, `messaging-connection/domain/outgoing-message.ts`, `messaging-connection/infrastructure/meta/send-message.ts`, `composition/{invoicing-event-handlers,scheduled-jobs}.ts`, the app's translations of the document; creates `invoicing/application/send-issued-document.ts` and its migration. Pattern: M4's `send-provider-message.ts`.
 **Review:** own — external integration, idempotency.
-**Depends on:** T3; **M4 in `main`**. If it is not there when T5 ends, T6 leaves this pull request and becomes its own.
+**Depends on:** T5; **M4 in `main`**. If it is not there when T7 ends, T8 leaves this pull request and becomes its own.
 
 **Implementation notes:** the minute job looks for due sends, so `SaleDocumentShare.sendDueAt` needs two partial indexes where the send is due and not settled, the pair of `OrderDocumentRequest`: `(companyId, sendDueAt)` for one company and `(sendDueAt, companyId)` for the list of companies. Publish at most 50 per company in each run, oldest first.
 
 ### Final verification
 
-1. Core with the fake provider and simulated AI: the product's criteria 1 to 21, 24, 26, 27 and 28, on web and on the Android emulator, with captures. 22, 23 and the automatic part of 25 with T6.
+1. Core with the fake provider and simulated AI: the product's criteria 1 to 11, 17 to 21, 24, 26, 27 and 28, on web and on the Android emulator with the new APK, with captures. 12 to 16 with the real photos; 22, 23 and the automatic part of 25 with T8.
 2. Setting on, worker stopped, order delivered, worker started: one boleta.
 3. Notices on the emulator with administrator, seller and warehouse keeper.
 4. Memory of the worker with ten voucher photos in a row.
 5. With the founder's yes, the paid evaluation: no wrong «Entregado».
 
-Results go in the pull request description.
+Results go in the pull request description, with the criteria that stay unmet.
 
 ## 17. Open items and questions
 
-```
-Questions (answer with the option number):
+No open questions. The review gate answered the two of the first round:
 
-1. A document voided in the provider's panel after SUNAT accepted it is never known by Yoyos, and its link keeps giving the PDF. How is it closed?
-   (1) `pnpm tax-documents:check` also accepts an accepted document, and whoever voids it for the business runs it once. Recommended: voiding is already done by hand by Yoyos; a small change that joins T3, and nothing runs by itself.
-   (2) Look up every accepted document of the last days again. It is noticed alone, but adds calls to the provider for every document.
-   (3) Leave it for the voiding task. The buyer can open a voided boleta until then, against what the product says.
-
-2. The founder's real vouchers may not arrive before the rest is ready. What happens to T5?
-   (1) The pull request goes without the reader of the voucher, with the list of readers empty, and a later one adds it. Recommended: issuing does not wait, and nothing is shown that does not work.
-   (2) The whole pull request waits for the photos. One delivery, without a date.
-```
+1. **A document voided by hand:** `pnpm tax-documents:check` also accepts an accepted document, and whoever voids it runs it once (5.4, T3).
+2. **If the photos of vouchers do not arrive:** the pull request goes without the reader, and says that product criteria 12 to 16 are unmet (T7).
 
 **Decided unless objected**
 
 - The setting is a date in the business. An order is eligible only if it was delivered with it on, and that is written with the delivery.
-- Retries: one per minute, up to 10 minutes from the first failure.
+- Retries: one per minute, up to 10 minutes from the first failure, adjustable per environment.
+- Whoever completes the order last decides whether the seller is asked to send the boleta: a delivery on a screen that an automatic payment completes hours later does ask.
 - A payment voided in the seconds before the issue leaves the order waiting for its next full payment, not lost.
 - The link is at the app's address, not the store's, and has its own random id. The id of the document does not open it.
 - «Envía la boleta» goes out when the document is «Emitida», not when it is created, so nobody sends one that is refused at once.
 - The notice of a rejection, with the setting on, covers also the documents issued by hand.
 - If the seller already opened WhatsApp with **Enviar boleta**, Yoyos does not send the PDF by itself.
 - The second reading of a reception is one more call of the AI, only when the first says «received».
-- The voucher is read with the free text reader, without AI. A photo costs less than a second of the server.
-- In the app, an installed version shows the order as before; the new block, the marks and the notices need a new APK.
+- The voucher is read with the free text reader, without AI, and only once: if the reading times out, the photo is left aside without a notice.
+- The order's contract changes in place: an app installed before cannot read an order until it has the new APK.
 - The kinds of notice of Modo ahorro enter with their file, unused until that branch lands.
 - The photos of real vouchers do not enter Git.
 
 **Open items**
 
-- **For the coordinator:** ask Modo ahorro to move `TeamNotice` to the shared migration file (section 7), and to take T2's files as the base of M6.
-- **For the founder:** about 10 real voucher photos; the yes to the paid evaluation (US$ 0.30).
+- **For the coordinator:** send T0's reviewed commit to Modo ahorro, then T2's; receive M2's merge commit before T7.
+- **For the founder:** about 10 real voucher photos; the yes to the paid evaluation (US$ 0.30); the new APK on the phones when this is deployed.
 - **Deferred with real risk, from the product:** voiding and credit notes, and undoing «Enviado» or «Entregado». Each is its own task if the founder asks for it.
