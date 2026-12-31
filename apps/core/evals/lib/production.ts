@@ -27,7 +27,7 @@ import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain
 import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import type { MessageTrace, TraceShadow } from "@core/src/features/orders/domain/reader/trace";
 import type { ReadChatMessage } from "@core/src/features/orders/application/read-chat-message";
 import { createLegacyShadowReader } from "@core/src/features/orders/application/reader/legacy-shadow-reader";
@@ -62,6 +62,7 @@ import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, P
 import { readRegisteredImage, registerImageFile, scopeOfCompany, companyIdOfScope, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 
 /**
  * The production code path of message-to-order, wired as `orders/composition.ts` and `products/composition.ts` wire it, against the
@@ -209,7 +210,12 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       return ok({ ...message, companyId: message.companyId as string as CompanyId, chatId: message.chatId as ChatId,
         contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
     },
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findOrderClosing,
+    findDocumentClosedOrderIds,
+    findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants),
+    publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: company.companyId as CompanyId, warehouseId, variantIds }),
+    findVariantStock: orderStockReader(findVariantStock),
     findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
@@ -227,7 +233,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     saveScreenshotCase: async () => ok(null),
     readImage: (imageId) => readRegisteredImage(imageId),
     identifyProductsInImage: identify,
-    loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
+    loadReadingContext: (message, target, pendings, photoMemory, closing, reply) => loadReadingContext(message, target, pendings, photoMemory, closing, reply),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading,
     findTagVocabulary: () => products.findTagVocabulary(),
@@ -235,7 +241,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     get stages() { return createReaderStagePorts(); },
     createDeadline: (budgetMs, meta, jobSignal) => createReadingDeadline(budgetMs, meta, Date.now, jobSignal).signal,
     withAbort,
-    findLinkNoticeArming,
+    findChangeNoticeFacts,
     buildMessageTrace,
     // The reading trace is the per-stage scoring input (lib/staged-answer.ts): it is kept for the case that is running and stored nowhere.
     saveMessageTrace: async (trace) => { const observation = current(); if (observation) observation.trace = trace; return ok(null); },
@@ -249,7 +255,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       const ensured = await ensureCustomerForContact(contactId);
       return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
     },
-    findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    findChatOrderTargetForUpdate: (chatId, closing) => findChatOrderTargetForUpdate(chatId, closing, findProductIdsOfVariants),
     mainBranchId: async () => map(await branches.mainBranch(company.companyId as CompanyId, "eval"), (branch) => branch.id),
     allocateNumber: () => allocateOrderNumber(company.companyId as CompanyId),
     saveNewOrder: (order, link) => savePendingOrder(order, link),
@@ -613,7 +619,7 @@ async function readLegacy(input: MessageInput, wiring: Wiring, company: EvalComp
     uploadedByUserId: found.data.uploadedByUserId as string as UserId, imageId: found.data.imageId as ImageId | null };
   const price = priceOf(wiring.legacyModel);
   const shadowReader = createLegacyShadowReader({ readChatMessage: wiring.legacyReader,
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,
+    findOrderClosing, findDocumentClosedOrderIds, findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,
     findProductsForReading: (ids) => products.findProductsForReading(ids), findMessageCandidates: (text) => products.findMessageCandidates(text),
     costOf: (usage) => price ? (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1_000_000 : null,
     clock: () => new Date(), limits: wiring.limits });

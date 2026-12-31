@@ -41,7 +41,7 @@ function setup(world: World) {
   const deps: ConfirmOrderReviewDependencies = {
     transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(world.order),
     findChatPendingsForUpdate: async () => ok<ChatPendings>({ pendings: world.pendings, readyRemembered: false }), findLatestChatOrder: async () => ok(orderId),
-    findReview: async () => ok(world.review),
+    findOrderClosing: async () => ok("confirmation_or_payment" as const), findReview: async () => ok(world.review),
     findChangesAfter: async (_order, after) => ok(world.changes.filter((change) => change.seq > after)),
     findChangesByIds: async (_order, ids) => ok(world.changes.filter((change) => ids.includes(change.id))),
     saveReview: vi.fn(async (review: StoredReview) => { writes.push("review"); saved.review = review; return ok(null); }),

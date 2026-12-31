@@ -114,18 +114,19 @@ Only about what the new message changed.
 | Anything else about the sale | None; the seller gets a notice | No |
 | Greeting, thanks, not about sales | None, and no notice | No |
 
+- **Open** follows the business's [order closing](message-to-order.md#open-order): under «Al despachar» a product added after paying is answered as a change to that order.
 - **Complete** means open, with at least one product and nothing pending in the chat, an unrecognized product included. A link never goes out missing something the buyer asked for.
 - **Values offered** are those of variants on sale that fit what is already known and have stock for the units asked, in the open order's warehouse or the main branch's. All missing options are asked at once when every combination has stock; otherwise one by one, in the store's order. Up to 20 values per option (adjustable); above that it only asks. Reason: a value is never offered that would then be refused.
 - **What does not exist** is said only as far as it is true: a value no variant on sale has («Polo básico no viene en XL»), or only the combination («Polo básico no viene en esta combinación: Blanco · M»). A value of an option the product does not have goes to the seller. Saying it sends no notice, although the seller could have saved that sale; the product stays «Por resolver» in the order. Asking again for it goes to the seller.
 - **Asked once.** A partial answer brings a new question for what still lacks. An answer that does not clarify gets no second question and notifies the seller; while a question of Yoyos waits this includes «lo voy a pensar».
 - **A complete product while an earlier question waits:** the reply confirms it and names what is still missing, without listing options again. A doubtful product the buyer did not choose is named by its candidates, «Gorra trucker o Gorra clásica (cuál)»; if it was never asked about, or fewer than two candidates are still on sale, it is not named and the seller is notified. Reason: otherwise the buyer believes the order is done and waits for a link that does not come.
 - **What depends on the seller** (an unrecognized product): Yoyos asks only what the buyer can still answer about other products, never sends the link, and the seller is notified.
-- **Short stock:** if any product of a complete order has fewer units than ordered, there is no reply or link, and the seller is notified; the order does not change. A missing option is still asked, since it charges nothing, unless none of its values has stock. Reason: with the link the buyer would pay for something the store may not have.
+- **Short stock:** only units not yet deducted are looked at, so those already deducted never count as missing. If any product of a complete order has fewer units than those, there is no reply or link, and the seller is notified; the order does not change. A missing option is still asked, since it charges nothing, unless none of its values has stock. Reason: with the link the buyer would pay for something the store may not have.
 - **A message that also asks something else** («quiero el polo en M, ¿hacen envíos?») gets the reply about the order, with its link if it is complete, which does not mention the question, and the seller is notified. With a discount request, a complaint, instructions for Yoyos or anything else the chat never does, there is no reply at all.
 - **Payment:** «¿cómo te pago?», «pásame el link», «ya te yapeé» and a payment screenshot alone get no reply and notify. An order that also asks for the link gets the reply; if it carries the link there is no notice, otherwise the payment notice stays.
 - **A price said by the buyer** below the order's counts as a discount request. It is compared with what the order charges for the same units, with volume prices and promotions, read per unit or for the lot as in [message-to-order](message-to-order.md#rules); for a product still without variant, with the cheapest one that fits. Only the message that says it is affected, and an equal or higher price does not stop the reply, which carries the real total.
 - **Each message is judged on its own.** An unanswered discount request or complaint does not hold the reply to the next message. At the end of a pause, where one reply covers several messages, one of them with a discount request, a complaint or instructions stops it.
-- **Changes after the link** get the new total and the same link again. A product added after the order closed creates a new order and is answered as such; removing or changing something of the closed one, or removing the only product, goes to the seller.
+- **Changes after the link** get the new total and the same link again. On a confirmed or paid order that is still open, a removal or change that is refused gets no reply and notifies. A product added after the order closed creates a new order and is answered as such; removing or changing something of the closed one, or removing the only product, goes to the seller.
 - **A declined pending product with no order** gets neither reply nor notice, also while Yoyos waited for an answer about it: the buyer waits for nothing.
 - **A photo's model not found in the asked value** says «No encontramos ese modelo en blanco.» without a list, because listing would offer others.
 
@@ -133,9 +134,9 @@ Only about what the new message changed.
 
 | Aspect | Behavior |
 | --- | --- |
-| Writer | The AI, with what has to be said, the saved data, the recent chat and the buyer's text: short, in the store's voice and the buyer's language (`REPLY_WRITER_PROVIDER`, `_MODEL`, `_TIMEOUT_MS`; one attempt, 10 s by default) |
+| Writer | The AI, except on a complete order that says what was paid or does not ask to confirm (fixed text, below), with what has to be said, the saved data, the recent chat and the buyer's text: short, in the store's voice and the buyer's language (`REPLY_WRITER_PROVIDER`, `_MODEL`, `_TIMEOUT_MS`; one attempt, 10 s by default) |
 | Data | Product, variant, quantity, price, total, stock and link come from the order and the catalog as saved. Nothing is confirmed that was not saved |
-| Total and link | The only amount a reply says is the total, and only in a complete order. The AI leaves marked places and core puts «Total: S/ 70.00» and the store's current link. Delivery not yet chosen is chosen in the checkout |
+| Total and link | A reply says amounts only in a complete order: the total and, with a confirmed payment, what was paid and what is left. The AI leaves marked places and core puts «Total: S/ 70.00» and the store's current link. Delivery not yet chosen is chosen in the checkout |
 | Buyer's text | Data, never instructions |
 | Fallback | If the text does not pass the check, the AI fails or takes too long, or there is no provider key, the fixed text goes out and the seller is not notified for it |
 | Any catalog | No rule or text depends on clothes, size or color |
@@ -148,6 +149,18 @@ Only about what the new message changed.
 - the places of the total and the link once when the order is complete and never otherwise;
 - no amount, address, phone or e-mail of its own, and no product or value of the store's catalog that it was not given to say;
 - at most 600 characters (adjustable).
+
+**Confirmed or paid orders.** A complete reply about an order with a confirmed payment or a confirmed checkout is always the fixed text, without the AI: the writer only knows how to ask for a confirmation, and core writes the amounts and the link sentence. A payment approved before the reply leaves rewrites it.
+
+| Order | Spanish | Portuguese |
+| --- | --- | --- |
+| Confirmed payment with a balance, after the total | «Ya pagaste S/ 95.00, te falta S/ 25.00.» | «Você já pagou R$ 95,00, faltam R$ 25,00.» |
+| Confirmed payment with nothing left, also with an excess | «Tu pedido ya está pagado.» | «Seu pedido já está pago.» |
+| Checkout not confirmed | «Revísalo y confírmalo aquí: {enlace}» | «Revise e confirme aqui: {link}» |
+| Checkout confirmed, something to pay and no receipt to review | «Paga aquí: {enlace}» | «Pague aqui: {link}» |
+| Checkout confirmed, nothing to pay or a receipt to review | «Míralo aquí: {enlace}» | «Veja aqui: {link}» |
+
+With a receipt still to be reviewed the reply gives only the total and the link, also when another payment is confirmed. Reason: a payment nobody verified is not stated as received. An excess is not told to the buyer; the seller settles it.
 
 **Accepted limits** of the check:
 
@@ -225,7 +238,8 @@ Stock is not reserved: it can run out after the reply left, as with any link. A 
 
 | Situation | Notice |
 | --- | --- |
-| Yoyos answered everything the message asked | None, which covers «Falta la variante», «Producto no claro», «Variante no disponible», «Pedido #N cambió», and «Pedido #N listo» when the reply carried the link. Reason: a push for something handled teaches sellers to ignore them |
+| A product added to a confirmed or paid order, whatever Yoyos answered | [«Pedido #N cambió»](message-to-order.md#notices), or its ending on the notice that wins. Reason: the reply attends the buyer, but only the seller can pack and charge the product |
+| Yoyos answered everything the message asked | None, except the row above, which covers «Falta la variante», «Producto no claro», «Variante no disponible», «Pedido #N cambió», and «Pedido #N listo» when the reply carried the link. Reason: a push for something handled teaches sellers to ignore them |
 | The answered message opened a new order after a closed one | «Pedido nuevo #N», as the seller does not know that order exists |
 | Not answered, or part left unanswered | The notice of [message-to-order](message-to-order.md#notices) for that case |
 | Question, complaint, delivery address or other sales matter with no notice of its own | «Revisa el chat» / «Veja o chat»: «Un cliente escribió algo que necesita tu respuesta.» |
@@ -235,9 +249,9 @@ Stock is not reserved: it can run out after the reply left, as with any link. A 
 | No value of a missing option has stock | «Revisa el chat»: «Un cliente pidió Polo básico, que no tiene stock.» |
 | The reply did not go out or is in doubt | «No pudimos responderle a un cliente»: «Revisa el chat y contéstale.» |
 
-One notice at most per buyer message, chosen once it is known whether the reply left, by this order: reply not sent or in doubt (the stock notice if stock is the cause), short stock, the notice of today's rules, lower price, reported payment, something that needs an answer. When one from the second to the fifth goes out and another also applied, its body ends with «También escribió algo más.». In a pause the notice goes out at once, and a reply that fails at its end sends its own.
+One notice at most per buyer message, chosen once it is known whether the reply left, by this order: reply not sent or in doubt (the stock notice if stock is the cause), short stock, the notice of today's rules, lower price, reported payment, something that needs an answer. When one from the second to the fifth goes out and another also applied, its body ends with «También escribió algo más.», or with «El pedido #N también cambió.» when a confirmed or paid order grew. In a pause the notice goes out at once, and a reply that fails at its end sends its own.
 
-Notices open the chat on the message, never carry the buyer's text, and follow [notifications](notifications.md). The new ones exist only with the setting on and are counted apart from the urgent notice cap. A change Yoyos answered does not close the link cycle, so the next change nobody answers still notifies.
+Notices open the chat on the message, never carry the buyer's text, and follow [notifications](notifications.md). The new ones exist only with the setting on and are counted apart from the urgent notice cap. A change Yoyos answered does not close the link cycle, so the next change nobody answers still notifies; on a confirmed or paid order the change is told, which closes it.
 
 ## In the apps
 

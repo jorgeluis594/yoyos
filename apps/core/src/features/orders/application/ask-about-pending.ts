@@ -14,6 +14,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import { alivePending, findChoiceMessage, lockPendings, type ChoiceMessage, type LockedPendings, type LockedPendingsDependencies, type PendingChoiceError } from "@core/src/features/orders/application/pending-choice";
 import { pendingQuestion, storedLanguageOf } from "@core/src/features/orders/application/pending-question";
 import type { questionOfPending } from "@core/src/features/orders/application/load-order-review";
+import { keepHeld } from "@core/src/features/orders/domain/chat-pendings";
 
 export type AskAboutPendingInput = Readonly<{ askId: AskId; messageId: ChatMessageId; pendingId: ChatPendingId; revision: Date; productId: ProductId | null }>;
 
@@ -59,7 +60,7 @@ export async function askAboutPending(input: AskAboutPendingInput, access: Order
     const ask: PendingAsk = { id: input.askId, pendingId: input.pendingId, at: locked.data.now };
     const asked = await askedPending(pending.data, input.productId, ask, deps);
     if (!asked.success) return asked;
-    const pendings = locked.data.life.alive.map((candidate) => (candidate.id === asked.data.id ? asked.data : candidate));
+    const { pendings } = keepHeld(locked.data.life.alive.map((candidate) => (candidate.id === asked.data.id ? asked.data : candidate)), locked.data.life.held);
     const saved = await deps.saveChatPendings(message.data.chatId, { ...locked.data.stored, pendings }, locked.data.memory);
     if (!saved.success) return saved;
     if (input.productId) {

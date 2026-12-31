@@ -16,7 +16,8 @@ test("the stored reply content keeps what it was saved with and rejects anything
     language: "es", changes: [{ kind: "added", ...line }], stillMissing: [{ product: "Gorra", options: ["Color"] }],
     unavailable: [{ kind: "value", productId: uuid, attribute: "talla", value: "XL", product: "Casaca" }],
     question: { kind: "options", pendingId: uuid, quantity: 1, product: "Polo", known: {}, options: [{ name: "Talla", values: ["S", "M"] }] },
-    complete: { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x" },
+    complete: { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x",
+      payment: { paid: { amount: 10, currency: "PEN" }, balance: { amount: 25, currency: "PEN" } }, linkPurpose: "pay" },
   };
   expect(replyContentSchema.parse(content)).toEqual(content);
   const tooManyToList = { ...content, question: { ...content.question, options: [{ name: "Talla", values: [] }] } };
@@ -43,4 +44,10 @@ test("until the official connection exists nothing is connected and nothing leav
   expect(await notConnectedReplySender.connectionState(uuid as CompanyId)).toEqual({ success: true, data: "not_connected" });
   const reply = { companyId: uuid as CompanyId, replyId: uuid as BuyerReplyId, chatId: uuid as ChatId, text: "Listo" };
   expect(await notConnectedReplySender.send(reply, AbortSignal.timeout(1000))).toEqual({ kind: "not_sent", reason: "disconnected", retryable: false });
+});
+
+test("a stored reply without payment data reads as one to confirm", () => {
+  const complete = { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x" };
+  const stored = { language: "es", changes: [], unavailable: [], stillMissing: [], question: null, complete };
+  expect(replyContentSchema.parse(stored).complete).toEqual({ ...complete, payment: null, linkPurpose: "confirm" });
 });

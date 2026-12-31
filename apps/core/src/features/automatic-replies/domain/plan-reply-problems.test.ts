@@ -21,7 +21,7 @@ const sized = (productId: ProductId, name: string, stock = 5): ReplyProductState
 const plain = (productId: ProductId, name: string): ReplyProductState => ({ productId, name, options: [], variants: [variant(`${productId}-1`, {})] });
 
 const line = (variantId: string, productId: ProductId, stock = 5): ReplyOrderLine =>
-  ({ variantId: id<VariantId>(variantId), productId, product: productId, values: [], quantity: 1, stock });
+  ({ variantId: id<VariantId>(variantId), productId, product: productId, values: [], quantity: 1, undeducted: 1, stock });
 const pendingId = (value: string) => id<ChatPendingId>(value);
 const waiting = (value: string, productId: ProductId, refused = false): ReplyPendingState =>
   ({ id: pendingId(value), subject: { kind: "variant", productId }, known: {}, quantity: 1, refused });
@@ -47,7 +47,7 @@ type Scene = Readonly<{ turns: PlannedTurn[]; pendings?: readonly ReplyPendingSt
 function run(scene: Scene) {
   const products = scene.products ?? [sized(polo, "Polo"), plain(cap, "Gorra"), sized(sock, "Media"), plain(visor, "Visera")];
   const lines = [...scene.lines ?? []];
-  const plan = planReply({ turns: scene.turns, order: lines.length ? { orderId, lines, total: { amount: 10, currency: "PEN" }, stockDeducted: false } : null,
+  const plan = planReply({ turns: scene.turns, order: lines.length ? { orderId, lines, total: { amount: 10, currency: "PEN" }, confirmed: false, standing: { kind: "none" } } : null,
     pendings: scene.pendings ?? [], unrecognized: scene.unrecognized ?? 0, products: new Map(products.map((entry) => [entry.productId, entry])),
     // As the real read does, the variants the outcomes name are known even when their line left the order.
     variants: new Map([line("cap-1", cap), ...lines].map((item) => [item.variantId, { productId: item.productId, product: item.product, values: [] }])),

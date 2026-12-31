@@ -9,6 +9,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import { namedOrderIds, namedPendingIds, openQuestionsOf, type OrderQuestionFacts } from "@core/src/features/orders/domain/open-questions";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 export type FindOpenQuestionsError = Failure | Readonly<{ code: "INVALID_INPUT"; message: string }>;
@@ -28,11 +29,12 @@ export type FindOpenQuestionsDependencies = Readonly<{
   findOutcomes: (messageIds: readonly ChatMessageId[]) => Promise<Result<readonly StoredOutcome[], Failure>>;
   /** The chat of each message, by primary key. */
   findMessageChats: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatId>, Failure>>;
+  findOrderClosing: () => Promise<Result<OrderClosing, Failure>>;
   /** The pendings' ids and `lastRequestAt` of each chat that has a row. */
-  findChatQuestionStates: (chatIds: readonly ChatId[]) => Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>>;
-  findOrderQuestionFacts: (orderIds: readonly OrderId[]) => Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>>;
+  findChatQuestionStates: (chatIds: readonly ChatId[], closing: OrderClosing) => Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>>;
+  findOrderQuestionFacts: (orderIds: readonly OrderId[], closing: OrderClosing) => Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>>;
   /** The messages among these that left an unrecognized product still to be resolved. */
-  findUnrecognizedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
+  findUnrecognizedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[], closing: OrderClosing) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
   /** The messages among these with a seller's choice that is not undone. */
   findResolvedMessageIds: (chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlySet<ChatMessageId>, Failure>>;
   /** Absent for a client that does not show what Yoyos asked. */
@@ -56,14 +58,16 @@ export async function findOpenQuestions(messageIds: readonly ChatMessageId[], de
   const chats = await deps.findMessageChats(ids);
   if (!chats.success) return chats;
   const chatIds = [...new Set(chats.data.values())];
-  const states = await deps.findChatQuestionStates(chatIds);
+  const closing = await deps.findOrderClosing();
+  if (!closing.success) return closing;
+  const states = await deps.findChatQuestionStates(chatIds, closing.data);
   if (!states.success) return states;
-  const unrecognized = await deps.findUnrecognizedMessageIds(chatIds, ids);
+  const unrecognized = await deps.findUnrecognizedMessageIds(chatIds, ids, closing.data);
   if (!unrecognized.success) return unrecognized;
   const resolved = await deps.findResolvedMessageIds(chatIds, ids);
   if (!resolved.success) return resolved;
   const orderIds = [...new Set(withQuestions.flatMap((stored) => namedOrderIds(stored.outcomes)))];
-  const orders = orderIds.length > 0 ? await deps.findOrderQuestionFacts(orderIds) : ok(new Map<OrderId, OrderQuestionFacts>());
+  const orders = orderIds.length > 0 ? await deps.findOrderQuestionFacts(orderIds, closing.data) : ok(new Map<OrderId, OrderQuestionFacts>());
   if (!orders.success) return orders;
 
   const asked = await askedProducts(chatIds, deps.askedByYoyos);

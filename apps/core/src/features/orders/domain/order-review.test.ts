@@ -39,25 +39,25 @@ describe("pointsOfOrder", () => {
   test("shows an orderless pending only on the chat's latest open order created after it", () => {
     const pending = pendingOf(0, { lastChangedAt: minutes(-5) });
     const order = orderOf([itemOf(3, "Polo", 1)]);
-    expect(pointsOfOrder([pending], order, orderId, at, ttlMs)).toEqual([pending]);
-    expect(pointsOfOrder([pending], order, id(77) as OrderId, at, ttlMs)).toEqual([]);
-    expect(pointsOfOrder([pendingOf(0, { lastChangedAt: minutes(5) })], order, orderId, at, ttlMs)).toEqual([]);
+    expect(pointsOfOrder([pending], order, orderId, at, ttlMs, "confirmation_or_payment")).toEqual([pending]);
+    expect(pointsOfOrder([pending], order, id(77) as OrderId, at, ttlMs, "confirmation_or_payment")).toEqual([]);
+    expect(pointsOfOrder([pendingOf(0, { lastChangedAt: minutes(5) })], order, orderId, at, ttlMs, "confirmation_or_payment")).toEqual([]);
   });
 
   test("never shows another order's pendings on an older order of the same chat", () => {
     const other = pendingOf(1, { order: { orderId: id(88) as OrderId, attachedAt: minutes(1) } });
     const own = pendingOf(2, { order: { orderId: orderId, attachedAt: minutes(1) } });
-    expect(pointsOfOrder([other, own], orderOf([itemOf(3, "Polo", 1)]), id(88) as OrderId, at, ttlMs)).toEqual([own]);
+    expect(pointsOfOrder([other, own], orderOf([itemOf(3, "Polo", 1)]), id(88) as OrderId, at, ttlMs, "confirmation_or_payment")).toEqual([own]);
   });
 
   test("drops an orderless pending past its lifetime", () => {
-    expect(pointsOfOrder([pendingOf(0, { lastChangedAt: minutes(-300) })], orderOf([itemOf(3, "Polo", 1)]), orderId, at, ttlMs)).toEqual([]);
+    expect(pointsOfOrder([pendingOf(0, { lastChangedAt: minutes(-300) })], orderOf([itemOf(3, "Polo", 1)]), orderId, at, ttlMs, "confirmation_or_payment")).toEqual([]);
   });
 });
 
 describe("reviewStatus", () => {
   const status = (order: OrderAggregate, changes: OrderItemChange[], points: ChatPending[] = [], hasPreviousReview = false) =>
-    reviewStatus({ order, unreviewed: changes, points: points.map((pending) => ({ ...describePoint(), key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: "variant_missing", quantity: pending.quantity,
+    reviewStatus({ closing: "confirmation_or_payment", order, unreviewed: changes, points: points.map((pending) => ({ ...describePoint(), key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: "variant_missing", quantity: pending.quantity,
       doubt: pending.doubt?.reason ?? null, acknowledged: (pending.acknowledgedAt?.getTime() ?? -1) >= pending.pointSince.getTime() })), hasPreviousReview });
   const polo = itemOf(3, "Polo", 2);
 
@@ -160,6 +160,7 @@ describe("reviewProjection", () => {
   const polo = itemOf(3, "Polo", 2);
   const gorra = itemOf(4, "Gorra", 1);
   const project = (order: OrderAggregate, unreviewed: OrderItemChange[], overrides: Partial<Parameters<typeof reviewProjection>[0]> = {}) => reviewProjection({
+    closing: "confirmation_or_payment",
     order, latestChatOrderId: orderId, pendings: [], unreviewed, lastSeq: Math.max(0, ...unreviewed.map((change) => change.seq)) as ChangeSeq, hasPreviousReview: false, now: at, pendingTtlMs: ttlMs,
     quoteOf: () => null, describePoint, rows: [], laterChanges: [], sellable: [], moreRows: 0, ...overrides });
 
