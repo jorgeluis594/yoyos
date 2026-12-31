@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeReplySettingsRequest, ReplySettingsResponse } from "@shared/contracts/automatic-replies";
 import { replySettings } from "@mobile/features/automatic-replies/composition";
+import { useAccess } from "@mobile/features/users/ui-composition";
 
 /** The pause before the next try to read what an unanswered save left (initial value, adjustable). */
 export const rereadPauseMs = 3000;
@@ -19,6 +20,7 @@ export function useReplySettings(onSaved: (change: ReplyChange) => void) {
   const [sending, setSending] = useState<ReplyChange | null>(null);
   const [failed, setFailed] = useState(false);
   const alive = useRef(true);
+  const { refresh } = useAccess();
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
@@ -45,6 +47,8 @@ export function useReplySettings(onSaved: (change: ReplyChange) => void) {
       const read = await replySettings.get();
       if (!alive.current) return;
       if (read.success) { conclude(change, read.data); return; }
+      // An expired session would be refused forever: the access check takes the person to sign in.
+      if (read.error.code === "UNAUTHENTICATED") await refresh();
       await new Promise((resolve) => setTimeout(resolve, rereadPauseMs));
     }
   }

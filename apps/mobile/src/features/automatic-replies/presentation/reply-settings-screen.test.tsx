@@ -8,6 +8,7 @@ import "@mobile/i18n";
 
 const mockPush = jest.fn();
 const mockToast = jest.fn();
+const mockRefresh = jest.fn(async () => undefined);
 let mockFeature = true;
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
@@ -16,13 +17,16 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("@mobile/features/automatic-replies/composition", () => ({ replySettings: { get: jest.fn(), change: jest.fn() } }));
-jest.mock("@mobile/features/users/ui-composition", () => ({ useFeature: () => mockFeature }));
+jest.mock("@mobile/features/users/ui-composition", () => ({
+  useFeature: () => mockFeature,
+  useAccess: () => ({ refresh: mockRefresh }),
+}));
 jest.mock("@mobile/components/ui/toast", () => ({ useToast: () => mockToast }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 const get = jest.mocked(replySettings.get);
 const change = jest.mocked(replySettings.change);
 const off: ReplySettingsResponse = { version: 1, on: false, availability: "not_connected", pauseMinutes: 30 };
-beforeEach(() => { get.mockReset(); change.mockReset(); mockToast.mockReset(); mockPush.mockReset(); mockFeature = true; });
+beforeEach(() => { get.mockReset(); change.mockReset(); mockToast.mockReset(); mockPush.mockReset(); mockRefresh.mockClear(); mockFeature = true; });
 // The first render compiles the screen, which a loaded machine does slowly.
 jest.setTimeout(20_000);
 const find = { timeout: 5000 };
@@ -71,6 +75,26 @@ test("a doubtful save blocks the controls until the state is read", async () => 
   expect(screen.queryByText("No sabemos si se guardó. Verificando…")).toBeNull();
   expect(field.props).toMatchObject({ value: "45", editable: true });
   expect(mockToast).toHaveBeenCalledWith({ message: "Cambios guardados.", tone: "success" });
+  expect(mockRefresh).not.toHaveBeenCalled();
+  jest.useRealTimers();
+});
+
+test("a session that expires while verifying asks for the access and stops reading once gone", async () => {
+  get.mockResolvedValueOnce(ok(off));
+  change.mockResolvedValueOnce({ success: false, error: "no_response" });
+  const screen = render(<ReplySettingsScreen />);
+  const field = await screen.findByLabelText("Pausa si escribes en el chat", {}, find);
+  jest.useFakeTimers();
+  get.mockResolvedValue(err({ code: "UNAUTHENTICATED", message: "expired" }));
+  fireEvent.changeText(field, "45");
+  await act(async () => { fireEvent.press(screen.getByText("Guardar")); });
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
+  // The access provider goes to sign in, which takes this screen away.
+  screen.unmount();
+  const reads = get.mock.calls.length;
+  await act(async () => { jest.advanceTimersByTime(rereadPauseMs * 3); });
+  expect(get).toHaveBeenCalledTimes(reads);
+  expect(mockRefresh).toHaveBeenCalledTimes(1);
   jest.useRealTimers();
 });
 

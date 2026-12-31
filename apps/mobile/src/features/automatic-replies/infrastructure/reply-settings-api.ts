@@ -34,6 +34,8 @@ export function createReplySettingsApi(request: Request) {
       if (result.success) return result;
       // Only a 4xx says nothing was stored; anything else is read again.
       const status = result.error.http?.status;
+      // Without a session the request never left the phone.
+      if (status === undefined && result.error.code === "UNAUTHENTICATED") return { success: false, error: "not_sent" };
       return { success: false, error: status !== undefined && status < 500 ? "refused" : "no_response" };
     },
   };
