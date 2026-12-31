@@ -1,0 +1,24 @@
+import type { Money } from "@shared/money";
+import type { UnavailableChoice } from "@core/src/features/orders/domain/reply-facts";
+import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
+import type { OrderId } from "@core/src/features/orders/domain/order";
+import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
+import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+
+/** A line of the order as a complete reply lists it: «1 × Polo básico · Negro · M». */
+export type ReplyLine = Readonly<{ variantId: VariantId; product: string; values: readonly string[]; quantity: number }>;
+
+export type ReplyQuestion =
+  /** An option with empty `values` has too many to list, so only the option is asked. */
+  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
+  | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
+
+export type ReplyContent = Readonly<{
+  /** Of the fixed text: the country's with `otherLanguage`; without text, the buyer's last known, then the country's. */
+  language: BuyerLanguage;
+  changes: readonly (ReplyLine & Readonly<{ kind: "added" | "changed" | "removed" }>)[];
+  unavailable: readonly (UnavailableChoice & Readonly<{ product: string | null }>)[];
+  stillMissing: readonly Readonly<{ product: string; options: readonly string[] }>[];
+  question: ReplyQuestion | null;
+  complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
+}>;
