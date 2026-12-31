@@ -140,7 +140,7 @@ export function MessagingConnectionScreen({ connection, store, connecting, conne
       )}
 
       <Dialog open={asking} onOpenChange={(open) => { if (!open && !disconnecting) setAsking(false); }}>
-        <DialogContent onCloseAutoFocus={(event) => {
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={(event) => {
           // No trigger element owns this dialog: focus goes to the state's button, the one that asked or, after a disconnection, the new one.
           event.preventDefault();
           focusNow();
