@@ -2,12 +2,12 @@ import { err, ok } from "@shared/functional";
 import { createProductPrintingOperations } from "@mobile/features/products/application/product-printing";
 import type { ChoosePrinter, GetProductError, ProductPrintingDependencies } from "@mobile/features/products/application/product-printing";
 import type { Result } from "@shared/result";
-import type { Product, ProductId, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
+import type { Product, ProductId, VariantId } from "@mobile/features/products/domain/product";
 import type { CopyCount, PrinterSelection } from "@mobile/features/printing/domain/printing";
 
 const productId = "product" as ProductId;
 const product: Product = { id: productId, name: "Camisa", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [], options: [], variants: [
-  { id: "small" as VariantId, qrCode: "small-qr" as VariantQrCode, sku: "CAM-S", combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null },
+  { id: "small" as VariantId, sku: "CAM-S", combination: [], salePrice: { amount: 20, currency: "PEN" }, stock: 1, status: "active", volumePrices: [], hasOrders: false, photoId: null },
 ] };
 const execution = { isSessionCurrent: () => true, onStage: () => {} };
 const copies = 2 as CopyCount;
@@ -24,11 +24,11 @@ function setup(saved: Product = product) {
   return { operations: createProductPrintingOperations({ loadProduct, renderProductLabel, printDocument }), loadProduct, renderProductLabel, choosePrinter, printDocument };
 }
 
-test("loads a newly created product and prints its persisted variant QR", async () => {
+test("loads a newly created product and prints its label", async () => {
   const { operations, loadProduct, renderProductLabel, choosePrinter } = setup();
   expect(await operations.printProductLabel({ kind: "created-product", productId }, copies, execution, choosePrinter)).toMatchObject({ success: true, data: { status: "completed" } });
   expect(loadProduct).toHaveBeenCalledWith(productId);
-  expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", sku: "CAM-S", qrCode: "small-qr" }, expect.anything());
+  expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", sku: "CAM-S" }, expect.anything());
 });
 
 test("a failed post-create load retries the same ID without creating another product", async () => {
@@ -51,11 +51,11 @@ test("a prepared retry keeps saved content when the product changes", async () =
   await operations.retryProductLabel(first.data.retry, execution, choosePrinter);
   expect(printDocument).toHaveBeenCalledWith({ source: "phone", selection: phone }, expect.anything(), execution);
   expect(loadProduct).not.toHaveBeenCalled();
-  expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", sku: "CAM-S", qrCode: "small-qr" }, expect.anything());
+  expect(renderProductLabel).toHaveBeenCalledWith({ productName: "Camisa", sku: "CAM-S" }, expect.anything());
 });
 
 test("does not implicitly choose a variant on a multivariant created product", async () => {
-  const { operations, printDocument, choosePrinter } = setup({ ...product, variants: [...product.variants, { ...product.variants[0], id: "large" as VariantId, qrCode: "large-qr" as VariantQrCode }] });
+  const { operations, printDocument, choosePrinter } = setup({ ...product, variants: [...product.variants, { ...product.variants[0], id: "large" as VariantId }] });
   expect(await operations.printProductLabel({ kind: "created-product", productId }, copies, execution, choosePrinter)).toMatchObject({ success: false, error: { cause: { code: "VARIANT_SELECTION_REQUIRED" } } });
   expect(printDocument).not.toHaveBeenCalled();
 });
