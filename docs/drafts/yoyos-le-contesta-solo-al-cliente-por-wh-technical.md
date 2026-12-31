@@ -257,7 +257,7 @@ A retryable refusal clears `sendStartedAt` and fails the job. After the retries,
 
 ### 5.6 Notices (`orders`)
 
-- **`settleNotice(messageId, decision)`**: writes `noticeDecision`. It also clears `noticeSentAt` when the decision is the failure of a reply that waited for a pause, because that notice is its own.
+- **`settleNotice(messageId, decision)`**: writes `noticeDecision`. It also clears `noticeSentAt` when the decision is the failure of a reply that waited for a pause, because that notice is its own. Any other decision leaves a notice already sent as it was, the same decision twice writes nothing, and an order push already delivered still opens its order.
 - **Link cycle.** Today `applyInTransaction` closes the cycle by marking `OrderMessage.linkChangeNotice` from the chosen notice, even before it is sent. With a turn, `settleNotice` does it, in its transaction, only when the decided notice is «Pedido #N cambió» or carries its sentence (`closesLinkCycle`). A change answered by Yoyos tells the seller nothing and leaves the cycle open, so the next change nobody answers still notifies; a reply with the link takes the link again, as any link action. Before deciding, `settleNotice` reads `findLinkNoticeArming`: if another message already closed the cycle, `changed_after_link` is left out, so two messages read together give one such notice.
 - **`claimNotice`** reads the column: null, today's rules; `undecided` or `none`, nothing to send; otherwise the decided notice.
 

@@ -10,7 +10,7 @@ import { closesLinkCycle, noticeOfDecision, noticeOfPositions } from "@core/src/
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 export type SettleNoticeDependencies = Readonly<{
-  findNoticeState: (messageId: ChatMessageId) => Promise<Result<Readonly<{ outcomes: ChatMessageOutcomes; decision: NoticeDecision | null }> | null, Failure>>;
+  findNoticeState: (messageId: ChatMessageId) => Promise<Result<Readonly<{ outcomes: ChatMessageOutcomes; decision: NoticeDecision | null; noticeSentAt: Date | null }> | null, Failure>>;
   findLinkNoticeArming: (orderId: OrderId) => Promise<Result<boolean, Failure>>;
   saveNoticeDecision: (messageId: ChatMessageId, decision: NoticeDecision, resend: boolean) => Promise<Result<null, Failure>>;
   markLinkChangeNotice: (orderId: OrderId, messageId: ChatMessageId) => Promise<Result<null, Failure>>;
@@ -35,7 +35,9 @@ export async function settleNotice(messageId: ChatMessageId, decision: NoticeDec
   const state = await deps.findNoticeState(messageId);
   if (!state.success) return state;
   if (!state.data) return ok(null);
-  const { outcomes, decision: previous } = state.data;
+  const { outcomes, decision: previous, noticeSentAt } = state.data;
+  // Settled twice: the second time would read the arming its own mark already closed.
+  if (isDeepStrictEqual(decision, previous)) return ok(null);
   const changed = outcomes.find((outcome) => outcome.kind === "changed_after_link");
   let decided = decision;
   let closes = false;
@@ -46,8 +48,10 @@ export async function settleNotice(messageId: ChatMessageId, decision: NoticeDec
     if (!armed.data) decided = withoutChange(outcomes, decision);
     closes = closesLinkCycle(noticeOfDecision(outcomes, decided));
   }
-  // A reply that waited for a pause had its notice decided then: the failure found at the end of it is a notice of its own.
-  const resend = isFailedReply(decided) && previous !== null && previous.kind !== "undecided" && !isDeepStrictEqual(previous, decided);
+  if (isDeepStrictEqual(decided, previous)) return ok(null);
+  // A notice already sent, as during a pause, keeps the decision it was sent with: only the failure of the reply is a notice of its own.
+  if (noticeSentAt !== null && !isFailedReply(decided)) return ok(null);
+  const resend = isFailedReply(decided) && previous !== null && previous.kind !== "undecided";
   const saved = await deps.saveNoticeDecision(messageId, decided, resend);
   if (!saved.success) return saved;
   return changed && closes ? deps.markLinkChangeNotice(changed.orderId, messageId) : ok(null);

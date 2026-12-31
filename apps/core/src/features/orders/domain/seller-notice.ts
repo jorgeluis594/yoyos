@@ -147,6 +147,15 @@ export function noticeOfDecision(outcomes: ChatMessageOutcomes, decision: Notice
 export const closesLinkCycle = (notice: SellerNotice | null): boolean =>
   notice !== null && (notice.kind === "order_changed_after_link" || ("changedAfterLink" in notice && notice.changedAfterLink === true));
 
+const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["changed_after_link", "only_item_kept", "ready", "new_order_after_closed"]);
+
+/** The order an order notice of these outcomes opens, whatever else they hold; null when they can give none. */
+export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTarget | null {
+  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind));
+  const notice = first ? chooseSellerNotice([first, ...rest]) : null;
+  return notice ? sellerNoticeTarget(notice) : null;
+}
+
 /** Order notices open the order; every other notice opens the chat on the message. */
 export function sellerNoticeTarget(notice: SellerNotice): SellerNoticeTarget {
   return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order" ? { kind: "order", orderId: notice.orderId } : { kind: "message" };

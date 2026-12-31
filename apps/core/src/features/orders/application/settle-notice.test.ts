@@ -45,3 +45,32 @@ test("the change nobody told closes the link cycle", async () => {
   expect(h.saved()).toEqual(told([]));
   expect(h.deps.markLinkChangeNotice).toHaveBeenCalledWith(orderId, messageId);
 });
+
+describe("a notice already sent", () => {
+  const sent = { decision: told([]), noticeSentAt: new Date() };
+
+  test("keeps its decision when the reply answered everything", async () => {
+    const h = harness(sent);
+    await h.settle({ kind: "none" });
+    expect(h.deps.saveNoticeDecision).not.toHaveBeenCalled();
+  });
+
+  test("gives way to the notice of a reply that failed, which is sent again", async () => {
+    const h = harness(sent);
+    await h.settle({ kind: "reply", notice: { kind: "reply_not_sent" }, alsoWrote: false });
+    expect(h.deps.saveNoticeDecision).toHaveBeenCalledWith(messageId, { kind: "reply", notice: { kind: "reply_not_sent" }, alsoWrote: false }, true);
+  });
+});
+
+test("the same decision twice writes nothing, so the change keeps its own mark", async () => {
+  const h = harness({ decision: told([]) }, false);
+  await h.settle(told([]));
+  expect(h.deps.saveNoticeDecision).not.toHaveBeenCalled();
+  expect(h.deps.findLinkNoticeArming).not.toHaveBeenCalled();
+});
+
+test("an undecided message is settled with nothing to send again", async () => {
+  const h = harness();
+  await h.settle({ kind: "reply", notice: { kind: "reply_not_sent" }, alsoWrote: false });
+  expect(h.deps.saveNoticeDecision.mock.calls[0]?.[2]).toBe(false);
+});

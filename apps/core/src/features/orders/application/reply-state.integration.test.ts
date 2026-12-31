@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
-import { readConfiguredReplyState, settleConfiguredNotice } from "@core/src/features/orders/composition";
+import { orders, readConfiguredReplyState, settleConfiguredNotice } from "@core/src/features/orders/composition";
 import { claimNotice } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
 import { createTestCompany, deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
@@ -110,5 +110,23 @@ test("reads the pendings, their values with stock and the outcomes a reply is pl
     expect(state.data).toMatchObject({ order: null, unrecognized: 0, link: null, countryLanguage: "es", pendings: [{ id: pendingId, refused: false, quantity: 1 }] });
     expect(state.data.outcomes.get(message)).toHaveLength(2);
     expect(state.data.products.get(f.polo.productId as ProductId)).toMatchObject({ name: "Polo básico", options: [{ name: "Talla", values: ["S", "M"] }], variants: [{ stock: 3 }, { stock: 3 }] });
+  } finally { await f.cleanup(); }
+});
+
+test("a delivered order push still opens the order after its message is settled again", async () => {
+  const f = await fixture();
+  try {
+    await f.takeLink();
+    const message = await f.addMessage(changed(f.orderId));
+    await f.settle(message, [0]);
+    expect(await f.claim(message)).toBe("order_changed_after_link");
+    const target = () => f.inTenant(() => orders.findSellerNoticeTarget(message));
+    const opens = { success: true, data: { kind: "order", orderId: f.orderId } };
+    await f.settle(message, []);
+    expect(await target()).toEqual(opens);
+    // The reply at the end of the pause fails: its own notice opens the chat, and the old push still opens the order.
+    await f.inTenant(() => withinTransaction(() => settleConfiguredNotice(message, { kind: "reply", notice: { kind: "reply_not_sent" }, alsoWrote: false })));
+    expect(await f.claim(message)).toBe("reply_not_sent");
+    expect(await target()).toEqual(opens);
   } finally { await f.cleanup(); }
 });
