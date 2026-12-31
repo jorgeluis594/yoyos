@@ -581,6 +581,7 @@ T1's tests check the reading up to the turn; the notice of AC 32 is checked by T
 Wave 1:  T0
 Wave 2:  T1 · T2 · T3 · T4 · T5   (in parallel, after T0)
 Wave 3:  T6 · T7                  (in parallel; T6 after T1, T2 and T5; T7 after T1 to T5)
+Wave 4:  T8                       (after the final verification)
 ```
 
 Seven tasks. Why not fewer: T0 frees five parallel tasks; T1 is the reader and the photo search; T3 is settings screens; T4 is the chat and the review; T2, T5 and T6 share a folder, but any two of them together pass the 1,500 lines with their tests, T2 and T5 advance in parallel, and T6 needs both finished. At most four agents run tests at once on this machine, so T5, which nobody else waits for but T6, starts when the first slot is free.
@@ -738,6 +739,15 @@ Shared files. `src/app.ts` and `apps/mobile/src/i18n.ts` are touched by T3 and T
 **Acceptance criteria:** with the setting off, the reader request stays identical to today's.
 **Review:** own.
 **Depends on:** T1 to T5.
+
+### T8. The review stops inviting to ask what Yoyos already asked
+
+**Scope:** found by the final verification (acceptance criterion 33). In the web order detail and review (`apps/core/src/features/orders/presentation/review-points.tsx`, `orderReview.point.howWeb`), a point marked «Yoyos ya le preguntó» still reads «Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.» With that mark, the line keeps only the part that does not invite to ask («Agrégalo en Productos, después de cerrar esta revisión.»), in Spanish and Portuguese. Without the mark, or once the question is offered again, it stays as today.
+**Out of scope:** the mobile app, which does not show that line; any other text.
+**Acceptance criteria:** product criterion 33 on web, in the detail and in the review.
+**Tests:** a component or unit test for both cases that fails before the change; the existing E2E that covers the review.
+**Review:** final.
+**Depends on:** T3, T6.
 
 ### Final verification
 
