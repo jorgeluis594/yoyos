@@ -1,4 +1,4 @@
-import { browserExpect, expect, test, waitForReactHydration } from "./fixtures";
+import { browserExpect, expect, test, waitForMainWarehouse, waitForReactHydration } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "../../src/shared/infrastructure/persistance";
 
 const mailpit = process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
@@ -30,13 +30,18 @@ async function removeAccount(email: string) {
   const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
   await systemPrisma.user.deleteMany({ where: { email } });
   const companyId = user?.companyId;
-  if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+  if (!companyId) return;
+  // The main warehouse is created in the background: deleting while it commits breaks the branch's foreign key.
+  // A timeout only warns, because this runs in a `finally` and must not replace the error of the test.
+  await waitForMainWarehouse(companyId).catch((error) => console.warn(error));
+  await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
 }
 
 test("registration verifies through Mailpit, requires explicit sign-in, and completes company onboarding", async ({ page }) => {
   const email = `verify-${crypto.randomUUID()}@example.test`;
   try {
     await page.goto("/register");
+    await waitForReactHydration(page, "#password");
     await page.getByLabel("Nombre", { exact: true }).fill("Ana Prueba");
     await page.getByLabel("Correo electrónico").fill(email);
     await page.getByLabel("Contraseña", { exact: true }).fill("test-password-123");
@@ -74,6 +79,7 @@ test("Portuguese registration keeps its language in the verification email and c
   const email = `verify-pt-${crypto.randomUUID()}@example.test`;
   try {
     await page.goto("/pt-BR/register");
+    await waitForReactHydration(page, "#password");
     await page.getByLabel("Nome", { exact: true }).fill("Ana");
     await page.getByLabel("E-mail").fill(email);
     await page.getByLabel("Senha", { exact: true }).fill("test-password-123");
@@ -104,6 +110,7 @@ test("password recovery opens its form without consuming the link, then resets a
     await request.post("/api/auth/sign-out");
 
     await page.goto("/forgot-password");
+    await waitForReactHydration(page, "#email");
     await page.getByLabel("Correo electrónico").fill(email);
     await page.getByRole("button", { name: "Enviar enlace" }).click();
     await browserExpect(page.getByRole("status")).toContainText("Si existe una cuenta");
@@ -112,6 +119,7 @@ test("password recovery opens its form without consuming the link, then resets a
     await browserExpect(page).toHaveURL(/\/reset-password\?token=/);
     const before = await systemPrisma.account.findFirstOrThrow({ where: { userId: user.id, providerId: "credential" }, select: { password: true } });
     await page.reload();
+    await waitForReactHydration(page, "#password");
     const afterOpen = await systemPrisma.account.findFirstOrThrow({ where: { userId: user.id, providerId: "credential" }, select: { password: true } });
     expect(afterOpen.password).toBe(before.password);
 

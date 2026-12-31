@@ -702,8 +702,8 @@ test("a rejected new sale logs payment_exceeds_balance without amounts", async (
   expect(await response.json()).toMatchObject({ code: "PAYMENT_EXCEEDS_BALANCE" });
   expect(await withTenantIsolation(f.companyId, async () => await prisma.order.count({ where: { id } }))).toBe(0);
   const entry = info.mock.calls.map(([fields]) => fields).find((fields) => (fields as { event?: string }).event === "payment_exceeds_balance");
+  // The exact field list is the guarantee that no amount is logged. Searching the text for the amount would also match the random ids.
   expect(entry).toEqual({ event: "payment_exceeds_balance", operation: "create_order", paymentId, source: "manual", userId: f.userId, errorCode: "PAYMENT_EXCEEDS_BALANCE" });
-  expect(JSON.stringify(entry)).not.toContain("999");
 });
 
 test("GET aggregate says which store link the order has", async () => {

@@ -25,7 +25,7 @@ export function ReviewPoints({ points, money, currency }: Readonly<{ points: Ord
     <ul className="grid gap-4">{points.map((point) => <li key={`${point.pendingId}-${point.since}`} className="grid gap-2">
       <p className="font-medium">{pointText(point, t)}</p>
       {point.doubt && <DoubtMark reasons={[reasonText(point.doubt, t, money, currency)]} />}
-      <p className="text-sm text-muted-foreground">{t("orderReview.point.howWeb")}</p>
+      <p className="text-sm text-muted-foreground">{t(point.askedByYoyos ? "orderReview.point.howWebAsked" : "orderReview.point.howWeb")}</p>
       {point.askedByYoyos ? <p className="rounded-md border bg-muted/40 p-3 text-sm">{t("orderReview.point.askedByYoyos")}</p>
         : <div className="grid gap-1 rounded-md border bg-muted/40 p-3 text-sm">
         <p className="text-muted-foreground">{t("orderReview.point.ask")}</p>

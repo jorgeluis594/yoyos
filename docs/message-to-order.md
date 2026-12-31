@@ -1,6 +1,6 @@
 # Message to order
 
-Every incoming photo or text of an individual chat updates that chat's open order the way the seller would: it adds the product named or shown, with the variant and quantity the buyer stated, removes or changes the item the buyer refers to, and finishes what an earlier message left unfinished. Each change ends in exactly one decision: applied, applied marked «Con duda», kept «Por resolver», escalated to the seller with a notice, or silent. A doubt with a single best reading becomes a mark the seller resolves in the order review ([order-review](order-review.md)); a doubt without one becomes a notice on the phone that received the message ([notifications](notifications.md)). The seller still closes the sale: they review the order and send the checkout link themselves. What a message could not add, the seller can also resolve from the chat on their phone ([Resolving from the chat](#resolving-from-the-chat)). Reason: the seller reading the chat often knows which product it is, and waiting for the buyer or going to a computer costs sales.
+Every incoming photo or text of an individual chat updates that chat's open order the way the seller would: it adds the product named or shown, with the variant and quantity the buyer stated, removes or changes the item the buyer refers to, and finishes what an earlier message left unfinished. Each change ends in exactly one decision: applied, applied marked «Con duda», kept «Por resolver», escalated to the seller with a notice, or silent. A doubt with a single best reading becomes a mark the seller resolves in the order review ([order-review](order-review.md)); a doubt without one becomes a notice on the phone that received the message ([notifications](notifications.md)). The seller still closes the sale: they review the order and send the checkout link themselves. The exception is a business with [automatic replies](automatic-replies.md) switched on, where Yoyos asks the buyer for what is missing or sends the total and link of a complete order. What a message could not add, the seller can also resolve from the chat on their phone ([Resolving from the chat](#resolving-from-the-chat)). Reason: the seller reading the chat often knows which product it is, and waiting for the buyer or going to a computer costs sales.
 
 The goal is zero silent wrong changes: a wrong change applied without a mark or a notice. Urgent notices stay at or under 10 % of the messages read in production (target 5–10 %, checked in real use); the evals gate false urgent notices instead (see «Cap»).
 
@@ -32,7 +32,7 @@ Customer 1 ── * Contact 1 ── 1 Chat 1 ── * ChatMessage 1 ── 0..1
 - **Por resolver / A resolver:** something the buyer asked that could not be added without their answer or the seller's choice (a pending). Each point of the order is titled with its notice («Falta la variante», «Producto no claro», «Variante no disponible»). A «Con duda» change is different: it is in the order.
 - **Pending:** what a message identified and could not add (a product without its full variant, or a product doubtful between several), kept for the chat until a later message or the seller completes it, or it ends. A request Yoyos did not recognize at all also leaves one, seen only in the app's chat ([Unrecognized products](#unrecognized-products)). It is not an item: it changes no total, checkout or stock. A recognized one shows as a «Por resolver» point.
 - **Urgent notice:** a push notice for a message where the buyer waits for something only the seller can give.
-- **Suggested question:** text for the seller to send to the buyer, after editing it if they want. Yoyos never writes to the buyer on its own.
+- **Suggested question:** text for the seller to send to the buyer, after editing it if they want. Yoyos writes to the buyer on its own only as [automatic replies](automatic-replies.md), which are not suggested questions.
 - **Outcome:** what a message did or why it could not be applied, kept per message in `ChatMessageOutcome`.
 - **Mentioned price:** the amount a buyer wrote for an item and how many units it covers. It never changes the unit price.
 - **Silent wrong change:** a wrong change applied without mark or notice. The measure the policy keeps at 0.
@@ -199,7 +199,7 @@ Changes to a pending carry no money, so they are low risk; a pending cannot hold
 | Stock | Items are added even with zero stock. Creating or growing an order never reserves or deducts stock. | |
 | Seller | The user who registered the message; changing items does not change the seller. | |
 | Customer and buyer | A customer is created and linked to the contact only when a message creates an order. The chat order always has a buyer with the `contactId` and no name or phone; checkout asks for the phone. | Contacts from mobile WhatsApp arrive without name or phone. |
-| What the chat never does | Close, cancel, register payments, deduct stock, generate or send the checkout link, change delivery or prices. | The seller closes the sale. |
+| What the chat never does | Close, cancel, register payments, deduct stock, generate or send the checkout link, change delivery or prices. The only link sent without the seller is the one of an [automatic reply](automatic-replies.md), which leaves after the reading. | The seller closes the sale. |
 | Privacy | Logs and notices never contain the buyer's text, captions, phone numbers, WhatsApp IDs, prompts or model answers. | |
 
 Example: the open order #1023 has «Polo básico · M · ×2 · S/ 35.00». The buyer writes «y una gorra negra y mejor que el polo sea talla L». Result: «Polo básico · L · ×2» and «Gorra · Negro · ×1 · S/ 25.00», total S/ 95.00, no notice.
@@ -530,6 +530,8 @@ Leaving the chat in doubt stores nothing on the phone: the state is read on retu
 Reading and **Preguntar** need `chats.attend`; adding, declining and undoing also need `orders.sell` ([Access](access.md)). Company and person come from the session; another company's message, pending or choice answers as missing.
 
 ## Notices
+
+With [automatic replies](automatic-replies.md#seller-notices) on, a message Yoyos answered can end without its notice, and more situations have one; the rules below say which notice applies to what nobody answered.
 
 The notice choice is pure (`chooseSellerNotice`). One message gets at most one notice, and a notice never contains the buyer's text, phone or WhatsApp ID.
 

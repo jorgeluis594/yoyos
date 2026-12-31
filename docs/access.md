@@ -66,7 +66,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | `products.manage` | No | No | Creating and editing products, variants and categories | Writes of `products` and variants | New, edit and categories; product and variant actions |
 | `products.view_cost` | No | No | Seeing the purchase price | — | — |
 | `stock.adjust` | No | Yes | Changing a count by hand | `POST stock/adjustments` | New adjustment |
-| `settings.manage` | No | No | Payment methods, delivery, label sender, invoicing, catalog and store appearance | Writes of payment methods, delivery settings and sender; all of `catalog` and `store-appearance` | Settings pages, appearance preview and catalog cards |
+| `settings.manage` | No | No | Payment methods, delivery, label sender, invoicing, catalog and store appearance, and the [official WhatsApp connection](whatsapp.md#official-connection) | Writes of payment methods, delivery settings and sender; all of `catalog` and `store-appearance` | Settings pages (also «WhatsApp», `/settings/messaging`), appearance preview and catalog cards |
 | `discounts.manage` | No | No | Promotions, free delivery from a minimum and the sellers' discount cap | — | «Descuentos» |
 | `discounts.unlimited` | No | No | Giving a manual discount of any size. Without it the person is held to the sellers' cap, and can always lower or remove a discount | The discount of an order, on `orders` writes | The discount of a sale, an order and its review |
 | `publications.manage` | No | No | Social publications and their sales view | — | Publications, TikTok callback |
@@ -259,7 +259,9 @@ The list of features is closed and declared in code (`business-features/domain/f
 | --- | --- |
 | `in_store_sales` («Venta en tienda») | The [in-store sale and cash register](cash-register.md): their screens and actions, the «Venta en tienda» origin filter and adding a «Tarjeta» payment method |
 | `branches_and_warehouses` («Sucursales y almacenes») | [Branches and warehouses](branches.md): «Sucursales», assignments in «Equipo», the «Almacenero» role, a register per branch and stock per warehouse |
+| `official_whatsapp` («WhatsApp oficial») | The [official WhatsApp connection](whatsapp.md#official-connection): the web menu entry and page «WhatsApp», connecting and disconnecting, and applying Meta's cuts; [what to do before switching it on](whatsapp.md#switching-the-official-connection-on-for-a-business) |
 | `whatsapp_history` («Historial de WhatsApp») | Uploading the last 30 days of WhatsApp [history](whatsapp.md#history) from the seller's phone to Yoyos. No screen; [what to do before switching it on](whatsapp.md#switching-it-on-for-a-business) |
+| `automatic_replies` («Respuestas automáticas») | The [automatic replies](automatic-replies.md) setting and the replies in the chat; [what to check before giving it](automatic-replies.md#setting) |
 
 The application database role can only read the features table. The command writes it with the administrator connection `MIGRATION_DATABASE_URL`, never `DATABASE_URL`, and without it changes nothing.
 

@@ -280,6 +280,21 @@ const es = {
       link: "Al vincular tu WhatsApp, tus clientes de siempre cuentan como chats nuevos la primera vez que te escriben.",
     },
   },
+  messagingConnection: {
+    title: "WhatsApp", emptyTitle: "Conecta tu WhatsApp Business", emptyText: "Lo sigues usando en tu celular como siempre.",
+    connect: "Conectar WhatsApp", connecting: "Conectando…", connected: "Conectado", connectedOn: "Conectado el {{date}}",
+    disconnected: "Desconectado", cutOn: "WhatsApp cortó la conexión el {{date}}", disconnect: "Desconectar", reconnect: "Volver a conectar", retry: "Reintentar",
+    unreadable: "No pudimos ver tu conexión con WhatsApp.",
+    notOpened: "No pudimos abrir la ventana de Meta. Inténtalo otra vez.",
+    numberTaken: "Este número ya está conectado en otro negocio de Yoyos.",
+    connectFailed: "No pudimos conectar tu WhatsApp. Inténtalo otra vez.",
+    disconnectFailed: "No pudimos desconectar WhatsApp. Inténtalo otra vez.",
+    dialog: {
+      title: "¿Desconectar WhatsApp?",
+      body: "Yoyos dejará de usar este número. Para quitar también el permiso, en tu celular entra a WhatsApp Business → Ajustes → Cuenta → Plataforma para empresas, elige Yoyos y toca Desconectar.",
+      confirm: "Desconectar WhatsApp", keep: "Mantener conectado", disconnecting: "Desconectando…",
+    },
+  },
   socialConnection: {
     region: "Conexión con TikTok", connect: "Conectar TikTok", reconnect: "Reconectar TikTok", connecting: "Abriendo TikTok…", disconnect: "Desconectar", retry: "Reintentar", close: "Cerrar",
     disconnected: "Desconectaste TikTok.", disconnectFailed: "No pudimos desconectar TikTok. Inténtalo otra vez.",
@@ -585,7 +600,7 @@ const es = {
       variant_missing: "Falta la variante: {{product}} ×{{quantity}} — falta {{missing}}.", variant_missing_unnamed: "Falta la variante de un producto ×{{quantity}}.",
       not_clear: "No quedó claro qué producto: {{product}} ×{{quantity}}.", not_clear_unnamed: "No quedó claro qué producto agregar ×{{quantity}}.",
       variant_not_available: "Variante no disponible: {{product}} ×{{quantity}}.", variant_not_available_unnamed: "Una variante no está disponible ×{{quantity}}.",
-      howWeb: "Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.", ask: "Pregúntale al cliente:",
+      howWeb: "Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.", howWebAsked: "Agrégalo en Productos, después de cerrar esta revisión.", ask: "Pregúntale al cliente:",
       copy: "Copiar pregunta", copyAbout: "Copiar pregunta sobre {{product}}", copyUnnamed: "Copiar pregunta", copied: "Pregunta copiada", askedByYoyos: "Yoyos ya le preguntó",
     },
     card: {
@@ -1196,6 +1211,21 @@ const pt = {
       link: "Ao vincular seu WhatsApp, seus clientes de sempre contam como novos chats na primeira vez que escrevem.",
     },
   },
+  messagingConnection: {
+    title: "WhatsApp", emptyTitle: "Conecte seu WhatsApp Business", emptyText: "Você continua usando no celular como sempre.",
+    connect: "Conectar WhatsApp", connecting: "Conectando…", connected: "Conectado", connectedOn: "Conectado em {{date}}",
+    disconnected: "Desconectado", cutOn: "O WhatsApp encerrou a conexão em {{date}}", disconnect: "Desconectar", reconnect: "Conectar novamente", retry: "Tentar novamente",
+    unreadable: "Não conseguimos ver sua conexão com o WhatsApp.",
+    notOpened: "Não conseguimos abrir a janela da Meta. Tente novamente.",
+    numberTaken: "Este número já está conectado em outro negócio do Yoyos.",
+    connectFailed: "Não conseguimos conectar seu WhatsApp. Tente novamente.",
+    disconnectFailed: "Não conseguimos desconectar o WhatsApp. Tente novamente.",
+    dialog: {
+      title: "Desconectar o WhatsApp?",
+      body: "O Yoyos deixará de usar este número. Para remover também a permissão, no celular entre em WhatsApp Business → Configurações → Conta → Plataforma para empresas, escolha Yoyos e toque em Desconectar.",
+      confirm: "Desconectar WhatsApp", keep: "Manter conectado", disconnecting: "Desconectando…",
+    },
+  },
   socialConnection: {
     region: "Conexão com o TikTok", connect: "Conectar TikTok", reconnect: "Reconectar TikTok", connecting: "Abrindo o TikTok…", disconnect: "Desconectar", retry: "Tentar novamente", close: "Fechar",
     disconnected: "Você desconectou o TikTok.", disconnectFailed: "Não conseguimos desconectar o TikTok. Tente novamente.",
@@ -1501,7 +1531,7 @@ const pt = {
       variant_missing: "Falta a variante: {{product}} ×{{quantity}} — falta {{missing}}.", variant_missing_unnamed: "Falta a variante de um produto ×{{quantity}}.",
       not_clear: "Não ficou claro qual produto: {{product}} ×{{quantity}}.", not_clear_unnamed: "Não ficou claro qual produto adicionar ×{{quantity}}.",
       variant_not_available: "Variante indisponível: {{product}} ×{{quantity}}.", variant_not_available_unnamed: "Uma variante está indisponível ×{{quantity}}.",
-      howWeb: "Pergunte ao cliente ou adicione em Produtos, depois de fechar esta revisão.", ask: "Pergunte ao cliente:",
+      howWeb: "Pergunte ao cliente ou adicione em Produtos, depois de fechar esta revisão.", howWebAsked: "Adicione em Produtos, depois de fechar esta revisão.", ask: "Pergunte ao cliente:",
       copy: "Copiar pergunta", copyAbout: "Copiar pergunta sobre {{product}}", copyUnnamed: "Copiar pergunta", copied: "Pergunta copiada", askedByYoyos: "O Yoyos já perguntou",
     },
     card: {

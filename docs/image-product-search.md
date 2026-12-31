@@ -38,7 +38,9 @@ Every result carries one typed datum, stored with the message by orders and read
 | Products | The accepted product, and the other candidates that are the same model with a probability of 0.5 or more, with that probability and the asked values their photo shows; for a doubt, the doubtful products. A product not found keeps its same-model ones, which may answer an asked value |
 | Another matter | True only for a clear receipt, meme, document, map or chat capture: later messages are not held back by such a photo |
 
-A photo ruled out by its QR codes has no description and no product. Without visual search, without indexed products or after an unusable answer there is no description and no product.
+With [automatic replies](automatic-replies.md#what-the-reader-tells) on, the locator is also asked whether an image of another matter is a payment screenshot; otherwise its instructions do not include it.
+
+A photo ruled out by its QR codes calls no model, so it has no description and no product, and nothing says whether it is a payment screenshot. Without visual search, without indexed products or after an unusable answer there is no description and no product.
 
 ## Choosing the photo's product
 
