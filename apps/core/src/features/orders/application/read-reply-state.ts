@@ -1,50 +1,20 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { Money } from "@shared/money";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
-import { isRecognized, pendingLife, type ChatPendingId, type ChatPendings, type RecognizedSubject } from "@core/src/features/orders/domain/chat-pendings";
+import { isRecognized, pendingLife, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
+import type { ReplyOrderLine, ReplyOrdersState, ReplyProductState, ReplyVariantName } from "@core/src/features/orders/domain/reply-state";
 import { parseStockQuantity } from "@core/src/features/orders/domain/stock-deduction";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
-
-/** A line of the open order with the units its warehouse has of the variant. */
-export type ReplyOrderLine = Readonly<{ variantId: VariantId; productId: ProductId; product: string; values: readonly string[]; quantity: number; stock: number }>;
-export type ReplyOrderState = Readonly<{ orderId: OrderId; lines: readonly ReplyOrderLine[]; total: Money;
-  /** Its units are already taken, so no line of it is short. */ stockDeducted: boolean }>;
-/** A product on sale: its options and values in the store's order, and the stock of each of its variants. A hidden one has neither. */
-export type ReplyProductState = Readonly<{
-  productId: ProductId; name: string;
-  options: readonly Readonly<{ name: string; values: readonly string[] }>[];
-  variants: readonly Readonly<{ variantId: VariantId; attributes: Readonly<Record<string, string>>; stock: number }>[];
-}>;
-export type ReplyPendingState = Readonly<{ id: ChatPendingId; subject: RecognizedSubject; known: Readonly<Record<string, string>>; quantity: number;
-  /** A value the buyer asked of it is not sold, so no other one is asked. */ refused: boolean }>;
-export type ReplyVariantName = Readonly<{ productId: ProductId; product: string; values: readonly string[] }>;
-
-export type ReplyOrdersState = Readonly<{
-  outcomes: ReadonlyMap<ChatMessageId, ChatMessageOutcomes>;
-  order: ReplyOrderState | null;
-  /** Alive and recognized, oldest change first. */
-  pendings: readonly ReplyPendingState[];
-  /** Alive products core does not recognize. */
-  unrecognized: number;
-  /** The products of the lines, the pendings and what the outcomes name. */
-  products: ReadonlyMap<ProductId, ReplyProductState>;
-  /** The variants the outcomes name, for the changes to tell. */
-  variants: ReadonlyMap<VariantId, ReplyVariantName>;
-  /** Null while the store has no link. */
-  link: string | null;
-  countryLanguage: BuyerLanguage;
-}>;
 
 export type ReadReplyStateDependencies = Readonly<{
   findOutcomes: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatMessageOutcomes>, Failure>>;

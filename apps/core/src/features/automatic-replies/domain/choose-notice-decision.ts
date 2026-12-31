@@ -1,6 +1,6 @@
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { NoticeDecision, ReplyNotice } from "@core/src/features/orders/domain/notice-decision";
-import { noticeOfPositions } from "@core/src/features/orders/domain/seller-notice";
+import { noticeOfPositions } from "@core/src/features/orders/notice-composition";
 
 export type NoticeFacts = Readonly<{
   outcomes: ChatMessageOutcomes;

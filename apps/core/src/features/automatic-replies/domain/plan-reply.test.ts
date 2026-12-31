@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { effectOf, planReply, type PlannedTurn, type ReplyPlan, type ReplyState } from "@core/src/features/automatic-replies/domain/plan-reply";
 import { chooseNoticeDecision } from "@core/src/features/automatic-replies/domain/choose-notice-decision";
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
-import type { ReplyOrderLine, ReplyPendingState, ReplyProductState } from "@core/src/features/orders/application/read-reply-state";
+import type { ReplyOrderLine, ReplyPendingState, ReplyProductState } from "@core/src/features/orders/domain/reply-state";
 import { chatMessageOutcomesSchema, type ChatMessageOutcome, type ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { ReplyReading, UnavailableChoice } from "@core/src/features/orders/domain/reply-facts";

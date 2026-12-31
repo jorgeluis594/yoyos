@@ -1,4 +1,4 @@
-import type { ReplyProductState } from "@core/src/features/orders/application/read-reply-state";
+import type { ReplyProductState } from "@core/src/features/orders/domain/reply-state";
 
 export const maxListedValues = 20;
 

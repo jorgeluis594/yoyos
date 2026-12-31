@@ -3,7 +3,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import { chooseNoticeDecision, type NoticeFacts } from "@core/src/features/automatic-replies/domain/choose-notice-decision";
 import { missingOptions, openOptions } from "@core/src/features/automatic-replies/domain/option-values";
 import type { ReplyContent, ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
-import type { ReplyOrdersState, ReplyPendingState } from "@core/src/features/orders/application/read-reply-state";
+import type { ReplyOrdersState, ReplyPendingState } from "@core/src/features/orders/domain/reply-state";
 import type { ChatMessageOutcome, ChatMessageOutcomes, ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { ReplyReading, UnavailableChoice } from "@core/src/features/orders/domain/reply-facts";
