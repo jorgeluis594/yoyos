@@ -78,6 +78,8 @@ services:
       META_API_URL: ${META_API_URL:-https://graph.facebook.com}
       META_API_VERSION: ${META_API_VERSION:-v27.0}
       META_TIMEOUT_MS: ${META_TIMEOUT_MS:-10000}
+      CHAT_PHOTO_WAIT_SECONDS: ${CHAT_PHOTO_WAIT_SECONDS:-120}
+      CHAT_COPY_WINDOW_SECONDS: ${CHAT_COPY_WINDOW_SECONDS:-60}
       SOCIAL_IMPORT_RETRIES: ${SOCIAL_IMPORT_RETRIES:-3}
       SOCIAL_IMPORT_RETRY_DELAY_SECONDS: ${SOCIAL_IMPORT_RETRY_DELAY_SECONDS:-1200}
       # Seals the sender name of read payments (pgcrypto). Web and worker share it; this default only seals local data.
@@ -145,6 +147,8 @@ services:
       META_API_URL: ${META_API_URL:-https://graph.facebook.com}
       META_API_VERSION: ${META_API_VERSION:-v27.0}
       META_TIMEOUT_MS: ${META_TIMEOUT_MS:-10000}
+      CHAT_PHOTO_WAIT_SECONDS: ${CHAT_PHOTO_WAIT_SECONDS:-120}
+      CHAT_COPY_WINDOW_SECONDS: ${CHAT_COPY_WINDOW_SECONDS:-60}
       EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.test>}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
