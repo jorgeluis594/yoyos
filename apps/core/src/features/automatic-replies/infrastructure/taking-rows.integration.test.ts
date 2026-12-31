@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
+import { adminSql } from "@core/tests/support/admin-sql";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { findAskedByYoyos } from "@core/src/features/automatic-replies/infrastructure/reply-reads";
 import { findReplyById, findSavedReply } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
@@ -25,7 +26,7 @@ async function fixture() {
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Takings", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
-    await prisma.businessFeature.create({ data: { feature: "automatic_replies" } });
+    await adminSql('INSERT INTO "BusinessFeature" ("companyId", "feature", "switchedOnAt") VALUES ($1::uuid, $2, now())', [companyId, "automatic_replies"]);
     for (const account of ["1", "2"]) {
       const contact = await prisma.contact.create({ data: { whatsappAccountId: `${account}@lid`, whatsappLid: `${account}0@lid` } });
       const chat = await prisma.chat.create({ data: { contactId: contact.id } });
@@ -44,8 +45,9 @@ async function fixture() {
   };
   return { companyId, first: chats[0]!, second: chats[1]!, reply, takingReply, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["buyerReply", "orderTaking", "teamNotice", "chatMessage", "chat", "contact", "businessFeature"] as const)
+      for (const table of ["buyerReply", "orderTaking", "teamNotice", "chatMessage", "chat", "contact"] as const)
         await (prisma[table] as { deleteMany: () => Promise<unknown> }).deleteMany();
+      await adminSql('DELETE FROM "BusinessFeature" WHERE "companyId" = $1::uuid', [companyId]);
       await systemPrisma.user.deleteMany({ where: { companyId } });
       await prisma.company.delete({ where: { id: companyId } });
     });
