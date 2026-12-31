@@ -21,14 +21,19 @@ import type { UndoneResolution, UndoResolutionError } from "@core/src/features/o
 import { toSaleCatalogJson } from "@core/src/features/orders/presentation/order-discount-prices";
 import { undoRefusalJson } from "@core/src/features/orders/presentation/order-review-json";
 import { suggestedQuestionText } from "@core/src/features/orders/presentation/suggested-question-texts";
+import { readsAutomaticReplies } from "@core/src/shared/presentation/reads-automatic-replies";
+import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 type OfferedProduct = Parameters<typeof toSaleCatalogJson>[0][number] & Readonly<{ id: string }>;
 
 export type MessagePendingRoutesDependencies = Readonly<{
-  load: (messageIds: readonly ChatMessageId[], access: OrderAccess) => Promise<Result<ChatPendingsView<OfferedProduct>, LoadChatPendingsError>>;
+  load: (messageIds: readonly ChatMessageId[], access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) => Promise<Result<ChatPendingsView<OfferedProduct>, LoadChatPendingsError>>;
   resolve: (input: ResolvePendingInput, access: OrderAccess) => Promise<Result<ResolvedPending, ResolvePendingError>>;
   ask: (input: AskAboutPendingInput, access: OrderAccess) => Promise<Result<AskedPending, AskAboutPendingError>>;
   undo: (resolutionId: PendingResolutionId, access: OrderAccess) => Promise<Result<UndoneResolution, UndoResolutionError>>;
+  /** Passed on only for a client that sends `x-automatic-replies: 1`. */
+  findAskedByYoyos?: FindAskedByYoyos;
 }>;
 
 type PrivateResponse = Response<unknown, PrivateLocals>;
@@ -74,7 +79,7 @@ export function createMessagePendingRoutes(deps: MessagePendingRoutesDependencie
   router.post("/pendings", requireApiPermission("chats.attend"), async (request, response: PrivateResponse) => {
     const input = chatPendingsRequestSchema.safeParse(request.body);
     if (!input.success) return failure(response, 400, { code: "INVALID_INPUT", error: "Invalid message ids" });
-    const found = await deps.load([...new Set(input.data.messageIds)] as ChatMessageId[], accessOf(response));
+    const found = await deps.load([...new Set(input.data.messageIds)] as ChatMessageId[], accessOf(response), readsAutomaticReplies(request) ? deps.findAskedByYoyos : undefined);
     if (!found.success) return sendFailure(response, found.error, readsDiscounts(request));
     const { pendings, current, resolutions } = found.data;
     return send(response, chatPendingsResponseSchema, {
@@ -130,4 +135,4 @@ export function createMessagePendingRoutes(deps: MessagePendingRoutesDependencie
   return router;
 }
 
-export const messagePendingRoutes = createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: orders.resolvePending, ask: orders.askAboutPending, undo: orders.undoResolution });
+export const messagePendingRoutes = createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: orders.resolvePending, ask: orders.askAboutPending, undo: orders.undoResolution, findAskedByYoyos });

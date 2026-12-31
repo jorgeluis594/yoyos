@@ -6,7 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import type { LocateProduct } from "@core/src/features/products/application/identify-products-in-image";
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
 import { addUsage, summarizeCall } from "@core/src/features/products/infrastructure/product-matching/call-summary";
-import { locatorInstructions, locatorJsonSchema, locatorSchemaName, locatorText, parseLocatorAnswer, resizeForModel, type LocatorAnswer, type LocatorError } from "@core/src/features/products/infrastructure/product-matching/product-locator";
+import { instructionsFor, jsonSchemaFor, locatorSchemaName, locatorText, parseLocatorAnswer, resizeForModel, type LocatorAnswer, type LocatorError } from "@core/src/features/products/infrastructure/product-matching/product-locator";
 import { toDataUrl } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
 import { outputTokensOf, readResponsesAnswer, retryableRejection, type AnswerRejection } from "@core/src/features/products/infrastructure/product-matching/responses-answer";
 
@@ -40,9 +40,9 @@ export function createOpenAIProductLocator(config: OpenAIProductLocatorConfig): 
       let response: OpenAI.Responses.Response;
       try {
         response = await config.client.responses.create({
-          model: config.model, instructions: locatorInstructions, store: false, max_output_tokens: MAX_OUTPUT_TOKENS, reasoning: { effort: REASONING_EFFORT },
+          model: config.model, instructions: instructionsFor(input), store: false, max_output_tokens: MAX_OUTPUT_TOKENS, reasoning: { effort: REASONING_EFFORT },
           input: [{ role: "user", content: [{ type: "input_text", text: locatorText(input) }, { type: "input_image", image_url: image, detail: "auto" }] }],
-          text: { format: { type: "json_schema", name: locatorSchemaName, strict: true, schema: { ...locatorJsonSchema } } },
+          text: { format: { type: "json_schema", name: locatorSchemaName, strict: true, schema: jsonSchemaFor(input) } },
         } as ResponseCreateParamsNonStreaming, { timeout: config.timeoutMs, maxRetries: 0, ...(signal && { signal }) });
       } catch (cause) {
         const code = failureCode(cause);

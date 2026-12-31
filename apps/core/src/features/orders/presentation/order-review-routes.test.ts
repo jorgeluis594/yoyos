@@ -41,7 +41,7 @@ test("answers the review and asks for all rows with ?rows=all", async () => {
   const result = await call("GET", `/${orderId}/review?rows=all`, dependencies({ load }));
   expect(result.status).toBe(200);
   expect(orderReviewResponseSchema.safeParse(result.body).success).toBe(true);
-  expect(load).toHaveBeenCalledWith({ orderId, allRows: true }, expect.objectContaining({ userId: "seller" }));
+  expect(load).toHaveBeenCalledWith({ orderId, allRows: true }, expect.objectContaining({ userId: "seller" }), undefined);
 });
 
 test("answers 404 for an unknown order, 503 when persistence fails and 400 for a malformed id", async () => {

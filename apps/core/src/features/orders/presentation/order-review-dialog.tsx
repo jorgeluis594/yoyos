@@ -13,7 +13,7 @@ import { cn } from "@core/app/lib/utils";
 import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { UndoConfirmDialog, refusalText, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
-import { confirmRefusal, reviewPath, undoMessageMutation, undoRefused, untilAnswered, type LoadedReview } from "@core/src/features/orders/presentation/order-review-client";
+import { confirmRefusal, reviewHeaders, reviewPath, undoMessageMutation, undoRefused, untilAnswered, type LoadedReview } from "@core/src/features/orders/presentation/order-review-client";
 import {
   correctedLine, estimatedTotal, hasCorrections, invalidItems, isRemoved, itemsLeft, keepItem, parseQuantity, quantityTextOf, reconcile, removeItem, toRequest, typeQuantity,
   type Corrections, type PricingByVariant,
@@ -70,7 +70,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, money
   const queryClient = useQueryClient();
   const dialogKey = ["orders", orderId, "review", "dialog"];
   const read = useQuery({ queryKey: dialogKey, initialData: initial, enabled: false, queryFn: async ({ signal }): Promise<LoadedReview> => {
-    const [review, order] = await Promise.all([requestJson(reviewPath(orderId, "/review?rows=all"), orderReviewResponseSchema, { signal, headers: discountHeaders }),
+    const [review, order] = await Promise.all([requestJson(reviewPath(orderId, "/review?rows=all"), orderReviewResponseSchema, { signal, headers: reviewHeaders }),
       requestJson(reviewPath(orderId, "/aggregate"), orderAggregateSchema, { signal, headers: discountHeaders })]);
     return { review, order };
   } });

@@ -10,6 +10,7 @@ import type { ReadingContextData } from "@core/src/features/orders/application/r
 import type { ReaderStages, StageError, StageResult } from "@core/src/features/orders/application/reader/stages";
 import { maxReaderActions } from "@core/src/features/orders/domain/chat-reading";
 import { assembleCandidates, productsOfTarget, type MentionSearch } from "@core/src/features/orders/domain/reader/candidates";
+import { listPickOf, pickedMentions, pickedResolutions, retargetPick, type ListPick } from "@core/src/features/orders/domain/reader/list-pick";
 import { maskStageOutput, type StoredStageOutput } from "@core/src/features/orders/domain/reader/masking";
 import { droppedFields, dedupeRequests, verifyIntentQuotes, verifyQuotes, type QuoteDrop, type VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
@@ -55,6 +56,8 @@ export type PrimaryReading = Readonly<{
   droppedIntents: number;
   /** The caption of a product photo was read as a question: its read serves the catalog check only, and an add it leaves is «Con duda». */
   questionCaption?: true;
+  /** What the intent stage answered, when this reading acts on something else (a caption's question read as a request). */
+  said?: IntentReading;
   /** The refs of the dropped intents: requests of the message that no check will answer, which the decision reports instead of losing. */
   droppedRequests: readonly RequestRef[];
   /** What the quote verification took, for `reader_quote_dropped`: dropped intents and dropped data of the primary extraction. */
@@ -229,14 +232,14 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   function photoIds(): readonly ProductId[] { return photo?.search.products.map(({ productId }) => productId) ?? []; }
   function sameModelIds(): readonly ProductId[] { return sameModelChoices(photo).map(({ product }) => product.productId); }
   /** The reading of the asked values alone: no request to extract, only the catalog's answer for each value. */
-  async function askedOnly(said: IntentReading, kept: Readonly<{ overflow: RequestRef | null; droppedIntents: number; droppedRequests: readonly RequestRef[]; quoteDrops: readonly QuoteDrop[] }>
+  async function askedOnly(intentRead: IntentReading, kept: Readonly<{ overflow: RequestRef | null; droppedIntents: number; droppedRequests: readonly RequestRef[]; quoteDrops: readonly QuoteDrop[] }>
     = { overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [] }): Promise<Result<StartedReading, RunReadingError>> {
     const searched = await searchMentions(deps, askedMentions(photo), input, photoProductIds, [], photoIds());
     if (!searched.success) return fail(searched.error);
     const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
     if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
     if (resolved && !resolved.success) return fail(resolved.error);
-    return ok({ primary: { intent: { kind: "requests", language: said.language, addresses: said.addresses, requests: [] }, intents: [], ...kept,
+    return ok({ primary: { intent: { kind: "requests", language: intentRead.language, addresses: intentRead.addresses, requests: [] }, said, intents: [], ...kept,
       chain: { requests: [], resolutions: resolved?.success ? resolved.data.value : [] }, catalog: { products: searched.data.products, ...searched.data.catalog } }, confirming: null, records });
   }
   const unread = (error: StageError | PersistenceError): Result<StartedReading, RunReadingError> => asPhotoAdd && error.code === "INVALID_AI_RESPONSE"
@@ -276,9 +279,11 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
 
   const verified = verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input);
   const extractionDrops = verified.flatMap(({ request }, index) => droppedFields((extracted.data.value as readonly ExtractedRequest[])[index]!, request).map((field): QuoteDrop => ({ requestKind: request.kind, field })));
-  const { kept: requests, absorbed } = dedupeRequests(verified, input);
-  const mentions = [...askedMentions(photo), ...mentionsOf(requests, input, photoProductIds), ...sameModelMentions(requests, photo)];
-  const known = [...photoProductIds, ...photoIds(), ...input.items.flatMap(({ productId }) => (productId ? [productId] : [])), ...input.pendings.flatMap(({ productIds }) => productIds)];
+  const { kept: unique, absorbed } = dedupeRequests(verified, input);
+  const pick = listPickOf(intent, input, context.replyList ?? null);
+  const requests = retargetPick(unique, pick);
+  const mentions = pickedMentions([...askedMentions(photo), ...mentionsOf(requests, input, photoProductIds), ...sameModelMentions(requests, photo)], requests, pick);
+  const known = [...photoProductIds, ...photoIds(), ...input.items.flatMap(({ productId }) => (productId ? [productId] : [])), ...input.pendings.flatMap(({ productIds }) => productIds), ...(pick ? [pick.productId] : [])];
   const noSearch = async (): Promise<Result<Searched, PersistenceError>> => {
     const loaded = await loadProducts(deps, known);
     return loaded.success ? ok({ mentions: [], reasons: [], products: loaded.data, catalog: { searchMs: null, matchCount: null, timedOut: false } }) : loaded;
@@ -288,13 +293,13 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
   if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
   if (resolved && !resolved.success) { abort.abort(); return unread(resolved.error); }
-  const resolutions = resolved?.success ? resolved.data.value : [];
+  const resolutions = pickedResolutions(resolved?.success ? resolved.data.value : [], requests, pick);
   const chain: ChainResult = { requests, resolutions, absorbed };
-  const primary: PrimaryReading = { intent, intents, overflow, droppedIntents: dropped.length, ...(asPhotoAdd ? { questionCaption: true as const } : {}), droppedRequests, quoteDrops: [...intentDrops, ...extractionDrops], chain, catalog: { products: searched.data.products, ...searched.data.catalog } };
+  const primary: PrimaryReading = { intent, intents, overflow, droppedIntents: dropped.length, ...(asPhotoAdd ? { questionCaption: true as const, said } : {}), droppedRequests, quoteDrops: [...intentDrops, ...extractionDrops], chain, catalog: { products: searched.data.products, ...searched.data.catalog } };
 
   const confirming: ConfirmingChain | null = confirmingExtraction ? {
     abort: () => abort.abort(),
-    result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, photo, confirmSignal, addresses, record),
+    result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, photo, confirmSignal, addresses, record, pick),
   } : null;
   return ok({ primary, confirming, records });
 }
@@ -309,21 +314,22 @@ function resolutionSummary(input: ReadingInput, searched: Searched): StageInputS
  * primary did not search, one more search and resolution. A mention the primary already resolved the same way reuses the primary resolution.
  */
 async function confirmChain(deps: RunReadingDependencies, stages: ReaderStages, input: ReadingInput, extraction: Promise<Result<StageResult<readonly ExtractedRequest[]>, StageError>>,
-  primary: ChainResult, primarySearch: Searched, photoProductIds: readonly ProductId[], photo: MessagePhoto | null, signal: AbortSignal, addresses: readonly AddressSpan[], record: Recorder): Promise<ChainResult | null> {
+  primary: ChainResult, primarySearch: Searched, photoProductIds: readonly ProductId[], photo: MessagePhoto | null, signal: AbortSignal, addresses: readonly AddressSpan[], record: Recorder, pick: ListPick | null): Promise<ChainResult | null> {
   try {
     const extracted = await extraction;
     if (extracted.success && extracted.data.call.reading === "confirming") record("extraction", extracted, inputSummary(input), maskStageOutput("extraction", extracted.data.value, addresses));
     else if (!extracted.success) { record("extraction", extracted, inputSummary(input), null); return null; }
-    const { kept: requests, absorbed } = dedupeRequests(verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input), input);
-    const mentions = [...askedMentions(photo), ...mentionsOf(requests, input, photoProductIds), ...sameModelMentions(requests, photo)];
+    const { kept: unique, absorbed } = dedupeRequests(verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input), input);
+    const requests = retargetPick(unique, pick);
+    const mentions = pickedMentions([...askedMentions(photo), ...mentionsOf(requests, input, photoProductIds), ...sameModelMentions(requests, photo)], requests, pick);
     const fresh = mentions.filter((mention) => !primarySearch.mentions.some((known) => sameMention(known, mention)));
     const reused = primary.resolutions.filter((resolution) => mentions.some((mention) => mention.request === resolution.request && !fresh.includes(mention)));
-    if (fresh.length === 0) return { requests, resolutions: reused, absorbed };
+    if (fresh.length === 0) return { requests, resolutions: pickedResolutions(reused, requests, pick), absorbed };
     const searched = await searchMentions(deps, fresh, input, photoProductIds, sameModelChoices(photo).map(({ product }) => product.productId));
     if (!searched.success || signal.aborted) return null;
     const resolved = await stages.chooseProducts(searched.data.mentions, [...searched.data.products, ...primarySearch.products], "confirming", signal, hasPhotoResult(input));
     record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
-    return resolved.success ? { requests, resolutions: [...reused, ...resolved.data.value], absorbed } : null;
+    return resolved.success ? { requests, resolutions: pickedResolutions([...reused, ...resolved.data.value], requests, pick), absorbed } : null;
   } catch (cause) {
     log.warn({ event: "reader_confirming_chain_failed", err: cause }, "reader_confirming_chain_failed");
     return null;

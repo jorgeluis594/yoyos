@@ -40,6 +40,8 @@ export type ConversationSummary = Readonly<{
   /** The customer name cached on the phone; always null until the names cache exists. */
   customerName: string | null;
   lastMessage: Readonly<{ preview: string | null; type: "text" | "image"; sentAt: Date | null; direction: "incoming" | "outgoing"; send: SendState }>;
+  /** Core's id of the latest incoming message it knows, to ask for Yoyos' reply. */
+  lastIncomingCoreId?: string | null;
   messageCount: number;
   /** Messages not yet registered in core and still eligible (pending). */
   unsynced: number;

@@ -1,7 +1,7 @@
 import { encode } from "gpt-tokenizer/encoding/o200k_base";
 import { describe, expect, test } from "vitest";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import { modelTextOf, pinnedModelTextPath } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { createStageAdapter } from "@core/src/features/orders/infrastructure/reader/runtime/stage-adapter";
 import { answerEntry, contextMessage, extractionInput, intent, item, pending, readingInput } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-test-support";

@@ -4,9 +4,11 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import type { EventHandler, EventHandlerContext, EventHandlerError, EventMetadata } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { isRetryableChatMessageError, type ApplyChatMessageError, type ApplyChatMessageOutcome, type PermanentChatMessageErrorCode } from "@core/src/features/orders/application/apply-chat-message";
+import type { PublishBuyerReplyDue } from "@core/src/features/orders/application/reply-capabilities";
 import type { PublishChatMessageProcessed } from "@core/src/features/orders/application/events";
 import type { ChatMessageFailureCode } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 
 type Payload = Readonly<{ companyId: string; chatId: string; messageId: string }>;
@@ -19,6 +21,8 @@ export type ChatMessageHandlerDependencies = Readonly<{
   /** Records `failed` unless the message has an outcome; says whether a notice must be published. */
   recordFailedOutcome: (messageId: ChatMessageId, errorCode: ChatMessageFailureCode) => Promise<Result<FailedOutcomeResult, Readonly<{ code: string; message: string }>>>;
   publishNotice: PublishChatMessageProcessed;
+  /** Set where automatic replies answer: after the commit of a reading that left a turn. */
+  publishReplyDue?: PublishBuyerReplyDue;
   /** Time one attempt may take, including every provider call. */
   deadlineMs: number;
   /** Retries after the first attempt, to tell a scheduled retry from the last attempt. */
@@ -31,6 +35,13 @@ async function publishNotice(deps: ChatMessageHandlerDependencies, payload: Payl
   const published = await deps.withTenant(payload.companyId, () => deps.publishNotice(ids(payload)));
   if (!published.success) log.warn({ event: "orders_chat_message_notice_publish_failed", companyId: payload.companyId, messageId: payload.messageId,
     eventId: metadata.eventId, errorCode: published.error.code }, "orders_chat_message_notice_publish_failed");
+}
+
+/** A lost event is recovered by the minute job, so a failed publication never fails the reading. */
+async function publishReplyDue(deps: ChatMessageHandlerDependencies, payload: Payload, metadata: EventMetadata): Promise<void> {
+  const published = await deps.withTenant(payload.companyId, async () => deps.publishReplyDue?.({ companyId: payload.companyId as CompanyId, chatId: payload.chatId as ChatId }));
+  if (published && !published.success) log.warn({ event: "buyer_reply_due_publish_failed", companyId: payload.companyId, chatId: payload.chatId, eventId: metadata.eventId,
+    errorCode: published.error.code }, "buyer_reply_due_publish_failed");
 }
 
 const retryable = (error: Readonly<{ code: string; message: string }>): EventHandlerError => ({ code: error.code, message: error.message, retryable: true });
@@ -50,8 +61,9 @@ export function createChatMessageHandler(deps: ChatMessageHandlerDependencies): 
         outcomeKinds: outcome.outcomes.map(({ kind }) => kind), answer: outcome.trace.answer, actionKinds: outcome.trace.actionKinds, stageCalls: outcome.trace.stageCalls,
         decisionKinds: outcome.trace.decisionKinds, doubtfulCount: outcome.trace.doubtfulCount, urgentCount: outcome.trace.urgentCount, confirmingRun: outcome.trace.confirmingRun,
         contextMessages: outcome.trace.contextMessages, queuedMs: outcome.trace.queuedMs, decidedMs: outcome.trace.decidedMs, costUsd: outcome.trace.costUsd, photoMs: outcome.trace.photoMs, photoCostUsd: outcome.trace.photoCostUsd, pendingsBefore: outcome.pendingsBefore, pendingsAfter: outcome.pendingsAfter, repricedLines: outcome.repricedLines, candidateMs: outcome.trace.candidateMs,
-        candidateMatchCount: outcome.trace.candidateMatchCount, candidatesTimedOut: outcome.trace.candidatesTimedOut, noticeDue: outcome.noticeDue, durationMs: durationMs() }, "orders_chat_message_applied");
+        candidateMatchCount: outcome.trace.candidateMatchCount, candidatesTimedOut: outcome.trace.candidatesTimedOut, noticeDue: outcome.noticeDue, replyTurn: outcome.replyTurn, durationMs: durationMs() }, "orders_chat_message_applied");
       else log.info({ event: "orders_chat_message_skipped", ...base(), reason: "already_processed" }, "orders_chat_message_skipped");
+      if (outcome.kind !== "skipped" && outcome.replyDue) await publishReplyDue(deps, payload, metadata);
       if (outcome.kind !== "skipped" && outcome.noticeDue) await publishNotice(deps, payload, metadata);
       return ok(undefined);
     }

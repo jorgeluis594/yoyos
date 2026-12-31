@@ -112,6 +112,7 @@ import { findPhotoSearches, insertPhotoSearch } from "@core/src/features/orders/
 import { findShopCurrency } from "@core/src/features/orders/infrastructure/shop-currency-lookup";
 import { readReadingBudgets, readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
+import type { PublishBuyerReplyDue, ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
 import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
 import { createChatMessageDeadLetterHandler, createChatMessageHandler, type ChatMessageHandlerDependencies } from "@core/src/features/orders/application/chat-message-handler";
 import { chatMessageDeadlineMs, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
@@ -178,6 +179,7 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 const readOrderStock = orderStockReader(findVariantStock);
 
@@ -1025,9 +1027,9 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
 }
 
 /** The review of an order, read from one snapshot. The web loader, the review route and the answer of an undo all call it. */
-function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess) {
+function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
   return loadOrderReview(input, access, { inSnapshot: withinReadSnapshot, findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); }, findOrderChanges, findChatPendings, findLatestChatOrder, findTraceQuotes,
-    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
 /** The photos of an order's lines, a seller read as the detail's. */
@@ -1116,11 +1118,11 @@ async function findOfferedPendingProducts(orderId: OrderId | null, productIds: r
   return err({ code: found.error.code === "INVALID_STORED_DATA" ? "INVALID_STORED_DATA" as const : "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message });
 }
 
-function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess) {
+function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
   return loadChatPendings(messageIds, access, { inSnapshot: withinReadSnapshot, findMessageChats, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings,
     findChatOrdersOpenedSince, findResolutions: findResolutionsOfMessages, findUnverdictedChanges, findResolutionChanges, findLaterChanges, findSellableVariants: findMainSellableVariants,
     findOrderNumbers, findMessageTimes, findOfferedProducts: findOfferedPendingProducts, findProductNames: findProductNoticeNames, findOutcome, findBuyerLanguage,
-    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
 async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess) {
@@ -1167,7 +1169,7 @@ export const orders = {
     companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, render: renderSellerNotice }),
   releaseChatMessageNotice: (messageId: ChatMessageId) => releaseNotice(messageId),
   findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists }),
-  findOpenQuestions: (messageIds: readonly ChatMessageId[]) => findOpenQuestions(messageIds, { findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
+  findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
   findChatOrders: (messageIds: readonly ChatMessageId[]) => findChatOrders(messageIds, { findMessageChats, findOrderMarks, findOrderInProgress }),
   confirmCheckoutDelivery: async (input: ConfirmCheckoutDeliveryInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();
@@ -1435,6 +1437,7 @@ function legacyShadowReader(): ApplyChatMessageDependencies["shadowReader"] {
 
 const chatMessageDependencies: ApplyChatMessageDependencies = {
   ...orderDiscountDependencies,
+  replies: null,
   findOutcome,
   findSourceMessage: async (id) => {
     const found = await findOrderSourceMessage(id);
@@ -1463,7 +1466,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   recordCaseResolution: recordResolvedProduct,
   savePhotoSearch: insertPhotoSearch,
   saveScreenshotCase: (input: SaveScreenshotCaseInput) => saveScreenshotCase(input, { taxonomyVersion: () => products.taxonomyVersion(), retentionDays: screenshotCaseSettings.retentionDays, insertScreenshotCase }),
-  loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
+  loadReadingContext: (message, target, pendings, photoMemory, reply) => loadReadingContext(message, target, pendings, photoMemory, reply),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),
   catalogSearchReadiness: () => products.catalogSearchReadiness(),
@@ -1500,14 +1503,14 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
 };
 
 type ReadingContextLoader = (message: ReadingMessage, target: Parameters<typeof loadReadingContextWith>[2], pendings: Parameters<typeof loadReadingContextWith>[3],
-  photoMemory: Parameters<typeof loadReadingContextWith>[4]) => ReturnType<typeof loadReadingContextWith>;
+  photoMemory: Parameters<typeof loadReadingContextWith>[4], reply?: Parameters<typeof loadReadingContextWith>[5]) => ReturnType<typeof loadReadingContextWith>;
 
 /** The loader of the reading input on a given clock (a test moves the clock; production uses the real one). */
-export const createReadingContextLoader = (clock: () => Date): ReadingContextLoader => (message, target, pendings, photoMemory) => loadReadingContextWith({ findRecentChatMessages, findMaskedTexts, findPhotoSearches, findOutcome, findShopCurrency, findProductsForReading: (ids) => products.findProductsForReading(ids),
-  findChatOrdersOpenedSince, clock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, budgets: readingBudgets }, message, target, pendings, photoMemory);
+export const createReadingContextLoader = (clock: () => Date): ReadingContextLoader => (message, target, pendings, photoMemory, reply) => loadReadingContextWith({ findRecentChatMessages, findMaskedTexts, findPhotoSearches, findOutcome, findShopCurrency, findProductsForReading: (ids) => products.findProductsForReading(ids),
+  findChatOrdersOpenedSince, clock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, budgets: readingBudgets }, message, target, pendings, photoMemory, reply);
 
 /** The input of the staged reader's three stages for a message: recent chat messages, masks, the latest photo outcome, order lines and pendings. */
-export const loadReadingContext: ReadingContextLoader = (message, target, pendings, photoMemory) => createReadingContextLoader(chatMessageDependencies.clock)(message, target, pendings, photoMemory);
+export const loadReadingContext: ReadingContextLoader = (message, target, pendings, photoMemory, reply) => createReadingContextLoader(chatMessageDependencies.clock)(message, target, pendings, photoMemory, reply);
 
 type Persistence = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -1521,17 +1524,32 @@ const publishChatMessageProcessed: PublishChatMessageProcessed = async (payload)
   }
 };
 
+/** After the commit of the reading; the minute job recovers a lost event. */
+const publishBuyerReplyDue: PublishBuyerReplyDue = async (payload) => {
+  try {
+    return await applicationEventBus().provider.publish("buyer_reply_due", payload, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+  } catch (cause) {
+    log.error({ event: "buyer_reply_due_publish_failed", companyId: payload.companyId, chatId: payload.chatId, err: cause }, "buyer_reply_due_publish_failed");
+    return err({ code: "EVENT_BUS_UNAVAILABLE" as const, message: "Event publication failed" });
+  }
+};
+
 const chatMessageHandlerDependencies: ChatMessageHandlerDependencies = {
   withTenant: withTenantIsolation,
   apply: (input, signal) => applyChatMessage(input, chatMessageDependencies, signal),
   recordFailedOutcome: recordFailedChatMessage({ transaction: (work) => scopedOrderTransaction(getCompanyId(), work), insertFailedOutcome, saveLastIncomingPhotoOfMessageChat }),
   publishNotice: publishChatMessageProcessed,
+  publishReplyDue: publishBuyerReplyDue,
   deadlineMs: chatMessageDeadlineMs,
   retries: chatMessagePolicy.retries,
 };
 
-/** Handler of `message_created`. */
-export const applyChatMessageHandler = createChatMessageHandler(chatMessageHandlerDependencies);
+/** Handler of `message_created`, with the capabilities of automatic replies composed by the caller. */
+export const createApplyChatMessageHandler = (replies: ReplyCapabilities) => createChatMessageHandler({
+  ...chatMessageHandlerDependencies,
+  // Spread per message: the lazy ports of the dependencies are built when the first message is read, as without replies.
+  apply: (input, signal) => applyChatMessage(input, { ...chatMessageDependencies, replies }, signal),
+});
 /** Handler of the dead-letter queue of `apply-chat-message`: releases the chat of a message that cannot be applied. */
 export const chatMessageDeadLetterHandler = createChatMessageDeadLetterHandler(chatMessageHandlerDependencies);
 
@@ -1604,9 +1622,6 @@ export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {
 }
 
 export { findOrderReferences } from "@core/src/features/orders/infrastructure/order-references";
-
-/** The stored shapes of what a reply keeps of a message; `automatic-replies` reads and writes them. */
-export { replyReadingSchema, unavailableChoiceSchema } from "@core/src/features/orders/domain/reply-facts";
 
 /** What a reply can be about, for `automatic-replies`: inside the company's tenant context. */
 export function readConfiguredReplyState(chatId: ChatId, messageIds: readonly ChatMessageId[]) {

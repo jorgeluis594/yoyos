@@ -1,11 +1,15 @@
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { orderReviewErrorSchema, type OrderReviewError, type OrderReviewResponse } from "@shared/contracts/order-review";
+import { automaticRepliesHeader } from "@shared/contracts/automatic-replies";
 import { undoMessageErrorSchema, undoMessageResponseSchema } from "@shared/contracts/order-message-undo";
 import { RequestError, requestJson } from "@core/app/lib/request";
 import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 import type { MessageRow } from "@core/src/features/orders/presentation/message-changes-block";
 
 export type LoadedReview = Readonly<{ review: OrderReviewResponse; order: OrderAggregateResponse }>;
+
+/** Of every request that answers a review: the web shows discounts and what Yoyos asked. */
+export const reviewHeaders = { ...discountHeaders, [automaticRepliesHeader]: "1" };
 
 export const reviewPath = (orderId: string, suffix: string) => `/api/orders/${encodeURIComponent(orderId)}${suffix}`;
 
@@ -37,5 +41,5 @@ export const undoRefused = (error: unknown) => error instanceof RequestError && 
 /** **Deshacer** of a message, the same from the page and from the review dialog. */
 export const undoMessageMutation = (orderId: string, delays: readonly number[], onNoAnswer: (row: MessageRow) => void) => ({
   mutationFn: (row: MessageRow) => untilAnswered(() => requestJson(reviewPath(orderId, `/messages/${encodeURIComponent(row.messageId)}/undo`), undoMessageResponseSchema,
-    { method: "POST", headers: discountHeaders }), delays, () => onNoAnswer(row)),
+    { method: "POST", headers: reviewHeaders }), delays, () => onNoAnswer(row)),
 });
