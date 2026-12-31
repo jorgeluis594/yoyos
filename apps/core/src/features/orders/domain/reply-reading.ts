@@ -27,7 +27,7 @@ export type AskedChoice = Readonly<{
 const notCatalogLike = /@|https?:|www\.|\p{Sc}|\bS\/\s?\d|[\p{L}\p{N}]\.[a-z]{2,}(?:\/|\b)/iu;
 /** A value kept of the buyer's words: short, with no address, e-mail or currency. */
 const keepable = (value: string, addresses: readonly string[]): boolean => value.trim() !== "" && value.length <= maxUnavailableValueLength
-  && !notCatalogLike.test(value) && !addresses.some((address) => normalizeValue(address).includes(normalizeValue(value)) || normalizeValue(value).includes(normalizeValue(address)));
+  && !notCatalogLike.test(value) && !addresses.some((address) => normalizeValue(value).includes(normalizeValue(address)));
 
 const attributeOf = (product: ProductForReading, name: string) => product.attributes.find((attribute) => normalizeValue(attribute.name) === normalizeValue(name));
 const sells = (product: ProductForReading, attribute: string, value: string) =>

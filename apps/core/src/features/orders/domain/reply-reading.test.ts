@@ -33,6 +33,13 @@ describe("unavailableChoices", () => {
     expect(choices(asked({ unmatched: [{ attribute: "Talla", text: "Av. Lima 123" }] }), ["Av. Lima 123"])).toEqual([]);
   });
 
+  test("a short value the shop does not sell is kept when an address holds its letters, and one holding the address is not", () => {
+    const gorra = { ...polo, attributes: [{ name: "Talla", values: ["S"] }], variants: [] };
+    for (const text of ["42", "L"]) expect(unavailableChoices({ outcomes: notAvailable, asked: [asked({ unmatched: [{ attribute: "Talla", text }] })], products: [gorra], photoAsked: [],
+      addresses: ["Av. Larco 420"] })).toMatchObject([{ kind: "value", value: text }]);
+    expect(choices(asked({ unmatched: [{ attribute: "Talla", text: "a Av. Lima 123" }] }), ["Av. Lima 123"])).toEqual([]);
+  });
+
   test("a value none of the photo's models sells is a photo model", () => {
     expect(unavailableChoices({ outcomes: [{ kind: "asked_variant_not_found", productIds: [productId] }], asked: [], products: [], photoAsked: [{ attribute: "color", value: "morado" }], addresses: [] }))
       .toEqual([{ kind: "photo_model", value: "morado" }]);
