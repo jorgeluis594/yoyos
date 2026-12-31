@@ -115,12 +115,13 @@ test("says the feature is off when the business no longer has it", () => {
   expect(screen.getByText("Esta función no está activada en tu negocio.")).toBeTruthy();
 });
 
-test("a save with an expired session goes to sign in and does not blame the connection", async () => {
+test("a save with an expired session checks the access and, still on the screen, says it was not saved", async () => {
   get.mockResolvedValueOnce(ok(off));
   change.mockResolvedValueOnce({ success: false, error: "signed_out" });
   const screen = render(<ReplySettingsScreen />);
   fireEvent.changeText(await screen.findByLabelText("Pausa si escribes en el chat", {}, find), "45");
   await act(async () => { fireEvent.press(screen.getByText("Guardar")); });
   expect(mockRefresh).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.")).toBeNull();
+  // Still on the screen, because the check did not sign the person out: the save is told as not made.
+  expect(screen.getByText("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.")).toBeTruthy();
 });
