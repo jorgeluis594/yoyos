@@ -2,7 +2,7 @@ import "@mobile/i18n";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { ProductPrintSheet } from "@mobile/features/products/presentation/product-print-sheet";
-import type { OptionId, OptionValueId, Product, VariantId, VariantQrCode } from "@mobile/features/products/domain/product";
+import type { OptionId, OptionValueId, Product, VariantId } from "@mobile/features/products/domain/product";
 
 jest.mock("@mobile/composition/auth", () => ({ request: jest.fn() }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
@@ -19,7 +19,7 @@ const chooses = (data: object | null) => mockChoose.mockResolvedValue({ success:
 const talla = "talla" as OptionId;
 const sizes = { S: "s" as OptionValueId, L: "l" as OptionValueId };
 const variant = (id: string, size: keyof typeof sizes, status: "active" | "inactive") => ({
-  id: id as VariantId, qrCode: `${id}-qr` as VariantQrCode, combination: [{ optionId: talla, valueId: sizes[size] }], sku: `POLO-${size}`,
+  id: id as VariantId, combination: [{ optionId: talla, valueId: sizes[size] }], sku: `POLO-${size}`,
   salePrice: { amount: 20, currency: "PEN" as const }, stock: 1, status, volumePrices: [], hasOrders: false, photoId: null,
 });
 const product: Product = { id: "p" as Product["id"], name: "Polo", currency: "PEN", photos: [], structureVersion: 1, hidden: false, categories: [],

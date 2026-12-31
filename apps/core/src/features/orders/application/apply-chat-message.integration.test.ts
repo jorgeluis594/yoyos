@@ -33,14 +33,15 @@ import { withAbort } from "@core/src/features/orders/infrastructure/reader/runti
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
-import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { seedingPhoto } from "@core/tests/support/seeding-photo";
+import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { createReadingContextLoader, orders, reportConfiguredScreenshotCases, saveChatItemChanges } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
-import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
+import { identifyProductsInImage, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
@@ -52,7 +53,6 @@ import { insertScreenshotCase, recordResolvedProduct } from "@core/src/features/
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
-import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { replyReadingCapabilities } from "@core/src/features/automatic-replies/composition";
@@ -99,11 +99,13 @@ async function fixture() {
   } };
 }
 
-/** An incoming photo whose fake QR content is given by `codes`, or a text. */
+/** An incoming photo whose fake QR content is given by `codes`, a product photo that adds the variant it `shows`, or a text. */
 const photos = new Map<string, readonly string[]>();
-async function message(f: Fixture, content: { codes: readonly string[] } | { text: string }, over: { uploader?: string } = {}) {
+const shownVariants = new Map<string, VariantId>();
+async function message(f: Fixture, content: { codes: readonly string[] } | { shows: string } | { text: string }, over: { uploader?: string } = {}) {
   const messageId = randomUUID() as ChatMessageId;
-  const imageId = "codes" in content ? randomUUID() : null;
+  const imageId = "text" in content ? null : randomUUID();
+  if ("shows" in content) shownVariants.set(messageId, content.shows as VariantId);
   if (imageId && "codes" in content) photos.set(imageId, content.codes);
   await withTenantIsolation(f.companyId, async () => {
     if (imageId) await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
@@ -149,8 +151,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveScreenshotCase: (input) => saveScreenshotCase(input, { taxonomyVersion: () => "test-taxonomy", retentionDays: 90, insertScreenshotCase }),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
     identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
-      readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
-      findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
+      readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []), }),
     loadReadingContext: createReadingContextLoader(clockNow),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
@@ -187,16 +188,16 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
 }
 
 const apply = (f: Fixture, messageId: ChatMessageId, over?: Partial<ApplyChatMessageDependencies>) =>
-  withTenantIsolation(f.companyId, () => applyChatMessage({ companyId: f.companyId as CompanyId, messageId }, dependencies(f, over), new AbortController().signal));
+  withTenantIsolation(f.companyId, () => applyChatMessage({ companyId: f.companyId as CompanyId, messageId }, dependencies(f, { ...(shownVariants.has(messageId) ? seedingPhoto(shownVariants.get(messageId)!) : {}), ...over }), new AbortController().signal));
 const inTenant = <T,>(f: Fixture, work: () => Promise<T>) => withTenantIsolation(f.companyId, async () => await work()); // Prisma queries are lazy: await inside the tenant scope
 const chatOrders = (f: Fixture) => inTenant(f, () => prisma.order.findMany({ where: { chatId: f.chatId }, include: { items: true, buyer: true }, orderBy: { number: "asc" } }));
 const quantities = (order: { items: { variantId: string; quantity: bigint }[] }) => Object.fromEntries(order.items.map((item) => [item.variantId, Number(item.quantity)]));
 const kind = (result: Awaited<ReturnType<typeof apply>>) => result.success ? result.data.kind : result.error.code;
 
-test("an incoming label photo creates an order for the contact's new customer linked to the chat and records its outcome", async () => {
+test("an incoming product photo creates an order for the contact's new customer linked to the chat and records its outcome", async () => {
   const f = await fixture();
   try {
-    const messageId = await message(f, { codes: [f.variantIds[0]!, "https://pay.example/yape"] });
+    const messageId = await message(f, { shows: f.variantIds[0]! });
     expect(await apply(f, messageId)).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true, noticeDue: false } });
     const [order] = await chatOrders(f);
     const contact = await inTenant(f, () => prisma.contact.findUniqueOrThrow({ where: { id: f.contactId } }));
@@ -221,7 +222,7 @@ test("a chat order created from a message copies the contact customer's name and
   const f = await fixture();
   try {
     await giveContactCustomer(f, { name: "Carla Ríos", phone: "+51988111222" });
-    expect(await apply(f, await message(f, { codes: [f.variantIds[0]!] }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
+    expect(await apply(f, await message(f, { shows: f.variantIds[0]! }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
     const [order] = await chatOrders(f);
     expect(order?.buyer).toMatchObject({ contactId: f.contactId, name: "Carla Ríos", phone: "+51988111222" });
   } finally { await f.cleanup(); }
@@ -231,9 +232,9 @@ test("renaming the customer after the chat order was created keeps the order's b
   const f = await fixture();
   try {
     const customerId = await giveContactCustomer(f, { name: "Carla Ríos", phone: "+51988111222" });
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     await inTenant(f, () => prisma.customer.update({ where: { id: customerId }, data: { name: "Carla R. Ríos" } }));
-    await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[1]! }));
     const [order] = await chatOrders(f);
     expect(order?.buyer).toMatchObject({ name: "Carla Ríos", phone: "+51988111222" });
   } finally { await f.cleanup(); }
@@ -243,7 +244,7 @@ test("a contact customer without a phone leaves the buyer data empty", async () 
   const f = await fixture();
   try {
     await giveContactCustomer(f, { name: "Carla Ríos", phone: null });
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [order] = await chatOrders(f);
     expect(order?.buyer).toMatchObject({ contactId: f.contactId, name: null, phone: null });
   } finally { await f.cleanup(); }
@@ -252,9 +253,9 @@ test("a contact customer without a phone leaves the buyer data empty", async () 
 test("a second photo adds to the open order and the same variant increments its quantity", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-    expect(await apply(f, await message(f, { codes: [f.variantIds[1]!] }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: false } });
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
+    expect(await apply(f, await message(f, { shows: f.variantIds[1]! }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: false } });
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const all = await chatOrders(f);
     expect(all).toHaveLength(1);
     expect(quantities(all[0]!)).toEqual({ [f.variantIds[0]!]: 2, [f.variantIds[1]!]: 1 });
@@ -279,7 +280,7 @@ test("a greeting creates no customer, no order and no order message but records 
 test("concurrent messages of one chat without an order create a single order and customer", async () => {
   const f = await fixture();
   try {
-    const [a, b] = [await message(f, { codes: [f.variantIds[0]!] }), await message(f, { codes: [f.variantIds[1]!] })];
+    const [a, b] = [await message(f, { shows: f.variantIds[0]! }), await message(f, { shows: f.variantIds[1]! })];
     const results = await Promise.all([apply(f, a), apply(f, b)]);
     expect(results.every((result) => result.success)).toBe(true);
     const all = await chatOrders(f);
@@ -292,10 +293,10 @@ test("concurrent messages of one chat without an order create a single order and
 test("applying the same message twice, in sequence or concurrently, changes the order once and records one outcome row", async () => {
   const f = await fixture();
   try {
-    const sequential = await message(f, { codes: [f.variantIds[0]!] });
+    const sequential = await message(f, { shows: f.variantIds[0]! });
     expect(kind(await apply(f, sequential))).toBe("applied");
     expect(kind(await apply(f, sequential))).toBe("already_processed");
-    const concurrent = await message(f, { codes: [f.variantIds[1]!] });
+    const concurrent = await message(f, { shows: f.variantIds[1]! });
     const results = await Promise.all([apply(f, concurrent), apply(f, concurrent)]);
     expect(results.map(kind).sort()).toEqual(["already_processed", "applied"]);
     const all = await chatOrders(f);
@@ -337,9 +338,9 @@ async function concurrentWithLockHolder(f: Fixture, orderId: string, messageId: 
 test("a payment concurrent with a photo never adds items to a paid order", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [first] = await chatOrders(f);
-    const result = await concurrentWithLockHolder(f, first!.id, await message(f, { codes: [f.variantIds[1]!] }), () => prisma.payment.create({ data: { id: randomUUID(), orderId: first!.id,
+    const result = await concurrentWithLockHolder(f, first!.id, await message(f, { shows: f.variantIds[1]! }), () => prisma.payment.create({ data: { id: randomUUID(), orderId: first!.id,
       status: "confirmed", amount: new Prisma.Decimal("10"), currency: "PEN", method: "digital_wallet",
       data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } } }));
     expect(result).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true, outcomes: [{ kind: "new_order_after_closed" }, { kind: "added" }], noticeDue: true } });
@@ -352,9 +353,9 @@ test("a payment concurrent with a photo never adds items to a paid order", async
 test("a cancellation concurrent with a photo puts the items in a new order without a notice", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [first] = await chatOrders(f);
-    const result = await concurrentWithLockHolder(f, first!.id, await message(f, { codes: [f.variantIds[1]!] }), () => prisma.order.update({ where: { id: first!.id }, data: { cancelled: true, cancelledAt: new Date() } }));
+    const result = await concurrentWithLockHolder(f, first!.id, await message(f, { shows: f.variantIds[1]! }), () => prisma.order.update({ where: { id: first!.id }, data: { cancelled: true, cancelledAt: new Date() } }));
     expect(result).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true, noticeDue: false } });
     const all = await chatOrders(f);
     expect(all[0]).toMatchObject({ cancelled: true });
@@ -368,7 +369,7 @@ test("a seller removed from the company fails with SELLER_UNAVAILABLE and writes
   try {
     const removed = randomUUID();
     await systemPrisma.user.create({ data: { id: removed, name: "Gone", email: `${removed}@example.test`, companyId: f.companyId, companyRole: "admin" } });
-    const messageId = await message(f, { codes: [f.variantIds[0]!] }, { uploader: removed });
+    const messageId = await message(f, { shows: f.variantIds[0]! }, { uploader: removed });
     await systemPrisma.user.delete({ where: { id: removed } });
     expect(await apply(f, messageId)).toMatchObject({ success: false, error: { code: "SELLER_UNAVAILABLE" } });
     expect(await chatOrders(f)).toHaveLength(0);
@@ -382,7 +383,7 @@ test("a seller removed from the company fails with SELLER_UNAVAILABLE and writes
 test("a failure inside the transaction rolls back customer, order, items and message", async () => {
   const f = await fixture();
   try {
-    const result = await apply(f, await message(f, { codes: [f.variantIds[0]!, f.variantIds[1]!] }), {
+    const result = await apply(f, await message(f, { shows: f.variantIds[0]! }), {
       recordOutcome: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "boom" }) });
     expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     expect(await inTenant(f, () => prisma.order.count())).toBe(0);
@@ -392,13 +393,44 @@ test("a failure inside the transaction rolls back customer, order, items and mes
   } finally { await f.cleanup(); }
 });
 
-test("a photo of a QR keeps the combination of the order item in option order after reading it back", async () => {
+/** A visual search whose only candidate, and choice, is the product. */
+function visualMatching(productId: ProductId): VisualSearch {
+  const call = (step: "locate" | "choose") => ({ step, model: "test", usage: { inputTokens: 1, outputTokens: 1 }, costUsd: 0, durationMs: 1, attempts: 1 }) as never;
+  const imageId = randomUUID() as ImageId;
+  const image = { bytes: new Uint8Array([1]), contentType: "image/jpeg" };
+  return {
+    model: "openai/test" as never, companyId: () => "company", imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8 as never, contextMessages: 6, contextChars: 300,
+    hasIndexedProducts: async () => ok(true), cropPostPhoto: async () => null, cropImage: async () => ok(image), brightenDimPhoto: async () => null,
+    locateProduct: async () => ok({ location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, notes: { seen: "Polo", askedValues: [], otherMatter: false }, call: call("locate") }),
+    embedImage: async () => ok([0.1] as never), findMentionCandidates: async () => ok({ durationMs: 0, timedOut: false, mentions: [] }),
+    findNearestProductImages: async () => ok([{ productId, imageId, position: 0, distance: 0.1 }]),
+    findFirstPhotos: async () => ok(new Map([[productId, imageId]])), readImage: async () => ok(image),
+    chooseProduct: async () => ok({ choice: { kind: "product", productId, confidence: 0.95 as never }, sameModels: [], call: call("choose") }),
+  };
+}
+
+test("a photo of an old label of a product with sizes leaves the size pending", async () => {
+  const f = await fixture();
+  try {
+    const [mBlack, lBlack] = [randomUUID(), randomUUID()];
+    const polo = await inTenant(f, () => seedProduct({ name: "Polo básico", variants: [{ id: mBlack, attributes: { Talla: "M", Color: "Negro" }, salePrice: 30 }, { id: lBlack, attributes: { Talla: "L", Color: "Negro" }, salePrice: 30 }] }));
+    // The label's QR holds the id of M / Negro: it must not choose the variant.
+    const result = await apply(f, await message(f, { codes: [mBlack] }), { identifyProductsInImage: (input) => identifyProductsInImage(input, {
+      readQrCodes: async () => ok([mBlack]), visual: visualMatching(polo.productId as ProductId) }) });
+    expect(result).toMatchObject({ success: true, data: { kind: "applied" } });
+    expect(await chatOrders(f)).toEqual([]);
+    const stored = await inTenant(f, () => prisma.chatPendings.findUniqueOrThrow({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } } }));
+    expect(stored.pendings).toMatchObject([{ subject: { productId: polo.productId } }]);
+  } finally { await f.cleanup(); }
+});
+
+test("a product photo keeps the combination of the order item in option order after reading it back", async () => {
   const f = await fixture();
   try {
     // Talla is saved before Color: stored as jsonb the keys would come back alphabetically, as Color first.
     const variantId = randomUUID();
     await inTenant(f, () => seedProduct({ name: "Polo", variants: [{ id: variantId, qrCode: variantId, attributes: { Talla: "M", Color: "Negro" }, salePrice: 45 }] }));
-    expect(await apply(f, await message(f, { codes: [variantId] }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
+    expect(await apply(f, await message(f, { shows: variantId }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
     const [order] = await chatOrders(f);
     const [stored] = await inTenant(f, () => prisma.$queryRaw<{ attributes: string }[]>`SELECT "variantAttributes"::text AS attributes FROM "OrderItem" WHERE "orderId" = ${order!.id}::uuid`);
     expect(Object.entries(JSON.parse(stored!.attributes))).toEqual([["Talla", "M"], ["Color", "Negro"]]);
@@ -407,23 +439,10 @@ test("a photo of a QR keeps the combination of the order item in option order af
   } finally { await f.cleanup(); }
 });
 
-test("a photo of the QR of an inactive variant adds no item", async () => {
+test("a variant deleted between the reading and the item insert fails as a retryable persistence error and writes nothing", async () => {
   const f = await fixture();
   try {
-    await inTenant(f, () => prisma.productVariant.update({ where: { id: f.variantIds[1]! }, data: { status: "inactive" } }));
-    expect(await apply(f, await message(f, { codes: [f.variantIds[1]!] }))).toMatchObject({ success: true });
-    expect(await inTenant(f, () => prisma.orderItem.count())).toBe(0);
-    // The active variant of the same product is still added by its own label.
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-    const [order] = await chatOrders(f);
-    expect(quantities(order!)).toEqual({ [f.variantIds[0]!]: 1 });
-  } finally { await f.cleanup(); }
-});
-
-test("a variant deleted between the scan and the item insert fails as a retryable persistence error and writes nothing", async () => {
-  const f = await fixture();
-  try {
-    const result = await apply(f, await message(f, { codes: [f.variantIds[1]!] }), { saveNewOrder: async (order, source) => {
+    const result = await apply(f, await message(f, { shows: f.variantIds[1]! }), { saveNewOrder: async (order, source) => {
       await prisma.warehouseStock.deleteMany({ where: { variantId: f.variantIds[1]! } });
       await prisma.productVariant.delete({ where: { id: f.variantIds[1]! } });
       return savePendingOrder(order, source);
@@ -487,7 +506,7 @@ async function say(f: Fixture, text: string, reader: Reader, over: Partial<Apply
   if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
   return { messageId, applied: result.data };
 }
-/** A photo identified as the product (visual match) without a QR label. */
+/** A photo identified as the product (visual match), read with all its variants. */
 async function showProduct(f: Fixture, productId: string, reader: Reader = noIntent, caption: string | null = null) {
   const messageId = await message(f, { codes: [] });
   if (caption) await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { caption } }));
@@ -542,7 +561,7 @@ test("a pending of an order closed by a reported payment ends and never reaches 
   try {
     const catalog = await seedCatalog(f);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [order] = await chatOrders(f);
     setNow("2026-10-01T10:05:00Z");
     await showProduct(f, catalog.polo.productId);
@@ -564,7 +583,7 @@ test("a pending voided out of its order never reaches the order that reopens, ev
   try {
     const catalog = await seedCatalog(f);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [order] = await chatOrders(f);
     setNow("2026-10-01T10:05:00Z");
     await showProduct(f, catalog.polo.productId);
@@ -619,7 +638,7 @@ test("a pending without order expires after eight days and a partial completion 
 /** An order paid by `parts` confirmed payments on day 1, with a polo pending drafted on day 2. */
 async function paidOrderWithPolo(f: Fixture, catalog: Catalog, parts: number) {
   setNow("2026-10-01T10:00:00Z");
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
   const [order] = await chatOrders(f);
   const payments: string[] = [];
   for (let part = 0; part < parts; part += 1) payments.push(await addPayment(f, order!.id, "confirmed", `2026-10-01T11:0${part}:00.000Z`));
@@ -681,11 +700,11 @@ test("two orderless pendings follow the two different orders reopened after each
     const catalog = await seedCatalog(f);
     const withPolo = mentionsOf(catalog.polo.productId);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [first] = await chatOrders(f);
     const paidFirst = await addPayment(f, first!.id, "confirmed", "2026-10-01T10:30:00.000Z");
     setNow("2026-10-01T11:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[1]! }));
     const [, second] = await chatOrders(f);
     const paidSecond = await addPayment(f, second!.id, "confirmed", "2026-10-01T11:30:00.000Z");
     setNow("2026-10-02T10:00:00Z");
@@ -728,7 +747,7 @@ test("ready with a pending, then completion sends ready", async () => {
   try {
     const catalog = await seedCatalog(f);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
     await showProduct(f, catalog.polo.productId);
     setNow("2026-10-01T10:10:00Z");
@@ -814,7 +833,7 @@ const undo = (f: Fixture, orderId: string, messageId: string) => inTenant(f, () 
 test("the message transaction writes order lines, pendings, outcome, order message and changes together or not at all", async () => {
   const f = await fixture();
   try {
-    const failing = await message(f, { codes: [f.variantIds[0]!] });
+    const failing = await message(f, { shows: f.variantIds[0]! });
     const rolledBack = await apply(f, failing, { saveMessageChanges: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
     expect(rolledBack.success).toBe(false);
     expect(await chatOrders(f)).toHaveLength(0);
@@ -832,7 +851,7 @@ test("the message transaction writes order lines, pendings, outcome, order messa
 test("change rows of one company are invisible to another company", async () => {
   const [a, b] = [await fixture(), await fixture()];
   try {
-    await apply(a, await message(a, { codes: [a.variantIds[0]!] }));
+    await apply(a, await message(a, { shows: a.variantIds[0]! }));
     expect(await changesOf(a)).toHaveLength(1);
     expect(await changesOf(b)).toHaveLength(0);
   } finally { await a.cleanup(); await b.cleanup(); }
@@ -841,8 +860,8 @@ test("change rows of one company are invisible to another company", async () => 
 test("undo restores lines and the touched pendings and records the undone verdict in one transaction", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-    const second = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
+    const second = await message(f, { shows: f.variantIds[1]! });
     await apply(f, second);
     const [order] = await chatOrders(f);
     expect(Object.keys(quantities(order!))).toHaveLength(2);
@@ -873,11 +892,11 @@ async function waitForOrderLockWaiters(f: Fixture, count: number) {
 test("a message waiting on the order lock applies after an undo and reads the undone order", () => withOrderTableGate("shared", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-    const second = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
+    const second = await message(f, { shows: f.variantIds[1]! });
     await apply(f, second);
     const [order] = await chatOrders(f);
-    const third = await message(f, { codes: [f.variantIds[1]!] });
+    const third = await message(f, { shows: f.variantIds[1]! });
 
     // A holder keeps the order lock so that the undo, then the message, are both seen waiting and queue in that order.
     let release!: () => void;
@@ -909,7 +928,7 @@ test("undo restores the pending a message completed, with its earlier last chang
   try {
     const catalog = await seedCatalog(f);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
     await showProduct(f, catalog.polo.productId);
     const pendingBefore = (await storedPendings(f))!.pendings;
@@ -932,10 +951,10 @@ test("undo restores the pending a message completed, with its earlier last chang
 test("an earlier undo is refused while a later message holds the line and is available again once that message is undone", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-    const earlier = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
+    const earlier = await message(f, { shows: f.variantIds[1]! });
     await apply(f, earlier);
-    const later = await message(f, { codes: [f.variantIds[1]!] });
+    const later = await message(f, { shows: f.variantIds[1]! });
     await apply(f, later);
     const [order] = await chatOrders(f);
     expect(quantities(order!)[f.variantIds[1]!]).toBe(2);
@@ -950,8 +969,8 @@ test("an earlier undo is refused while a later message holds the line and is ava
 test("an edit sets the verdict of the edited items' changes, clears their marks and records sellerActedAt", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-    await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
+    await apply(f, await message(f, { shows: f.variantIds[1]! }));
     const [order] = await chatOrders(f);
     const loaded = await inTenant(f, () => orders.getAggregate(order!.id as OrderId, access(f)));
     if (!loaded.success) throw new Error(loaded.error.message);
@@ -972,22 +991,11 @@ const outcomesOf = (messageId: string, f: Fixture) => inTenant(f, () => prisma.c
 const unoMas: Reader = (text) => ({ intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: "change_quantity", quote: quote(text) }], language: "es", addresses: [] },
   extraction: [{ request: "R1" as RequestRef, kind: "change_quantity", target: { kind: "context", basis: "only_item", ref: "I1" as never }, values: [], quantity: { value: 1, mode: "add", quote: quote(text) }, price: null, changeVerb: null }] });
 
-test("a photo of a hidden product's QR label gives the hidden notice and adds nothing", async () => {
-  const f = await fixture();
-  try {
-    await hideProduct(f, f.productId);
-    const messageId = await message(f, { codes: [f.variantIds[0]!] });
-    expect(await apply(f, messageId)).toMatchObject({ success: true, data: { kind: "applied", noticeDue: true } });
-    expect(await outcomesOf(messageId, f)).toEqual([{ kind: "product_not_available", productId: f.productId, reason: "hidden" }]);
-    expect(await inTenant(f, () => prisma.orderItem.count())).toBe(0);
-  } finally { await f.cleanup(); }
-});
-
 test("a chat message changes the items of an order with a live sale document once its payment was voided: the sale document does not close the order", async () => {
   const f = await fixture();
   try {
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [order] = await chatOrders(f);
     const paymentId = await addPayment(f, order!.id, "confirmed", "2026-10-01T10:10:00.000Z");
     await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } } }));
@@ -1005,7 +1013,7 @@ test("a chat message changes the items of an order with a live sale document onc
 test("a buyer cannot raise a hidden item by message", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     await hideProduct(f, f.productId);
     const done = await say(f, "uno más", unoMas);
     expect(outcomeKindsOf(done)).toEqual(["product_not_available"]);
@@ -1177,9 +1185,9 @@ test("an edit that adds one product after an undo fills the right product of the
   try {
     const modelo015 = await inTenant(f, () => seedProduct({ name: "Modelo 015", variants: [{ salePrice: 25 }] }));
     const modelo022 = await inTenant(f, () => seedProduct({ name: "Modelo 022", variants: [{ salePrice: 30 }] }));
-    // The QR message opens the order, so it keeps a line after the screenshot's message is undone.
+    // The first photo's message opens the order, so it keeps a line after the screenshot's message is undone.
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
     const photoId = await message(f, { codes: [] });
     const reading = { location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, candidates: [], choice: { kind: "product", productId: modelo015.productId, confidence: 0.9 }, calls: [], durationMs: 20 } as never;
@@ -1251,7 +1259,7 @@ test("undoing a message that won a free delivery leaves the charge, the total an
   const f = await fixture();
   try {
     const pen = (amount: number) => ({ amount, currency: "PEN" as const });
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const [{ id: orderId }] = await chatOrders(f) as [Awaited<ReturnType<typeof chatOrders>>[number]];
     const read = async () => {
       const found = await inTenant(f, () => findOrderAggregate(orderId as OrderId, f.companyId as CompanyId));
@@ -1268,7 +1276,7 @@ test("undoing a message that won a free delivery leaves the charge, the total an
     const before = await read();
     await inTenant(f, () => prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Desde 25", minimum: 25, currency: "PEN", allZones: true, startsOn: new Date("2020-01-01"), createdAt: new Date() } }));
 
-    const added = await message(f, { codes: [f.variantIds[1]!] });
+    const added = await message(f, { shows: f.variantIds[1]! });
     await apply(f, added);
     expect(await read()).toMatchObject({ deliveryCharge: pen(0), total: pen(30), discounts: { freeDelivery: { name: "Desde 25" } } });
 
@@ -1323,7 +1331,7 @@ test("an unrecognized pending leaves the pendings row, the outcomes and the orde
   try {
     const catalog = await seedCatalog(f);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
     await showProduct(f, catalog.polo.productId);
     setNow("2026-10-01T10:10:00Z");
@@ -1343,7 +1351,7 @@ test("an unrecognized pending leaves the pendings row, the outcomes and the orde
     };
     await check();
     setNow("2026-10-01T10:15:00Z");
-    expect((await apply(f, await message(f, { codes: [f.variantIds[1]!] })))).toMatchObject({ success: true, data: { kind: "applied" } });
+    expect((await apply(f, await message(f, { shows: f.variantIds[1]! })))).toMatchObject({ success: true, data: { kind: "applied" } });
     await check();
     expect(await unrecognizedRows(f)).toHaveLength(1);
   } finally { await f.cleanup(); }
@@ -1355,7 +1363,7 @@ test("an answered product is kept while its life lasts and deleted after it ends
     const catalog = await seedCatalog(f);
     const addGorra = () => say(f, "gorra negra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
     await unrecognizedPhoto(f);
     const [asked] = await unrecognizedRows(f);
@@ -1385,7 +1393,7 @@ test("an answered product does not count, is not shown and is not replaced again
   try {
     const catalog = await seedCatalog(f);
     setNow("2026-10-01T10:00:00Z");
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
     const photo = await unrecognizedPhoto(f);
     const [row] = await unrecognizedRows(f);
@@ -1459,7 +1467,7 @@ const orderOf = async (f: Fixture) => (await chatOrders(f))[0]!;
 async function capAndPendingPolo(f: Fixture) {
   const catalog = await seedCatalog(f);
   const cap = f.variantIds[0]!;
-  const added = await message(f, { codes: [cap] });
+  const added = await message(f, { shows: cap });
   await apply(f, added);
   const shown = await showProduct(f, catalog.polo.productId);
   return { catalog, cap, added, shown: shown.messageId, polo: variantOf(catalog.polo, "M", "Negro") };
@@ -1636,12 +1644,12 @@ test("a variant a message added meanwhile is refused once and accepted after it 
   const f = await fixture();
   try {
     const cap = f.variantIds[1]!;
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const unknown = await message(f, { text: "esa" });
     await leaveUnknown(f, unknown, "text", (await orderOf(f)).id);
     const before = await currentOf(f, unknown);
     expect(before).toMatchObject({ kind: "unrecognized", options: [], question: { kind: "text_product_name" } });
-    await apply(f, await message(f, { codes: [cap] }));
+    await apply(f, await message(f, { shows: cap }));
     expect(await choose(f, before, { variantId: cap })).toMatchObject({ success: false, error: { code: "PENDING_CHANGED" } });
     expect(await choose(f, await currentOf(f, unknown), { variantId: cap })).toMatchObject({ success: true });
     expect(quantities(await orderOf(f))).toMatchObject({ [cap]: 2 });
@@ -1726,7 +1734,7 @@ test("undo is refused for the only product of the order and after a later change
     await leaveUnknown(f, unknown, "text", (await orderOf(f)).id);
     const later = randomUUID();
     await choose(f, await currentOf(f, unknown), { variantId: f.variantIds[0]! }, { resolutionId: later });
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     expect(await undoChoice(f, later)).toMatchObject({ success: false, error: { code: "UNDO_REFUSED", reason: "later_change" } });
   } finally { await f.cleanup(); }
 });
@@ -1913,7 +1921,7 @@ test("undoing a message does not return a product whose life ended", async () =>
 /** An order with another product, an asked photo and «gorra negra», which took its place. */
 async function replacedUnknown(f: Fixture) {
   const catalog = await seedCatalog(f);
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
   await unrecognizedPhoto(f);
   const [asked] = await unrecognizedRows(f);
   await inTenant(f, () => prisma.unrecognizedPending.updateMany({ where: { id: asked!.id }, data: { askId: randomUUID(), askedAt: new Date(Date.now() - 60_000) } }));
@@ -2031,21 +2039,6 @@ test("the same photo processed twice stores one search and changes the order onc
   } finally { await f.cleanup(); }
 });
 
-test("two companies with the same photo find only their own products", async () => {
-  const companies = [await fixture(), await fixture()] as const;
-  try {
-    const codes = companies.map((f) => f.variantIds[0]!);
-    for (const f of companies) {
-      const messageId = await message(f, { codes });
-      expect(kind(await apply(f, messageId))).toBe("applied");
-      expect((await chatOrders(f)).map(quantities)).toEqual([{ [f.variantIds[0]!]: 1 }]);
-      const stored = await storedSearches(f);
-      expect(stored).toHaveLength(1);
-      expect((stored[0]!.products as { productId: string }[]).map(({ productId }) => productId)).toEqual([f.productId]);
-    }
-  } finally { for (const f of companies) await f.cleanup(); }
-});
-
 test("a photo message stores its order change and its photo search in one transaction", async () => {
   const f = await fixture();
   try {
@@ -2116,12 +2109,12 @@ test("the seller chooses the only product of a pending and it is added with the 
 
 // ---- a refused value: photos and texts over the stored pendings ----
 
-/** Two polos of one model with a QR per variant (Polo B sells no black L), and an unrelated cap. */
+/** Two polos of one model (Polo B sells no black L), and an unrelated cap. */
 async function seedTwins(f: Fixture) {
   const twin = async (name: string, rows: readonly (readonly [string, string])[]) => {
-    const variants = rows.map(([Talla, Color]) => ({ id: randomUUID(), attributes: { Talla, Color }, salePrice: 40, qrCode: randomUUID() }));
+    const variants = rows.map(([Talla, Color]) => ({ id: randomUUID(), attributes: { Talla, Color }, salePrice: 40 }));
     const seeded = await inTenant(f, () => seedProduct({ name, variants }));
-    return { productId: seeded.productId as string, qr: (key: string) => variants.find(({ attributes }) => `${attributes.Talla}/${attributes.Color}` === key)!.qrCode };
+    return { productId: seeded.productId as string, whiteM: variants.find(({ attributes }) => attributes.Talla === "M" && attributes.Color === "Blanco")!.id };
   };
   const a = await twin("Polo A", [["M", "Negro"], ["M", "Blanco"], ["L", "Negro"], ["L", "Blanco"]]);
   const b = await twin("Polo B", [["M", "Negro"], ["M", "Blanco"], ["L", "Blanco"]]);
@@ -2148,36 +2141,23 @@ async function holding(f: Fixture, twins: Twins, pendings: readonly (Held & Read
   await inTenant(f, () => prisma.chatPendings.update({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } }, data: { pendings: rows as unknown as Prisma.InputJsonArray } }));
 }
 
-/** Resolves the caption's words the way the model would: a product named, else the only one shown, else between the two. */
-const captionReader = (twins: Twins, shows: "one" | "several", words: readonly string[], namesA = false): Reader => (text) => {
+/** A caption of a photo of Polo B that says `words`. */
+const captionReader = (twins: Twins, words: readonly string[]): Reader => (text) => {
   const mapped = words.map((word) => ({ attribute: word === "L" || word === "M" ? "Talla" : "Color", value: word === "negro" ? "Negro" : word, quote: quote(word) }));
-  const chosenId = namesA ? twins.a.productId : shows === "one" ? twins.b.productId : null;
   return { intent: requests("add", text),
-    extraction: [{ request: "R1" as RequestRef, kind: "add", target: namesA ? { kind: "named", words: quote("polo a") } : { kind: "photo_same_message" },
+    extraction: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "photo_same_message" },
       values: words.map((word) => ({ attributeWords: null, valueWords: quote(word) })), quantity: null, price: null, changeVerb: null }],
-    resolutions: [(chosenId ? { request: "R1", kind: "chosen", productId: chosenId, values: mapped }
-      : { request: "R1", kind: "between", productIds: [twins.a.productId, twins.b.productId] }) as unknown as ProductResolution] };
+    resolutions: [{ request: "R1", kind: "chosen", productId: twins.b.productId, values: mapped } as unknown as ProductResolution] };
 };
-
-/** A photo through the whole use case: of Polo B by its look, or of the QR labels of both polos, with or without a caption. */
-async function sendPhoto(f: Fixture, twins: Twins, shows: "one" | "several", caption: string | null, reader: Reader = noIntent) {
-  if (shows === "one") return showProduct(f, twins.b.productId, reader, caption);
-  const messageId = await message(f, { codes: [twins.a.qr("M/Blanco"), twins.b.qr("M/Blanco")] });
-  if (caption) await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { caption } }));
-  const result = await apply(f, messageId, asReader(reader));
-  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
-  return { messageId, applied: result.data };
-}
 
 const linesOf = async (f: Fixture) => (await chatOrders(f)).flatMap((order) => order.items.map((item) => ({
   name: item.productName, values: item.variantAttributes as Record<string, string>, quantity: Number(item.quantity) })));
 
 const refusals = [[null], ["Color"], ["Color", "Talla"]] as const;
 const captions = { none: null, sold: ["negro"], unsold: ["negro", "L"] } as const;
-const rows = (["choice", "narrowed"] as const).flatMap((subject) => (subject === "choice" ? ["one", "several"] as const : ["one"] as const).flatMap((shows) =>
-  (["none", "sold", "unsold"] as const).flatMap((caption) => [1, 2].flatMap((count) => refusals.map((refused) => ({ subject, shows, caption, count, refused }))))));
+const rows = (["choice", "narrowed"] as const).flatMap((subject) => (["none", "sold", "unsold"] as const).flatMap((caption) => [1, 2].flatMap((count) => refusals.map((refused) => ({ subject, caption, count, refused })))));
 
-test.each(rows)("a $subject refused $refused, $count pending(s) of the product, a photo of $shows with caption $caption keeps every unit and nothing unchosen", async ({ subject, shows, caption, count, refused }) => {
+test.each(rows)("a $subject refused $refused, $count pending(s) of the product, a photo of it with caption $caption keeps every unit and nothing unchosen", async ({ subject, caption, count, refused }) => {
   const f = await fixture();
   try {
     const twins = await seedTwins(f);
@@ -2190,7 +2170,7 @@ test.each(rows)("a $subject refused $refused, $count pending(s) of the product, 
     const before = await storedOf(f);
     const words = captions[caption];
 
-    const done = await sendPhoto(f, twins, shows, words ? words.join(" en ") : null, words ? captionReader(twins, shows, words) : noIntent);
+    const done = await showProduct(f, twins.b.productId, words ? captionReader(twins, words) : noIntent, words ? words.join(" en ") : null);
 
     const after = await storedOf(f);
     const lines = await linesOf(f);
@@ -2200,18 +2180,12 @@ test.each(rows)("a $subject refused $refused, $count pending(s) of the product, 
     expect(after.find(({ subject: held }) => held.productId === twins.cap)).toEqual({ ...before.at(-1), order: expect.toSatisfy(() => true) });
     const said = words ? Object.fromEntries(words.map((word) => (word === "L" ? ["Talla", "L"] : ["Color", "Negro"]))) : {};
     for (const line of lines) {
-      expect(shows).toBe("one");
       expect(line.name).toBe("Polo B");
       for (const [name, value] of Object.entries({ ...known, ...said })) expect(line.values[name]).toBe(value);
     }
     // Whatever was known or said is kept on a pending or a line, or the seller is told.
     for (const [name, value] of Object.entries({ ...known, ...said })) {
       if (![...after.map((pending) => pending.known), ...lines.map((line) => line.values)].some((values) => values[name] === value)) expect(noticeDue(done)).toBe(true);
-    }
-    if (shows === "several") {
-      expect(lines).toEqual([]);
-      expect(after.filter((pending) => pending.subject.kind === "product")).toEqual(before.filter((pending) => pending.subject.kind === "product"));
-      expect(noticeDue(done)).toBe(true);
     }
   } finally { await f.cleanup(); }
 });
@@ -2226,7 +2200,7 @@ describe.each([null, "qué linda se ve"])("a photo without a readable request, c
         const known: Record<string, string> = refused[0] === null ? { Color: "Negro" } : {};
         await holding(f, twins, [{ subject: subject === "choice" ? choiceOf(twins) : variantPendingOf(twins.b.productId), known, quantity: 2, refusedOptions: refused, left: true }]);
 
-        const done = await sendPhoto(f, twins, "one", caption, noIntent);
+        const done = await showProduct(f, twins.b.productId, noIntent, caption);
 
         expect(done.applied.kind === "applied" && done.applied.trace.answer).toBe("fixed");
         if (refused[0] === null) {
@@ -2245,7 +2219,7 @@ describe.each([null, "qué linda se ve"])("a photo without a readable request, c
       const twins = await seedTwins(f);
       await holding(f, twins, [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, refusedOptions: ["Color"], left: true }]);
 
-      await sendPhoto(f, twins, "one", caption, noIntent);
+      await showProduct(f, twins.b.productId, noIntent, caption);
 
       expect(await linesOf(f)).toEqual([]);
       expect(await storedOf(f)).toMatchObject([{ known: { Talla: "M" }, refusedOptions: ["Color"] }]);
@@ -2260,7 +2234,7 @@ describe("a photo of one product of a refused choice with a caption", () => {
       const twins = await seedTwins(f);
       await holding(f, twins, [{ subject: choiceOf(twins), refusedOptions: [null], left: true }]);
 
-      const done = await sendPhoto(f, twins, "one", "negro en L", captionReader(twins, "one", ["negro", "L"]));
+      const done = await showProduct(f, twins.b.productId, captionReader(twins, ["negro", "L"]), "negro en L");
 
       expect(await linesOf(f)).toEqual([]);
       expect(await storedOf(f)).toMatchObject([{ subject: variantPendingOf(twins.b.productId), refusedOptions: [null] }]);
@@ -2281,38 +2255,6 @@ test("a photo of one product of a refused choice adds it when its option is spel
     expect(await linesOf(f)).toEqual([{ name: "Polo C", values: { color: "Negro" }, quantity: 1 }]);
     expect(outcomeKindsOf(done)).not.toContain("variant_not_available");
   } finally { await f.cleanup(); }
-});
-
-describe("a photo of several products of a refused choice", () => {
-  test.each([null, "negro"])("chooses nothing and tells the seller once, caption %s, with and without a known size", async (caption) => {
-    for (const known of [{}, { Talla: "M" }] as Record<string, string>[]) {
-      const f = await fixture();
-      try {
-        const twins = await seedTwins(f);
-        await holding(f, twins, [{ subject: choiceOf(twins), known, refusedOptions: ["Color"], left: true }]);
-        const before = await storedOf(f);
-
-        const done = await sendPhoto(f, twins, "several", caption, caption ? captionReader(twins, "several", ["negro"]) : noIntent);
-
-        expect(await linesOf(f)).toEqual([]);
-        expect(await storedOf(f)).toEqual(before);
-        expect(outcomeKindsOf(done).filter((kind) => kind === "variant_only")).toHaveLength(1);
-      } finally { await f.cleanup(); }
-    }
-  });
-
-  test("still chooses the one its caption names", async () => {
-    const f = await fixture();
-    try {
-      const twins = await seedTwins(f);
-      await holding(f, twins, [{ subject: choiceOf(twins), known: { Talla: "M" }, refusedOptions: ["Color"], left: true }]);
-
-      await sendPhoto(f, twins, "several", "polo a negro", captionReader(twins, "several", ["negro"], true));
-
-      expect(await linesOf(f)).toEqual([{ name: "Polo A", values: { Talla: "M", Color: "Negro" }, quantity: 1 }]);
-      expect(await storedOf(f)).toEqual([]);
-    } finally { await f.cleanup(); }
-  });
 });
 
 describe("a value refused by a text after a photo", () => {
@@ -2358,7 +2300,7 @@ describe("a value refused by a text after a photo", () => {
     const f = await fixture();
     try {
       const twins = await seedTwins(f);
-      await sendPhoto(f, twins, "several", null);
+      for (const variantId of [twins.a.whiteM, twins.b.whiteM]) await apply(f, await message(f, { shows: variantId }));
       await holding(f, twins, [{ subject: variantPendingOf(twins.b.productId), known: { Talla: "M" }, left: true }]);
       const before = await storedOf(f);
 

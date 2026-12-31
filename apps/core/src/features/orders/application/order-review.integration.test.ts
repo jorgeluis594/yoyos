@@ -23,7 +23,8 @@ import { hasOutgoingMessageBetween } from "@core/src/features/chats/composition"
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
-import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
+import { seedingPhoto } from "@core/tests/support/seeding-photo";
+import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
@@ -37,8 +38,7 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
-import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
-import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import type { ImageId } from "@core/src/features/products/domain/product";
 import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import { findVariantStock } from "@core/src/features/products";
@@ -77,11 +77,13 @@ async function fixture() {
   } };
 }
 
-/** An incoming photo whose fake QR content is given by `codes`, or a text. */
+/** An incoming photo whose fake QR content is given by `codes`, a product photo that adds the variant it `shows`, or a text. */
 const photos = new Map<string, readonly string[]>();
-async function message(f: Fixture, content: { codes: readonly string[] } | { text: string }, over: { uploader?: string } = {}) {
+const shownVariants = new Map<string, VariantId>();
+async function message(f: Fixture, content: { codes: readonly string[] } | { shows: string } | { text: string }, over: { uploader?: string } = {}) {
   const messageId = randomUUID() as ChatMessageId;
-  const imageId = "codes" in content ? randomUUID() : null;
+  const imageId = "text" in content ? null : randomUUID();
+  if ("shows" in content) shownVariants.set(messageId, content.shows as VariantId);
   if (imageId && "codes" in content) photos.set(imageId, content.codes);
   await withTenantIsolation(f.companyId, async () => {
     if (imageId) await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
@@ -127,14 +129,13 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveScreenshotCase: async () => ok(null),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
     identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
-      readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
-      findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
+      readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []), }),
     loadReadingContext: (loaded, target, pendings, photoMemory, closing, reply) => loadReadingContext(loaded, target, pendings, photoMemory, closing, reply),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
     findTagVocabulary: () => products.findTagVocabulary(),
     catalogSearchReadiness: async () => ok("no_searchable_photos"),
-    // These tests read only label photos, which call no stage.
+    // These tests add lines only through seeding photos, which call no stage.
     stages: null,
     readChatMessage: null,
     createDeadline: (_budget, _meta, jobSignal) => jobSignal,
@@ -166,7 +167,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
 }
 
 const apply = (f: Fixture, messageId: ChatMessageId, over?: Partial<ApplyChatMessageDependencies>) =>
-  withTenantIsolation(f.companyId, () => applyChatMessage({ companyId: f.companyId as CompanyId, messageId }, dependencies(f, over), new AbortController().signal));
+  withTenantIsolation(f.companyId, () => applyChatMessage({ companyId: f.companyId as CompanyId, messageId }, dependencies(f, { ...(shownVariants.has(messageId) ? seedingPhoto(shownVariants.get(messageId)!) : {}), ...over }), new AbortController().signal));
 const inTenant = <T,>(f: Fixture, work: () => Promise<T>) => withTenantIsolation(f.companyId, async () => await work()); // Prisma queries are lazy: await inside the tenant scope
 const chatOrders = (f: Fixture) => inTenant(f, () => prisma.order.findMany({ where: { chatId: f.chatId }, include: { items: true, buyer: true }, orderBy: { number: "asc" } }));
 const quantities = (order: { items: { variantId: string; quantity: bigint }[] }) => Object.fromEntries(order.items.map((item) => [item.variantId, Number(item.quantity)]));
@@ -187,8 +188,8 @@ const lastChange = async (f: Fixture) => (await changes(f)).at(-1)!;
 
 /** Order #1: variant 0 added by a sure message, variant 1 added by a doubtful one. */
 async function orderWithDoubtfulItem(f: Fixture) {
-  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
-  await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
+  await apply(f, await message(f, { shows: f.variantIds[1]! }));
   await markDoubtful(f, (await lastChange(f)).id);
   const [order] = await chatOrders(f);
   return order!;
@@ -216,7 +217,7 @@ test("confirming a review answers REVIEW_OUTDATED and writes nothing when a mess
   try {
     const order = await orderWithDoubtfulItem(f);
     const review = await load(f, order.id);
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     await markDoubtful(f, (await lastChange(f)).id);
     expect(await confirm(f, review, order.id)).toMatchObject({ success: false, error: { code: "REVIEW_OUTDATED", affectedItemIds: [itemOf(order, f.variantIds[0]!).id] } });
     expect(await inTenant(f, () => prisma.orderReview.count())).toBe(0);
@@ -242,7 +243,7 @@ test("confirming a review succeeds when a sure message changed another item mean
   try {
     const order = await orderWithDoubtfulItem(f);
     const review = await load(f, order.id);
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const answer = await confirm(f, review, order.id, { corrections: [{ itemId: itemOf(order, f.variantIds[1]!).id as OrderItemId, quantity: 0 }] });
     expect(answer).toMatchObject({ success: true, data: { changedMeanwhile: [{ kind: "quantity_changed" }] } });
     const stored = await inTenant(f, () => prisma.orderReview.findFirstOrThrow());
@@ -257,7 +258,7 @@ test("a second review succeeds after a first review confirmed earlier changes of
   try {
     const order = await orderWithDoubtfulItem(f);
     expect(await confirm(f, await load(f, order.id), order.id)).toMatchObject({ success: true });
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     const second = await load(f, order.id);
     expect(second.loaded.changeIds).toHaveLength(1);
     expect(await confirm(f, second, order.id)).toMatchObject({ success: true });
@@ -295,9 +296,9 @@ test("confirming a review with corrections on a shipped order answers DELIVERY_L
 test("an earlier doubtful change asks for review again after the message that superseded it is undone", async () => {
   const f = await fixture();
   try {
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     await markDoubtful(f, (await lastChange(f)).id);
-    const second = await message(f, { codes: [f.variantIds[0]!] });
+    const second = await message(f, { shows: f.variantIds[0]! });
     await apply(f, second);
     const [order] = await chatOrders(f);
     expect((await load(f, order!.id)).status.doubtfulCount).toBe(0);
@@ -445,7 +446,7 @@ test("the order list marks «Por revisar» only on active WhatsApp orders with s
     expect(await list()).toEqual([[order.id, true]]);
     expect(await confirm(f, await load(f, order.id), order.id)).toMatchObject({ success: true });
     expect(await list()).toEqual([[order.id, false]]);
-    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
     expect(await list()).toEqual([[order.id, true]]);
     await inTenant(f, () => orders.cancel(order.id as OrderId, access(f)));
     expect(await list()).toEqual([[order.id, false]]);

@@ -5,7 +5,7 @@ import type { ProductIdentification } from "@core/src/features/orders/domain/cha
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 
-/** A product a photo showed, with the variant its QR label selected (null for a visual match). */
+/** A product a photo showed, with the variant the photo shows (null for a visual match). */
 export type ShownProduct = Readonly<{ productId: ProductId; preselectedVariantId: VariantId | null; identification: ProductIdentification }>;
 
 export type ProductSelectionInput = Readonly<{

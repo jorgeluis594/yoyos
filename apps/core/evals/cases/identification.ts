@@ -8,18 +8,17 @@ import type { ProductKey } from "@core/evals/fixtures/catalog";
 
 /** CC0 fixtures that already live in the repository (images/README.md), run whatever the manifest holds. */
 const staticImageCases: readonly EvalCaseInput[] = [
-  { id: "img-url-qr", pass: "image", criterion: 2, kind: "payment-qr", input: { file: "src/features/products/infrastructure/qr-fixtures/non-uuid-qr.jpg" }, expected: [{ kind: "not_product" }] },
+  { id: "img-url-qr", pass: "image", criterion: 2, kind: "payment-qr", input: { file: "src/shared/images/infrastructure/qr-fixtures/non-uuid-qr.jpg" }, expected: [{ kind: "not_product" }] },
   { id: "img-neg-teapot", pass: "image", criterion: 5, kind: "not-in-catalog", input: { file: "src/features/products/infrastructure/product-matching/embedding-fixtures/product-a-front.jpg" },
     ambiguous: "A museum teapot is not sold here; whether the model calls it a product photo or not, nothing is added.",
     expected: [{ kind: "not_found" }, { kind: "not_product" }] },
 ];
 
-/** What the cascade must answer for each kind of manifest photo; a QR label is found by its code. */
+/** What the cascade must answer for each kind of manifest photo. */
 const expectationOf = (entry: ManifestEntry): ImageExpectation => entry.expected === "not_product" ? { kind: "not_product" }
   : entry.expected === "no_match" ? { kind: "not_found" }
     : entry.expected === "hand_off" ? { kind: "not_found" }
-    : entry.expected === "label" && entry.color !== null ? { kind: "found", product: entry.productKey!, color: entry.color }
-      : { kind: "found", product: entry.productKey! };
+    : { kind: "found", product: entry.productKey! };
 
 /** Payment screens, selfies, maps and documents are criterion 2; every photo of a product, sold or not, is criterion 5. */
 const criterionOf = (entry: ManifestEntry) => entry.expected === "not_product" ? 2 : 5;
@@ -30,12 +29,12 @@ const caseIdOf = (entry: ManifestEntry) => {
 };
 
 /**
- * Founder decision (2026-10-24): the Polo básico and the Polo premium are near-identical plain tees in photos. A buyer photo of either
+ * Founder decision (2026-10-24): the Polo básico and the Polo premium are near-identical plain tees in photos. A buyer or label photo of either
  * passes as the exact product or as not identified («Producto no reconocido»); only the other polo fails. Tagged `indistinguishable-pair`
  * and reported apart.
  */
 const indistinguishablePair: readonly ProductKey[] = ["polo-basico", "polo-premium"];
-const inPair = (entry: ManifestEntry) => entry.folder === "customer" && entry.productKey !== null && indistinguishablePair.includes(entry.productKey);
+const inPair = (entry: ManifestEntry) => (entry.folder === "customer" || entry.folder === "label") && entry.productKey !== null && indistinguishablePair.includes(entry.productKey);
 
 /**
  * Founder decision (2026-10-24): a worn photo in the product's second color (`color_variant_worn`) is a known limitation while the
@@ -51,7 +50,7 @@ const secondColor = (entry: ManifestEntry) => entry.scenario === "color_variant_
 export function imageCasesFrom(manifest: ImageManifest | null): readonly EvalCaseInput[] {
   if (!manifest) return staticImageCases;
   const queries = manifest.entries.filter(({ folder }) => folder !== "catalog" && folder !== "understanding");
-  const repeated = new Set(["match", "no_match", "not_product", "label"].map((expected) => queries.find((entry) => entry.expected === expected))
+  const repeated = new Set(["match", "no_match", "not_product"].map((expected) => queries.find((entry) => entry.expected === expected))
     .concat(queries.find(({ scenario }) => scenario === "worn")).filter(Boolean));
   const fromManifest = queries.map((entry): EvalCaseInput => ({
     id: caseIdOf(entry), pass: "image", criterion: criterionOf(entry), kind: entry.scenario,

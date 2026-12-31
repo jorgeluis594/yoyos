@@ -567,7 +567,7 @@ model Product {
   name                      String                      @db.VarChar(200)
   description               String?                     @db.VarChar(5000)
   currency                  String
-  qrCode                    String                      @unique
+  qrCode                    String                      @unique @default(dbgenerated("(gen_random_uuid())::text"))
   status                    String
   createdAt                 DateTime
   updatedAt                 DateTime
@@ -695,7 +695,7 @@ model ProductVariant {
   sku            String?                     @db.VarChar(100)
   salePrice      Decimal                     @db.Decimal(11, 2)
   purchasePrice  Decimal?                    @db.Decimal(11, 2)
-  qrCode         String                      @unique
+  qrCode         String                      @unique @default(dbgenerated("(gen_random_uuid())::text"))
   status         String
   stocks         WarehouseStock[]
   stockMovements StockMovement[]

@@ -80,7 +80,7 @@ Required data per method (missing optional data is omitted):
 | Courier and agency | Not applicable | Required |
 | Reference | Optional | Optional |
 
-- If the content does not fit after wrapping lines at word boundaries (a word longer than the line breaks by character, without hyphens) and shrinking the font to a legible minimum, the order is excluded with "content exceeds the label space"; information is never truncated. Lines break only at spaces, explicit line breaks in the address or reference are kept, and the printed characters are exactly the data's. Reason: words split at random («Lim / a») are misread by couriers. Product QR labels keep character wrapping.
+- If the content does not fit after wrapping lines at word boundaries (a word longer than the line breaks by character, without hyphens) and shrinking the font to a legible minimum, the order is excluded with "content exceeds the label space"; information is never truncated. Lines break only at spaces, explicit line breaks in the address or reference are kept, and the printed characters are exactly the data's. Reason: words split at random («Lim / a») are misread by couriers. Product labels keep character wrapping.
 - A pending order can complete its delivery data from its detail and become ready; after dispatch the destination stays locked.
 
 ## Selection and printing
@@ -157,7 +157,7 @@ This section is about the mobile app; the web panel prints the PDF through the b
 
 | Printer | Phone and connection | Prints |
 | --- | --- | --- |
-| Brother QL-810W | Android, Wi-Fi | Dispatch labels on 62 × 100 mm (DK-11202) and product QR labels on 62 × 29 mm (DK-1209) |
+| Brother QL-810W | Android, Wi-Fi | Dispatch labels on 62 × 100 mm (DK-11202) and product labels on 62 × 29 mm (DK-1209) |
 | Xprinter XP-420B and TPL TD402S | Android: classic Bluetooth or the home network (the printer on Wi-Fi or cable). iPhone: home network only | Dispatch labels on 100 × 150 mm |
 
 - The XP-420B and the TD402S behave the same, with no code per model. Reason: both speak TSPL. The app sends the label as one image and sends no darkness or speed, so the printer keeps its own settings.
@@ -202,7 +202,7 @@ Sees and changes the store's printer without printing: Configuración → «Impr
 
 ### Product labels
 
-A product label uses the store's printer when it can print product labels from this phone (the Brother on Android), and otherwise the Brother saved on the phone. Reason: a QR label must never change where everybody's order labels come out.
+A product label uses the store's printer when it can print product labels from this phone (the Brother on Android), and otherwise the Brother saved on the phone. Reason: a product label must never change where everybody's order labels come out.
 
 - The phone's printer is used without reading the store's for who cannot print order labels, and also when the person's branch is unanswered or missing; it never asks for the branch nor opens the setup dialog.
 - The product print sheet shows «Impresora de la tienda» with no control for the store's, and **Cambiar** or **Elegir impresora** for the phone's. That list has only Brothers and no typed address, and saves only on the phone; finding none, it says «No se encontró una Brother QL-810W. Revisa que esté encendida y en la misma red que este teléfono.» with **Buscar de nuevo**. On Android it also opens from a failed product label and, for who cannot print order labels, from the printer icon in Productos.
@@ -225,7 +225,7 @@ A product label uses the store's printer when it can print product labels from t
 
 ### Sending and batch
 
-- Only one print operation runs at a time across the app, QR included; another request fails as busy instead of queueing. The rest of the app stays usable.
+- Only one print operation runs at a time across the app, product labels included; another request fails as busy instead of queueing. The rest of the app stays usable.
 - There is no queue between phones: two may print on one printer at once and their labels interleave. A refused second connection sends nothing and opens the setup dialog. Reason: retrying is enough.
 - A batch sends labels one at a time and keeps the printer it started with. **Continuar** and **Reintentar** read the store's printer again, but not the orders or the sender.
 - A change of printer never repeats a sent label. Labels not sent are checked against the new paper: those that no longer fit are left out, and one left out before is printed if it now fits.
@@ -262,4 +262,4 @@ A printer that gives no sign makes the batch stop at every label until the selle
 
 ## Not supported
 
-Setting up the store's printer from the web panel, several printers per store, a store printer for product labels, printing once on another printer without changing the store's, removing the store's printer without choosing another, notifying other phones of a change, printing without connection to Yoyos, printing on the Brother from iPhone, Bluetooth printing from iPhone, product QR labels on the XP-420B or TD402S, receipts or tickets on label printers, other label sizes, configuring a printer's Wi-Fi from the app, direct printing from the web panel to a label printer (it prints the PDF through the browser), editing the sender in the mobile app, official courier waybills or courier integrations, automatic upload to a courier, courier upload files on mobile, a general report, filtering by courier or changing order state on export, batch status changes, products on the label and multiple packages per order.
+Setting up the store's printer from the web panel, several printers per store, a store printer for product labels, printing once on another printer without changing the store's, removing the store's printer without choosing another, notifying other phones of a change, printing without connection to Yoyos, printing on the Brother from iPhone, Bluetooth printing from iPhone, product labels on the XP-420B or TD402S, receipts or tickets on label printers, other label sizes, configuring a printer's Wi-Fi from the app, direct printing from the web panel to a label printer (it prints the PDF through the browser), editing the sender in the mobile app, official courier waybills or courier integrations, automatic upload to a courier, courier upload files on mobile, a general report, filtering by courier or changing order state on export, batch status changes, products on the label and multiple packages per order.

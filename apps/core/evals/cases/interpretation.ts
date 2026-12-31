@@ -288,8 +288,6 @@ export const interpretationCases: readonly EvalCaseInput[] = [
     // Relabeled by rule (docs/message-to-order.md, «Messages that count»): a caption without letters or digits is not read, so the photo
     // is a photo without caption: a pending without its variant. The paraphrases keep this expectation.
     expected: [{ outcomes: ["pending_created", "variant_missing"], notice: "variant_missing" }] },
-  { id: "int-photo-label-other-size", pass: "interpretation", criterion: 4, kind: "caption", input: { photo: { shows: "polo-basico", label: M_NEGRO }, caption: "en talla L" },
-    expected: [{ outcomes: ["added"], order: [after("polo-basico", L_NEGRO)] }] },
   { id: "int-photo-price-each", pass: "interpretation", criterion: 4, kind: "price", input: { photo: { shows: "polo-rayas" }, caption: "2 en M, a 35 cada uno" },
     expected: [{ outcomes: ["added"], order: [after("polo-rayas", { Talla: "M", Color: "Azul" }, 2, { amount: 35, units: 1 })] }] },
 

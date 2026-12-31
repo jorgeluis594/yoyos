@@ -18,7 +18,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { uploadImage, type UploadImageError, type UploadImageOptions } from "@mobile/shared/infrastructure/image-api";
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { CategoryId, ImageId, OptionId, OptionValueId, Product, ProductCategory, ProductId, ProductListCriteria, ProductPage, VariantId, VariantQrCode, VariantStockWhere } from "@mobile/features/products/domain/product";
+import type { CategoryId, ImageId, OptionId, OptionValueId, Product, ProductCategory, ProductId, ProductListCriteria, ProductPage, VariantId, VariantStockWhere } from "@mobile/features/products/domain/product";
 import type { GetProductError } from "@mobile/features/products/application/product-printing";
 
 export type ProductIssue = Readonly<{ field: string; reason: string; message?: string; scope?: string; index?: number; optionIndex?: number; optionId?: string; valueIndex?: number; valueId?: string; variantId?: string; maximum?: number; maxLength?: number; tierIndex?: number; minQuantity?: number; minimum?: number }>;
@@ -164,7 +164,6 @@ function productDetail(dto: ReturnType<typeof productDetailResponseSchema.parse>
     options: dto.product.options.map((option) => ({ id: option.id as OptionId, name: option.name, values: option.values.map((value) => ({ id: value.id as OptionValueId, name: value.name })) })),
     variants: dto.product.variants.map((variant) => ({
       id: variant.id as VariantId,
-      qrCode: variant.qrCode as VariantQrCode,
       combination: variant.combination.map((entry) => ({ optionId: entry.optionId as OptionId, valueId: entry.valueId as OptionValueId })),
       ...(variant.sku === null ? {} : { sku: variant.sku }),
       salePrice: variant.salePrice,

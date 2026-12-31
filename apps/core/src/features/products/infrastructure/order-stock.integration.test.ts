@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import { deductStockBulk, findOfferedVariants, findSellableVariantStock, findSellableVariants, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/tests/support/main-stock";
@@ -119,17 +118,14 @@ test("a hidden product's variants are sellable but not offered", async () => {
   });
 });
 
-test("the sale catalog search and the QR lookup still offer a hidden product", async () => {
+test("the sale catalog search still offers a hidden product", async () => {
   const companyId = randomUUID();
   const name = `Casaca ${companyId.slice(0, 8)}`;
   await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); });
   await withTenantIsolation(companyId, async () => {
-    const hidden = await seedProduct({ name, hidden: true, variants: [{ qrCode: randomUUID(), stock: 2 }] });
+    const hidden = await seedProduct({ name, hidden: true, variants: [{ stock: 2 }] });
     const found = await searchSaleCatalog(name);
     expect(found.success && found.data.map((item) => item.id)).toContain(hidden.productId);
-    const code = (await prisma.productVariant.findUniqueOrThrow({ where: { id: hidden.variantIds[0] } })).qrCode;
-    const byQr = await findSellableVariantsByQrCodes([code]);
-    expect(byQr.success && byQr.data.map((item) => item.variantId)).toEqual([hidden.variantIds[0]]);
   });
 });
 

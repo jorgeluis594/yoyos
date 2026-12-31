@@ -338,10 +338,23 @@ test("deleting without pending edits removes the row and pins Variante eliminada
   } finally { alert.mockRestore(); }
 });
 
+test("a new variant does not announce a QR", () => {
+  renderVariants(polo());
+  open("S / Negro");
+  expect(screen.queryByText(/QR/)).toBeNull();
+});
+
+test("the variant editor offers printing and shows no QR", () => {
+  renderSaved();
+  open("S / Negro");
+  expect(screen.getByRole("button", { name: "Imprimir etiqueta" })).toBeTruthy();
+  expect(screen.queryByText(/QR/)).toBeNull();
+  expect(screen.queryByRole("image", { name: /QR/ })).toBeNull();
+});
+
 test("a Nueva row applies its values to the draft without sending", () => {
   renderVariants(polo());
   open("S / Negro");
-  expect(screen.getByText("El QR se crea al guardar el producto.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Aplicar" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Quitar" })).toBeTruthy();
   typeStock("3");

@@ -111,7 +111,7 @@ test("a saved product asks which value its current variants receive for a new op
   fireEvent.changeText(screen.getByLabelText("Agregar otro valor"), "Corta");
   fireEvent.changeText(screen.getByLabelText("Agregar otro valor"), "Larga");
   expect(screen.getByText("Valor de Manga para las 6 variantes actuales")).toBeTruthy();
-  expect(screen.getByText("Conservan su QR, stock y pedidos. Solo se crean las combinaciones nuevas con «Larga».")).toBeTruthy();
+  expect(screen.getByText("Conservan su stock y pedidos. Solo se crean las combinaciones nuevas con «Larga».")).toBeTruthy();
 });
 
 test("adding a value to an option keeps the typed text in the same field", () => {
