@@ -5,19 +5,20 @@ import { createSqliteLinkStore } from "@mobile/features/whatsapp/infrastructure/
 import { createLocalSql } from "@mobile/features/whatsapp/infrastructure/local-sql";
 import { migrateWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
 import { openTestDatabase } from "@mobile/features/whatsapp/infrastructure/node-sqlite-database";
-import type { CompanyId, UserId, WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
+import type { CompanyId, LinkId, UserId, WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
 import type { InboxEntry } from "@mobile/modules/whatsapp/types";
 
 const account = "1@lid" as WhatsAppAccountId;
 const number = "+51987654321";
-const identity = { accountId: account, phoneNumber: number };
+const identity = { linkId: "link-1" as LinkId, accountId: account, phoneNumber: number };
 const session = { companyId: "c1" as CompanyId, userId: "u1" as UserId, generation: 1 };
 
 /** A real link store and reception over a fake phone: the inbox holds what WhatsApp left. */
 async function setup(options: Readonly<{ answer?: "free" | "connected_here" | "connected_elsewhere" | "failed"; officialAllowed?: boolean; checked?: boolean }> = {}) {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
-  const links = createSqliteLinkStore(createLocalSql(database), () => "link-1");
+  let ids = 0;
+  const links = createSqliteLinkStore(createLocalSql(database), () => `link-${++ids}`);
   const started = await links.start(session.companyId, session.userId, new Date(1));
   if (!started.success) throw new Error("link not started");
   if (options.checked) await links.markNumberChecked(started.data.id, new Date(2));
@@ -97,7 +98,7 @@ test("a failed check stops the link only with the feature on", async () => {
 
 test("a check without the phone number counts as failed", async () => {
   const phone = await setup();
-  await phone.check.run({ accountId: account, phoneNumber: null });
+  await phone.check.run({ ...identity, phoneNumber: null });
   expect(phone.api.reportLinkedNumber).not.toHaveBeenCalled();
   expect(phone.check.rejection()).toBe("not_checked");
 });
@@ -116,4 +117,19 @@ test("a checked link whose number got connected is read once more and then unlin
   expect(phone.calls).toEqual(["logout", "drain"]);
   expect(await phone.links.active()).toEqual({ success: true, data: null });
   expect(phone.check.rejection()).toBe("connected_here");
+});
+
+test("a connection queued before unlinking does not check the next link", async () => {
+  const phone = await setup();
+  let answer: () => void = () => undefined;
+  phone.api.reportLinkedNumber.mockImplementationOnce(() => new Promise((resolve) => { answer = () => resolve(ok("free")); }));
+  const first = phone.check.run(identity);
+  await phone.settle();
+  await phone.check.run(identity);
+  await phone.links.end(identity.linkId, new Date(5));
+  await phone.links.start(session.companyId, session.userId, new Date(6));
+  answer();
+  await first;
+  expect(phone.api.reportLinkedNumber).toHaveBeenCalledTimes(1);
+  expect(await phone.links.active()).toMatchObject({ data: { id: "link-2", phoneNumber: null, numberCheckedAt: null } });
 });

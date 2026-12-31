@@ -42,7 +42,9 @@ export function createLinkedNumberCheck(deps: CheckLinkedNumberDeps) {
     const session = deps.session();
     const active = await deps.links.active();
     if (!session || !active.success || !active.data || active.data.companyId !== session.companyId) return;
-    const linkId = active.data.id;
+    const { linkId } = identity;
+    // A connection queued before an unlink says nothing about the link that replaced it.
+    if (active.data.id !== linkId) return;
 
     let answer: LinkedNumberAnswer = "failed";
     if (identity.accountId !== null && identity.phoneNumber !== null) {

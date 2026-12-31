@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ConnectionState, WhatsAppError, WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
-import { parseAccountId, type WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
+import { parseAccountId, type LinkId, type WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
 import type { Clock, ConnectedIdentity, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
@@ -151,7 +151,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     publish({ connection: "disconnected", accountId: null, qr: null, notice: null, lastError: null });
   };
 
-  const listen = () => [
+  const listen = (linkId: LinkId) => [
     deps.whatsapp.addListener("inboxChanged", () => { requestDrain(); }),
     deps.whatsapp.addListener("qr", (qr) => { debug("qr", { expiresAt: qr.expiresAt }); publish({ qr }); }),
     deps.whatsapp.addListener("connectionChanged", ({ state, accountId, phoneNumber }) => {
@@ -161,7 +161,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
       publish(state === "connected" ? { connection: state, accountId: connected, qr: null, lastError: null } : { connection: state, accountId: null });
       if (state === "connected") {
         deps.sync.wake(); // the photos waiting for the connection
-        deps.checkNumber?.({ accountId: connected, phoneNumber: phoneNumber ?? null });
+        deps.checkNumber?.({ linkId, accountId: connected, phoneNumber: phoneNumber ?? null });
       }
     }),
     deps.whatsapp.addListener("error", (error) => {
@@ -187,7 +187,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     if (active.data.companyId !== session.companyId) return err({ code: "LINK_OF_OTHER_COMPANY", message: "WhatsApp is linked to another company" });
 
     // The inbox listener goes first so entries inserted while starting are not missed.
-    const mine = listen();
+    const mine = listen(active.data.id);
     subscriptions = mine;
     // A stop() that ran meanwhile already removed its subscriptions; only this attempt's own are dropped.
     const abandon = () => {
