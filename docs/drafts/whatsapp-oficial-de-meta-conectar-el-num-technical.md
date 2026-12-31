@@ -1,6 +1,6 @@
 # Official WhatsApp connection on the web: technical design
 
-**Status:** draft without open questions, pending the review gate. Starts from the [product definition](whatsapp-oficial-de-meta-conectar-el-num.md). Base: branch `whatsapp-oficial-de-meta-conectar-el-num`, commit `492bb1978`. Meta's documentation read on 2026-12-30; what it does not say is in [section 15](#15-limits-and-checks-during-implementation).
+**Status:** design closed, pending implementation. Starts from the [product definition](whatsapp-oficial-de-meta-conectar-el-num.md). Base: branch `whatsapp-oficial-de-meta-conectar-el-num`, commit `492bb1978`. Meta's documentation read on 2026-12-30; what it does not say is in [section 15](#15-limits-and-checks-during-implementation).
 
 ## 1. Technical goal
 
@@ -137,7 +137,7 @@ export type CutMessagingConnectionDependencies = Readonly<{
 
 1. Find the companies connected with that provider account. With none, log that the cut matched nobody and succeed.
 2. For each one, skip it when its feature is off, and log it.
-3. Mark the cut: `disconnected`, access deleted, `disconnectedAt = cutAt`. When nothing changed because the connection is newer or was already cut, log it.
+3. Mark the cut: `disconnected`, access deleted, `disconnectedAt = cutAt`. When nothing changed because the connection is newer, or was already cut or removed, log it.
 4. A persistence failure is returned, so the route asks for a retry; repeating is safe.
 
 ## 6. Domain and typing
@@ -286,7 +286,7 @@ src/features/messaging-connection/
 
 `composition.ts` exports `messagingConnection = { signup, read, connect, disconnect }`, and `cutMessagingConnection` with the notice reader for the route. `signup` is `{ appId, configurationId, apiVersion } | null`: public values the loader gives to the browser, `null` when anything needed to connect is missing. The app secret, the verification token and the access never reach the loader.
 
-**Provider calls** (`META_API_URL/<version>`, `redirect: "error"`, time limit per call, no retry):
+**Provider calls** (`META_API_URL/<version>`, `redirect: "error"`, a time limit per operation, no retry):
 
 | Operation | Call |
 | --- | --- |
@@ -368,7 +368,7 @@ The number is written with `spacedPhone`. The dates are written with `salesTimeZ
 | `META_NOTICE_VERIFY_TOKEN` | empty | Address check |
 | `META_API_URL` | `https://graph.facebook.com` | The tests point it to the fake server |
 | `META_API_VERSION` | `v27.0` | Graph API and script |
-| `META_TIMEOUT_MS` | `10000`, adjustable | Per call |
+| `META_TIMEOUT_MS` | `10000`, adjustable | Per operation of the provider; the whole of `readNumber` counts as one |
 | `MESSAGING_CONNECTION_TOKEN_KEY` | empty; 32 bytes in base64 | Seal |
 
 An empty value counts as missing and leaves the feature unconfigured without stopping the startup; a malformed one stops it. In `compose.yaml` the empty ones are not listed, as with TikTok, so they do not blank the `env_file`; in `compose.prod.yaml` they use `:-`.
@@ -384,7 +384,7 @@ An empty value counts as missing and leaves the feature unconfigured without sto
 | `messaging_connection_disconnected` | info | `disconnectMessagingNumber`, after commit | `["companyId","userId","connectionId"]` |
 | `messaging_connection_disconnect_failed` | error | `disconnectMessagingNumber` | `["companyId","userId","errorCode"]` |
 | `messaging_connection_cut` | info | `cutMessagingConnection`, after commit | `["companyId","connectionId"]` |
-| `messaging_connection_cut_skipped` | info | `cutMessagingConnection` | `["companyId","connectionId","reason"]`, reason `no_connection` (without ids), `feature_off` or `not_newer`. A run of `no_connection` while businesses see «Conectado» reveals a wrong reading of the account |
+| `messaging_connection_cut_skipped` | info | `cutMessagingConnection` | `["companyId","connectionId","reason"]`, reason `no_connection` (without ids), `feature_off` or `not_applied`: the connection is newer than the cut, or was already cut or removed when writing. A run of `no_connection` while businesses see «Conectado» reveals a wrong reading of the account |
 | `messaging_connection_cut_failed` | error | `cutMessagingConnection` | `["companyId","connectionId","stage","errorCode"]`, without company when finding the holders fails |
 | `messaging_notice_refused` | warn | Notice route | `["reason"]`, reason `unsigned`, `wrong_signature` or `unconfigured` |
 | `messaging_notice_invalid` | error | Notice route | `["invalidCount"]` |
@@ -470,12 +470,12 @@ Never logged: the access, the code, the app secret, the verification token, the 
 
 ### Conditions for the first client
 
-Meta's documentation does not settle these, and a test against the fake server cannot. They are tried with Yoyos's number and the production app, and **the feature is not switched on for any client until all pass**, together with the product's check 1 and Meta's approval of the permissions.
+Meta's documentation does not settle these, and a test against the fake server cannot. They are tried with Yoyos's number and the production app, except the retried notice, which uses a test app, and **the feature is not switched on for any client until all pass**, together with the product's check 1 and Meta's approval of the permissions.
 
 | Condition | How it is tried | If it fails |
 | --- | --- | --- |
 | **A real number connects** and is stored as `+51…`, complete | Finish the window with Yoyos's number and compare the screen with the phone | The mapping of `readNumber` is corrected; `errorCode` in the log says which part |
-| **A retried notice keeps its first time.** WhatsApp's page says `entry.time` is «when the webhook was triggered» and the general Graph page «when it was sent» | With the notice address of a Meta test app pointing to a capture of our own: remove the connection on the phone, answer `503`, and compare `entry.time` of the first delivery and of the retry. The bodies are not kept | The feature stays off. The founder decides between accepting the limit and a design that asks Meta before cutting |
+| **A retried notice keeps its first time.** WhatsApp's page says `entry.time` is «when the webhook was triggered» and the general Graph page «when it was sent» | With a Meta test app whose notice address points to a capture of our own. **First connect Yoyos's number through that test app**, because a cut reaches only the app that holds the connection. Then remove the connection on the phone, answer `503`, and compare `entry.time` of the first delivery and of the retry. The bodies are not kept | The feature stays off. The founder decides between accepting the limit and a design that asks Meta before cutting |
 | **Connecting again is not followed by a late cut** of the previous permission | After **Volver a conectar**, «Conectado» is still there an hour and a day later | Same as above |
 | **The connection lives with only `account_update` subscribed.** Meta asks for four types and only says that the others would be missed | «Conectado» and the notices still work the next day | Subscribe the four. The route already ignores them unread, but buyers' messages would reach core and be dropped |
 | **The access does not expire** | `accessExpires` is `false` in the log of the connection | Correct the configuration in Meta and connect again |
@@ -495,7 +495,7 @@ Wave 1: T1 ──┬─▶ Wave 2: T2 (notices)
              └─▶ Wave 2: T3 (screen)      T2 and T3 in parallel
 ```
 
-3 tasks. Not fewer: T1 alone is near 1,500 lines, so it admits neither of the others; T2 (some 600) and T3 (some 1,100) share no file or folder of work, run in parallel, and together would exceed the limit. T1 is not a layer: it leaves the whole operation working against the fake provider, and both others need its table.
+3 tasks. Not fewer: T1 alone is some 1,900 lines, so it admits neither of the others; T2 (some 600) and T3 (some 1,100) share no file or folder of work, run in parallel, and together would exceed the limit. T1 is not a layer: it leaves the whole operation working against the fake provider, and both others need its table. It passes the usual 1,500 lines and is not split: nothing in it can leave without breaking that operation, and the two tasks that wait for it would wait for both halves.
 
 The three touch different shared files. Only T1 edits the schema, the variables, the compose files and `scripts/run-tests.sh`; only T2 edits `src/app.ts`; only T3 edits the routes, the menu and the texts. T2 and T3 each add their own exports to `composition.ts`, which is the one expected merge.
 
@@ -579,7 +579,15 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 - Documentation on the integration branch, in the same pull request: `docs/whatsapp.md` narrows its two decisions to the link by QR and gains the official connection, the procedure, the Meta configuration, the limit of the retried cut with its effect ([section 9](#9-events-and-cross-feature-integration)) and the [conditions for the first client](#conditions-for-the-first-client) as steps of the procedure, because the drafts are deleted; `docs/access.md` gains the feature in its table and the page under `settings.manage`; both drafts are deleted.
 - After deploying, with the variables set and Yoyos's number: the product's checks and the [conditions for the first client](#conditions-for-the-first-client). The feature stays off for every client until **all** of these hold: the product's check 1, every condition of that table, the retried notice's time included, and Meta's approval of the app's permissions.
 
-## Decided unless objected
+## Questions decided by the review gate
+
+For the founder to confirm in the final pull request. The design left no question open; these three came from the coordinator.
+
+1. **Is a live connection protected from a late or repeated notice?** Yes, by comparing the notice's time with the date of the connection, and by the connection's id; with one stated limit, a retry that Meta stamps when sending it. Reason: core cannot tell that retry from a real cut, it needs Meta to be retrying while the business connects again, and it is [tried before the first client](#conditions-for-the-first-client), with the feature off if it fails. Decided by: design reviewer. Discarded: accepting the limit without trying it, because a false cut makes the business connect again and lose the QR link; and leaving it unstated.
+2. **Is subscribing only to `account_update` enough?** Yes: every cut the product names arrives in it. Whether the connection lives without the other three types is a condition for the first client. Reason: buyers' messages do not reach Yoyos while nothing uses them. Decided by: design reviewer. Discarded: subscribing the four types from the start, as Meta's guide asks, which would send Yoyos messages to drop; it stays as the way out if the condition fails.
+3. **What remains if connecting fails halfway?** In Yoyos, nothing: the only write is the last step, and the previous state stays. In Meta, the authorization can stay, and the notice subscription if that step was reached. Reason: only the phone can end this kind of connection, and without a connected row a notice changes nothing. Decided by: design reviewer. Discarded: removing the subscription after a failure, because it is of the whole account and could silence another company that holds a number in it.
+
+Routine decisions, accepted by the design reviewer without objections:
 
 - Core subscribes only to account notices, so Meta sends no buyer's message to Yoyos while nothing uses them.
 - Removing Yoyos from Meta's business settings also counts as a cut, although the product's table does not name it.
