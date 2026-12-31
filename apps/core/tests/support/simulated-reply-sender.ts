@@ -1,7 +1,8 @@
 import { ok } from "@shared/functional";
 import type { ReplySender, SendOutcome } from "@core/src/features/automatic-replies/application/reply-sender";
 
-type Sent = Parameters<ReplySender["send"]>[0];
+/** What a call asked to send, with the words of its message. */
+type Sent = Parameters<ReplySender["send"]>[0] & Readonly<{ text: string }>;
 /** What the sender answers to each call, in order; past the last one it accepts. */
 export type ScriptedAnswer = SendOutcome | "silence" | "throws";
 
@@ -11,7 +12,7 @@ export function simulatedReplySender(script: readonly ScriptedAnswer[] = [], bef
   const sender: ReplySender = {
     connectionState: async () => ok("connected"),
     send: async (reply) => {
-      sent.push(reply);
+      sent.push({ ...reply, text: reply.message.text });
       const answer = script[sent.length - 1] ?? { kind: "sent" as const, externalMessageId: `yoyos-${reply.replyId}` };
       await beforeAnswer();
       if (answer === "throws") throw new Error("The connection dropped");

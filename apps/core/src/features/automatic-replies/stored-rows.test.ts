@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import type { CompanyId } from "@shared/identity";
+import { findChatReplies } from "@core/src/features/automatic-replies/application/find-chat-replies";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import { replyContentSchema } from "@core/src/features/automatic-replies/infrastructure/reply-content-row";
@@ -41,6 +43,12 @@ test("a pause is a whole number of minutes from 1 to 1440", () => {
 
 test("until the official connection exists nothing is connected and nothing leaves", async () => {
   expect(await notConnectedReplySender.connectionState(uuid as CompanyId)).toEqual({ success: true, data: "not_connected" });
-  const reply = { companyId: uuid as CompanyId, replyId: uuid as BuyerReplyId, chatId: uuid as ChatId, text: "Listo" };
+  const reply = { companyId: uuid as CompanyId, replyId: uuid as BuyerReplyId, chatId: uuid as ChatId, message: { kind: "text" as const, text: "Listo" } };
   expect(await notConnectedReplySender.send(reply, AbortSignal.timeout(1000))).toEqual({ kind: "not_sent", reason: "disconnected", retryable: false });
+});
+
+test("the apps are told a message refused by the monthly limit as refused", async () => {
+  const stored = { id: uuid, messageId: uuid as ChatMessageId, text: "Listo", createdAt: new Date(), status: { kind: "not_sent" as const, reason: "monthly_limit" as const } };
+  const found = await findChatReplies([uuid as ChatMessageId], { findReplies: async () => ({ success: true, data: [stored] }) });
+  expect(found).toMatchObject({ success: true, data: [{ state: "not_sent", reason: "refused" }] });
 });

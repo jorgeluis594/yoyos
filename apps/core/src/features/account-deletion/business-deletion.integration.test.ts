@@ -93,6 +93,16 @@ test("deleting a business deletes its settings, turns and replies", async () => 
   for (const table of replyTables) expect(await rowsOf(table, seeded.companyId)).toEqual([]);
 });
 
+test("deleting a business deletes its takings, notices and counts", async () => {
+  const seeded = await business("Kira Store");
+  const takingTables = ["OrderTaking", "TeamNotice", "ProviderMessageCount"];
+  expect(await tablesWithRows(seeded.companyId)).toEqual(expect.arrayContaining(takingTables));
+
+  expect(await eraser.erase(seeded.companyId)).toEqual(ok(null));
+
+  for (const table of takingTables) expect(await rowsOf(table, seeded.companyId)).toEqual([]);
+});
+
 test("deleting a business deletes its linked numbers and number marks", async () => {
   const seeded = await business("Kira Store");
   const numberTables = ["LinkedStoreNumber", "MessagingNumberMark"];

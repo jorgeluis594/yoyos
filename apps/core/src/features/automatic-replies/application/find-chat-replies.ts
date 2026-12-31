@@ -10,7 +10,7 @@ export type ChatReply = Readonly<{
   /** When it was sent, or else when it was created. */
   at: Date;
   state: "sending" | "sent" | "not_sent" | "in_doubt";
-  reason: ReplyNotSentReason | null;
+  reason: Exclude<ReplyNotSentReason, "monthly_limit"> | null;
 }>;
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
@@ -23,6 +23,9 @@ export type FindChatRepliesDependencies = Readonly<{
 
 const maxMessages = 100;
 
+/** The apps know the monthly limit only as a refusal. */
+const shownReason = (reason: ReplyNotSentReason) => reason === "monthly_limit" ? "refused" : reason;
+
 /** The replies that answer these messages; a cancelled one was never said and is left out. */
 export async function findChatReplies(messageIds: readonly ChatMessageId[], deps: FindChatRepliesDependencies): Promise<Result<readonly ChatReply[], FindChatRepliesError>> {
   if (messageIds.length < 1 || messageIds.length > maxMessages) return err({ code: "INVALID_INPUT", message: "Between 1 and 100 message ids are required" });
@@ -32,6 +35,6 @@ export async function findChatReplies(messageIds: readonly ChatMessageId[], deps
     id, messageId, text,
     at: status.kind === "sent" ? status.at : createdAt,
     state: status.kind === "saved" ? "sending" : status.kind,
-    reason: status.kind === "not_sent" ? status.reason : null,
+    reason: status.kind === "not_sent" ? shownReason(status.reason) : null,
   }]));
 }

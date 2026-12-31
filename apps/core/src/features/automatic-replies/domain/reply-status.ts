@@ -1,4 +1,4 @@
-export type ReplyNotSentReason = "window_closed" | "unknown_time" | "out_of_stock" | "refused" | "disconnected" | "other";
+export type ReplyNotSentReason = "window_closed" | "unknown_time" | "out_of_stock" | "refused" | "disconnected" | "other" | "monthly_limit";
 export type ReplyCancelledReason = "seller_wrote" | "switched_off" | "superseded";
 export type ReplyWriter = "ai" | "fixed";
 

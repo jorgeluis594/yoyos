@@ -3,12 +3,17 @@ import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { ReplySettings } from "@core/src/features/automatic-replies/domain/reply-settings";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
+import type { TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
+import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 
 type ReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
-export type SentReply = Readonly<{ at: Date; text: string; content: ReplyContent; externalMessageId: string | null }>;
+/** A sent reply, or a sent message of a taking (`purpose` not null). */
+export type SentReply = Readonly<{ at: Date; text: string; externalMessageId: string | null }> & (
+  | Readonly<{ purpose: null; content: ReplyContent }>
+  | Readonly<{ purpose: TakingPurpose; content: TakingContent }>);
 
 export type OpenReplyReadingDependencies = Readonly<{
   findSettings: (companyId: CompanyId) => Promise<Result<ReplySettings | null, ReadError>>;

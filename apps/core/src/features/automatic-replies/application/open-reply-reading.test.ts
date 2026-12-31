@@ -6,7 +6,7 @@ import type { CompanyId } from "@shared/identity";
 
 const at = (time: string) => new Date(`2026-12-30T${time}Z`);
 const message = { companyId: "c" as CompanyId, chatId: "chat" as ChatId, receivedAt: at("12:00:00") };
-const reply: SentReply = { at: at("11:00:00"), text: "¿Cuál?", externalMessageId: "ext", content: { language: "es", changes: [], unavailable: [], stillMissing: [], complete: null,
+const reply: SentReply = { at: at("11:00:00"), text: "¿Cuál?", externalMessageId: "ext", purpose: null, content: { language: "es", changes: [], unavailable: [], stillMissing: [], complete: null,
   question: { kind: "which_product", pendingId: "q" as never, products: [{ productId: "a" as never, name: "Polo" }, { productId: "b" as never, name: "Gorra" }] } } };
 
 function dependencies(over: Partial<OpenReplyReadingDependencies> = {}) {

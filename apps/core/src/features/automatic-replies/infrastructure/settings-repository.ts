@@ -35,9 +35,11 @@ async function write(event: string, companyId: CompanyId, statement: () => Promi
   }
 }
 
-/** Null switches off. The pause keeps what it had. */
-export const saveReplySwitch = (companyId: CompanyId, switchedOnAt: Date | null) => write("unable_to_save_reply_switch", companyId,
-  () => prisma.automaticReplySettings.upsert({ where: { companyId }, create: { companyId, switchedOnAt }, update: { switchedOnAt } }));
+/** Null switches off; on is «Atiende solo». The pause keeps what it had. */
+export const saveReplySwitch = (companyId: CompanyId, switchedOnAt: Date | null) => write("unable_to_save_reply_switch", companyId, () => {
+  const data = { switchedOnAt, mode: switchedOnAt ? "attends" : "off" };
+  return prisma.automaticReplySettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data });
+});
 
 export const saveReplyPause = (companyId: CompanyId, pauseMinutes: PauseMinutes) => write("unable_to_save_reply_pause", companyId,
   () => prisma.automaticReplySettings.upsert({ where: { companyId }, create: { companyId, pauseMinutes }, update: { pauseMinutes } }));

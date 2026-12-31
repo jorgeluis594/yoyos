@@ -2477,7 +2477,7 @@ test("the reply capabilities read the context only with the feature and the sett
     const reader = withFacts(addProduct(gorra.productId));
     const run = async () => say(f, "una gorra", reader, { replies: replyReadingCapabilities, ...mentionsOf(gorra.productId) });
     await run();
-    await inTenant(f, () => prisma.automaticReplySettings.create({ data: { switchedOnAt: new Date(Date.now() - 60_000) } }));
+    await inTenant(f, () => prisma.automaticReplySettings.create({ data: { mode: "attends", switchedOnAt: new Date(Date.now() - 60_000) } }));
     await run();
     expect(await turnsOf(f)).toEqual([]);
     await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, true);
