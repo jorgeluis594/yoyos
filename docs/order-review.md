@@ -6,6 +6,8 @@ Goal: every message a buyer sends either changes the order correctly without bot
 
 Sources of truth: use cases `load-order-review.ts`, `confirm-order-review.ts`, `undo-message-changes.ts`, `record-link-action.ts`, `find-open-questions.ts` in `apps/core/src/features/orders/application/`; pure rules `domain/order-review.ts` and `domain/message-changes.ts`; contracts `shared/contracts/order-review.ts`, `order-message-undo.ts`, `order-link-actions.ts`, `order-items-edit.ts`; web `orders/presentation/order-review-dialog.tsx` and `message-changes-block.tsx`; mobile `apps/mobile/src/features/orders/presentation/order-review-modal.tsx`, `message-changes-block.tsx`, `order-items-editor.tsx`. Resolving a pending from the chat: [message-to-order](message-to-order.md#resolving-from-the-chat). Texts: `apps/core/app/locales.ts` and `order-review-translations.ts` in mobile.
 
+[Automatic replies](automatic-replies.md) are the exception to the review before the link: with them on, Yoyos sends the link of a complete order without it, and «Por revisar» and the marks stay for the seller. A point Yoyos already asked the buyer about reads «Yoyos ya le preguntó» instead of offering the question ([In the apps](automatic-replies.md#in-the-apps)).
+
 ## Decisions
 
 | Decision | Reason |
@@ -13,7 +15,7 @@ Sources of truth: use cases `load-order-review.ts`, `confirm-order-review.ts`, `
 | The seller confirms or corrects in a review with the order's products when taking the link, doubtful points highlighted | One place, at the moment that matters; the seller lives in the chat |
 | No approving change by change, and no moving between apps | Yoyos builds and corrects the order alone while it is pending |
 | Pendings show as «Por resolver»; a review acknowledges them; only new points reopen it | Otherwise a link can go out missing a requested product; acknowledging avoids a review loop |
-| Urgent questions are sent by the seller; Yoyos never writes to the buyer on its own | Every message takes a tap of the seller; a WhatsApp message cannot point to the buyer's chat, so the push opens the exact chat |
+| Suggested questions are sent by the seller; the only messages Yoyos writes on its own are [automatic replies](automatic-replies.md) | Every message takes a tap of the seller; a WhatsApp message cannot point to the buyer's chat, so the push opens the exact chat |
 | One «Pedido #N cambió» per review cycle after the link was taken | The link never expires and the buyer pays the current total, so the seller is the only one who can miss the change |
 | Mobile removes items, changes quantities and adds products; changing the variant of a line stays on web | The seller resolves without a computer; a wrong variant is replaced by adding the right one and removing the other |
 | Marks use the amber of the short-stock notice, contrast ≥ 4.5:1 in light and dark | Reuses an existing signal; never color alone |
