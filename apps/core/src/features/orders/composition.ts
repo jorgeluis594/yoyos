@@ -175,6 +175,7 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 const readOrderStock = orderStockReader(findVariantStock);
 
@@ -1022,9 +1023,9 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
 }
 
 /** The review of an order, read from one snapshot. The web loader, the review route and the answer of an undo all call it. */
-function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess) {
+function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
   return loadOrderReview(input, access, { inSnapshot: withinReadSnapshot, findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); }, findOrderChanges, findChatPendings, findLatestChatOrder, findTraceQuotes,
-    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
 /** The photos of an order's lines, a seller read as the detail's. */
@@ -1113,11 +1114,11 @@ async function findOfferedPendingProducts(orderId: OrderId | null, productIds: r
   return err({ code: found.error.code === "INVALID_STORED_DATA" ? "INVALID_STORED_DATA" as const : "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message });
 }
 
-function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess) {
+function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
   return loadChatPendings(messageIds, access, { inSnapshot: withinReadSnapshot, findMessageChats, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings,
     findChatOrdersOpenedSince, findResolutions: findResolutionsOfMessages, findUnverdictedChanges, findResolutionChanges, findLaterChanges, findSellableVariants: findMainSellableVariants,
     findOrderNumbers, findMessageTimes, findOfferedProducts: findOfferedPendingProducts, findProductNames: findProductNoticeNames, findOutcome, findBuyerLanguage,
-    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
+    clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
 async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess) {
@@ -1164,7 +1165,7 @@ export const orders = {
     companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, render: renderSellerNotice }),
   releaseChatMessageNotice: (messageId: ChatMessageId) => releaseNotice(messageId),
   findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findOutcome, orderExists }),
-  findOpenQuestions: (messageIds: readonly ChatMessageId[]) => findOpenQuestions(messageIds, { findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
+  findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
   findChatOrders: (messageIds: readonly ChatMessageId[]) => findChatOrders(messageIds, { findMessageChats, findOrderMarks, findOrderInProgress }),
   confirmCheckoutDelivery: async (input: ConfirmCheckoutDeliveryInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();

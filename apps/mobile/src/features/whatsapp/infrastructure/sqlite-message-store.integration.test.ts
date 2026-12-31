@@ -176,9 +176,9 @@ test("listConversations groups by chat for the company with last message, count 
   await store.markSynced(text(1), "c" as CoreMessageId, now);
   const result = await store.listConversations(company);
   expect(result).toEqual({ success: true, data: [
-    { chatId: "2@lid", accountId: "1@lid", contact: { phone: null, username: null }, customerName: null,
+    { chatId: "2@lid", accountId: "1@lid", contact: { phone: null, username: null }, customerName: null, lastIncomingCoreId: "c",
       lastMessage: { preview: null, type: "image", sentAt: new Date(3000), direction: "incoming", send: { kind: "sent" } }, messageCount: 2, unsynced: 1 },
-    { chatId: "3@lid", accountId: "1@lid", contact: { phone: null, username: null }, customerName: null,
+    { chatId: "3@lid", accountId: "1@lid", contact: { phone: null, username: null }, customerName: null, lastIncomingCoreId: null,
       lastMessage: { preview: "hello 2", type: "text", sentAt: null, direction: "incoming", send: { kind: "sent" } }, messageCount: 1, unsynced: 1 },
   ] });
   expect(await store.listConversations(otherCompany)).toEqual({ success: true, data: [] });
