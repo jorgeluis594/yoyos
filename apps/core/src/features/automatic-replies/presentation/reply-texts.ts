@@ -30,6 +30,7 @@ type Texts = Readonly<{
   noCombination: (product: string, values: string) => string;
   noPhotoModel: (value: string) => string;
   stillMissing: (products: string) => string;
+  which: string;
   whichOption: (product: string, options: string) => string;
   weHave: (values: string) => string;
   whichProduct: (list: string) => string;
@@ -47,6 +48,7 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     noCombination: (product, values) => `${product} no viene en esta combinación: ${values}.`,
     noPhotoModel: (value) => `No encontramos ese modelo en ${value}.`,
     stillMissing: (products) => `Para terminar tu pedido falta: ${products}.`,
+    which: "cuál",
     whichOption: (product, options) => `${product}: ¿en qué ${options}?`,
     weHave: (values) => `Hay ${values}.`,
     whichProduct: (list) => `¿Cuál de estos quieres? ${list}`,
@@ -62,6 +64,7 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     noCombination: (product, values) => `${product} não vem nesta combinação: ${values}.`,
     noPhotoModel: (value) => `Não encontramos esse modelo em ${value}.`,
     stillMissing: (products) => `Para terminar seu pedido falta: ${products}.`,
+    which: "qual",
     whichOption: (product, options) => `${product}: qual ${options}?`,
     weHave: (values) => `Temos ${values}.`,
     whichProduct: (list) => `Qual destes você quer? ${list}`,
@@ -100,11 +103,12 @@ export function fixedReplyText(content: ReplyContent, language: BuyerLanguage = 
     const lines = content.changes.filter((line) => line.kind === kind);
     return lines.length === 0 ? null : text[kind](lines.map(kind === "removed" ? named : counted).join(", "));
   });
-  const missing = content.stillMissing.map(({ product, options }) => `${product} (${listOf(options.map((name) => name.toLocaleLowerCase(language)), text.and)})`);
+  const missing = content.stillMissing.map(({ product, options }) =>
+    `${product} (${options.length === 0 ? text.which : listOf(options.map((name) => name.toLocaleLowerCase(language)), text.and)})`);
   return [
     ...changes,
     ...content.unavailable.map((choice) => unavailableText(choice, text)),
-    missing.length === 0 ? null : text.stillMissing(missing.join(", ")),
+    missing.length === 0 ? null : text.stillMissing(missing.join("; ")),
     content.question ? questionText(content.question, text, language) : null,
   ].flatMap((sentence) => sentence ?? []).join(" ");
 }

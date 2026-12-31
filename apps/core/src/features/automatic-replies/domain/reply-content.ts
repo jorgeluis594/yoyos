@@ -18,6 +18,7 @@ export type ReplyContent = Readonly<{
   language: BuyerLanguage;
   changes: readonly (ReplyLine & Readonly<{ kind: "added" | "changed" | "removed" }>)[];
   unavailable: readonly (UnavailableChoice & Readonly<{ product: string | null }>)[];
+  /** A doubtful product has its candidates' names as `product` and no options. */
   stillMissing: readonly Readonly<{ product: string; options: readonly string[] }>[];
   question: ReplyQuestion | null;
   complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;

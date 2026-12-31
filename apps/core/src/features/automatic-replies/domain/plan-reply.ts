@@ -174,6 +174,45 @@ function questionFor(touched: readonly ReplyPendingState[], turns: readonly Plan
   return { question, withoutStock };
 }
 
+const either: Readonly<Record<BuyerLanguage, string>> = { es: "o", pt: "ou" };
+
+type Missing = Readonly<{
+  named: readonly Readonly<{ pendingId: ChatPendingId; entry: ReplyContent["stillMissing"][number] }>[];
+  /** Whether something that waits cannot be named, so the seller has to hear of it. */
+  unnamed: boolean;
+}>;
+
+/** What still waits besides the question: asked products with their missing options, and doubtful ones whose list was already sent. */
+function missingFor(question: ReplyQuestion | null, said: ReplyContent["unavailable"], turns: readonly PlannedTurn[], state: ReplyState, language: BuyerLanguage): Missing {
+  const photoCandidates = new Set(said.some((choice) => choice.kind === "photo_model")
+    ? turns.flatMap((turn) => turn.outcomes.flatMap((outcome) => outcome.kind === "asked_variant_not_found" ? outcome.productIds : [])) : []);
+  const named: Missing["named"][number][] = [];
+  let unnamed = false;
+  for (const pending of state.pendings) {
+    if (pending.id === question?.pendingId) continue;
+    const asked = state.asked.filter((one) => one.pendingId === pending.id);
+    if (pending.subject.kind === "variant") {
+      if (asked.length === 0) continue;
+      const product = state.products.get(pending.subject.productId);
+      const options = product ? missingOptions(product, pending.known).map((option) => option.name) : [];
+      if (product && options.length > 0) named.push({ pendingId: pending.id, entry: { product: product.name, options } });
+      else unnamed = true;
+    } else {
+      // The denial of the photo's model already speaks of it.
+      if (pending.subject.candidates.some((productId) => photoCandidates.has(productId))) continue;
+      const names = pending.subject.candidates.flatMap((productId) => {
+        const product = state.products.get(productId);
+        return product && product.variants.length > 0 ? [product.name] : [];
+      });
+      if (names.length >= 2 && asked.some((one) => one.kind === "which_product")) {
+        const product = `${names.slice(0, -1).join(", ")} ${either[language]} ${names.at(-1)}`;
+        named.push({ pendingId: pending.id, entry: { product, options: [] } });
+      } else unnamed = true;
+    }
+  }
+  return { named, unnamed };
+}
+
 /** One line per variant the covered messages touched, with the units it has now; one they only added says the units added. */
 function changesOf(turns: readonly PlannedTurn[], state: ReplyState): ReplyContent["changes"] {
   const added = new Map<VariantId, number>();
@@ -257,7 +296,7 @@ export function planReply(state: ReplyState): ReplyPlan {
   const settled = settledBy(covered, state);
 
   /** The notices of the covered turns once it is known what was answered. */
-  const decide = (answered: Answered | null, stock: ReadonlyMap<ChatMessageId, NoticeFacts["stock"]>, denied: Denials | null) => {
+  const decide = (answered: Answered | null, stock: ReadonlyMap<ChatMessageId, NoticeFacts["stock"]>, denied: Denials | null, leftOut?: PlannedTurn) => {
     for (const turn of covered) {
       const positions = everyPosition(turn).filter((position) => {
         const outcome = turn.outcomes[position]!;
@@ -271,7 +310,7 @@ export function planReply(state: ReplyState): ReplyPlan {
         return !answers(outcome, answered, state);
       });
       const unanswered = turn.outcomes.some((outcome, position) => effectOf(outcome) === "reply" && positions.includes(position))
-        || denied?.repeated.has(turn.messageId) === true;
+        || denied?.repeated.has(turn.messageId) === true || turn === leftOut;
       const short = stock.get(turn.messageId) ?? null;
       notices.set(turn.messageId, chooseNoticeDecision({ ...noticeFacts(turn, questionWaiting), positions, stock: short, unanswered }));
     }
@@ -289,13 +328,9 @@ export function planReply(state: ReplyState): ReplyPlan {
     if (turn) stockNotices.set(turn.messageId, { kind: "without_stock", productId });
   }
 
-  const askedIds = new Set(state.asked.map((asked) => asked.pendingId));
-  const named = state.pendings.filter((pending) => pending.id !== question?.pendingId && askedIds.has(pending.id) && pending.subject.kind === "variant");
-  const stillMissing = named.flatMap((pending) => {
-    const product = pending.subject.kind === "variant" ? state.products.get(pending.subject.productId) : undefined;
-    const options = product ? missingOptions(product, pending.known).map((option) => option.name) : [];
-    return product && options.length > 0 ? [{ product: product.name, options }] : [];
-  });
+  const language = languageOf(covered, state);
+  const { named, unnamed } = missingFor(question, denied.said, covered, state, language);
+  const stillMissing = named.map(({ entry }) => entry);
 
   const stuck = unresolved(covered, state, settled);
   const complete = state.order && state.order.lines.length > 0 && state.pendings.length === 0 && state.unrecognized === 0 && !stuck && denied.said.length === 0
@@ -310,7 +345,7 @@ export function planReply(state: ReplyState): ReplyPlan {
   const linked = complete && state.link !== null ? { orderId: complete.orderId, total: complete.total as Money, link: state.link,
     lines: complete.lines.map(({ variantId, product, values, quantity }): ReplyLine => ({ variantId, product, values, quantity })) } : null;
   // With something to ask there is no link; with the link there is nothing else to tell.
-  const content: ReplyContent = { language: languageOf(covered, state), changes, unavailable: denied.said, stillMissing, question, complete: linked };
+  const content: ReplyContent = { language, changes, unavailable: denied.said, stillMissing, question, complete: linked };
   const asksBuyer = question !== null || denied.said.length > 0;
   // With a product only the seller can resolve and nothing left for the buyer to answer, Yoyos stays quiet.
   const blocked = state.unrecognized > 0 && !asksBuyer && stillMissing.length === 0;
@@ -318,10 +353,10 @@ export function planReply(state: ReplyState): ReplyPlan {
     decide(null, stockNotices, denied);
     return { kind: "none", notices };
   }
-  const answeredPendings = new Set<ChatPendingId>(named.map((pending) => pending.id));
+  const answeredPendings = new Set<ChatPendingId>(named.map(({ pendingId }) => pendingId));
   if (question) answeredPendings.add(question.pendingId);
   // Saying that what it waits for does not exist answers a pending too.
   for (const pending of touched) if (deniesPending(denied.said, pending)) answeredPendings.add(pending.id);
-  decide({ content, pendings: answeredPendings }, stockNotices, denied);
+  decide({ content, pendings: answeredPendings }, stockNotices, denied, unnamed ? asks.at(-1) : undefined);
   return { kind: "reply", content, notices };
 }

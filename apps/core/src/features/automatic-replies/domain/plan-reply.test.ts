@@ -469,3 +469,37 @@ test("a question is repeated when what is known changes, not when only the stock
   expect(question("Blanco", askedWith("Negro", ["S", "M"]))).toMatchObject({ known: { Color: "Blanco" } });
   expect(question("Negro", askedWith("Negro", ["S", "M", "L"]))).toBeNull();
 });
+
+describe("a doubtful product that still waits", () => {
+  const classic = id<ProductId>("classic");
+  const visor = id<ProductId>("visor");
+  const oneSize = (productId: ProductId, name: string) => product(productId, name, [], [variant(`${productId}-1`, {}, 5)]);
+  const products = catalog(capProduct, oneSize(classic, "Gorra clásica"), oneSize(visor, "Visera"), basicPolo);
+  const doubtful = (...candidates: ProductId[]): ReplyPendingState =>
+    ({ id: id<ChatPendingId>("p2"), subject: { kind: "product", candidates: candidates as [ProductId, ProductId] }, known: {}, quantity: 1, refused: false });
+  const listed = { kind: "which_product" as const, pendingId: id<ChatPendingId>("p2"), products: [{ productId: cap, name: "Gorra trucker" }, { productId: classic, name: "Gorra clásica" }] };
+  const message = turn([added("polo-M", polo)]);
+  const plan = (pendings: readonly ReplyPendingState[], asked: Parameters<typeof state>[0]["asked"], language: "es" | "pt" = "es", known = products) =>
+    planReply(state({ turns: [turn([added("polo-M", polo)], { facts: { ...facts, language } })], order: orderOf([poloLine()], 35), pendings, asked, products: known }));
+  const missing = (result: ReplyPlan) => textOf(result)?.split(". ").slice(1).join(". ");
+
+  test("it is named when its list was already sent", () => {
+    const named = plan([doubtful(cap, classic)], [listed]);
+    expect(missing(named)).toBe("Para terminar tu pedido falta: Gorra trucker o Gorra clásica (cuál).");
+    expect(noticeOf(named, message)).toBeNull();
+    expect(missing(plan([doubtful(cap, classic)], [listed], "pt"))).toBe("Para terminar seu pedido falta: Gorra trucker ou Gorra clásica (qual).");
+  });
+
+  test("three names and several products", () => {
+    const size = { ...sizeQuestion, pendingId: id<ChatPendingId>("p1") };
+    expect(missing(plan([pending("p1", polo), doubtful(cap, classic, visor)], [size, listed])))
+      .toBe("Para terminar tu pedido falta: Polo básico (talla); Gorra trucker, Gorra clásica o Visera (cuál).");
+  });
+
+  test("never asked, or with one candidate left on sale, it is not named and the seller hears", () => {
+    for (const result of [plan([doubtful(cap, classic)], []), plan([doubtful(cap, classic)], [listed], "es", catalog(capProduct, basicPolo))]) {
+      expect(contentOf(result).stillMissing).toEqual([]);
+      expect(noticeOf(result, message)).not.toBeNull();
+    }
+  });
+});
