@@ -1,6 +1,6 @@
 # Receiving WhatsApp through the official connection: product definition
 
-**Status:** draft, questions answered by the review gate, 31/12/2026. The official connection exists and carries no messages ([whatsapp.md, Official connection](../whatsapp.md#official-connection)); messages enter today only from the phone linked by QR. This document complements [whatsapp.md](../whatsapp.md), [message-to-order.md](../message-to-order.md) and [notifications.md](../notifications.md). Todoist task: 6jHGvrV6J374xpVV.
+**Status:** definition ready to implement, 31/12/2026. The review gate answered the questions; the founder confirms them in the final pull request. The official connection exists and carries no messages ([whatsapp.md, Official connection](../whatsapp.md#official-connection)); messages enter today only from the phone linked by QR. This document complements [whatsapp.md](../whatsapp.md), [message-to-order.md](../message-to-order.md) and [notifications.md](../notifications.md). Todoist task: 6jHGvrV6J374xpVV.
 
 ## Problem and situation
 
@@ -72,15 +72,16 @@ What the seller writes in WhatsApp Business is stored as an outgoing message: co
 
 | This phone | Shows | Action |
 | --- | --- | --- |
-| Has a live link of another number | As today | As today |
+| The business has no connection through Meta: it never connected, or pressed **Desconectar** | As today | As today |
+| Has a live link of another number | As today, also while the state of Meta loads or when it cannot be read | As today |
 | Its link ended and was of **another number** | As today: «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» | **Volver a vincular** |
-| Its link ended and Yoyos **does not know its number** | As today, and below: «Si es el +51 987 654 321, no lo vincules: ya recibe por Meta.» | **Volver a vincular**; the check after the scan protects the number |
+| Its link ended and Yoyos **does not know its number** | As today, and below, only while «Conectado»: «Si es el +51 987 654 321, no lo vincules: ya recibe por Meta.» After a cut, below: «WhatsApp cortó la conexión de +51 987 654 321. Un administrador puede volver a conectarlo en la web, en WhatsApp.» | **Volver a vincular**; the check after the scan protects the number |
 | Its link ended and was of the number **connected through Meta**, or it has no link | «Conectado con Meta», «Yoyos recibe los mensajes de +51 987 654 321 aunque la app esté cerrada. Contesta desde WhatsApp Business.» | **Vincular otro número**, secondary: the QR as today |
 | Same as above, but Meta **cut** the connection | «WhatsApp desconectado», «WhatsApp cortó la conexión de +51 987 654 321. Yoyos no recibe sus mensajes. Un administrador puede volver a conectarlo en la web, en WhatsApp.» | **Vincular por QR**, secondary |
 
 - **Ver conversaciones** stays while the phone keeps earlier chats, and «Sin sincronizar» while something is left to upload.
 - With «Conectado con Meta» the notices banner with **Activar avisos** shows while they are off, and the permission question of the first link is asked the first time. Reason: a phone that was never linked would otherwise never be asked.
-- The state is read when the screen opens and when returning to it. Loading: the screen's usual indicator, without a QR or a link button. It could not be read: «No pudimos ver tu conexión con WhatsApp.» with **Reintentar**, and no QR.
+- The state is read when the screen opens and when returning to it. On a phone without a live link, loading shows the screen's usual indicator, without a QR or a link button, and when it cannot be read: «No pudimos ver tu conexión con WhatsApp.» with **Reintentar**, and no QR. A phone with a live link keeps its normal screen meanwhile. Reason: hiding a link that works would alarm the seller.
 - A business without the feature `official_whatsapp` sees its screen exactly as today, without this loading or error.
 
 **App, linking by QR.** After the scan, and before reading any message, the app checks its number with Yoyos.
@@ -105,7 +106,7 @@ What the seller writes in WhatsApp Business is stored as an outgoing message: co
 - **Ver pedido #1042** when the chat has an earlier order, the latest one, also closed. **Copiar número** when there is a number.
 - Loading: the usual indicator. Error: «No pudimos cargar el mensaje.» with **Reintentar**. A message of another business or one that no longer exists: «Este mensaje ya no está disponible.»
 
-Portuguese texts: «Conectado com a Meta»; «O Yoyos recebe as mensagens de +55 … mesmo com o app fechado. Responda pelo WhatsApp Business.»; «Vincular outro número»; «Não conseguimos ver sua conexão com o WhatsApp.»; «Este número já recebe pela Meta. Não é preciso vinculá-lo.»; «Este número já está conectado em outra empresa do Yoyos.»; «Não conseguimos verificar o número. Tente de novo.»; «Este número foi conectado com a Meta. Responda pelo WhatsApp Business.»; «Se for o +55 …, não vincule: ele já recebe pela Meta.»; «WhatsApp desconectado»; «O WhatsApp cortou a conexão de +55 …. O Yoyos não recebe suas mensagens. Um administrador pode conectá-lo de novo na web, em WhatsApp.»; «Vincular por QR»; «Mensagem de um cliente»; «Responda pelo WhatsApp Business.»; «Ver pedido #1042»; «Copiar número»; «Não conseguimos carregar a mensagem.»; «Esta mensagem não está mais disponível.»
+Portuguese texts: «Conectado com a Meta»; «O Yoyos recebe as mensagens de +55 … mesmo com o app fechado. Responda pelo WhatsApp Business.»; «Vincular outro número»; «Não conseguimos ver sua conexão com o WhatsApp.»; «Este número já recebe pela Meta. Não é preciso vinculá-lo.»; «Este número já está conectado em outra empresa do Yoyos.»; «Não conseguimos verificar o número. Tente de novo.»; «Este número foi conectado com a Meta. Responda pelo WhatsApp Business.»; «Se for o +55 …, não vincule: ele já recebe pela Meta.»; «WhatsApp desconectado»; «O WhatsApp cortou a conexão de +55 …. Um administrador pode conectá-lo de novo na web, em WhatsApp.»; «O WhatsApp cortou a conexão de +55 …. O Yoyos não recebe suas mensagens. Um administrador pode conectá-lo de novo na web, em WhatsApp.»; «Vincular por QR»; «Mensagem de um cliente»; «Responda pelo WhatsApp Business.»; «Ver pedido #1042»; «Copiar número»; «Não conseguimos carregar a mensagem.»; «Esta mensagem não está mais disponível.»
 
 ## Rules
 
@@ -226,7 +227,8 @@ The business accepts it before connecting, in [the message it receives](#switchi
 | Messages, photos, buyer's number and username | As those of the phone, in the same chats |
 | Meta's identifier of the person | With the contact, only to recognize them. Never shown |
 | Number of the phone linked by QR | With the business, only to know that both ways are the same number |
-| History without acceptance, address book, profile names, types that are not read | Not stored |
+| History without acceptance | Not stored, except [the hour of the change](#the-hour-of-the-change), which stays like any other message |
+| Address book, profile names, types that are not read | Not stored |
 | On **Desconectar** | The connection is deleted; chats, messages and orders stay |
 
 ## Vocabulary
@@ -348,14 +350,14 @@ Still valid as written: a real number connects as `+51…`, a retried notice kee
 
 ## Questions decided by the review gate
 
-To be confirmed by the founder in the final pull request. Decided by the product reviewer and passed on by the coordinator.
+To be confirmed by the founder in the final pull request.
 
-| Question | Answer | Reason | Discarded |
-| --- | --- | --- | --- |
-| 1. Who gets the notices of a Meta message? | Every signed-in phone of administrators and sellers | The single phone was because the chat lived there; missing a sale costs more than a repeated notice | Only administrators: the seller who attends would not know. A chosen person: a setting, and lost notices when absent |
-| 2. Who is the seller of the order? | Nobody, like catalog orders | Naming someone would be false data | The administrator who connected: every sale would be theirs |
-| 3. What is done with messages of the change that arrive as history? | Stored from one hour before connecting, without orders, provided the message to the business says so and the administrator accepts | Nothing is lost and history never touches an order | Reading them as new: breaks that rule. Discarding them: loses them |
-| 4. Can the first real business be switched on before Yoyos shows Meta's chats? | It waits for the web inbox; trials with Yoyos's own number do not | The business would lose reading, answering and sending the link | Switching on when receiving is proved |
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| 1. Who gets the notices of a Meta message? | Every signed-in phone of administrators and sellers | Product reviewer, approved by the coordinator | The single phone was because the chat lived there; missing a sale costs more than a repeated notice | Only administrators: the seller who attends would not know. A chosen person: a setting, and lost notices when absent |
+| 2. Who is the seller of the order? | Nobody, like catalog orders | Product reviewer, approved by the coordinator | Naming someone would be false data | The administrator who connected: every sale would be theirs |
+| 3. What is done with messages of the change that arrive as history? | Stored from one hour before connecting, without orders, provided the message to the business says so and the administrator accepts | Product reviewer, approved by the coordinator | Nothing is lost and history never touches an order | Reading them as new: breaks that rule. Discarding them: loses them |
+| 4. Can the first real business be switched on before Yoyos shows Meta's chats? | It waits for the web inbox; trials with Yoyos's own number do not | Product reviewer, approved by the coordinator | The business would lose reading, answering and sending the link | Switching on when receiving is proved |
 
 **Decided unless objected:**
 
@@ -370,7 +372,7 @@ To be confirmed by the founder in the final pull request. Decided by the product
 - A notice opens the open order; without one, a small screen that says who wrote and when.
 - A photo that cannot be brought gives «No pudimos revisar un mensaje».
 - The web page does not change.
-- Nobody gets a push when Meta cuts the connection; the app's WhatsApp screen says it. It is the deferred item with real risk.
+- Nobody gets a push when Meta cuts the connection; the app's WhatsApp screen says it. **Declared risk for the founder:** until someone opens a screen, orders stop unnoticed; its own task is recommended before the second client.
 
 [onb]: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
 [msg]: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages
