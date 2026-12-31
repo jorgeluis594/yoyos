@@ -31,10 +31,16 @@ export type MobileMessageInput = Readonly<{
 }>;
 
 export type RegistrationContext = Readonly<{ companyId: CompanyId; uploadedByUserId: string; registeredBySessionId: string }>;
-export type NewMobileMessage = MobileMessageInput & RegistrationContext & Readonly<{ id: ChatMessageId; receivedAt: Date }>;
-/** Rows stored before the session was recorded have none. */
-export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId" | "contact" | "history"> & Readonly<{ fromHistory: boolean; registeredBySessionId: string | null; chatId: string; eventDispatchedAt: Date | null }>;
-export type StoreOutcome = Readonly<{ created: boolean; becameNew: boolean; message: MobileMessage }>;
+export type NewMobileMessage = MobileMessageInput & RegistrationContext & Readonly<{ id: ChatMessageId }>;
+/** The reception time is taken under the contact lock, so it follows the order of storage. */
+export type ReceivedMobileMessage = NewMobileMessage & Readonly<{ receivedAt: Date }>;
+/** What the callers of a stored row use; a row matched across ways has no phone identity to map. */
+export type MobileMessage = Readonly<{
+  id: ChatMessageId; companyId: CompanyId; chatId: string; direction: "incoming" | "outgoing";
+  sentAt: Date | null; receivedAt: Date; fromHistory: boolean; eventDispatchedAt: Date | null;
+}>;
+/** `filledPhoto`: a provider photo that lacked its file took the phone's. */
+export type StoreOutcome = Readonly<{ created: boolean; becameNew: boolean; filledPhoto: boolean; message: MobileMessage }>;
 export type RegisterOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: ChatMessageId; eventId: ChatMessageId; receivedAt: Date }>;
 export type RegisterMobileMessageError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "EVENT_BUS_UNAVAILABLE" | "INVALID_STORED_DATA" | "INVALID_EVENT" | "IMAGE_NOT_FOUND"; message: string }>;
 

@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { applicationEventBus } from "@core/src/composition/event-bus";
-import type { MessageCreated } from "@core/src/features/chats/application/events";
+import type { HeldMessagesDue, MessageCreated, MessagePhotoDue } from "@core/src/features/chats/application/events";
 import type { ChatMessageId, CompanyId, RegisterMobileMessageError } from "@core/src/features/chats/domain/mobile-message";
 import type { EventMetadata } from "@core/src/shared/events/application/contracts";
 import { getCompanyId, prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -38,4 +39,20 @@ export async function markEventDispatched(companyId: CompanyId, messageId: ChatM
     log.error({ event: "unable_to_mark_mobile_message_event", err: cause }, "Unable to mark mobile message event");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to mark message event" });
   }
+}
+
+const eventBusUnavailable = { code: "EVENT_BUS_UNAVAILABLE", message: "Unable to dispatch chat event" } as const;
+
+export async function publishPhotoDue(payload: MessagePhotoDue): Promise<Result<void, RegisterMobileMessageError>> {
+  const result = await applicationEventBus().provider.publish("message_photo_due", payload, { eventId: payload.messageId, occurredAt: new Date().toISOString() });
+  if (!result.success) log.error({ event: "message_photo_event_dispatch_failed", companyId: payload.companyId, messageId: payload.messageId,
+    errorCode: result.error.code }, "message_photo_event_dispatch_failed");
+  return result.success ? result : err(eventBusUnavailable);
+}
+
+export async function publishHeldMessagesDue(payload: HeldMessagesDue, delaySeconds: number): Promise<Result<void, RegisterMobileMessageError>> {
+  const result = await applicationEventBus().provider.publish("held_messages_due", payload, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { delaySeconds });
+  if (!result.success) log.error({ event: "held_messages_event_dispatch_failed", companyId: payload.companyId, chatId: payload.chatId,
+    errorCode: result.error.code }, "held_messages_event_dispatch_failed");
+  return result.success ? result : err(eventBusUnavailable);
 }

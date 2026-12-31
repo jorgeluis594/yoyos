@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { registerMobileMessage as register } from "@core/src/features/chats/application/register-mobile-message";
-import { dispatchMessageRecorded, markEventDispatched } from "@core/src/features/chats/infrastructure/mobile-message-dispatch";
+import { releaseChatMessages } from "@core/src/features/chats/release-chat-messages";
 import { storeOnce } from "@core/src/features/chats/store-mobile-message";
 import type { ChatMessageId, MobileMessageInput, RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
 import { findAvailablePublicImage } from "@core/src/shared/images";
@@ -21,8 +21,7 @@ export function registerMobileMessage(input: MobileMessageInput, context: Regist
     },
     reportUnknownSender: (companyId, messageId) => log.warn({ event: "mobile_message_sender_unknown", companyId, messageId }, "mobile_message_sender_unknown"),
     reportBecameNew: (companyId, messageId) => log.info({ event: "history_message_became_new", companyId, messageId }, "history_message_became_new"),
-    storeOnce, markEventDispatched, dispatchMessageRecorded,
+    storeOnce, releaseChatMessages,
     newMessageId: () => randomUUID() as ChatMessageId,
-    now: () => new Date(),
   }));
 }
