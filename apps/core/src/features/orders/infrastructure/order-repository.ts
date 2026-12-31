@@ -180,8 +180,8 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
 }
 
 /**
- * Marks each receipt still to review that is older than products added from the chat, by a message or by a seller's choice: the balance is no longer
- * what arrived with it. One query for all the orders read, and none when no receipt is waiting.
+ * Marks each reported payment still to review that is older than products added from the chat, by a message or by a seller's choice: the balance is no
+ * longer what arrived with it. One query for all the orders read, and none when no report is waiting.
  */
 async function markAdditionsAfterReport(orders: readonly OrderAggregate[], companyId: CompanyId): Promise<OrderAggregate[]> {
   const waiting = orders.filter((order) => order.payments.some((payment) => payment.status === "reported")).map((order) => order.id);
