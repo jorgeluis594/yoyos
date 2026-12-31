@@ -9,6 +9,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 import type { ReplyOrderLine, ReplyOrdersState, ReplyProductState, ReplyVariantName } from "@core/src/features/orders/domain/reply-state";
+import { paymentStandingOf } from "@core/src/features/orders/domain/payment-standing";
 import { parseStockQuantity } from "@core/src/features/orders/domain/stock-deduction";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
@@ -102,8 +103,11 @@ export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMe
     const productId = owners.data.get(item.variantId)!;
     const name = { productId, product: item.productName, values: valuesOf(productId, item.variantAttributes) };
     variants.set(item.variantId, name);
-    return { variantId: item.variantId, ...name, quantity: item.quantity, stock: quantities.get(item.variantId) ?? 0 };
+    return { variantId: item.variantId, ...name, quantity: item.quantity, undeducted: item.quantity - item.stockDeductedQuantity, stock: quantities.get(item.variantId) ?? 0 };
   }) ?? [];
+
+  const standing = order ? paymentStandingOf(order) : null;
+  if (standing && !standing.success) return err({ code: "INVALID_STORED_DATA", message: standing.error.message });
 
   const link = order ? await deps.findLink(order.id) : ok(null);
   if (!link.success) return link;
@@ -111,7 +115,7 @@ export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMe
   if (!countryLanguage.success) return countryLanguage;
   return ok({
     outcomes: outcomes.data,
-    order: order ? { orderId: order.id, lines, total: order.total, stockDeducted: order.stockDeducted } : null,
+    order: order && standing ? { orderId: order.id, lines, total: order.total, confirmed: order.checkoutConfirmedAt !== null, standing: standing.data } : null,
     pendings: recognized.map((pending) => ({ id: pending.id, subject: pending.subject, known: pending.known, quantity: pending.quantity, refused: pending.refusedOptions !== undefined })),
     unrecognized: alive.length - recognized.length,
     products, variants, link: link.data, countryLanguage: countryLanguage.data,
