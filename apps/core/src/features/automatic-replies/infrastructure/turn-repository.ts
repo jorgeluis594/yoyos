@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
-import { replyReadingSchema } from "@core/src/features/orders/composition";
+import { replyReadingSchema } from "@core/src/features/orders/reply-facts-composition";
 import type { ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
 
 /** How long after it was created a turn is due, should its event be lost. */

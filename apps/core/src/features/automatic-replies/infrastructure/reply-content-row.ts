@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { currencies } from "@shared/money";
-import { unavailableChoiceSchema } from "@core/src/features/orders/composition";
+import { unavailableChoiceSchema } from "@core/src/features/orders/reply-facts-composition";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { OrderId } from "@core/src/features/orders/domain/order";

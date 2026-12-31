@@ -1519,18 +1519,29 @@ const publishChatMessageProcessed: PublishChatMessageProcessed = async (payload)
   }
 };
 
+/** After the commit of the reading; the minute job recovers a lost event. */
+const publishBuyerReplyDue: PublishBuyerReplyDue = async (payload) => {
+  try {
+    return await applicationEventBus().provider.publish("buyer_reply_due", payload, { eventId: randomUUID(), occurredAt: new Date().toISOString() });
+  } catch (cause) {
+    log.error({ event: "buyer_reply_due_publish_failed", companyId: payload.companyId, chatId: payload.chatId, err: cause }, "buyer_reply_due_publish_failed");
+    return err({ code: "EVENT_BUS_UNAVAILABLE" as const, message: "Event publication failed" });
+  }
+};
+
 const chatMessageHandlerDependencies: ChatMessageHandlerDependencies = {
   withTenant: withTenantIsolation,
   apply: (input, signal) => applyChatMessage(input, chatMessageDependencies, signal),
   recordFailedOutcome: recordFailedChatMessage({ transaction: (work) => scopedOrderTransaction(getCompanyId(), work), insertFailedOutcome, saveLastIncomingPhotoOfMessageChat }),
   publishNotice: publishChatMessageProcessed,
+  publishReplyDue: publishBuyerReplyDue,
   deadlineMs: chatMessageDeadlineMs,
   retries: chatMessagePolicy.retries,
 };
 
 /** Handler of `message_created`, with the capabilities of automatic replies composed by the caller. */
-export const createApplyChatMessageHandler = ({ publishReplyDue, ...replies }: ReplyCapabilities & Readonly<{ publishReplyDue: PublishBuyerReplyDue }>) => createChatMessageHandler({
-  ...chatMessageHandlerDependencies, publishReplyDue,
+export const createApplyChatMessageHandler = (replies: ReplyCapabilities) => createChatMessageHandler({
+  ...chatMessageHandlerDependencies,
   // Spread per message: the lazy ports of the dependencies are built when the first message is read, as without replies.
   apply: (input, signal) => applyChatMessage(input, { ...chatMessageDependencies, replies }, signal),
 });
@@ -1606,6 +1617,3 @@ export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {
 }
 
 export { findOrderReferences } from "@core/src/features/orders/infrastructure/order-references";
-
-/** The stored shapes of what a reply keeps of a message; `automatic-replies` reads and writes them. */
-export { replyReadingSchema, unavailableChoiceSchema } from "@core/src/features/orders/domain/reply-facts";
