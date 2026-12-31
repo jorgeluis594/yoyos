@@ -370,6 +370,16 @@ test("changes are told by the units each variant has now", () => {
   expect(textOf(planReply(base))).toBe("Ahora tu pedido lleva 3 × Polo básico · M. Quitamos Gorra trucker · Negra.");
 });
 
+test("only units that were nothing but added are said as added", () => {
+  const set = { kind: "quantity_changed" as const, variantId: id<VariantId>("polo-M"), quantity: 3 as PositiveInteger, namedItem: true };
+  const changesAfter = (...turns: Parameters<typeof state>[0]["turns"] & object) =>
+    contentOf(planReply(state({ turns, order: orderOf([poloLine(3)], 105), products: catalog(basicPolo) }))).changes;
+  const first = added("polo-M", polo);
+  expect(changesAfter(turn([first]), turn([set], {}, "m2"))).toMatchObject([{ kind: "changed", quantity: 3 }]);
+  expect(changesAfter(turn([set]), turn([first], {}, "m2"))).toMatchObject([{ kind: "changed", quantity: 3 }]);
+  expect(changesAfter(turn([first]), turn([added("polo-M", polo, 2)], {}, "m2"))).toMatchObject([{ kind: "added", quantity: 3 }]);
+});
+
 test("a change answered without the link tells the change and needs no notice", () => {
   const message = turn([added("cap-1", cap), { kind: "changed_after_link", orderId }]);
   const plan = planReply(state({ turns: [message], order: orderOf([capLine], 20), pendings: [pending("p1", polo)], asked: [sizeQuestion], products: catalog(basicPolo, capProduct) }));

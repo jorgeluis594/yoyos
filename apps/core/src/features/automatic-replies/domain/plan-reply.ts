@@ -172,16 +172,16 @@ function questionFor(touched: readonly ReplyPendingState[], turns: readonly Plan
   return { question, withoutStock };
 }
 
-/** One line per variant the covered messages touched, with the units it has now; an added one says the units added. */
+/** One line per variant the covered messages touched, with the units it has now; one they only added says the units added. */
 function changesOf(turns: readonly PlannedTurn[], state: ReplyState): ReplyContent["changes"] {
-  const kinds = new Map<VariantId, "added" | "changed">();
   const added = new Map<VariantId, number>();
+  const otherwise = new Set<VariantId>();
   const touched = new Set<VariantId>();
+  const change = (variantId: VariantId) => { otherwise.add(variantId); touched.add(variantId); };
   for (const outcome of turns.flatMap((turn) => turn.outcomes)) {
-    if (outcome.kind === "added") { added.set(outcome.variantId, (added.get(outcome.variantId) ?? 0) + outcome.quantity); kinds.set(outcome.variantId, "added"); touched.add(outcome.variantId); }
-    if (outcome.kind === "removed") touched.add(outcome.variantId);
-    if (outcome.kind === "quantity_lowered" || outcome.kind === "quantity_changed") { touched.add(outcome.variantId); if (!kinds.has(outcome.variantId)) kinds.set(outcome.variantId, "changed"); }
-    if (outcome.kind === "variant_changed") { touched.add(outcome.fromVariantId); touched.add(outcome.toVariantId); kinds.set(outcome.toVariantId, "changed"); }
+    if (outcome.kind === "added") { added.set(outcome.variantId, (added.get(outcome.variantId) ?? 0) + outcome.quantity); touched.add(outcome.variantId); }
+    if (outcome.kind === "removed" || outcome.kind === "quantity_lowered" || outcome.kind === "quantity_changed") change(outcome.variantId);
+    if (outcome.kind === "variant_changed") { change(outcome.fromVariantId); change(outcome.toVariantId); }
   }
   return [...touched].flatMap((variantId): ReplyContent["changes"][number][] => {
     const name = state.variants.get(variantId);
@@ -190,7 +190,7 @@ function changesOf(turns: readonly PlannedTurn[], state: ReplyState): ReplyConte
     const now = state.order?.lines.filter((item) => item.variantId === variantId).reduce((total, item) => total + item.quantity, 0) ?? 0;
     // Added and removed again between the covered messages tells nothing.
     if (now === 0) return added.has(variantId) ? [] : [{ kind: "removed", ...line, quantity: 0 }];
-    const kind = kinds.get(variantId) ?? "changed";
+    const kind = added.has(variantId) && !otherwise.has(variantId) ? "added" : "changed";
     return [{ kind, ...line, quantity: kind === "added" ? Math.min(added.get(variantId)!, now) : now }];
   });
 }
