@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { createSendChatMessageNoticeHandler } from "@core/src/features/notifications/composition";
+import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications/composition";
 import { orders } from "@core/src/features/orders/composition";
 import type { NoticeLocale, PushDevice } from "@core/src/features/notifications/domain/push-device";
 import type { RenderedNotice } from "@core/src/features/notifications/application/send-chat-message-notice";
@@ -60,6 +60,7 @@ function handlerFor(locale: NoticeLocale, sendResults: Array<"ok" | "unavailable
       sent.push(notice);
       return ok(null);
     },
+    findAttendingDevices: async () => ok([]),
     removeDevice: async () => ok(null),
   }, orders);
   const run = (f: Fixture, messageId: string, attempt = 1) => handler({ companyId: f.companyId as never, messageId: messageId as never },
@@ -131,4 +132,41 @@ test("releases the claim when the provider is unavailable so the retry sends the
     expect(await run(f, messageId, 2)).toEqual(ok(undefined));
     expect(sent).toHaveLength(1);
   } finally { await f.cleanup(); }
+});
+
+test("warehouse keepers and other businesses get no notice", async () => {
+  const [kira, other] = [await fixture(), await fixture()];
+  const users: string[] = [];
+  const phone = (companyId: string, companyRole: "admin" | "seller" | "warehouse_keeper", over: Readonly<{ active?: boolean; expired?: boolean }> = {}) => async () => {
+    const userId = randomUUID();
+    users.push(userId);
+    await systemPrisma.user.create({ data: { id: userId, name: "Phone", email: `${userId}@example.test`, companyId, companyRole, companyAccessActive: over.active ?? true } });
+    const session = await systemPrisma.session.create({ data: { id: randomUUID(), token: randomUUID(), userId, expiresAt: new Date(Date.now() + (over.expired ? -1 : 1) * 3_600_000), updatedAt: new Date() } });
+    const token = `ExponentPushToken[${userId}]`;
+    await systemPrisma.pushDevice.create({ data: { sessionId: session.id, userId, token, platform: "android", locale: "es" } });
+    return token;
+  };
+  try {
+    const attending = [await phone(kira.companyId, "admin")(), await phone(kira.companyId, "seller")()];
+    await phone(kira.companyId, "warehouse_keeper")();
+    await phone(kira.companyId, "seller", { active: false })();
+    await phone(kira.companyId, "seller", { expired: true })();
+    await phone(other.companyId, "admin")();
+    const messageId = await kira.addMessage(notIdentified);
+    await withTenantIsolation(kira.companyId, async () => { await prisma.chatMessage.update({ where: { id: messageId }, data: { uploadedByUserId: null, registeredBySessionId: null } }); });
+
+    const sent: { token: string; notice: RenderedNotice }[] = [];
+    const handler = createSendChatMessageNoticeHandler({ ...pushNoticeDependencies({ PUSH_PROVIDER: "disabled" } as never),
+      sendPush: async (device, notice) => { sent.push({ token: device.token, notice }); return ok(null); } }, orders);
+    const run = () => handler({ companyId: kira.companyId as never, messageId: messageId as never }, { eventId: messageId, occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+    expect(await run()).toEqual(ok(undefined));
+    expect(await run()).toEqual(ok(undefined));
+
+    expect(sent.map(({ token }) => token).sort()).toEqual([...attending].sort());
+    expect(sent[0]?.notice.data).toEqual({ v: 1, companyId: kira.companyId, messageId, target: "order" });
+  } finally {
+    await systemPrisma.user.deleteMany({ where: { id: { in: users } } });
+    await kira.cleanup();
+    await other.cleanup();
+  }
 });

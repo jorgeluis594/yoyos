@@ -39,5 +39,7 @@ export async function describeChatMessageNotice(
   const rendered = deps.render(claim.notice, locale, {
     companyId: deps.companyId(), messageId: claim.messageId, chatId: claim.chatId, names: { orderNumbers: orderNumbers.data, products: products.data },
   });
-  return rendered.success ? ok(rendered.data) : err(rendered.error);
+  if (!rendered.success) return err(rendered.error);
+  // A provider message's chat is on no phone: its push opens through core, which resolves an order or the customer message on tap.
+  return ok(claim.recipients.kind === "attending" ? { ...rendered.data, data: { ...rendered.data.data, target: "order" } } : rendered.data);
 }

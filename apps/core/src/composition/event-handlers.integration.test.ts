@@ -344,6 +344,7 @@ describe("notice queue outage", () => {
       policy: { ...sendChatMessageNotice.policy, retries: 2, retryDelaySeconds: 1, exponentialBackoff: false, retryDelayMaxSeconds: undefined },
       handler: createSendChatMessageNoticeHandler({
         findDeviceForSession: async () => ok(device),
+        findAttendingDevices: async () => ok([]),
         sendPush: async () => { attempts.push(Date.now()); return err({ code: "PROVIDER_UNAVAILABLE", message: "down", retryable: true }); },
         removeDevice: async () => ok(null),
       }, orders) };
