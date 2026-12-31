@@ -7,6 +7,7 @@ import type { ProductId, VariantId } from "@core/src/features/products/domain/pr
 export type ChatPendingId = string & { readonly __brand: "ChatPendingId" };
 /** The order a payment request went to: the open one after the message, the closed latest one, or none. */
 export type PaymentOrder = Readonly<{ kind: "open" | "closed"; orderId: OrderId }> | Readonly<{ kind: "none" }>;
+/** `method: "qr"` is only in stored history: nothing writes it any more. */
 export type ProductIdentification = Readonly<{ method: "qr" | "visual" | "text"; productId: ProductId; confidence: number | null }>;
 
 export type ChatMessageFailureCode =

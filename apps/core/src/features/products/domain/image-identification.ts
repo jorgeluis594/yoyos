@@ -15,20 +15,12 @@ export function parseEmbeddingVector(values: readonly number[], dimensions: numb
   return values.length === dimensions && values.every(Number.isFinite) ? values as EmbeddingVector : null;
 }
 
-export type VariantQrCode = string & { readonly __brand: "VariantQrCode" };
+// Una etiqueta antigua de Yoyos es un QR con un UUID: se reconoce por su forma y no se busca.
+const oldLabelSchema = z.uuid();
 
-export type ScanSelection =
-  | Readonly<{ kind: "codes"; codes: readonly [VariantQrCode, ...VariantQrCode[]] }>
-  | Readonly<{ kind: "skip"; reason: "no_qr_code" | "unrecognized_qr_code" }>;
-
-const productCodeSchema = z.uuid(); // QR de pago de billeteras o URLs no son productos
-
-export function selectProductCode(decoded: readonly string[]): ScanSelection {
-  if (!decoded.length) return { kind: "skip", reason: "no_qr_code" };
-  const codes = [...new Set(decoded.filter((value) => productCodeSchema.safeParse(value).success))];
-  const [first, ...rest] = codes as VariantQrCode[];
-  return first ? { kind: "codes", codes: [first, ...rest] } : { kind: "skip", reason: "unrecognized_qr_code" };
-}
+/** True when the photo has QR codes and none is an old Yoyos label: payment codes, links and other matters. */
+export const showsOnlyOtherQrCodes = (decoded: readonly string[]): boolean =>
+  decoded.length > 0 && !decoded.some((value) => oldLabelSchema.safeParse(value).success);
 
 export type CatalogItem = Readonly<{ variantId: VariantId; productName: string; variantAttributes: Readonly<Record<string, string>>; sku: string | null; unitPrice: Money }>;
 export type MatchConfidence = number & { readonly __brand: "MatchConfidence" };

@@ -73,7 +73,7 @@ export async function readSaleStock(scope: StockScope, ids: readonly VariantId[]
   return ok(stockResponseSchema.parse({ lines: ids.map((variantId) => ({ variantId, available: stock.data.get(variantId) ?? 0 })) }));
 }
 
-/** What a code found, as `find` looks it up: the web by SKU, the app also by the label's QR. */
+/** What a code found, as `find` looks it up: by SKU, on the web and in the app. */
 export async function readCodeMatch(find: typeof products.findVariantByCode, scope: StockScope, code: string): Promise<Result<z.infer<typeof codeResponseSchema>, ReadFailure>> {
   const found = await find(scope, code);
   if (!found.success) return found;
