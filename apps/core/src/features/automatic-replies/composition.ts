@@ -25,8 +25,8 @@ import { republishDueReplies, type RepublishDueRepliesDependencies } from "@core
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { composeReplyText, type WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
 import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastructure/catalog-terms";
-import { findChatTurns, findReplyById, findReplyOfMessage, findSavedReply, findUnclaimedNotices, listCompaniesWithDueTurns, markSendStarted,
-  moveTurns, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
+import { findChatTurns, findLastBuyerLanguage, findOpenTurnRefs, findReplyById, findReplyOfMessage, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
+  listCompaniesWithDueTurns, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrastructure/writer/create-writer";
 import { fixedReplyText, replyAmount } from "@core/src/features/automatic-replies/presentation/reply-texts";
 import { findSentReplies } from "@core/src/features/automatic-replies/infrastructure/sent-reply-repository";
@@ -108,7 +108,8 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
     ...capabilities,
     transaction: (work) => withinTransaction(work),
     lockContact,
-    findChatTurns, findSavedReply, findReplyOfMessage, saveReply, markSendStarted, settleReply, moveTurns, findUnclaimedNotices,
+    findChatTurns, findSavedReply, findReplyOfMessage, saveReply, rewriteReply, markSendStarted, settleReply, moveTurns, findUnclaimedNotices,
+    findSavedReplyMark, findOpenTurnRefs, findLastBuyerLanguage,
     findSettings: findReplySettings,
     findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
     findSentReplies,
@@ -136,7 +137,7 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
     giveUp: (input: AdvanceChat, errorCode: string) => withTenantIsolation(input.companyId, () => giveUpOnChat(input, dependencies, errorCode)),
     /** For the official connection: a reply in doubt did leave. */
     confirmSent: (input: ConfirmReplySentInput) => withTenantIsolation(input.companyId, () =>
-      confirmReplySent(input, { transaction: dependencies.transaction, settleReply, findReplyById })),
+      confirmReplySent(input, { transaction: dependencies.transaction, lockContact, settleReply, findReplyById })),
   };
 }
 

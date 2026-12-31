@@ -13,8 +13,10 @@ const unavailable: Failure = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable
 const comparable = (text: string) => foldedText(text).replace(/\s+/g, " ").trim();
 
 /** Settles with `unavailable` as soon as the signal aborts, so a slow read never holds the job past it. */
-function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+function abortable<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T | null> {
+  // Not started at all: a read nobody waits for would have no handler for its failure.
   if (signal.aborted) return Promise.resolve(null);
+  const work = start();
   return new Promise((resolve, reject) => {
     const abort = () => resolve(null);
     signal.addEventListener("abort", abort, { once: true });
@@ -28,7 +30,7 @@ function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> 
  */
 export async function findCatalogTerms(companyId: CompanyId, text: string, signal: AbortSignal): Promise<Result<CatalogTerms, Failure>> {
   try {
-    const read = await abortable(withTenantIsolation(companyId, () => Promise.all([
+    const read = await abortable(() => withTenantIsolation(companyId, () => Promise.all([
       prisma.product.findMany({ where: { companyId }, select: { name: true }, distinct: ["name"] }),
       prisma.productOptionValue.findMany({ where: { companyId }, select: { name: true }, distinct: ["name"] }),
     ])), signal);

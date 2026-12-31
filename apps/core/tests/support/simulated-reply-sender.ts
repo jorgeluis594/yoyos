@@ -6,13 +6,14 @@ type Sent = Parameters<ReplySender["send"]>[0];
 export type ScriptedAnswer = SendOutcome | "silence" | "throws";
 
 /** The sender of the tests: it keeps what it was asked to send. Production cannot reach it. */
-export function simulatedReplySender(script: readonly ScriptedAnswer[] = []) {
+export function simulatedReplySender(script: readonly ScriptedAnswer[] = [], beforeAnswer: () => Promise<void> = async () => {}) {
   const sent: Sent[] = [];
   const sender: ReplySender = {
     connectionState: async () => ok("connected"),
     send: async (reply) => {
       sent.push(reply);
       const answer = script[sent.length - 1] ?? { kind: "sent" as const, externalMessageId: `yoyos-${reply.replyId}` };
+      await beforeAnswer();
       if (answer === "throws") throw new Error("The connection dropped");
       if (answer === "silence") return new Promise<SendOutcome>(() => {});
       return answer;

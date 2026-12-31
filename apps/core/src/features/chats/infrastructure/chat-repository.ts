@@ -129,22 +129,18 @@ export const chatRepository = {
     }
   },
   /**
-   * The latest message of one direction, by the time it counts from: `sentAt`, never later than `receivedAt`, or `receivedAt` without one.
-   * The index `(companyId, chatId, sentAt, id)` gives the latest `sentAt`; the rare rows without one are read apart, as descending order
-   * would otherwise put them first. History never counts.
+   * The latest message of one direction, by the time it counts from: `sentAt`, never later than `receivedAt`, or `receivedAt` without one
+   * (`LEAST` skips a null). Ordered by that time, so a phone whose clock is ahead does not hide a later message. History never counts.
    */
   async findLastMessageTime(chatId: string, direction: "incoming" | "outgoing", excludedExternalIds: readonly string[]):
     Promise<Result<Readonly<{ at: Date; sentAt: Date | null }> | null, ChatError>> {
     const companyId = getCompanyId();
     const own = excludedExternalIds.length ? Prisma.sql`AND "externalId" NOT IN (${Prisma.join([...excludedExternalIds])})` : Prisma.empty;
-    const where = Prisma.sql`"companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}`;
     try {
       const rows = await prisma.$queryRaw<{ at: Date; sentAt: Date | null }[]>`
-        SELECT "at", "sentAt" FROM (
-          (SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "ChatMessage" WHERE ${where} AND "sentAt" IS NOT NULL ORDER BY "sentAt" DESC LIMIT 1)
-          UNION ALL
-          (SELECT "receivedAt" AS "at", "sentAt" FROM "ChatMessage" WHERE ${where} AND "sentAt" IS NULL ORDER BY "receivedAt" DESC LIMIT 1)
-        ) latest ORDER BY "at" DESC LIMIT 1`;
+        SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "ChatMessage"
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}
+        ORDER BY "at" DESC LIMIT 1`;
       return ok(rows[0] ?? null);
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;

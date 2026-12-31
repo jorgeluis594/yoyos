@@ -10,7 +10,7 @@ const input = { companyId: "company" as never, chatId: "chat" as never };
 const context = { signal: new AbortController().signal, attempt: 1, lastAttempt: false };
 const content = { language: "es", changes: [], unavailable: [], stillMissing: [], question: null, complete: null } as const;
 const savedReply = (sendStartedAt: Date | null): ReplyRecord => ({ id: "reply" as never, messageId: "message" as never, chatId: input.chatId, content, text: "Listo", writtenBy: "fixed",
-  status: { kind: "saved", sendStartedAt } });
+  status: { kind: "saved", sendStartedAt }, sendStartedAt, contactId: "contact" as never });
 const turn = (state: ChatTurn["state"], at: Date): ChatTurn => ({ messageId: "message" as never, state, replyMessageId: state === "replied" ? "message" as never : null, at, receivedAt: at,
   text: "hola", contactId: "contact" as never, reading: { facts: "no_text", intent: "requests", payment: null, lowerPrice: false, unavailable: [] } });
 
@@ -18,12 +18,13 @@ const turn = (state: ChatTurn["state"], at: Date): ChatTurn => ({ messageId: "me
 function dependencies(over: Partial<AdvanceChatRepliesDependencies>) {
   const done = async () => ok(null);
   const spies = {
-    moveTurns: vi.fn(done), settleReply: vi.fn(async () => ok(true)), markSendStarted: vi.fn(done), settleNotice: vi.fn(done),
+    moveTurns: vi.fn(done), settleReply: vi.fn(async () => ok(true)), markSendStarted: vi.fn(async () => ok(true)), settleNotice: vi.fn(done),
     send: vi.fn(async (): Promise<SendOutcome> => ({ kind: "sent", externalMessageId: "wa-1" })),
   };
   const deps: AdvanceChatRepliesDependencies = {
     transaction: (work) => work(), lockContact: done, findChatTurns: async () => ok([]), findSavedReply: async () => ok(null), findReplyOfMessage: async () => ok(null),
-    saveReply: done, markSendStarted: spies.markSendStarted, settleReply: spies.settleReply, moveTurns: spies.moveTurns, findUnclaimedNotices: async () => ok([]),
+    saveReply: async () => ok(true), rewriteReply: async () => ok(true), findSavedReplyMark: async () => ok(null),
+    findOpenTurnRefs: async () => ok([]), findLastBuyerLanguage: async () => ok(null), markSendStarted: spies.markSendStarted, settleReply: spies.settleReply, moveTurns: spies.moveTurns, findUnclaimedNotices: async () => ok([]),
     findSettings: async () => ok({ switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }), findFeatureSwitchedOnAt: async () => ok(minutesAgo(1000)),
     findSentReplies: async () => ok([]), findLastSellerMessageTime: async () => ok(null), findLastBuyerMessage: async () => ok({ at: minutesAgo(1), sentAt: minutesAgo(1) }),
     findRecentChat: async () => ok([]),
@@ -49,16 +50,16 @@ test("the pause counts from the seller's last message and ignores Yoyos' own and
 
 test("a send that started and has no result is in doubt and is never repeated", async () => {
   const saved = vi.fn(async () => ok<ReplyRecord | null>(null)).mockResolvedValueOnce(ok(savedReply(minutesAgo(1))));
-  const { deps, settleReply, send } = dependencies({ findSavedReply: saved, findChatTurns: async () => ok([turn("replied", minutesAgo(2))]) });
+  const { deps, settleReply, send } = dependencies({ findSavedReply: saved, findReplyOfMessage: async () => ok(savedReply(minutesAgo(1))), findChatTurns: async () => ok([turn("replied", minutesAgo(2))]) });
   await advanceChatReplies(input, deps, context);
-  expect(settleReply).toHaveBeenCalledWith("message", "saved", { kind: "in_doubt" }, now);
+  expect(settleReply).toHaveBeenCalledWith("message", { state: "saved", sendStartedAt: minutesAgo(1) }, { kind: "in_doubt" }, now);
   expect(send).not.toHaveBeenCalled();
 });
 
 test("a retryable refusal is sent again; a final one is not", async () => {
   const run = async (retryable: boolean) => {
     const send = vi.fn(async (): Promise<SendOutcome> => ({ kind: "not_sent", reason: "refused", retryable }));
-    const harness = dependencies({ findSavedReply: async () => ok(savedReply(null)), findChatTurns: async () => ok([turn("replied", minutesAgo(1))]), sender: { send },
+    const harness = dependencies({ findSavedReply: async () => ok(savedReply(null)), findReplyOfMessage: async () => ok(savedReply(null)), findChatTurns: async () => ok([turn("replied", minutesAgo(1))]), sender: { send },
       // A removed line gives the last look something to still answer.
       readReplyState: async () => ok({ outcomes: new Map([["message" as never, [{ kind: "removed", variantId: "variant", namedItem: true }] as never]]), order: null, pendings: [], unrecognized: 0,
         products: new Map(), variants: new Map([["variant" as never, { productId: "product" as never, product: "Polo", values: [] }]]), link: null, countryLanguage: "es" }) });
@@ -66,8 +67,8 @@ test("a retryable refusal is sent again; a final one is not", async () => {
   };
   const again = await run(true);
   expect(again.result).toMatchObject({ success: false, error: { code: "REPLY_NOT_SENT_YET" } });
-  expect(again.markSendStarted).toHaveBeenLastCalledWith("message", null);
+  expect(again.markSendStarted).toHaveBeenLastCalledWith("message", now, null);
   expect(again.settleReply).not.toHaveBeenCalled();
   const final = await run(false);
-  expect(final.settleReply).toHaveBeenCalledWith("message", "saved", { kind: "not_sent", reason: "refused" }, now);
+  expect(final.settleReply).toHaveBeenCalledWith("message", { state: "saved", sendStartedAt: now }, { kind: "not_sent", reason: "refused" }, now);
 });

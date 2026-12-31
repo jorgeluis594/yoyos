@@ -9,6 +9,7 @@ import type { WriteReply } from "@core/src/features/automatic-replies/applicatio
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
 import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastructure/catalog-terms";
+import { findUnclaimedNotices } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { findConfiguredUndecidedNotices, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
@@ -29,7 +30,7 @@ const facts: ReplyFacts = { language: "es", otherLanguage: false, alsoForSeller:
 const reading = (over: Partial<ReplyReading> = {}): ReplyReading => ({ facts, intent: "requests", payment: null, lowerPrice: false, unavailable: [], ...over });
 
 /** A store with the feature and the setting on, a chat, and a polo and a cap in stock. Its clock starts ahead of the switches. */
-async function fixture(options: Readonly<{ send?: readonly ScriptedAnswer[] }> = {}) {
+async function fixture(options: Readonly<{ send?: readonly ScriptedAnswer[]; sendDeadlineMs?: number }> = {}) {
   const companyId = randomUUID() as CompanyId;
   const sellerId = randomUUID();
   const contactId = randomUUID();
@@ -65,14 +66,20 @@ async function fixture(options: Readonly<{ send?: readonly ScriptedAnswer[] }> =
     await event?.();
     return err({ code: "WRITER_UNAVAILABLE", message: "No AI in tests" });
   };
-  const { sender, sent } = simulatedReplySender(options.send);
+  /** What happens while a send has no answer yet; once. */
+  let whileSending: (() => Promise<unknown>) | null = null;
+  const { sender, sent } = simulatedReplySender(options.send, async () => {
+    const event = whileSending;
+    whileSending = null;
+    await event?.();
+  });
   const replies = createChatReplies({
     readReplyState: readConfiguredReplyState,
     settleNotice: settleConfiguredNotice,
     findUndecidedNotices: findConfiguredUndecidedNotices,
     recordReplyLink: ({ id, orderId }) => recordConfiguredReplyLink({ id: id as string as OrderLinkActionId, orderId }),
     publishNotice: async ({ messageId }) => { published.push(messageId); return ok(null); },
-  }, { sender, writeReply, clock: () => new Date(now), signalAfter: (ms) => AbortSignal.timeout(Math.min(ms, 200)) });
+  }, { sender, writeReply, clock: () => new Date(now), signalAfter: (ms) => AbortSignal.timeout(Math.min(ms, options.sendDeadlineMs ?? 200)) });
   const advance = (over: Partial<{ lastAttempt: boolean }> = {}) => replies.advance({ companyId, chatId }, { signal: new AbortController().signal, attempt: 1, lastAttempt: false, ...over });
 
   /** A line the reading added to the open order. */
@@ -124,6 +131,7 @@ async function fixture(options: Readonly<{ send?: readonly ScriptedAnswer[] }> =
     at: (minutes: number) => { now = start + minutes * minute; },
     time: () => new Date(now),
     whileWriting: (event: () => Promise<unknown>) => { whileWriting = event; },
+    whileSending: (event: () => Promise<unknown>) => { whileSending = event; },
     async cleanup() {
       await inTenant(async () => {
         for (const table of ["replyTurn", "buyerReply", "automaticReplySettings", "chatPendings", "chatMessageOutcome", "orderMessage", "orderLinkAction", "orderItem", "order", "chatMessage", "chat", "contact"] as const)
@@ -418,4 +426,126 @@ test("the catalog terms are the company's names and values that the text says, w
       .toEqual({ success: true, data: { productNames: ["Polo básico"], values: expect.arrayContaining(["S", "M"]) } });
   });
   expect(await findCatalogTerms(f.companyId, "Polo básico", AbortSignal.abort())).toMatchObject({ success: false });
+}));
+
+/** Longer than any step of a test: the overlapping run decides when the send answers. */
+const patient = 20_000;
+const retryableRefusal: ScriptedAnswer = { kind: "not_sent", reason: "disconnected", retryable: true };
+const inDoubtTold = async (f: Fixture, message: ChatMessageId) => {
+  expect(await f.states()).toEqual([["in_doubt", null]]);
+  expect(await f.notice(message)).toEqual(notSent);
+};
+const sentKept = async (f: Fixture) => {
+  expect([f.sent.length, await f.states()]).toEqual([1, [["sent", null]]]);
+  expect(await f.stored()).toMatchObject([{ externalMessageId: expect.any(String), sentAt: expect.any(Date) }]);
+};
+
+test("two runs of a chat at once send its saved reply once", () => scenario(async (f) => {
+  await f.addsPolo();
+  // The first send is refused for now, which leaves a saved reply for both runs to find.
+  expect(await f.advance()).toMatchObject({ success: false });
+  await Promise.all([f.advance(), f.advance()]);
+  expect(f.sent).toHaveLength(2);
+}, { send: [retryableRefusal], sendDeadlineMs: patient }));
+
+test("a send accepted after another run left it in doubt is recorded as sent", () => scenario(async (f) => {
+  const message = await f.addsPolo();
+  f.whileSending(async () => { expect(await f.advance()).toEqual(done); await inDoubtTold(f, message); });
+  expect(await f.advance()).toEqual(done);
+  await sentKept(f);
+  expect(await f.openTurns()).toEqual([]);
+}, { sendDeadlineMs: patient }));
+
+test("a retryable refusal after another run left the reply in doubt is not sent again", () => scenario(async (f) => {
+  const message = await f.addsPolo();
+  f.whileSending(() => f.advance());
+  expect(await f.advance()).toEqual(done);
+  expect(await f.advance()).toEqual(done);
+  expect(f.sent).toHaveLength(1);
+  await inDoubtTold(f, message);
+}, { send: [retryableRefusal], sendDeadlineMs: patient }));
+
+test("a final refusal after another run left the reply in doubt changes nothing", () => scenario(async (f) => {
+  const message = await f.addsPolo();
+  f.whileSending(() => f.advance());
+  expect(await f.advance()).toEqual(done);
+  expect(f.sent).toHaveLength(1);
+  await inDoubtTold(f, message);
+}, { send: [{ kind: "not_sent", reason: "refused", retryable: false }], sendDeadlineMs: patient }));
+
+test("the dead letter arriving during a send leaves it in doubt until the send answers", async () => {
+  await scenario(async (f) => {
+    const message = await f.addsPolo();
+    f.whileSending(async () => { expect(await f.replies.giveUp({ companyId: f.companyId, chatId: f.chatId }, "RETRIES_EXHAUSTED")).toEqual(done); await inDoubtTold(f, message); });
+    expect(await f.advance()).toEqual(done);
+    await sentKept(f);
+  }, { sendDeadlineMs: patient });
+  await scenario(async (f) => {
+    const message = await f.addsPolo();
+    f.whileSending(() => f.replies.giveUp({ companyId: f.companyId, chatId: f.chatId }, "RETRIES_EXHAUSTED"));
+    expect(await f.advance()).toEqual(done);
+    expect(f.sent).toHaveLength(1);
+    await inDoubtTold(f, message);
+  }, { send: [retryableRefusal], sendDeadlineMs: patient });
+});
+
+test("a run that finishes writing after the chat was given up saves and sends nothing", () => scenario(async (f) => {
+  const message = await f.addsPolo();
+  f.whileWriting(() => f.replies.giveUp({ companyId: f.companyId, chatId: f.chatId }, "RETRIES_EXHAUSTED"));
+  expect(await f.advance()).toEqual(done);
+  expect([f.sent.length, await f.states()]).toEqual([0, []]);
+  expect(await f.notice(message)).toEqual(notSent);
+}));
+
+test("a run that finishes writing late keeps the reply another run sent", () => scenario(async (f) => {
+  await f.addsPolo();
+  f.whileWriting(() => f.advance());
+  expect(await f.advance()).toEqual(done);
+  await sentKept(f);
+}, { sendDeadlineMs: patient }));
+
+test("a run that finishes writing late does not touch a send in progress", () => scenario(async (f) => {
+  await f.addsPolo();
+  let other: Promise<unknown> = Promise.resolve();
+  let answer = () => {};
+  f.whileWriting(() => new Promise<void>((sending) => {
+    f.whileSending(() => new Promise<void>((resolve) => { answer = resolve; sending(); }));
+    other = f.advance();
+  }));
+  expect(await f.advance()).toEqual(done);
+  expect(await f.stored()).toMatchObject([{ state: "saved", sendStartedAt: expect.any(Date) }]);
+  answer();
+  expect(await other).toEqual(done);
+  await sentKept(f);
+}, { sendDeadlineMs: patient }));
+
+test("a chat with a stored reading and reply that cannot be read is still given up", () => scenario(async (f) => {
+  const message = await f.addsPolo();
+  expect(await f.advance()).toMatchObject({ success: false });
+  await f.inTenant(() => prisma.replyTurn.updateMany({ data: { reading: {} } }));
+  await f.inTenant(() => prisma.buyerReply.updateMany({ data: { content: {} } }));
+  expect(await f.advance()).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+  expect(await f.replies.giveUp({ companyId: f.companyId, chatId: f.chatId }, "RETRIES_EXHAUSTED")).toEqual(done);
+  expect(await f.states()).toEqual([["not_sent", "other"]]);
+  expect(await f.openTurns()).toEqual([]);
+  expect(await f.notice(message)).toEqual(notSent);
+}, { send: [retryableRefusal] }));
+
+test("a message without text is answered in the language of the buyer's last one, though it got no reply", () => scenario(async (f) => {
+  await f.addsPolo({ reading: reading({ facts: { ...facts, language: "pt" } }) });
+  await f.message("outgoing", { text: "yo te atiendo" });
+  expect(await f.advance()).toEqual(done);
+  f.at(31);
+  await f.addsCap({ reading: reading({ facts: "no_text" }) });
+  expect(await f.advance()).toEqual(done);
+  expect(await f.stored()).toMatchObject([{ state: "sent", content: { language: "pt" } }]);
+}));
+
+test("a notice of a message no session registered is not republished, as nobody can take it", () => scenario(async (f) => {
+  const message = await f.addsPolo();
+  await f.inTenant(() => prisma.chatMessageOutcome.updateMany({ data: { noticeDecision: { kind: "outcomes", positions: [0], others: [] } } }));
+  const unclaimed = () => f.inTenant(() => findUnclaimedNotices(f.chatId, new Date()));
+  expect(await unclaimed()).toEqual({ success: true, data: [message] });
+  await f.inTenant(() => prisma.chatMessage.updateMany({ data: { registeredBySessionId: null } }));
+  expect(await unclaimed()).toEqual({ success: true, data: [] });
 }));

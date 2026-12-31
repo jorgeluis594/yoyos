@@ -6,13 +6,13 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { getCompanyId, prisma, systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { replyReadingSchema } from "@core/src/features/orders/reply-facts-composition";
 import { replyContentSchema } from "@core/src/features/automatic-replies/infrastructure/reply-content-row";
-import type { ChatTurn, UnfinishedTurnState, ReplyRecord, ReplyWrite } from "@core/src/features/automatic-replies/application/advance-chat-replies";
+import type { BuyerLanguageFact, ChatTurn, UnfinishedTurnState, ReplyRecord, ReplyWrite, SavedReplyMark, TurnRef } from "@core/src/features/automatic-replies/application/advance-chat-replies";
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
 import { incomingMessageTime } from "@core/src/features/chats/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
-import type { CompanyId, ContactId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, ContactId, OrderId } from "@core/src/features/orders/domain/order";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -49,7 +49,8 @@ export const findChatTurns = (chatId: ChatId): Promise<Result<readonly ChatTurn[
 });
 
 const replySelect = { messageId: true, id: true, chatId: true, content: true, text: true, writtenBy: true, state: true, reason: true,
-  sendStartedAt: true, sentAt: true, externalMessageId: true, createdAt: true } as const;
+  sendStartedAt: true, sentAt: true, externalMessageId: true, createdAt: true,
+  chat: { select: { contactId: true } } } as const;
 type ReplyRow = Prisma.BuyerReplyGetPayload<{ select: typeof replySelect }>;
 
 function statusOf(row: ReplyRow): ReplyStatus | null {
@@ -67,7 +68,7 @@ function recordOf(row: ReplyRow): Result<ReplyRecord, Failure> {
   const status = statusOf(row);
   if (!content.success || !status) return err(invalid("invalid_stored_buyer_reply", row.chatId as ChatId));
   return ok({ id: row.id as BuyerReplyId, messageId: row.messageId as ChatMessageId, chatId: row.chatId as ChatId, content: content.data,
-    text: row.text, writtenBy: row.writtenBy, status });
+    text: row.text, writtenBy: row.writtenBy, status, sendStartedAt: row.sendStartedAt, contactId: row.chat.contactId as ContactId });
 }
 
 const findOne = (event: string, where: Prisma.BuyerReplyWhereInput): Promise<Result<ReplyRecord | null, Failure>> => guarded(event, async () => {
@@ -83,31 +84,78 @@ export const findReplyById = (replyId: BuyerReplyId) => findOne("unable_to_find_
 
 const reasonOf = (status: ReplyStatus) => status.kind === "not_sent" || status.kind === "cancelled" ? status.reason : null;
 
-/** Writes the content and the state of a reply, creating it or reusing the row of its message. */
-export const saveReply = (reply: ReplyWrite): Promise<Result<null, Failure>> => guarded("unable_to_save_reply", async () => {
+const contentData = (reply: ReplyWrite) => ({ orderId: reply.content.complete?.orderId ?? null, content: reply.content as unknown as Prisma.InputJsonObject,
+  text: reply.text, writtenBy: reply.writtenBy });
+const invalidContent = () => err<Failure>({ code: "INVALID_STORED_DATA", message: "Invalid reply content" });
+
+/*
+ * Every write of a reply names, in its own condition, the state and start mark the caller read or left: when another run changed the row,
+ * no row moves and the answer is false. Callers also hold the contact lock.
+ */
+
+/** A new saved reply, or the cancelled row of its message reused. False when the message or the chat already has a reply to keep. */
+export const saveReply = (reply: ReplyWrite): Promise<Result<boolean, Failure>> => guarded("unable_to_save_reply", async () => {
   const companyId = getCompanyId();
-  const content = replyContentSchema.safeParse(reply.content);
-  if (!content.success) return err({ code: "INVALID_STORED_DATA", message: "Invalid reply content" });
-  const data = { orderId: reply.content.complete?.orderId ?? null, content: reply.content as unknown as Prisma.InputJsonObject, text: reply.text,
-    writtenBy: reply.writtenBy, state: "saved" as const, reason: null, sendStartedAt: null, sentAt: null, externalMessageId: null, settledAt: null };
-  await prisma.buyerReply.upsert({ where: { companyId_messageId: { companyId, messageId: reply.messageId } },
-    create: { companyId, messageId: reply.messageId, id: reply.id, chatId: reply.chatId, ...data }, update: data });
-  return ok(null);
+  if (!replyContentSchema.safeParse(reply.content).success) return invalidContent();
+  const data = { ...contentData(reply), state: "saved" as const, reason: null, sendStartedAt: null, sentAt: null, externalMessageId: null, settledAt: null };
+  const reused = await prisma.buyerReply.updateMany({ where: { companyId, messageId: reply.messageId, state: "cancelled", reason: { not: "switched_off" },
+    sendStartedAt: null }, data });
+  if (reused.count === 1) return ok(true);
+  const created = await prisma.buyerReply.createMany({ data: [{ companyId, messageId: reply.messageId, id: reply.id, chatId: reply.chatId, ...data }], skipDuplicates: true });
+  return ok(created.count === 1);
 });
 
-/** `sendStartedAt` is committed before the sender is called, so a job that finds it without a result never calls again. */
-export const markSendStarted = (messageId: ChatMessageId, at: Date | null): Promise<Result<null, Failure>> => guarded("unable_to_mark_send_started", async () => {
-  await prisma.buyerReply.updateMany({ where: { companyId: getCompanyId(), messageId, state: "saved" }, data: { sendStartedAt: at } });
-  return ok(null);
+/** New content for a saved reply whose send did not start. */
+export const rewriteReply = (reply: ReplyWrite): Promise<Result<boolean, Failure>> => guarded("unable_to_rewrite_reply", async () => {
+  if (!replyContentSchema.safeParse(reply.content).success) return invalidContent();
+  const rewritten = await prisma.buyerReply.updateMany({ where: { companyId: getCompanyId(), messageId: reply.messageId, state: "saved", sendStartedAt: null },
+    data: contentData(reply) });
+  return ok(rewritten.count === 1);
 });
 
-/** Moves a reply from the state it was read in to its result. */
-export const settleReply = (messageId: ChatMessageId, from: "saved" | "in_doubt", status: ReplyStatus, at: Date): Promise<Result<boolean, Failure>> => guarded("unable_to_settle_reply", async () => {
-  const moved = await prisma.buyerReply.updateMany({ where: { companyId: getCompanyId(), messageId, state: from }, data: {
+/**
+ * Claims the send (`null` to a time) or releases it (that time to `null`). The claim is committed before the sender is called, so a job
+ * that finds it without a result never calls again.
+ */
+export const markSendStarted = (messageId: ChatMessageId, from: Date | null, to: Date | null): Promise<Result<boolean, Failure>> => guarded("unable_to_mark_send_started", async () => {
+  const marked = await prisma.buyerReply.updateMany({ where: { companyId: getCompanyId(), messageId, state: "saved", sendStartedAt: from }, data: { sendStartedAt: to } });
+  return ok(marked.count === 1);
+});
+
+export type ReplyExpectation = Readonly<{ state: "saved" | "in_doubt"; sendStartedAt: Date | null }>;
+
+/** Moves a reply from the state and start mark it was expected in to its result. */
+export const settleReply = (messageId: ChatMessageId, from: ReplyExpectation, status: ReplyStatus, at: Date): Promise<Result<boolean, Failure>> => guarded("unable_to_settle_reply", async () => {
+  const moved = await prisma.buyerReply.updateMany({ where: { companyId: getCompanyId(), messageId, state: from.state, sendStartedAt: from.sendStartedAt }, data: {
     state: status.kind, reason: reasonOf(status), settledAt: at,
     ...(status.kind === "sent" ? { sentAt: status.at, externalMessageId: status.externalMessageId } : {}),
   } });
   return ok(moved.count === 1);
+});
+
+/** The saved reply of the chat without reading its content, so a chat can be given up even when the content cannot be read. */
+export const findSavedReplyMark = (chatId: ChatId): Promise<Result<SavedReplyMark | null, Failure>> => guarded("unable_to_find_saved_reply_mark", async () => {
+  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), chatId, state: "saved" },
+    select: { id: true, messageId: true, orderId: true, sendStartedAt: true, chat: { select: { contactId: true } } } });
+  return ok(row && { id: row.id as BuyerReplyId, messageId: row.messageId as ChatMessageId, orderId: row.orderId as OrderId | null,
+    sendStartedAt: row.sendStartedAt, contactId: row.chat.contactId as ContactId });
+});
+
+/** The unfinished turns of the chat without their readings, in the order they were read. */
+export const findOpenTurnRefs = (chatId: ChatId): Promise<Result<readonly TurnRef[], Failure>> => guarded("unable_to_find_open_turns", async () => {
+  const rows = await prisma.replyTurn.findMany({ where: { companyId: getCompanyId(), chatId, state: { not: "closed" } },
+    orderBy: [{ createdAt: "asc" }, { messageId: "asc" }], select: { messageId: true, chat: { select: { contactId: true } } } });
+  return ok(rows.map((row) => ({ messageId: row.messageId as ChatMessageId, contactId: row.chat.contactId as ContactId })));
+});
+
+/** The language of the buyer's latest message the reading could tell it from, answered or not. */
+export const findLastBuyerLanguage = (chatId: ChatId): Promise<Result<BuyerLanguageFact | null, Failure>> => guarded("unable_to_find_buyer_language", async () => {
+  const rows = await prisma.$queryRaw<{ reading: unknown }[]>`
+    SELECT "reading" FROM "ReplyTurn" WHERE "companyId" = ${getCompanyId()}::uuid AND "chatId" = ${chatId}::uuid AND jsonb_typeof("reading"->'facts') = 'object'
+    ORDER BY "createdAt" DESC, "messageId" DESC LIMIT 1`;
+  const reading = replyReadingSchema.safeParse(rows[0]?.reading);
+  if (!reading.success || typeof reading.data.facts !== "object" || !reading.data.facts) return ok(null);
+  return ok({ language: reading.data.facts.language, otherLanguage: reading.data.facts.otherLanguage });
 });
 
 export type TurnMove = Readonly<{ state: "open" | "waiting" | "replied" | "closed"; dueAt: Date | null; replyMessageId?: ChatMessageId | null }>;
@@ -128,6 +176,8 @@ export const findUnclaimedNotices = (chatId: ChatId, now: Date): Promise<Result<
   const rows = await prisma.$queryRaw<{ messageId: string }[]>`
     SELECT turn."messageId" FROM "ReplyTurn" turn
     JOIN "ChatMessageOutcome" outcome ON outcome."companyId" = turn."companyId" AND outcome."messageId" = turn."messageId"
+    -- A message no session registered can never be claimed.
+    JOIN "ChatMessage" message ON message."companyId" = turn."companyId" AND message."id" = turn."messageId" AND message."registeredBySessionId" IS NOT NULL
     WHERE turn."companyId" = ${companyId}::uuid AND turn."chatId" = ${chatId}::uuid AND turn."createdAt" >= ${new Date(now.getTime() - republishWindowMs)}
       AND outcome."noticeSentAt" IS NULL AND outcome."noticeDecision"->>'kind' IN ('outcomes', 'reply')
     ORDER BY turn."createdAt"`;
