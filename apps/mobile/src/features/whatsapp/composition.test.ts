@@ -26,18 +26,23 @@ test("a linked account drains, stores, deletes and syncs a message end to end", 
   const runtime = createWhatsAppRuntime({
     orders: fakeOrders().orders,
     database, gateway, generation: () => 1, newId: () => `link-${++ids}`, now: () => new Date(5000), random: () => 0.5, schedule: () => () => undefined, onForeground: () => undefined,
-    request: async (path) => { requests.push(path); return ok({ status: "stored", messageId: "00000000-0000-4000-8000-000000000001", eventId: "00000000-0000-4000-8000-000000000002", receivedAt: "2026-10-10T00:00:00.000Z" }); },
+    request: async (path) => { requests.push(path); return ok(path === "/api/messaging-connection/linked-number" ? { version: 1, result: "free" } : { status: "stored", messageId: "00000000-0000-4000-8000-000000000001", eventId: "00000000-0000-4000-8000-000000000002", receivedAt: "2026-10-10T00:00:00.000Z" }); },
   });
 
   expect(await runtime.linkAccount()).toMatchObject({ success: false, error: { code: "NO_SESSION" } });
   runtime.setIdentity({ companyId: "c1", userId: "u1" });
   expect(await runtime.linkAccount()).toMatchObject({ success: true });
 
+  // Nothing is read until the number of the linked phone is checked.
   (listeners.inboxChanged as (payload: unknown) => void)({});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(deleted).toEqual([]);
+
+  (listeners.connectionChanged as (payload: unknown) => void)({ state: "connected", accountId: "1@lid", phoneNumber: "+51987654321" });
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   expect(deleted).toEqual([[7]]);
-  expect(requests).toEqual(["/api/messages"]);
+  expect(requests).toEqual(["/api/messaging-connection/linked-number", "/api/messages"]);
   expect(await runtime.store.listConversations("c1" as never)).toMatchObject({ data: [{ chatId: "2@lid", unsynced: 0 }] });
   database.close();
 });

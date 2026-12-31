@@ -133,7 +133,7 @@ export type ApplyChatMessageError = Readonly<{ code: PermanentChatMessageErrorCo
 const retryableCodes: ReadonlySet<string> = new Set<RetryableChatMessageErrorCode>(["PERSISTENCE_UNAVAILABLE", "IMAGE_STORAGE_UNAVAILABLE", "QR_READER_UNAVAILABLE",
   "EMBEDDER_UNAVAILABLE", "PRODUCT_LOCATOR_UNAVAILABLE", "PRODUCT_MATCHER_UNAVAILABLE", "AI_PROVIDER_UNAVAILABLE", "DEADLINE_EXCEEDED"]);
 const permanentCodes: ReadonlySet<string> = new Set<PermanentChatMessageErrorCode>(["MESSAGE_NOT_FOUND", "CONTACT_NOT_FOUND", "SELLER_UNAVAILABLE", "CURRENCY_MISMATCH",
-  "INVALID_ORDER", "INVALID_STORED_DATA", "INVALID_MATCHER_RESPONSE", "INVALID_EMBEDDING", "INVALID_AI_RESPONSE"]);
+  "INVALID_ORDER", "INVALID_STORED_DATA", "INVALID_MATCHER_RESPONSE", "INVALID_EMBEDDING", "INVALID_AI_RESPONSE", "PHOTO_UNAVAILABLE"]);
 
 export const isRetryableChatMessageError = (error: ApplyChatMessageError) => retryableCodes.has(error.code);
 
@@ -324,6 +324,8 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   const message = found.data;
   if (!message || message.companyId !== input.companyId) return err({ code: "MESSAGE_NOT_FOUND", message: "Message is not available" });
   if (message.direction === "outgoing") return ok({ kind: "skipped", reason: "outgoing_message" });
+  // A photo that could not be brought has nothing to read, and the seller has to know.
+  if (message.type === "image" && !message.imageId) return err({ code: "PHOTO_UNAVAILABLE", message: "The photo of the message is not available" });
   if (!message.imageId && !hasReadableText(message.text)) return ok({ kind: "skipped", reason: "empty_text" });
   if (!message.imageId && !deps.stages) return ok({ kind: "skipped", reason: "reader_disabled" });
   const startedAt = deps.clock();

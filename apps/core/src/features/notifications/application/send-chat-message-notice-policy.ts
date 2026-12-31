@@ -13,6 +13,6 @@ export const sendChatMessageNoticePolicy: HandlerPolicy<ChatMessageProcessed> = 
   retryDelaySeconds: 15,
   exponentialBackoff: true,
   retryDelayMaxSeconds: 150,
-  expireInSeconds: 15,
+  expireInSeconds: 25,
   deleteAfterSeconds: 7 * 24 * 3600,
 };

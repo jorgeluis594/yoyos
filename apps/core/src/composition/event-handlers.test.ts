@@ -76,7 +76,7 @@ it("registers send-chat-message-notice for chat_message_processed without orderi
   const registered = eventHandlers.filter(handler => handler.name === "chat_message_processed");
   expect(registered.map(handler => handler.id)).toEqual(["send-chat-message-notice"]);
   const policy = registered[0].policy;
-  expect(policy).toMatchObject({ concurrency: 4, retries: 5, retryDelaySeconds: 15, exponentialBackoff: true, retryDelayMaxSeconds: 150, expireInSeconds: 15, deleteAfterSeconds: 604800 });
+  expect(policy).toMatchObject({ concurrency: 4, retries: 5, retryDelaySeconds: 15, exponentialBackoff: true, retryDelayMaxSeconds: 150, expireInSeconds: 25, deleteAfterSeconds: 604800 });
   expect(policy.orderingKey).toBeUndefined();
   expect(registered[0].parsePayload).toBe(parseChatMessageProcessed);
   // Delays double from the first one up to the cap; the last attempt can still run until its expiry.

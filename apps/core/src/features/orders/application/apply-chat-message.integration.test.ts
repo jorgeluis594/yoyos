@@ -126,7 +126,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
-        uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
+        uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
     findOrderClosing,
     findDocumentClosedOrderIds,

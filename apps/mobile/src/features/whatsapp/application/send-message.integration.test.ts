@@ -89,6 +89,7 @@ async function setup(options: { link?: CompanyId | null } = {}) {
   const context = runtimeOver(database, native, clock);
   const link = await context.runtime.links.start(company, "u1" as UserId, at("08:00"));
   if (!link.success) throw new Error("not linked");
+  await context.runtime.links.markNumberChecked(link.data.id, at("08:00"));
   const incoming = (chatId: WhatsAppChatId, n: number) => ({
     id: `wa-message:v1:in${n}` as NativeMessageId, accountId: "1@lid" as never, chatId, whatsappMessageId: `IN${n}` as never,
     direction: "incoming" as const, sentAt: at("09:00"), content: { type: "text" as const, text: "hola" }, history: false,

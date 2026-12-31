@@ -65,14 +65,15 @@ describe("pending order construction", () => {
       .toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
   });
 
-  test("only a catalog order is built without a seller", () => {
+  test("a null seller is built for a chat or catalog order, a blank one never", () => {
     const input = { branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
       customer: { kind: "general_public" as const }, createdAt,
       items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {},
         sku: null, quantity: 1, unitPrice: money(10) }] };
-    for (const sellerId of [null, undefined, ""]) {
+    for (const sellerId of [undefined, ""]) {
       expect(buildPendingOrder({ ...input, sellerId: sellerId as unknown as UserId })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
     }
+    expect(buildPendingOrder({ ...input, sellerId: null })).toMatchObject({ success: true, data: { sellerId: null, fromCatalog: false } });
     expect(buildPendingCatalogOrder(input)).toMatchObject({ success: true, data: { sellerId: null, fromCatalog: true } });
   });
 

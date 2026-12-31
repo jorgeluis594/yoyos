@@ -6,6 +6,10 @@ export type WhatsAppLink = Readonly<{
   linkedByUserId: UserId;
   /** Fixed by the first message of the account, not by the connection. */
   accountId: WhatsAppAccountId | null;
+  /** The linked device's own number, as `+` and digits; null until a connection gave it. */
+  phoneNumber: string | null;
+  /** null = its number was never checked against core: nothing is read from the inbox meanwhile. */
+  numberCheckedAt: Date | null;
   startedAt: Date;
   /** null = active. At most one active link per installation. */
   endedAt: Date | null;

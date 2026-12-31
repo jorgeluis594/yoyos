@@ -1,6 +1,6 @@
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
-import { mobileMessageParser, mobileMessageRoutes, type RegisterMobileMessage } from "@core/src/features/chats/presentation/mobile-message-routes";
+import { mobileMessageParser, mobileMessageRoutes, type HoldsPhoneMessage, type RegisterMobileMessage } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { app as fullApp } from "@core/src/app";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { Server } from "node:http";
@@ -11,11 +11,11 @@ const body = { version: 1, message: { id: "wa-message:v1:WyIxQGxpZCIsIjJAbGlkIiw
 const servers: Server[] = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve())))); vi.restoreAllMocks(); });
 
-async function serve(register: RegisterMobileMessage) {
+async function serve(register: RegisterMobileMessage, holds: HoldsPhoneMessage = async () => ({ success: true, data: false })) {
   const app = express();
   app.use("/api/messages", mobileMessageParser);
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id }, user: { id: "u1" }, sessionId: "s1" }; next(); });
-  app.use("/api/messages", mobileMessageRoutes(register));
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id }, user: { id: "u1" }, features: [], sessionId: "s1" }; next(); });
+  app.use("/api/messages", mobileMessageRoutes(register, holds));
   const server = app.listen(0);
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -170,4 +170,13 @@ test("rejects a message whose contact phone is not in international format and p
   expect(register).not.toHaveBeenCalled();
   expect((await post({ phone: "+51987654321", username: "carla.rios" })).status).toBe(201);
   expect(register).toHaveBeenCalledWith(expect.objectContaining({ contact: { phone: "+51987654321", username: "carla.rios" } }), expect.anything());
+});
+
+test("a held message answers 503 and is not registered", async () => {
+  const register = vi.fn<RegisterMobileMessage>();
+  const url = await serve(register, async () => ({ success: true, data: true }));
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+  expect(register).not.toHaveBeenCalled();
 });

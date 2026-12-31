@@ -1,34 +1,54 @@
+import { imageUploadLimits } from "@shared/contracts/images";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { MessagingProvider, MessagingProviderError } from "@core/src/features/messaging-connection/application/messaging-provider";
+import type { MessagingMedia, MessagingProvider, MessagingProviderError, MessagingSync } from "@core/src/features/messaging-connection/application/messaging-provider";
 import type { MetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
-import { failureOf, grantedAccessOf, invalidAnswer, numberPageOf, providerNumberOf, subscriptionOf } from "@core/src/features/messaging-connection/infrastructure/meta/meta-mapping";
+import { failureOf, grantedAccessOf, invalidAnswer, isAlreadyRequested, mediaOf, numberPageOf, providerNumberOf, subscriptionOf, syncRequestedOf } from "@core/src/features/messaging-connection/infrastructure/meta/meta-mapping";
 
 const numbersPerPage = 100;
 const maxPages = 10;
 
-export type MetaConfig = Pick<MetaEnv, "apiUrl" | "apiVersion" | "timeoutMs"> & Readonly<{ appId: string; appSecret: string }>;
+type ApiConfig = Pick<MetaEnv, "apiUrl" | "apiVersion" | "timeoutMs">;
+export type MetaConfig = ApiConfig & Readonly<{ appId: string; appSecret: string }>;
 
-type Call = Readonly<{ method: "GET" | "POST"; path: string; query?: Record<string, string>; accessToken?: string; signal: AbortSignal }>;
+type Call = Readonly<{ method: "GET" | "POST"; path: string; query?: Record<string, string>; body?: Record<string, string>; accessToken?: string; signal: AbortSignal }>;
+
+const bearer = (accessToken: string | undefined): Record<string, string> => accessToken === undefined ? {} : { authorization: `Bearer ${accessToken}` };
+const unavailable = () => err({ code: "PROVIDER_UNAVAILABLE", message: "The provider is not available." } as const);
+const photoGone = () => err({ code: "PHOTO_GONE", message: "The provider no longer has the photo." } as const);
+const tooLarge = () => err({ code: "IMAGE_TOO_LARGE", message: "The photo is over the image limit." } as const);
+
+/** One request to the Graph API. `status` is that of a refusal, or `null` when there was no answer. */
+function graphCaller(config: ApiConfig) {
+  return async function call({ method, path, query, body, accessToken, signal }: Call):
+  Promise<Result<unknown, MessagingProviderError & Readonly<{ status: number | null }>>> {
+    const url = new URL(`${config.apiUrl}/${config.apiVersion}/${path}`);
+    for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
+    try {
+      const headers = { ...bearer(accessToken), ...body === undefined ? {} : { "content-type": "application/json" } };
+      const response = await fetch(url, { method, headers, redirect: "error", signal, ...body === undefined ? {} : { body: JSON.stringify(body) } });
+      const text = await response.text();
+      let answer: unknown = null;
+      try { answer = JSON.parse(text); } catch { answer = null; }
+      return response.ok ? ok(answer) : err({ ...failureOf(response.status, answer), status: response.status });
+    } catch {
+      return err({ code: "PROVIDER_UNAVAILABLE", message: "The provider is not available.", status: null });
+    }
+  };
+}
+
+const withoutStatus = ({ code, message, providerErrorCode }: MessagingProviderError): MessagingProviderError =>
+  ({ code, message, ...providerErrorCode === undefined ? {} : { providerErrorCode } });
 
 /** Adapter for Meta's Graph API. Never logs or returns the secret, the access or the code. No call is retried. */
 export function createMetaMessagingProvider(config: MetaConfig, now: () => Date = () => new Date()): MessagingProvider {
   const deadline = () => AbortSignal.timeout(config.timeoutMs);
 
-  async function call({ method, path, query, accessToken, signal }: Call): Promise<Result<unknown, MessagingProviderError>> {
-    const url = new URL(`${config.apiUrl}/${config.apiVersion}/${path}`);
-    for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
-    try {
-      const headers: Record<string, string> = accessToken === undefined ? {} : { authorization: `Bearer ${accessToken}` };
-      const response = await fetch(url, { method, headers, redirect: "error", signal });
-      const text = await response.text();
-      let body: unknown = null;
-      try { body = JSON.parse(text); } catch { body = null; }
-      return response.ok ? ok(body) : err(failureOf(response.status, body));
-    } catch {
-      return err({ code: "PROVIDER_UNAVAILABLE", message: "The provider is not available." });
-    }
-  }
+  const graph = graphCaller(config);
+  const call = async (request: Call): Promise<Result<unknown, MessagingProviderError>> => {
+    const answer = await graph(request);
+    return answer.success ? answer : err(withoutStatus(answer.error));
+  };
 
   /** Whether the account holds the number id, reading its pages until it is found. */
   async function accountHolds(externalAccountId: string, externalNumberId: string, accessToken: string, signal: AbortSignal): Promise<Result<boolean, MessagingProviderError>> {
@@ -71,6 +91,59 @@ export function createMetaMessagingProvider(config: MetaConfig, now: () => Date 
     async subscribeToNotices({ externalAccountId, accessToken }) {
       const answer = await call({ method: "POST", path: `${encodeURIComponent(externalAccountId)}/subscribed_apps`, accessToken, signal: deadline() });
       return answer.success ? subscriptionOf(answer.data) : answer;
+    },
+  };
+}
+
+/** What needs only a business's access, so the worker runs it without the app's credentials. */
+export function createMetaAccessOperations(config: ApiConfig): MessagingSync & MessagingMedia {
+  const call = graphCaller(config);
+
+  async function requestSync(externalNumberId: string, accessToken: string, syncType: "smb_app_state_sync" | "history") {
+    const answer = await call({ method: "POST", path: `${encodeURIComponent(externalNumberId)}/smb_app_data`, accessToken,
+      body: { messaging_product: "whatsapp", sync_type: syncType }, signal: AbortSignal.timeout(config.timeoutMs) });
+    if (answer.success) return syncRequestedOf(answer.data);
+    return isAlreadyRequested(answer.error) ? ok(null) : err(withoutStatus(answer.error));
+  }
+
+  /** The access goes only over `https`, or to the configured API itself. */
+  const mayReceiveAccess = (url: URL) => url.protocol === "https:" || url.origin === new URL(config.apiUrl).origin;
+
+  /** The bytes, stopping as soon as they pass the image limit. */
+  async function limitedBytes(response: Response): Promise<Uint8Array | null> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of response.body ?? []) {
+      size += chunk.byteLength;
+      // Leaving the loop cancels the download.
+      if (size > imageUploadLimits.maxBytes) return null;
+      chunks.push(chunk);
+    }
+    return new Uint8Array(Buffer.concat(chunks));
+  }
+
+  return {
+    requestContacts: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "smb_app_state_sync"),
+    requestHistory: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "history"),
+    async fetchPhoto({ mediaId, accessToken, signal }) {
+      const limit = AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]);
+      const found = await call({ method: "GET", path: encodeURIComponent(mediaId), accessToken, signal: limit });
+      if (!found.success) return found.error.status === 404 ? photoGone() : err(withoutStatus(found.error));
+      const media = mediaOf(found.data);
+      if (!media.success) return media;
+      const address = new URL(media.data.url);
+      if (!mayReceiveAccess(address)) return err(invalidAnswer());
+      try {
+        const response = await fetch(address, { headers: bearer(accessToken), redirect: "error", signal: limit });
+        if (!response.ok) {
+          await response.body?.cancel();
+          return response.status === 404 ? photoGone() : err(failureOf(response.status, null));
+        }
+        const bytes = await limitedBytes(response);
+        return bytes === null ? tooLarge() : ok({ bytes, filename: "photo", declaredContentType: media.data.mimeType });
+      } catch {
+        return unavailable();
+      }
     },
   };
 }
