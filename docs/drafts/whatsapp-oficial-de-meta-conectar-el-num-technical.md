@@ -494,6 +494,8 @@ The three touch different shared files. Only T1 edits the schema, the variables,
 
 **Files:** modifies `prisma/schema.prisma`, `src/features/business-features/{domain/feature,composition}.ts`, `src/features/account-deletion/infrastructure/company-tables.ts`, `tests/support/company-data-seed.ts`, `.env.example`, `scripts/run-tests.sh`, `compose.yaml`, `compose.prod.yaml`; creates the migration, `domain/`, `application/` (not the cut), `infrastructure/` (not `notices.ts` or `signup-window.ts`) and `composition.ts`. Pattern: `social-publications/application/complete-social-account-connection.ts`, `infrastructure/social-account-connection-repository.ts`, `infrastructure/tiktok/`, and migration `20261204214946_add_social_account_connections`.
 
+**Implementation notes:** `find_connected_messaging_accounts` filters by `externalAccountId`, which no index of [section 7](#7-persistence) covers. The same migration creates `CREATE INDEX "MessagingConnection_externalAccountId_connected_idx" ON "MessagingConnection"("externalAccountId") WHERE status = 'connected'`, and the function repeats that condition. It does not start with `companyId` because the search is across companies. It is not unique: two companies can hold numbers of one account.
+
 **Review:** own — external integration, secrets, isolation between companies and concurrency.
 **Depends on:** nothing.
 
