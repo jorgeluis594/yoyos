@@ -412,3 +412,38 @@ test("one notice is chosen by precedence", () => {
   expect(chooseNoticeDecision({ ...all, stock: null, positions: [], lowerPrice: false, paymentReported: false })).toEqual({ kind: "reply", notice: { kind: "needs_answer" }, alsoWrote: false });
   expect(chooseNoticeDecision({ ...all, stock: null, positions: [], lowerPrice: false, paymentReported: false, needsAnswer: false, unanswered: false })).toEqual({ kind: "none" });
 });
+
+describe("a problem a later covered message solved", () => {
+  const order = orderOf([poloLine()], 35);
+  const answered = [completed("p1"), added("polo-M", polo)];
+
+  test("a missing size answered in the same run leaves the total and link and no notice", () => {
+    const [first, second] = [turn(asksSize("p1"), {}, "m1"), turn(answered, {}, "m2")];
+    const plan = planReply(state({ turns: [first, second], order, products: catalog(basicPolo) }));
+    expect(contentOf(plan).complete?.link).toBe(link);
+    expect([noticeOf(plan, first), noticeOf(plan, second)]).toEqual([null, null]);
+  });
+
+  test("a size that does not exist, followed by one that does, is not denied", () => {
+    const size: UnavailableChoice = { kind: "value", productId: polo, attribute: "Talla", value: "XL" };
+    const first = turn([{ kind: "pending_created", pendingId: id<ChatPendingId>("p1") }, { kind: "variant_not_available", productId: polo, identification: null }], { unavailable: [size] }, "m1");
+    const plan = planReply(state({ turns: [first, turn(answered, {}, "m2")], order, products: catalog(basicPolo) }));
+    expect(contentOf(plan)).toMatchObject({ unavailable: [], complete: { link } });
+    expect(noticeOf(plan, first)).toBeNull();
+  });
+
+  test("declining the pending solves it", () => {
+    const declined = turn([{ kind: "pending_ended", pendingId: id<ChatPendingId>("p1"), reason: "declined" }], {}, "m2");
+    const first = turn(asksSize("p1"), {}, "m1");
+    const plan = planReply(state({ turns: [first, declined], order: orderOf([capLine], 20), products: catalog(basicPolo, capProduct) }));
+    expect(contentOf(plan).complete?.link).toBe(link);
+    expect(noticeOf(plan, first)).toBeNull();
+  });
+
+  test("short stock is still found after it", () => {
+    const second = turn(answered, {}, "m2");
+    const plan = planReply(state({ turns: [turn(asksSize("p1"), {}, "m1"), second], order: orderOf([poloLine(2, 1)], 70), products: catalog(basicPolo) }));
+    expect(plan.kind).toBe("none");
+    expect(noticeOf(plan, second)).toMatchObject({ kind: "short_stock" });
+  });
+});

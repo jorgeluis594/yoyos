@@ -96,14 +96,36 @@ const comparableChoice = (choice: UnavailableChoice) => JSON.stringify(choice.ki
   ? [choice.kind, choice.productId, choice.values.map(({ attribute, value }) => [attribute.toLowerCase(), value.toLowerCase()])]
   : [choice.kind, choice.kind === "value" ? choice.productId : null, choice.kind === "value" ? choice.attribute.toLowerCase() : null, choice.value.toLowerCase()]);
 
+/** Problems a later covered message solved: it added or changed to a variant of the product, or declined the pending that waited. */
+function settledBy(turns: readonly PlannedTurn[], state: ReplyState): ReadonlySet<ChatMessageOutcome> {
+  const settled = new Set<ChatMessageOutcome>();
+  turns.forEach((turn, index) => {
+    const later = turns.slice(index + 1).flatMap((next) => next.outcomes);
+    const solved = new Set(later.flatMap((outcome) => outcome.kind === "added" ? [outcome.identification.productId]
+      : outcome.kind === "variant_changed" ? state.variants.get(outcome.toVariantId)?.productId ?? [] : []));
+    const declined = new Set(later.flatMap((outcome) => outcome.kind === "pending_ended" && outcome.reason === "declined" ? [outcome.pendingId] : []));
+    // A problem comes right after the pending it is about.
+    let pendingId: ChatPendingId | null = null;
+    for (const outcome of turn.outcomes) {
+      if (outcome.kind === "pending_created" || outcome.kind === "pending_updated") pendingId = outcome.pendingId;
+      const products = productsOfProblem(outcome);
+      if (products.length > 0 && (products.some((productId) => solved.has(productId)) || (pendingId !== null && declined.has(pendingId)))) settled.add(outcome);
+    }
+  });
+  return settled;
+}
+
 type Denials = Readonly<{ said: ReplyContent["unavailable"]; repeated: ReadonlySet<ChatMessageId> }>;
 
 /** Each choice that does not exist, once. One a reply already denied is for the seller. */
-function denials(turns: readonly PlannedTurn[], state: ReplyState): Denials {
+function denials(turns: readonly PlannedTurn[], state: ReplyState, settled: ReadonlySet<ChatMessageOutcome>): Denials {
   const denied = new Set(state.denied.map(comparableChoice));
   const said = new Map<string, ReplyContent["unavailable"][number]>();
   const repeated = new Set<ChatMessageId>();
   for (const turn of turns) for (const choice of turn.reading.unavailable) {
+    // What a later message solved is not denied.
+    const solved = turn.outcomes.filter((outcome) => settled.has(outcome));
+    if (solved.some((outcome) => choice.kind === "photo_model" ? outcome.kind === "asked_variant_not_found" : productsOfProblem(outcome).includes(choice.productId))) continue;
     const key = comparableChoice(choice);
     if (denied.has(key)) { repeated.add(turn.messageId); continue; }
     said.set(key, { ...choice, product: choice.kind === "photo_model" ? null : state.products.get(choice.productId)?.name ?? null });
@@ -182,9 +204,9 @@ function shortProducts(state: ReplyState): readonly ProductId[] {
 }
 
 /** Whether a covered message left something of the order nobody resolved: a part only the seller can. */
-function unresolved(turns: readonly PlannedTurn[], state: ReplyState): boolean {
+function unresolved(turns: readonly PlannedTurn[], state: ReplyState, settled: ReadonlySet<ChatMessageOutcome>): boolean {
   const waiting = new Set(state.pendings.flatMap((pending) => pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates));
-  return turns.some((turn) => has(turn, "seller") || turn.outcomes.some((outcome) => productsOfProblem(outcome).some((productId) => !waiting.has(productId))));
+  return turns.some((turn) => has(turn, "seller") || turn.outcomes.some((outcome) => !settled.has(outcome) && productsOfProblem(outcome).some((productId) => !waiting.has(productId))));
 }
 
 function languageOf(turns: readonly PlannedTurn[], state: ReplyState): BuyerLanguage {
@@ -230,12 +252,14 @@ export function planReply(state: ReplyState): ReplyPlan {
   const questionWaiting = questionWaitingIn(state);
   const notices = new Map<ChatMessageId, NoticeDecision>(state.turns.map((turn) => [turn.messageId, noticeWithoutReply(turn, state)]));
   const asks = covered.filter((turn) => has(turn, "reply"));
+  const settled = settledBy(covered, state);
 
   /** The notices of the covered turns once it is known what was answered. */
   const decide = (answered: Answered | null, stock: ReadonlyMap<ChatMessageId, NoticeFacts["stock"]>, denied: Denials | null) => {
     for (const turn of covered) {
       const positions = everyPosition(turn).filter((position) => {
         const outcome = turn.outcomes[position]!;
+        if (settled.has(outcome)) return false;
         const short = stock.get(turn.messageId);
         // The stock notice already says why that product is not asked about.
         if (short?.kind === "without_stock" && productsOfProblem(outcome).includes(short.productId)) return false;
@@ -254,7 +278,7 @@ export function planReply(state: ReplyState): ReplyPlan {
   if (asks.length === 0) return { kind: "none", notices };
 
   const changes = changesOf(covered, state);
-  const denied = denials(covered, state);
+  const denied = denials(covered, state, settled);
   const touched = touchedBy(covered, state.pendings);
   const { question, withoutStock } = questionFor(touched, covered, denied.said, state);
   const stockNotices = new Map<ChatMessageId, NoticeFacts["stock"]>();
@@ -271,7 +295,7 @@ export function planReply(state: ReplyState): ReplyPlan {
     return product && options.length > 0 ? [{ product: product.name, options }] : [];
   });
 
-  const stuck = unresolved(covered, state);
+  const stuck = unresolved(covered, state, settled);
   const complete = state.order && state.order.lines.length > 0 && state.pendings.length === 0 && state.unrecognized === 0 && !stuck && denied.said.length === 0
     ? state.order : null;
   const short = complete ? shortProducts(state) : [];
