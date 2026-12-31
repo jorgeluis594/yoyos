@@ -141,6 +141,10 @@ services:
       # Only the worker emails the founder the boletas and facturas that failed; without an address the alerts stay pending. Set it in the root .env.
       INVOICING_ALERT_EMAIL: ${INVOICING_ALERT_EMAIL:-}
       INVOICING_ALERT_ATTEMPTS: ${INVOICING_ALERT_ATTEMPTS:-5}
+      # Official WhatsApp: the worker asks for contacts and history and brings photos. The access key is read from apps/core/.env (env_file); the app secret is not needed here.
+      META_API_URL: ${META_API_URL:-https://graph.facebook.com}
+      META_API_VERSION: ${META_API_VERSION:-v27.0}
+      META_TIMEOUT_MS: ${META_TIMEOUT_MS:-10000}
       EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-smtp}
       EMAIL_FROM: ${EMAIL_FROM:-Yoyos <cuentas@yoyos.test>}
       RESEND_API_KEY: ${RESEND_API_KEY:-}

@@ -9,3 +9,4 @@ export type { WhatsAppContact } from "@core/src/features/contacts/domain/contact
 export { ensureCustomerForContact, lockContact, recordContactDetails } from "@core/src/features/contacts/infrastructure/contact-repository";
 export type { ContactDetails, ContactReport, ContactUsername } from "@core/src/features/contacts/domain/contact";
 export { parseContactPhone, parseContactUsername } from "@core/src/features/contacts/domain/contact";
+export { saveLinkedStoreNumber } from "@core/src/features/contacts/infrastructure/linked-store-number-repository";
