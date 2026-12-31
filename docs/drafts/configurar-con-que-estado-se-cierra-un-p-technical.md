@@ -1,6 +1,6 @@
 # When an order closes for WhatsApp products: technical design
 
-**Status:** design ready for the review gate, no open questions. Based on [the product definition](configurar-con-que-estado-se-cierra-un-p.md). Base: `configurar-con-que-estado-se-cierra-un-p` at `267d5c7b4`.
+**Status:** design closed, pending implementation; the review gate approved it in round 1, and the founder confirms its answers in the final pull request ([Questions decided by the review gate](#17-questions-decided-by-the-review-gate)). Based on [the product definition](configurar-con-que-estado-se-cierra-un-p.md). Base: `configurar-con-que-estado-se-cierra-un-p` at `267d5c7b4`.
 
 In this document `O` stands for `apps/core/src/features/orders` and `R` for `apps/core/src/features/automatic-replies`.
 
@@ -143,7 +143,16 @@ export function paymentStandingOf(order: OrderAggregate): Result<PaymentStanding
 
 **Intervals.** Under `dispatch` there is one interval from `createdAt` to the first of `cancelledAt`, `shippedAt` and `deliveredAt`; payments, confirmation and stock do not cut it. The document lock has no stored time and reverts, so it never enters the intervals: it acts through the target.
 
-**Held pendings.** `PendingLifeFacts` gains `closing` and `documentClosedOrderIds: ReadonlySet<OrderId>`: the chat's orders that only their document closes. `PendingLife` gains `held`: attached pendings of those orders. Held pendings are not shown, answered or offered to the reader, and give no `pending_ended`. Every save of the set appends them after the live ones, up to `maxChatPendings`. They end when their order is sent, delivered or cancelled. The fact is read only under `dispatch` and when a pending belongs to an order that is not the open target.
+**Held pendings.** `PendingLifeFacts` gains `closing` and `documentClosedOrderIds: ReadonlySet<OrderId>`: the chat's orders that only their document closes. `PendingLife` gains `held`: attached pendings of those orders. Held pendings are not shown, answered or offered to the reader, and every save of the set keeps them. They end with `order_closed` when their order is sent, delivered or cancelled. The fact is read only under `dispatch` and when a pending belongs to an order that is not the open target.
+
+Held pendings share the limit of `maxChatPendings` (10) with the live ones, and none disappears without a record:
+
+| Case | Rule |
+| --- | --- |
+| A message leaves more than 10 | The least recently changed held ones end first, each with the existing outcome `pending_ended` and reason `limit`. Live ones follow today's rule |
+| An undo brings some back and passes 10 | The same order; `pendingsEnded` counts them in the log of the undo |
+| Undoing a choice whose pending would come back held | Refused with `order_moved_on`, like one that would come back ended |
+| Suggested questions of the chat | `findChatQuestionStates` and `findUnrecognizedMessageIds` leave out the held ones, through `documentClosedOrderIds`, so their questions are not open. They open again with the order |
 
 **Additions only.** On an open order that meets `acceptsOnlyAdditions`:
 
@@ -219,6 +228,11 @@ The review, pendings and undo contracts do not change shape. `openForMessages`, 
 | --- | --- |
 | Does not meet `acceptsOnlyAdditions` | Any link action, as today |
 | Meets it | Link action of a person, confirmed review, `checkoutConfirmedAt`, and the report and confirmation of each payment |
+
+The order and the facts are read at the moment of deciding, by order id:
+
+- `applyInTransaction` uses the order it has locked, as it was before the message.
+- `settleNotice` replaces its dependency `findLinkNoticeArming` with `isChangeNoticeArmed(orderId)`. Composition reads the order aggregate and `findChangeNoticeFacts` inside the transaction of `settleNotice`, with the contact locked, and calls the pure function. It never reuses the state from before the message, so a payment approved while the reply was on its way counts.
 
 On an order that meets it, only a changed line emits `changed_after_link` with `afterCommitment`: a new «Por resolver» alone does not say that the order changed.
 
@@ -322,6 +336,7 @@ No feature gains a dependency on another. The names and code are country-agnosti
 | `unable_to_read_order_closing`, `unable_to_save_order_closing` (new) | error | `order-closing-repository.ts` | `["companyId","errorCode","err"]` |
 | `orders_chat_message_applied` | info | `chat-message-handler.ts` | adds `["closing","additionsOnly"]` |
 | `chat_pending_resolved` | info | `O/composition.ts` | adds `["additionsOnly"]` |
+| `chat_pending_resolution_undone` | info | `O/composition.ts` | adds `["pendingsEnded"]`, which `order_message_undone` already has |
 | `order_stock_deducted`, `order_stock_waiting`, `order_stock_adjusted` | info | Existing listener | unchanged |
 
 Never logged: amounts, product names, message text, phones or names of people.
@@ -337,6 +352,8 @@ Never logged: amounts, product names, message text, phones or names of people.
 - `test("voiding the only payment returns the order to full editing, rejecting a receipt does not")`
 - `test("a pending of an order closed by its document is held and lives again when the lock is gone")`
 - `test("a held pending ends when its order is sent")`
+- `test("past the limit the oldest held pending ends with a recorded limit outcome before any live one")`
+- `test("undoing a choice is refused when its pending would come back held")`
 - `test("a paid order takes a new product and more units of a line")`
 - `test("a paid order refuses a removal, a lower quantity, a variant change and a price as order_closed")`
 - `test("adding a cap and removing the polo in one message adds the cap and reports the polo")`
@@ -345,6 +362,7 @@ Never logged: amounts, product names, message text, phones or names of people.
 - `test("undo passes the deducted units of the lines it deletes")`
 - `test("the first addition after a payment arms the notice without any link taken")`
 - `test("a link sent by Yoyos does not arm the notice again on a paid order")`
+- `test("settleNotice arms the notice with a payment approved after the message")`
 - `test("settleNotice keeps the change when the reply answered everything")`
 - `test("settleNotice adds the change to a short stock notice and closes the cycle")`
 - `test("the notice says the balance, that nothing is left, or the total with a receipt to review, in es and pt")`
@@ -354,6 +372,7 @@ Never logged: amounts, product names, message text, phones or names of people.
 - `test("a receipt to review leaves only the total and the see link")`
 - `test("a reply on a confirmed order never calls the writer")`
 - `test("a stored reply without payment data reads as one to confirm")`
+- `test("a payment request on a paid open order names it as open in the notice")`
 
 ### Integration, core
 
@@ -362,6 +381,10 @@ Never logged: amounts, product names, message text, phones or names of people.
 - `test("a company without a choice opens a new order after the payment")`
 - `test("under dispatch a paid and deducted order grows, keeps its payment and deducts the added unit")`
 - `test("an added product without stock leaves the order waiting and the rest deducted")`
+- `test("a paid order waiting for stock that grows deducts nothing until the difference is paid")`
+- `test("free delivery won by an addition after paying leaves the order paid with its excess")`
+- `test("raising a line of a paid order reprices only that line, by its volume price")`
+- `test("the questions of a held pending are not open until its order opens again")`
 - `test("a deducted order rolls the message back when its stock cannot be adjusted")`
 - `test("the same message applied twice adds and deducts once")`
 - `test("a message that waits for the dispatch creates a new order")`
@@ -430,7 +453,7 @@ T2 and T3 both touch `O/composition.ts`, in different functions. Each task leave
 
 **Tests:** unit from the first to «undo passes the deducted units…»; integration from the first to «changing the closing rule applies…».
 
-**Files:** modifies `apps/core/prisma/schema.prisma`, `O/domain/{message-order,chat-pendings,chat-order,message-changes,order-review}.ts`, `O/domain/reader/check-requests.ts`, `O/application/{apply-chat-message,resolve-pending,pending-choice,undo-message-changes,undo-resolution,load-chat-pendings,load-order-review,confirm-order-review,read-reply-state,chat-message-handler}.ts`, `O/application/reader/{load-reading-context,build-check-snapshot,legacy-shadow-reader}.ts`, `O/infrastructure/{order-repository,open-question-repository}.ts`, `O/presentation/message-undo-routes.ts`, `O/composition.ts`; creates the migration, `O/domain/order-closing.ts`, `O/infrastructure/{order-closing-repository,open-order-sql}.ts`; pattern to follow: `O/application/confirm-order-review.ts` for the stock tail.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `O/domain/{message-order,chat-pendings,pending-transitions,chat-order,message-changes,order-review,chat-reading-fixtures}.ts`, `O/domain/reader/check-requests.ts`, `O/application/{apply-chat-message,resolve-pending,pending-choice,undo-message-changes,undo-resolution,load-chat-pendings,load-order-review,confirm-order-review,read-reply-state,find-open-questions,chat-message-handler}.ts`, `O/application/reader/{load-reading-context,build-check-snapshot,legacy-shadow-reader}.ts`, `O/infrastructure/{order-repository,open-question-repository,unrecognized-pending-repository}.ts`, `O/presentation/message-undo-routes.ts`, `O/composition.ts`; creates the migration, `O/domain/order-closing.ts`, `O/infrastructure/{order-closing-repository,open-order-sql}.ts`; pattern to follow: `O/application/confirm-order-review.ts` for the stock tail.
 
 **Review:** own — stock, money, locks and a migration.
 
@@ -491,11 +514,16 @@ T2 and T3 both touch `O/composition.ts`, in different functions. Each task leave
 
 With the three merged, on web and on the Android emulator: choose «Al despachar», pay #1023, add a cap by message, read the notice, approve the difference, mark as sent and ask for a skirt. Then the approval of a receipt older than an addition, and the way back to «Al confirmar o pagar». The results go in the pull request.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions: none. The product definition closes every decision that changes what the user sees.
+The founder confirms them in the final pull request.
 
-Decided unless objected:
+| Question | Answer | Decided by | Reason | Discarded alternative |
+| --- | --- | --- | --- | --- |
+| C1. Does the fix for a newer order with a rejected receipt also apply under the default option? | Yes, under both options. It is the only change for a business that chooses nothing: in that rare case the product enters the older open order instead of a new one | Design reviewer | [message-to-order](../message-to-order.md#open-order), the domain and `findOrderQuestionFacts` already treat that order as closed; only the SQL of `findOpenChatOrderCandidate` lets it through | Fixing it only under «Al despachar»: it would keep two versions of one rule and a known defect |
+| C2. Is the header `x-order-chat-additions` kept? | Yes | Design reviewer | The installed app parses orders with the strict `orderAggregateSchema`, so the new field would invalidate the whole answer; six headers of this kind already exist | Sending the field to every client: it would need every installed app updated at the same time as core |
+
+Routine decisions, accepted by the reviewer without objection:
 
 - The rule is a column of the company, with today's behavior as the default and no switch.
 - A price the buyer mentions for a product already in a confirmed or paid order is not noted on it; the seller gets «Revisa el chat».
@@ -506,4 +534,9 @@ Decided unless objected:
 - A newer order with a rejected receipt no longer hides an older open order of the chat, also under the default option.
 - Installed apps need the new APK for the approval without a suggested amount; until then they open it with the balance.
 
-Deferred with real risk, for the founder to decide whether they become tasks: orders never marked as sent stay open without limit, and nothing signals that a package was already packed when a product is added.
+## 18. Deferred items with real risk
+
+The founder decides whether they become tasks:
+
+- Orders never marked as sent stay open without limit.
+- Nothing signals that a package was already packed when a product is added.
