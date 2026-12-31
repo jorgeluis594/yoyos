@@ -89,10 +89,7 @@ function pricedOf(input: BuildReplyReadingInput, evidence: ReadEvidence, ref: st
   };
   switch (action?.kind) {
     case "add": return { variantId: action.item.variantId };
-    case "change_variant":
-      if (action.to.kind === "resolved") return { variantId: action.to.item.variantId };
-      // The variant asked for does not exist: the price is about the line that stays, or about that product.
-      return action.target.kind === "variant" ? { variantId: action.target.variantId } : { productIds: [action.to.productId], known: values(), quantity: null };
+    case "change_variant": return action.to.kind === "resolved" ? { variantId: action.to.item.variantId } : null;
     case "remove": case "set_quantity": case "increase_quantity": case "lower_quantity": case "set_mentioned_price":
       return action.target.kind === "variant" ? { variantId: action.target.variantId } : null;
     case "set_photo_item_quantity": return { variantId: action.variantId };
@@ -100,6 +97,11 @@ function pricedOf(input: BuildReplyReadingInput, evidence: ReadEvidence, ref: st
     case "advance_pending": return ofPending(action.request.pendingId, Object.fromEntries(action.request.values.map(({ name, value }) => [name, value])), action.request.productId);
     case "draft_pending": return { productIds: action.draft.subject.kind === "variant" ? [action.draft.subject.productId] : action.draft.subject.candidates, known: action.draft.known, quantity: action.draft.quantity };
     default: {
+      // A change to a variant that does not exist is reported: the price is about the line that stays.
+      if (action?.kind === "report" && action.outcome.kind === "variant_not_available") {
+        const { productId } = action.outcome;
+        return { productIds: [productId], known: baseOf(input, evidence, ref, productId), quantity: null };
+      }
       const resolution = evidence.resolutions.find(({ request }) => request === ref);
       return resolution?.kind === "chosen" ? { productIds: [resolution.productId], known: values(), quantity: null } : null;
     }
