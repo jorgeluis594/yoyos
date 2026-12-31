@@ -114,7 +114,7 @@ test("every private route refuses a deactivated person", async () => {
   expect((await get("/api/orders", ana.cookie)).status).toBe(200);
   await setActive(ana.userId, false);
   const mounts = ["messages", "contacts", "push-devices/current", "wallet-payments", "seller-notices", "whatsapp-link/qr", "company/payment-methods", "company/dispatch-sender",
-    "dispatch-labels", "courier-upload-files", "stock", `products/${randomUUID()}/variants`, "products", "orders", "customers", "delivery-settings", "catalog", "store-appearance", "images"];
+    "dispatch-labels", "courier-upload-files", "stock", `products/${randomUUID()}/variants`, "products", "orders", "customers", "delivery-settings", "catalog", "store-appearance", "order-closing", "images"];
   for (const path of mounts) for (const method of ["GET", "POST"]) {
     const response = await fetch(`${main.base}/api/${path}`, { method, headers: { ...json, cookie: ana.cookie }, ...method === "POST" ? { body: "{}" } : {} });
     expect([response.status, (await response.json()).code], `${method} ${path}`).toEqual([403, "ACCESS_DEACTIVATED"]);

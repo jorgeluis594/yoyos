@@ -25,6 +25,7 @@ export default function SettingsIndex() {
       <ListRow title={t("deliverySettingsTitle")} onPress={() => router.push("/settings/delivery")} />
       <ListRow title={t("appearanceTitle")} description={t("appearanceMenuDescription")} onPress={() => router.push("/settings/appearance")} />
       <ListRow title={t("catalogSettingsTitle")} description={t("catalogSettingsDescription")} onPress={() => router.push("/settings/catalog")} />
+      <ListRow title={t("closingTitle")} onPress={() => router.push("/settings/order-closing")} />
       {answersByItself ? <ListRow title={t("repliesTitle")} onPress={() => router.push("/settings/automatic-replies")} /> : null}
       <StorePrinterSettingsRow onPress={() => router.push("/label-printer")} />
       <PaymentReaderSettingsRow offered={readerOffered} onPress={() => router.push("/settings/payment-reader")} />

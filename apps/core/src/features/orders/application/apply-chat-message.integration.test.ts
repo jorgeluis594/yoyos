@@ -11,6 +11,8 @@ import { Prisma } from "@prisma/client";
 import express from "express";
 import { chatPendingsResponseSchema } from "@shared/contracts/chat-pendings";
 import { createMessagePendingRoutes } from "@core/src/features/orders/presentation/message-pending-routes";
+import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
+import { orderChatAdditionsHeader } from "@shared/contracts/order-chat-additions";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -2838,4 +2840,54 @@ test("a product held by a boleta is asked again in the same order once the bolet
   expect(await chatOrders(f)).toHaveLength(1);
   expect((await orderOfDb(f, order!.id)).items.map((item) => item.variantId).sort()).toEqual([f.variantIds[0]!, variantOf(catalog.polo, "M", "Negro")].sort());
   expect(await pendingCount(f)).toBe(0);
+}));
+
+const marksOf = async (f: Fixture, orderId: string) => (await orderOfDb(f, orderId)).payments.map((payment) => payment.status === "reported" && payment.data.productsAddedAfterReport === true);
+const sendReceipt = (f: Fixture, orderId: string) => addPayment(f, orderId, "reported", new Date().toISOString());
+
+test("a reported payment is marked after an addition from a message or a choice, and not after its undo", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await sendReceipt(f, orderId);
+  expect(await marksOf(f, orderId)).toEqual([false]);
+  const added = await addCapTo(f, catalog);
+  expect(await marksOf(f, orderId)).toEqual([true]);
+  // A receipt sent after the addition already covers it.
+  await sendReceipt(f, orderId);
+  expect((await marksOf(f, orderId)).sort()).toEqual([false, true]);
+  const undone = await undo(f, orderId, added.messageId);
+  if (!undone.success) throw new Error(undone.error.code);
+  expect(undone.data.order.payments.map((payment) => payment.status === "reported" && payment.data.productsAddedAfterReport === true)).toEqual([false, false]);
+  expect(await marksOf(f, orderId)).toEqual([false, false]);
+
+  const variant = variantOf(catalog.polo, "L", "Blanco");
+  await inTenant(f, () => setTestStock(variant, 3));
+  await showProduct(f, catalog.polo.productId);
+  const loaded = await inTenant(f, () => prisma.chatPendings.findUniqueOrThrow({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } } }));
+  const [stored] = loaded.pendings as unknown as { id: string; sourceMessageId: string; lastChangedAt: string }[];
+  expect((await marksOf(f, orderId)).some(Boolean)).toBe(false);
+  expect(await inTenant(f, () => orders.resolvePending({ resolutionId: randomUUID() as PendingResolutionId, messageId: stored!.sourceMessageId as ChatMessageId, pendingId: stored!.id as ChatPendingId,
+    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f)))).toMatchObject({ success: true });
+  expect(await marksOf(f, orderId)).toEqual([true, true]);
+}));
+
+test("the mark is sent only to a client with the header", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await sendReceipt(f, orderId);
+  await addCapTo(f, catalog);
+  const app = express();
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: f.companyId, country: "PE" }, user: { id: f.sellerId, name: "Seller" } };
+    void withTenantIsolation(f.companyId, async () => { next(); await new Promise<void>((resolve) => response.once("close", resolve)); }); });
+  app.use("/api/orders", orderRoutes);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as { port: number };
+    const read = async (headers: Record<string, string>) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/orders/${orderId}/aggregate`, { headers });
+      expect(response.status).toBe(200);
+      return (await response.json() as { payments: { data: Record<string, unknown> }[] }).payments[0]!.data;
+    };
+    expect(await read({ [orderChatAdditionsHeader]: "1" })).toMatchObject({ productsAddedAfterReport: true });
+    expect(Object.keys(await read({})).sort()).toEqual(["amountMismatch", "receiptImageId", "reportedAt"]);
+  } finally { server.close(); }
 }));
