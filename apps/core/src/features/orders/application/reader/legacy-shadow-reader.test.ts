@@ -7,13 +7,14 @@ import type { ReadChatMessage, ReaderReading } from "@core/src/features/orders/a
 import type { ChatReadingContext } from "@core/src/features/orders/domain/chat-reading";
 
 const usage = { inputTokens: 100, cachedInputTokens: 10, outputTokens: 20, reasoningTokens: 0 };
-const message = { id: "m1", companyId: "c1", chatId: "chat1", contactId: "k1", direction: "incoming", uploadedByUserId: "u1", imageId: null, text: "la quiero en M", caption: null } as unknown as ChatSourceMessage;
+const message = { id: "m1", companyId: "c1", chatId: "chat1", contactId: "k1", direction: "incoming", uploadedByUserId: "u1", type: "text", imageId: null, text: "la quiero en M", caption: null } as unknown as ChatSourceMessage;
 const never = () => { throw new Error("must not be called"); };
 
 function fakes(readChatMessage: ReadChatMessage, over: Partial<LegacyShadowReaderDependencies> = {}) {
   const seen: ChatReadingContext[] = [];
   const deps: LegacyShadowReaderDependencies = {
     readChatMessage: async (context, meta, signal) => { seen.push(context); return readChatMessage(context, meta, signal); },
+    findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
     findChatOrderTarget: async () => ok({ kind: "none" } as never),
     findChatOrdersOpenedSince: async () => ok([]),
     findChatPendings: async () => ok({ pendings: [] } as never),

@@ -20,8 +20,8 @@ export type SellerNoticeKind = (typeof sellerNoticeKinds)[number];
 
 type NewOrderNote = Readonly<{ newOrderId: OrderId | null }>;
 /**
- * What an urgent notice may carry besides its own data: the sentence that the order changed after the link was taken, and the
- * suggested question of the first problem in the message. Both are absent unless the message called for them.
+ * What an urgent notice may carry besides its own data: the sentence that the order changed after the link was taken (on a confirmed or
+ * paid order, `alsoChangedOrderId` takes its place) and the suggested question of the first problem. Absent unless the message called for them.
  */
 export type NoticeSuffixes = Readonly<{ changedAfterLink?: true; question?: SuggestedQuestion }>;
 type ProblemNotice =
@@ -42,19 +42,20 @@ type ProblemNotice =
   | Readonly<{ kind: "several_problems"; problemCount: number; productIds: readonly ProductId[] }>;
 
 /** The one notice of a message. Ids only: product names and order numbers come with the texts. `alsoWrote`: something else applied too. */
-export type SellerNotice = NoticeOfKind & Readonly<{ alsoWrote?: true }>;
+export type SellerNotice = NoticeOfKind & Readonly<{ alsoWrote?: true; alsoChangedOrderId?: OrderId }>;
 type NoticeOfKind =
   | ReplyNotice
   | (ProblemNotice & NewOrderNote & NoticeSuffixes)
-  | Readonly<{ kind: "order_changed_after_link" | "only_item_kept" | "ready"; orderId: OrderId }>
+  | Readonly<{ kind: "order_changed_after_link"; orderId: OrderId; afterCommitment?: true }>
+  | Readonly<{ kind: "only_item_kept" | "ready"; orderId: OrderId }>
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }> & NoticeSuffixes
   | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>;
 
 /** Who gets a notice: the session that registered the message, or everyone who attends chats when the provider brought it. */
 export type NoticeRecipients = Readonly<{ kind: "session"; sessionId: string }> | Readonly<{ kind: "attending" }>;
 
-/** A claimed notice: who registered the message, the chat that groups it and the notice the outcomes call for. */
-export type ClaimedNotice = Readonly<{ messageId: ChatMessageId; chatId: string; sessionId: string; notice: SellerNotice }>;
+/** A claimed notice: who gets it, the chat that groups it and the notice the outcomes call for. */
+export type ClaimedNotice = Readonly<{ messageId: ChatMessageId; chatId: string; recipients: NoticeRecipients; notice: SellerNotice }>;
 
 // The tuple and the union must list the same kinds: a kind added to one and not the other fails to compile.
 type SameKinds = [SellerNotice["kind"]] extends [SellerNoticeKind] ? ([SellerNoticeKind] extends [SellerNotice["kind"]] ? true : never) : never;
@@ -98,11 +99,15 @@ function firstQuestion(outcomes: ChatMessageOutcomes): SuggestedQuestion | null 
   return null;
 }
 
+const changeOf = (outcomes: ChatMessageOutcomes) =>
+  outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "changed_after_link" }> => outcome.kind === "changed_after_link");
+
 /** The notice of the problems or the pendings, with the question of the first problem and the changed-after-link sentence when the message has them. */
 function withSuffixes<N extends SellerNotice>(notice: N, outcomes: ChatMessageOutcomes): N {
   const question = firstQuestion(outcomes);
-  const armed = outcomes.some((outcome) => outcome.kind === "changed_after_link");
-  return { ...notice, ...(armed ? { changedAfterLink: true as const } : {}), ...(question ? { question } : {}) };
+  const changed = changeOf(outcomes);
+  const change = !changed ? {} : changed.afterCommitment ? { alsoChangedOrderId: changed.orderId } : { changedAfterLink: true as const };
+  return { ...notice, ...change, ...(question ? { question } : {}) };
 }
 
 /**
@@ -122,8 +127,8 @@ export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice 
   if (problems.length === 1) return withSuffixes({ ...problems[0]!, newOrderId: created?.orderId ?? null }, outcomes);
   const pendingReady = outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "ready_with_pendings" }> => outcome.kind === "ready_with_pendings");
   if (pendingReady) return withSuffixes({ kind: "ready_with_pendings", orderId: pendingReady.orderId, productIds: [...new Set(pendingReady.productIds)], unnamed: pendingReady.unnamed }, outcomes);
-  const changed = outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "changed_after_link" }> => outcome.kind === "changed_after_link");
-  if (changed) return { kind: "order_changed_after_link", orderId: changed.orderId };
+  const changed = changeOf(outcomes);
+  if (changed) return { kind: "order_changed_after_link", orderId: changed.orderId, ...(changed.afterCommitment ? { afterCommitment: true as const } : {}) };
   const kept = orderOutcome(outcomes, "only_item_kept");
   if (kept) return { kind: "only_item_kept", orderId: kept.orderId };
   const ready = orderOutcome(outcomes, "ready");
@@ -143,12 +148,14 @@ export function noticeOfDecision(outcomes: ChatMessageOutcomes, decision: Notice
   if (decision.kind !== "outcomes" && decision.kind !== "reply") return null;
   const notice = decision.kind === "reply" ? decision.notice : noticeOfPositions(outcomes, decision.positions);
   const alsoWrote = decision.kind === "reply" ? decision.alsoWrote : decision.others.length > 0;
-  return notice && alsoWrote ? { ...notice, alsoWrote: true } : notice;
+  if (!notice) return null;
+  const { alsoChangedOrderId } = decision;
+  return { ...notice, ...(alsoWrote ? { alsoWrote: true as const } : {}), ...(alsoChangedOrderId ? { alsoChangedOrderId } : {}) };
 }
 
-/** A notice closes the link cycle when it is «Pedido #N cambió» or an urgent notice that carries the changed-after-link sentence. */
+/** A notice closes the link cycle when it is «Pedido #N cambió» or a notice that carries one of the sentences telling the change. */
 export const closesLinkCycle = (notice: SellerNotice | null): boolean =>
-  notice !== null && (notice.kind === "order_changed_after_link" || ("changedAfterLink" in notice && notice.changedAfterLink === true));
+  notice !== null && (notice.kind === "order_changed_after_link" || notice.alsoChangedOrderId !== undefined || ("changedAfterLink" in notice && notice.changedAfterLink === true));
 
 const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["changed_after_link", "only_item_kept", "ready", "new_order_after_closed"]);
 
@@ -174,6 +181,7 @@ export function noticeReferences(notice: SellerNotice): Readonly<{ orderIds: rea
   if ("orderId" in notice && notice.orderId) orderIds.push(notice.orderId);
   if (notice.kind === "payment_request" && notice.order.kind !== "none") orderIds.push(notice.order.orderId);
   if ("previousOrderId" in notice) orderIds.push(notice.previousOrderId);
+  if (notice.alsoChangedOrderId) orderIds.push(notice.alsoChangedOrderId);
   if ("newOrderId" in notice && notice.newOrderId) orderIds.push(notice.newOrderId);
   if ("productId" in notice && notice.productId) productIds.push(notice.productId);
   if ("productIds" in notice) productIds.push(...notice.productIds);

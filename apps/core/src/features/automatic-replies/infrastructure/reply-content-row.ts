@@ -47,5 +47,8 @@ export const replyContentSchema: z.ZodType<ReplyContent> = z.strictObject({
   complete: z.strictObject({
     orderId, lines: z.array(replyLineSchema).min(1),
     total: moneySchema, link: name,
+    // Replies stored before the buyer was told what was paid carry neither.
+    payment: z.strictObject({ paid: moneySchema, balance: moneySchema }).nullable().default(null),
+    linkPurpose: z.enum(["confirm", "pay", "see"]).default("confirm"),
   }).nullable(),
 });

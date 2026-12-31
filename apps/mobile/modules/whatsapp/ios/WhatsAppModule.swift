@@ -293,6 +293,8 @@ public class WhatsAppModule: Module {
         if let code = try runtime.openConnection(snapshot: snapshot) { return failure(code) }
         guard let session = runtime.session else { return failure("NATIVE_CALL_FAILED") }
         var data: [String: Any] = ["state": session.state()]
+        if !session.connectedAccount().isEmpty { data["accountId"] = session.connectedAccount() }
+        if !session.connectedPhoneNumber().isEmpty { data["phoneNumber"] = session.connectedPhoneNumber() }
         if !session.currentQR().isEmpty, let bytes = session.currentQR().data(using: .utf8),
            let qr = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] { data["qr"] = qr }
         return success(data)

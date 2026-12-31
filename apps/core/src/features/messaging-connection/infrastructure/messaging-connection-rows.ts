@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { parsePhoneNumber, type MessagingConnectionView } from "@core/src/features/messaging-connection/domain/messaging-connection";
+import { parsePhoneNumber, type MessagingConnectionView, type SealedAccess } from "@core/src/features/messaging-connection/domain/messaging-connection";
+import type { ClaimedHistoryRequest } from "@core/src/features/messaging-connection/application/request-message-history";
 import type { InvalidStoredConnection } from "@core/src/features/messaging-connection/application/errors";
 
 const phoneNumber = z.string().transform((text, context) => {
@@ -19,5 +20,16 @@ const viewRowSchema = z.discriminatedUnion("status", [
 
 export function parseConnectionViewRow(row: unknown): Result<MessagingConnectionView, InvalidStoredConnection> {
   const parsed = viewRowSchema.safeParse(row);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_STORED_DATA", message: "The stored messaging connection is invalid." });
+}
+
+const claimedHistorySchema = z.strictObject({
+  externalNumberId: z.string().min(1),
+  access: z.instanceof(Uint8Array).transform((bytes) => new Uint8Array(bytes) as SealedAccess),
+  connectedAt: z.date(), contactsRequestedAt: z.date().nullable(), historyRequestedAt: z.date().nullable(),
+});
+
+export function parseClaimedHistoryRow(row: unknown): Result<ClaimedHistoryRequest, InvalidStoredConnection> {
+  const parsed = claimedHistorySchema.safeParse(row);
   return parsed.success ? ok(parsed.data) : err({ code: "INVALID_STORED_DATA", message: "The stored messaging connection is invalid." });
 }

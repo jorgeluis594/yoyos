@@ -1,7 +1,5 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { MessageCreated } from "@core/src/features/chats/application/events";
-import type { EventMetadata } from "@core/src/shared/events/application/contracts";
 import type { ChatMessageId, ImageId, MobileMessageInput, NewMobileMessage, RegisterMobileMessageError, RegisterOutcome, RegistrationContext, StoreOutcome } from "@core/src/features/chats/domain/mobile-message";
 
 type Failure = RegisterMobileMessageError;
@@ -12,10 +10,9 @@ export type RegisterMobileMessageDependencies = Readonly<{
   reportUnknownSender: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId) => void;
   reportBecameNew: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId) => void;
   storeOnce: (input: NewMobileMessage) => Promise<Result<StoreOutcome, Failure>>;
-  markEventDispatched: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId, at: Date) => Promise<Result<void, Failure>>;
-  dispatchMessageRecorded: (payload: MessageCreated, metadata: EventMetadata) => Promise<Result<void, Failure>>;
+  /** See `releaseChatMessages`. */
+  releaseChatMessages: (input: Readonly<{ chatId: string; messageId: ChatMessageId }>) => Promise<Result<unknown, Failure>>;
   newMessageId: () => ChatMessageId;
-  now: () => Date;
 }>;
 
 export async function registerMobileMessage(input: MobileMessageInput, context: RegistrationContext, dependencies: RegisterMobileMessageDependencies): Promise<Result<RegisterOutcome, Failure>> {
@@ -32,22 +29,17 @@ export async function registerMobileMessage(input: MobileMessageInput, context: 
     if (!found.success) return found;
     knownSender = found.data;
   }
-  const stored = await dependencies.storeOnce({ ...input, ...context, sentFromAppByUserId: knownSender ? sender : null, id: dependencies.newMessageId(), receivedAt: dependencies.now() });
+  const stored = await dependencies.storeOnce({ ...input, ...context, sentFromAppByUserId: knownSender ? sender : null, id: dependencies.newMessageId() });
   if (!stored.success) return stored;
-  const { created, becameNew, message } = stored.data;
+  const { created, becameNew, filledPhoto, message } = stored.data;
   if (message.companyId !== context.companyId) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message" });
   if ((created || becameNew) && !knownSender) dependencies.reportUnknownSender(message.companyId, message.id);
   if (becameNew) dependencies.reportBecameNew(message.companyId, message.id);
-  // History is never published, not even when the stored row is already new and its event is still pending.
-  if (!input.history && !message.eventDispatchedAt) {
-    // ponytail: Without another POST a pending event cannot recover; autonomous recovery needs a durable relay.
-    const dispatched = await dependencies.dispatchMessageRecorded(
-      { companyId: message.companyId, chatId: message.chatId, messageId: message.id },
-      { eventId: message.id, occurredAt: message.receivedAt.toISOString() },
-    );
-    if (!dispatched.success) return dispatched;
-    const marked = await dependencies.markEventDispatched(message.companyId, message.id, dependencies.now());
-    if (!marked.success) return marked;
+  // History is never read, not even when the stored row is already new; but a history copy can give a waiting new photo its file.
+  if (!message.fromHistory && ((!input.history && !message.eventDispatchedAt) || filledPhoto)) {
+    // ponytail: Without another POST or another message of the chat a pending event cannot recover; autonomous recovery needs a durable relay.
+    const released = await dependencies.releaseChatMessages({ chatId: message.chatId, messageId: message.id });
+    if (!released.success) return released;
   }
   return ok({ status: created ? "stored" : "duplicate", messageId: message.id, eventId: message.id, receivedAt: message.receivedAt });
 }

@@ -26,6 +26,7 @@ afterAll(async () => {
 afterEach(async () => {
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => {
     await prisma.messagingConnection.deleteMany();
+    await prisma.messagingNumberMark.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
 });

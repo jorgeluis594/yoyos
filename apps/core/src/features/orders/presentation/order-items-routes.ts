@@ -16,6 +16,7 @@ import { sendOrderDiscountError } from "@core/src/features/orders/presentation/o
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
+import { readsChatAdditions } from "@core/src/shared/presentation/reads-chat-additions";
 
 /** Authenticated: mounted after `requireApiCompany`, so every read and write runs in the session's company. */
 export const orderItemsRoutes = express.Router();
@@ -63,7 +64,7 @@ async function saveItems(request: Request, response: Response<unknown, PrivateLo
       }
     }
     const { order, stockDue } = result.data;
-    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), place: await requestOrderPlace(order.id, response) });
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), additions: readsChatAdditions(request), place: await requestOrderPlace(order.id, response) });
     return response.json(editOrderItemsResponseSchema.parse({ order: json, revisions: orders.revisions(order), applied: result.data.applied.filter((part) => part === "items"), stockDue: json.stockDue }));
   } catch (cause) {
     log.error({ event: "order_items_edit_failed", operation: "edit_order_items", entryPoint: "mobile_api", orderId: orderId, userId: auth.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to edit the order items");

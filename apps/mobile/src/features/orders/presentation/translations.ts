@@ -1,5 +1,10 @@
 export const translations = {
   es: {
+    customerMessage: {
+      back: "Volver", title: "Mensaje de un cliente", loading: "Cargando mensaje", failed: "No pudimos cargar el mensaje.", gone: "Este mensaje ya no está disponible.",
+      today: "Hoy", yesterday: "Ayer", content: { text: "texto", photo: "foto" }, answer: "Contesta desde WhatsApp Business.",
+      order: "Ver pedido #{{number}}", copy: "Copiar número", copied: "Número copiado",
+    },
     deliveryForm: {
       option: "Envío", agency: "Agencia", currentAgency: "Agencia actual", pickAgency: "Elegir agencia", changeAgency: "Cambiar agencia",
       searchAgencies: "Buscar entre {{count}} agencias", noAgencyMatches: "Ninguna agencia coincide. Prueba con otro nombre o distrito.",
@@ -149,7 +154,7 @@ export const translations = {
     paymentMethodsLoading: "Cargando medios de cobro…", paymentMethodsError: "No se pudieron cargar tus medios de cobro.",
     paymentMethodsCatalogHint: "Configura tus medios de cobro en la web, en Configuración → Medios de cobro.", choosePaymentMethod: "Elige el medio de pago.",
     paymentMethodNotFound: "Un medio de cobro de la venta ya no existe. Elige otro y guarda de nuevo.",
-    manualPayment: "Registrar pago manual", paymentAmount: "Importe recibido", paymentMethod: "Medio de pago",
+    manualPayment: "Registrar pago manual", amountAfterChatAdditions: "Se agregaron productos desde el chat después de este comprobante. Escribe el monto que llegó.", paymentAmount: "Importe recibido", paymentMethod: "Medio de pago",
     wallet: "Billetera digital", bankTransfer: "Transferencia bancaria", deductStockIfPartial: "Descontar stock con abono parcial",
     confirmPayment: "Confirmar pago", invalidPaymentAmount: "Ingresa un importe positivo con hasta dos decimales.",
     paymentSaveError: "No se pudo guardar el pago. Inténtalo de nuevo.",
@@ -269,6 +274,11 @@ export const translations = {
     offlineEditing: 'Sin conexión. Puedes seguir editando.',
   },
   'pt-BR': {
+    customerMessage: {
+      back: "Voltar", title: "Mensagem de um cliente", loading: "Carregando mensagem", failed: "Não conseguimos carregar a mensagem.", gone: "Esta mensagem não está mais disponível.",
+      today: "Hoje", yesterday: "Ontem", content: { text: "texto", photo: "foto" }, answer: "Responda pelo WhatsApp Business.",
+      order: "Ver pedido #{{number}}", copy: "Copiar número", copied: "Número copiado",
+    },
     deliveryForm: {
       option: "Envio", agency: "Agência", currentAgency: "Agência atual", pickAgency: "Escolher agência", changeAgency: "Trocar agência",
       searchAgencies: "Buscar entre {{count}} agências", noAgencyMatches: "Nenhuma agência corresponde. Tente outro nome ou distrito.",
@@ -418,7 +428,7 @@ export const translations = {
     paymentMethodsLoading: "Carregando meios de pagamento…", paymentMethodsError: "Não foi possível carregar seus meios de pagamento.",
     paymentMethodsCatalogHint: "Configure seus meios de pagamento na web, em Configurações → Meios de pagamento.", choosePaymentMethod: "Escolha o meio de pagamento.",
     paymentMethodNotFound: "Um meio de pagamento da venda não existe mais. Escolha outro e salve novamente.",
-    manualPayment: "Registrar pagamento manual", paymentAmount: "Valor recebido", paymentMethod: "Meio de pagamento",
+    manualPayment: "Registrar pagamento manual", amountAfterChatAdditions: "Produtos foram adicionados pelo chat depois deste comprovante. Escreva o valor que chegou.", paymentAmount: "Valor recebido", paymentMethod: "Meio de pagamento",
     wallet: "Carteira digital", bankTransfer: "Transferência bancária", deductStockIfPartial: "Descontar estoque com pagamento parcial",
     confirmPayment: "Confirmar pagamento", invalidPaymentAmount: "Informe um valor positivo com até duas casas decimais.",
     paymentSaveError: "Não foi possível salvar o pagamento. Tente novamente.",

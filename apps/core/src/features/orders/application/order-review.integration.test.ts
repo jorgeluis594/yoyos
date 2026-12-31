@@ -26,10 +26,10 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -39,6 +39,10 @@ import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInt
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId } from "@core/src/features/products/domain/product";
+import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findVariantStock } from "@core/src/features/products";
+import { publishStockEvent } from "@core/src/features/orders/composition";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -100,9 +104,14 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
-        uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
+        uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findOrderClosing,
+    findDocumentClosedOrderIds,
+    findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants),
+    publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId, warehouseId, variantIds }),
+    findVariantStock: orderStockReader(findVariantStock),
     findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
@@ -121,7 +130,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
     identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []), }),
-    loadReadingContext: (loaded, target, pendings, photoMemory) => loadReadingContext(loaded, target, pendings, photoMemory),
+    loadReadingContext: (loaded, target, pendings, photoMemory, closing, reply) => loadReadingContext(loaded, target, pendings, photoMemory, closing, reply),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
     findTagVocabulary: () => products.findTagVocabulary(),
@@ -134,13 +143,13 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     transaction: (_company, work) => withinTransaction(work),
     lockContact,
     ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured; },
-    findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    findChatOrderTargetForUpdate: (chatId, closing) => findChatOrderTargetForUpdate(chatId, closing, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(companyId),
     saveNewOrder: savePendingOrder,
     saveItemChanges: saveChatItemChanges,
     recordOrderMessage: recordProcessedMessage,
     findUnverdictedChanges,
-    findLinkNoticeArming,
+    findChangeNoticeFacts,
     saveMessageChanges,
     newChangeId: () => randomUUID() as OrderItemChangeId,
     recordOutcome,
@@ -317,11 +326,11 @@ test("a recorded send of the link arms the change notice, and without it the cha
   const f = await fixture();
   try {
     const order = await orderWithDoubtfulItem(f);
-    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: false });
+    expect(await inTenant(f, () => isConfiguredChangeNoticeArmed(order.id as OrderId))).toMatchObject({ success: true, data: false });
     const input = { id: randomUUID() as OrderLinkActionId, orderId: order.id as OrderId, action: "send" as const };
     expect(await inTenant(f, () => orders.recordLinkAction(input, access(f)))).toMatchObject({ success: true });
     expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true } }))).toEqual([{ action: "send" }]);
-    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: true });
+    expect(await inTenant(f, () => isConfiguredChangeNoticeArmed(order.id as OrderId))).toMatchObject({ success: true, data: true });
   } finally { await f.cleanup(); }
 });
 

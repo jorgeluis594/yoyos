@@ -87,7 +87,7 @@ const variantsOf = (orders: readonly StockOrder[]): VariantId[] => [...new Set(o
 
 /** The payload of order_edited: `returns` are the deducted units of the lines the edit deleted (read before deleting them). */
 /** `userId` comes with `order_edited`, whose movements record the editing user. */
-export type DeductDueStockPayload = Readonly<{ companyId: CompanyId; orderId: OrderId; userId?: UserId; returns?: readonly StockUnits[] }>;
+export type DeductDueStockPayload = Readonly<{ companyId: CompanyId; orderId: OrderId; userId?: UserId | null; returns?: readonly StockUnits[] }>;
 
 /**
  * Handles the three order events. Precondition: the publisher's transaction already holds the order's row lock.

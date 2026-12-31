@@ -30,7 +30,8 @@ type PaymentIdentity = Readonly<{ id: PaymentId; orderId: OrderId }>;
 /** The read payment behind the notice, kept so it survives its one-hour deletion. No sender. */
 export type AmountMismatch = Readonly<{ provider: WalletProvider; amount: Money; code: string | null; occurredAt: Date }>;
 export type ReportedPayment = PaymentIdentity & Readonly<{ status: "reported"; currency: Currency; amount: null; method: null; walletProvider?: undefined;
-  data: ReportData & Readonly<{ amountMismatch?: AmountMismatch }> }>;
+  /** `productsAddedAfterReport`: the order grew from the chat after the receipt was sent. Read with the order, never stored. */
+  data: ReportData & Readonly<{ amountMismatch?: AmountMismatch; productsAddedAfterReport?: true }> }>;
 export type ConfirmedPayment = PaymentIdentity & Readonly<{ status: "confirmed"; amount: Money; method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: PaymentMethodSnapshot;
   /** The seller asked to deduct stock even if this payment leaves the order partially paid. */
   deductStockIfPartial: boolean; data: ConfirmationData }>;
@@ -69,7 +70,7 @@ const walletPaymentReference = z.strictObject({ id: uuid, code: z.string().nulla
 const confirmation = z.strictObject({ confirmedAt: date, confirmedBy: actor, evidence, walletPayment: walletPaymentReference.optional() });
 const identity = { id: uuid, orderId: uuid };
 const payment = z.discriminatedUnion("status", [
-  z.strictObject({ ...identity, status: z.literal("reported"), currency: z.enum(currencies), amount: z.null(), method: z.null(), data: report.extend({ amountMismatch: amountMismatch.optional() }) }),
+  z.strictObject({ ...identity, status: z.literal("reported"), currency: z.enum(currencies), amount: z.null(), method: z.null(), data: report.extend({ amountMismatch: amountMismatch.optional(), productsAddedAfterReport: z.literal(true).optional() }) }),
   z.strictObject({ ...identity, status: z.literal("confirmed"), amount: money, method: paymentKind, walletProvider: walletProviderSchema.optional(), paymentMethod: paymentMethodSnapshot.optional(), deductStockIfPartial: z.boolean(), data: confirmation })
     .refine(kindAgreesWithMethod),
   z.strictObject({ ...identity, status: z.literal("voided"), amount: money, method: paymentKind,

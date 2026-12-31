@@ -2,6 +2,7 @@ import express from "express";
 import { toNodeHandler } from "better-auth/node";
 import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessDtoSchema } from "@shared/contracts/registration";
 import { replySettingsRoutes } from "@core/src/features/automatic-replies/presentation/settings-routes";
+import { orderClosingRoutes } from "@core/src/features/orders/presentation/order-closing-routes";
 import { registerCompany } from "@core/src/features/companies/registration-composition";
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
 import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
@@ -22,6 +23,8 @@ import { imageRepository } from "@core/src/shared/images/infrastructure/image-re
 import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastructure/r2-image-storage";
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { registerMobileMessage } from "@core/src/features/chats";
+import { messagingNumber } from "@core/src/features/messaging-connection/composition";
+import { messagingNumberRoutes } from "@core/src/features/messaging-connection/presentation/number-routes";
 import { createProductRoutes } from "@core/src/features/products/presentation/api-routes";
 import { stockRoutes } from "@core/src/features/products/presentation/stock-api-routes";
 import { variantRoutes } from "@core/src/features/products/presentation/variant-api-routes";
@@ -97,6 +100,7 @@ app.use("/api/push-devices", (_request, response, next) => { response.set("Cache
 app.use("/api/wallet-payments", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/contacts", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/seller-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/messaging-connection", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/whatsapp-link", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _response, body) => {
   if (hasDuplicateJsonKeys(body.toString("utf8"))) throw new Error("Duplicate JSON key");
@@ -156,7 +160,8 @@ app.use("/api", requireApiCompany);
 app.use("/api/team", teamRoutes);
 app.use("/api/workplaces", workplacesRoutes);
 app.use("/api/places", branchesRoutes);
-app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
+app.use("/api/messages", mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
+app.use("/api/messaging-connection", messagingNumberRoutes);
 app.use("/api/messages", messageQuestionRoutes);
 app.use("/api/messages", messageOrderRoutes);
 app.use("/api/messages", messagePendingRoutes);
@@ -169,6 +174,7 @@ app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
 app.use("/api/company/payment-methods", paymentMethodRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
 app.use("/api/automatic-replies/settings", replySettingsRoutes);
+app.use("/api/order-closing", orderClosingRoutes);
 app.use("/api/dispatch-labels", dispatchLabelRoutes);
 app.use("/api/label-printer", labelPrinterRoutes);
 app.use("/api/courier-upload-files", courierUploadFileRoutes);
@@ -198,7 +204,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
     // What a seller does about one pending of a message.
     || /^\/api\/messages\/[^/]+\/pendings\//.test(pathname);
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")

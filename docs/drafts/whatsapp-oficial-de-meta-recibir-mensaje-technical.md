@@ -179,7 +179,7 @@ A message affects the order once: a matched copy never has a second row, the eve
 
 ### 5.7 `reportLinkedNumber`, `readNumberConnection` and `holdsPhoneMessage` (messaging-connection, new)
 
-- `reportLinkedNumber({ accountId, phoneNumber }, access)`: finds who has that number connected, saves the pair unless it is connected in another business, and answers `free`, `connected_here` or `connected_elsewhere`. It works without the feature, because another business may have the number and because the number must be known before connecting.
+- `reportLinkedNumber({ accountId, phoneNumber }, access)`: finds who has that number connected, always saves the pair in the reporting company, and answers `free`, `connected_here` or `connected_elsewhere`. It works without the feature, because another business may have the number and because the number must be known before connecting. With `connected_elsewhere` the account also counts as reported, so what its phone already received keeps uploading (section 10); the other business is not named.
 - `readNumberConnection(access)`: `none`, `connected` or `cut`, with the number. `none` with the feature off.
 - `holdsPhoneMessage({ accountId, sentAt })`: true when the company is connected with the feature on, the account never reported its number, and `sentAt` is null or later than `connectedAt`.
 
@@ -379,8 +379,8 @@ The bus gains one optional argument, `publish(name, payload, metadata, { delaySe
 | `domain/number-check.ts` (new) | Pure: result of the check, feature on or off and link checked or not → `keep`, `unlink` with its message, or `retry_later` |
 | `domain/screen-state.ts` (new) | Pure: link, number of the last link, connection and feature → the rows of the product's table |
 | `application/check-linked-number.ts` (new) | Reports the number on each `connected` and applies the decision |
-| `application/reception-lifecycle.ts` | Does not drain the inbox while the active link is unchecked |
-| `application/link-account.ts` | Unlinking an unchecked link empties the inbox before ending it |
+| `application/reception-lifecycle.ts` | Does not drain the inbox while the active link is unchecked, and holds its QR until the inbox is emptied |
+| `application/link-account.ts` | Unlinking an unchecked link empties the inbox before ending it; a checked one reads it completely first |
 | `infrastructure/messaging-connection-api.ts` (new) | The two calls of section 8 |
 | `infrastructure/{local-database,sqlite-link-store}.ts` | Schema v11 |
 | `presentation/{whatsapp-link-screen,whatsapp-provider,whatsapp-status,connection-band,conversation-screen}.tsx`, translations | States of the screen, band `provider_number` with `blocked: true` and no action, notices prompt and banner with «Conectado con Meta»; es and pt-BR |
@@ -389,9 +389,13 @@ The bus gains one optional argument, `publish(name, payload, metadata, { delaySe
 
 **Local schema v11.** `whatsapp_links` adds `phone_number TEXT` and `number_checked_at INTEGER`; existing links take `started_at` as checked, since they were linked before the check existed. New table `whatsapp_account_numbers (account_id PRIMARY KEY, phone_number)`, to know the number of a chat whose link ended.
 
-**New link.** Connected → check → only then drain. An app that dies in between checks first when it returns, because the link is still unchecked. Without `phoneNumber` from the module, the check counts as failed. When it must be undone: log out, read and delete the inbox until it is empty, end the link. Reason to empty it: what the rejected number left would be stored under the next number linked.
+**New link.** Connected → check → only then drain. An app that dies in between checks first when it returns, because the link is still unchecked. Without `phoneNumber` from the module, the check counts as failed. When it must be undone: log out, read and delete the inbox until it is empty, end the link. Reason to empty it: what the rejected number left would be stored under the next number linked. If that is interrupted, the QR of the unchecked link waits until the inbox is emptied; a failure keeps it hidden and the next QR tries again. If the number cannot be unlinked, the screen shows why reception stopped and offers to reconnect.
 
-**Checked link.** The number is reported on each connection. `connected_here` and `connected_elsewhere` drain once, unlink and say why; what was received keeps uploading. A failure changes nothing and is tried on the next connection. A successful report wakes the sync, so what core was holding leaves at once.
+**Checked link.** The number is reported on each connection. `connected_here` and `connected_elsewhere` unlink and say why, after reading the whole inbox; what was received keeps uploading. A failure changes nothing and is tried on the next connection. A successful report wakes the sync, so what core was holding leaves at once.
+
+A checked link ends, by hand or by rejection, only after its inbox is read completely: batches repeat while there is more, a failed identity resolution does not stop it, and a failed read, save or delete keeps the link.
+
+The number report is given up after 15 s and counts as a failed check.
 
 The connection is read when the screen opens and when returning to the app, only with `official_whatsapp` in the access; it lives in memory.
 
@@ -511,6 +515,7 @@ No external call happens inside a transaction.
 - `test("a store failure answers 503 and the repeated delivery completes it")`
 - `test("an unreported number is held after the connection and accepted before it")`
 - `test("a number connected in another business is reported without its name")`
+- `test("a history request Meta says was already made counts as done")`
 - `test("warehouse keepers and other businesses get no notice")`
 - `test("the notice opens the open order and otherwise the customer message")`
 - `test("deleting a business deletes its linked numbers and number marks")`
@@ -539,18 +544,20 @@ Manual checks: section [Final verification](#final-verification) and the product
 - When some phones of a team received a notice and one failed twice, that one does not get it. Repeating would notify the others twice.
 - If the phone's photo has another identifier and Meta's copy can never be brought, the phone's is read and the other still gives «No pudimos revisar un mensaje»: nothing proves that they are the same.
 - A message that Meta delivers between the end of its window and the request that finishes the connection finds neither connection nor mark. It only happens if the account was already subscribed, and lasts what the browser takes to send the request.
+- When one way stored only the second of two equal messages and the other brings them in separate deliveries, or in separate groups of 100, the first joins that stored row by its content and the second finds it by its identifier: one of the two does not enter. It follows from step 2 of 5.3.
 - A held message of an old app is asked again up to every 5 minutes.
 - After the 24 hours Yoyos only logs the error of the history request; the business must connect again.
 
 **Checked in Meta's pages on 31/12/2026, not tried**
 
 - Contacts and history are requested with `POST /{number id}/smb_app_data` and `sync_type` `smb_app_state_sync` or `history`; a photo is `GET /{media id}` followed by a download with the access, whose address lasts 5 minutes.
+- «Synchronization errors» of the error codes page: `2593107`, the request was already made (once for contacts, once for history), which the adapter answers as success; `2593108`, outside the 24 hours, which stays a failure.
 
 **To check while implementing**
 
 | Check | If it is not so |
 | --- | --- |
-| The code of «already requested» is not documented | Until it is known, a refusal is retried; the arrival of the notices also marks the request as done, and the worst case is a false error at 24 hours |
+| With an own number: what Meta answers for a photo it no longer has. Only `404` means gone; the Graph API may answer `400`, code 100, subcode 33 (not confirmed for media) | The photo is retried for about 3 hours before the seller is told; that answer is mapped to gone too |
 | A later history photo of an outgoing message says who the other person is (the page shows `from` but no thread) | Those photos cannot be placed and do not enter; it is said in `docs/whatsapp.md` |
 | How a group message is marked (no page read says it; onboarding excludes groups). Assumption: a `group_id` field | The trial with a group decides; without a mark nothing else tells it apart |
 | How long Meta waits for the answer | Each group of 100 is committed apart, so a repeated delivery continues where it was |

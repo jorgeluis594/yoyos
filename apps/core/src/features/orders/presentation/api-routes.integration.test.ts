@@ -135,6 +135,7 @@ async function fixture(country: "PE" | "CL" | "BR") {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
       await prisma.customer.deleteMany();
       await deleteSeededProducts();
@@ -418,6 +419,24 @@ test("orders HTTP records payment with short stock as waiting, ship still refuse
     deliveryStatus: "delivered", deliveredAt: expect.any(String), completedAt: expect.any(String) });
   expect((await call(`/api/orders/${id}/aggregate`, seller.cookie)).status).toBe(200);
   expect((await call(`/api/orders/${id}/cancel`, seller.cookie, undefined, "POST")).status).toBe(409);
+});
+
+test("a stored WhatsApp order without a seller is paid, delivered and completed", async () => {
+  const seller = await fixture("PE");
+  const id = randomUUID();
+  expect((await call("/api/orders", seller.cookie, { id, items: [{ variantId: seller.variantId, quantity: 1 }] }, "POST")).status).toBe(201);
+  // As a message brought by the provider leaves it: it belongs to a chat and no person uploaded it.
+  await withTenantIsolation(seller.companyId, async () => {
+    const chat = await prisma.chat.create({ data: { contactId: seller.contactId } });
+    await prisma.order.updateMany({ where: { id }, data: { sellerId: null, chatId: chat.id } });
+  });
+  const recorded = await pay(seller.cookie, id, 10);
+  expect(recorded.status).toBe(200);
+  expect(await recorded.json()).toMatchObject({ order: { sellerId: null, paymentStatus: "paid", stockDeducted: true } });
+  expect((await call(`/api/orders/${id}/ship`, seller.cookie, undefined, "POST")).status).toBe(200);
+  const delivered = await call(`/api/orders/${id}/deliver`, seller.cookie, undefined, "POST");
+  expect(delivered.status).toBe(200);
+  expect(await delivered.json()).toMatchObject({ sellerId: null, status: "completed", paymentStatus: "paid", completedAt: expect.any(String) });
 });
 
 test("mixed orders list uses creation date and includes pending and completed orders", async () => {

@@ -185,8 +185,9 @@ export const findUnclaimedNotices = (chatId: ChatId, now: Date): Promise<Result<
   const rows = await prisma.$queryRaw<{ messageId: string }[]>`
     SELECT turn."messageId" FROM "ReplyTurn" turn
     JOIN "ChatMessageOutcome" outcome ON outcome."companyId" = turn."companyId" AND outcome."messageId" = turn."messageId"
-    -- A message no session registered can never be claimed.
-    JOIN "ChatMessage" message ON message."companyId" = turn."companyId" AND message."id" = turn."messageId" AND message."registeredBySessionId" IS NOT NULL
+    -- A phone message no session registered can never be claimed; one the provider brought goes to everyone who attends.
+    JOIN "ChatMessage" message ON message."companyId" = turn."companyId" AND message."id" = turn."messageId"
+      AND (message."registeredBySessionId" IS NOT NULL OR message."uploadedByUserId" IS NULL)
     WHERE turn."companyId" = ${companyId}::uuid AND turn."chatId" = ${chatId}::uuid AND turn."createdAt" >= ${new Date(now.getTime() - republishWindowMs)}
       AND outcome."noticeSentAt" IS NULL AND outcome."noticeDecision"->>'kind' IN ('outcomes', 'reply')
     ORDER BY turn."createdAt"`;

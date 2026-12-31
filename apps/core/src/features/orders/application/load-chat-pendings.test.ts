@@ -20,6 +20,7 @@ function dependencies(offered: readonly string[]): LoadChatPendingsDependencies<
   return {
     inSnapshot: (work) => work(),
     findMessageChats: async () => ok(new Map([[messageId, "chat" as ChatId]])),
+    findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
     findChatOrderTarget: async () => ok({ kind: "none" }),
     findChatPendings: async () => ok({ pendings: [pending], readyRemembered: false }),
     findChatOrdersOpenedSince: async () => ok([]),

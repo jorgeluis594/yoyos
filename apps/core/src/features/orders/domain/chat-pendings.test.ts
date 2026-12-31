@@ -137,7 +137,7 @@ const none: ChatOrderTarget = { kind: "none" };
 const pending = (n: number, lastChangedAt: Date, order: ChatPending["order"] = null): ChatPending => ({ ...(variantPending as unknown as ChatPending),
   id: id(n) as ChatPendingId, requestId: id(n) as ChatPendingId, subject: { kind: "variant", productId: id(2) as ProductId }, price: null, order, lastChangedAt, sourceMessageId: id(3) as ChatMessageId });
 const life = (pendings: ChatPending[], target: ChatOrderTarget, openedSince: OrderAggregate[], now: Date) =>
-  pendingLife({ pendings, readyRemembered: false }, { target, openedSince }, now, ttl);
+  pendingLife({ pendings, readyRemembered: false }, { target, openedSince, closing: "confirmation_or_payment", documentClosedOrderIds: new Set() }, now, ttl);
 const summary = (result: ReturnType<typeof life>) => ({ alive: result.alive.map((item) => Number(item.id.slice(-12))), ended: result.ended.map((item) => [Number(item.id.slice(-12)), item.reason]) });
 
 describe("pendingLife", () => {
@@ -534,3 +534,20 @@ describe("pending transitions", () => {
 function fixedShownAnswerOf(chat: ReturnType<typeof createChat>, reading: Parameters<ReturnType<typeof createChat>["context"]>[0]) {
   return fixedShownAnswer(chat.context(reading));
 }
+
+describe("pendings held by a tax document", () => {
+  const order = orderOf(1, t0);
+  const attached = pending(1, t0, { orderId: order.id, attachedAt: t0 });
+  const closed: ChatOrderTarget = { kind: "closed", orderId: order.id, number: order.number };
+  const under = (target: ChatOrderTarget, documentClosed: OrderId[]) =>
+    pendingLife({ pendings: [attached], readyRemembered: false }, { target, openedSince: [], closing: "dispatch", documentClosedOrderIds: new Set(documentClosed) }, after(day), ttl);
+
+  test("a pending of an order closed by its document is held and lives again when the lock is gone", () => {
+    expect(under(closed, [order.id])).toMatchObject({ alive: [], ended: [], held: [{ id: attached.id }] });
+    expect(under(openTarget(order), [])).toMatchObject({ alive: [{ id: attached.id }], ended: [], held: [] });
+  });
+
+  test("a held pending ends when its order is sent", () => {
+    expect(under(closed, [])).toMatchObject({ alive: [], held: [], ended: [{ id: attached.id, reason: "order_closed" }] });
+  });
+});

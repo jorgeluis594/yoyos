@@ -24,7 +24,9 @@ async function fixture() {
     await prisma.chat.create({ data: { id: chatId, contactId: contact.id } });
     const seeded = await seedProduct({ name: "Polo básico", variants: ["S", "M"].map((Talla) => ({ attributes: { Talla }, salePrice: 35, stock: 3 })) });
     const branch = await prisma.branch.findFirstOrThrow({ where: { isMain: true } });
-    await prisma.order.create({ data: { id: orderId, number: 1001, chatId, sellerId, branchId: branch.id, currency: "PEN", total: 35, itemsTotal: 35, createdAt: new Date() } });
+    const order = await prisma.order.create({ data: { id: orderId, number: 1001, chatId, sellerId, branchId: branch.id, currency: "PEN", total: 35, itemsTotal: 35, createdAt: new Date() } });
+    // The notice cycle reads the whole order, so it has its line.
+    await prisma.orderItem.create({ data: { orderId, orderCreatedAt: order.createdAt, variantId: seeded.variantIds[0]!, productName: "Polo básico", variantAttributes: { Talla: "S" }, quantity: 1, unitPrice: 35, subtotal: 35 } });
     return seeded;
   });
   const addMessage = (outcomes: ChatMessageOutcomes) => inTenant(async () => {
@@ -99,7 +101,7 @@ test("reads the pendings, their values with stock and the outcomes a reply is pl
     const pendingId = randomUUID() as ChatPendingId;
     const message = await f.addMessage([{ kind: "pending_created", pendingId }, { kind: "variant_missing", productId: f.polo.productId as ProductId, identification: null }]);
     await f.inTenant(async () => {
-      await prisma.orderMessage.deleteMany(); await prisma.order.deleteMany();
+      await prisma.orderMessage.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
       const at = new Date();
       const saved = await withinTransaction(() => saveChatPendings(f.chatId, { readyRemembered: false, pendings: [{ id: pendingId, subject: { kind: "variant", productId: f.polo.productId as ProductId },
         known: {}, quantity: 1 as PositiveInteger, price: null, order: null, lastChangedAt: at, sourceMessageId: message, requestId: pendingId, doubt: null, pointSince: at, acknowledgedAt: null }] }));

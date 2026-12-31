@@ -13,7 +13,7 @@ import { findUnclaimedNotices } from "@core/src/features/automatic-replies/infra
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { findConfiguredUndecidedNotices, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { isConfiguredChangeNoticeArmed } from "@core/src/features/orders/composition";
 import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { createTestCompany, deleteSeededProducts, seedProduct, setTestStock } from "@core/src/features/products/infrastructure/product-seed";
 import { simulatedReplySender, type ScriptedAnswer } from "@core/tests/support/simulated-reply-sender";
@@ -372,7 +372,7 @@ test("a link sent by Yoyos arms the changed order notice and leaves the review p
   await f.advance();
   const actions = await f.inTenant(() => prisma.orderLinkAction.findMany());
   expect(actions).toMatchObject([{ id: f.sent[0]!.replyId, orderId: f.orderId, userId: null, action: "send", reviewId: null }]);
-  expect(await f.inTenant(() => findLinkNoticeArming(f.orderId))).toEqual({ success: true, data: true });
+  expect(await f.inTenant(() => isConfiguredChangeNoticeArmed(f.orderId))).toEqual({ success: true, data: true });
   expect(await f.inTenant(() => prisma.orderReview.count())).toBe(0);
   expect(await f.replies.confirmSent({ companyId: f.companyId, replyId: f.sent[0]!.replyId, externalMessageId: "other", at: f.time() }))
     .toMatchObject({ success: false, error: { code: "INVALID_REPLY_STATE" } });

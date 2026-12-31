@@ -6,7 +6,7 @@ import { buildPendingOrder, orderStateMachine, type OrderAggregate, type OrderDo
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingPrice, type StoredChatPending, type RefusedOptions } from "@core/src/features/orders/domain/chat-pendings";
 import { advancePending, attachOrderless, changePendingQuantity, declinePending, describePendings, draftPending, draftUnrecognized, refuseOptions, type AdvanceRequest, type PendingDraft, type PendingStep, type TransitionEnv } from "@core/src/features/orders/domain/pending-transitions";
-import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import { acceptsOnlyAdditions, type ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder, ProductIdentification } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { OrderItemChanges, VariantNotFound } from "@core/src/features/orders/domain/order-edit";
@@ -45,8 +45,9 @@ export type ResolvedChatAction =
   | Readonly<{ kind: "set_quantity"; target: ItemTarget; quantity: number }>
   | Readonly<{ kind: "change_variant"; target: ItemTarget; to: ChangeVariantResolution; mentionedPrice: MentionedPrice | null }>
   | Readonly<{ kind: "set_mentioned_price"; target: ItemTarget; price: MentionedPrice | null }>
-  /** A change to an item the reading could not find: with the chat's order closed or missing the report says so, otherwise the item is unclear. */
-  | Readonly<{ kind: "change_unfound_item"; target: ItemTarget }>
+  /** A change to an item the reading could not find: with the chat's order closed or missing the report says so, otherwise the item is unclear.
+   * `refused`: a change an order that only takes additions does not make, which an open order reports as closed. */
+  | Readonly<{ kind: "change_unfound_item"; target: ItemTarget; refused?: true }>
   | Readonly<{ kind: "increase_quantity"; target: ItemTarget; quantity: PositiveInteger }>
   /** Lowers an item: above 0 a lowered quantity, exactly 0 a removal, below 0 nothing changes. */
   | Readonly<{ kind: "lower_quantity"; target: ItemTarget; quantity: PositiveInteger }>
@@ -86,7 +87,9 @@ export function chatOrderBuyerCopy(customer: Readonly<{ name: string | null; pho
 }
 
 /** Everything a new chat order needs besides its items. The use case allocates `number` only when `needsNewChatOrder` says so. */
-export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: CompanyId; branchId: BranchId; sellerId: UserId; chatId: ChatId; contactId: ContactId;
+export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: CompanyId; branchId: BranchId;
+  /** Null when the provider brought the message: nobody typed it. */
+  sellerId: UserId | null; chatId: ChatId; contactId: ContactId;
   /** The contact customer's name and phone the new order starts with. */
   buyer: ChatOrderBuyerCopy;
   /** The message being applied: the source of the pendings it creates. */
@@ -112,6 +115,8 @@ const noUnrecognizedRules: UnrecognizedRules = { photoMessage: false, replaceabl
 type State = {
   /** The target as it was before this message, which item actions resolve against even after an add created a new order. */
   readonly original: ChatOrderTarget;
+  /** The order open before the message only takes additions: removals, lower quantities, variant changes and prices of its lines are refused. */
+  readonly additionsOnly: boolean;
   target: ChatOrderTarget;
   createdOrder: OrderAggregate | null;
   productIds: Map<VariantId, ProductId>;
@@ -155,16 +160,18 @@ export function changeTargetsOf(actions: readonly ResolvedChatAction[]): readonl
 }
 
 export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings, actions: readonly ResolvedChatAction[], ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed,
-  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map(), unrecognized: UnrecognizedRules = noUnrecognizedRules): Result<AppliedChatActions, OrderDomainError> {
+  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map(), unrecognized: UnrecognizedRules = noUnrecognizedRules,
+  /** The pendings a tax document holds: the message cannot touch them, but they are still waited for. */
+  held: readonly ChatPending[] = []): Result<AppliedChatActions, OrderDomainError> {
   if (actions.length === 0) return err({ code: "INVALID_ORDER", message: "A message needs at least one action" });
-  const state: State = { original: target, target, createdOrder: null, productIds: new Map(target.kind === "open" ? target.productIds : []), outcomes: [], pendings,
+  const state: State = { original: target, additionsOnly: target.kind === "open" && acceptsOnlyAdditions(target.order), target, createdOrder: null, productIds: new Map(target.kind === "open" ? target.productIds : []), outcomes: [], pendings,
     pendingsBefore: recognizedPendings(pendings.pendings).length, readyRequested: false, newRequest: false, pendingResolved: false, captionDoubts: [], pricing,
     unrecognized, unrecognizedId: null, answered: null };
   for (const action of actions) {
     const step = applyAction(state, action, ids, now, limits, seed);
     if (!step.success) return step;
   }
-  finishPendings(state, now);
+  finishPendings(state, now, recognizedPendings(held).length > 0);
   const [first, ...rest] = state.outcomes;
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
   const next: ChatOrderTarget = state.target.kind === "open" ? { ...state.target, productIds: state.productIds } : state.target;
@@ -178,7 +185,7 @@ function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds
     case "report": return report(state, action, ids, now, limits, seed);
     case "ready": state.readyRequested = true; return done;
     case "increase_quantity": return withOrderItem(state, action.target, (order, item, named) => changeQuantity(state, order, item, item.quantity + action.quantity, named, "quantity_changed", limits));
-    case "lower_quantity": return withOrderItem(state, action.target, (order, item, named) => {
+    case "lower_quantity": return refuseOnAdditions(state) ?? withOrderItem(state, action.target, (order, item, named) => {
       const left = item.quantity - action.quantity;
       if (left < 0) { state.outcomes.push({ kind: "invalid_action", orderId: order.id, reason: "quantity_below_zero" }); return done; }
       return left === 0 ? removeFromOrder(state, order, item, named) : changeQuantity(state, order, item, left, named, "quantity_lowered", limits);
@@ -191,17 +198,18 @@ function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds
     case "refuse_value": return refuseValue(state, action, ids, now, limits, seed);
     case "resolve_pending": return resolveBySeller(state, action, ids, now, limits, seed);
     case "caption_doubt": state.captionDoubts.push(action); return done;
-    case "remove": return withOrderItem(state, action.target, (order, item, named) => action.amount === "one" && item.quantity > 1
+    case "remove": return refuseOnAdditions(state) ?? withOrderItem(state, action.target, (order, item, named) => action.amount === "one" && item.quantity > 1
       ? changeQuantity(state, order, item, item.quantity - 1, named, "quantity_lowered", limits) : removeFromOrder(state, order, item, named));
-    case "set_quantity": return withOrderItem(state, action.target, (order, item, named) => action.quantity === 0 ? removeFromOrder(state, order, item, named)
+    case "set_quantity": return withOrderItem(state, action.target, (order, item, named) => action.quantity < item.quantity && state.additionsOnly ? refuseOnAdditions(state)!
+      : action.quantity === 0 ? removeFromOrder(state, order, item, named)
       : Number.isSafeInteger(action.quantity) && action.quantity > 0 ? changeQuantity(state, order, item, action.quantity, named, "quantity_changed", limits)
         : err({ code: "INVALID_ORDER", message: "Quantity must be a whole number" }));
     case "change_variant": return changeVariant(state, action, ids, limits);
-    case "change_unfound_item": return withOrderItem(state, action.target, (order, item, named) => {
+    case "change_unfound_item": return (action.refused ? refuseOnAdditions(state) : null) ?? withOrderItem(state, action.target, (order, item, named) => {
       state.outcomes.push({ kind: "unclear_item", orderId: order.id, namedItem: named, namedProductId: state.productIds.get(item.variantId) ?? null });
       return done;
     });
-    case "set_mentioned_price": return withOrderItem(state, action.target, (order, item) => {
+    case "set_mentioned_price": return (action.price ? refuseOnAdditions(state) : null) ?? withOrderItem(state, action.target, (order, item) => {
       if (!action.price) { state.outcomes.push({ kind: "no_intent" }); return done; }
       const next = orderStateMachine.setItemMentionedPrice(order, item.id, action.price);
       if (!next.success) return next;
@@ -210,6 +218,13 @@ function applyAction(state: State, action: ResolvedChatAction, ids: ChatOrderIds
       return done;
     });
   }
+}
+
+/** Records the order as closed for a change it no longer takes; null when the change applies. */
+function refuseOnAdditions(state: State): Step | null {
+  if (!state.additionsOnly || state.original.kind !== "open") return null;
+  state.outcomes.push({ kind: "order_closed", orderId: state.original.order.id });
+  return done;
 }
 
 /** A report that points at the chat order (unclear item, doubt, a request not allowed, an invalid action) carries the order it was read against, when the chat has an open one. */
@@ -379,7 +394,7 @@ function setPhotoItem(state: State, action: Extract<ResolvedChatAction, { kind: 
 const openOrderId = (state: State): OrderId | null => (state.target.kind === "open" ? state.target.order.id : null);
 
 /** After every action: pendings join the open order, the seller learns what a doubted photo caption did, and the remembered «listo» is evaluated. */
-function finishPendings(state: State, now: Date): void {
+function finishPendings(state: State, now: Date, hasHeld: boolean): void {
   if (state.target.kind === "open") {
     state.pendings = attachOrderless(state.pendings, state.target.order.id, now);
     if (state.answered && !state.answered.order) state.answered = { ...state.answered, order: { orderId: state.target.order.id, attachedAt: now } };
@@ -394,8 +409,9 @@ function finishPendings(state: State, now: Date): void {
     else { state.outcomes.push(state.target.kind === "open" ? { kind: "ready", orderId: state.target.order.id } : { kind: "no_intent" }); remembered = false; }
   } else if (remembered && state.pendingsBefore > 0 && left.length === 0 && state.pendingResolved) {
     if (state.target.kind === "open") state.outcomes.push({ kind: "ready", orderId: state.target.order.id });
+    remembered = false;
   }
-  state.pendings = { ...state.pendings, readyRemembered: left.length > 0 && remembered };
+  state.pendings = { ...state.pendings, readyRemembered: (left.length > 0 || hasHeld) && remembered };
 }
 
 /** A payment request goes to the order open after the message, else to the closed one it found, and carries what the chat still waits for. */
@@ -464,6 +480,8 @@ function reportAboveLimit(state: State, order: OrderAggregate, item: OrderItem, 
 }
 
 function changeVariant(state: State, action: Extract<ResolvedChatAction, { kind: "change_variant" }>, ids: ChatOrderIds, limits: ChatOrderLimits): Step {
+  const refused = refuseOnAdditions(state);
+  if (refused) return refused;
   return withOrderItem(state, action.target, (order, item, namedItem) => {
     if (action.to.kind !== "resolved") { state.outcomes.push({ kind: action.to.kind === "missing" ? "variant_missing" : "variant_not_available", productId: action.to.productId, identification: null }); return done; }
     const to = action.to.item;

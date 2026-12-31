@@ -14,6 +14,8 @@ import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
 import { readReplyState } from "@core/src/features/orders/application/read-reply-state";
 import { settleNotice } from "@core/src/features/orders/application/settle-notice";
+import { isChangeNoticeArmed } from "@core/src/features/orders/domain/change-notice";
+import { paymentStandingOf } from "@core/src/features/orders/domain/payment-standing";
 import { markLinkChangeNotice } from "@core/src/features/orders/infrastructure/order-repository";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import { removeOrderPersonName } from "@core/src/features/orders/infrastructure/person-name-remover";
@@ -104,7 +106,7 @@ import * as customerCapabilities from "@core/src/features/customers/composition"
 import * as contactCapabilities from "@core/src/features/contacts/composition";
 import * as customers from "@core/src/features/customers/composition";
 import type { CreateCustomerEvent } from "@core/src/features/orders/application/create-order";
-import { findOrderSourceMessage } from "@core/src/features/chats";
+import { findOrderSourceMessage } from "@core/src/features/chats/composition";
 import { findRecentChatMessages, hasOutgoingMessageBetween } from "@core/src/features/chats/composition";
 import { loadReadingContext as loadReadingContextWith, type ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
 import { findMaskedTexts } from "@core/src/features/orders/infrastructure/message-masked-text-lookup";
@@ -133,7 +135,7 @@ import type { PickerCatalogQuery } from "@core/src/features/products";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
 import { recordLinkAction, recordReplyLink, type RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
 import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/features/orders/application/load-order-link-message";
-import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangesAfter, findChangesByIds, findChangeNoticeFacts, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { pointsOfOrder, reviewStatus } from "@core/src/features/orders/domain/order-review";
 import { findLaterChanges, findLaterMessageChanges, findMessageChanges, findNextChangePosition, findResolutionChanges, saveResolutionChanges, findUnverdictedChanges, markMessageUndone, releaseSupersededChanges, saveMessageChanges, saveSellerActedAt, setUndoneVerdicts, setVerdictsForEdit } from "@core/src/features/orders/infrastructure/message-change-repository";
 import { clearUnrecognizedAnswered, findAnsweredUnrecognizedByMessage, findUnrecognizedMessageIds } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
@@ -157,10 +159,11 @@ import { markCorrectedCases } from "@core/src/features/orders/application/mark-c
 import { countScreenshotCases, deleteExpiredScreenshotCases as deleteCompanyExpiredScreenshotCases, insertScreenshotCase, listCompaniesWithExpiredScreenshotCases, recordCorrectedProduct, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
 import { readScreenshotCaseSettings } from "@core/src/features/orders/infrastructure/screenshot-case-env";
 import { findRecentPhotoProducts } from "@core/src/features/orders/infrastructure/recent-photo-products";
-import { claimNotice, findNoticeState, releaseNotice, saveNoticeDecision } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
+import { claimNotice, findNoticeState, findProviderMessage, releaseNotice, saveNoticeDecision } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
 import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-notice";
 import { describeChatMessageNotice as describeNotice, type NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
 import { findSellerNoticeTarget } from "@core/src/features/orders/application/find-seller-notice-target";
+import { findCustomerMessage } from "@core/src/features/orders/application/find-customer-message";
 import { findOpenQuestions } from "@core/src/features/orders/application/find-open-questions";
 import { findChatQuestionStates, findMessageChats, findMessageTimes, findOrderQuestionFacts, findOutcomes } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { findChatOrders } from "@core/src/features/orders/application/find-chat-orders";
@@ -181,6 +184,9 @@ import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
+import { findDocumentClosedOrderIds, findOrderClosing, saveOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { changeOrderClosing, getOrderClosing, type OrderClosingAccess } from "@core/src/features/orders/application/order-closing";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 
 const readOrderStock = orderStockReader(findVariantStock);
 
@@ -1006,6 +1012,11 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
     findSellableVariants: findMainSellableVariants,
     saveItemChanges: saveOrderItemChanges,
     saveChatPendings: saveChatPendingsKeepingMemory,
+    findOrderClosing,
+    findDocumentClosedOrderIds,
+    publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, warehouseId, variantIds }),
+    findVariantStock: readOrderStock,
     findAnsweredUnrecognized: findAnsweredUnrecognizedByMessage,
     clearUnrecognizedAnswered,
     markResolutionUndone,
@@ -1020,7 +1031,7 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
   if (undone.success && undone.data.undone) {
     const { resolutionId, changeCount, pendingsRestored, pendingsEnded } = undone.data;
     afterTransactionCommit(() => resolutionId
-      ? log.info({ event: "chat_pending_resolution_undone", companyId: access.companyId, userId: access.userId, resolutionId, kind: "added", orderId: input.orderId }, "chat_pending_resolution_undone")
+      ? log.info({ event: "chat_pending_resolution_undone", companyId: access.companyId, userId: access.userId, resolutionId, kind: "added", orderId: input.orderId, pendingsEnded }, "chat_pending_resolution_undone")
       : log.info({ event: "order_message_undone", companyId: access.companyId, orderId: input.orderId, messageId: input.sourceId, userId: access.userId,
         changeCount, pendingsRestored, pendingsEnded }, "order_message_undone"));
   }
@@ -1029,7 +1040,7 @@ async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAcces
 
 /** The review of an order, read from one snapshot. The web loader, the review route and the answer of an undo all call it. */
 function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
-  return loadOrderReview(input, access, { inSnapshot: withinReadSnapshot, findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); }, findOrderChanges, findChatPendings, findLatestChatOrder, findTraceQuotes,
+  return loadOrderReview(input, access, { inSnapshot: withinReadSnapshot, findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); }, findOrderChanges, findChatPendings, findLatestChatOrder, findOrderClosing, findDocumentClosedOrderIds, findTraceQuotes,
     findSellableVariants: findMainSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
@@ -1052,7 +1063,7 @@ async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, acce
   const confirmed = await confirmOrderReview(input, access, {
     ...orderDiscountDependencies,
     transaction: (companyId, work) => producerTransaction(companyId, work),
-    findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
+    findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findOrderClosing, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
     findSellableVariants: findMainSellableVariants, findVariantPricing, findProductIdsOfVariants, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
     publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
     publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, warehouseId, variantIds }),
@@ -1071,10 +1082,15 @@ async function findOrdersToReview(items: readonly OrderAggregate[]): Promise<Rea
     log.warn({ event: "order_review_list_unavailable", companyId: getCompanyId(), errorCode: facts.error.code }, "order_review_list_unavailable");
     return new Set();
   }
+  const closing = await findOrderClosing();
+  if (!closing.success) {
+    log.warn({ event: "order_review_list_unavailable", companyId: getCompanyId(), errorCode: closing.error.code }, "order_review_list_unavailable");
+    return new Set();
+  }
   const now = new Date();
   return new Set(chats.filter((order) => {
-    const points = pointsOfOrder(facts.data.pendings.get(order.chatId!) ?? [], order, facts.data.latestByChat.get(order.chatId!) ?? null, now, chatMessageDependencies.limits.pendingTtlMs);
-    return reviewStatus({ order, unreviewed: facts.data.unreviewed.get(order.id) ?? [], hasPreviousReview: facts.data.reviewed.has(order.id),
+    const points = pointsOfOrder(facts.data.pendings.get(order.chatId!) ?? [], order, facts.data.latestByChat.get(order.chatId!) ?? null, now, chatMessageDependencies.limits.pendingTtlMs, closing.data);
+    return reviewStatus({ closing: closing.data, order, unreviewed: facts.data.unreviewed.get(order.id) ?? [], hasPreviousReview: facts.data.reviewed.has(order.id),
       points: points.map((pending) => ({ key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: "variant_missing", product: null, quantity: pending.quantity, missing: [], doubt: pending.doubt?.reason ?? null,
         acknowledged: (pending.acknowledgedAt?.getTime() ?? -1) >= pending.pointSince.getTime(), question: { language: "es", kind: "photo_product_name" } })) }).toReview;
   }).map((order) => order.id));
@@ -1120,7 +1136,7 @@ async function findOfferedPendingProducts(orderId: OrderId | null, productIds: r
 }
 
 function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) {
-  return loadChatPendings(messageIds, access, { inSnapshot: withinReadSnapshot, findMessageChats, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings,
+  return loadChatPendings(messageIds, access, { inSnapshot: withinReadSnapshot, findMessageChats, findOrderClosing, findDocumentClosedOrderIds, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings,
     findChatOrdersOpenedSince, findResolutions: findResolutionsOfMessages, findUnverdictedChanges, findResolutionChanges, findLaterChanges, findSellableVariants: findMainSellableVariants,
     findOrderNumbers, findMessageTimes, findOfferedProducts: findOfferedPendingProducts, findProductNames: findProductNoticeNames, findOutcome, findBuyerLanguage,
     clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
@@ -1128,13 +1144,13 @@ function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access
 
 async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess) {
   const started = performance.now();
-  const result = await resolvePending(input, access, { ...pendingChoiceDependencies(), findOfferedVariants: findMainOfferedVariants, findResolution: findPendingResolution,
+  const result = await resolvePending(input, access, { ...pendingChoiceDependencies(), transaction: producerTransaction, findOfferedVariants: findMainOfferedVariants, findResolution: findPendingResolution,
     findLaterMessageChanges, mainBranchId: (companyId) => mainBranchId(companyId, "resolve_pending"), allocateNumber: allocateOrderNumber, insertResolution: insertPendingResolution,
     findNextChangePosition, saveResolutionChanges, recordCaseResolution: recordResolvedProduct });
   if (result.success && result.data.written) {
     const { chatId, messageId, subject, orderId, createdOrder, discountsRemoved } = result.data.written;
     log.info({ event: "chat_pending_resolved", companyId: access.companyId, userId: access.userId, chatId, messageId, pendingId: input.pendingId, resolutionId: input.resolutionId,
-      kind: input.choice.kind === "add" ? "added" : "declined", subject, orderId, createdOrder, durationMs: Math.round(performance.now() - started) }, "chat_pending_resolved");
+      kind: input.choice.kind === "add" ? "added" : "declined", subject, orderId, createdOrder, additionsOnly: result.data.written.additionsOnly, durationMs: Math.round(performance.now() - started) }, "chat_pending_resolved");
     if (discountsRemoved && orderId) orderDiscountDependencies.reportChatDiscountsRemoved({ companyId: access.companyId, orderId, messageId, ...discountsRemoved });
   }
   return result;
@@ -1150,11 +1166,17 @@ async function askConfiguredPending(input: AskAboutPendingInput, access: OrderAc
 async function undoConfiguredResolution(resolutionId: PendingResolutionId, access: OrderAccess) {
   const result = await undoResolution(resolutionId, access, { ...pendingChoiceDependencies(), findResolution: findPendingResolution, undoMessageChanges: undoConfiguredMessage, markResolutionUndone });
   if (result.success && result.data.declined) log.info({ event: "chat_pending_resolution_undone", companyId: access.companyId, userId: access.userId, resolutionId, kind: "declined",
-    orderId: result.data.declined.orderId }, "chat_pending_resolution_undone");
+    orderId: result.data.declined.orderId, pendingsEnded: result.data.declined.pendingsEnded }, "chat_pending_resolution_undone");
   return result;
 }
 
 export const orders = {
+  getClosing: (access: OrderClosingAccess) => getOrderClosing(access, { findOrderClosing }),
+  changeClosing: async (input: Readonly<{ closing: OrderClosing }>, access: OrderClosingAccess) => {
+    const result = await changeOrderClosing(input, access, { saveOrderClosing });
+    if (result.success && result.data.changed) log.info({ event: "order_closing_changed", companyId: access.companyId, userId: access.userId, closing: result.data.closing }, "order_closing_changed");
+    return result;
+  },
   /** Only inside a transaction: empties a deleted person's name in what the orders keep. */
   removePersonName: removeOrderPersonName,
   /** Read-only: what the confirmed payments of a register shift's orders add up to, per order, method and seller. Runs inside the company's tenant context. */
@@ -1167,10 +1189,18 @@ export const orders = {
   // Notice capabilities for notifications. They run inside the company's tenant context.
   claimChatMessageNotice: (messageId: ChatMessageId) => claimNotice(messageId),
   describeChatMessageNotice: (claim: ClaimedNotice, locale: NoticeLocale) => describeNotice(claim, locale, {
-    companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, render: renderSellerNotice }),
+    companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, findOrderStanding: findNoticeStanding, render: renderSellerNotice }),
   releaseChatMessageNotice: (messageId: ChatMessageId) => releaseNotice(messageId),
-  findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists }),
-  findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
+  findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists,
+    findProviderMessageChat: async (id) => { const found = await findProviderMessage(id); return found.success ? ok(found.data?.chatId ?? null) : found; },
+    findOpenChatOrder: async (chatId) => {
+      const closing = await findOrderClosing();
+      if (!closing.success) return closing;
+      const found = await findChatOrderTarget(chatId, closing.data, findProductIdsOfVariants);
+      return found.success ? ok(found.data.kind === "open" ? found.data.order.id : null) : found;
+    } }),
+  findCustomerMessage: (messageId: ChatMessageId) => findCustomerMessage(messageId, { findProviderMessage, findLatestChatOrder, findOrderNumbers }),
+  findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findOrderClosing, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
   findChatOrders: (messageIds: readonly ChatMessageId[]) => findChatOrders(messageIds, { findMessageChats, findOrderMarks, findOrderInProgress }),
   confirmCheckoutDelivery: async (input: ConfirmCheckoutDeliveryInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();
@@ -1428,7 +1458,7 @@ function legacyShadowReader(): ApplyChatMessageDependencies["shadowReader"] {
   const limits = readChatMessageLimits(process.env);
   const model = readChatReaderEnv(process.env).AI_READER_MODEL;
   shadowReaderCache = config.data.legacy && readChatMessage
-    ? createLegacyShadowReader({ readChatMessage, findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,
+    ? createLegacyShadowReader({ readChatMessage, findOrderClosing, findDocumentClosedOrderIds, findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,
       findProductsForReading: (ids) => products.findProductsForReading(ids), findMessageCandidates: (text) => products.findMessageCandidates(text),
       costOf: (usage) => { const price = priceOf(model); return price ? (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1_000_000 : null; },
       clock: () => new Date(), limits })
@@ -1445,9 +1475,14 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
     if (!found.success || !found.data) return found as Result<null, Persistence>;
     const message = found.data;
     return ok({ ...message, companyId: message.companyId as string as CompanyId, chatId: message.chatId as ChatId,
-      contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
+      contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string | null as UserId | null, imageId: message.imageId as ImageId | null });
   },
-  findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+  findOrderClosing,
+  findDocumentClosedOrderIds,
+  findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants),
+  publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+  publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: getCompanyId() as CompanyId, warehouseId, variantIds }),
+  findVariantStock: readOrderStock,
   findVariantPricing,
   findChatOrdersOpenedSince,
   findChatPendings,
@@ -1467,7 +1502,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   recordCaseResolution: recordResolvedProduct,
   savePhotoSearch: insertPhotoSearch,
   saveScreenshotCase: (input: SaveScreenshotCaseInput) => saveScreenshotCase(input, { taxonomyVersion: () => products.taxonomyVersion(), retentionDays: screenshotCaseSettings.retentionDays, insertScreenshotCase }),
-  loadReadingContext: (message, target, pendings, photoMemory, reply) => loadReadingContext(message, target, pendings, photoMemory, reply),
+  loadReadingContext: (message, target, pendings, photoMemory, closing, reply) => loadReadingContext(message, target, pendings, photoMemory, closing, reply),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),
   catalogSearchReadiness: () => products.catalogSearchReadiness(),
@@ -1475,20 +1510,21 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   readChatMessage,
   createDeadline: (budgetMs, meta, jobSignal) => createReadingDeadline(budgetMs, meta, Date.now, jobSignal).signal,
   withAbort,
-  transaction: scopedOrderTransaction,
+  // A message and a choice publish stock events, so their waits are bounded like every publisher's.
+  transaction: producerTransaction,
   lockContact,
   ensureCustomerForContact: async (contactId) => {
     const ensured = await ensureCustomerForContact(contactId);
     return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
   },
-  findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+  findChatOrderTargetForUpdate: (chatId, closing) => findChatOrderTargetForUpdate(chatId, closing, findProductIdsOfVariants),
   allocateNumber: () => allocateOrderNumber(getCompanyId() as CompanyId),
   mainBranchId: () => mainBranchId(getCompanyId() as CompanyId, "apply_chat_message"),
   saveNewOrder: (order, link) => savePendingOrder(order, link),
   saveItemChanges: saveChatItemChanges,
   recordOrderMessage: recordProcessedMessage,
   findUnverdictedChanges,
-  findLinkNoticeArming,
+  findChangeNoticeFacts,
   saveMessageChanges,
   newChangeId: () => randomUUID() as OrderItemChangeId,
   recordOutcome,
@@ -1504,14 +1540,14 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
 };
 
 type ReadingContextLoader = (message: ReadingMessage, target: Parameters<typeof loadReadingContextWith>[2], pendings: Parameters<typeof loadReadingContextWith>[3],
-  photoMemory: Parameters<typeof loadReadingContextWith>[4], reply?: Parameters<typeof loadReadingContextWith>[5]) => ReturnType<typeof loadReadingContextWith>;
+  photoMemory: Parameters<typeof loadReadingContextWith>[4], closing: Parameters<typeof loadReadingContextWith>[5], reply?: Parameters<typeof loadReadingContextWith>[6]) => ReturnType<typeof loadReadingContextWith>;
 
 /** The loader of the reading input on a given clock (a test moves the clock; production uses the real one). */
-export const createReadingContextLoader = (clock: () => Date): ReadingContextLoader => (message, target, pendings, photoMemory, reply) => loadReadingContextWith({ findRecentChatMessages, findMaskedTexts, findPhotoSearches, findOutcome, findShopCurrency, findProductsForReading: (ids) => products.findProductsForReading(ids),
-  findChatOrdersOpenedSince, clock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, budgets: readingBudgets }, message, target, pendings, photoMemory, reply);
+export const createReadingContextLoader = (clock: () => Date): ReadingContextLoader => (message, target, pendings, photoMemory, closing, reply) => loadReadingContextWith({ findRecentChatMessages, findMaskedTexts, findPhotoSearches, findOutcome, findShopCurrency, findProductsForReading: (ids) => products.findProductsForReading(ids),
+  findDocumentClosedOrderIds, findChatOrdersOpenedSince, clock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, budgets: readingBudgets }, message, target, pendings, photoMemory, closing, reply);
 
 /** The input of the staged reader's three stages for a message: recent chat messages, masks, the latest photo outcome, order lines and pendings. */
-export const loadReadingContext: ReadingContextLoader = (message, target, pendings, photoMemory, reply) => createReadingContextLoader(chatMessageDependencies.clock)(message, target, pendings, photoMemory, reply);
+export const loadReadingContext: ReadingContextLoader = (message, target, pendings, photoMemory, closing, reply) => createReadingContextLoader(chatMessageDependencies.clock)(message, target, pendings, photoMemory, closing, reply);
 
 type Persistence = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -1632,7 +1668,7 @@ export function readConfiguredReplyState(chatId: ChatId, messageIds: readonly Ch
       const found = await findOutcomes(ids);
       return found.success ? ok(new Map(found.data.map((stored) => [stored.messageId, stored.outcomes]))) : found;
     },
-    findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings, findChatOrdersOpenedSince, findProductIdsOfVariants,
+    findOrderClosing, findDocumentClosedOrderIds, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings, findChatOrdersOpenedSince, findProductIdsOfVariants,
     findProducts: (ids) => products.findProductsForReading(ids), findVariantStock,
     findWarehouse: async (orderId) => {
       if (!orderId) return withMainStock(async ({ scope }) => ok(scope[0]!));
@@ -1652,7 +1688,25 @@ export function readConfiguredReplyState(chatId: ChatId, messageIds: readonly Ch
 
 /** Writes the notice a message with a turn deserves; inside the caller's transaction, with the chat's contact locked. */
 export function settleConfiguredNotice(messageId: ChatMessageId, decision: NoticeDecision) {
-  return settleNotice(messageId, decision, { findNoticeState, findLinkNoticeArming, saveNoticeDecision, markLinkChangeNotice });
+  return settleNotice(messageId, decision, { findNoticeState, isChangeNoticeArmed: isConfiguredChangeNoticeArmed, saveNoticeDecision, markLinkChangeNotice });
+}
+
+/** Whether the next change of this order is still to be told. */
+export async function isConfiguredChangeNoticeArmed(orderId: OrderId) {
+  const order = await findOrderAggregate(orderId, getCompanyId() as CompanyId);
+  if (!order.success) return err({ code: order.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" as const : order.error.code, message: order.error.message });
+  if (!order.data) return ok(false);
+  const facts = await findChangeNoticeFacts(orderId);
+  return facts.success ? ok(isChangeNoticeArmed(order.data, facts.data)) : facts;
+}
+
+/** What «Pedido #N cambió» says about the money of a confirmed or paid order. */
+async function findNoticeStanding(orderId: OrderId) {
+  const order = await findOrderAggregate(orderId, getCompanyId() as CompanyId);
+  if (!order.success) return err({ ...order.error, retryable: order.error.code === "PERSISTENCE_UNAVAILABLE" });
+  if (!order.data) return ok(null);
+  const standing = paymentStandingOf(order.data);
+  return standing.success ? ok({ standing: standing.data, total: order.data.total }) : err({ ...standing.error, retryable: false });
 }
 
 /** Which of these messages still wait for their notice to be decided. */

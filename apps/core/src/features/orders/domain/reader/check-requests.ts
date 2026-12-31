@@ -36,6 +36,8 @@ export type CheckSnapshot = Readonly<{
   /** The refs of pendings that ended before this message; a request on one is urgent, never applied. */
   endedPendings?: readonly PendingRef[];
   order: "open" | "closed" | "none";
+  /** The open order only takes additions. */
+  additionsOnly: boolean;
   photoJustSent: PhotoLeft | null;
   lastPhoto: LastPhoto;
   /** What the search of this message's photo answered; absent for a text. */
@@ -694,6 +696,11 @@ function onPending(request: ExtractedRequest, env: Env): boolean {
   return request.kind === "remove" && (request.target.kind === "pending" || request.target.kind === "named") && pendingOfRequest(request, env) !== undefined;
 }
 
+/** A removal, a lower quantity, a variant change or a price of an order line: what an order that only takes additions refuses. */
+const takesFromOrder = (request: ExtractedRequest): boolean => request.kind === "remove" || request.kind === "change_variant"
+  || (request.kind === "mention_price" && request.target.kind !== "pending")
+  || (request.kind === "change_quantity" && (request.quantity?.mode === "decrease" || request.quantity?.value === 0));
+
 /**
  * A quantity that names neither a product nor the photo just sent, while the chat has several pendings and no line to fall back on, is about one of them and the code cannot tell which
  * (the model citing one pending for wording that names none is a guess, like a line picked from context): it asks, never updating a pending silently. A pending the buyer did name is not this.
@@ -718,6 +725,10 @@ function checkOne(said: Said, env: Env): readonly CheckedAction[] {
   if (itemKinds.has(request.kind) && snapshot.order !== "open" && !onPending(request, env)) {
     const blocked = snapshot.order === "closed" ? "order_closed" : "no_open_order";
     return [checked(said, { kind: "change_unfound_item", target: { kind: "unnamed" } }, signalsOf(said, "context"), { blocked })];
+  }
+  // Blocked as on a closed order, instead of asking which line is meant.
+  if (snapshot.additionsOnly && takesFromOrder(request) && !onPending(request, env)) {
+    return [checked(said, { kind: "change_unfound_item", target: { kind: "unnamed" }, refused: true }, signalsOf(said, "context"), { blocked: "order_closed" })];
   }
   const unclear = unnamedReference(said, env);
   if (unclear) return [unclear];

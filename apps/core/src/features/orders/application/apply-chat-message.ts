@@ -7,7 +7,7 @@ import { resolveVariant } from "@core/src/features/orders/domain/pending-transit
 import { lateAnswerOf, productsOfResolutions, type LateAnswer } from "@core/src/features/orders/domain/late-answer";
 import { isLiveResolution, type LiveResolution, type PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
-import { isRecognized, pendingLife, recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type LastIncomingPhoto, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { isRecognized, keepHeld, pendingLife, recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type LastIncomingPhoto, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { checkReaderAnswer, type ChatReadingContext } from "@core/src/features/orders/domain/chat-reading";
 import type { ChatMessageFailureCode, ChatMessageOutcome, ChatMessageOutcomes, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import { chooseSellerNotice, closesLinkCycle, isNoticeDue } from "@core/src/features/orders/domain/seller-notice";
@@ -66,6 +66,11 @@ import { buildReplyReading, type ReadEvidence } from "@core/src/features/orders/
 import type { ReplyReading } from "@core/src/features/orders/domain/reply-facts";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { IntentReading } from "@core/src/features/orders/domain/reader/readings";
+import { isChangeNoticeArmed, type ChangeNoticeFacts } from "@core/src/features/orders/domain/change-notice";
+import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
+import { settleEditStock, type SettleEditStockDependencies } from "@core/src/features/orders/application/apply-items-edit";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -76,6 +81,9 @@ type MessageAlreadyProcessed = Readonly<{ code: "MESSAGE_ALREADY_PROCESSED"; mes
 export type AppliedChatMessage = Readonly<{ orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; pendingsBefore: number; pendingsAfter: number;
   /** Lines this message stored at a tier price: a unit price different from the sale price of a variant that has tiers. */
   repricedLines: number;
+  /** The closing rule the message was applied with, and whether the order it found open only took additions. */
+  closing: OrderClosing;
+  additionsOnly: boolean;
   /** The buyer's text answered a choice the seller had made, so it changed nothing. */
   lateAnswer: Readonly<{ resolutionId: PendingResolutionId; kind: "value_only" | "repeat"; noticed: boolean }> | null;
   /** The first unrecognized pending the message left, which no outcome names. */
@@ -111,6 +119,7 @@ export type ReadingTrace = Readonly<{
 
 export type ApplyChatMessageOutcome =
   | Readonly<{ kind: "applied"; orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; noticeDue: boolean; pendingsBefore: number; pendingsAfter: number; repricedLines: number; trace: ReadingTrace;
+    closing: OrderClosing; additionsOnly: boolean;
     /** What a screenshot reading decided, for the case storage after commit; null for text and for photos with no screenshot reading. */ photoCase: PhotoCase | null;
     replyTurn: boolean; replyDue: boolean }>
   | Readonly<{ kind: "already_processed"; noticeDue: boolean; replyDue: boolean }>
@@ -124,7 +133,7 @@ export type ApplyChatMessageError = Readonly<{ code: PermanentChatMessageErrorCo
 const retryableCodes: ReadonlySet<string> = new Set<RetryableChatMessageErrorCode>(["PERSISTENCE_UNAVAILABLE", "IMAGE_STORAGE_UNAVAILABLE", "QR_READER_UNAVAILABLE",
   "EMBEDDER_UNAVAILABLE", "PRODUCT_LOCATOR_UNAVAILABLE", "PRODUCT_MATCHER_UNAVAILABLE", "AI_PROVIDER_UNAVAILABLE", "DEADLINE_EXCEEDED"]);
 const permanentCodes: ReadonlySet<string> = new Set<PermanentChatMessageErrorCode>(["MESSAGE_NOT_FOUND", "CONTACT_NOT_FOUND", "SELLER_UNAVAILABLE", "CURRENCY_MISMATCH",
-  "INVALID_ORDER", "INVALID_STORED_DATA", "INVALID_MATCHER_RESPONSE", "INVALID_EMBEDDING", "INVALID_AI_RESPONSE"]);
+  "INVALID_ORDER", "INVALID_STORED_DATA", "INVALID_MATCHER_RESPONSE", "INVALID_EMBEDDING", "INVALID_AI_RESPONSE", "PHOTO_UNAVAILABLE"]);
 
 export const isRetryableChatMessageError = (error: ApplyChatMessageError) => retryableCodes.has(error.code);
 
@@ -153,13 +162,16 @@ export type UnverdictedChanges = Readonly<{ open: readonly OrderItemChange[]; la
 /** What a chat remembers besides its pendings. */
 export type ChatMemory = Readonly<{ lastIncomingPhoto: LastIncomingPhoto | null; lastRequestAt: Date | null }>;
 
-export type ApplyChatMessageDependencies = Readonly<{
+export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonly<{
+  /** The company's order closing rule: read once for the reading, and again inside the transaction after the contact lock. */
+  findOrderClosing: () => Promise<Result<OrderClosing, PersistenceError | InvalidStoredData>>;
+  findDocumentClosedOrderIds: FindDocumentClosedOrderIds<PersistenceError>;
   findOutcome: (messageId: ChatMessageId) => Promise<Result<StoredChatMessageOutcome | null, PersistenceError | InvalidStoredData>>;
   /** Automatic replies; null where no feature answers, and the reading is then the one without them. */
   replies: ReplyCapabilities | null;
   findSourceMessage: (messageId: ChatMessageId) => Promise<Result<ChatSourceMessage | null, PersistenceError | InvalidStoredData>>;
   /** Same shape as findChatOrderTargetForUpdate, without locks: the context the reader sees. */
-  findChatOrderTarget: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
+  findChatOrderTarget: (chatId: ChatId, closing: OrderClosing) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
   /** Aggregates of the chat's orders that may have opened for messages after `since`; read only when an orderless pending exists. */
   findChatOrdersOpenedSince: (chatId: ChatId, since: Date) => Promise<Result<readonly OrderAggregate[], PersistenceError | InvalidStoredData>>;
   findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, PersistenceError | InvalidStoredData>>;
@@ -182,7 +194,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** Products other chats of the company added by photo since `since`; a failure leaves the list empty. */
   findRecentPhotoProducts: (chatId: ChatId, since: Date) => Promise<Result<readonly ProductId[], PersistenceError>>;
   /** The reading input of section 5.1 step 2: three reads, outside the transaction. */
-  loadReadingContext: (message: ReadingMessage, target: ChatOrderTarget, pendings: ChatPendings, photoMemory: LastIncomingPhoto | null, reply?: ReplyReadingContext | null) => Promise<Result<ReadingContextData, PersistenceError | InvalidStoredData>>;
+  loadReadingContext: (message: ReadingMessage, target: ChatOrderTarget, pendings: ChatPendings, photoMemory: LastIncomingPhoto | null, closing: OrderClosing, reply?: ReplyReadingContext | null) => Promise<Result<ReadingContextData, PersistenceError | InvalidStoredData>>;
   /** All the mentions of a message in one statement; a timeout is a result, not an error. */
   findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   findProductsForReading: (productIds: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], PersistenceError | InvalidStoredData>>;
@@ -205,7 +217,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   transaction: <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceError>>;
   lockContact: (contactId: ContactId) => Promise<Result<null, PersistenceError | ContactNotFound>>;
   ensureCustomerForContact: (contactId: ContactId) => Promise<Result<Readonly<{ customerId: CustomerId; buyer: ChatOrderBuyerCopy }>, PersistenceError | ContactNotFound>>;
-  findChatOrderTargetForUpdate: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
+  findChatOrderTargetForUpdate: (chatId: ChatId, closing: OrderClosing) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
   /** A WhatsApp order belongs to the main branch, whoever works on it. */
   mainBranchId: () => Promise<Result<BranchId, PersistenceError | InvalidStoredData>>;
   allocateNumber: () => Promise<Result<OrderNumber, PersistenceError>>;
@@ -216,7 +228,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** The order's changes that no one judged yet and no message superseded, and its highest change `seq`; plain reads under the order lock. */
   findUnverdictedChanges: (orderId: OrderId) => Promise<Result<UnverdictedChanges, PersistenceError | InvalidStoredData>>;
   /** True when a link action is newer than the last message whose notice closed a cycle; two indexed single-row reads under the order lock. */
-  findLinkNoticeArming: (orderId: OrderId) => Promise<Result<boolean, PersistenceError>>;
+  findChangeNoticeFacts: (orderId: OrderId) => Promise<Result<ChangeNoticeFacts, PersistenceError>>;
   /** Writes the change rows, the supersessions and the touched pendings of the message; after `recordOrderMessage`. */
   saveMessageChanges: (changes: MessageChanges) => Promise<Result<null, PersistenceError>>;
   newChangeId: () => OrderItemChangeId;
@@ -257,7 +269,7 @@ const hasChanges = (changes: OrderItemChanges) => changes.added.length + changes
 export const hasReadableText = (text: string | null): text is string => text !== null && /[\p{L}\p{N}]/u.test(text);
 
 /** The chat's order and its alive pendings as the reader sees them: unlocked, and the transaction decides again under lock. */
-type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings; memory: ChatMemory }>;
+type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings; memory: ChatMemory; closing: OrderClosing }>;
 /** The locked state the checks and the decision read. */
 type Locked = Readonly<{ target: ChatOrderTarget; alive: readonly StoredChatPending[]; memory: ChatMemory }>;
 type Decision = Readonly<{ actions: readonly [ResolvedChatAction, ...ResolvedChatAction[]]; decided: DecidedChanges | null; /** The products the decision used for the message's photo, when they may differ from the shown ones. */ photoProductIds?: readonly ProductId[] }>;
@@ -312,6 +324,8 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   const message = found.data;
   if (!message || message.companyId !== input.companyId) return err({ code: "MESSAGE_NOT_FOUND", message: "Message is not available" });
   if (message.direction === "outgoing") return ok({ kind: "skipped", reason: "outgoing_message" });
+  // A photo that could not be brought has nothing to read, and the seller has to know.
+  if (message.type === "image" && !message.imageId) return err({ code: "PHOTO_UNAVAILABLE", message: "The photo of the message is not available" });
   if (!message.imageId && !hasReadableText(message.text)) return ok({ kind: "skipped", reason: "empty_text" });
   if (!message.imageId && !deps.stages) return ok({ kind: "skipped", reason: "reader_disabled" });
   const startedAt = deps.clock();
@@ -353,7 +367,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     if (photoCase) await keepScreenshotCase(message, photoCase, deps);
     return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: !applied.replyTurn && chooseSellerNotice(applied.outcomes) !== null,
       replyTurn: applied.replyTurn, replyDue: applied.replyTurn,
-      pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, trace, photoCase });
+      pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, closing: applied.closing, additionsOnly: applied.additionsOnly, trace, photoCase });
   } finally {
     shadowEnd.abort();
   }
@@ -419,7 +433,9 @@ async function readOpenedSince(set: ChatPendings, chatId: ChatId, deps: ApplyCha
 }
 
 async function loadChatState(chatId: ChatId, deps: ApplyChatMessageDependencies): Promise<Result<ChatState, PersistenceError | InvalidStoredData>> {
-  const target = await deps.findChatOrderTarget(chatId);
+  const closing = await deps.findOrderClosing();
+  if (!closing.success) return closing;
+  const target = await deps.findChatOrderTarget(chatId, closing.data);
   if (!target.success) return target;
   const stored = await deps.findChatPendings(chatId);
   if (!stored.success) return stored;
@@ -427,8 +443,10 @@ async function loadChatState(chatId: ChatId, deps: ApplyChatMessageDependencies)
   if (!memory.success) return memory;
   const openedSince = await readOpenedSince(stored.data, chatId, deps);
   if (!openedSince.success) return openedSince;
-  const life = pendingLife(stored.data, { target: target.data, openedSince: openedSince.data }, deps.clock(), deps.limits.pendingTtlMs);
-  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive }, memory: memory.data });
+  const facts = await readPendingLifeFacts(stored.data.pendings, target.data, openedSince.data, closing.data, deps.findDocumentClosedOrderIds);
+  if (!facts.success) return facts;
+  const life = pendingLife(stored.data, facts.data, deps.clock(), deps.limits.pendingTtlMs);
+  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive }, memory: memory.data, closing: closing.data });
 }
 
 const readingMessageOf = (message: ChatSourceMessage): ReadingMessage => message;
@@ -438,7 +456,7 @@ const textTooLong = (): ReportOutcome => ({ kind: "invalid_action", orderId: nul
 async function applyText(message: ChatSourceMessage, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date, reply: ReplyReadingContext | null): Promise<Result<Staged, RunFailure>> {
   const text = message.text ?? "";
   if (text.length > deps.limits.maxReaderTextChars) return ok({ plan: reportPlan(textTooLong()), data: emptyData(startedAt), hasTextMiss: false });
-  const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, reply);
+  const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, state.closing, reply);
   if (!context.success) return context;
   return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: "text", shown: [], photo: null });
 }
@@ -601,7 +619,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   // The photo is searched first and the reading starts when the search has finished. Only the search needs the loads above, so they run together.
   const cascadeStarted = performance.now();
   const [context, image, vocabulary, recentProductIds] = await Promise.all([
-    deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, reply),
+    deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, state.closing, reply),
     deps.readImage(imageId, signal), readVocabulary(message, deps), readRecentProducts(message, deps),
   ]);
   if (!context.success) return context;
@@ -792,14 +810,16 @@ function completionMarks(decided: DecidedChanges | null, alive: readonly StoredC
 }
 
 /** The answered products whose life ended are deleted, decided as if they had no mark. */
-async function dropEndedAnswered(chatId: ChatId, target: ChatOrderTarget, now: Date, deps: ApplyChatMessageDependencies): Promise<Result<null, PersistenceError | InvalidStoredData>> {
+async function dropEndedAnswered(chatId: ChatId, target: ChatOrderTarget, closing: OrderClosing, now: Date, deps: ApplyChatMessageDependencies): Promise<Result<null, PersistenceError | InvalidStoredData>> {
   const answered = await deps.findAnsweredUnrecognizedForUpdate(chatId);
   if (!answered.success) return answered;
   if (answered.data.length === 0) return ok(null);
   const set: ChatPendings = { pendings: answered.data, readyRemembered: false };
   const openedSince = await readOpenedSince(set, chatId, deps);
   if (!openedSince.success) return openedSince;
-  const { ended } = pendingLife(set, { target, openedSince: openedSince.data }, now, deps.limits.pendingTtlMs);
+  const facts = await readPendingLifeFacts(set.pendings, target, openedSince.data, closing, deps.findDocumentClosedOrderIds);
+  if (!facts.success) return facts;
+  const { ended } = pendingLife(set, facts.data, now, deps.limits.pendingTtlMs);
   return ended.length > 0 ? deps.deleteUnrecognizedPendings(chatId, ended.map(({ id }) => id)) : ok(null);
 }
 
@@ -839,7 +859,9 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const again = await deps.findOutcome(message.id);
   if (!again.success) return again;
   if (again.data) return err({ code: "MESSAGE_ALREADY_PROCESSED", message: "Message already processed" });
-  const target = await deps.findChatOrderTargetForUpdate(message.chatId);
+  const closing = await deps.findOrderClosing();
+  if (!closing.success) return closing;
+  const target = await deps.findChatOrderTargetForUpdate(message.chatId, closing.data);
   if (!target.success) return target;
   const stored = await deps.findChatPendingsForUpdate(message.chatId);
   if (!stored.success) return stored;
@@ -848,8 +870,11 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const openedSince = await readOpenedSince(stored.data, message.chatId, deps);
   if (!openedSince.success) return openedSince;
   const now = deps.clock();
-  const life = pendingLife(stored.data, { target: target.data, openedSince: openedSince.data }, now, deps.limits.pendingTtlMs);
-  const dropped = await dropEndedAnswered(message.chatId, target.data, now, deps);
+  const facts = await readPendingLifeFacts(stored.data.pendings, target.data, openedSince.data, closing.data, deps.findDocumentClosedOrderIds);
+  if (!facts.success) return facts;
+  const life = pendingLife(stored.data, facts.data, now, deps.limits.pendingTtlMs);
+  const committedOrder = target.data.kind === "open" && acceptsOnlyAdditions(target.data.order) ? target.data.order : null;
+  const dropped = await dropEndedAnswered(message.chatId, target.data, closing.data, now, deps);
   if (!dropped.success) return dropped;
   const alive: ChatPendings = { ...stored.data, pendings: life.alive };
   const aliveRecognized = recognizedPendings(alive.pendings);
@@ -868,18 +893,21 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const pricing = await readPricing(changeTargetsOf(actions), deps);
   if (!pricing.success) return pricing;
   const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
-    { number: number.data, companyId: message.companyId, branchId: branchId.data, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data });
+    { number: number.data, companyId: message.companyId, branchId: branchId.data, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data }, life.held);
   if (!actionsApplied.success) return actionsApplied;
   const written = await writeChatOrder(target.data, actionsApplied.data, pricing.data, deps);
   if (!written.success) return written;
   const { applied, removed, repricedLines } = written.data;
   const { createdOrder, changes } = applied;
   // A doubtful change to a pending leaves its doubt and an unacknowledged «Por resolver» point on it.
-  const pendingsAfter: ChatPendings = { ...applied.pendings, pendings: applied.pendings.pendings.map((pending) => {
+  const livePendings: ChatPendings = { ...applied.pendings, pendings: applied.pendings.pendings.map((pending) => {
     const doubt = decided?.pendingDoubts.get(pending.id);
     return doubt && isRecognized(pending) ? withDecisionOnPending(pending, doubt, now) : pending;
   }) };
-  const recognizedAfter = recognizedPendings(pendingsAfter.pendings);
+  const recognizedAfter = recognizedPendings(livePendings.pendings);
+  // Every save keeps the pendings a document holds; past the limit the oldest of them end.
+  const kept = keepHeld(livePendings.pendings, life.held);
+  const pendingsAfter: ChatPendings = { ...livePendings, pendings: kept.pendings };
   const marks = completionMarks(decided, aliveRecognized, now);
   // Pendings that ended with their order or by age are recorded first, silently.
   const ended = life.ended.map(({ id, reason }): ChatMessageOutcome => ({ kind: "pending_ended", pendingId: id, reason }));
@@ -890,7 +918,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const pointChanged = openOrderId !== null && pointsChanged(aliveRecognized, recognizedAfter, openOrderId);
   const orderId = createdOrder?.id ?? changedOrder?.id ?? (pointChanged ? openOrderId : null);
   let rows: MessageChanges | null = null;
-  const outcomes: ChatMessageOutcome[] = [...ended, ...applied.outcomes];
+  const outcomes: ChatMessageOutcome[] = [...ended, ...applied.outcomes, ...kept.ended.map((pendingId): ChatMessageOutcome => ({ kind: "pending_ended", pendingId, reason: "limit" }))];
   if (orderId) {
     const items = { before: target.data.kind === "open" ? target.data.order.items : [], after: openOrder?.items ?? [] };
     const quoteOf = (variantId: OrderItem["variantId"]) => {
@@ -908,11 +936,13 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
     const diffed = await diffChanges(orderId, message.id, items, { before: aliveRecognized, after: recognizedAfter }, now, decisionOf, quoteOf, deps);
     if (!diffed.success) return diffed;
     rows = { ...diffed.data, discountsBefore: removed };
-    // Any change after the seller took the link arms «Pedido #N cambió»: an applied one, a «Con duda» mark or a new or changed «Por resolver» point.
-    if (rows.changes.length > 0 || pointChanged) {
-      const armed = await deps.findLinkNoticeArming(orderId);
-      if (!armed.success) return armed;
-      if (armed.data) outcomes.push({ kind: "changed_after_link", orderId });
+    // Any change after the seller took the link arms «Pedido #N cambió»: an applied one, a «Con duda» mark or a new or changed «Por resolver»
+    // point. On a confirmed or paid order only a changed line does: a point alone does not say that the order changed. A new order has no history.
+    const before = target.data.kind === "open" ? target.data.order : null;
+    if (before && (committedOrder ? changedOrder !== null : rows.changes.length > 0 || pointChanged)) {
+      const facts = await deps.findChangeNoticeFacts(orderId);
+      if (!facts.success) return facts;
+      if (isChangeNoticeArmed(before, facts.data)) outcomes.push({ kind: "changed_after_link", orderId, ...(committedOrder ? { afterCommitment: true as const } : {}) });
     }
   }
   if (decided && decided.questions.length > 0) outcomes.push({ kind: "questions", questions: decided.questions });
@@ -929,7 +959,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
     const marked = await deps.markUnrecognizedAnswered(message.chatId, applied.answered, message.id);
     if (!marked.success) return marked;
   }
-  const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: planned.photoProductIds ?? plan.shownProductIds, applied: { ...applied, pendings: pendingsAfter } });
+  const photoAfter = nextLastIncomingPhoto({ kind: plan.kind, previous: memory.data.lastIncomingPhoto, shownProductIds: planned.photoProductIds ?? plan.shownProductIds, applied: { ...applied, pendings: livePendings } });
   const memoryAfter: ChatMemory = { lastIncomingPhoto: photoAfter, lastRequestAt: plan.intentRequests && late.data.kind === "none" ? now : memory.data.lastRequestAt };
   if (!isDeepStrictEqual(pendingsAfter, stored.data) || !isDeepStrictEqual(memoryAfter, memory.data)) {
     const savedPendings = await deps.saveChatPendings(message.chatId, pendingsAfter, memoryAfter);
@@ -942,6 +972,11 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
       const savedChanges = await deps.saveMessageChanges(rows);
       if (!savedChanges.success) return savedChanges;
     }
+  }
+  // What a committed order gained is settled with the message; a failed adjustment of a deducted order rolls it all back.
+  if (committedOrder && changedOrder) {
+    const settled = await settleEditStock(committedOrder, changedOrder, { items: true, delivery: false }, [], message.uploadedByUserId, deps);
+    if (!settled.success) return settled;
   }
   if (late.data.kind === "repeat") {
     const repeated = await deps.markResolutionRepeated(late.data.resolutionId, now);
@@ -968,7 +1003,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
     if (!savedSearch.success) return savedSearch;
   }
   const discountsRemoved = removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;
-  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId, replyTurn: turn !== null,
+  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId, replyTurn: turn !== null, closing: closing.data, additionsOnly: committedOrder !== null,
     lateAnswer: late.data.kind === "none" ? null : { resolutionId: late.data.resolutionId, kind: late.data.kind, noticed: late.data.kind === "value_only" && !late.data.satisfied } },
     decided, commitAt: deps.clock() });
 }

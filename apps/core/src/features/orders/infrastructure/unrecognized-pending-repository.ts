@@ -9,6 +9,8 @@ import type { AskId, ChatPending, ChatPendingId } from "@core/src/features/order
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { findDocumentClosedOrderIds } from "@core/src/features/orders/infrastructure/order-closing-repository";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -61,12 +63,15 @@ export const findUnrecognizedPendingsForUpdate = (chatId: ChatId) => read(chatId
 /** The ones a later message took the place of, kept while their life lasts. Part of the message transaction. */
 export const findAnsweredUnrecognizedForUpdate = (chatId: ChatId) => read(chatId, true, true);
 
-/** The messages among these that left an unrecognized product still to be resolved. */
-export async function findUnrecognizedMessageIds(chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]): Promise<Result<ReadonlySet<ChatMessageId>, PersistenceError>> {
+/** The messages among these that left an unrecognized product still to be resolved and not held by a document. */
+export async function findUnrecognizedMessageIds(chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[], closing: OrderClosing): Promise<Result<ReadonlySet<ChatMessageId>, PersistenceError>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.unrecognizedPending.findMany({ where: { companyId, chatId: { in: [...chatIds] }, messageId: { in: [...messageIds] }, answeredByMessageId: null }, select: { messageId: true } });
-    return ok(new Set(rows.map((row) => row.messageId as ChatMessageId)));
+    const rows = await prisma.unrecognizedPending.findMany({ where: { companyId, chatId: { in: [...chatIds] }, messageId: { in: [...messageIds] }, answeredByMessageId: null }, select: { messageId: true, orderId: true } });
+    const attached = closing === "dispatch" ? rows.flatMap(({ orderId }) => (orderId ? [orderId as OrderId] : [])) : [];
+    const held = attached.length > 0 ? await findDocumentClosedOrderIds(attached) : ok<ReadonlySet<OrderId>>(new Set());
+    if (!held.success) return held;
+    return ok(new Set(rows.filter(({ orderId }) => !orderId || !held.data.has(orderId as OrderId)).map((row) => row.messageId as ChatMessageId)));
   } catch (cause) {
     return unavailable("unable_to_read_unrecognized_pendings", null, cause, "Unable to read chat pendings");
   }

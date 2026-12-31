@@ -12,8 +12,9 @@ export type OrderSourceMessage = Readonly<{
   chatId: string;
   contactId: string;
   direction: "incoming" | "outgoing";
-  uploadedByUserId: UserId;
-  imageId: string | null; // null for text messages
+  uploadedByUserId: UserId | null; // null when the provider brought it
+  type: "text" | "image";
+  imageId: string | null; // null for text messages and for a photo without its file
   text: string | null; // null for image messages
   caption: string | null; // null for text messages and uncaptioned images
   /** The reading context is anchored at `sentAt`, or at `receivedAt` when the message has none. */
@@ -31,12 +32,10 @@ export async function findOrderSourceMessage(messageId: string): Promise<Result<
       select: { id: true, companyId: true, chatId: true, direction: true, type: true, uploadedByUserId: true, imageId: true, text: true, caption: true, sentAt: true, receivedAt: true, chat: { select: { contactId: true } } },
     });
     if (!message) return ok(null);
-    // A message the provider brought (no uploader) or a photo without its file cannot be read yet.
-    if (message.uploadedByUserId === null || (message.type === "image" && message.imageId === null)) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message" });
     return ok({
       id: message.id as ChatMessageId, companyId: message.companyId as CompanyId, chatId: message.chatId, contactId: message.chat.contactId,
       direction: message.direction === "incoming" ? "incoming" : "outgoing",
-      uploadedByUserId: message.uploadedByUserId as UserId, imageId: message.imageId, text: message.text, caption: message.caption,
+      uploadedByUserId: message.uploadedByUserId as UserId | null, type: message.type, imageId: message.imageId, text: message.text, caption: message.caption,
       sentAt: message.sentAt, receivedAt: message.receivedAt,
     });
   } catch (cause) {

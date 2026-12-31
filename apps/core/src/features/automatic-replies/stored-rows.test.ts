@@ -18,7 +18,8 @@ test("the stored reply content keeps what it was saved with and rejects anything
     language: "es", changes: [{ kind: "added", ...line }], stillMissing: [{ product: "Gorra", options: ["Color"] }],
     unavailable: [{ kind: "value", productId: uuid, attribute: "talla", value: "XL", product: "Casaca" }],
     question: { kind: "options", pendingId: uuid, quantity: 1, product: "Polo", known: {}, options: [{ name: "Talla", values: ["S", "M"] }] },
-    complete: { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x" },
+    complete: { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x",
+      payment: { paid: { amount: 10, currency: "PEN" }, balance: { amount: 25, currency: "PEN" } }, linkPurpose: "pay" },
   };
   expect(replyContentSchema.parse(content)).toEqual(content);
   const tooManyToList = { ...content, question: { ...content.question, options: [{ name: "Talla", values: [] }] } };
@@ -51,4 +52,10 @@ test("the apps are told a message refused by the monthly limit as refused", asyn
   const stored = { id: uuid, messageId: uuid as ChatMessageId, text: "Listo", createdAt: new Date(), status: { kind: "not_sent" as const, reason: "monthly_limit" as const } };
   const found = await findChatReplies([uuid as ChatMessageId], { findReplies: async () => ({ success: true, data: [stored] }) });
   expect(found).toMatchObject({ success: true, data: [{ state: "not_sent", reason: "refused" }] });
+});
+
+test("a stored reply without payment data reads as one to confirm", () => {
+  const complete = { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x" };
+  const stored = { language: "es", changes: [], unavailable: [], stillMissing: [], question: null, complete };
+  expect(replyContentSchema.parse(stored).complete).toEqual({ ...complete, payment: null, linkPurpose: "confirm" });
 });
