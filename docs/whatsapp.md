@@ -11,7 +11,7 @@ Where each part is documented:
 ## Flow
 
 ```text
-WhatsApp ⇄ whatsmeow (Go) ⇄ Kotlin/Swift (state.db with a sealed inbox, Android foreground service) ⇄ client.ts (Zod, Result)
+WhatsApp ⇄ whatsmeow (Go) ⇄ Kotlin/Swift (state.db with a sealed inbox) ⇄ client.ts (Zod, Result)
                                    │ inboxChanged (no payload); readInbox(100) / deleteInboxEntries(sequences)
                                    ▼
 apps/mobile/src/features/whatsapp: drainInbox → one SQLite transaction per batch → delete exactly that batch → wake sync
@@ -27,13 +27,13 @@ core (features/chats): Contact → Chat → ChatMessage, then dispatch message_c
 | --- | --- |
 | The WhatsApp session, decryption and reception live only on the phone. Core never receives WhatsApp on the phone's behalf. Seller notices are display-only pushes drawn by the operating system: they never wake the app, start reception or receive messages. | The seller's credentials and conversations stay in the seller's custody. |
 | The library receives, and sends one thing: a text to an individual chat (Android). No groups, statuses, media, audio, documents or stickers. | The seller needs to answer the buyer; anything else adds risk to the number. |
-| Every send starts with a tap of the seller. Nothing is sent alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. | Automatic answers belong to another feature, and a late answer can arrive when it no longer applies. |
+| Every send from the phone starts with a tap of the seller. The phone sends nothing alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. [Automatic replies](automatic-replies.md) are the one exception to the seller writing: core writes them and only the official WhatsApp connection may send them, which the product does not have, so none leaves. | A late answer can arrive when it no longer applies, and automatic sends from the seller's phone put the number at risk. |
 | Linking is by QR only. One active WhatsApp account and one native client per installation. | Keeps one session and one durable queue per phone; changing account is `logout()` then a new QR. |
 | Yoyos sends through the linked device on the phone, never through an official API or from core. The library is not official and WhatsApp may block the number: accepted, because nothing is sent in bulk or automatically. | The session and conversations stay in the seller's custody. |
-| Reception does not require the app to be visible ("Live mode" with the screen on was rejected). Android keeps the client in a `remoteMessaging` foreground service. iOS does not receive while suspended. | Sellers keep using their phone; iOS offers no equivalent without a server receiver, which is excluded by the first decision. |
+| Yoyos receives with the app open. On Android the connection ends 5 s after the app leaves the screen, on iOS when it is suspended; opening the app reconnects with the saved session, without a QR, and WhatsApp delivers what arrived meanwhile. | Google Play asks to declare and film a foreground service, and the founder chose to publish without one (2026-12-30). The 5 s cover a quick app switch or picking a photo; ending the connection, instead of leaving it to Android, avoids reopening on a dead one while the payment reader keeps the process alive. |
 | Reception is at-least-once and idempotent: WhatsApp is acknowledged once the decrypted entry is durable in the native inbox, without waiting for JavaScript. The app drains the inbox in batches of 100, stores each batch in one local transaction and only then deletes exactly those entries. It deduplicates by `message.id`. | A crash at any point never loses a message; duplicates are cheap to drop; the cost per message does not grow with the number of waiting entries. |
 | Three roles. Go is only a bridge: connection, QR linking, Signal, decryption, normalization to the public JSON shape and history decompression; it keeps no queue and decides nothing. The one thing Go decides is the [30-day cut of history](#history). Kotlin (Swift) is a dumb inbox: it stores what Go hands over in the same transaction as the Signal changes, reads the next entries in order and deletes given sequences, never loading the whole inbox. TypeScript holds all logic: pending LID resolution, what is stored in `yoyos-whatsapp.db`, delivery to the app and sync to core. | The cost per message must not depend on how many entries wait (a 6,800-entry backlog made every delivery take seconds and app start take minutes), and business rules belong in TypeScript. The Signal session stays native because Go needs it to connect while JavaScript is not running. |
-| While JavaScript is not running (Android foreground service only), messages wait in the native inbox until the app starts and drains it; a full inbox pauses reception without losing anything. | The inbox is the only durable handoff that works without JavaScript. |
+| Messages the app has not drained yet, for example because Android ended it halfway, wait in the native inbox until it starts and drains them; a full inbox pauses reception without losing anything. | The inbox is the only durable handoff that works without JavaScript. |
 | There is no migration of an earlier native store format: it is discarded and the seller links again by QR. | No installation holds data worth converting. |
 | The Android native module is on the inbox model; the iOS Swift module still uses the previous storage and delivery API. | iOS is implemented separately from the Android change. |
 | Local custody and core sync are independent states. Deleting inbox entries never waits for the network. | If deletion depended on core, the native inbox would fill (`RECOVERY_BUFFER_FULL`) whenever the phone is offline. |
@@ -168,6 +168,7 @@ This path makes no network call and never logs text, drafts, image references, p
 Each stored message has a sync state: `pending`, `synced`, `rejected` or `orphaned` (the last three are terminal).
 
 - One run at a time; up to 20 due new messages of the session's company, sent one by one in arrival order, with [history](#upload) after them. Before each request the worker checks that the message belongs to the session's company and that the session did not change.
+- A photo not yet in core is taken up only while WhatsApp is connected, and each connection wakes the worker. Reason: right after opening the app there is no connection yet, and a failed download would delay the photo with a backoff.
 - An image is downloaded from WhatsApp once, uploaded to core with its real MIME type (`POST /api/images`), and its core image ID is stored; the local file is deleted afterwards. The message is then registered with that `imageId`. A 404 on registration (the image is unknown to core) clears the stored image ID so the next run uploads it again.
 - Classification (`domain/sync-policy.ts`): `201 stored` and `200 duplicate` → `synced`; invalid input, payload too large, unsupported media type or an expired WhatsApp image → `rejected`; authentication or company errors stop the worker without touching messages; network, rate-limit, server and invalid-response errors retry with backoff `min(2^attempts, 300)` seconds and ±20 % jitter. Network and rate-limit errors also stop the current run. History has [its own stops](#upload).
 - Retrying is safe because core deduplicates by company, chat and protocol message ID.
@@ -261,6 +262,10 @@ Both are read from core with the Yoyos session, never stored on the phone, and s
 - **Without connection.** Names and numbers show while the app stays open, with the last known names; marks and strip are not shown and nothing says they are missing; what was loaded stays until the seller leaves the chat. A cold start without connection stops at the access gate, which conversations did not change.
 - No placeholder or spinner while marks and strip load. A message not yet synced or still being read has no mark until the next refresh after Yoyos records the change.
 - **Opening an order.** Marks and strip open the existing order detail on the route `/whatsapp/chats/order/[id]`, inside the WhatsApp tab, so **WhatsApp** stays selected and **Ventas** is untouched; going back returns to the chat at the same position and refreshes marks and strip. Exception: the order's delivery form still opens in the **Ventas** stack, as it does from stock movements.
+
+### Automatic replies
+
+With the feature `automatic_replies`, a chat also shows the replies Yoyos wrote, read from core, and the list can preview them ([automatic-replies](automatic-replies.md#in-the-apps)).
 
 ## Core: reading chat data for conversations
 

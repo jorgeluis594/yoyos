@@ -109,6 +109,9 @@ const historyColumn = (kind: MessageKind) => kind === "history" ? 1 : 0;
 /** Only what reached WhatsApp goes to core. */
 const reachedWhatsApp = (table = "") => `(${table}send_state IS NULL OR ${table}send_state = 'sent')`;
 
+/** Core already has the photo, or there is none: it needs nothing from WhatsApp. */
+const photoReady = (table = "") => `(${table}content_type <> 'image' OR ${table}core_image_id IS NOT NULL)`;
+
 // SQLite's default bound-parameter limit is 999; every chunk stays well below it.
 const messageColumns = 18;
 const messagesPerInsert = 50;
@@ -371,21 +374,21 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
     }),
 
     // One statement: the profile by its primary key and the chat's latest mapping through `whatsapp_identity_mappings_chat`.
-    nextPending: (companyId, now, limit, kind) => guarded(async () => (await sql.all<MessageRow>(
+    nextPending: (companyId, now, limit, kind, photosToo) => guarded(async () => (await sql.all<MessageRow>(
       `SELECT m.*, p.username AS contact_username,
          (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = m.account_id AND x.chat_id = m.chat_id
           ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
        FROM whatsapp_messages m
        LEFT JOIN whatsapp_contact_profiles p ON p.account_id = m.account_id AND p.chat_id = m.chat_id
-       WHERE m.company_id = ? AND m.history = ? AND m.sync_state = 'pending' AND ${reachedWhatsApp("m.")} AND COALESCE(m.next_attempt_at, 0) <= ?
+       WHERE m.company_id = ? AND m.history = ? AND m.sync_state = 'pending' AND ${reachedWhatsApp("m.")}${photosToo ? "" : ` AND ${photoReady("m.")}`} AND COALESCE(m.next_attempt_at, 0) <= ?
        ORDER BY m.arrival_seq LIMIT ?`,
       companyId, historyColumn(kind), now.getTime(), limit,
     )).map(toStored)),
 
-    nextRetryAt: (companyId, kind) => guarded(async () => {
+    nextRetryAt: (companyId, kind, photosToo) => guarded(async () => {
       const row = await sql.first<{ at: number | null }>(
         `SELECT MIN(COALESCE(next_attempt_at, 0)) AS at FROM whatsapp_messages
-         WHERE company_id = ? AND history = ? AND sync_state = 'pending' AND ${reachedWhatsApp()}`,
+         WHERE company_id = ? AND history = ? AND sync_state = 'pending' AND ${reachedWhatsApp()}${photosToo ? "" : ` AND ${photoReady()}`}`,
         companyId, historyColumn(kind),
       );
       return row?.at == null ? null : new Date(row.at);

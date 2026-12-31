@@ -82,9 +82,10 @@ export type MessageStore = Readonly<{
   saveResolved(resolved: readonly ResolvedIdentity[], dropped: readonly PendingIdentityKey[], placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
   /** New messages only: history never shows the notice about an unidentified message. */
   countPendingIdentities(accountId: WhatsAppAccountId): Promise<Result<number, StoreError>>;
-  nextPending(companyId: CompanyId, now: Date, limit: number, kind: MessageKind): Promise<Result<readonly StoredMessage[], StoreError>>;
-  /** Earliest `next_attempt_at` among the company pending messages of that kind, or null when none is pending. */
-  nextRetryAt(companyId: CompanyId, kind: MessageKind): Promise<Result<Date | null, StoreError>>;
+  /** `photosToo` false leaves out the messages whose photo still has to be downloaded from WhatsApp. */
+  nextPending(companyId: CompanyId, now: Date, limit: number, kind: MessageKind, photosToo: boolean): Promise<Result<readonly StoredMessage[], StoreError>>;
+  /** Earliest `next_attempt_at` among the messages `nextPending` would give in time, or null when there is none. */
+  nextRetryAt(companyId: CompanyId, kind: MessageKind, photosToo: boolean): Promise<Result<Date | null, StoreError>>;
   markSynced(sent: SentCopy, coreMessageId: CoreMessageId, at: Date): Promise<Result<void, StoreError>>;
   markRetry(sent: SentCopy, attempts: number, nextAttemptAt: Date): Promise<Result<void, StoreError>>;
   saveCoreImageId(id: NativeMessageId, imageId: string): Promise<Result<void, StoreError>>;

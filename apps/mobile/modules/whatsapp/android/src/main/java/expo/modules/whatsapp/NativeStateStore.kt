@@ -190,8 +190,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     } finally { GLOBAL_LOCK.unlock() }
   }
 
-  /** [armReceive] publishes the receive intent in the same revision as the session (QR linking). */
-  fun beginSession(accountId: String, protocolBytes: ByteArray, armReceive: Boolean = false) {
+  fun beginSession(accountId: String, protocolBytes: ByteArray) {
     GLOBAL_LOCK.lock()
     try {
       registeredGeneration = null
@@ -215,10 +214,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       val (nonce, ciphertext) = encrypt(id, protocolBytes, aad)
       val session = JSONObject().put("accountId", accountId).put("sessionKeyId", id).put("sessionRevision", nextRevision.toString())
         .put("nonceBase64", b64(nonce)).put("ciphertextBase64", b64(ciphertext))
-      commit(revision.toString()) {
-        it.put("session", session)
-        if (armReceive) it.put("androidService", JSONObject().put("receiveRequested", true).put("accountId", accountId)) else it
-      }
+      commit(revision.toString()) { it.put("session", session) }
       fault?.invoke("sessionPublished")
       val committedRecord = readRecord() ?: throw StateFailure("SESSION_STATE_INVALID")
       writeRecord(committedRecord.put("provisionalSessionKeyId", JSONObject.NULL))
@@ -276,39 +272,6 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     try { registeredGeneration = null; registeredAccount = null } finally { GLOBAL_LOCK.unlock() }
   }
 
-  /** The durable receive intent, or null when the container has none (never prepared, iOS-shaped or logged out). */
-  fun receiveIntent(): ReceiveIntent? {
-    GLOBAL_LOCK.lock()
-    try {
-      val service = open().optJSONObject("androidService") ?: return null
-      return ReceiveIntent(service.getBoolean("receiveRequested"), if (service.isNull("accountId")) null else service.getString("accountId"))
-    } finally { GLOBAL_LOCK.unlock() }
-  }
-
-  /** Arms reception for the stored session of [accountId]. Throws when the session is absent or belongs to another account. */
-  fun armReceiveIntent(accountId: String) {
-    GLOBAL_LOCK.lock()
-    try {
-      val snapshot = open()
-      if (!ACCOUNT.matches(accountId) || snapshot.optJSONObject("session")?.getString("accountId") != accountId) throw StateFailure("STALE_GENERATION")
-      val current = receiveIntent()
-      if (current?.receiveRequested == true && current.accountId == accountId) return
-      commit(revision.toString()) { it.put("androidService", JSONObject().put("receiveRequested", true).put("accountId", accountId)) }
-    } finally { GLOBAL_LOCK.unlock() }
-  }
-
-  /**
-   * Durably withdraws the intent. Returns normally only after the new revision is published (or when
-   * nothing was armed); a storage failure propagates so callers never claim a retirement that did not happen.
-   */
-  fun withdrawReceiveIntent() {
-    GLOBAL_LOCK.lock()
-    try {
-      if (receiveIntent()?.receiveRequested != true) return
-      commit(revision.toString()) { it.put("androidService", JSONObject().put("receiveRequested", false).put("accountId", JSONObject.NULL)) }
-    } finally { GLOBAL_LOCK.unlock() }
-  }
-
   fun updateOptions(maxRecoveryBufferBytes: Long, maxImageStorageBytes: Long): String {
     GLOBAL_LOCK.lock()
     try {
@@ -345,7 +308,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       if (registeredGeneration != generation || (registeredAccount != null && registeredAccount != account)) throw StateFailure("STALE_GENERATION")
       val existing = open().optJSONObject("session")
       if (existing == null) {
-        try { beginSession(account, protocol.toString().toByteArray(Charsets.UTF_8), armReceive = true) }
+        try { beginSession(account, protocol.toString().toByteArray(Charsets.UTF_8)) }
         finally { registeredGeneration = generation; registeredAccount = null }
       }
       else {
@@ -491,7 +454,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
           .put("nonceBase64", b64(nonce)).put("ciphertextBase64", b64(ciphertext))
       }
       val next = JSONObject().put("session", nextSession).put("sessionKeysToDelete", snapshot.get("sessionKeysToDelete"))
-        .put("options", snapshot.get("options")).put("androidService", snapshot.get("androidService"))
+        .put("options", snapshot.get("options"))
       val inboxBytes = persist(next, nextRevision, sessionChanged = changes.length() > 0,
         captureDeletes = removed, inboxInserts = payloads, captureInserts = insertions)
       if (payloads.isNotEmpty()) runCatching { inboxListener?.invoke() }
@@ -671,7 +634,6 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
         val id = session.getString("sessionKeyId")
         commit(revision.toString()) {
           it.put("session", JSONObject.NULL).put("sessionKeysToDelete", JSONArray().put(id))
-            .put("androidService", JSONObject.NULL)
         }
         fault?.invoke("retiredPublished")
         state = open()
@@ -715,7 +677,6 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
   private fun emptyState() = JSONObject().put("session", JSONObject.NULL)
     .put("sessionKeysToDelete", JSONArray())
     .put("options", JSONObject().put("maxRecoveryBufferBytes", DEFAULT_BUFFER).put("maxImageStorageBytes", 50L * 1024 * 1024))
-    .put("androidService", JSONObject.NULL)
 
   private fun cleanupProvisional(record: JSONObject, state: JSONObject) {
     val id = record.optString("provisionalSessionKeyId")
@@ -807,7 +768,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
 
   /** Everything except the session: the small control part of the state. */
   private fun control(state: JSONObject): ByteArray = JSONObject().put("sessionKeysToDelete", state.get("sessionKeysToDelete"))
-    .put("options", state.get("options")).put("androidService", state.get("androidService")).toString().toByteArray(Charsets.UTF_8)
+    .put("options", state.get("options")).toString().toByteArray(Charsets.UTF_8)
 
   private fun dataKeyAad() = "wa-datakey:v1\u0000$storeId".toByteArray(Charsets.UTF_8)
 
@@ -854,7 +815,8 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     if (dataKey == null) dataKey = unwrapDataKey(stored.wrappedDataKey)
     val nextRevision = parseRevision(stored.revision)
     val state = parseObject(stored.control)
-    exact(state, "sessionKeysToDelete", "options", "androidService")
+    state.remove("androidService") // written up to 1.4 for the receive service; the next commit drops it
+    exact(state, "sessionKeysToDelete", "options")
     state.put("session", stored.session?.let { parseObject(it) } ?: JSONObject.NULL)
     validateState(state, nextRevision, bound, true)
     revision = nextRevision
@@ -862,7 +824,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
   }
 
   private fun validateState(state: JSONObject, atRevision: BigInteger, bound: Long, allowSessionFailure: Boolean = false) {
-    exact(state, "session", "sessionKeysToDelete", "options", "androidService")
+    exact(state, "session", "sessionKeysToDelete", "options")
     val options = state.getJSONObject("options")
     exact(options, "maxRecoveryBufferBytes", "maxImageStorageBytes")
     for (key in listOf("maxRecoveryBufferBytes", "maxImageStorageBytes")) {
@@ -870,12 +832,6 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       val number = value.toString().toLongOrNull()
       if (value !is Number || !Regex("[1-9][0-9]*").matches(value.toString()) || number == null || number !in 1L..9007199254740991L) throw StateFailure("SESSION_STATE_INVALID")
     }
-    val service = state.optJSONObject("androidService")
-    if (service != null) {
-      exact(service, "receiveRequested", "accountId")
-      if (service.opt("accountId") != JSONObject.NULL) strings(service, "accountId")
-      if (service.get("receiveRequested") !is Boolean || (service.opt("accountId") != JSONObject.NULL && !ACCOUNT.matches(service.getString("accountId")))) throw StateFailure("SESSION_STATE_INVALID")
-    } else if (state.get("androidService") != JSONObject.NULL) throw StateFailure("SESSION_STATE_INVALID")
     val session = state.optJSONObject("session")
     val sessionSize = session?.toString()?.toByteArray(Charsets.UTF_8)?.size ?: 0
     if (session != null) {
@@ -910,8 +866,6 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       }
     } else if (state.get("session") != JSONObject.NULL) throw StateFailure("SESSION_STATE_INVALID")
     else sessionUsable = true
-    if (service?.getBoolean("receiveRequested") == true &&
-      (session == null || service.getString("accountId") != session.getString("accountId"))) throw StateFailure("SESSION_STATE_INVALID")
     val retired = state.getJSONArray("sessionKeysToDelete")
     if (retired.length() == 1 && retired.get(0) !is String) throw StateFailure("SESSION_STATE_INVALID")
     if (retired.length() > 1 || (retired.length() == 1 && (!ID.matches(retired.getString(0)) || retired.getString(0) == recoveryId || retired.getString(0) == session?.optString("sessionKeyId")))) throw StateFailure("SESSION_STATE_INVALID")

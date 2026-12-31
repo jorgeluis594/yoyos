@@ -69,7 +69,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     companyId: identity.companyId as CompanyId, userId: identity.userId as UserId, generation: deps.generation(),
   };
 
-  const sync = createSyncWorker({ store, api: createMessageApi(deps.request), orderLinks: deps.orders, images: deps.gateway, uploadImage: (uri, mimeType) => uploadImage(deps.request, uri, mimeType), session, historyAllowed: () => historyAllowed && identity !== null, now: deps.now, random: deps.random, schedule: deps.schedule, debug: deps.debug });
+  const sync = createSyncWorker({ store, api: createMessageApi(deps.request), orderLinks: deps.orders, images: deps.gateway, whatsAppConnected: () => reception.status().connection === "connected", uploadImage: (uri, mimeType) => uploadImage(deps.request, uri, mimeType), session, historyAllowed: () => historyAllowed && identity !== null, now: deps.now, random: deps.random, schedule: deps.schedule, debug: deps.debug });
   const sender = createMessageSender({ store, links, orderLinks: deps.orders, whatsapp: deps.gateway, session, now: deps.now, wakeSync: sync.wake, debug: deps.debug });
   // Queued here, ahead of any send, and again after every stretch in the background.
   void sender.recoverInterrupted();
