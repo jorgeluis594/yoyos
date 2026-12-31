@@ -1,5 +1,6 @@
 import type { ChatMessageOutcome, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
+import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
 import type { StoredChatPending, LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
 import type { CheckPhoto } from "@core/src/features/orders/domain/reader/photo-requests";
 import { photoJustSentOf } from "@core/src/features/orders/domain/photo-just-sent";
@@ -68,6 +69,7 @@ export function buildCheckSnapshot(input: SnapshotInput): CheckSnapshot {
   const endedPendings = (input.reading.endedPendings ?? []).map(({ ref }) => ref);
   return { messageKind: input.kind, language: input.language, products, items, pendings, ...(endedPendings.length ? { endedPendings } : {}),
     order: input.target.kind === "open" ? "open" : input.target.kind === "closed" ? "closed" : "none",
+    additionsOnly: input.target.kind === "open" && acceptsOnlyAdditions(input.target.order),
     photoJustSent: photoJustSentOf(input.kind === "text" ? "text" : "photo", input.memory, input.target, input.alive),
     lastPhoto: lastPhotoOf(input.photo), previousWasPhoto: input.memory !== null, contextProducts, ...input.checkPhoto ? { photo: input.checkPhoto } : {} };
 }

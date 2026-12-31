@@ -124,7 +124,7 @@ Edited in place, with no **Editar** step; the changes are pending edits of the p
 - **No totals** in this card: they are in «Pago». The only-line note «Un pedido necesita al menos un producto. Para anularlo, cancela el pedido.» shows only when the seller tries to remove the last line or lower it below 1; the controls stay `aria-disabled`.
 - **Locked** (shipped, delivered, cancelled): quantities as plain text («× 3»), no remove, no **Agregar producto**, and one note with the lock text of [What can change when](#what-can-change-when). A cancelled order has no note.
 - **Empty or invalid quantity:** same rules as in a new sale ([Typed quantity](#product-lines-both-views)).
-- **WhatsApp orders:** items with a «Con duda» change carry the badge and its reason; «Por resolver» points, **Revisar pedido** and **Cambios por mensajes** (with **Deshacer**) appear right under the card; with unsaved changes **Deshacer** and **Revisar pedido** are `aria-disabled` under «Guarda o descarta los cambios primero.» ([order-review](order-review.md)). A live receipt does not close the order to chat messages and the view shows no note about it.
+- **WhatsApp orders:** items with a «Con duda» change carry the badge and its reason; «Por resolver» points, **Revisar pedido** and **Cambios por mensajes** (with **Deshacer**) appear right under the card; with unsaved changes **Deshacer** and **Revisar pedido** are `aria-disabled` under «Guarda o descarta los cambios primero.» ([order-review](order-review.md)). A live boleta or factura closes the order to chat messages only under [«Al despachar»](message-to-order.md#open-order); the view shows no note about it.
 - **Estimate prices:** as in a new sale ([Adding](#product-lines-both-views)).
 
 ### Pago

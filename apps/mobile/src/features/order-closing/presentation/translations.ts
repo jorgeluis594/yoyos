@@ -1,0 +1,26 @@
+export const translations = {
+  es: {
+    closingTitle: "Cierre de pedidos",
+    closingDescription: "Elige hasta cuándo tus clientes pueden sumar productos al mismo pedido por WhatsApp.",
+    closingQuestion: "¿Cuándo se cierra un pedido?",
+    closingOnPayment: "Al confirmar o pagar", closingOnPaymentHelp: "Cada compra va por separado. Si tu cliente quiere algo más después de confirmar o pagar, se crea otro pedido.",
+    closingOnDispatch: "Al despachar",
+    closingOnDispatchHelp: "Deja que tus clientes acumulen compras y envíales todo junto. Pueden seguir sumando productos hasta que lo envíes y solo pagan la diferencia.",
+    closingDispatchNote: "Cuando envíes un pedido, márcalo como enviado para que la próxima compra empiece en uno nuevo. También se cierra al emitir su boleta o factura.",
+    closingSave: "Guardar", closingSaved: "Cierre de pedidos guardado.", closingSaveFailed: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.",
+    closingInDoubt: "No sabemos si se guardó. Verificando…", closingLoading: "Cargando…", closingLoadError: "No se pudo cargar.",
+    closingRetry: "Reintentar", closingLeaveTitle: "¿Descartar los cambios?", closingLeaveConfirm: "Descartar", closingLeaveStay: "Seguir editando",
+  },
+  "pt-BR": {
+    closingTitle: "Fechamento de pedidos",
+    closingDescription: "Escolha até quando seus clientes podem adicionar produtos ao mesmo pedido pelo WhatsApp.",
+    closingQuestion: "Quando um pedido fecha?",
+    closingOnPayment: "Ao confirmar ou pagar", closingOnPaymentHelp: "Cada compra fica separada. Se o cliente quiser algo mais depois de confirmar ou pagar, um novo pedido é criado.",
+    closingOnDispatch: "Ao despachar",
+    closingOnDispatchHelp: "Deixe seus clientes acumularem compras e envie tudo junto. Eles podem continuar adicionando produtos até o envio e pagam só a diferença.",
+    closingDispatchNote: "Ao enviar um pedido, marque-o como enviado para que a próxima compra comece em um novo. Ele também fecha ao emitir a boleta ou fatura.",
+    closingSave: "Salvar", closingSaved: "Fechamento de pedidos salvo.", closingSaveFailed: "Não foi possível salvar. Verifique sua conexão e tente de novo.",
+    closingInDoubt: "Não sabemos se foi salvo. Verificando…", closingLoading: "Carregando…", closingLoadError: "Não foi possível carregar.",
+    closingRetry: "Tentar de novo", closingLeaveTitle: "Descartar as alterações?", closingLeaveConfirm: "Descartar", closingLeaveStay: "Continuar editando",
+  },
+} as const;

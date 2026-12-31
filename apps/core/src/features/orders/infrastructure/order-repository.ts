@@ -36,6 +36,8 @@ import type { UnpaidSummary } from "@core/src/features/orders/application/summar
 import type { StockOrderRow } from "@core/src/features/orders/application/deduct-due-stock";
 import type { CustomerDocument, CustomerId, CustomerName, DocumentNumber, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { openForMessagesSql } from "@core/src/features/orders/infrastructure/open-order-sql";
 import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
@@ -177,6 +179,29 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   return order;
 }
 
+/**
+ * Marks each reported payment still to review that is older than products added from the chat, by a message or by a seller's choice: the balance is no
+ * longer what arrived with it. One query for all the orders read, and none when no report is waiting.
+ */
+async function markAdditionsAfterReport(orders: readonly OrderAggregate[], companyId: CompanyId): Promise<OrderAggregate[]> {
+  const waiting = orders.filter((order) => order.payments.some((payment) => payment.status === "reported")).map((order) => order.id);
+  if (!waiting.length) return [...orders];
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT p.id FROM "Payment" p
+    WHERE p."companyId" = ${companyId}::uuid AND p."orderId" = ANY(${waiting}::uuid[]) AND p.status = 'reported'
+      AND EXISTS (SELECT 1 FROM "OrderItemChange" c WHERE c."companyId" = p."companyId" AND c."orderId" = p."orderId" AND c."createdAt" > (p.data->>'reportedAt')::timestamptz
+        AND (c.kind = 'added' OR (c.kind = 'quantity_changed' AND (c.after->>'quantity')::numeric > (c.before->>'quantity')::numeric))
+        AND (c.verdict IS NULL OR c.verdict NOT IN ('undone', 'removed')))`;
+  if (!rows.length) return [...orders];
+  const marked = new Set(rows.map((row) => row.id));
+  return orders.map((order) => ({ ...order, payments: order.payments.map((payment) =>
+    payment.status === "reported" && marked.has(payment.id) ? { ...payment, data: { ...payment.data, productsAddedAfterReport: true as const } } : payment) }));
+}
+
+async function readAggregate(row: DbAggregate, companyId: CompanyId, operation: string): Promise<OrderAggregate> {
+  const [order] = await markAdditionsAfterReport([mapAggregate(row, operation)], companyId);
+  return order!;
+}
+
 type PendingOrderFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "ORDER_ALREADY_EXISTS"; message: string }>
   | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: string }>;
 type SellerUnavailable = Readonly<{ code: "SELLER_UNAVAILABLE"; message: string }>;
@@ -292,7 +317,7 @@ export async function findOrderAggregate(id: OrderId, companyId: CompanyId, oper
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const row = await prisma.order.findFirst({ where: { id, companyId }, include: aggregateInclude });
-    return ok(row ? mapAggregate(row, operation) : null);
+    return ok(row ? await readAggregate(row, companyId, operation) : null);
   } catch (cause) {
     if (cause instanceof InvalidStoredOrderError) {
       if (!(cause instanceof InvalidStoredDeliveryError)) log.error({ event: "order_checkout_data_invalid", errorCode: "INVALID_STORED_ORDER", err: cause }, "Invalid stored order");
@@ -309,7 +334,7 @@ export async function findOrderAggregatesByIds(ids: readonly OrderId[], companyI
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const rows = await prisma.order.findMany({ where: { companyId, id: { in: [...ids] }, NOT: { fromCatalog: true, checkoutConfirmedAt: null } }, include: aggregateInclude });
-    return ok(rows.map((row) => mapAggregate(row, "read_orders_by_ids")));
+    return ok(await markAdditionsAfterReport(rows.map((row) => mapAggregate(row, "read_orders_by_ids")), companyId));
   } catch (cause) {
     if (cause instanceof InvalidStoredOrderError) {
       if (!(cause instanceof InvalidStoredDeliveryError)) log.error({ event: "order_checkout_data_invalid", errorCode: "INVALID_STORED_ORDER", err: cause }, "Invalid stored order");
@@ -682,7 +707,7 @@ export async function findOrderAggregateByNumber(number: OrderNumber, companyId:
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const row = await prisma.order.findFirst({ where: { companyId, number: BigInt(number) }, include: aggregateInclude });
-    return ok(row ? mapAggregate(row, operation) : null);
+    return ok(row ? await readAggregate(row, companyId, operation) : null);
   } catch (cause) {
     if (cause instanceof InvalidStoredOrderError) {
       if (!(cause instanceof InvalidStoredDeliveryError)) log.error({ event: "order_checkout_data_invalid", errorCode: "INVALID_STORED_ORDER", err: cause }, "Invalid stored order");
@@ -817,14 +842,12 @@ export async function allocateOrderNumber(companyId: CompanyId) {
 }
 
 /** Most recent order of the chat that still accepts items; mirrors `isOpenForMessageItems` and is re-checked after locking. */
-export async function findOpenChatOrderCandidate(chatId: ChatId) {
+export async function findOpenChatOrderCandidate(chatId: ChatId, closing: OrderClosing) {
   const companyId = getCompanyId();
   try {
     const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT o.id FROM "Order" o
       WHERE o."companyId" = ${companyId}::uuid AND o."chatId" = ${chatId}::uuid
-        AND o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL
-        AND o."deliveryStatus" = 'pending' AND o."stockDeducted" = false
-        AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."companyId" = o."companyId" AND p.status IN ('confirmed', 'reported'))
+        AND ${openForMessagesSql(closing)}
       ORDER BY o."createdAt" DESC, o.number DESC LIMIT 1`;
     return ok(rows[0] ? rows[0].id as OrderId : null);
   } catch (cause) {
@@ -1081,24 +1104,24 @@ type FindProductIds = (variantIds: readonly VariantId[]) => Promise<Result<Reado
  * The state of the chat's order under lock: the open order with the product of every item, or why there is none.
  * `findProductIds` is the products capability that names the product of each item's variant.
  */
-export function findChatOrderTargetForUpdate(chatId: ChatId, findProductIds: FindProductIds) {
-  return readChatOrderTarget(chatId, findProductIds, true);
+export function findChatOrderTargetForUpdate(chatId: ChatId, closing: OrderClosing, findProductIds: FindProductIds) {
+  return readChatOrderTarget(chatId, closing, findProductIds, true);
 }
 
 /** The same target without locks: what the reader sees. The transaction reads it again under lock. */
-export function findChatOrderTarget(chatId: ChatId, findProductIds: FindProductIds) {
-  return readChatOrderTarget(chatId, findProductIds, false);
+export function findChatOrderTarget(chatId: ChatId, closing: OrderClosing, findProductIds: FindProductIds) {
+  return readChatOrderTarget(chatId, closing, findProductIds, false);
 }
 
-async function readChatOrderTarget(chatId: ChatId, findProductIds: FindProductIds, lock: boolean) {
+async function readChatOrderTarget(chatId: ChatId, closing: OrderClosing, findProductIds: FindProductIds, lock: boolean) {
   const companyId = getCompanyId();
-  const candidate = await findOpenChatOrderCandidate(chatId);
+  const candidate = await findOpenChatOrderCandidate(chatId, closing);
   if (!candidate.success) return candidate;
   if (candidate.data) {
     const found = lock ? await findOrderForUpdate(candidate.data, companyId as CompanyId) : await findOrderAggregate(candidate.data, companyId as CompanyId, "apply_chat_message");
     if (!found.success) return found.error.code === "PERSISTENCE_UNAVAILABLE" ? err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message })
       : err<InvalidStoredData>({ code: "INVALID_STORED_DATA", message: "Invalid stored chat order" });
-    if (found.data && isOpenForMessageItems(found.data, chatId)) {
+    if (found.data && isOpenForMessageItems(found.data, chatId, closing)) {
       const productIds = await findProductIds(found.data.items.map((item) => item.variantId));
       if (!productIds.success) return productIds;
       if (found.data.items.some((item) => !productIds.data.has(item.variantId))) return err<InvalidStoredData>({ code: "INVALID_STORED_DATA", message: "Order item without product" });

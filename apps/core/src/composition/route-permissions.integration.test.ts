@@ -55,6 +55,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
     "GET /api/catalog/settings", "PUT /api/catalog/settings", "GET /api/catalog/subdomain-availability", "PUT /api/catalog/subdomain",
     "GET /api/store-appearance", "PUT /api/store-appearance",
     "GET /api/automatic-replies/settings", "PUT /api/automatic-replies/settings",
+    "GET /api/order-closing", "PUT /api/order-closing",
   ],
   "publications.manage": [],
   "payment_reader.use": ["POST /api/wallet-payments"],

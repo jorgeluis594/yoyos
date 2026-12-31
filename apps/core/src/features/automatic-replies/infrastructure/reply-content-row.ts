@@ -15,6 +15,8 @@ const name = z.string().min(1);
 const quantity = z.number().int().min(0);
 const lineFields = { variantId, product: name, values: z.array(name), quantity };
 
+const money = z.strictObject({ amount: z.number().finite().min(0), currency: z.enum(currencies) });
+
 const question = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("options"), pendingId, quantity: z.number().int().min(1), product: name, known: z.record(z.string(), z.string()),
     options: z.array(z.strictObject({ name, values: z.array(name) })).min(1) }),
@@ -42,6 +44,9 @@ export const replyContentSchema: z.ZodType<ReplyContent> = z.strictObject({
   question: question.nullable(),
   complete: z.strictObject({
     orderId, lines: z.array(z.strictObject(lineFields)).min(1),
-    total: z.strictObject({ amount: z.number().finite().min(0), currency: z.enum(currencies) }), link: name,
+    total: money, link: name,
+    // Replies stored before the buyer was told what was paid carry neither.
+    payment: z.strictObject({ paid: money, balance: money }).nullable().default(null),
+    linkPurpose: z.enum(["confirm", "pay", "see"]).default("confirm"),
   }).nullable(),
 });

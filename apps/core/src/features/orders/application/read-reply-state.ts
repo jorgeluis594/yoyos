@@ -9,16 +9,21 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 import type { ReplyOrderLine, ReplyOrdersState, ReplyProductState, ReplyVariantName } from "@core/src/features/orders/domain/reply-state";
+import { paymentStandingOf } from "@core/src/features/orders/domain/payment-standing";
 import { parseStockQuantity } from "@core/src/features/orders/domain/stock-deduction";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 export type ReadReplyStateDependencies = Readonly<{
   findOutcomes: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatMessageOutcomes>, Failure>>;
-  findChatOrderTarget: (chatId: ChatId) => Promise<Result<ChatOrderTarget, Failure>>;
+  findOrderClosing: () => Promise<Result<OrderClosing, Failure>>;
+  findDocumentClosedOrderIds: FindDocumentClosedOrderIds<Failure>;
+  findChatOrderTarget: (chatId: ChatId, closing: OrderClosing) => Promise<Result<ChatOrderTarget, Failure>>;
   findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, Failure>>;
   findChatOrdersOpenedSince: (chatId: ChatId, after: Date) => Promise<Result<readonly OrderAggregate[], Failure>>;
   findProductIdsOfVariants: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, ProductId>, Failure>>;
@@ -46,7 +51,9 @@ const productsNamed = (outcomes: Iterable<ChatMessageOutcomes>): readonly Produc
 export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMessageId[], deps: ReadReplyStateDependencies): Promise<Result<ReplyOrdersState, Failure>> {
   const outcomes = await deps.findOutcomes(messageIds);
   if (!outcomes.success) return outcomes;
-  const target = await deps.findChatOrderTarget(chatId);
+  const closing = await deps.findOrderClosing();
+  if (!closing.success) return closing;
+  const target = await deps.findChatOrderTarget(chatId, closing.data);
   if (!target.success) return target;
   const stored = await deps.findChatPendings(chatId);
   if (!stored.success) return stored;
@@ -54,7 +61,9 @@ export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMe
   const opened = orderless.length === 0 ? ok<readonly OrderAggregate[]>([])
     : await deps.findChatOrdersOpenedSince(chatId, new Date(Math.min(...orderless.map((pending) => pending.lastChangedAt.getTime()))));
   if (!opened.success) return opened;
-  const { alive } = pendingLife(stored.data, { target: target.data, openedSince: opened.data }, deps.clock(), deps.pendingTtlMs);
+  const facts = await readPendingLifeFacts(stored.data.pendings, target.data, opened.data, closing.data, deps.findDocumentClosedOrderIds);
+  if (!facts.success) return facts;
+  const { alive } = pendingLife(stored.data, facts.data, deps.clock(), deps.pendingTtlMs);
   const recognized = alive.filter(isRecognized).sort((one, other) => one.lastChangedAt.getTime() - other.lastChangedAt.getTime() || one.id.localeCompare(other.id));
   const order = target.data.kind === "open" ? target.data.order : null;
 
@@ -94,8 +103,11 @@ export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMe
     const productId = owners.data.get(item.variantId)!;
     const name = { productId, product: item.productName, values: valuesOf(productId, item.variantAttributes) };
     variants.set(item.variantId, name);
-    return { variantId: item.variantId, ...name, quantity: item.quantity, stock: quantities.get(item.variantId) ?? 0 };
+    return { variantId: item.variantId, ...name, quantity: item.quantity, undeducted: item.quantity - item.stockDeductedQuantity, stock: quantities.get(item.variantId) ?? 0 };
   }) ?? [];
+
+  const standing = order ? paymentStandingOf(order) : null;
+  if (standing && !standing.success) return err({ code: "INVALID_STORED_DATA", message: standing.error.message });
 
   const link = order ? await deps.findLink(order.id) : ok(null);
   if (!link.success) return link;
@@ -103,7 +115,7 @@ export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMe
   if (!countryLanguage.success) return countryLanguage;
   return ok({
     outcomes: outcomes.data,
-    order: order ? { orderId: order.id, lines, total: order.total, stockDeducted: order.stockDeducted } : null,
+    order: order && standing ? { orderId: order.id, lines, total: order.total, confirmed: order.checkoutConfirmedAt !== null, standing: standing.data } : null,
     pendings: recognized.map((pending) => ({ id: pending.id, subject: pending.subject, known: pending.known, quantity: pending.quantity, refused: pending.refusedOptions !== undefined })),
     unrecognized: alive.length - recognized.length,
     products, variants, link: link.data, countryLanguage: countryLanguage.data,

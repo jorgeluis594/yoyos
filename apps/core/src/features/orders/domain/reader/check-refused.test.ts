@@ -59,7 +59,7 @@ const ids = { newOrderId: () => fixtureId(9000 + next++) as OrderId, newItemId: 
 const seed: NewChatOrderSeed = { branchId: testBranchId, number: 1024 as OrderNumber, companyId: fixtureId(2) as CompanyId, sellerId: "seller" as UserId, chatId: fixtureId(50) as ChatId,
   contactId: fixtureId(60) as ContactId, messageId: fixtureId(70) as ChatMessageId, buyer: { kind: "none" } };
 
-const snapshot = (set: ChatPendings, products: readonly Made[], over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({ messageKind: "text", language: "es", items: [], order: "none",
+const snapshot = (set: ChatPendings, products: readonly Made[], over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({ additionsOnly: false, messageKind: "text", language: "es", items: [], order: "none",
   pendings: set.pendings.filter(isRecognized).map((pending, index) => ({ ref: `Q${index + 1}` as PendingRef, pending })),
   photoJustSent: null, lastPhoto: { kind: "none" }, contextProducts: new Map(), products, photo: noPhoto, ...over });
 

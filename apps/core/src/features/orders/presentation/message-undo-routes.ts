@@ -18,6 +18,7 @@ import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { readsChatPendings } from "@core/src/shared/presentation/reads-chat-pendings";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
+import { readsChatAdditions } from "@core/src/shared/presentation/reads-chat-additions";
 import { readsAutomaticReplies } from "@core/src/shared/presentation/reads-automatic-replies";
 import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
@@ -45,7 +46,7 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
     if (!undone.success) return undoFailure(response, input, undone.error, readsDiscounts(request));
     const review = await deps.loadReview({ orderId: input.orderId }, access, readsAutomaticReplies(request) ? deps.findAskedByYoyos : undefined);
     if (!review.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Order review unavailable");
-    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), place: await requestOrderPlace(undone.data.order.id, response) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
+    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, undone.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), additions: readsChatAdditions(request), place: await requestOrderPlace(undone.data.order.id, response) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
     if (!body.success) {
       log.error({ event: "order_message_undo_response_invalid", errorCode: "INVALID_STORED_DATA" }, "order_message_undo_response_invalid");
       return apiError(response, 500, "INTERNAL_ERROR", "Internal error");

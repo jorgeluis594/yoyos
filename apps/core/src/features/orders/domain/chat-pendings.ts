@@ -4,6 +4,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import { messageOpenIntervals, type MessageOpenInterval } from "@core/src/features/orders/domain/message-order";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { doubtReasonSchema, type DoubtReason } from "@core/src/features/orders/domain/reader/decision";
@@ -71,10 +72,14 @@ export type LastIncomingPhoto = Readonly<{
 export type ChatPendings = Readonly<{ pendings: readonly ChatPending[]; readyRemembered: boolean }>;
 
 /** What pendingLife reads: the chat's order target (locked or not, same shape) and, when an orderless pending exists, the chat orders that may have opened since the oldest orderless change. */
-export type PendingLifeFacts = Readonly<{ target: ChatOrderTarget; openedSince: readonly OrderAggregate[] }>;
+export type PendingLifeFacts = Readonly<{ target: ChatOrderTarget; openedSince: readonly OrderAggregate[]; closing: OrderClosing;
+  /** The chat's orders that only their document closes. */
+  documentClosedOrderIds: ReadonlySet<OrderId> }>;
 export type PendingLife<Pending extends ChatPending = ChatPending> = Readonly<{
   alive: readonly Pending[];
   ended: readonly Readonly<{ id: ChatPendingId; reason: "order_closed" | "expired" }>[];
+  /** Attached pendings of an order its document closes, neither alive nor ended: not shown, answered or read, and every save keeps them. */
+  held: readonly Pending[];
 }>;
 
 const uuid = z.uuid();
@@ -129,21 +134,23 @@ export const chatPendingsSchema: z.ZodType<StoredChatPendings> = z.strictObject(
 
 /**
  * Decides each pending on its own, from the chat's order target and the orders that opened since its last change.
- * An attached pending lives while its order stays the open target and no payment was created after it joined.
+ * An attached pending lives while its order stays the open target and no payment was created after it joined; when only a document closes its order it is held.
  * An orderless pending joins the first interval that opens strictly after its last change, within its `ttlMs`, and otherwise expires.
  */
 export function pendingLife<Pending extends ChatPending>(pendings: Readonly<{ pendings: readonly Pending[]; readyRemembered?: boolean }>, facts: PendingLifeFacts, now: Date, ttlMs: number): PendingLife<Pending> {
   const intervals = openIntervalsByOrder(facts);
   const alive: Pending[] = [];
   const ended: Array<PendingLife["ended"][number]> = [];
+  const held: Pending[] = [];
   for (const pending of pendings.pendings) {
     const order = pending.order ?? joinedOrder(pending, intervals, ttlMs);
     if (!order && now.getTime() >= pending.lastChangedAt.getTime() + ttlMs) ended.push({ id: pending.id, reason: "expired" });
     else if (!order) alive.push(pending);
     else if (attachedAlive(order, facts.target, intervals)) alive.push({ ...pending, order });
+    else if (facts.documentClosedOrderIds.has(order.orderId)) held.push({ ...pending, order });
     else ended.push({ id: pending.id, reason: "order_closed" });
   }
-  return { alive, ended };
+  return { alive, ended, held };
 }
 
 type OrderIntervals = ReadonlyMap<OrderId, readonly MessageOpenInterval[]>;
@@ -151,7 +158,7 @@ type OrderIntervals = ReadonlyMap<OrderId, readonly MessageOpenInterval[]>;
 function openIntervalsByOrder(facts: PendingLifeFacts): OrderIntervals {
   const orders = new Map<OrderId, OrderAggregate>(facts.openedSince.map((order) => [order.id, order]));
   if (facts.target.kind === "open") orders.set(facts.target.order.id, facts.target.order);
-  return new Map([...orders].map(([orderId, order]) => [orderId, order.chatId ? messageOpenIntervals(order, order.chatId) : []]));
+  return new Map([...orders].map(([orderId, order]) => [orderId, order.chatId ? messageOpenIntervals(order, order.chatId, facts.closing) : []]));
 }
 
 /** The order an orderless pending joined by derivation: the earliest interval to start after its last change, if within its lifetime. */
@@ -169,4 +176,24 @@ function joinedOrder(pending: ChatPending, intervals: OrderIntervals, ttlMs: num
 function attachedAlive(order: NonNullable<ChatPending["order"]>, target: ChatOrderTarget, intervals: OrderIntervals): boolean {
   if (target.kind !== "open" || target.order.id !== order.orderId) return false;
   return (intervals.get(order.orderId) ?? []).some((span) => span.until === null && span.from.getTime() <= order.attachedAt.getTime());
+}
+
+/**
+ * The set a save writes: the live pendings and the held ones, within `maxChatPendings`. Past it the least recently changed held ones end first;
+ * the live ones already follow their own limit.
+ */
+export function keepHeld<Pending extends ChatPending>(live: readonly Pending[], held: readonly Pending[]): Readonly<{ pendings: readonly Pending[]; ended: readonly ChatPendingId[] }> {
+  const byAge = [...held].sort((a, b) => a.lastChangedAt.getTime() - b.lastChangedAt.getTime());
+  const over = Math.max(0, Math.min(byAge.length, live.length + held.length - maxChatPendings));
+  const ended = new Set(byAge.slice(0, over).map(({ id }) => id));
+  return { pendings: [...live, ...held.filter(({ id }) => !ended.has(id))], ended: [...ended] };
+}
+
+/** The orders whose pendings only a document can be holding: what `documentClosedOrderIds` is read for. Only the `dispatch` rule holds any. */
+export function ordersThatMayHold(pendings: readonly ChatPending[], target: ChatOrderTarget, openedSince: readonly OrderAggregate[], closing: OrderClosing): readonly OrderId[] {
+  if (closing !== "dispatch") return [];
+  const open = target.kind === "open" ? target.order.id : null;
+  const attached = pendings.flatMap(({ order }) => (order ? [order.orderId] : []));
+  const derived = pendings.some(({ order }) => !order) ? openedSince.map(({ id }) => id) : [];
+  return [...new Set([...attached, ...derived])].filter((id) => id !== open);
 }

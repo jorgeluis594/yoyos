@@ -30,7 +30,7 @@ test("shows each message row with its undo available, refused with a reason, or 
   const first = change(a, 1, 3, 2, 4);
   const second = change(b, 2, 3, 4, 5);
   const third = change(c, 3, 4, 1, 2);
-  const rows = messageRows({ order, pendings: [], sellable: [], ...clock, laterChanges: [first, second, third],
+  const rows = messageRows({ order, pendings: [], sellable: [], ...clock, closing: "confirmation_or_payment", laterChanges: [first, second, third],
     rows: [{ messageId: c, at, undoneAt: null, changes: [third], pendingsBefore: [], pendingsAfter: [] },
       { messageId: b, at, undoneAt: null, changes: [second], pendingsBefore: [], pendingsAfter: [] },
       { messageId: a, at, undoneAt: new Date(at.getTime() + 1), changes: [first], pendingsBefore: [], pendingsAfter: [] }] });
@@ -41,7 +41,7 @@ test("refuses the row of a message whose item a later message changed again", ()
   const [a, b] = [id(201), id(202)] as ChatMessageId[];
   const first = change(a, 1, 3, 2, 4);
   const second = change(b, 2, 3, 4, 5);
-  const rows = messageRows({ order, pendings: [], sellable: [], ...clock, laterChanges: [first, second],
+  const rows = messageRows({ order, pendings: [], sellable: [], ...clock, closing: "confirmation_or_payment", laterChanges: [first, second],
     rows: [{ messageId: a, at, undoneAt: null, changes: [{ ...first, supersededBy: second.id }], pendingsBefore: [], pendingsAfter: [] }] });
   expect(rows[0]?.undo).toEqual({ kind: "refused", reason: "later_change" });
 });
@@ -50,7 +50,7 @@ test("lists the points an undo brings back and the ones it ends", () => {
   const a = id(201) as ChatMessageId;
   const first = change(a, 1, 3, 2, 4);
   const [resolved, created] = [pendingOf("polo", { n: 1, lastChangedAt: at }), pendingOf("gorra", { n: 2, lastChangedAt: at })];
-  const [row] = messageRows({ order, pendings: [created], sellable: [], laterChanges: [first], ...clock,
+  const [row] = messageRows({ order, pendings: [created], sellable: [], laterChanges: [first], ...clock, closing: "confirmation_or_payment",
     rows: [{ messageId: a, at, undoneAt: null, changes: [first], pendingsBefore: [resolved], pendingsAfter: [created] }] });
   expect(row?.pendings).toEqual({ back: [{ kind: "variant_missing", product: "Producto 301" }], end: [{ kind: "variant_missing", product: "Producto 302" }] });
 });
@@ -61,10 +61,10 @@ test("lists a pending the message updated in neither list when it can be restore
   const before = pendingOf("polo", { n: 1, lastChangedAt: at });
   const after = { ...before, quantity: 2 as PositiveInteger };
   const rowOf = (pendingsBefore: StoredChatPending[]) => ({ messageId: a, at, undoneAt: null, changes: [first], pendingsBefore, pendingsAfter: [after] });
-  const [restorable] = messageRows({ order, pendings: [after], sellable: [], laterChanges: [first], ...clock, rows: [rowOf([before])] });
+  const [restorable] = messageRows({ order, pendings: [after], sellable: [], laterChanges: [first], ...clock, closing: "confirmation_or_payment", rows: [rowOf([before])] });
   expect(restorable?.pendings).toEqual({ back: [], end: [] });
   const gone = { ...before, order: { orderId: id(77) as OrderId, attachedAt: at } };
-  const [blocked] = messageRows({ order, pendings: [after], sellable: [], laterChanges: [first], ...clock, rows: [rowOf([gone])] });
+  const [blocked] = messageRows({ order, pendings: [after], sellable: [], laterChanges: [first], ...clock, closing: "confirmation_or_payment", rows: [rowOf([gone])] });
   expect(blocked?.pendings).toEqual({ back: [], end: [{ kind: "variant_missing", product: "Producto 301" }] });
 });
 
@@ -73,7 +73,7 @@ test("ends the least recently changed other point when the restored ones would p
   const first = change(a, 1, 3, 2, 4);
   const others = Array.from({ length: 10 }, (_unused, index) => pendingOf("gorra", { n: 10 + index, lastChangedAt: new Date(at.getTime() - index * 1000) }));
   const resolved = pendingOf("polo", { n: 1, lastChangedAt: at });
-  const [row] = messageRows({ order, pendings: others, sellable: [], laterChanges: [first], ...clock,
+  const [row] = messageRows({ order, pendings: others, sellable: [], laterChanges: [first], ...clock, closing: "confirmation_or_payment",
     rows: [{ messageId: a, at, undoneAt: null, changes: [first], pendingsBefore: [resolved], pendingsAfter: [] }] });
   expect(row?.pendings.back).toHaveLength(1);
   expect(row?.pendings.end).toHaveLength(1);
@@ -82,7 +82,7 @@ test("ends the least recently changed other point when the restored ones would p
 test("shows no point changes on an undone message", () => {
   const a = id(201) as ChatMessageId;
   const first = change(a, 1, 3, 2, 4);
-  const [row] = messageRows({ order, pendings: [], sellable: [], laterChanges: [first], ...clock,
+  const [row] = messageRows({ order, pendings: [], sellable: [], laterChanges: [first], ...clock, closing: "confirmation_or_payment",
     rows: [{ messageId: a, at, undoneAt: at, changes: [first], pendingsBefore: [pendingOf("polo")], pendingsAfter: [] }] });
   expect(row?.pendings).toEqual({ back: [], end: [] });
 });
