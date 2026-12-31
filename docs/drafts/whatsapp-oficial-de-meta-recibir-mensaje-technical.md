@@ -286,7 +286,7 @@ export type MarkSyncAnswered = (connectionId: MessagingConnectionId, kind: "cont
 
 ## 7. Persistence
 
-Migration `receive_messages_through_provider`, created as [the migrations skill](../../.agents/skills/database-migrations/SKILL.md) says. No data is deleted or rewritten; existing rows satisfy every new constraint.
+Migrations created as [the migrations skill](../../.agents/skills/database-migrations/SKILL.md) says: one short transaction per existing table, each in its own file, so none holds the lock of a table while waiting for another; `receive_messages_through_provider` with the new tables and functions; the indexes; and `validate_receive_messages_constraints`. No data is deleted or rewritten; existing rows satisfy every new constraint.
 
 | Table | Change |
 | --- | --- |

@@ -40,7 +40,7 @@ export type LockedPendings = Readonly<{
 
 /** The chat of a message of the company; a message of another company is not there. */
 export async function findChoiceMessage(messageId: ChatMessageId, companyId: CompanyId,
-  find: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError>>): Promise<Result<ChoiceMessage, PendingChoiceError>> {
+  find: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError | InvalidStoredData>>): Promise<Result<ChoiceMessage, PendingChoiceError>> {
   const found = await find(messageId);
   if (!found.success) return found;
   return found.data && found.data.companyId === companyId ? ok(found.data) : err({ code: "MESSAGE_NOT_FOUND", message: "The message does not exist" });

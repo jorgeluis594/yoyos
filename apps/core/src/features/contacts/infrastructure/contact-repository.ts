@@ -15,10 +15,11 @@ function isPersistenceFailure(cause: unknown) {
     || cause instanceof Prisma.PrismaClientInitializationError;
 }
 
-type ContactRow = { id: string; whatsappAccountId: string; whatsappLid: string; createdAt: Date; updatedAt: Date };
+type ContactRow = { id: string; whatsappAccountId: string | null; whatsappLid: string | null; createdAt: Date; updatedAt: Date };
 
 export function mapWhatsAppContact(contact: ContactRow): WhatsAppContact | null {
-  return validWhatsAppLid(contact.whatsappAccountId) && validWhatsAppLid(contact.whatsappLid)
+  // A contact only the provider knows has neither: this reader does not handle it yet.
+  return contact.whatsappAccountId !== null && validWhatsAppLid(contact.whatsappAccountId) && contact.whatsappLid !== null && validWhatsAppLid(contact.whatsappLid)
     ? { id: contact.id, whatsappAccountId: contact.whatsappAccountId, whatsappLid: contact.whatsappLid, createdAt: contact.createdAt, updatedAt: contact.updatedAt } : null;
 }
 
