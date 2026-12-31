@@ -74,9 +74,11 @@ export default function MessagingConnection() {
     }
   }
 
+  // Starting one operation discards the previous answer of the other, so an old failure never comes back over the new state.
   async function connect() {
     setInWindow(true);
     setProblem(null);
+    disconnector.reset();
     const outcome = await signupWindow.open();
     if (outcome.kind === "finished") {
       const { code, externalAccountId, externalNumberId } = outcome;
@@ -96,7 +98,7 @@ export default function MessagingConnection() {
       onConnect={() => { void connect(); }}
       disconnecting={disconnector.state !== "idle"}
       disconnectOutcome={disconnector.state === "idle" && disconnector.data?.intent === "disconnect" ? disconnector.data.result : null}
-      onDisconnect={() => { void disconnector.submit({ intent: "disconnect" }, { method: "post" }); }}
+      onDisconnect={() => { setProblem(null); void disconnector.submit({ intent: "disconnect" }, { method: "post" }); }}
       retrying={revalidator.state === "loading"}
       onRetry={() => { void revalidator.revalidate(); }}
     />

@@ -61,7 +61,6 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
     await browserExpect(page.getByText(/^Tienda Demo · Conectado el \d{1,2} [a-z]{3} \d{4}$/)).toBeVisible();
     const disconnect = page.getByRole("button", { name: "Desconectar", exact: true });
     await browserExpect(disconnect).toBeFocused();
-    await page.unroute(/settings\/messaging\.data/);
 
     await disconnect.click();
     await page.getByRole("button", { name: "Mantener conectado" }).click();
@@ -70,10 +69,15 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
     await page.getByRole("button", { name: "Desconectar WhatsApp" }).click();
     await browserExpect(connect).toBeFocused();
     await browserExpect(page.getByText(shownNumber, { exact: true })).toHaveCount(0);
+    // The disconnection's answer was lost too: the earlier lost connection does not come back as an error.
+    await browserExpect(page.getByRole("alert")).toHaveCount(0);
+    await page.unroute(/settings\/messaging\.data/);
 
     // At a phone's width: number, badge, date and button, one under the other, the button as wide as the card.
     await connect.click();
     await browserExpect(disconnect).toBeVisible();
+    // Nor does the lost disconnection, once connected again.
+    await browserExpect(page.getByRole("alert")).toHaveCount(0);
     await page.setViewportSize({ width: 360, height: 740 });
     const boxes = await Promise.all([page.getByText(shownNumber, { exact: true }), page.getByText("Conectado", { exact: true }), page.getByText(/^Tienda Demo · Conectado el/), disconnect].map(async (found) => (await found.boundingBox())!));
     for (const [index, box] of boxes.slice(1).entries()) browserExpect(box.y).toBeGreaterThanOrEqual(boxes[index]!.y + boxes[index]!.height);
