@@ -16,7 +16,9 @@ export const stockMovementKinds: readonly StockMovementKind[] = ["sale", "cancel
 /** Why stock moved; each variant carries exactly the references its kind needs (the table checks say the same). */
 export type StockMovementCause =
   | Readonly<{ kind: "sale"; orderId: OrderId }>
-  | Readonly<{ kind: "cancellation" | "order_edit"; orderId: OrderId; userId: UserId }>
+  | Readonly<{ kind: "cancellation"; orderId: OrderId; userId: UserId }>
+  /** No user when a buyer's message that nobody uploaded edited the order. */
+  | Readonly<{ kind: "order_edit"; orderId: OrderId; userId: UserId | null }>
   | Readonly<{ kind: "adjustment"; adjustmentId: StockAdjustmentId; userId: UserId }>
   | Readonly<{ kind: "count_edit"; userId: UserId }>
   | Readonly<{ kind: "initial_stock"; userId: UserId | null }>;
