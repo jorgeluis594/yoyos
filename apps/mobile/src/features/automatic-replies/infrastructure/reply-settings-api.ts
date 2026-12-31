@@ -6,8 +6,8 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
 
-/** `not_sent` never left the phone; `no_response` may or may not have been applied; `refused` is a definite no from core. */
-export type ReplySaveFailure = "not_sent" | "no_response" | "refused";
+/** `signed_out`: the session is gone; `not_sent` never left the phone; `no_response` may or may not have been applied; `refused` is a definite no from core. */
+export type ReplySaveFailure = "signed_out" | "not_sent" | "no_response" | "refused";
 export type ReplySaveResult =
   | Readonly<{ success: true; data: ReplySettingsResponse }>
   | Readonly<{ success: false; error: ReplySaveFailure }>;
@@ -34,8 +34,7 @@ export function createReplySettingsApi(request: Request) {
       if (result.success) return result;
       // Only a 4xx says nothing was stored; anything else is read again.
       const status = result.error.http?.status;
-      // Without a session the request never left the phone.
-      if (status === undefined && result.error.code === "UNAUTHENTICATED") return { success: false, error: "not_sent" };
+      if (result.error.code === "UNAUTHENTICATED") return { success: false, error: "signed_out" };
       return { success: false, error: status !== undefined && status < 500 ? "refused" : "no_response" };
     },
   };
