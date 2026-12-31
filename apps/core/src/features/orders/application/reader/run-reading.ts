@@ -243,7 +243,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
       chain: { requests: [], resolutions: resolved?.success ? resolved.data.value : [] }, catalog: { products: searched.data.products, ...searched.data.catalog } }, confirming: null, records });
   }
   const unread = (error: StageError | PersistenceError): Result<StartedReading, RunReadingError> => asPhotoAdd && error.code === "INVALID_AI_RESPONSE"
-    ? ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records }) : fail(error);
+    ? ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty, said }, confirming: null, records }) : fail(error);
   if (started.intentOnly) return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
   // A value the caption asks and the product may not have is answered even when the intent leaves no request.
   if (intent.kind !== "requests" && asksValues(photo)) return askedOnly(intent);

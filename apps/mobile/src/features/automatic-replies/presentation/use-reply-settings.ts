@@ -62,6 +62,12 @@ export function useReplySettings(onSaved: (change: ReplyChange) => void) {
     if (result.success) { conclude(next, result.data); return; }
     if (result.error === "no_response") { await reread(next); return; }
     setPhase("idle");
+    // The access check takes the person to sign in. If they stay, the save is told as not made.
+    if (result.error === "signed_out") {
+      await refresh();
+      if (alive.current) setFailed(true);
+      return;
+    }
     setFailed(true);
     // A refusal means the screen is behind what core holds.
     if (result.error === "refused") await load();

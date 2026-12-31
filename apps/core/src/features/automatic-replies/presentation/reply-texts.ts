@@ -40,8 +40,8 @@ type Texts = Readonly<{
 const texts: Readonly<Record<BuyerLanguage, Texts>> = {
   es: {
     and: "y",
-    // «u» before a word that sounds with an o: «Polo u Oversize».
-    or: (next) => /^h?[oó]/i.test(next) ? "u" : "o",
+    // «u» before a word that sounds with an o: «Polo u Oversize». The h of «Hoo…» sounds like a j: «Polo o Hoodie».
+    or: (next) => /^(?:[oó]|h[oó](?!o))/i.test(next) ? "u" : "o",
     complete: (lines, total, link) => `Tu pedido: ${lines}. Total: ${total}. Revísalo y confírmalo aquí: ${link}`,
     moreLines: (count) => `y ${count} más`,
     added: (lines) => `Agregamos ${lines}.`,

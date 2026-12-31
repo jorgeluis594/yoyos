@@ -75,8 +75,9 @@ export const findAskedByYoyos: FindAskedByYoyos = async (chatIds) => {
         AND message."direction" = 'incoming' AND NOT message."fromHistory" AND message."receivedAt" > (reply."sentAt" AT TIME ZONE 'UTC'))`);
     for (const row of rows) {
       const content = replyContentSchema.safeParse(row.content);
-      if (!content.success) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored reply content" });
-      if (content.data.question) none.set(row.chatId, content.data.question.pendingId);
+      // One bad stored reply leaves its chat without the mark, never the other chats without theirs.
+      if (!content.success) log.error({ event: "invalid_stored_buyer_reply", companyId, chatId: row.chatId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_buyer_reply");
+      else if (content.data.question) none.set(row.chatId, content.data.question.pendingId);
     }
     return ok(none);
   } catch (cause) {
