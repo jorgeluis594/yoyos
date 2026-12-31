@@ -120,8 +120,8 @@ test("a client without the header gets the questions, pendings and review of tod
   const chatId = await s.chat();
   const [productId, variantId, pendingId, orderId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const messageId = await s.message(chatId, 1, [{ kind: "pending_created", pendingId }, { kind: "questions", questions: [question] }]);
-  const since = new Date().toISOString();
   const orderCreatedAt = new Date();
+  const since = orderCreatedAt.toISOString();
   await s.run(async () => {
     await seedProduct({ id: productId, name: "Polo básico", qrCode: productId, variants: [{ id: variantId, attributes: { talla: "S" }, sku: variantId, salePrice: 10, stock: 5, qrCode: variantId }] });
     await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: 1001n, sellerId: s.userId, chatId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: orderCreatedAt } });
