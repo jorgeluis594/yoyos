@@ -292,7 +292,7 @@ Notices, texts of the screens and buttons have their Portuguese version, followi
 | It is not known whether the boleta was created | Nothing | Yoyos looks before trying again; there is never a second one |
 | SUNAT or its provider is slow or down | «Boleta B001-124 · enviando a SUNAT» | As today: retries with the same number. The buyer gets it once it is «Emitida», within the 24 hours |
 | The PDF did not leave, or it is in doubt | The line of the order, and the notice if applicable | It is not repeated by itself. The boleta stays issued |
-| The voucher photo cannot be read for now | Nothing | The reader's [retries](../message-to-order.md#order-of-processing-and-failures). It never delays the buyer's messages beyond them |
+| The voucher photo cannot be read for now | Nothing | It is read once, without retries, so that it does not delay the buyer's messages. The seller marks **Marcar enviado** as today |
 | The buyer's message cannot be read | «No pudimos revisar un mensaje», as today | The order stays as it was |
 | The order was marked by hand at the same time | The order's current state | The second mark does nothing |
 

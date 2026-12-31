@@ -164,6 +164,7 @@ Called inside the transaction of every path that saves a delivery or a completio
 As M6 describes them, with the same names and files.
 
 - `sendTeamNotice({ companyId, noticeId })`: claims the row (`sentAt`), describes it once per language and sends it to `findForPermission(companyId, "sale_documents.issue")`, new in `push-device-repository.ts`: the phones with an open session of the users with access and a role that has that permission, today administrators and sellers. It releases the claim only if no phone may have received it: a push without an answer keeps it, the rule of `sendChatMessageNotice`.
+- The kind and number of the document («boleta B001-124») are read with `findDocumentNumber(saleDocumentId)`, which `invoicing` exports from `document-number-composition.ts` over its `findTaxSubmission`; `notifications/composition.ts` joins it. The notice stores only the id.
 - `openTeamNotice(noticeId)`: where it opens. The notices of this feature open the order. A kind without text or target answers `NOTICE_NOT_SUPPORTED`, and M6 adds its own.
 - The unsent ones older than a minute are published again by `republishDueReplies`, where M6 puts them.
 
@@ -329,7 +330,7 @@ Migrations follow [the migrations skill](../../.agents/skills/database-migration
 
 ### Operational values
 
-Read with Zod, as `invoicing-env.ts` does: a wrong value stops the start. The initial value is in the schema, so no compose file has to change. All are initial, adjustable. None switches the feature on or off.
+Read with Zod, as `invoicing-env.ts` does: a wrong value stops the start. The initial value is in the schema, so nothing has to be declared to deploy. All are initial, adjustable: a changed value reaches production only if the variable is also declared for web and worker in `compose.prod.yaml`, which lists what it passes. No task of this plan edits that file. None switches the feature on or off.
 
 | Variable | Initial | Read in |
 | --- | --- | --- |
@@ -423,7 +424,7 @@ Existing components of `components/ui/`; texts in `es` and `pt-BR`. No SQLite mi
 - **orders:** `domain/{document-request,reception,shipment-voucher}.ts`; `application/{note-fulfillment,read-shipment-voucher}.ts`; `infrastructure/{document-request-repository,automatic-issue-setting-repository,buyer-orders-repository}.ts`; `infrastructure/reader/stages/intent/{reception.v1,invoice-request.v1}.ts`, `infrastructure/reader/stages/reception/`; `infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`; `presentation/team-notice-texts.ts`; `tax-document-recipient-composition.ts`, the phone of an order for 5.6, apart from `composition.ts` as `reply-facts-composition.ts` is.
 - **invoicing:** `domain/{automatic-document,billing-buyer,document-share}.ts`; `application/{issue-due-document,change-automatic-issue,note-verdict,read-order-tax-document,open-shared-document}.ts`; `infrastructure/document-share-repository.ts`; `presentation/{automatic-issue-card,order-document-line}.tsx`, `presentation/order-tax-document-routes.ts`; T8: `application/send-issued-document.ts`.
 - **notifications:** `application/{send-team-notice,open-team-notice}.ts`.
-- **app of core:** `app/routes/shared-document.ts`; `src/composition/{define-event-handler,invoicing-event-handlers}.ts`, moved out of `event-handlers.ts` by T0 so that T1 and T2 do not edit the same file.
+- **app of core:** `app/routes/shared-document.ts`; `src/composition/{define-event-handler,invoicing-event-handlers}.ts`, moved out of `event-handlers.ts` by T0 so that T1 and T2 do not edit the same file. `invoicing-event-handlers.ts` exports the list `invoicingEventHandlers`, which `eventHandlers` includes: T1 and T8 add their handler to that list. `event-handlers.ts` keeps exporting `defineEventHandler` and `sendTaxSubmission`, which its tests and `tests/e2e/matching-worker.ts` import.
 
 ### What is shared with Modo ahorro
 
@@ -434,7 +435,7 @@ Finished files are brought with `git checkout <commit> -- <path>`, from `origin/
 | Store of team notices (M0, finished) | `orders/domain/team-notice.ts` and `automatic-replies/infrastructure/team-notice-repository.ts`, whole; the line of `orders/reply-facts-composition.ts`; the `TeamNotice` model and relations; the two team schemas of `shared/contracts/seller-notices.ts` | T0 | Finished |
 | Phones of the team | `findForPermission` in `notifications/infrastructure/push-device-repository.ts` | T2 writes it | Nothing is awaited. `findAttending` of the receiving design is not in `main`, and this branch neither brings nor assumes it. When both meet, it equals `findForPermission(companyId, "chats.attend")` |
 | Sending the notice (M6, not started) | `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/{team-notice-texts,team-notice-routes}.ts`, the unsent ones in `republishDueReplies`, the opening in the app | T2 writes them | M6 starts from them: T2's commits touch only files of notices, so they can be brought over on their own. M6 adds its texts, its recipients and its targets. The screen «Mensaje de un cliente» is not in `main` and T2 does not use it |
-| Text of a photo (M2, in progress) | `shared/images/infrastructure/{image-text-reader.ts,image-text-process.mjs}`, whole, with their tests; the export of `shared/images/index.ts`; three dependencies in `package.json`, the line of `pnpm-workspace.yaml`; the lockfile is generated again | T7 | Brought only from M2's merge commit, which Modo ahorro's coordinator announces. Its signature may still change in review: T7 adapts to the merged one. Without that commit T7 does not start |
+| Text of a photo (M2, in progress) | `shared/images/infrastructure/{image-text-reader.ts,image-text-process.mjs}`, whole, with their tests; the export of `shared/images/index.ts`; three dependencies in `package.json`, the line of `pnpm-workspace.yaml`; the lockfile is generated again | T7 | If M2 is merged in its branch when T6 ends, T7 brings the files from the merge commit that Modo ahorro's coordinator announces, and adapts to its signature. If not, **T7 builds the piece itself** with M2's names, files and design: `readImageText(bytes, signal)`, its errors, a child process with a time limit. It goes in a commit of its own, and Modo ahorro takes it |
 | Sending through the provider (M4) | `sendProviderMessage`, `OutgoingMessage` | T8 | T8 waits, or leaves this pull request |
 
 - The kinds of Modo ahorro in `team-notice.ts` arrive unused: 35 lines without effect, in exchange for one file. The new kinds go at the end of the union and of the schema, in T0. Modo ahorro takes T0's commit, with them.
@@ -573,7 +574,7 @@ Wave 1   T0 store of team notices
 Wave 2   T1 automatic issue                     │ T2 notices to the team
 Wave 3   T3 setting and verdicts                │ T4 delivery from the buyer's words
 Wave 4   T5 document in the order and its link  │ T6 what the chat leaves in the order
-Wave 5   T7 dispatch from the voucher           (after M2)
+Wave 5   T7 dispatch from the voucher           (with the founder's photos)
 Wave 6   T8 automatic send of the PDF           (after M4; may leave this pull request)
 ```
 
@@ -585,15 +586,15 @@ Not fewer:
 - T1 and T3 are two flows: issuing, and who switches it on and what a verdict does. Together they pass 2,000 lines. So do T4 and T6: understanding a reception, and what the order keeps and shows of the chat.
 - T2 goes apart from T3 because Modo ahorro takes its commits alone.
 - T5 with T3 or T6 passes 2,000 lines.
-- T7 waits for M2 and for photos, and T8 for M4: neither may hold the rest.
+- T7 waits for photos, and T8 for M4: neither may hold the rest.
 
 T6 joins two small pieces, the request for a factura and the mark of «Entrega», because each alone would be a task of some 450 lines on the same feature.
 
-The two tasks of a wave share no file:
+The two tasks of a wave share no file, but one: `order-detail-screen.test.tsx` of the app, where T5 tests its block and T6 adds the new field to the order. **T6 merges first**, and T5 merges the integration branch before its review:
 
 | Wave | One | The other |
 | --- | --- | --- |
-| 2 | T1: `orders` (composition, events), `invoicing`, schema, `invoicing-event-handlers.ts`, `scheduled-jobs.ts` | T2: `notifications`, `automatic-replies`, notice texts and routes, `event-handlers.ts`, `app.ts`, notices in the app |
+| 2 | T1: `orders` (composition, events), `invoicing`, schema, `invoicing-event-handlers.ts`, `scheduled-jobs.ts` | T2: `notifications`, `automatic-replies`, one new file in `invoicing`, notice texts and routes, `event-handlers.ts`, `app.ts`, notices in the app |
 | 3 | T3: `invoicing` and its settings page | T4: `orders` (reader, composition), schema, evaluations |
 | 4 | T5: `invoicing`, header of the order on web, `app.ts`, `routes.ts`, order screen in the app | T6: `orders` (reader, composition), the order's contract, delivery card on web and app |
 
@@ -601,14 +602,14 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 
 ### T0. Store of team notices
 
-**Scope:** the migration `20261231182142_add_team_notice`; the pieces of M0 of section 12; the three new kinds and their data; `companyTables`; the event `team_notice_due` with its parser. In a commit of its own, `defineEventHandler` and the handlers of invoicing move to their files, without a change of behavior.
+**Scope:** the migration `20261231182142_add_team_notice`; the pieces of M0 of section 12; the three new kinds and their data; `companyTables`; the event `team_notice_due` with its parser. In a commit of its own, `defineEventHandler` and the handler of invoicing move to their files, with the list `invoicingEventHandlers` included in `eventHandlers` and today's exports kept (section 12), without a change of behavior.
 **Out of scope:** sending (T2); deciding (T1, T3).
 **Acceptance criteria:**
 1. The same `dedupeKey` twice leaves one row and answers null the second time.
 2. With A's context, B's notices are not visible; deleting B deletes them.
 3. The migration applies on an empty database and on one with only `main`, and its SQL does not contain `OrderTaking`.
 4. A company with a notice unsent for more than a minute is in `automatic_replies_companies_with_due_turns`, and so is one with a due turn, as before.
-5. The registered handlers are the same as before.
+5. The registered handlers are the same as before, and no test changes its imports.
 **Tests:** `the same notice is recorded once`; `a company with an unsent notice is listed for the minute job`; `with company A's context, requests, shares and notices of B are not visible` and `deleting a business deletes its requests, shares and notices`, for notices.
 **Files:** modifies `apps/core/prisma/schema.prisma`, `account-deletion/infrastructure/company-tables.ts`, `orders/reply-facts-composition.ts`, `orders/application/events.ts`, `orders/infrastructure/event-payloads.ts`, `shared/contracts/seller-notices.ts`, `composition/event-handlers.ts`; brings `orders/domain/team-notice.ts` and `automatic-replies/infrastructure/team-notice-repository.ts` from `70bf0f013` or later, and adds the kinds; creates the migration, `composition/{define-event-handler,invoicing-event-handlers}.ts`. Pattern: M0's `20261231182143_add_order_taking`.
 **Review:** own — isolation, migration shared with another branch.
@@ -643,7 +644,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 
 **Scope:** 5.5; texts of the three kinds in es and pt; the target route; opening them in the app; the unsent ones in `republishDueReplies`.
 **Out of scope:** when a notice is due (T1, T3); the kinds, recipients and targets of Modo ahorro (M6); `findAttending` and the screen «Mensaje de un cliente», which are not in `main`.
-**Commits:** M6 starts from this task. Its commits touch only the files below, build on T0 alone, and mention nothing of T1. The three texts go in a commit apart from the sending.
+**Commits:** M6 starts from this task. Its commits touch only the files below, build on T0 and `main` alone, and mention nothing of T1: `SaleDocument` is in `main`. The three texts go in a commit apart from the sending.
 **Acceptance criteria:**
 1. Each reason gives the title and body of the product, in the language of the phone, without the buyer's data.
 2. An administrator and a seller receive it once per phone, also without WhatsApp linked; a warehouse keeper, a closed session and a user without access do not. A repeated event sends no other.
@@ -652,7 +653,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 5. The provider of pushes fails and returns: one push. Of two phones, one fails and the other receives it: neither gets it twice.
 6. A kind of Modo ahorro answers `NOTICE_NOT_SUPPORTED` and sends nothing.
 **Tests:** `a team notice reaches administrators and sellers and not the warehouse keeper`; `a team notice of another business answers 404`; `a notice whose publication was lost is sent by the minute job`; `a team notice opens its order` (mobile).
-**Files:** modifies `notifications/composition.ts`, `notifications/infrastructure/push-device-repository.ts`, `composition/event-handlers.ts`, `automatic-replies/application/republish-due-replies.ts`, `automatic-replies/composition.ts`, `app.ts`, the app files of notices of section 10; creates `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/{team-notice-texts,team-notice-routes}.ts`. Pattern: `notifications/application/send-chat-message-notice.ts`, `orders/presentation/seller-notice-routes.ts`.
+**Files:** modifies `notifications/composition.ts`, `notifications/infrastructure/push-device-repository.ts`, `composition/event-handlers.ts`, `automatic-replies/application/republish-due-replies.ts`, `automatic-replies/composition.ts`, `app.ts`, the app files of notices of section 10; creates `notifications/application/{send-team-notice,open-team-notice}.ts`, `orders/presentation/{team-notice-texts,team-notice-routes}.ts`, `invoicing/document-number-composition.ts`. Pattern: `notifications/application/send-chat-message-notice.ts`, `orders/notice-composition.ts`, `orders/presentation/seller-notice-routes.ts`.
 **Review:** own — who receives a notice, contract between core and app.
 **Depends on:** T0.
 
@@ -703,7 +704,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 **Tests:** the integration titles `the shared link opens…`, `an id of a document does not open…`, `opening WhatsApp removes the line…` and `no log of issuing or of the link…`; `the send line disappears once handed over`; the web and mobile ones of lines and block; the E2E.
 **Files:** modifies `app/routes/order-detail.tsx`, `app/routes.ts`, `app.ts`, `orders/presentation/order-view-saved.tsx`, `invoicing/presentation/{sale-document-card-json.ts,order-sale-document-actions.tsx,invoicing-texts.ts}`, `invoicing/sale-document-composition.ts`, `invoicing/infrastructure/{document-share-repository,invoicing-env}.ts`, the app's `order-detail-screen.tsx`; creates `orders/tax-document-recipient-composition.ts`, `invoicing/domain/document-share.ts`, `invoicing/application/{read-order-tax-document,open-shared-document}.ts`, `invoicing/presentation/{order-document-line.tsx,order-tax-document-routes.ts}`, `shared/contracts/order-tax-document.ts`, `app/routes/shared-document.ts`, the new app files of section 10 with their own translations, `tests/e2e/automatic-document.spec.ts`. Pattern: `app/routes/order-sale-documents-file.ts`, `orders/presentation/chat-send-link.ts`, `catalog/presentation/rate-limit.ts`.
 **Review:** own — public access to a document, isolation, contract between web and mobile.
-**Depends on:** T1, T3 (a voided document, the texts).
+**Depends on:** T1, T3 (a voided document, the texts). Merges after T6.
 
 ### T6. What the chat leaves in the order
 
@@ -715,16 +716,16 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 3. The order says «Entregado el 14 dic, 10:05 a. m. · por un mensaje del cliente» on web and app. Delivered on a screen, the date without an origin.
 4. The lists of orders do not change.
 **Tests:** `a factura asked before the order exists stays with the order the chat creates`; `a doubtful request for a factura counts as asked`; `the order says that a message of the buyer delivered it` (web, mobile).
-**Files:** modifies `shared/contracts/orders.ts`, `orders/presentation/{order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `orders/composition.ts`, `orders/application/apply-chat-message.ts`, `orders/application/reader/{stages,run-reading,load-reading-context,build-message-trace}.ts`, `orders/domain/reader/{readings,trace}.ts`, `reader/stages/intent/versions.ts`, `reader/runtime/stage-config-env.ts`, `apps/core/evals/cases/`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, and the orders of the tests that parse the contract; creates `reader/stages/intent/invoice-request.v1.ts`. Pattern: T4's `reception.v1.ts`.
+**Files:** modifies `shared/contracts/orders.ts`, `orders/presentation/{order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `orders/composition.ts`, `orders/application/apply-chat-message.ts`, `orders/application/reader/{stages,run-reading,load-reading-context,build-message-trace}.ts`, `orders/domain/reader/{readings,trace}.ts`, `reader/stages/intent/versions.ts`, `reader/runtime/stage-config-env.ts`, `apps/core/evals/cases/`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, and the orders of the tests that parse the contract, among them the app's `order-detail-screen.test.tsx`, shared with T5; creates `reader/stages/intent/invoice-request.v1.ts`. Pattern: T4's `reception.v1.ts`.
 **Review:** own — it decides between boleta and factura, contract between web and mobile.
 **Depends on:** T4.
 
 ### T7. Dispatch from the voucher
 
-**Scope:** 5.10; columns and indexes of the voucher; `readImageText` brought from M2; the reader of the courier's voucher; its variable; `shippedByVoucher` in the order's contract and its origin in «Entrega», on web and app.
+**Scope:** 5.10; columns and indexes of the voucher; `readImageText`, brought from M2 or built here (section 12); the reader of the courier's voucher; its variable; `shippedByVoucher` in the order's contract and its origin in «Entrega», on web and app.
 **Out of scope:** other couriers; PDF; photos of the buyer.
-**Before the real photos** everything but `shalom-voucher.ts` is built and tested, with a voucher reader of the tests. The country's list of readers stays empty, so no photo is downloaded or read. **After them**, the reader and its cases are added; if the document is not printed, the name with the agency decides.
-**If the photos do not arrive**, the final pull request goes without that reader and says that product criteria 12 to 16 are unmet. A later pull request adds it.
+**Before the real photos** everything but `shalom-voucher.ts` is built and tested, with a voucher reader of the tests. **After them**, the reader and its cases are added; if the document is not printed, the name with the agency decides.
+**If the photos do not arrive** when the rest is ready, T7 is not merged and stays out of the pull request, which says that product criteria 12 to 16 are unmet. A later pull request adds it. Only the photos leave it out: M2 does not.
 **Acceptance criteria:**
 1. Product criteria 12 to 16.
 2. The voucher of #1042, marked by hand yesterday, does not mark #1050, and the seller is notified; if #1050 was created today, nothing happens; if #1042 was sent a month ago, #1050 is marked.
@@ -733,9 +734,9 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 5. With the text of about 10 real vouchers, number, date, and document or name with agency are read; with 20 product photos and payment captures, none is a voucher.
 6. The order says «· por el voucher de Shalom» next to its dispatch, on web and app.
 **Tests:** the unit titles of the voucher; the integration titles from `the seller's voucher…` to `a photo whose reading times out…`; `no log of a voucher carries its text or its number`; `the order says that a voucher shipped it`.
-**Files:** modifies `apps/core/prisma/schema.prisma`, `orders/application/{apply-chat-message,chat-message-handler}.ts`, `orders/composition.ts`, `orders/domain/{chat-message-outcome,seller-notice}.ts`, `orders/infrastructure/{buyer-orders-repository,chat-message-limits-env}.ts`, `orders/presentation/{seller-notice-texts.ts,order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `shared/contracts/orders.ts`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, `shared/images/index.ts`, `package.json`, lockfile, `pnpm-workspace.yaml`; brings the two files of M2; creates `orders/domain/shipment-voucher.ts`, `orders/application/read-shipment-voucher.ts`, `orders/infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`, the migrations. Pattern: `courier-upload-files/infrastructure/countries/peru/formats.ts`, `application/fulfill-order.ts`.
+**Files:** modifies `apps/core/prisma/schema.prisma`, `orders/application/{apply-chat-message,chat-message-handler}.ts`, `orders/composition.ts`, `orders/domain/{chat-message-outcome,seller-notice}.ts`, `orders/infrastructure/{buyer-orders-repository,chat-message-limits-env}.ts`, `orders/presentation/{seller-notice-texts.ts,order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `shared/contracts/orders.ts`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, `shared/images/index.ts`, `package.json`, lockfile, `pnpm-workspace.yaml`; brings or creates the two files of the photo text; creates `orders/domain/shipment-voucher.ts`, `orders/application/read-shipment-voucher.ts`, `orders/infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`, the migrations. Pattern: `courier-upload-files/infrastructure/countries/peru/formats.ts`, `application/fulfill-order.ts`.
 **Review:** own — stock through an irreversible mark, concurrency, new dependency.
-**Depends on:** T6; M2's merge commit; the founder's photos for its last part.
+**Depends on:** T6; the founder's photos to finish and merge. It does not wait for M2.
 
 ### T8. Automatic send of the PDF
 
@@ -747,11 +748,11 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 3. No answer in time: «No sabemos si le llegó. Revisa el chat.», not repeated, counted once.
 4. The month's limit was reached: «No pudimos enviársela.» and, if nobody was acting, the notice.
 5. The event is lost: the minute job sends it, once.
-6. Without this task, T0 to T7 pass their checks without a change.
+6. Without this task, the others pass their checks without a change.
 **Tests:** the T8 titles, with the fake server of M4.
 **Files:** modifies `apps/core/prisma/schema.prisma`, `invoicing/application/{note-verdict,events}.ts`, `invoicing/domain/document-share.ts`, `invoicing/infrastructure/document-share-repository.ts`, `invoicing/presentation/invoicing-texts.ts`, `messaging-connection/domain/outgoing-message.ts`, `messaging-connection/infrastructure/meta/send-message.ts`, `composition/{invoicing-event-handlers,scheduled-jobs}.ts`, the app's translations of the document; creates `invoicing/application/send-issued-document.ts` and its migration. Pattern: M4's `send-provider-message.ts`.
 **Review:** own — external integration, idempotency.
-**Depends on:** T5; **M4 in `main`**. If it is not there when T7 ends, T8 leaves this pull request and becomes its own.
+**Depends on:** T5; **M4 in `main`**. If it is not there when the rest ends, T8 leaves this pull request and becomes its own.
 
 **Implementation notes:** the minute job looks for due sends, so `SaleDocumentShare.sendDueAt` needs two partial indexes where the send is due and not settled, the pair of `OrderDocumentRequest`: `(companyId, sendDueAt)` for one company and `(sendDueAt, companyId)` for the list of companies. Publish at most 50 per company in each run, oldest first.
 
@@ -767,12 +768,18 @@ Results go in the pull request description, with the criteria that stay unmet.
 
 ## 17. Open items and questions
 
-No open questions. The review gate answered the two of the first round:
+No open questions.
 
-1. **A document voided by hand:** `pnpm tax-documents:check` also accepts an accepted document, and whoever voids it runs it once (5.4, T3).
-2. **If the photos of vouchers do not arrive:** the pull request goes without the reader, and says that product criteria 12 to 16 are unmet (T7).
+### Questions decided by the review gate
 
-**Decided unless objected**
+To be confirmed by the founder in the final pull request.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| 1. A document voided by hand in the provider's panel after SUNAT accepted it is never known by Yoyos, and its link keeps giving the PDF. How is it closed? | `pnpm tax-documents:check` also accepts an accepted document, and whoever voids it runs it once (5.4, T3) | Design reviewer, approved by the coordinator | The command exists and already runs the manual check, and the domain already accepts a new answer of SUNAT on an issued document: the change is small. Yoyos voids by hand, so whoever voids can run it | Looking up every accepted document of the last days again: calls to the provider for every document. Leaving it for the voiding task: the buyer could open a voided boleta, against the product |
+| 2. The founder's real vouchers may not arrive before the rest is ready. What happens to the dispatch from the voucher? | The pull request goes without it and says that product criteria 12 to 16 are unmet; a later one adds it (T7) | Design reviewer; the coordinator limited it to the missing photos | Issuing must not wait for photos without a date. If only M2 is missing, T7 builds the photo reading itself, as the product says | The whole pull request waits for the photos: one delivery, without a date. Leaving T7 out also when M2 is not merged: the product says that this part does not wait for Modo ahorro |
+
+**Decided unless objected,** accepted by the review gate:
 
 - The setting is a date in the business. An order is eligible only if it was delivered with it on, and that is written with the delivery.
 - Retries: one per minute, up to 10 minutes from the first failure, adjustable per environment.
@@ -790,6 +797,6 @@ No open questions. The review gate answered the two of the first round:
 
 **Open items**
 
-- **For the coordinator:** send T0's reviewed commit to Modo ahorro, then T2's; receive M2's merge commit before T7.
+- **For the coordinator:** send T0's reviewed commit to Modo ahorro, then T2's; tell T7 whether M2 is merged, with its commit, or that T7 builds the photo reading and Modo ahorro takes it.
 - **For the founder:** about 10 real voucher photos; the yes to the paid evaluation (US$ 0.30); the new APK on the phones when this is deployed.
 - **Deferred with real risk, from the product:** voiding and credit notes, and undoing «Enviado» or «Entregado». Each is its own task if the founder asks for it.
