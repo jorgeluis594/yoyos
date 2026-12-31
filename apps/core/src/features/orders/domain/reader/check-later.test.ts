@@ -32,7 +32,7 @@ const about = (ref: string, product: Made, unmatched: readonly (readonly [string
     unmatched: unmatched.map(([words, attribute]) => ({ ...say(words), attribute })) });
 
 const noPhoto: CheckPhoto = { askedValues: [], sameModels: [], refs: new Map(), complete: true };
-const snapshot = (products: readonly Made[], over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({ messageKind: "photo_product", language: "es", items: [], pendings: [], order: "open",
+const snapshot = (products: readonly Made[], over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({ additionsOnly: false, messageKind: "photo_product", language: "es", items: [], pendings: [], order: "open",
   photoJustSent: null, lastPhoto: { kind: "none" }, contextProducts: new Map(), products, photo: noPhoto, ...over });
 const asked = (word: string, inPhoto: "no" | "unknown" = "no") => ({ attribute: "option", value: word, inPhoto });
 const actionsOf = (checked: ReturnType<typeof checkRequests>) => checked.map(({ action }) => action);

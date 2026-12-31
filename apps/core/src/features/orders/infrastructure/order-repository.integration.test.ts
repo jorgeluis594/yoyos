@@ -1949,7 +1949,7 @@ test("findOpenChatOrderCandidate returns the most recent open order of the chat"
     const newer = chatOrder(f, { createdAt: new Date("2026-10-02T00:00:00Z") });
     await withTenantIsolation(f.companyId, async () => {
       for (const order of [newer, older]) await withinTransaction(() => savePendingOrder(order, chat.source));
-      expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(newer.id));
+      expect(await findOpenChatOrderCandidate(chat.chatId, "confirmation_or_payment")).toEqual(ok(newer.id));
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
 });
@@ -1977,22 +1977,22 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
         await change(order);
         closedIds.push(order.id);
       }
-      const facts = await findOrderQuestionFacts(closedIds);
+      const facts = await findOrderQuestionFacts(closedIds, "confirmation_or_payment");
       expect(facts.success && closedIds.map((orderId) => facts.data.get(orderId)?.open)).toEqual(closedIds.map(() => false));
       await savePendingOrder(chatOrder(f)); // manual
-      expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(null));
-      expect(await findOpenChatOrderCandidate(randomUUID() as ChatId)).toEqual(ok(null));
+      expect(await findOpenChatOrderCandidate(chat.chatId, "confirmation_or_payment")).toEqual(ok(null));
+      expect(await findOpenChatOrderCandidate(randomUUID() as ChatId, "confirmation_or_payment")).toEqual(ok(null));
       const open = chatOrder(f);
       await withinTransaction(() => savePendingOrder(open, chat.source));
       await prisma.payment.create({ data: { id: randomUUID(), orderId: open.id, status: "voided", amount: new Prisma.Decimal("1"), currency: "PEN", method: "digital_wallet",
         data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" }, voidedAt: new Date().toISOString(), voidedBy: "x" } } });
-      expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
-      const openFacts = await findOrderQuestionFacts([open.id]);
+      expect(await findOpenChatOrderCandidate(chat.chatId, "confirmation_or_payment")).toEqual(ok(open.id));
+      const openFacts = await findOrderQuestionFacts([open.id], "confirmation_or_payment");
       expect(openFacts.success && openFacts.data.get(open.id)?.open).toBe(true);
       // A live sale document does not close an order to chat messages.
       await prisma.order.update({ where: { id: open.id }, data: { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } } });
-      expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
-      const receiptFacts = await findOrderQuestionFacts([open.id]);
+      expect(await findOpenChatOrderCandidate(chat.chatId, "confirmation_or_payment")).toEqual(ok(open.id));
+      const receiptFacts = await findOrderQuestionFacts([open.id], "confirmation_or_payment");
       expect(receiptFacts.success && receiptFacts.data.get(open.id)?.open).toBe(true);
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
@@ -2033,7 +2033,7 @@ test("saves removed items, changed quantities and mentioned prices and recalcula
     const order = chatOrder(f);
     await withTenantIsolation(f.companyId, async () => {
       await withinTransaction(() => savePendingOrder(order, chat.source));
-      const target = await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds));
+      const target = await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, "confirmation_or_payment", findProductIds));
       if (!target.success || target.data.kind !== "open") throw new Error("Expected an open chat order");
       const other = { variantId: f.variantIds[1] as VariantId, productName: "Other", variantAttributes: { Size: "L" }, sku: null, unitPrice: { amount: 5, currency: "PEN" as const } };
       const identification = { method: "text" as const, productId: f.productId as never, confidence: 0.9 };
@@ -2111,7 +2111,7 @@ test("findChatOrderTargetForUpdate fills the product of every item of the open o
     const order = chatOrder(f);
     await withTenantIsolation(f.companyId, async () => {
       await withinTransaction(() => savePendingOrder(order, chat.source));
-      const target = await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds));
+      const target = await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, "confirmation_or_payment", findProductIds));
       expect(target).toMatchObject({ success: true, data: { kind: "open", order: { id: order.id } } });
       if (target.success && target.data.kind === "open") expect([...target.data.productIds]).toEqual([[f.variantIds[0], f.productId]]);
     });
@@ -2123,15 +2123,15 @@ test("findChatOrderTargetForUpdate says why the chat has no open order", async (
   try {
     const chat = await chatFixture(f);
     await withTenantIsolation(f.companyId, async () => {
-      expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "none" }));
+      expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, "confirmation_or_payment", findProductIds))).toEqual(ok({ kind: "none" }));
       const first = chatOrder(f, { createdAt: new Date("2026-10-01T00:00:00Z") });
       await withinTransaction(() => savePendingOrder(first, chat.source));
       await prisma.order.update({ where: { id: first.id }, data: { cancelled: true, cancelledAt: new Date() } });
-      expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "cancelled" }));
+      expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, "confirmation_or_payment", findProductIds))).toEqual(ok({ kind: "cancelled" }));
       const second = chatOrder(f, { createdAt: new Date("2026-10-02T00:00:00Z") });
       await withinTransaction(() => savePendingOrder(second, chat.source));
       await prisma.order.update({ where: { id: second.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
-      expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "closed", orderId: second.id, number: second.number }));
+      expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, "confirmation_or_payment", findProductIds))).toEqual(ok({ kind: "closed", orderId: second.id, number: second.number }));
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
 });
@@ -2142,13 +2142,13 @@ test("reads the chat order target without locking it", async () => {
     const chat = await chatFixture(f);
     const order = chatOrder(f);
     await withTenantIsolation(f.companyId, async () => {
-      expect(await findChatOrderTarget(chat.chatId, findProductIds)).toEqual(ok({ kind: "none" }));
+      expect(await findChatOrderTarget(chat.chatId, "confirmation_or_payment", findProductIds)).toEqual(ok({ kind: "none" }));
       await withinTransaction(() => savePendingOrder(order, chat.source));
-      const target = await findChatOrderTarget(chat.chatId, findProductIds);
+      const target = await findChatOrderTarget(chat.chatId, "confirmation_or_payment", findProductIds);
       expect(target).toMatchObject({ success: true, data: { kind: "open", order: { id: order.id } } });
       if (target.success && target.data.kind === "open") expect([...target.data.productIds]).toEqual([[f.variantIds[0], f.productId]]);
       // The locked read needs an open transaction; the unlocked one does not.
-      await expect(findChatOrderTargetForUpdate(chat.chatId, findProductIds)).rejects.toThrow();
+      await expect(findChatOrderTargetForUpdate(chat.chatId, "confirmation_or_payment", findProductIds)).rejects.toThrow();
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
 });

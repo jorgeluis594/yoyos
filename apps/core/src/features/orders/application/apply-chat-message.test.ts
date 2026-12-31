@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
@@ -9,7 +9,7 @@ import type { BuiltMessageTrace } from "@core/src/features/orders/application/re
 import type { IdentifyInput, ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import { emptyTagVocabulary, type TagVocabulary } from "@core/src/features/products/domain/product-tags";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
-import { recognizedPendings, type AskId, type ChatPending, type ChatPendingId, type ChatPendings, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { maxChatPendings, recognizedPendings, type AskId, type ChatPending, type ChatPendingId, type ChatPendings, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { LiveResolution, PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { ChatMessageOutcomes, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -136,7 +136,7 @@ function contextOf(message: ChatSourceMessage, target: ChatOrderTarget, pendings
   const items = target.kind === "open" ? target.order.items.map((item, index) => ({ ref: `I${index + 1}` as ItemRef, itemId: item.id, productId: target.productIds.get(item.variantId) ?? null, variantId: item.variantId,
     productName: item.productName, variantAttributes: item.variantAttributes, quantity: item.quantity })) : [];
   const pendingRefs = pendings.pendings.map((pending, index) => ({ ref: `Q${index + 1}` as PendingRef, pendingId: pending.id, productIds: [productPolo], known: pending.known, quantity: pending.quantity, doubtful: pending.doubt !== null }));
-  return { target, life: { alive: recognizedPendings(pendings.pendings), ended: [] }, contextMessageIds: new Map<ContextMessageRef, ChatMessageId>(), masks: new Map(), photoOutcome: null, cut: { contextDropped: 0, itemsOmitted: 0, pendingsOmitted: 0 },
+  return { target, life: { alive: recognizedPendings(pendings.pendings), ended: [], held: [] }, contextMessageIds: new Map<ContextMessageRef, ChatMessageId>(), masks: new Map(), photoOutcome: null, cut: { contextDropped: 0, itemsOmitted: 0, pendingsOmitted: 0 },
     input: { current: { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" }, context: [], items, pendings: pendingRefs, photoMemory: null, photo: null } };
 }
 
@@ -169,6 +169,8 @@ function harness(options: Options = {}) {
     replies: null,
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
+    findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
+    publishStockEvent: async () => ok({ kind: "not_due" } as never), publishStockIncreased: async () => ok(null), findVariantStock: async () => ok(new Map()),
     findChatOrderTarget: async () => called("findChatOrderTarget", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),
     findVariantPricing: async (ids) => called("findVariantPricing", ok(new Map(ids.map((variantId) => [variantId, pricingOf(variantId)])))),
     activePromotions: async () => called("activePromotions", ok(new Map())),
@@ -215,7 +217,7 @@ function harness(options: Options = {}) {
     saveItemChanges: async (order) => { calls.push("saveItemChanges"); store.orders.set(order.id, order); return ok(null); },
     recordOrderMessage: async (orderId, key, linkChangeNotice) => { calls.push("recordOrderMessage"); store.messages.set(key, orderId); store.linkNotices.push(linkChangeNotice); return ok(null); },
     findUnverdictedChanges: async () => ok({ open: store.changes.filter((change) => change.verdict === null && change.supersededBy === null), lastSeq: Math.max(0, ...store.changes.map((change) => change.seq)) }),
-    findLinkNoticeArming: async () => ok(options.armed ?? false),
+    findChangeNoticeFacts: async () => ok({ personLinkAt: null, linkAt: options.armed ? at : null, reviewedAt: null, noticedAt: null }),
     saveMessageChanges: async (saved) => {
       changeSaves.push(saved);
       store.changes = [...store.changes.map((change) => saved.supersedes.includes(change.id) ? { ...change, supersededBy: saved.changes[0]!.id } : change), ...saved.changes];
@@ -938,6 +940,22 @@ describe("applyChatMessage: link notice", () => {
     expect(h.store.linkNotices).toEqual([true]);
   });
 
+  const confirmedTarget = (): ChatOrderTarget => {
+    const order = { ...poloOrder(), checkoutConfirmedAt: hourBefore };
+    return { kind: "open", order, productIds: new Map(order.items.map((item) => [item.variantId, productPolo])) };
+  };
+
+  test("marks the change of a confirmed order, and tells none for a «Por resolver» point alone", async () => {
+    const grown = await succeeded(harness({ ...sureAdd(), target: confirmedTarget(), armed: false,
+      overrides: { findChangeNoticeFacts: async () => ok({ personLinkAt: null, linkAt: null, reviewedAt: null, noticedAt: null }) } }).run());
+    expect(grown.kind === "applied" && grown.outcomes).toContainEqual({ kind: "changed_after_link", orderId: id(9), afterCommitment: true });
+
+    const poloNoValue = extracted("R1", "add", { target: { kind: "named", words: current("el polo") } });
+    const point = await succeeded(harness({ message: textMessage("dame el polo"), target: confirmedTarget(), armed: true, script: { intent: requestsOf(intent("R1", "add", "el polo")),
+      extraction: [poloNoValue], resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productPolo, values: [] }] } }).run());
+    expect(point.kind === "applied" && point.outcomes.some(({ kind }) => kind === "changed_after_link")).toBe(false);
+  });
+
   test("sends nothing for a message that changes neither the lines nor the points", async () => {
     const h = harness({ message: textMessage("hola"), target: poloTarget(), armed: true });
     const applied = await succeeded(h.run());
@@ -1282,4 +1300,86 @@ describe("applyChatMessage: unrecognized products and choices of the seller", ()
     await succeeded(h.run());
     expect(quantityOf(h.store, cap.variantId)).toBe(1);
   });
+});
+
+const paidPoloOrder = (over: Partial<OrderAggregate> = {}): OrderAggregate => ({ ...poloOrder(), payments: [{ id: id(80) as never, orderId: id(9) as OrderId, status: "confirmed", amount: money(35), method: "digital_wallet", deductStockIfPartial: false,
+  data: { confirmedAt: at, confirmedBy: { kind: "seller", userId: sellerId }, evidence: { kind: "manual" } } }], itemsTotal: money(35), total: money(35), ...over });
+const openPolo = (order: OrderAggregate): ChatOrderTarget => ({ kind: "open", order, productIds: new Map(order.items.map((item) => [item.variantId, productPolo])) });
+const underDispatch = (overrides: Partial<ApplyChatMessageDependencies> = {}) => ({ findOrderClosing: async () => ok("dispatch" as const), ...overrides });
+const addCap = extracted("R2", "add", { target: { kind: "named", words: current("una gorra") } });
+const capChosen = chosen("R2", productCap);
+const onlyItem = { kind: "context", basis: "only_item", ref: "I1" as ItemRef } as const;
+const removePolo = extracted("R1", "remove", { target: onlyItem });
+const removal: Script = { intent: requestsOf(intent("R1", "remove", "quita el polo")), extraction: [removePolo] };
+
+describe("applyChatMessage: an order that only takes additions", () => {
+  test("a paid order takes a new product and more units of a line", async () => {
+    const more = extracted("R1", "change_quantity", { target: onlyItem, quantity: { value: 3, mode: "set", quote: current("3") } });
+    const h = harness({ message: textMessage("mejor 3 y una gorra"), target: openPolo(paidPoloOrder()), overrides: underDispatch(),
+      script: { intent: requestsOf(intent("R1", "change_quantity", "mejor 3"), intent("R2", "add", "una gorra")), extraction: [more, addCap], resolutions: [capChosen] } });
+    expect(await succeeded(h.run())).toMatchObject({ kind: "applied", closing: "dispatch", additionsOnly: true, createdOrder: false });
+    expect(quantityOf(h.store, poloL.variantId)).toBe(3);
+    expect(quantityOf(h.store, cap.variantId)).toBe(1);
+  });
+
+  const refusals: readonly [string, Script, string][] = [
+    ["a removal", removal, "quita el polo"],
+    ["a lower quantity", { intent: requestsOf(intent("R1", "change_quantity", "quita uno")), extraction: [extracted("R1", "change_quantity", { target: onlyItem, quantity: { value: 1, mode: "decrease", quote: current("uno") } })] }, "quita uno"],
+    ["a variant change", { intent: requestsOf(intent("R1", "change_variant", "en M")), extraction: [extracted("R1", "change_variant", { target: onlyItem, values: [{ attributeWords: null, valueWords: current("M") }] })] }, "en M"],
+    ["a price", { intent: requestsOf(intent("R1", "mention_price", "a 30")), extraction: [extracted("R1", "mention_price", { target: { kind: "item", ref: "I1" as ItemRef, named: null }, price: { amount: 30, currency: "order", basis: "unit", quote: current("a 30") } })] }, "a 30"],
+  ];
+  test.each(refusals)("a paid order refuses %s as order_closed", async (_name, script, text) => {
+    const h = harness({ message: textMessage(text), target: openPolo(paidPoloOrder()), overrides: underDispatch(), script });
+    expect(await succeeded(h.run())).toMatchObject({ outcomes: [{ kind: "order_closed" }], noticeDue: true });
+    expect(h.changeSaves).toHaveLength(0);
+    expect([...h.store.orders.values()][0]!.items).toEqual(poloOrder().items);
+  });
+
+  test("adding a cap and removing the polo in one message adds the cap and reports the polo", async () => {
+    const h = harness({ message: textMessage("quita el polo y agrégame una gorra"), target: openPolo(paidPoloOrder()), overrides: underDispatch(),
+      script: { intent: requestsOf(intent("R1", "remove", "quita el polo"), intent("R2", "add", "una gorra")), extraction: [removePolo, addCap], resolutions: [capChosen] } });
+    expect((await succeeded(h.run())) as object).toMatchObject({ outcomes: expect.arrayContaining([expect.objectContaining({ kind: "added" }), expect.objectContaining({ kind: "order_closed" })]) });
+    expect(quantityOf(h.store, poloL.variantId)).toBe(1);
+    expect(quantityOf(h.store, cap.variantId)).toBe(1);
+  });
+
+  test("applyChatMessage settles the stock only when the order was already committed", async () => {
+    for (const [order, times] of [[paidPoloOrder(), 1], [poloOrder(), 0]] as const) {
+      const publishStockEvent = vi.fn(async () => ok({ kind: "not_due" } as never));
+      const h = harness({ message: textMessage("una gorra"), target: openPolo(order), overrides: underDispatch({ publishStockEvent }),
+        script: { intent: requestsOf(intent("R2", "add", "una gorra")), extraction: [addCap], resolutions: [capChosen] } });
+      await succeeded(h.run());
+      expect(publishStockEvent).toHaveBeenCalledTimes(times);
+    }
+  });
+
+  test("applyChatMessage fails as retryable when the closing rule cannot be read", async () => {
+    const h = harness({ message: textMessage("una gorra"), overrides: { findOrderClosing: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" }) } });
+    const result = await h.run();
+    expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(!result.success && isRetryableChatMessageError(result.error)).toBe(true);
+  });
+
+  test("past the limit the oldest held pending ends with a recorded limit outcome before any live one", async () => {
+    const heldOrder = id(90) as OrderId;
+    const held = Array.from({ length: maxChatPendings }, (_, index) => pointOf({ id: id(800 + index) as ChatPendingId, requestId: id(800 + index) as ChatPendingId,
+      order: { orderId: heldOrder, attachedAt: hourBefore }, lastChangedAt: new Date(at.getTime() - (maxChatPendings - index) * 1000) }));
+    const h = harness({ message: textMessage("dame el polo"), pendings: pendingSet(...held),
+      overrides: underDispatch({ findDocumentClosedOrderIds: async () => ok(new Set([heldOrder])) }),
+      script: { intent: requestsOf(intent("R1", "add", "el polo")), extraction: [extracted("R1", "add", { target: { kind: "named", words: current("el polo") } })], resolutions: [chosen("R1", productPolo)] } });
+    await succeeded(h.run());
+    const outcomes = [...h.store.outcomes.values()].flat();
+    expect(outcomes).toContainEqual({ kind: "pending_ended", pendingId: held[0]!.id, reason: "limit" });
+    expect(h.store.pendings.pendings).toHaveLength(maxChatPendings);
+    expect(h.store.pendings.pendings.map((pending) => pending.id)).not.toContain(held[0]!.id);
+  });
+});
+
+test("a remembered «listo» stays while only held pendings remain", async () => {
+  const heldOrder = id(90) as OrderId;
+  const held = pointOf({ order: { orderId: heldOrder, attachedAt: hourBefore }, doubt: null });
+  const h = harness({ message: textMessage("hola, buenas tardes"), pendings: { pendings: [held], readyRemembered: true },
+    overrides: { findOrderClosing: async () => ok("dispatch" as const), findDocumentClosedOrderIds: async () => ok(new Set([heldOrder])) } });
+  await succeeded(h.run());
+  expect(h.store.pendings).toMatchObject({ readyRemembered: true, pendings: [{ id: held.id }] });
 });

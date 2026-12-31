@@ -162,8 +162,15 @@ model Jwks {
   @@map("jwks")
 }
 
+/// When a chat order of the company stops taking products.
+enum OrderClosing {
+  confirmation_or_payment
+  dispatch
+}
+
 model Company {
   nextOrderNumber            BigInt                      @default(1001)
+  orderClosing               OrderClosing                @default(confirmation_or_payment)
   catalogPublished           Boolean                     @default(false)
   catalogSubdomain           String?                     @unique
   id                         String                      @id @db.Uuid

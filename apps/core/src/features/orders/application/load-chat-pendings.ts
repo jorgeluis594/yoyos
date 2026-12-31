@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
-import { pendingLife, type ChatPending, type ChatPendingId, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import { ordersThatMayHold, pendingLife, type ChatPending, type ChatPendingId, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
 import { undoability, type OrderItemChange, type UndoRefusal } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -17,6 +17,8 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import { pendingQuestion, storedLanguageOf } from "@core/src/features/orders/application/pending-question";
 import type { questionOfPending } from "@core/src/features/orders/application/load-order-review";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import type { FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -54,7 +56,9 @@ export type LoadChatPendingsDependencies<Product extends OfferedProduct> = Reado
   inSnapshot: <T>(work: () => Promise<Result<T, LoadChatPendingsError>>) => Promise<Result<T, LoadChatPendingsError>>;
   /** The chat of each of the company's messages; others are absent. */
   findMessageChats: (ids: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatId>, PersistenceError | InvalidStoredData>>;
-  findChatOrderTarget: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
+  findOrderClosing: () => Promise<Result<OrderClosing, PersistenceError | InvalidStoredData>>;
+  findDocumentClosedOrderIds: FindDocumentClosedOrderIds<PersistenceError>;
+  findChatOrderTarget: (chatId: ChatId, closing: OrderClosing) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
   findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, PersistenceError | InvalidStoredData>>;
   findChatOrdersOpenedSince: (chatId: ChatId, after: Date) => Promise<Result<readonly OrderAggregate[], PersistenceError | InvalidStoredData>>;
   /** The choices of these messages that are not undone, oldest first. */
@@ -108,11 +112,13 @@ export async function loadChatPendings<Product extends OfferedProduct>(messageId
 }
 
 type ChatState = Readonly<{ target: ChatOrderTarget; stored: ChatPendings; alive: readonly ChatPending[]; resolutions: readonly PendingResolution[];
-  openedSince: readonly OrderAggregate[]; now: Date }>;
+  openedSince: readonly OrderAggregate[]; now: Date; closing: OrderClosing; documentClosedOrderIds: ReadonlySet<OrderId> }>;
 
 async function readState<Product extends OfferedProduct>(chatId: ChatId, messageIds: readonly ChatMessageId[], deps: LoadChatPendingsDependencies<Product>):
   Promise<Result<ChatState, PersistenceError | InvalidStoredData>> {
-  const target = await deps.findChatOrderTarget(chatId);
+  const closing = await deps.findOrderClosing();
+  if (!closing.success) return closing;
+  const target = await deps.findChatOrderTarget(chatId, closing.data);
   if (!target.success) return target;
   const stored = await deps.findChatPendings(chatId);
   if (!stored.success) return stored;
@@ -123,8 +129,13 @@ async function readState<Product extends OfferedProduct>(chatId: ChatId, message
     : await deps.findChatOrdersOpenedSince(chatId, new Date(Math.min(...orderless.map((pending) => pending.lastChangedAt.getTime()))));
   if (!openedSince.success) return openedSince;
   const now = deps.clock();
-  const { alive } = pendingLife(stored.data, { target: target.data, openedSince: openedSince.data }, now, deps.pendingTtlMs);
-  return ok({ target: target.data, stored: stored.data, alive, resolutions: resolutions.data, openedSince: openedSince.data, now });
+  const all = [...stored.data.pendings, ...resolutions.data.flatMap((resolution) => resolution.pendingsBefore)];
+  const mayHold = ordersThatMayHold(all, target.data, openedSince.data, closing.data);
+  const documentClosed = mayHold.length > 0 ? await deps.findDocumentClosedOrderIds(mayHold) : ok<ReadonlySet<OrderId>>(new Set());
+  if (!documentClosed.success) return documentClosed;
+  const facts = { target: target.data, openedSince: openedSince.data, closing: closing.data, documentClosedOrderIds: documentClosed.data };
+  const { alive } = pendingLife(stored.data, facts, now, deps.pendingTtlMs);
+  return ok({ ...facts, stored: stored.data, alive, resolutions: resolutions.data, now });
 }
 
 /** By the time of the message each pending comes from, then by id. */
@@ -208,12 +219,12 @@ async function readUndoFacts<Product extends OfferedProduct>(state: ChatState, d
 function undoOf(resolution: PendingResolution, state: ChatState, facts: UndoFacts, pendingTtlMs: number): ShownResolution["undo"] {
   const { result } = resolution;
   if (result.kind === "declined") {
-    const { ended } = pendingLife({ pendings: resolution.pendingsBefore }, { target: state.target, openedSince: state.openedSince }, state.now, pendingTtlMs);
-    return { kind: ended.length === 0 ? "available" : "none" };
+    const { ended, held } = pendingLife({ pendings: resolution.pendingsBefore }, state, state.now, pendingTtlMs);
+    return { kind: ended.length + held.length === 0 ? "available" : "none" };
   }
   if (state.target.kind !== "open" || state.target.order.id !== result.orderId) return { kind: "none" };
   const message = { messageId: resolution.id, changes: facts.changes.filter((change) => change.messageId === resolution.id),
     pendingsBefore: resolution.pendingsBefore, pendingsAfter: resolution.pendingsAfter, discountsBefore: result.discountsBefore };
-  const verdict = undoability({ order: state.target.order, message, pendings: state.stored.pendings, laterChanges: facts.later, sellable: facts.sellable });
+  const verdict = undoability({ order: state.target.order, message, pendings: state.stored.pendings, laterChanges: facts.later, sellable: facts.sellable, closing: state.closing });
   return verdict.kind === "refused" ? { kind: "refused", reason: verdict.reason } : { kind: "available" };
 }

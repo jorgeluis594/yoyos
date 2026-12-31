@@ -122,7 +122,7 @@ describe("undoability and undoPlan", () => {
     ({ messageId: messageA, changes, pendingsBefore, pendingsAfter });
   const check = (input: { order: OrderAggregate; changes: readonly OrderItemChange[]; pendings?: readonly StoredChatPending[]; before?: readonly StoredChatPending[]; after?: readonly StoredChatPending[];
     later?: readonly OrderItemChange[]; sellableItems?: readonly OrderItem[] }) =>
-    undoability({ order: input.order, message: message(input.changes, input.before, input.after), pendings: input.pendings ?? [], laterChanges: input.later ?? [],
+    undoability({ closing: "confirmation_or_payment", order: input.order, message: message(input.changes, input.before, input.after), pendings: input.pendings ?? [], laterChanges: input.later ?? [],
       sellable: (input.sellableItems ?? []).map(sellable) });
 
   // «Polo básico · M · ×2 · S/ 35.00» removed by the message, and the catalog price is S/ 39.00 now.
@@ -292,7 +292,7 @@ describe("undoing a message over discounts", () => {
     return { order: settled.order, message: { messageId: messageA, changes, pendingsBefore: [], pendingsAfter: [], discountsBefore: settled.removed } };
   };
   const verdict = (order: OrderAggregate, message: ReturnType<typeof removeByMessage>["message"]) =>
-    undoability({ order, message, pendings: [], laterChanges: [], sellable: order.items.concat(polo(1, 50)).map(sellable) });
+    undoability({ closing: "confirmation_or_payment", order, message, pendings: [], laterChanges: [], sellable: order.items.concat(polo(1, 50)).map(sellable) });
   const undo = (order: OrderAggregate, message: ReturnType<typeof removeByMessage>["message"]) =>
     planOf({ order, message, pendings: [], pendingTtlMs: 3_600_000, now: at, newItemId });
 

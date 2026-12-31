@@ -11,8 +11,9 @@ export type ReplyNotice =
 export type NoticeDecision =
   | Readonly<{ kind: "undecided" | "none" }>
   /** Today's rules over the outcomes nobody answered. `others`: what else applies, by precedence, so it is not lost if those end up saying nothing. */
-  | Readonly<{ kind: "outcomes"; positions: readonly number[]; others: readonly ReplyNotice[] }>
-  | Readonly<{ kind: "reply"; notice: ReplyNotice; alsoWrote: boolean }>;
+  | Readonly<{ kind: "outcomes"; positions: readonly number[]; others: readonly ReplyNotice[]; alsoChangedOrderId?: OrderId }>
+  /** `alsoChangedOrderId`: the notice also tells that this confirmed or paid order changed. */
+  | Readonly<{ kind: "reply"; notice: ReplyNotice; alsoWrote: boolean; alsoChangedOrderId?: OrderId }>;
 
 const orderId = z.uuid().transform((value) => value as OrderId);
 const productId = z.uuid().transform((value) => value as ProductId);
@@ -27,6 +28,6 @@ const replyNoticeSchema = z.discriminatedUnion("kind", [
 /** Validates `ChatMessageOutcome.noticeDecision` on write and on read; a stored mismatch is `INVALID_STORED_DATA`. */
 export const noticeDecisionSchema: z.ZodType<NoticeDecision> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.enum(["undecided", "none"]) }),
-  z.strictObject({ kind: z.literal("outcomes"), positions: z.array(count), others: z.array(replyNoticeSchema) }),
-  z.strictObject({ kind: z.literal("reply"), notice: replyNoticeSchema, alsoWrote: z.boolean() }),
+  z.strictObject({ kind: z.literal("outcomes"), positions: z.array(count), others: z.array(replyNoticeSchema), alsoChangedOrderId: orderId.optional() }),
+  z.strictObject({ kind: z.literal("reply"), notice: replyNoticeSchema, alsoWrote: z.boolean(), alsoChangedOrderId: orderId.optional() }),
 ]);
