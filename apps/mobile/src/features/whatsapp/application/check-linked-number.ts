@@ -17,6 +17,8 @@ export type CheckLinkedNumberDeps = Readonly<{
   logout: () => Promise<Result<void, WhatsAppError | GatewayConfigurationError>>;
   inbox: Inbox;
   drain: () => Promise<Result<DrainInboxOutcome, DrainInboxError>>;
+  /** A rejected number could not be unlinked: reception is stopped and the seller has to be told. */
+  halted: (error: Readonly<{ code: string; message: string }>) => void;
   /** Reads what the inbox kept while the link was unchecked. */
   resumeDraining: () => void;
   /** Lets what core was holding until it knew the number leave at once. */
@@ -70,11 +72,13 @@ export function createLinkedNumberCheck(deps: CheckLinkedNumberDeps) {
     }
 
     const loggedOut = await deps.logout();
-    if (!loggedOut.success && loggedOut.error.code !== "REMOTE_LOGOUT_UNCONFIRMED") return;
+    if (!loggedOut.success && loggedOut.error.code !== "REMOTE_LOGOUT_UNCONFIRMED") return deps.halted(loggedOut.error);
     // What a checked link received is kept and uploads; what an unchecked one received is discarded.
     const read = checked ? await readWholeInbox(deps.drain) : await emptyInbox(deps.inbox);
-    if (!read.success) return;
-    if ((await deps.links.end(linkId, deps.now())).success) reject(decision.reason);
+    if (!read.success) return deps.halted(read.error);
+    const ended = await deps.links.end(linkId, deps.now());
+    if (!ended.success) return deps.halted(ended.error);
+    reject(decision.reason);
   }
 
   // One check at a time; a connection that arrives meanwhile is checked afterwards, as it may belong to a new link.

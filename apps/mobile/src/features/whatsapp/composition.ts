@@ -87,7 +87,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug, emptyInbox: () => emptyInbox(deps.gateway), checkNumber: (connected) => { void numberCheck.run(connected); } });
   const numberCheck = createLinkedNumberCheck({
     links, api: connectionApi, session, officialAllowed: () => officialAllowed, logout: reception.logout, inbox: deps.gateway, drain,
-    resumeDraining: reception.requestDrain, wakeSync: sync.wake, now: deps.now, debug: deps.debug,
+    halted: reception.halted, resumeDraining: reception.requestDrain, wakeSync: sync.wake, now: deps.now, debug: deps.debug,
   });
   const startLink = linkAccount({ links, session, now: deps.now, startReception: reception.start });
   // Lives as long as the runtime: the QR is shown in Yoyos web too, so it can be scanned from a computer.

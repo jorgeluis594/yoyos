@@ -31,13 +31,14 @@ async function setup(options: Readonly<{ answer?: "free" | "connected_here" | "c
     return ok({ read: 1, stored: 1, duplicates: 0, unresolved: 0, skipped: 0, settled: 0, more: false, resolution: null });
   });
   let answer = options.answer ?? "free";
+  let logoutFails = false;
   const api = { reportLinkedNumber: jest.fn(async () => answer === "failed" ? err({ code: "NETWORK_ERROR" as const, message: "x" }) : ok(answer)) };
   const wakeSync = jest.fn();
   const reception = createReceptionLifecycle({
     whatsapp: {
       addListener: ((name: string, listener: (payload: never) => void) => { listeners.set(name, listener); return { remove: () => { listeners.delete(name); } }; }) as never,
       initialize: async () => ok(undefined), connect: async () => ok(undefined), disconnect: async () => ok(undefined),
-      logout: async () => { calls.push("logout"); return ok(undefined); },
+      logout: async () => { calls.push("logout"); return logoutFails ? err({ code: "NATIVE_CALL_FAILED" as const, message: "x" }) : ok(undefined); },
     },
     links, session: () => session, drain, resolveIdentities: async () => ok({ resolved: 0, dropped: 0, remaining: 0 }),
     now: () => new Date(3), schedule: () => () => undefined, sync: { wake: jest.fn(), stop: jest.fn() },
@@ -50,11 +51,11 @@ async function setup(options: Readonly<{ answer?: "free" | "connected_here" | "c
       readInbox: async () => ok(inbox),
       deleteInboxEntries: async () => { calls.push("empty"); inbox = []; return ok(undefined); },
     } as CheckLinkedNumberDeps["inbox"],
-    drain, resumeDraining: reception.requestDrain, wakeSync, now: () => new Date(4),
+    drain, halted: reception.halted, resumeDraining: reception.requestDrain, wakeSync, now: () => new Date(4),
   });
   const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   return {
-    links, calls, check, reception, api, wakeSync, drain, settle, inbox: () => inbox, answer: (next: typeof answer) => { answer = next; },
+    links, calls, check, reception, api, wakeSync, drain, settle, inbox: () => inbox, answer: (next: typeof answer) => { answer = next; }, failLogout: () => { logoutFails = true; },
     connect: async () => { listeners.get("connectionChanged")?.({ state: "connected", accountId: account, phoneNumber: number } as never); await settle(); },
   };
 }
@@ -145,4 +146,19 @@ test("a checked link that got connected reads every batch and stays if one canno
 
   await phone.check.run(identity);
   expect(await phone.links.active()).toEqual({ success: true, data: null });
+});
+
+test("a rejected number that cannot be logged out says why and can be reconnected", async () => {
+  const phone = await setup({ answer: "connected_here" });
+  phone.failLogout();
+  await phone.reception.start();
+  await phone.connect();
+  expect(phone.reception.status()).toMatchObject({ connection: "disconnected", lastError: { code: "NATIVE_CALL_FAILED" } });
+  expect(await phone.links.active()).toMatchObject({ data: { id: "link-1" } });
+
+  phone.answer("free");
+  expect(await phone.reception.connect()).toMatchObject({ success: true });
+  await phone.connect();
+  expect(phone.reception.status()).toMatchObject({ connection: "connected", lastError: null });
+  expect(await phone.links.active()).toMatchObject({ data: { numberCheckedAt: new Date(4) } });
 });

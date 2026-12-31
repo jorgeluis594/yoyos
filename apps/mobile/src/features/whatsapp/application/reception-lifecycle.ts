@@ -266,8 +266,10 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
   return {
     start,
     stop,
-    /** Asks the library for a fresh QR (or a new connection attempt) while reception is running. */
-    connect: () => deps.whatsapp.connect(),
+    /** Asks the library for a fresh QR (or a new connection attempt); starts reception again when it is stopped. */
+    connect: () => subscriptions.length > 0 ? deps.whatsapp.connect() : start(),
+    /** Says why reception was left stopped, so the seller can reconnect. */
+    halted(error: Readonly<{ code: string; message: string }>) { publish({ lastError: { code: error.code, message: error.message } }); },
     status: () => status,
     /** Reads the inbox again, after something that held it back ended. */
     requestDrain: () => { if (subscriptions.length > 0) requestDrain(); },

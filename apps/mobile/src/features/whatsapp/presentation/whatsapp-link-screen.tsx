@@ -147,9 +147,10 @@ export default function WhatsAppLinkScreen() {
                   )}
                 </View>
               ) : null}
-              {status.connection === "disconnected" && status.lastError && status.lastError.code !== "LOCAL_STORAGE_FAILED" ? (
+              {status.connection === "disconnected" && status.lastError ? (
                 <>
-                  <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t("whatsappConnectionError", { code: status.lastError.code })}</ThemedText>
+                  {/* A storage failure has its own text below. */}
+                  {status.lastError.code === "LOCAL_STORAGE_FAILED" ? null : <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t("whatsappConnectionError", { code: status.lastError.code })}</ThemedText>}
                   <Button loading={busy} onPress={() => void reconnect()}>{t("whatsappReconnect")}</Button>
                 </>
               ) : null}
