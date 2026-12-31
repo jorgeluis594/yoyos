@@ -1,4 +1,4 @@
-import { ok } from "@shared/functional";
+import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { MessagingConnectionId } from "@core/src/features/messaging-connection/domain/messaging-connection";
@@ -19,8 +19,8 @@ export type CutMessagingConnectionDependencies = Readonly<{
 }>;
 
 /**
- * No person and no session: the trusted input is a proven notice. Each company connected with the account is cut on its own;
- * a persistence failure is returned so that the notice is sent again, which is safe to repeat.
+ * No person and no session: the trusted input is a proven notice. Each company connected with the account is cut on its own, so one that
+ * fails does not stop the others; the first persistence failure is returned so that the notice is sent again, which is safe to repeat.
  */
 export async function cutMessagingConnection(
   cut: ConnectionCut,
@@ -28,27 +28,30 @@ export async function cutMessagingConnection(
 ): Promise<Result<Readonly<{ cut: number }>, PersistenceError>> {
   const failed = (stage: "find_holders" | "feature" | "mark_cut", error: PersistenceError, holder?: ConnectionHolder) => {
     deps.log("error", "messaging_connection_cut_failed", { ...holder, stage, errorCode: error.code });
-    return { success: false as const, error };
+    return err(error);
   };
 
   const holders = await deps.findHolders(cut.externalAccountId);
   if (!holders.success) return failed("find_holders", holders.error);
   if (holders.data.length === 0) deps.log("info", "messaging_connection_cut_skipped", { reason: "no_connection" });
 
-  let count = 0;
-  for (const holder of holders.data) {
+  /** `true` when this company's connection was cut now. */
+  const cutHolder = async (holder: ConnectionHolder): Promise<Result<boolean, PersistenceError>> => {
     const featureOn = await deps.isFeatureOn(holder.companyId);
     if (!featureOn.success) return failed("feature", featureOn.error, holder);
     if (!featureOn.data) {
       deps.log("info", "messaging_connection_cut_skipped", { ...holder, reason: "feature_off" });
-      continue;
+      return ok(false);
     }
     const marked = await deps.markCut(holder, cut.cutAt);
     if (!marked.success) return failed("mark_cut", marked.error, holder);
-    if (marked.data) {
-      count += 1;
-      deps.log("info", "messaging_connection_cut", { ...holder });
-    } else deps.log("info", "messaging_connection_cut_skipped", { ...holder, reason: "not_applied" });
-  }
-  return ok({ cut: count });
+    if (marked.data) deps.log("info", "messaging_connection_cut", { ...holder });
+    else deps.log("info", "messaging_connection_cut_skipped", { ...holder, reason: "not_applied" });
+    return marked;
+  };
+
+  const outcomes: Result<boolean, PersistenceError>[] = [];
+  for (const holder of holders.data) outcomes.push(await cutHolder(holder));
+  const failure = outcomes.find((outcome) => !outcome.success);
+  return failure && !failure.success ? err(failure.error) : ok({ cut: outcomes.filter((outcome) => outcome.success && outcome.data).length });
 }

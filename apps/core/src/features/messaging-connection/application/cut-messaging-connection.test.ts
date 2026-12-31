@@ -53,3 +53,15 @@ test.each([
   expect(await cutMessagingConnection(cut, deps)).toEqual(unavailable);
   expect(deps.log).toHaveBeenCalledWith("error", "messaging_connection_cut_failed", { ...ids, stage, errorCode: "PERSISTENCE_UNAVAILABLE" });
 });
+
+test.each([
+  ["feature", () => ({ isFeatureOn: vi.fn<CutMessagingConnectionDependencies["isFeatureOn"]>(async () => ok(true)).mockResolvedValueOnce(unavailable) })],
+  ["mark_cut", () => ({ markCut: vi.fn<CutMessagingConnectionDependencies["markCut"]>(async () => ok(true)).mockResolvedValueOnce(unavailable) })],
+] as const)("a company that fails at %s does not stop the cuts of the others and the notice is still a failure", async (stage, failingOnce) => {
+  const second = { companyId: "company-2" as CompanyId, connectionId: "connection-2" as MessagingConnectionId };
+  const deps = dependencies({ findHolders: vi.fn(async () => ok([holder, second])), ...failingOnce() });
+  expect(await cutMessagingConnection(cut, deps)).toEqual(unavailable);
+  expect(deps.markCut).toHaveBeenLastCalledWith(second, cut.cutAt);
+  expect(deps.log).toHaveBeenCalledWith("error", "messaging_connection_cut_failed", { ...holder, stage, errorCode: "PERSISTENCE_UNAVAILABLE" });
+  expect(deps.log).toHaveBeenCalledWith("info", "messaging_connection_cut", second);
+});

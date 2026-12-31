@@ -149,3 +149,19 @@ test("answers 503 when the database is not available and applies the cut when it
   expect((await send(body)).status).toBe(200);
   expect(await row(companyId)).toMatchObject({ status: "disconnected" });
 });
+
+test("a connection lost during a query answers 503 and the other cuts of the delivery still apply", async () => {
+  const account = fake.script.accountId;
+  const first = await connectedCompany();
+  fake.script.accountId = String(randomInt(2_000_000_000, 3_000_000_000));
+  fake.script.displayPhoneNumber = `519${randomInt(10_000_000, 100_000_000)}`;
+  const second = await connectedCompany();
+  const entry = (id: string) => ({ id, time: inSeconds(60), changes: [{ field: "account_update", value: { event: "ACCOUNT_DELETED" } }] });
+  const body = JSON.stringify({ object: "whatsapp_business_account", entry: [entry(account), entry(fake.script.accountId)] });
+  vi.spyOn(systemPrisma, "$queryRaw").mockRejectedValueOnce(new Error("Connection terminated unexpectedly"));
+  logged.length = 0;
+  expect((await send(body)).status).toBe(503);
+  expect(events()).toEqual(["messaging_connection_cut_failed", "messaging_connection_cut"]);
+  expect(await row(first)).toMatchObject({ status: "connected" });
+  expect(await row(second)).toMatchObject({ status: "disconnected" });
+});

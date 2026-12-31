@@ -9,8 +9,14 @@ import type { ConnectionHolder } from "@core/src/features/messaging-connection/a
 import type { MessagingConnectionId, MessagingConnectionView } from "@core/src/features/messaging-connection/domain/messaging-connection";
 import { parseConnectionViewRow } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-rows";
 
+/** A connection dropped during a query reaches here as `pg`'s own plain `Error`, which `isPersistenceFailure` does not recognize. */
+function isLostConnection(cause: unknown): boolean {
+  return cause instanceof Error && cause.name === "Error"
+    && (cause.message.startsWith("Connection terminated") || cause.message === "Client has encountered a connection error and is not queryable");
+}
+
 function persistenceFailure(stage: string, cause: unknown): Result<never, PersistenceError> {
-  if (!isPersistenceFailure(cause)) throw cause;
+  if (!isPersistenceFailure(cause) && !isLostConnection(cause)) throw cause;
   return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The messaging connection could not be reached.", stage });
 }
 
