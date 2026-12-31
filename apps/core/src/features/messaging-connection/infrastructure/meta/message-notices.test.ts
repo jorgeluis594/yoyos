@@ -44,6 +44,11 @@ test("one unreadable message does not drop the others of its delivery", () => {
   expect(read).toMatchObject({ invalid: 2, invalidFields: ["messages"] });
 });
 
+test("a number identifier that is not only digits makes the notice invalid", () => {
+  const read = notice("messages", { metadata: { ...metadata, phone_number_id: "700800900\u0000" }, contacts, messages: [text("wamid.1", "hola")] });
+  expect(read).toMatchObject({ invalid: 1, delivery: { groups: [] } });
+});
+
 test("history in parts out of order gives the same messages", () => {
   const sent = { ...text("wamid.out", "sí hay", 5), from: "51900000100", from_user_id: undefined };
   const chunk = (order: number, messages: object[]) => ({ metadata: { phase: 0, chunk_order: order, progress: 50 },

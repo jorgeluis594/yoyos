@@ -14,7 +14,7 @@ const historyDeclinedCode = 2593109;
 
 const optionalText = z.string().optional();
 const items = z.array(z.unknown()).default([]);
-const metadataSchema = z.object({ metadata: z.object({ phone_number_id: z.string().min(1).max(64), display_phone_number: z.string() }) });
+const metadataSchema = z.object({ metadata: z.object({ phone_number_id: z.string().max(64).regex(/^\d+$/), display_phone_number: z.string() }) });
 const contactSchema = z.object({ user_id: optionalText, wa_id: optionalText, profile: z.object({ username: optionalText }).optional() });
 const messagesSchema = z.object({ contacts: items, messages: items });
 const echoesSchema = z.object({ contacts: items, message_echoes: items });

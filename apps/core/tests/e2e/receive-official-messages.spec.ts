@@ -40,9 +40,11 @@ vi.mock("@core/src/features/orders/infrastructure/reader/runtime/reader-stages-f
   },
 }));
 
-// The UUID encoded by label.jpg (see generate-fixtures.mjs).
+// What the photo shows: label.jpg carries this QR (see generate-fixtures.mjs), which proves to the fixed visual match that the bytes are the ones Meta served.
 const labelQr = "3f2b8c1e-5a47-4d0e-9b6a-1c7d2e8f4a90";
 const label = readFileSync(new URL("../../src/shared/images/infrastructure/qr-fixtures/label.jpg", import.meta.url));
+
+const photo = { productId: "" };
 
 let storage: Server;
 let fake: FakeMeta;
@@ -55,6 +57,15 @@ beforeAll(async () => {
   process.env.META_APP_ID = fakeMetaCredentials.appId;
   process.env.META_APP_SECRET = fakeMetaCredentials.appSecret;
   process.env.META_SIGNUP_CONFIGURATION_ID = fakeMetaCredentials.configurationId;
+  // The visual match is fixed: the real one needs the models.
+  const { products } = await import("@core/src/features/products/composition");
+  const { readQrCodes } = await import("@core/src/shared/images/infrastructure/qr-code-reader");
+  const { emptyPhotoSearch } = await import("@core/src/features/products/domain/photo-search");
+  vi.spyOn(products, "identifyProductsInImage").mockImplementation(async (input) => {
+    const decoded = await readQrCodes(input.image);
+    if (!decoded.success || decoded.data[0] !== labelQr) throw new Error("Unknown photo");
+    return ok({ kind: "found", method: "visual", productId: photo.productId as never, confidence: 0.99 as never, candidates: 1, topDistance: 0, search: emptyPhotoSearch("found") });
+  });
   // The worker of this test: brings the photo and applies the messages; the server only receives the notice.
   const { createEventBusRuntime } = await import("@core/src/composition/event-bus");
   runtime = createEventBusRuntime(true);
@@ -83,7 +94,7 @@ test("a text and a photo received through Meta build one order without a seller"
       const polo = await seedProduct({ name: "Polo básico", variants: ["M", "L"].map((Talla) => ({ attributes: { Talla, Color: "Negro" }, salePrice: 40, stock: 10 })) });
       reader.productId = polo.productId;
       const cap = await seedProduct({ name: "Gorra trucker", variants: [{ salePrice: 25, stock: 10 }] });
-      await prisma.productVariant.update({ where: { id: cap.variantIds[0]! }, data: { qrCode: labelQr } });
+      photo.productId = cap.productId;
     });
     await createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "").setFeature(companyId, messagingConnectionFeature, true);
     Object.assign(fake.script, { numberId, accountId, displayPhoneNumber: phone });
@@ -118,8 +129,6 @@ test("a text and a photo received through Meta build one order without a seller"
     await withTenantIsolation(companyId, async () => {
       await prisma.messagingConnection.deleteMany();
       await prisma.messagingNumberMark.deleteMany();
-      // Variant QR codes are unique across companies and other journeys reuse this label.
-      await prisma.productVariant.updateMany({ where: { qrCode: labelQr }, data: { qrCode: randomUUID() } });
     });
   }
 }, 120_000);

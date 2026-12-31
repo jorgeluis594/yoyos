@@ -130,6 +130,15 @@ test("each business receives only the messages of its number", async () => {
   expect([await texts(kira.companyId), await texts(other.companyId)]).toEqual([["quiero el polo"], ["una gorra"]]);
 });
 
+test("an echo of the business's phone is stored as sent by the seller, without an uploader", async () => {
+  capturePublications();
+  const { companyId, number } = await connectedCompany();
+  const echo = { from: number.phone, to: "51988111222", to_user_id: buyer, id: "e1", timestamp: String(secondsFromNow(0)), type: "text", text: { body: "¿en qué talla?" } };
+  expect(await send(notice(number, { contacts: [{ user_id: buyer, wa_id: "51988111222" }], message_echoes: [echo] }, "smb_message_echoes"))).toBe(200);
+  const messages = await withTenantIsolation(companyId, async () => await prisma.chatMessage.findMany());
+  expect(messages).toMatchObject([{ text: "¿en qué talla?", direction: "outgoing", source: "seller", uploadedByUserId: null }]);
+});
+
 test("a message repeated three times is stored and published once", async () => {
   capturePublications();
   const { companyId, number } = await connectedCompany();
