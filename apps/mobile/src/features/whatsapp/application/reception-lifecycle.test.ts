@@ -9,7 +9,7 @@ import type { DrainInboxOutcome } from "@mobile/features/whatsapp/application/dr
 const session: Session = { companyId: "c1" as CompanyId, userId: "u1" as UserId, generation: 1 };
 const link = (companyId: string): WhatsAppLink => ({ id: "l1" as LinkId, companyId: companyId as CompanyId, linkedByUserId: "u1" as UserId, accountId: null, phoneNumber: null, numberCheckedAt: new Date(0), startedAt: new Date(0), endedAt: null });
 
-function setup(options: { active?: WhatsAppLink | null; session?: Session | null; connectFails?: boolean; activeGate?: Promise<void> } = {}) {
+function setup(options: { active?: WhatsAppLink | null; session?: Session | null; connectFails?: boolean; activeGate?: Promise<void>; emptyInbox?: Parameters<typeof createReceptionLifecycle>[0]["emptyInbox"] } = {}) {
   const calls: string[] = [];
   const listeners: Record<string, ((payload: never) => void)[]> = {};
   let removed = 0;
@@ -34,7 +34,7 @@ function setup(options: { active?: WhatsAppLink | null; session?: Session | null
   const schedule = jest.fn((_ms: number, run: () => void) => { timers.push(run); return () => { timers.splice(timers.indexOf(run), 1); }; });
   const lifecycle = createReceptionLifecycle({
     whatsapp, links, session: () => "session" in options ? options.session ?? null : session, drain, resolveIdentities,
-    now: () => new Date(0), schedule, sync,
+    now: () => new Date(0), schedule, sync, emptyInbox: options.emptyInbox,
   });
   const emit = (name: string, payload: unknown) => (listeners[name] ?? []).forEach((l) => l(payload as never));
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -358,4 +358,55 @@ test("a store-stage failure does not schedule another drain", async () => {
   await lifecycle.start();
   await settle();
   expect(timers).toHaveLength(0);
+});
+
+const unchecked: WhatsAppLink = { ...link("c1"), numberCheckedAt: null };
+const qr = (value: string) => ({ value, expiresAt: 100 });
+const failedEmptying = err({ code: "NATIVE_CALL_FAILED" as const, message: "x" });
+
+test("the QR of an unchecked link waits for the inbox to be emptied", async () => {
+  let emptied: () => void = () => undefined;
+  const emptyInbox = jest.fn(() => new Promise<ReturnType<typeof ok<undefined>>>((resolve) => { emptied = () => resolve(ok(undefined)); }));
+  const { lifecycle, emit, settle } = setup({ active: unchecked, emptyInbox });
+  await lifecycle.start();
+  emit("qr", qr("first"));
+  emit("qr", qr("latest"));
+  await settle();
+  expect(lifecycle.status().qr).toBeNull();
+  emptied();
+  await settle();
+  expect(lifecycle.status().qr).toEqual(qr("latest"));
+  emit("qr", qr("next"));
+  expect(lifecycle.status().qr).toEqual(qr("next"));
+  expect(emptyInbox).toHaveBeenCalledTimes(1);
+});
+
+test("a failed emptying keeps the QR hidden and the next QR tries again", async () => {
+  const emptyInbox = jest.fn(async () => ok(undefined)).mockResolvedValueOnce(failedEmptying as never);
+  const { lifecycle, emit, settle } = setup({ active: unchecked, emptyInbox });
+  await lifecycle.start();
+  emit("qr", qr("first"));
+  await settle();
+  expect(lifecycle.status()).toMatchObject({ qr: null, lastError: { code: "NATIVE_CALL_FAILED" } });
+  emit("qr", qr("second"));
+  await settle();
+  expect(lifecycle.status().qr).toEqual(qr("second"));
+});
+
+test("stopping while the inbox is emptied publishes no QR", async () => {
+  const { lifecycle, emit, settle } = setup({ active: unchecked, emptyInbox: async () => ok(undefined) });
+  await lifecycle.start();
+  emit("qr", qr("first"));
+  lifecycle.stop();
+  await settle();
+  expect(lifecycle.status().qr).toBeNull();
+});
+
+test("a checked link shows its QR at once and never empties the inbox", async () => {
+  const emptyInbox = jest.fn(async () => ok(undefined));
+  const { lifecycle, emit } = setup({ emptyInbox });
+  await lifecycle.start();
+  emit("qr", qr("first"));
+  expect(lifecycle.status().qr).toEqual(qr("first"));
+  expect(emptyInbox).not.toHaveBeenCalled();
 });

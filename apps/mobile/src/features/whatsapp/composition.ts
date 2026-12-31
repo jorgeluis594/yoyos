@@ -1,6 +1,6 @@
 import type { Result } from "@shared/result";
 import type { Clock, GatewayConfigurationError, OrderLinkGateway, Session, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
-import { linkAccount, unlinkAccount } from "@mobile/features/whatsapp/application/link-account";
+import { emptyInbox, linkAccount, unlinkAccount } from "@mobile/features/whatsapp/application/link-account";
 import { createReceptionLifecycle } from "@mobile/features/whatsapp/application/reception-lifecycle";
 import { createMessageChanges, withChangeNotifications } from "@mobile/features/whatsapp/application/message-changes";
 import { createMessageSender } from "@mobile/features/whatsapp/application/send-message";
@@ -84,7 +84,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   const drain = () => drainInbox({ inbox: deps.gateway, links, store, resolveIdentities, now: deps.now, wakeSync: sync.wake });
   const connectionApi = createMessagingConnectionApi(deps.request);
   // The check and the reception need each other: the reception reports connections and the check logs out through it.
-  const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug, checkNumber: (connected) => { void numberCheck.run(connected); } });
+  const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug, emptyInbox: () => emptyInbox(deps.gateway), checkNumber: (connected) => { void numberCheck.run(connected); } });
   const numberCheck = createLinkedNumberCheck({
     links, api: connectionApi, session, officialAllowed: () => officialAllowed, logout: reception.logout, inbox: deps.gateway, drain,
     resumeDraining: reception.requestDrain, wakeSync: sync.wake, now: deps.now, debug: deps.debug,
