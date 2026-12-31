@@ -2,7 +2,7 @@
 
 Yoyos answers the buyer on WhatsApp by itself, up to the checkout link: it asks for the data an order is missing, or confirms the order with its total and link. Whatever is not building the order and selling goes to the seller. Reason: each wait for a busy seller is a moment in which the buyer goes to another store, and Yoyos already knows the question, the total and the link.
 
-**Nothing reaches a buyer today.** A reply is written and saved, and the single sending exit answers «not connected», because Meta's official WhatsApp connection is not in the product. For the same reason the setting cannot be switched on, so no message leaves a reply turn and no reply is written. The rules below describe the behavior with the setting on.
+**Nothing reaches a buyer today.** With the setting on, a reply would be written and saved, and the single sending exit answers «not connected», because Meta's official WhatsApp connection is not in the product. For the same reason the setting cannot be switched on, so no message leaves a reply turn and no reply is written. The rules below describe the behavior with the setting on.
 
 This is the exception to two general rules: that only the seller sends messages ([whatsapp](whatsapp.md#decisions)) and that the seller reviews the order before its link goes out ([order-review](order-review.md)). It applies only to a business with the feature and the setting on.
 
