@@ -167,7 +167,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   // «Datos actuales del cliente» and Editar cliente need the customer the order is tied to now.
   if (!currentCustomer.success) throw new Response(currentCustomer.error.message, { status: currentCustomer.error.code === "ORDER_NOT_FOUND" ? 404 : 503 });
   const place = await placeOf(order.id, access);
-  return { ...orderDetailLoaderSchema.parse({ order: toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: true, dispatch: true, inStore: false, place }), base: companyPath(pathname, access.company.country, "/orders"),
+  return { ...orderDetailLoaderSchema.parse({ order: toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: true, dispatch: true, inStore: false, additions: true, place }), base: companyPath(pathname, access.company.country, "/orders"),
     manualPaymentId: randomUUID(), receiptUrls }),
     revisions: orderRevisionsSchema.parse(orders.revisions(order)), lineCatalog,
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
@@ -275,7 +275,7 @@ async function saveChangesAction({ params, request, context }: ActionFunctionArg
     }
     // After the commit and outside the lock, so the stock warnings reflect the new stock; an unreadable stock never turns a saved order into an error.
     const lineCatalog = await lineCatalogOf(result.data.order, "save_result");
-    return { operation: "save_changes" as const, ...editOrderResultSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: true, dispatch: true, inStore: false, place: await placeOf(result.data.order.id, access) }), revisions: orders.revisions(result.data.order),
+    return { operation: "save_changes" as const, ...editOrderResultSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: true, dispatch: true, inStore: false, additions: true, place: await placeOf(result.data.order.id, access) }), revisions: orders.revisions(result.data.order),
       lineCatalog, applied: result.data.applied }) };
   } catch (cause) {
     log.error({ event: "order_edit_request_failed", operation: "edit_order", entryPoint: "web_action", orderId: id.data, userId: access.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to handle order edit request");
@@ -363,7 +363,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
     if (!isOrderId(orderId)) return { operation: "cancel", result: err({ code: "INVALID_INPUT", message: "Invalid order ID" }) } satisfies CancelOrderActionResult;
     try {
       const result = await orders.cancel(orderId, { companyId: access.company.id, userId: access.user.id });
-      return { operation: "cancel", result: result.success ? ok(cancelOrderResponseSchema.parse(toOrderAggregateJson(result.data, null, { discounts: true, dispatch: true, inStore: false, place: await placeOf(result.data.id, access) }))) : result } satisfies CancelOrderActionResult;
+      return { operation: "cancel", result: result.success ? ok(cancelOrderResponseSchema.parse(toOrderAggregateJson(result.data, null, { discounts: true, dispatch: true, inStore: false, additions: true, place: await placeOf(result.data.id, access) }))) : result } satisfies CancelOrderActionResult;
     } catch (cause) {
       log.error({ event: "order_cancellation_request_failed", orderId, err: cause }, "Unable to cancel order");
       return { operation: "cancel", result: err({ code: "INTERNAL_ERROR", message: "Cancellation could not be confirmed" }) } satisfies CancelOrderActionResult;
@@ -398,7 +398,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
         if (!result.success) return { url: null, success: false, error: paymentErrorCode(result.error.code) };
         const described = await orders.describeStockDue([result.data.order]);
         if (!described.success) return { url: null, success: false, error: paymentErrorCode(described.error.code) };
-        return { url: null, success: true, error: false, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, described.data.get(result.data.order.id) ?? null, { discounts: true, dispatch: true, inStore: false, place: await placeOf(result.data.order.id, access) })) };
+        return { url: null, success: true, error: false, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, described.data.get(result.data.order.id) ?? null, { discounts: true, dispatch: true, inStore: false, additions: true, place: await placeOf(result.data.order.id, access) })) };
       }
       const parsed = registerPaymentSchema.safeParse({ paymentId: paymentId.data, source: fields.get("source"),
         amount: { amount: Number(fields.get("amount")), currency: fields.get("currency") },
@@ -408,7 +408,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
       const result = await orders.registerPayment({ orderId: id.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
         amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial }, seller);
       if (!result.success) return { url: null, success: false, error: paymentErrorCode(result.error.code), ...(result.error.code === "PAYMENT_EXCEEDS_BALANCE" ? { balanceDue: result.error.balanceDue } : {}) };
-      return { url: null, success: true, error: false, recorded: true, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: true, dispatch: true, inStore: false, place: await placeOf(result.data.order.id, access) })) };
+      return { url: null, success: true, error: false, recorded: true, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: true, dispatch: true, inStore: false, additions: true, place: await placeOf(result.data.order.id, access) })) };
     } catch (cause) {
       log.error({ event: "order_payment_request_failed", operation, orderId: id.data, userId: access.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to handle payment decision");
       return { url: null, success: false, error: "INTERNAL_ERROR" };

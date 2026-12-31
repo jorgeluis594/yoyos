@@ -15,15 +15,19 @@ type PaymentFieldsProps = { value: PaymentDraft; onChange: (value: PaymentDraft)
   /** Why the typed amount cannot be sent, already worded: shown under the field. */
   error?: string | null;
   /** Show «Elige el medio de pago.» under «Medio de pago» while nothing is chosen. */
-  chooseHint?: boolean };
+  chooseHint?: boolean;
+  /** Said above the amount, which the field is described by. */
+  amountNote?: string };
 
-export function PaymentFields({ value, onChange, methods, showStockBox = true, autoFocusAmount = false, invalid = false, error = null, chooseHint = false }: PaymentFieldsProps) {
+export function PaymentFields({ value, onChange, methods, showStockBox = true, autoFocusAmount = false, invalid = false, error = null, chooseHint = false, amountNote }: PaymentFieldsProps) {
   const { t } = useTranslation();
   const id = useId();
   const needsChoice = chooseHint && methods.kind === "ready" && value.choice === null;
+  const amountDescription = [amountNote ? `${id}-amount-note` : null, error ? `${id}-amount-error` : null].filter(Boolean).join(" ") || undefined;
   return <>
+    {amountNote && <p id={`${id}-amount-note`} className="col-span-full text-sm text-muted-foreground">{amountNote}</p>}
     <Field className="min-w-0"><FieldLabel htmlFor={`${id}-amount`}>{t("orders.paymentAmount")}</FieldLabel><Input id={`${id}-amount`} name="amount" className="h-control" type="text" inputMode="decimal" autoComplete="off" value={value.amount} onChange={event => onChange({ ...value, amount: event.target.value.replace(/,/g, ".") })} autoFocus={autoFocusAmount}
-      aria-invalid={error !== null || invalid} aria-describedby={error ? `${id}-amount-error` : undefined} required />
+      aria-invalid={error !== null || invalid} aria-describedby={amountDescription} required />
       {error && <p id={`${id}-amount-error`} role="alert" className="text-sm text-destructive">{error}</p>}</Field>
     <Field className="min-w-0"><FieldLabel htmlFor={`${id}-method`}>{t("orders.paymentMethod")}</FieldLabel>
       <PaymentMethodSelect id={`${id}-method`} state={methods} value={value.choice} onChange={choice => onChange({ ...value, choice })} describedBy={needsChoice ? `${id}-method-hint` : undefined} />

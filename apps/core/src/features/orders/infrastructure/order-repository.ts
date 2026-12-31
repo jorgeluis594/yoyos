@@ -179,6 +179,29 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   return order;
 }
 
+/**
+ * Marks each receipt still to review that is older than products added from the chat, by a message or by a seller's choice: the balance is no longer
+ * what arrived with it. One query for all the orders read, and none when no receipt is waiting.
+ */
+async function markAdditionsAfterReport(orders: readonly OrderAggregate[], companyId: CompanyId): Promise<OrderAggregate[]> {
+  const waiting = orders.filter((order) => order.payments.some((payment) => payment.status === "reported")).map((order) => order.id);
+  if (!waiting.length) return [...orders];
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT p.id FROM "Payment" p
+    WHERE p."companyId" = ${companyId}::uuid AND p."orderId" = ANY(${waiting}::uuid[]) AND p.status = 'reported'
+      AND EXISTS (SELECT 1 FROM "OrderItemChange" c WHERE c."companyId" = p."companyId" AND c."orderId" = p."orderId" AND c."createdAt" > (p.data->>'reportedAt')::timestamptz
+        AND (c.kind = 'added' OR (c.kind = 'quantity_changed' AND (c.after->>'quantity')::numeric > (c.before->>'quantity')::numeric))
+        AND (c.verdict IS NULL OR c.verdict NOT IN ('undone', 'removed')))`;
+  if (!rows.length) return [...orders];
+  const marked = new Set(rows.map((row) => row.id));
+  return orders.map((order) => ({ ...order, payments: order.payments.map((payment) =>
+    payment.status === "reported" && marked.has(payment.id) ? { ...payment, data: { ...payment.data, productsAddedAfterReport: true as const } } : payment) }));
+}
+
+async function readAggregate(row: DbAggregate, companyId: CompanyId, operation: string): Promise<OrderAggregate> {
+  const [order] = await markAdditionsAfterReport([mapAggregate(row, operation)], companyId);
+  return order!;
+}
+
 type PendingOrderFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "ORDER_ALREADY_EXISTS"; message: string }>
   | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: string }>;
 type SellerUnavailable = Readonly<{ code: "SELLER_UNAVAILABLE"; message: string }>;
@@ -294,7 +317,7 @@ export async function findOrderAggregate(id: OrderId, companyId: CompanyId, oper
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const row = await prisma.order.findFirst({ where: { id, companyId }, include: aggregateInclude });
-    return ok(row ? mapAggregate(row, operation) : null);
+    return ok(row ? await readAggregate(row, companyId, operation) : null);
   } catch (cause) {
     if (cause instanceof InvalidStoredOrderError) {
       if (!(cause instanceof InvalidStoredDeliveryError)) log.error({ event: "order_checkout_data_invalid", errorCode: "INVALID_STORED_ORDER", err: cause }, "Invalid stored order");
@@ -311,7 +334,7 @@ export async function findOrderAggregatesByIds(ids: readonly OrderId[], companyI
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const rows = await prisma.order.findMany({ where: { companyId, id: { in: [...ids] }, NOT: { fromCatalog: true, checkoutConfirmedAt: null } }, include: aggregateInclude });
-    return ok(rows.map((row) => mapAggregate(row, "read_orders_by_ids")));
+    return ok(await markAdditionsAfterReport(rows.map((row) => mapAggregate(row, "read_orders_by_ids")), companyId));
   } catch (cause) {
     if (cause instanceof InvalidStoredOrderError) {
       if (!(cause instanceof InvalidStoredDeliveryError)) log.error({ event: "order_checkout_data_invalid", errorCode: "INVALID_STORED_ORDER", err: cause }, "Invalid stored order");
@@ -684,7 +707,7 @@ export async function findOrderAggregateByNumber(number: OrderNumber, companyId:
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const row = await prisma.order.findFirst({ where: { companyId, number: BigInt(number) }, include: aggregateInclude });
-    return ok(row ? mapAggregate(row, operation) : null);
+    return ok(row ? await readAggregate(row, companyId, operation) : null);
   } catch (cause) {
     if (cause instanceof InvalidStoredOrderError) {
       if (!(cause instanceof InvalidStoredDeliveryError)) log.error({ event: "order_checkout_data_invalid", errorCode: "INVALID_STORED_ORDER", err: cause }, "Invalid stored order");
