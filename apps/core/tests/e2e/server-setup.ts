@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import { fakeCredentials } from "@core/src/features/social-publications/infrastructure/tiktok/fake-tiktok-server";
+import { fakeMetaCredentials } from "@core/src/features/messaging-connection/infrastructure/meta/fake-meta-server";
 
 let server: ChildProcess;
 let worker: ChildProcess | undefined;
@@ -32,6 +33,8 @@ export async function setup() {
     ...process.env, PORT: port, FACTPRO_API_URL: factpro.url,
     // The fake TikTok lives in social-account-import.spec.ts (TIKTOK_API_URL, TIKTOK_AUTH_URL and TIKTOK_REDIRECT_URI come from run-tests.sh); run-tests.sh does not export the client credentials, so connecting is configured here only.
     TIKTOK_CLIENT_KEY: fakeCredentials.clientKey, TIKTOK_CLIENT_SECRET: fakeCredentials.clientSecret,
+    // The fake Meta server lives in messaging-connection.spec.ts (META_API_URL comes from run-tests.sh), which also replaces Meta's script in the browser.
+    META_APP_ID: fakeMetaCredentials.appId, META_APP_SECRET: fakeMetaCredentials.appSecret, META_SIGNUP_CONFIGURATION_ID: fakeMetaCredentials.configurationId,
     // The reload after the import must not see the «no publications» body that the return's load cached.
     PUBLICATION_WEEKS_CACHE_SECONDS: "0",
     WALLET_PAYMENT_SENDER_KEY: senderKey,
