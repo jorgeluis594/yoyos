@@ -48,9 +48,11 @@ const sell = (shop: SalesStore, at: Date) => shop.sell({ number: orderNumber++, 
 
 /** Stores at the reception time the test states: core takes it from its clock, under the contact lock. */
 async function storeAt(input: NewMobileMessage & Readonly<{ receivedAt?: Date }>) {
-  vi.useFakeTimers({ toFake: ["Date"], now: input.receivedAt });
+  // The file already fakes the date: only the time moves, and it goes back.
+  const previous = Date.now();
+  vi.setSystemTime(input.receivedAt!);
   try { return await storeOnce(input); }
-  finally { vi.useRealTimers(); }
+  finally { vi.setSystemTime(previous); }
 }
 const message = (companyId: string, contact: string, key: string, sentAt: Date | null, receivedAt: Date, direction: "incoming" | "outgoing" = "incoming") => ({
   id: randomUUID(), companyId, uploadedByUserId: "uploader", registeredBySessionId: "session", externalId: `wa-message:v1:${Buffer.from(JSON.stringify(["999@lid", `${contact}@lid`, key])).toString("base64url")}`, accountId: "999@lid", remoteChatId: `${contact}@lid`,
