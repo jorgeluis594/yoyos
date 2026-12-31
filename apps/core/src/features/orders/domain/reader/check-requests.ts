@@ -289,7 +289,7 @@ function refusedOnPhoto(directive: Extract<PhotoDirective, { kind: "no_value" }>
   const identification = identificationOf(product);
   const signals = signalsOf(entry, "photo_same_message");
   const stated = entry.request.price ? statedOf(entry.request.price) : null;
-  const known = resolveVariant(product, {}, [...qrChoices(product).filter(({ name }) => !refused.includes(name)), ...directive.known]).known;
+  const known = resolveVariant(product, {}, [...shownVariantChoices(product).filter(({ name }) => !refused.includes(name)), ...directive.known]).known;
   const question: SuggestedQuestion = { language: snapshot.language, kind: "variant_unavailable", product: product.name, asked: directive.asked, attribute: offered.attribute, values: questionValues(offered.values) };
   const urgent: Urgent = { problem: "variant_not_available", question };
   const fresh: ResolvedChatAction = { kind: "draft_pending", draft: { subject: { kind: "variant", productId: product.productId }, known, quantity,
@@ -674,7 +674,7 @@ function coversShown(request: ExtractedRequest, snapshot: CheckSnapshot, resolut
   }
 }
 
-/** The photo is the request: the products a product photo shows, added with their QR values, for a message whose requests leave them out. */
+/** The photo is the request: the products a product photo shows, added with the values of the variant the photo shows, for a message whose requests leave them out. */
 export function checkShownPhoto(snapshot: CheckSnapshot, read: readonly VerifiedRequest[], stageResolutions: readonly ProductResolution[]): readonly CheckedAction[] {
   if (snapshot.messageKind !== "photo_product") return [];
   const { requests, resolutions } = referencesOf(read, stageResolutions, snapshot);
@@ -762,7 +762,7 @@ type FoundItem =
 
 const itemOfRef = (ref: string, snapshot: CheckSnapshot): CheckItem | undefined => snapshot.items.find((item) => item.ref === ref);
 
-/** The variant a photo says it shows: the one of its QR, or the only one its product has. Null when the photo cannot tell, and for any other product. */
+/** The variant a photo says it shows: the one the photo shows, or the only one its product has. Null when the photo cannot tell, and for any other product. */
 function photoVariantOf(productId: ProductId, snapshot: CheckSnapshot): VariantId | null {
   const product = snapshot.products.find((candidate) => candidate.productId === productId);
   if (!product?.shown) return null;
@@ -1078,7 +1078,7 @@ const quantityOf = (request: ExtractedRequest): number | null => {
   return value === undefined ? 1 : whole(value, 1) ? value : null;
 };
 
-const qrChoices = (product: CheckProduct): readonly AttributeChoice[] => {
+const shownVariantChoices = (product: CheckProduct): readonly AttributeChoice[] => {
   const variant = product.shownVariantId ? product.variants.find((candidate) => candidate.variantId === product.shownVariantId) : undefined;
   return Object.entries(variant?.variantAttributes ?? {}).map(([name, value]) => ({ name, value }));
 };
@@ -1212,13 +1212,13 @@ function checkShown(said: Said, env: Env, quantity: number): readonly CheckedAct
   return shown.flatMap((product) => {
     const choices = choicesFor(said.request, product, env);
     // A photo of several candidates of a refused choice chooses nothing: the seller is told once.
-    const matched = matchPendings(product, [...qrChoices(product), ...choices], env.snapshot);
+    const matched = matchPendings(product, [...shownVariantChoices(product), ...choices], env.snapshot);
     if (matched.kind === "one" && photoOfRefused(matched.pending, product, [...shownProductIds(env.snapshot)], []) === "several") {
       if (held.has(matched.pending.id)) return [];
       held.add(matched.pending.id);
       return [problem(said, { kind: "variant_only" }, "variant_only", null)];
     }
-    return withProduct(said, env, product, choices, quantity, signals, added, qrChoices(product));
+    return withProduct(said, env, product, choices, quantity, signals, added, shownVariantChoices(product));
   });
 }
 

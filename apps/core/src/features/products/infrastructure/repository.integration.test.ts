@@ -82,9 +82,8 @@ test("product persistence is atomic, isolated, and constrained", async () => {
       await expect(prisma.productVariant.create({ data: { ...directVariant(), sku: "X".repeat(101) } })).rejects.toThrow(/too long for the column/);
       await expect(prisma.product.create({ data: { id: randomUUID(), name: "X".repeat(201), currency: "PEN", qrCode: randomUUID(), status: "active", createdAt: new Date(), updatedAt: new Date() } })).rejects.toThrow(/too long for the column/);
       const rollbackId = randomUUID() as ProductId;
-      const repeatedQr = randomUUID();
       // The variant reuses the id of a stored one: the product row is written first, then the variant insert fails and rolls it back.
-      const suppliedIds = [rollbackId, result.data!.product.variants[0].id, repeatedQr, randomUUID()];
+      const suppliedIds = [rollbackId, result.data!.product.variants[0].id];
       await expect(create(companyA, base(), { newId: () => suppliedIds.shift()! as ReturnType<typeof randomUUID> })).resolves.toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
       expect(await prisma.product.findFirst({ where: { id: rollbackId } })).toBeNull();
       const loadedFirst = await productRepository.get(first.data);
@@ -135,55 +134,3 @@ test("product persistence is atomic, isolated, and constrained", async () => {
     await admin.$disconnect();
   }
 });
-
-async function withSeededVariants(run: (ctx: { mine: { id: string; qrCode: string }; foreign: { id: string; qrCode: string }; companyA: string; find: (codes: string[]) => Promise<unknown>; withTenantIsolation: <T>(id: string, fn: () => Promise<T>) => Promise<T> }) => Promise<void>) {
-  expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  const { prisma, withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
-  const { findSellableVariantsByQrCodes } = await import("@core/src/features/products/infrastructure/order-stock");
-  const companyA = randomUUID();
-  const companyB = randomUUID();
-  const seed = (attributes: Record<string, string>) => {
-    const productId = randomUUID();
-    const variant = { id: randomUUID(), qrCode: randomUUID() };
-    return { ...variant, productId, create: async () => {
-      await seedProduct({ id: productId, name: "Camisa", variants: [{ ...variant, attributes, sku: "CAM-1", salePrice: 19.99 }] });
-    } };
-  };
-  const mine = seed({ color: "azul" });
-  const foreign = seed({});
-  try {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompanyWithSeller({ data: { id, name: id, country: "PE" } }));
-    await withTenantIsolation(companyA, mine.create);
-    await withTenantIsolation(companyB, foreign.create);
-    await run({ mine, foreign, companyA, find: (codes) => findSellableVariantsByQrCodes(codes), withTenantIsolation });
-  } finally {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
-      await deleteSeededProducts();
-      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
-      await deleteTestSeller();
-      await prisma.company.deleteMany({ where: { id } });
-    });
-  }
-}
-
-test("findSellableVariantsByQrCodes returns active variants with price, currency and qrCode", () => withSeededVariants(async ({ mine, companyA, find, withTenantIsolation }) => {
-  await withTenantIsolation(companyA, async () => {
-    expect(await find([mine.qrCode, randomUUID()])).toEqual({ success: true, data: [
-      { variantId: mine.id, productId: expect.any(String), qrCode: mine.qrCode, productName: "Camisa", variantAttributes: { color: "azul" }, sku: "CAM-1", unitPrice: { amount: 19.99, currency: "PEN" } },
-    ] });
-  });
-}));
-
-test("findSellableVariantsByQrCodes does not see variants of another company", () => withSeededVariants(async ({ foreign, companyA, find, withTenantIsolation }) => {
-  await withTenantIsolation(companyA, async () => {
-    expect(await find([foreign.qrCode])).toEqual({ success: true, data: [] });
-  });
-}));
-
-test("findSellableVariantsByQrCodes does not return a deactivated variant", () => withSeededVariants(async ({ mine, companyA, find, withTenantIsolation }) => {
-  await withTenantIsolation(companyA, async () => {
-    const inactive = { id: randomUUID(), qrCode: randomUUID() };
-    await seedProduct({ variants: [{ ...inactive, attributes: { Color: "Rojo" }, status: "inactive" }, { attributes: { Color: "Azul" } }] });
-    expect(await find([mine.qrCode, inactive.qrCode])).toMatchObject({ success: true, data: [{ variantId: mine.id }] });
-  });
-}));

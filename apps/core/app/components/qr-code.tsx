@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import QRCode from "qrcode";
 
-/** The QR as an SVG, drawn from its modules with the 4-module quiet zone of the mobile label. */
+/** The QR of the WhatsApp link as an SVG, drawn from its modules with a 4-module quiet zone. */
 export function QrCode({ value, label, className }: Readonly<{ value: string; label: string; className?: string }>) {
   const { size, path } = useMemo(() => {
     const { modules } = QRCode.create(value, { errorCorrectionLevel: "M" });

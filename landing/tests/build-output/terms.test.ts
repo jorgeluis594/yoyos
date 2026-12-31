@@ -55,7 +55,7 @@ describe("terms of use", () => {
       expect(text).toContain(legalOwner.name);
       expect(text).toContain(legalOwner.address);
       expect(text).not.toMatch(/RUC|Razón social/);
-      expect(text).toContain("Última actualización: 28 de diciembre de 2026");
+      expect(text).toContain("Última actualización: 30 de diciembre de 2026");
       expect(text).not.toMatch(/\[[^\]]*\]/);
     }
   });

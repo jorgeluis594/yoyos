@@ -18,12 +18,9 @@ import type { TagVocabulary } from "@core/src/features/products/application/find
 import type { ReadQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import type { EmbedImage } from "@core/src/features/products/application/index-product-photos";
 import {
-  selectProductCode,
-  type CatalogItem, type ChooserUsage, type EmbeddingModel, type EmbeddingVector, type ImageBytes, type MatchConfidence, type VariantQrCode, type VisualCandidate,
+  showsOnlyOtherQrCodes,
+  type ChooserUsage, type EmbeddingModel, type EmbeddingVector, type ImageBytes, type MatchConfidence, type VisualCandidate,
 } from "@core/src/features/products/domain/image-identification";
-
-/** A sellable variant read from its QR code, with the product it belongs to. */
-export type IdentifiedItem = CatalogItem & Readonly<{ productId: ProductId }>;
 
 /** What the cascade is asked about one image. The caption says where to look, the recent products and the vocabulary help it find the product. */
 export type IdentifyInput = Readonly<{
@@ -47,13 +44,12 @@ export type ImageIdentification = IdentificationAnswer & Readonly<{ search: Phot
   paymentScreenshot?: PaymentScreenshot }>;
 
 type IdentificationAnswer =
-  | Readonly<{ kind: "found"; method: "qr"; items: readonly IdentifiedItem[]; unknownCodes: readonly VariantQrCode[] }>
   // `usage` is what the chooser's model call used; absent when the provider reports none. It is also reported on a miss or a non-product once the chooser ran.
   | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence; candidates: number; usage?: ChooserUsage; reading?: ScreenshotReading } & VisualDistances>
   // The screenshot pipeline's doubt: two to four products the final choice could not tell apart.
   | Readonly<{ kind: "between"; productIds: readonly [ProductId, ProductId, ...ProductId[]]; reading?: ScreenshotReading }>
   | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>
-  // Non-product QR codes only, or a photo that does not show a product: no purchase intent.
+  // QR codes of another matter only, or a photo that does not show a product: no purchase intent.
   | Readonly<{ kind: "not_product"; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>;
 
 // Cosine distances only for logs: measure hits vs non-product images before choosing a threshold.
@@ -61,7 +57,6 @@ export type VisualDistances = Readonly<{ topDistance: number; chosenDistance?: n
 
 export type IdentificationMissReason =
   | "unreadable_image"          // QR step could not decode the image; visual is not attempted
-  | "unknown_qr_codes"          // product QR present but no sellable variant (other company, deleted)
   | "visual_search_disabled"
   | "no_indexed_products"
   | "no_visual_match"           // model answered none
@@ -126,7 +121,6 @@ export type VisualSearch = Readonly<{
 
 export type IdentifyProductsDependencies = Readonly<{
   readQrCodes: ReadQrCodes;
-  findVariantsByCodes: (codes: readonly VariantQrCode[]) => Promise<Result<readonly (IdentifiedItem & { qrCode: VariantQrCode })[], PersistenceError>>;
   visual: VisualSearch | null; // null = not configured
 }>;
 
@@ -134,24 +128,15 @@ type Identified = Result<ImageIdentification, IdentifyProductsError>;
 const notFound = (reason: IdentificationMissReason, extra: Readonly<{ reading?: ScreenshotReading; usage?: ChooserUsage }> = {}, search: PhotoSearch = emptyPhotoSearch("not_found")): Identified =>
   ok({ kind: "not_found", reason, ...extra, search });
 
-/** Cascade: printed QR first; the screenshot pipeline only when the image carries no QR code at all. */
+/** Cascade: the QR codes only rule out photos of something else; every other photo goes to the screenshot pipeline. */
 export async function identifyProductsInImage(input: IdentifyInput, deps: IdentifyProductsDependencies, signal?: AbortSignal): Promise<Identified> {
-  const { image } = input;
-  const decoded = await deps.readQrCodes(image);
+  const decoded = await deps.readQrCodes(input.image);
   // Una imagen ilegible se omite: reintentar no cambia el resultado.
   if (!decoded.success) return decoded.error.code === "QR_READER_UNAVAILABLE" ? err({ code: decoded.error.code, message: decoded.error.message }) : notFound("unreadable_image");
-  const selection = selectProductCode(decoded.data);
-  if (selection.kind === "skip" && selection.reason === "unrecognized_qr_code") return ok({ kind: "not_product", search: emptyPhotoSearch("not_product") }); // wallet QR codes, URLs; visual is not attempted
-  if (selection.kind === "skip") return deps.visual ? readScreenshot(input, deps.visual, signal) : notFound("visual_search_disabled");
-  const variants = await deps.findVariantsByCodes(selection.codes);
-  if (!variants.success) return variants;
-  if (!variants.data.length) return notFound("unknown_qr_codes");
-  const known = new Set<string>(variants.data.map((variant) => variant.qrCode));
-  return ok({ kind: "found", method: "qr", items: variants.data, unknownCodes: selection.codes.filter((code) => !known.has(code)), search: qrSearch(variants.data) });
+  // Wallet QR codes, URLs: the visual search is not attempted.
+  if (showsOnlyOtherQrCodes(decoded.data)) return ok({ kind: "not_product", search: emptyPhotoSearch("not_product") });
+  return deps.visual ? readScreenshot(input, deps.visual, signal) : notFound("visual_search_disabled");
 }
-
-const qrSearch = (items: readonly IdentifiedItem[]): PhotoSearch => ({ ...emptyPhotoSearch("found"),
-  products: [...new Set(items.map(({ productId }) => productId))].slice(0, MAX_SEARCH_PRODUCTS).map((productId) => ({ productId, role: "shown" as const, confidence: null, shows: [] })) });
 
 const sumUsage = (calls: readonly ModelCallSummary[]): ChooserUsage | undefined => {
   const used = calls.flatMap(({ usage }) => usage ? [usage] : []);
@@ -173,7 +158,7 @@ type ScreenshotRun = { calls: ModelCallSummary[]; gated: boolean; unverifiedValu
 
 function logScreenshotRead(companyId: string, identified: ImageIdentification, { calls, unverifiedValues }: ScreenshotRun, durationMs: number) {
   const { search } = identified;
-  const reading = identified.kind === "found" && identified.method === "qr" ? null : identified.reading ?? null;
+  const reading = identified.reading ?? null;
   const costs = calls.map(({ costUsd }) => costUsd);
   const sources = (source: CandidateSource) => reading?.candidates.filter((candidate) => candidate.sources.includes(source)).length ?? 0;
   log.info({ event: "product_visual_match_completed", companyId, result: identified.kind, reason: identified.kind === "not_found" ? identified.reason : undefined,

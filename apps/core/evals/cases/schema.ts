@@ -82,11 +82,10 @@ const mentionedPrice = z.strictObject({ amount: z.number().positive(), units: z.
 export const finalLine = orderLine.extend({ mentionedPrice: mentionedPrice.nullable().default(null) });
 export type FinalLine = z.output<typeof finalLine>;
 
-/** A photo the interpretation pass identifies by hand (`shows`), so only the reader runs; `label` is a printed QR label. */
-const shownPhoto = z.strictObject({ shows: productKey, label: attributes.optional() })
-  .refine(({ shows }) => shows !== "not_found" && shows !== "not_product", "A photo that matched nothing or is not a product takes no label");
+/** A photo the interpretation pass identifies by hand (`shows`), so only the reader runs. */
+const shownPhoto = z.strictObject({ shows: productKey });
 const notProductPhoto = z.strictObject({ shows: z.literal("not_product") });
-/** A photo the identification matched to nothing (a product the catalog does not have, or no match): the reader is told the photo was not found. No label. */
+/** A photo the identification matched to nothing (a product the catalog does not have, or no match): the reader is told the photo was not found. */
 const notFoundPhoto = z.strictObject({ shows: z.literal("not_found") });
 /** A photo file the end-to-end pass reads with the real identification cascade; relative to the photo folder (images/README.md) or to `apps/core`. */
 const photoFile = z.strictObject({ file: z.string() });
@@ -153,8 +152,7 @@ const messageCase = z.strictObject({
 });
 
 export const imageExpectation = z.discriminatedUnion("kind", [
-  /** `color`: the color of the variant a QR label must yield. */
-  z.strictObject({ kind: z.literal("found"), product: productKey, color: z.string().optional() }),
+  z.strictObject({ kind: z.literal("found"), product: productKey }),
   z.strictObject({ kind: z.literal("not_product") }),
   z.strictObject({ kind: z.literal("not_found") }),
   /** A doubt between two to four products: the seller picks. */

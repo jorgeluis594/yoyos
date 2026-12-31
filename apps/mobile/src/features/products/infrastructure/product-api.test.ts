@@ -11,11 +11,10 @@ const detail = { product: {
     variants: [{ id: variantId, combination: [], sku: "CAM-S", salePrice: { amount: 20, currency: "PEN" }, purchasePrice: null, volumePrices: [], qrCode: variantQr, status: "active", stock: 1, hasOrders: false, photoId: null }],
 } };
 
-test("keeps the variant QR from the validated product detail", async () => {
-  const api = createProductApi(async () => ok(detail), () => 0);
-  const result = await api.get(productId);
-  expect(result.success).toBe(true);
-  if (result.success) expect(result.data.variants[0].qrCode).toBe(variantQr);
+test("a product loads when core sends no QR values", async () => {
+  const { qrCode: _productQr, variants: [{ qrCode: _variantQr, ...variant }], ...product } = detail.product;
+  const result = await createProductApi(async () => ok({ product: { ...product, variants: [variant] } }), () => 0).get(productId);
+  expect(result).toMatchObject({ success: true, data: { id: productId, variants: [{ id: variantId, sku: "CAM-S" }] } });
 });
 
 test("shares one concurrent detail read within a session, then fetches fresh data", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { chatMessageOutcomesSchema } from "@core/src/features/orders/domain/chat-message-outcome";
+import { tracePhotoSchema } from "@core/src/features/orders/domain/reader/trace";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -12,6 +13,13 @@ describe("chatMessageOutcomesSchema", () => {
       { kind: "failed", errorCode: "RETRIES_EXHAUSTED" },
     ];
     expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);
+  });
+
+  test("outcomes and traces stored with a QR identification still parse", () => {
+    const outcomes = [{ kind: "added", variantId: id(1), quantity: 1, identification: { method: "qr", productId: id(2), confidence: null } }];
+    expect(chatMessageOutcomesSchema.parse(outcomes)).toEqual(outcomes);
+    const photo = { method: "qr", result: "matched", productId: id(2), confidence: null, usage: null, costUsd: null, durationMs: 12 };
+    expect(tracePhotoSchema.parse(photo)).toEqual(photo);
   });
 
   test("rejects an empty list, unknown kinds, extra fields and invalid ids", () => {

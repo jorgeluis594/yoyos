@@ -81,7 +81,7 @@ inStoreSaleRoutes.get("/codes", requireApiPermission("orders.sell"), async (requ
   if (!code.success) return invalid(response);
   const place = await placeOf(request, response);
   if (!place) return;
-  const found = await readCodeMatch(products.findVariantByScannedCode, place.scope, code.data);
+  const found = await readCodeMatch(products.findVariantByCode, place.scope, code.data);
   return found.success ? sendParsed(response, "in_store_codes", () => found.data) : readFailure(response, found.error);
 });
 

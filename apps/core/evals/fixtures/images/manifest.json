@@ -720,7 +720,7 @@
     "productKey": "gorra-trucker",
     "color": "Rojo",
     "scenario": "printed_qr_label",
-    "expected": "label",
+    "expected": "match",
     "generator": "gpt-image-2 + zxing-wasm + sharp",
     "prompt": "Printed tag with verified QR encoding e1e84561-a7d6-5472-a845-e694175f89ae",
     "derivedFrom": "_source/label-gorra-base.jpg"
@@ -731,7 +731,7 @@
     "productKey": "polo-basico",
     "color": "Negro",
     "scenario": "printed_qr_label",
-    "expected": "label",
+    "expected": "match",
     "generator": "gpt-image-2 + zxing-wasm + sharp",
     "prompt": "Printed tag with verified QR encoding 15a8b858-e358-5e86-a89a-9b4ba1ee58fb",
     "derivedFrom": "_source/label-polo-base.jpg"

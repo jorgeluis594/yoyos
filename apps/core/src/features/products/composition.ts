@@ -19,11 +19,11 @@ import { createLocalImageEmbedder, DEFAULT_LOCAL_IMAGE_MODEL } from "@core/src/f
 import type { ListImageDependencies, ListImageFailure } from "@core/src/features/products/application/list";
 import { z } from "zod";
 import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
-import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import type { MatchConfidence } from "@core/src/features/products/domain/image-identification";
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { readStockByWarehouse, readVariantHoldings } from "@core/src/features/products/infrastructure/stock-by-warehouse-read";
 import { readSaleCatalog, readSaleCategories } from "@core/src/features/products/infrastructure/sale-catalog";
-import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantByScannedCode, findVariantPricing, searchPickerCatalog, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
+import { findOfferedVariants, findVariantByCode, findVariantPricing, searchPickerCatalog, type PickerCatalogQuery } from "@core/src/features/products/infrastructure/order-stock";
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { brightenDimPhoto } from "@core/src/features/products/infrastructure/product-matching/dim-photo";
@@ -224,10 +224,6 @@ const readinessDependencies = { visualModel: visualSearchSetup.visual?.model ?? 
 
 const identificationDependencies = {
   readQrCodes,
-  findVariantsByCodes: async (codes: readonly VariantQrCode[]) => {
-    const found = await findSellableVariantsByQrCodes(codes);
-    return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found;
-  },
   visual: visualSearchSetup.visual,
 };
 
@@ -314,7 +310,6 @@ export const products = {
   listSaleCategories: async () => map(await readSaleCategories(), (categories) => [...categories].sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" }))),
   /** The variant of a scanned code; `null` when no variant has it. */
   findVariantByCode,
-  findVariantByScannedCode,
   readStockByWarehouse,
   readVariantHoldings,
   listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0], scope: StockScope) =>

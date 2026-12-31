@@ -148,19 +148,15 @@ export function repeatedNoticeProducts(steps: readonly StepNotice[]): readonly s
   return [...repeated];
 }
 
-/** A found photo lists its products and, for a QR label, the color of each variant read (null for a visual match). */
-export type ImageActual = Readonly<{ kind: "found"; products: readonly (ProductKey | null)[]; colors: readonly (string | null)[] } | { kind: "not_product" }
+/** A found photo lists its products. */
+export type ImageActual = Readonly<{ kind: "found"; products: readonly (ProductKey | null)[] } | { kind: "not_product" }
   | { kind: "not_found"; reason: string } | { kind: "between" } | { kind: "error"; code: string }>;
 
-/** `identification` is the product; `color` is scored only when the expectation states it (a QR label of a known color). */
+/** `identification` is the product. */
 export function scoreImage(actual: ImageActual, expectations: readonly ImageExpectation[]): Scored {
   return best(expectations, (expectation) => {
-    const color = expectation.kind === "found" && expectation.color !== undefined ? false : null;
-    if (expectation.kind !== actual.kind) return { identification: false, color };
-    if (expectation.kind === "found" && actual.kind === "found") {
-      return { identification: actual.products.length === 1 && actual.products[0] === expectation.product,
-        color: expectation.color === undefined ? null : actual.colors.length === 1 && actual.colors[0] === expectation.color };
-    }
-    return { identification: true, color: null };
+    if (expectation.kind !== actual.kind) return { identification: false };
+    if (expectation.kind === "found" && actual.kind === "found") return { identification: actual.products.length === 1 && actual.products[0] === expectation.product };
+    return { identification: true };
   });
 }

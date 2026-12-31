@@ -13,6 +13,7 @@ export type TraceCandidateReason = Readonly<{ productId: ProductId; nameScore: n
 /** `candidateReasons` is filled on the resolution stage record only; empty on the other stages and for candidates that came from the photo, the items or the pendings. */
 export type StageInputSummary = Readonly<{ refs: readonly string[]; productIds: readonly ProductId[]; productNames: readonly string[]; candidateIds: readonly ProductId[];
   candidateReasons?: readonly TraceCandidateReason[] }>;
+/** `method: "qr"` is only in stored history: nothing writes it any more. */
 export type TracePhoto = Readonly<{ method: "qr" | "visual" | "none"; result: "matched" | "several" | "not_found" | "not_product" | "failed"; productId: ProductId | null;
   confidence: number | null; usage: ModelUsage | null; costUsd: number | null; durationMs: number }>;
 /** `output` is the masked stored form of the stage answer, never the raw reading. */

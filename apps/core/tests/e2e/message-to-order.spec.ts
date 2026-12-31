@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { readFileSync } from "node:fs";
-import { afterAll, afterEach, beforeAll } from "vitest";
+import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { ok } from "@shared/functional";
 import { listOrderAggregatesResponseSchema } from "@shared/contracts/orders";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -19,10 +20,11 @@ process.env.R2_SECRET_ACCESS_KEY ??= "test";
 process.env.R2_PUBLIC_BASE_URL ??= `http://127.0.0.1:${e2ePort}/test-images`;
 
 const fixtures = new URL("../../src/shared/images/infrastructure/qr-fixtures/", import.meta.url);
-const label = (name: string) => readFileSync(new URL(name, fixtures));
-// UUIDs encoded by label.jpg and label-second.jpg (see generate-fixtures.mjs).
-const firstQr = "3f2b8c1e-5a47-4d0e-9b6a-1c7d2e8f4a90";
-const secondQr = "9d4e7a12-6b3c-4f85-a0d1-52e8c9b7f316";
+const photoFile = (name: string) => readFileSync(new URL(name, fixtures));
+// What each photo shows: the fixtures carry a QR (see generate-fixtures.mjs), which tells the photos apart for the fixed visual match.
+const firstPhotoCode = "3f2b8c1e-5a47-4d0e-9b6a-1c7d2e8f4a90";
+const secondPhotoCode = "9d4e7a12-6b3c-4f85-a0d1-52e8c9b7f316";
+const productByPhotoCode = new Map<string, string>();
 
 let storage: Server;
 
@@ -32,7 +34,16 @@ const globalEvents = globalThis as typeof globalThis & { __yoyosEvents?: typeof 
 
 beforeAll(async () => {
   storage = await startFakeS3(storagePort);
-  // Consume message_created in this process with the real bus, handler and QR reader; the server only publishes.
+  // Consume message_created in this process with the real bus and handler and a fixed visual match; the server only publishes.
+  const { products } = await import("@core/src/features/products/composition");
+  const { readQrCodes } = await import("@core/src/shared/images/infrastructure/qr-code-reader");
+  const { emptyPhotoSearch } = await import("@core/src/features/products/domain/photo-search");
+  vi.spyOn(products, "identifyProductsInImage").mockImplementation(async (input) => {
+    const decoded = await readQrCodes(input.image);
+    const productId = decoded.success ? productByPhotoCode.get(decoded.data[0]!) : undefined;
+    if (!productId) throw new Error("Unknown photo");
+    return ok({ kind: "found", method: "visual", productId: productId as never, confidence: 0.99 as never, candidates: 1, topDistance: 0, search: emptyPhotoSearch("found") });
+  });
   const { createEventBusRuntime } = await import("@core/src/composition/event-bus");
   runtime = createEventBusRuntime(true);
   globalEvents.__yoyosEvents = runtime;
@@ -47,7 +58,6 @@ afterAll(async () => {
   await new Promise<void>(resolve => storage?.close(() => resolve()));
   await systemPrisma.$disconnect();
 });
-// Variant QR codes are unique across companies and every test reuses the same labels, so each test cleans up after itself.
 afterEach(async () => {
   for (const { email, companyId } of accounts.splice(0)) {
     if (companyId) await withTenantIsolation(companyId, async () => {
@@ -78,10 +88,10 @@ async function sellerWithVariants(page: Page) {
   const companyId = account.companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Message orders", country: "PE" });
   const { productEditing } = await import("@core/tests/support/main-stock");
   await withTenantIsolation(companyId, async () => {
-    for (const [name, salePrice, qrCode] of [["Camisa lino", 10, firstQr], ["Pantalon lino", 25, secondQr]] as const) {
+    for (const [name, salePrice, photoCode] of [["Camisa lino", 10, firstPhotoCode], ["Pantalon lino", 25, secondPhotoCode]] as const) {
       const product = await productEditing.create({ name, currency: "PEN", options: [], variants: [{ values: [], salePrice, initialStock: 10 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Product setup failed");
-      await prisma.productVariant.updateMany({ where: { productId: product.data }, data: { qrCode } });
+      productByPhotoCode.set(photoCode, product.data);
     }
   });
   return companyId;
@@ -89,7 +99,7 @@ async function sellerWithVariants(page: Page) {
 
 // The mobile app uploads the photo first, then registers the message with its imageId.
 async function receivePhoto(page: Page, photo: string) {
-  const upload = await page.request.post("/api/images", { multipart: { file: { name: photo, mimeType: "image/jpeg", buffer: label(photo) } } });
+  const upload = await page.request.post("/api/images", { multipart: { file: { name: photo, mimeType: "image/jpeg", buffer: photoFile(photo) } } });
   expect(upload.status()).toBe(201);
   const { id: imageId } = await upload.json();
   const whatsappMessageId = crypto.randomUUID();
@@ -105,7 +115,7 @@ async function mobileHistory(page: Page) {
   return listOrderAggregatesResponseSchema.parse(await response.json()).items;
 }
 
-test("an incoming label photo from mobile creates a WhatsApp order with the variant, visible in the order list and detail", async ({ page }) => {
+test("a photo of a product creates a WhatsApp order, visible in the order list and detail", async ({ page }) => {
   await sellerWithVariants(page);
   await receivePhoto(page, "label.jpg");
   await expect.poll(async () => (await mobileHistory(page)).length, { timeout: 30000 }).toBe(1);
@@ -120,7 +130,7 @@ test("an incoming label photo from mobile creates a WhatsApp order with the vari
   await browserExpect(page.getByText(/S\/\s*10\.00/).first()).toBeVisible();
 }, 90000);
 
-test("a second label photo in the same chat adds its variant to the same order and updates the total", async ({ page }) => {
+test("a second product photo in the same chat adds its variant to the same order and updates the total", async ({ page }) => {
   await sellerWithVariants(page);
   await receivePhoto(page, "label.jpg");
   await expect.poll(async () => (await mobileHistory(page)).length, { timeout: 30000 }).toBe(1);

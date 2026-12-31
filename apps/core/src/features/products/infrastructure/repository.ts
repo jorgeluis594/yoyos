@@ -124,7 +124,7 @@ function mapProduct(row: DbProduct, variantRows: StoredVariant[], optionRows: Db
       ...(variant.sku === null ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice.toNumber(), currency },
       ...(variant.purchasePrice === null ? {} : { purchasePrice: { amount: variant.purchasePrice.toNumber(), currency } }),
-      photoId: variant.photoId as ImageId | null, qrCode: variant.qrCode, status: status.data,
+      photoId: variant.photoId as ImageId | null, status: status.data,
       stock: { variantId: variant.id as VariantId, quantity: Number(variant.units) },
     };
   });
@@ -137,7 +137,7 @@ function mapProduct(row: DbProduct, variantRows: StoredVariant[], optionRows: Db
     id: row.id as ProductId, name: row.name,
     ...(row.description === null ? {} : { description: row.description }),
     photoIds: photos.data,
-    currency, qrCode: row.qrCode, status: row.status as "active", hidden: row.hidden,
+    currency, status: row.status as "active", hidden: row.hidden,
     createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt), structureVersion: row.structureVersion, options,
     variants: variants as unknown as Product["variants"],
   };
@@ -195,7 +195,7 @@ export async function insertProduct(product: Product, actor: UserId, warehouseId
   try {
     await prisma.product.create({ data: {
       id: product.id, name: product.name, description: product.description, currency: product.currency,
-      qrCode: product.qrCode, status: product.status, hidden: product.hidden, createdAt: product.createdAt, updatedAt: product.updatedAt, structureVersion: product.structureVersion,
+      status: product.status, hidden: product.hidden, createdAt: product.createdAt, updatedAt: product.updatedAt, structureVersion: product.structureVersion,
     } });
     if (product.options.length) {
       await prisma.productOption.createMany({ data: product.options.map((option, position) => ({ id: option.id, productId: product.id, name: option.name, position })) });
@@ -206,7 +206,7 @@ export async function insertProduct(product: Product, actor: UserId, warehouseId
     await prisma.productVariant.createMany({ data: product.variants.map((variant) => ({
       id: variant.id, productId: variant.productId, combinationKey: combinationKey(variant.combination), sku: variant.sku,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
-      photoId: variant.photoId, qrCode: variant.qrCode, status: variant.status })) });
+      photoId: variant.photoId, status: variant.status })) });
     const stocked = await insertStockRows(warehouseId, product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: variant.stock.quantity })), actor);
     if (!stocked.success) return stocked;
     const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
@@ -356,7 +356,7 @@ export async function applyStructureChange(change: ProductStructureChange, actor
     if (change.insertVariants.length) {
       await prisma.productVariant.createMany({ data: change.insertVariants.map((variant) => ({
         id: variant.id, productId, combinationKey: variant.combinationKey, sku: variant.sku, salePrice: decimal(variant.salePrice),
-        purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), photoId: variant.photoId, qrCode: variant.qrCode, status: "active" })) });
+        purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), photoId: variant.photoId, status: "active" })) });
       const stocked = await insertStockRows(warehouseId, change.insertVariants.map((variant) => ({ variantId: variant.id, quantity: variant.initialStock })), actor);
       if (!stocked.success) return stocked;
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
