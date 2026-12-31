@@ -211,7 +211,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       if (!found.success || !found.data) return found as Result<null, Persistence>;
       const message = found.data;
       return ok({ ...message, companyId: message.companyId as string as CompanyId, chatId: message.chatId as ChatId,
-        contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
+        contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string | null as UserId | null, imageId: message.imageId as ImageId | null });
     },
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
     findVariantPricing,
@@ -616,7 +616,7 @@ async function readLegacy(input: MessageInput, wiring: Wiring, company: EvalComp
   const found = await inTenant(company, () => findOrderSourceMessage(messageId));
   if (!found.success || !found.data) throw new Error("The legacy baseline message is not available");
   const message = { ...found.data, companyId: found.data.companyId as string as CompanyId, chatId: found.data.chatId as ChatId, contactId: found.data.contactId as ContactId,
-    uploadedByUserId: found.data.uploadedByUserId as string as UserId, imageId: found.data.imageId as ImageId | null };
+    uploadedByUserId: found.data.uploadedByUserId as string | null as UserId | null, imageId: found.data.imageId as ImageId | null };
   const price = priceOf(wiring.legacyModel);
   const shadowReader = createLegacyShadowReader({ readChatMessage: wiring.legacyReader,
     findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,

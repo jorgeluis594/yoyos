@@ -1445,7 +1445,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
     if (!found.success || !found.data) return found as Result<null, Persistence>;
     const message = found.data;
     return ok({ ...message, companyId: message.companyId as string as CompanyId, chatId: message.chatId as ChatId,
-      contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
+      contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string | null as UserId | null, imageId: message.imageId as ImageId | null });
   },
   findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
   findVariantPricing,
