@@ -11,7 +11,7 @@ const metadata = { eventId: payload.messageId, occurredAt: "2026-10-23T12:00:00.
 const context = (attempt = 1, signal = new AbortController().signal) => ({ attempt, signal });
 
 const applied = (noticeDue: boolean): ApplyChatMessageOutcome => ({ kind: "applied", orderId: null, createdOrder: false,
-  outcomes: noticeDue ? [{ kind: "unnamed_add" }] : [{ kind: "no_intent" }], noticeDue, pendingsBefore: 1, pendingsAfter: 0, repricedLines: 0, photoCase: null,
+  outcomes: noticeDue ? [{ kind: "unnamed_add" }] : [{ kind: "no_intent" }], noticeDue, pendingsBefore: 1, pendingsAfter: 0, repricedLines: 0, photoCase: null, replyTurn: false, replyDue: false,
   trace: { answer: "no_intent", actionKinds: [], stageCalls: 1, decisionKinds: [], doubtfulCount: 0, urgentCount: 0, confirmingRun: false, contextMessages: 2, queuedMs: 40, decidedMs: 300, costUsd: 0.0004, photoMs: null, photoCostUsd: null,
     candidateMs: 12, candidateMatchCount: 3, candidatesTimedOut: false } });
 
@@ -43,12 +43,23 @@ describe("apply-chat-message handler", () => {
   });
 
   test("publishes the notice for an already processed message whose notice is due", async () => {
-    const h = harness({ apply: async () => ok({ kind: "already_processed", noticeDue: true }) });
+    const h = harness({ apply: async () => ok({ kind: "already_processed", noticeDue: true, replyDue: false }) });
     expect(await h.handle(payload, metadata, context())).toEqual(ok(undefined));
     expect(h.published).toHaveLength(1);
-    const none = harness({ apply: async () => ok({ kind: "already_processed", noticeDue: false }) });
+    const none = harness({ apply: async () => ok({ kind: "already_processed", noticeDue: false, replyDue: false }) });
     await none.handle(payload, metadata, context());
     expect(none.published).toHaveLength(0);
+  });
+
+  test("publishes the reply event instead of the notice when the reading left a turn, also for a message already processed", async () => {
+    const due: unknown[] = [];
+    const publishReplyDue = async (event: unknown) => { due.push(event); return ok(undefined); };
+    for (const outcome of [{ ...applied(false), replyTurn: true, replyDue: true } as ApplyChatMessageOutcome, { kind: "already_processed" as const, noticeDue: false, replyDue: true }]) {
+      const h = harness({ apply: async () => ok(outcome), publishReplyDue });
+      expect(await h.handle(payload, metadata, context())).toEqual(ok(undefined));
+      expect(h.published).toEqual([]);
+    }
+    expect(due).toEqual([{ companyId: payload.companyId, chatId: payload.chatId }, { companyId: payload.companyId, chatId: payload.chatId }]);
   });
 
   test("completes without a notice for a skipped message", async () => {
@@ -118,7 +129,7 @@ describe("apply-chat-message handler", () => {
     const [fields] = vi.mocked(log.info).mock.calls[0]!;
     expect(Object.keys(fields as object).sort()).toEqual(["actionKinds", "answer", "attempt", "candidateMatchCount", "candidateMs", "candidatesTimedOut", "chatId", "companyId", "confirmingRun", "contextMessages",
       "costUsd", "createdOrder", "decidedMs", "decisionKinds", "doubtfulCount", "durationMs", "event", "eventId", "messageId", "noticeDue", "orderId", "outcomeKinds", "pendingsAfter", "pendingsBefore", "photoCostUsd", "photoMs",
-      "queuedMs", "repricedLines", "stageCalls", "urgentCount"]);
+      "queuedMs", "replyTurn", "repricedLines", "stageCalls", "urgentCount"]);
     expect(fields).toMatchObject({ event: "orders_chat_message_applied", outcomeKinds: ["unnamed_add"], attempt: 3 });
   });
 

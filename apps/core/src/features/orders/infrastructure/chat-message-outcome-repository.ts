@@ -5,6 +5,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { chatMessageOutcomesSchema, type ChatMessageFailureCode, type ChatMessageOutcomes, type StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
+import { noticeDecisionSchema, type NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -12,18 +13,19 @@ type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string
 type MessageAlreadyProcessed = Readonly<{ code: "MESSAGE_ALREADY_PROCESSED"; message: string }>;
 
 /** `createdAt`: the message transaction passes its own time, so `ChatPendings.lastRequestAt` is never later than the outcome (the chat view reads equal as open). */
-export type ChatMessageOutcomeRecord = Readonly<{ messageId: ChatMessageId; outcomes: ChatMessageOutcomes; createdAt?: Date }>;
+export type ChatMessageOutcomeRecord = Readonly<{ messageId: ChatMessageId; outcomes: ChatMessageOutcomes; createdAt?: Date; noticeDecision?: NoticeDecision }>;
 
 export async function findOutcome(messageId: ChatMessageId): Promise<Result<StoredChatMessageOutcome | null, PersistenceError | InvalidStoredData>> {
   try {
-    const row = await prisma.chatMessageOutcome.findFirst({ where: { companyId: getCompanyId(), messageId }, select: { outcomes: true, noticeSentAt: true } });
+    const row = await prisma.chatMessageOutcome.findFirst({ where: { companyId: getCompanyId(), messageId }, select: { outcomes: true, noticeSentAt: true, noticeDecision: true } });
     if (!row) return ok(null);
     const parsed = chatMessageOutcomesSchema.safeParse(row.outcomes);
-    if (!parsed.success) {
+    const decision = row.noticeDecision === null ? null : noticeDecisionSchema.safeParse(row.noticeDecision);
+    if (!parsed.success || decision?.success === false) {
       log.error({ event: "invalid_stored_chat_message_outcome", messageId }, "invalid_stored_chat_message_outcome");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored chat message outcome" });
     }
-    return ok({ outcomes: parsed.data, noticeSentAt: row.noticeSentAt });
+    return ok({ outcomes: parsed.data, noticeSentAt: row.noticeSentAt, ...(decision ? { noticeDecision: decision.data } : {}) });
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_find_chat_message_outcome", messageId, err: cause }, "unable_to_find_chat_message_outcome");
@@ -36,9 +38,11 @@ export async function recordOutcome(record: ChatMessageOutcomeRecord): Promise<R
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   const parsed = chatMessageOutcomesSchema.safeParse(record.outcomes);
-  if (!parsed.success) return err({ code: "INVALID_STORED_DATA", message: "Invalid chat message outcomes" });
+  const decision = record.noticeDecision ? noticeDecisionSchema.safeParse(record.noticeDecision) : null;
+  if (!parsed.success || decision?.success === false) return err({ code: "INVALID_STORED_DATA", message: "Invalid chat message outcomes" });
   try {
-    await prisma.chatMessageOutcome.create({ data: { companyId, messageId: record.messageId, outcomes: parsed.data as unknown as Prisma.InputJsonArray, ...(record.createdAt ? { createdAt: record.createdAt } : {}) } });
+    await prisma.chatMessageOutcome.create({ data: { companyId, messageId: record.messageId, outcomes: parsed.data as unknown as Prisma.InputJsonArray,
+      ...(decision ? { noticeDecision: record.noticeDecision as unknown as Prisma.InputJsonObject } : {}), ...(record.createdAt ? { createdAt: record.createdAt } : {}) } });
     return ok(null);
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;

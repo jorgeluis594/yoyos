@@ -203,6 +203,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
   const readiness = company.scope === "private" ? { ...wiring.readiness, hasIndexedProducts: async () => ok(true) } : wiring.readiness;
   return {
     ...orderDiscountDependencies,
+    replies: null,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {

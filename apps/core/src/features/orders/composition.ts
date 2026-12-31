@@ -108,6 +108,7 @@ import { findPhotoSearches, insertPhotoSearch } from "@core/src/features/orders/
 import { findShopCurrency } from "@core/src/features/orders/infrastructure/shop-currency-lookup";
 import { readReadingBudgets, readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
+import type { PublishBuyerReplyDue, ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
 import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
 import { createChatMessageDeadLetterHandler, createChatMessageHandler, type ChatMessageHandlerDependencies } from "@core/src/features/orders/application/chat-message-handler";
 import { chatMessageDeadlineMs, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
@@ -1431,6 +1432,7 @@ function legacyShadowReader(): ApplyChatMessageDependencies["shadowReader"] {
 
 const chatMessageDependencies: ApplyChatMessageDependencies = {
   ...orderDiscountDependencies,
+  replies: null,
   findOutcome,
   findSourceMessage: async (id) => {
     const found = await findOrderSourceMessage(id);
@@ -1459,7 +1461,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   recordCaseResolution: recordResolvedProduct,
   savePhotoSearch: insertPhotoSearch,
   saveScreenshotCase: (input: SaveScreenshotCaseInput) => saveScreenshotCase(input, { taxonomyVersion: () => products.taxonomyVersion(), retentionDays: screenshotCaseSettings.retentionDays, insertScreenshotCase }),
-  loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
+  loadReadingContext: (message, target, pendings, photoMemory, reply) => loadReadingContext(message, target, pendings, photoMemory, reply),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),
   catalogSearchReadiness: () => products.catalogSearchReadiness(),
@@ -1496,14 +1498,14 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
 };
 
 type ReadingContextLoader = (message: ReadingMessage, target: Parameters<typeof loadReadingContextWith>[2], pendings: Parameters<typeof loadReadingContextWith>[3],
-  photoMemory: Parameters<typeof loadReadingContextWith>[4]) => ReturnType<typeof loadReadingContextWith>;
+  photoMemory: Parameters<typeof loadReadingContextWith>[4], reply?: Parameters<typeof loadReadingContextWith>[5]) => ReturnType<typeof loadReadingContextWith>;
 
 /** The loader of the reading input on a given clock (a test moves the clock; production uses the real one). */
-export const createReadingContextLoader = (clock: () => Date): ReadingContextLoader => (message, target, pendings, photoMemory) => loadReadingContextWith({ findRecentChatMessages, findMaskedTexts, findPhotoSearches, findOutcome, findShopCurrency, findProductsForReading: (ids) => products.findProductsForReading(ids),
-  findChatOrdersOpenedSince, clock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, budgets: readingBudgets }, message, target, pendings, photoMemory);
+export const createReadingContextLoader = (clock: () => Date): ReadingContextLoader => (message, target, pendings, photoMemory, reply) => loadReadingContextWith({ findRecentChatMessages, findMaskedTexts, findPhotoSearches, findOutcome, findShopCurrency, findProductsForReading: (ids) => products.findProductsForReading(ids),
+  findChatOrdersOpenedSince, clock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, budgets: readingBudgets }, message, target, pendings, photoMemory, reply);
 
 /** The input of the staged reader's three stages for a message: recent chat messages, masks, the latest photo outcome, order lines and pendings. */
-export const loadReadingContext: ReadingContextLoader = (message, target, pendings, photoMemory) => createReadingContextLoader(chatMessageDependencies.clock)(message, target, pendings, photoMemory);
+export const loadReadingContext: ReadingContextLoader = (message, target, pendings, photoMemory, reply) => createReadingContextLoader(chatMessageDependencies.clock)(message, target, pendings, photoMemory, reply);
 
 type Persistence = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -1526,8 +1528,12 @@ const chatMessageHandlerDependencies: ChatMessageHandlerDependencies = {
   retries: chatMessagePolicy.retries,
 };
 
-/** Handler of `message_created`. */
-export const applyChatMessageHandler = createChatMessageHandler(chatMessageHandlerDependencies);
+/** Handler of `message_created`, with the capabilities of automatic replies composed by the caller. */
+export const createApplyChatMessageHandler = ({ publishReplyDue, ...replies }: ReplyCapabilities & Readonly<{ publishReplyDue: PublishBuyerReplyDue }>) => createChatMessageHandler({
+  ...chatMessageHandlerDependencies, publishReplyDue,
+  // Spread per message: the lazy ports of the dependencies are built when the first message is read, as without replies.
+  apply: (input, signal) => applyChatMessage(input, { ...chatMessageDependencies, replies }, signal),
+});
 /** Handler of the dead-letter queue of `apply-chat-message`: releases the chat of a message that cannot be applied. */
 export const chatMessageDeadLetterHandler = createChatMessageDeadLetterHandler(chatMessageHandlerDependencies);
 

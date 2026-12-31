@@ -49,6 +49,11 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
+import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
+import { replyReadingCapabilities } from "@core/src/features/automatic-replies/composition";
+import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
+import type { ReplyCapabilities, ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { orderStateMachine, type DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 
@@ -105,6 +110,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
   return {
     ...orderDiscountDependencies,
     mainBranchId: async () => ok(companyId as string as BranchId),
+    replies: null,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
@@ -2366,4 +2372,180 @@ describe("a value refused by a text after a photo", () => {
       expect(await linesOf(f)).toEqual([]);
     } finally { await f.cleanup(); }
   });
+});
+
+// ---- automatic replies: what the reading leaves for a reply ----
+
+type Facts = Extract<NonNullable<IntentReading["reply"]>["facts"], object>;
+const plainFacts: Facts = { otherLanguage: false, alsoForSeller: false, complaint: false, waitsForSeller: false };
+/** The reader's answer with the block of the reply facts, which only the variant with facts gives. */
+const withFacts = (reader: Reader, over: Partial<NonNullable<IntentReading["reply"]>> = {}): Reader => (text, input) => {
+  const script = reader(text, input);
+  return { ...script, intent: { ...script.intent, reply: { facts: plainFacts, listChoice: null, ...over } } };
+};
+const repliesOn = (context: Partial<ReplyReadingContext> = {}): ReplyCapabilities => ({
+  openReplyReading: async () => ok({ lastList: null, sentReplies: [], ...context }),
+  recordTurn,
+});
+const repliesOff: ReplyCapabilities = { openReplyReading: async () => ok(null), recordTurn };
+const turnsOf = (f: Fixture) => inTenant(f, () => prisma.replyTurn.findMany({ where: { chatId: f.chatId }, orderBy: { createdAt: "asc" } }));
+const decisionsOf = (f: Fixture) => inTenant(f, () => prisma.chatMessageOutcome.findMany({ where: { companyId: f.companyId }, orderBy: { createdAt: "asc" }, select: { noticeDecision: true } }));
+/** What the order and the pendings hold, without the ids each run draws. */
+async function stateOf(f: Fixture, catalog: Catalog) {
+  const variants = [...catalog.polo.variantIds, ...catalog.gorra.variantIds];
+  const orders = (await chatOrders(f)).map((order) => ({ total: Number(order.total), items: order.items.map((item) => [variants.indexOf(item.variantId), Number(item.quantity)]).sort() }));
+  const pendings = ((await storedPendings(f))?.pendings ?? []) as { known: unknown; quantity: number }[];
+  const marks = await inTenant(f, () => prisma.orderItemChange.findMany({ where: { companyId: f.companyId }, orderBy: { seq: "asc" }, select: { decision: true } }));
+  return { orders, pendings: pendings.map(({ known, quantity }) => ({ known, quantity })), marks };
+}
+
+test("with the setting off the reader and the photo search receive the text of today and no turn is left", async () => {
+  const f = await fixture();
+  try {
+    const { gorra } = await seedCatalog(f);
+    const inputs: ReadingInput[] = [];
+    const seen: unknown[] = [];
+    const reader: Reader = (text, input) => { if (input) inputs.push(input); return noIntent(text, input); };
+    await say(f, "hola", reader, { replies: repliesOff });
+    const messageId = await message(f, { codes: [] });
+    await apply(f, messageId, { ...asReader(reader), replies: repliesOff, identifyProductsInImage: async (input) => { seen.push(input);
+      return ok({ kind: "found", method: "visual", productId: gorra.productId as ProductId, confidence: 0.95 as never, candidates: 1, topDistance: 0, search: emptyPhotoSearch("found") }); } });
+    expect(inputs.every((input) => !("reply" in input))).toBe(true);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toHaveProperty("asksPayment");
+    expect(await turnsOf(f)).toEqual([]);
+    expect((await decisionsOf(f)).map(({ noticeDecision }) => noticeDecision)).toEqual([null, null]);
+  } finally { await f.cleanup(); }
+});
+
+test("the same reader answers leave the same order, pendings and marks with the setting on and off", async () => {
+  const run = async (replies: ReplyCapabilities) => {
+    const f = await fixture();
+    try {
+      const catalog = await seedCatalog(f);
+      const search = mentionsOf(catalog.polo.productId);
+      const on = replies !== repliesOff;
+      const reader = on ? withFacts(addProduct(catalog.polo.productId)) : addProduct(catalog.polo.productId);
+      await say(f, "quiero el polo", reader, { replies, ...search });
+      const complete = completeFirst({ Talla: "M", Color: "Negro" });
+      await say(f, "M negro", on ? withFacts(complete) : complete, { replies, ...search });
+      return { state: await stateOf(f, catalog), turns: (await turnsOf(f)).length, decisions: (await decisionsOf(f)).map(({ noticeDecision }) => noticeDecision) };
+    } finally { await f.cleanup(); }
+  };
+  const off = await run(repliesOff);
+  const on = await run(repliesOn());
+  expect(on.state).toEqual(off.state);
+  expect(off.state.orders).toHaveLength(1);
+  expect([off.turns, on.turns]).toEqual([0, 2]);
+  expect(on.decisions).toEqual([{ kind: "undecided" }, { kind: "undecided" }]);
+});
+
+test("invalid facts save the order as today, leave no reply and notify", async () => {
+  const f = await fixture();
+  try {
+    const { gorra } = await seedCatalog(f);
+    const done = await say(f, "una gorra", withFacts(addProduct(gorra.productId), { facts: "unavailable" }), { replies: repliesOn(), ...mentionsOf(gorra.productId) });
+    expect(done.applied).toMatchObject({ kind: "applied", createdOrder: true, replyDue: true, noticeDue: false });
+    expect(await chatOrders(f)).toHaveLength(1);
+    expect((await turnsOf(f))[0]).toMatchObject({ state: "open", reading: { facts: "unavailable", intent: "requests", payment: null, lowerPrice: false, unavailable: [] } });
+    expect((await decisionsOf(f))[0]).toEqual({ noticeDecision: { kind: "undecided" } });
+    expect(await inTenant(f, () => prisma.buyerReply.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("the turn is saved with the outcome or not at all", async () => {
+  const f = await fixture();
+  try {
+    const { gorra } = await seedCatalog(f);
+    const failing: ReplyCapabilities = { ...repliesOn(), recordTurn: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) };
+    const messageId = await message(f, { text: "una gorra" });
+    expect(await apply(f, messageId, { ...asReader(withFacts(addProduct(gorra.productId))), replies: failing, ...mentionsOf(gorra.productId) }))
+      .toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+    expect(await chatOrders(f)).toHaveLength(0);
+    expect(await decisionsOf(f)).toEqual([]);
+    expect(await turnsOf(f)).toEqual([]);
+    expect(await apply(f, messageId, { ...asReader(withFacts(addProduct(gorra.productId))), replies: repliesOn(), ...mentionsOf(gorra.productId) })).toMatchObject({ success: true });
+    expect(await turnsOf(f)).toHaveLength(1);
+  } finally { await f.cleanup(); }
+});
+
+test("a failed read of the reply context saves the order and sends the notice of today", async () => {
+  const f = await fixture();
+  try {
+    const { polo } = await seedCatalog(f);
+    const failing: ReplyCapabilities = { ...repliesOn(), openReplyReading: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) };
+    const done = await say(f, "quiero el polo", addProduct(polo.productId), { replies: failing, ...mentionsOf(polo.productId) });
+    expect(done.applied).toMatchObject({ kind: "applied", replyDue: false, noticeDue: true });
+    expect(await pendingCount(f)).toBe(1);
+    expect(await turnsOf(f)).toEqual([]);
+    expect((await decisionsOf(f))[0]).toEqual({ noticeDecision: null });
+  } finally { await f.cleanup(); }
+});
+
+test("«el 2» chooses the second product of the list and «quiero 2» does not", async () => {
+  const f = await fixture();
+  try {
+    const { polo, gorra } = await seedCatalog(f);
+    const cap = await inTenant(f, () => seedProduct({ name: "Gorro de lana", variants: [{ salePrice: 30 }] }));
+    const between: Reader = (text) => ({ intent: requests("add", text),
+      extraction: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote(text) }, values: [], quantity: null, price: null, changeVerb: null }],
+      resolutions: [{ request: "R1" as RequestRef, kind: "between", productIds: [gorra.productId as ProductId, cap.productId as ProductId] }] });
+    const search = { findMentionCandidates: async (mentions: readonly MentionQuery[]) => ok({ mentions: mentions.map(() => ({ productIds: [gorra.productId as ProductId, cap.productId as ProductId], unavailableProductIds: [], matchCount: 2, tagMatchCount: 0, reasons: [], wordsSearched: 1 })), durationMs: 0, timedOut: false }) };
+    await say(f, "quiero una gorra", withFacts(between), { replies: repliesOn(), ...search });
+    const [asked] = (await storedPendings(f))!.pendings as { id: string }[];
+    const lastList = { pendingId: asked!.id as ChatPendingId, products: [{ productId: gorra.productId as ProductId, name: "Gorra" }, { productId: cap.productId as ProductId, name: "Gorro de lana" }] };
+    const picking = (quantity: number | null): Reader => completeFirst({}, quantity);
+    await say(f, "quiero 2", withFacts(picking(2)), { replies: repliesOn({ lastList }), ...search });
+    expect((await itemsOf(f)).flat()).not.toContain(cap.variantIds[0]);
+    await say(f, "el 2", withFacts(picking(2), { listChoice: { request: 1, position: 2 } }), { replies: repliesOn({ lastList }), ...search });
+    expect((await itemsOf(f)).flat()).toContain(cap.variantIds[0]);
+    expect((await itemsOf(f)).flat()).not.toContain(polo.variantIds[0]);
+  } finally { await f.cleanup(); }
+});
+
+test("«Blanco en M» with no such variant leaves the combination on the turn, and a buyer writing in English is answered in Spanish", async () => {
+  const f = await fixture();
+  try {
+    const polo = await inTenant(f, () => seedProduct({ name: "Polo", variants: ["S", "M"].map((Talla) => ({ attributes: { Talla } })) }));
+    const shirt = await inTenant(f, () => seedProduct({ name: "Camisa", options: [{ name: "Color", values: ["Blanco", "Negro"] }, { name: "Talla", values: ["S", "M"] }],
+      variants: [{ attributes: { Color: "Blanco", Talla: "S" } }, { attributes: { Color: "Negro", Talla: "M" } }, { attributes: { Color: "Negro", Talla: "S" } }] }));
+    const reader: Reader = (text) => ({ intent: requests("add", text),
+      extraction: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote(text) }, values: valuesOf({ Color: "Blanco", Talla: "M" }).map((value) => ({ ...value, valueWords: quote(text) })), quantity: null, price: null, changeVerb: null }],
+      resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: shirt.productId as ProductId, values: [{ attribute: "Color", value: "Blanco", quote: quote(text) }, { attribute: "Talla", value: "M", quote: quote(text) }] }] });
+    await say(f, "camisa blanco M", withFacts(reader, { facts: { ...plainFacts, otherLanguage: true } }), { replies: repliesOn(), ...mentionsOf(shirt.productId) });
+    expect((await turnsOf(f))[0]!.reading).toMatchObject({ facts: { language: "es", otherLanguage: true },
+      unavailable: [{ kind: "combination", productId: shirt.productId, values: [{ attribute: "Color", value: "Blanco" }, { attribute: "Talla", value: "M" }] }] });
+    // A size no variant has, asked in English: the seller is offered the question of today, in Spanish.
+    const unsold: Reader = (text) => ({ intent: requests("add", text),
+      extraction: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote(text) }, values: [{ attributeWords: null, valueWords: quote(text) }], quantity: null, price: null, changeVerb: null }],
+      resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: polo.productId as ProductId, values: [], unmatched: [{ source: "current", text: "XL", attribute: "Talla" }] }] });
+    await say(f, "the polo in XL please", withFacts(unsold, { facts: { ...plainFacts, otherLanguage: true } }), { replies: repliesOn(), ...mentionsOf(polo.productId) });
+    expect((await turnsOf(f))[1]!.reading).toMatchObject({ facts: { language: "es", otherLanguage: true }, unavailable: [{ kind: "value", productId: polo.productId, attribute: "Talla", value: "XL" }] });
+    const stored = await inTenant(f, () => prisma.chatMessageOutcome.findMany({ where: { companyId: f.companyId }, orderBy: { createdAt: "asc" } }));
+    expect((stored[1]!.outcomes as { kind: string }[]).map((outcome) => outcome.kind)).toEqual(["pending_created", "variant_not_available"]);
+  } finally { await f.cleanup(); }
+});
+
+const featureStore = () => createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
+
+test("the reply capabilities read the context only with the feature and the setting on, and save the turn under the company", async () => {
+  const f = await fixture();
+  try {
+    const { gorra } = await seedCatalog(f);
+    const reader = withFacts(addProduct(gorra.productId));
+    const run = async () => say(f, "una gorra", reader, { replies: replyReadingCapabilities, ...mentionsOf(gorra.productId) });
+    await run();
+    await inTenant(f, () => prisma.automaticReplySettings.create({ data: { switchedOnAt: new Date(Date.now() - 60_000) } }));
+    await run();
+    expect(await turnsOf(f)).toEqual([]);
+    await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, true);
+    await run();
+    const turns = await turnsOf(f);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.dueAt!.getTime() - turns[0]!.createdAt.getTime()).toBe(120_000);
+  } finally {
+    await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, false);
+    await inTenant(f, () => prisma.automaticReplySettings.deleteMany());
+    await f.cleanup();
+  }
 });
