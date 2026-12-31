@@ -33,7 +33,7 @@ async function setup(respond: MessageApi["register"] = async () => ok({ status: 
   let sequence = 0;
   const worker = createSyncWorker({
     store, api, orderLinks: fakeOrders().orders, images: { downloadImage: async () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }), deleteDownloadedImage: async () => ok(undefined) },
-    uploadImage: async () => ok({ id: "00000000-0000-4000-8000-0000000000aa" }), session: () => current, historyAllowed: () => true, now: () => new Date(clock), random: () => 0.5, schedule: () => () => undefined,
+    uploadImage: async () => ok({ id: "00000000-0000-4000-8000-0000000000aa" }), session: () => current, historyAllowed: () => true, whatsAppConnected: () => true, now: () => new Date(clock), random: () => 0.5, schedule: () => () => undefined,
   });
   // One inbox entry drained on its own, like an `inboxChanged` after a live message.
   const receive = (received: { message: unknown }) => {
@@ -122,7 +122,7 @@ function fakeGateway(download: () => Awaited<ReturnType<WhatsAppGateway["downloa
   let queue: { sequence: number; kind: "message"; message: unknown }[] = [];
   let sequence = 0;
   const gateway = {
-    initialize: async () => ok(undefined), connect: async () => ok(undefined), disconnect: async () => ok(undefined), logout: async () => ok(undefined),
+    initialize: async () => ok(undefined), connect: async () => { emit("connectionChanged", { state: "connected", accountId }); return ok(undefined); }, disconnect: async () => ok(undefined), logout: async () => ok(undefined),
     readInbox: async (limit: number) => ok(queue.slice(0, limit)),
     deleteInboxEntries: async (sequences: number[]) => { deleted.push(...sequences); queue = queue.filter((entry) => !sequences.includes(entry.sequence)); return ok(undefined); },
     completeMessages: async () => ok([]),
@@ -191,7 +191,7 @@ test("an image with an empty caption is drained, rejected as invalid input and n
   expect(ctx.fake.deleted).toEqual([1]);
   expect(ctx.request.mock.calls.map(([path]) => path)).not.toContain("/api/messages");
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "rejected", code: "INVALID_INPUT" });
-  const pending = await ctx.runtime.store.nextPending(company, new Date(10 * 60_000 + 10_000), 20, "new");
+  const pending = await ctx.runtime.store.nextPending(company, new Date(10 * 60_000 + 10_000), 20, "new", true);
   expect(pending).toEqual({ success: true, data: [] });
   ctx.database.close();
 });
@@ -337,6 +337,19 @@ test("a 404 on registration uploads the image again and then syncs", async () =>
   ctx.advance(60_000);
   expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 1, retried: 0, rejected: 0, historySynced: 0, historyStopped: false } });
   expect(paths(ctx)).toEqual(["/api/images", "/api/messages", "/api/images", "/api/messages"]);
+  ctx.database.close();
+});
+
+test("a photo left pending while the app was closed goes up as soon as WhatsApp connects", async () => {
+  const ctx = await runtimeSetup(null, { handler: (path) => path === "/api/images" ? uploadedImage : undefined });
+  await receiveImageOffline(ctx);
+  ctx.fake.emit("connectionChanged", { state: "disconnected" });
+  await ctx.runtime.sync.runOnce();
+  expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "pending", attempts: 0 });
+
+  ctx.fake.emit("connectionChanged", { state: "connected", accountId });
+  await settle();
+  expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "synced" });
   ctx.database.close();
 });
 

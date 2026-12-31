@@ -245,7 +245,7 @@ func (s *ConnectionSession) Disconnect() {
 	}
 }
 
-// Suspend ends the live connection before iOS suspends the process and remembers that one was
+// Suspend ends the live connection when the app leaves the screen and remembers that one was
 // requested. Pending entries, the stored session and downloaded images are untouched; a QR, a
 // connection result or a download that arrives late is discarded. There is no reception while
 // suspended and nothing wakes the app: only Resume, called when the app runs again, reconnects.
@@ -322,11 +322,6 @@ func (s *ConnectionSession) CanUpdateOptions() bool {
 	return s != nil && s.controller != nil && s.controller.CanUpdateOptions()
 }
 
-// RequestActive tells native whether Go still holds the connection request, so a transient `disconnected`
-// (capacity pause) is told apart from an ended request.
-func (s *ConnectionSession) RequestActive() bool {
-	return s != nil && s.controller != nil && s.controller.RequestActive()
-}
 func (s *ConnectionSession) CurrentQR() string {
 	if s == nil || s.controller == nil {
 		return ""

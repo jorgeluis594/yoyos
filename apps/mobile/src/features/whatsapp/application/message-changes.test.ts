@@ -43,7 +43,7 @@ test("does not notify for duplicates, retries or failed writes", async () => {
 
 test("passes through other store methods and stops notifying after unsubscribe", async () => {
   const { store, changes } = setup();
-  expect(await store.nextRetryAt("c" as never, "new")).toEqual(ok(null));
+  expect(await store.nextRetryAt("c" as never, "new", true)).toEqual(ok(null));
   const late = jest.fn();
   changes.subscribe(late)();
   changes.notify();
