@@ -493,7 +493,7 @@ async function say(f: Fixture, text: string, reader: Reader, over: Partial<Apply
   if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
   return { messageId, applied: result.data };
 }
-/** A photo identified as the product (visual match) without a QR label. */
+/** A photo identified as the product (visual match), read with all its variants. */
 async function showProduct(f: Fixture, productId: string, reader: Reader = noIntent, caption: string | null = null) {
   const messageId = await message(f, { codes: [] });
   if (caption) await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { caption } }));
