@@ -1172,7 +1172,7 @@ test("an edit that adds one product after an undo fills the right product of the
   try {
     const modelo015 = await inTenant(f, () => seedProduct({ name: "Modelo 015", variants: [{ salePrice: 25 }] }));
     const modelo022 = await inTenant(f, () => seedProduct({ name: "Modelo 022", variants: [{ salePrice: 30 }] }));
-    // The QR message opens the order, so it keeps a line after the screenshot's message is undone.
+    // The first photo's message opens the order, so it keeps a line after the screenshot's message is undone.
     setNow("2026-10-01T10:00:00Z");
     await apply(f, await message(f, { shows: f.variantIds[0]! }));
     setNow("2026-10-01T10:05:00Z");
@@ -2086,7 +2086,7 @@ test("the seller chooses the only product of a pending and it is added with the 
 
 // ---- a refused value: photos and texts over the stored pendings ----
 
-/** Two polos of one model with a QR per variant (Polo B sells no black L), and an unrelated cap. */
+/** Two polos of one model (Polo B sells no black L), and an unrelated cap. */
 async function seedTwins(f: Fixture) {
   const twin = async (name: string, rows: readonly (readonly [string, string])[]) => {
     const variants = rows.map(([Talla, Color]) => ({ id: randomUUID(), attributes: { Talla, Color }, salePrice: 40 }));
@@ -2118,7 +2118,6 @@ async function holding(f: Fixture, twins: Twins, pendings: readonly (Held & Read
   await inTenant(f, () => prisma.chatPendings.update({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } }, data: { pendings: rows as unknown as Prisma.InputJsonArray } }));
 }
 
-/** Resolves the caption's words the way the model would: a product named, else the only one shown, else between the two. */
 /** A caption of a photo of Polo B that says `words`. */
 const captionReader = (twins: Twins, words: readonly string[]): Reader => (text) => {
   const mapped = words.map((word) => ({ attribute: word === "L" || word === "M" ? "Talla" : "Color", value: word === "negro" ? "Negro" : word, quote: quote(word) }));

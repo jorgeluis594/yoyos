@@ -34,7 +34,7 @@ test("the migration keeps the stored codes and fills new rows", async () => {
     await product(oldProduct!, "product-code");
     await variant(oldVariant!, oldProduct!, "variant-code");
 
-    migrate(url.toString(), migrations.slice(defaultMigration));
+    migrate(url.toString(), migrations.slice(defaultMigration, defaultMigration + 1));
     await product(newProduct!);
     await variant(newVariant!, newProduct!);
 
