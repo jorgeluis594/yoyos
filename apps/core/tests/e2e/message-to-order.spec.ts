@@ -51,6 +51,7 @@ afterAll(async () => {
 afterEach(async () => {
   for (const { email, companyId } of accounts.splice(0)) {
     if (companyId) await withTenantIsolation(companyId, async () => {
+      await prisma.payment.deleteMany({ where: { companyId } });
       await prisma.orderMessage.deleteMany({ where: { companyId } });
       await prisma.orderItem.deleteMany({ where: { companyId } });
       await prisma.order.deleteMany({ where: { companyId } });
@@ -135,6 +136,48 @@ test("a second label photo in the same chat adds its variant to the same order a
   await browserExpect(page.getByText("Pantalon lino", { exact: true })).toBeVisible();
   await browserExpect(page.getByText(/S\/\s*35\.00/).first()).toBeVisible();
 }, 90000);
+
+test("with Al despachar a product asked after paying enters the same order and the balance is charged", async ({ page }) => {
+  const companyId = await sellerWithVariants(page);
+  await page.goto("/es-PE/dashboard");
+  await page.getByRole("complementary").getByRole("link", { name: "Cierre de pedidos" }).click();
+  const options = page.getByRole("radiogroup", { name: "¿Cuándo se cierra un pedido?" });
+  await browserExpect(options.getByRole("radio", { name: "Al confirmar o pagar" })).toBeChecked();
+  await browserExpect(page.getByRole("button", { name: "Guardar" })).toBeDisabled();
+  await options.getByRole("radio", { name: "Al despachar" }).click();
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await browserExpect(page.getByText("Cierre de pedidos guardado.").first()).toBeVisible();
+
+  await receivePhoto(page, "label.jpg");
+  await expect.poll(async () => (await mobileHistory(page)).length, { timeout: 30000 }).toBe(1);
+  const orderId = (await mobileHistory(page))[0]!.id;
+  expect((await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId: crypto.randomUUID(),
+    amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
+  // A receipt that arrives before the addition, still to be reviewed.
+  const imageId = crypto.randomUUID();
+  await withTenantIsolation(companyId, async () => {
+    await prisma.image.create({ data: { id: imageId, storageKey: `test/${imageId}` } });
+    await prisma.payment.create({ data: { id: crypto.randomUUID(), orderId, status: "reported", currency: "PEN", amount: null, method: null,
+      data: { receiptImageId: imageId, reportedAt: new Date().toISOString() } } });
+  });
+  await receivePhoto(page, "label-second.jpg");
+  await expect.poll(async () => (await mobileHistory(page))[0]?.total.amount, { timeout: 30000 }).toBe(35);
+  expect(await mobileHistory(page)).toHaveLength(1);
+  expect((await mobileHistory(page))[0]).toMatchObject({ id: orderId, balanceDue: { amount: 25 } });
+
+  await page.goto(`/es-PE/orders/${orderId}`);
+  await page.getByRole("button", { name: /^Aprobar pago reportado el/ }).click();
+  const dialog = page.getByRole("dialog");
+  await browserExpect(dialog.getByText("Se agregaron productos desde el chat después de este comprobante. Escribe el monto que llegó.")).toBeVisible();
+  await browserExpect(dialog.getByLabel("Importe recibido")).toHaveValue("");
+  await browserExpect(dialog.getByRole("button", { name: "Aprobar pago" })).toBeDisabled();
+  await dialog.getByLabel("Importe recibido").fill("25");
+  await dialog.getByRole("combobox", { name: "Medio de pago" }).click();
+  await page.getByRole("listbox").getByRole("option", { name: "Yape", exact: true }).click();
+  await dialog.getByRole("button", { name: "Aprobar pago S/ 25.00" }).click();
+  await browserExpect(dialog).toHaveCount(0);
+  await expect.poll(async () => (await mobileHistory(page))[0]?.balanceDue.amount, { timeout: 15000 }).toBe(0);
+}, 120000);
 
 test("mobile order history shows the WhatsApp order with its icon", async ({ page }) => {
   const mobile = await startMobileWeb();
