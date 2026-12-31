@@ -260,6 +260,9 @@ model Company {
   automaticReplySettings     AutomaticReplySettings?
   replyTurns                 ReplyTurn[]
   buyerReplies               BuyerReply[]
+  orderTakings               OrderTaking[]
+  teamNotices                TeamNotice[]
+  providerMessageCounts      ProviderMessageCount[]
 }
 
 model DeliveryZone {
@@ -977,6 +980,7 @@ model Chat {
   pendingResolutions   PendingResolution[]
   replyTurns                ReplyTurn[]
   buyerReplies              BuyerReply[]
+  orderTakings              OrderTaking[]
 
   @@unique([companyId, id])
   @@unique([companyId, contactId])
@@ -1007,6 +1011,8 @@ model ChatMessage {
   pairedMessageId       String?
   /// "pending" or "unavailable" on a photo without its image; null otherwise (CHECK ChatMessage_content_check).
   photoState            String?             @db.VarChar(20)
+  /// The list row the buyer touched; only of an incoming text.
+  chosenOption          String?               @db.VarChar(200)
   /// The person who sent the message from the app; null when it was not sent from it.
   sentFromAppByUserId   String?
   /// Delivered by WhatsApp as history and not yet as new: stored, and never published.
@@ -1025,6 +1031,8 @@ model ChatMessage {
   pendingResolutions   PendingResolution[]
   replyTurn             ReplyTurn?
   buyerReply            BuyerReply?
+  orderTakings          OrderTaking[]
+  teamNotices           TeamNotice[]
 
   @@unique([companyId, id])
   @@unique([companyId, chatId, whatsappMessageId])
@@ -1100,6 +1108,8 @@ model Order {
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
   buyerReplies          BuyerReply[]
+  orderTaking           OrderTaking?
+  teamNotices           TeamNotice[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1890,6 +1900,7 @@ model MessagingConnection {
   historyRequestedAt  DateTime? @db.Timestamptz(3)
   /// When contacts and history are asked next; null when nothing is left to ask. Partial index in SQL (migration add_messaging_connection_history_due_index).
   historyRequestDueAt DateTime? @db.Timestamptz(3)
+  timeZone String? @db.VarChar(64)
 
   @@index([externalNumberId])
 }
@@ -2150,6 +2161,9 @@ model AutomaticReplySettings {
   company      Company   @relation(fields: [companyId], references: [id])
   /// On means not null.
   switchedOnAt DateTime? @db.Timestamptz(3)
+  /// `off`, `takes_order` or `attends`; `off` exactly when `switchedOnAt` is null (CHECK in the SQL migration).
+  mode         String    @default("off") @db.VarChar(20)
+  keyword      String?   @db.VarChar(30)
   pauseMinutes Int       @default(30)
   updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
 }
@@ -2200,6 +2214,7 @@ enum BuyerReplyReason {
   seller_wrote
   switched_off
   superseded
+  monthly_limit
 }
 
 enum BuyerReplyWriter {
@@ -2207,18 +2222,26 @@ enum BuyerReplyWriter {
   fixed
 }
 
-/// A reply of Yoyos, keyed by the newest buyer message it covers. At most one `saved` per chat (partial unique index in the SQL migration).
+/// A message of Yoyos: a reply to the buyer, keyed by the newest message it covers, or one of an order taking (`purpose` not null). At most one
+/// `saved` per chat and one closing per taking (partial unique indexes in the SQL migrations).
 model BuyerReply {
   companyId         String            @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company           Company           @relation(fields: [companyId], references: [id])
-  messageId         String            @db.Uuid
-  message           ChatMessage       @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
-  id                String            @unique @db.Uuid
+  /// Null for a message of a taking that answers no buyer message.
+  messageId         String?           @db.Uuid
+  message           ChatMessage?      @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  id                String            @id @db.Uuid
   chatId            String            @db.Uuid
   chat              Chat              @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
   orderId           String?           @db.Uuid
   order             Order?            @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  takingId          String?           @db.Uuid
+  taking            OrderTaking?      @relation(fields: [companyId, takingId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  /// Null for a reply; it tells which of the two shapes `content` has.
+  purpose           String?           @db.VarChar(20)
   content           Json
+  /// What each row of a list meant.
+  options           Json?
   text              String
   writtenBy         BuyerReplyWriter
   state             BuyerReplyState
@@ -2228,10 +2251,80 @@ model BuyerReply {
   externalMessageId String?
   createdAt         DateTime          @default(now()) @db.Timestamptz(3)
   settledAt         DateTime?         @db.Timestamptz(3)
+  deliveredAt       DateTime?         @db.Timestamptz(3)
+  readAt            DateTime?         @db.Timestamptz(3)
   turns             ReplyTurn[]
 
-  @@id([companyId, messageId])
+  @@unique([companyId, messageId])
   @@unique([companyId, externalMessageId])
   @@index([companyId, chatId, createdAt])
   @@index([companyId, orderId])
+  @@index([companyId, takingId, createdAt])
+}
+
+/// An order Yoyos takes in a chat after a handover. Only facts are stored; its state is derived from the order and the setting.
+model OrderTaking {
+  companyId             String        @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company               Company       @relation(fields: [companyId], references: [id])
+  id                    String        @id @db.Uuid
+  chatId                String        @db.Uuid
+  chat                  Chat          @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  contactId             String        @db.Uuid
+  orderId               String?       @db.Uuid
+  order                 Order?        @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  handoverMessageId     String        @db.Uuid
+  handoverMessage       ChatMessage   @relation(fields: [companyId, handoverMessageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  handedOverAt          DateTime      @db.Timestamptz(3)
+  /// What the buyer gave, emptied once saved in the order.
+  data                  Json
+  savedDay              DateTime?     @db.Date
+  returnedAt            DateTime?     @db.Timestamptz(3)
+  finishedAt            DateTime?     @db.Timestamptz(3)
+  captureWithoutOrderAt DateTime?     @db.Timestamptz(3)
+  missingNotifiedAt     DateTime?     @db.Timestamptz(3)
+  dueAt                 DateTime?     @db.Timestamptz(3)
+  firstSentAt           DateTime?     @db.Timestamptz(3)
+  paidAt                DateTime?     @db.Timestamptz(3)
+  createdAt             DateTime      @default(now()) @db.Timestamptz(3)
+  replies               BuyerReply[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, orderId])
+  @@index([companyId, handoverMessageId])
+  // Partial indexes on `chatId` and `dueAt` live in the SQL migration.
+}
+
+/// A notice to the team that does not belong to one buyer message. `dedupeKey` makes it one.
+model TeamNotice {
+  companyId String       @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company      @relation(fields: [companyId], references: [id])
+  id        String       @id @db.Uuid
+  kind      String       @db.VarChar(40)
+  data      Json
+  orderId   String?      @db.Uuid
+  order     Order?       @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  messageId String?      @db.Uuid
+  message   ChatMessage? @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  dedupeKey String       @db.VarChar(120)
+  sentAt    DateTime?    @db.Timestamptz(3)
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, dedupeKey])
+  @@index([companyId, orderId])
+  @@index([companyId, messageId])
+  // Two partial indexes on `createdAt` of the unsent live in the SQL migration.
+}
+
+/// The messages sent through the provider from one number in one month.
+model ProviderMessageCount {
+  companyId        String    @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company          Company   @relation(fields: [companyId], references: [id])
+  externalNumberId String    @db.VarChar(64)
+  month            String    @db.Char(7)
+  sent             Int
+  noticed800At     DateTime? @db.Timestamptz(3)
+  noticed1000At    DateTime? @db.Timestamptz(3)
+  stoppedAt        DateTime? @db.Timestamptz(3)
+
+  @@id([companyId, externalNumberId, month])
 }

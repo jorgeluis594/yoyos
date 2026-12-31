@@ -1,5 +1,6 @@
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
+import type { OutgoingMessage } from "@core/src/features/messaging-connection/domain/outgoing-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 
 export type BuyerReplyId = string & { readonly __brand: "BuyerReplyId" };
@@ -12,5 +13,5 @@ export type SendOutcome =
 /** The single exit of a reply towards the buyer. */
 export type ReplySender = Readonly<{
   connectionState: (companyId: CompanyId) => Promise<Result<"connected" | "not_connected", Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>>;
-  send: (reply: Readonly<{ companyId: CompanyId; replyId: BuyerReplyId; chatId: ChatId; text: string }>, signal: AbortSignal) => Promise<SendOutcome>;
+  send: (reply: Readonly<{ companyId: CompanyId; replyId: BuyerReplyId; chatId: ChatId; message: OutgoingMessage }>, signal: AbortSignal) => Promise<SendOutcome>;
 }>;

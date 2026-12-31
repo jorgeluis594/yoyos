@@ -6,7 +6,7 @@
  * this order, and the order is global, so no feature could guarantee it by deleting its own part.
  */
 export const companyTables = [
-  "AssistantCreateKey", "AssistantWriteAudit", "AutomaticReplySettings", "ReplyTurn", "BuyerReply", "BranchAssignment", "BranchLabelPrinter", "ChatMessageOutcome", "ChatPendings",
+  "AssistantCreateKey", "AssistantWriteAudit", "AutomaticReplySettings", "ReplyTurn", "BuyerReply", "OrderTaking", "TeamNotice", "ProviderMessageCount", "BranchAssignment", "BranchLabelPrinter", "ChatMessageOutcome", "ChatPendings",
   "CompanyCheckoutAppearance", "CompanyCourier", "CompanyDispatchSender", "CompanyStorefrontContent", "DeliveryOptionAgency",
   "DeliveryRate", "DeliveryZoneDepartment", "DeliveryZoneDistrict", "DeliveryZoneProvince", "DocumentSeries", "FiscalProfile",
   "FreeDeliveryZone", "ImageEmbedding", "MessageMaskedText", "MessagingConnection", "LinkedStoreNumber", "MessagingNumberMark", "MessageTrace", "MessageTraceRead", "OrderBuyer", "OrderItem",

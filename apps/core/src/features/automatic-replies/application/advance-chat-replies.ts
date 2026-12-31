@@ -8,6 +8,8 @@ import type { ChatLine, ReplyText } from "@core/src/features/automatic-replies/a
 import type { SentReply } from "@core/src/features/automatic-replies/application/open-reply-reading";
 import { coveredTurns, noticeWithoutReply, planReply, type PlannedTurn, type ReplyPlan, type ReplyState } from "@core/src/features/automatic-replies/domain/plan-reply";
 import type { ReplyContent } from "@core/src/features/automatic-replies/domain/reply-content";
+import type { OrderTakingId, TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
+import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import { defaultPauseMinutes, type ReplySettings } from "@core/src/features/automatic-replies/domain/reply-settings";
 import { canMoveReply, type ReplyStatus, type ReplyWriter, type TurnState } from "@core/src/features/automatic-replies/domain/reply-status";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -30,13 +32,18 @@ export type ChatTurn = Readonly<{
   /** When its message counts from. */
   at: Date; receivedAt: Date; text: string | null; contactId: ContactId;
 }>;
-export type ReplyRecord = Readonly<{
-  id: BuyerReplyId; messageId: ChatMessageId; chatId: ChatId; content: ReplyContent; text: string; writtenBy: ReplyWriter; status: ReplyStatus;
+type StoredMessage = Readonly<{
+  id: BuyerReplyId; chatId: ChatId; text: string; writtenBy: ReplyWriter; status: ReplyStatus;
   /** Kept after the reply is settled: it tells whose send left it so. */
   sendStartedAt: Date | null; contactId: ContactId;
 }>;
-export type ReplyWrite = Omit<ReplyRecord, "status" | "sendStartedAt" | "contactId">;
-export type SavedReplyMark = Readonly<{ id: BuyerReplyId; messageId: ChatMessageId; orderId: OrderId | null; sendStartedAt: Date | null; contactId: ContactId }>;
+/** A reply to the buyer, keyed by the newest message it covers. */
+export type AnswerReply = StoredMessage & Readonly<{ purpose: null; messageId: ChatMessageId; content: ReplyContent }>;
+/** A message of an order taking; it may answer no buyer message. */
+export type TakingReply = StoredMessage & Readonly<{ purpose: TakingPurpose; takingId: OrderTakingId; messageId: ChatMessageId | null; content: TakingContent }>;
+export type ReplyRecord = AnswerReply | TakingReply;
+export type ReplyWrite = Pick<AnswerReply, "id" | "messageId" | "chatId" | "content" | "text" | "writtenBy">;
+export type SavedReplyMark = Readonly<{ id: BuyerReplyId; orderId: OrderId | null; sendStartedAt: Date | null; contactId: ContactId }>;
 export type TurnRef = Readonly<{ messageId: ChatMessageId; contactId: ContactId }>;
 export type BuyerLanguageFact = Readonly<{ language: BuyerLanguage; otherLanguage: boolean }>;
 
@@ -46,13 +53,14 @@ export type AdvanceChatRepliesDependencies = Readonly<{
   /** The lock the reading takes, so a message of the chat is read before or after this transaction, never during it. */
   lockContact: (contactId: ContactId) => Done<null>;
   findChatTurns: (chatId: ChatId) => Done<readonly ChatTurn[]>;
-  findSavedReply: (chatId: ChatId) => Done<ReplyRecord | null>;
+  /** The saved reply of the chat, never a message of a taking; so does `findSavedReplyMark`. */
+  findSavedReply: (chatId: ChatId) => Done<AnswerReply | null>;
   findReplyOfMessage: (messageId: ChatMessageId) => Done<ReplyRecord | null>;
   /** Each write of a reply answers false, and changes nothing, when the row is not in the state the call expects. */
   saveReply: (reply: ReplyWrite) => Done<boolean>;
   rewriteReply: (reply: ReplyWrite) => Done<boolean>;
-  markSendStarted: (messageId: ChatMessageId, from: Date | null, to: Date | null) => Done<boolean>;
-  settleReply: (messageId: ChatMessageId, from: Readonly<{ state: "saved" | "in_doubt"; sendStartedAt: Date | null }>, status: ReplyStatus, at: Date) => Done<boolean>;
+  markSendStarted: (replyId: BuyerReplyId, from: Date | null, to: Date | null) => Done<boolean>;
+  settleReply: (replyId: BuyerReplyId, from: Readonly<{ state: "saved" | "in_doubt"; sendStartedAt: Date | null }>, status: ReplyStatus, at: Date) => Done<boolean>;
   findSavedReplyMark: (chatId: ChatId) => Done<SavedReplyMark | null>;
   findOpenTurnRefs: (chatId: ChatId) => Done<readonly TurnRef[]>;
   findLastBuyerLanguage: (chatId: ChatId) => Done<BuyerLanguageFact | null>;
@@ -60,7 +68,7 @@ export type AdvanceChatRepliesDependencies = Readonly<{
   findUnclaimedNotices: (chatId: ChatId, now: Date) => Done<readonly ChatMessageId[]>;
   findSettings: (companyId: CompanyId) => Done<ReplySettings | null>;
   findFeatureSwitchedOnAt: (companyId: CompanyId) => Done<Date | null>;
-  /** The latest replies of the chat that were sent up to `until`, newest first. */
+  /** The latest messages of Yoyos in the chat that were sent up to `until`, newest first. */
   findSentReplies: (chatId: ChatId, until: Date) => Done<readonly SentReply[]>;
   findLastSellerMessageTime: (chatId: ChatId, excludedExternalIds: readonly string[]) => Done<Date | null>;
   findLastBuyerMessage: (chatId: ChatId) => Done<Readonly<{ at: Date; sentAt: Date | null }> | null>;
@@ -151,7 +159,7 @@ const paused = ({ now, pauseEnd }: Situation) => pauseEnd !== null && now < paus
 
 /** The state of the chat as the plan reads it, with what sent replies already asked and denied. */
 function replyState(orders: ReplyOrdersState, turns: readonly PlannedTurn[], situation: Situation): ReplyState {
-  const sent = [...situation.sent].reverse();
+  const sent = [...situation.sent].reverse().filter((reply) => reply.purpose === null);
   const { order, pendings, unrecognized, products, variants, link, countryLanguage } = orders;
   const said = situation.buyerLanguage;
   return { order, pendings, unrecognized, products, variants, link, countryLanguage, turns,
@@ -246,7 +254,7 @@ async function plan(input: AdvanceChat, deps: AdvanceChatRepliesDependencies): D
   const previous = await deps.findReplyOfMessage(answering.at(-1)!.messageId);
   if (!previous.success) return previous;
   // One buyer message never has two replies: a row that cannot go back to saved ends the turns.
-  if (previous.data && !canMoveReply(previous.data.status, "saved")) {
+  if (previous.data && (previous.data.purpose !== null || !canMoveReply(previous.data.status, "saved"))) {
     const settled = await settleNotices(covered, planned.notices, deps);
     if (!settled.success) return settled;
     const ended = await close(answering, deps);
@@ -256,7 +264,7 @@ async function plan(input: AdvanceChat, deps: AdvanceChatRepliesDependencies): D
 }
 
 /** Writes the text with no transaction open and keeps the reply as saved, its turns linked to it: null when another run got there first. */
-async function writeAndSave(input: AdvanceChat, planned: Planned, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Done<ReplyRecord | null> {
+async function writeAndSave(input: AdvanceChat, planned: Planned, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Done<AnswerReply | null> {
   const { covered, content, replyId } = planned;
   const first = covered[0]!;
   const messageId = covered.at(-1)!.messageId;
@@ -267,7 +275,7 @@ async function writeAndSave(input: AdvanceChat, planned: Planned, deps: AdvanceC
   const recentChat = [...recent.data, ...sent.data.map((reply) => ({ from: "store" as const, text: reply.text, at: reply.at }))]
     .sort((one, other) => one.at.getTime() - other.at.getTime()).slice(-recentChatLines).map(({ from, text }) => ({ from, text }));
   const written = await deps.composeText({ companyId: input.companyId, replyId, content, recentChat, buyerText: covered.flatMap((turn) => turn.text ?? []).join("\n") }, signal);
-  return deps.transaction(async (): Done<ReplyRecord | null> => {
+  return deps.transaction(async (): Done<AnswerReply | null> => {
     const locked = await deps.lockContact(first.contactId);
     if (!locked.success) return locked;
     const turns = await deps.findChatTurns(input.chatId);
@@ -276,7 +284,7 @@ async function writeAndSave(input: AdvanceChat, planned: Planned, deps: AdvanceC
     if (!covered.every((turn) => free.has(turn.messageId))) return ok(null);
     const previous = await deps.findReplyOfMessage(messageId);
     if (!previous.success) return previous;
-    if (previous.data && !canMoveReply(previous.data.status, "saved")) return ok(null);
+    if (previous.data && (previous.data.purpose !== null || !canMoveReply(previous.data.status, "saved"))) return ok(null);
     // A reused row keeps the id it was created with.
     const reply = { id: previous.data?.id ?? replyId, messageId, chatId: input.chatId, content, ...written };
     const saved = await deps.saveReply(reply);
@@ -284,12 +292,12 @@ async function writeAndSave(input: AdvanceChat, planned: Planned, deps: AdvanceC
     if (!saved.data) return ok(null);
     const linked = await deps.moveTurns(covered.map((turn) => turn.messageId),
       { state: "replied", replyMessageId: messageId, dueAt: new Date(deps.clock().getTime() + replyRedeliveryMs) });
-    return linked.success ? ok({ ...reply, status: { kind: "saved" as const, sendStartedAt: null }, sendStartedAt: null, contactId: first.contactId }) : linked;
+    return linked.success ? ok({ ...reply, purpose: null, status: { kind: "saved" as const, sendStartedAt: null }, sendStartedAt: null, contactId: first.contactId }) : linked;
   });
 }
 
 /** The plan rebuilt over the turns a saved reply covers, and the newer turns that may replace it. */
-async function replan(input: AdvanceChat, reply: ReplyRecord, situation: Situation, turns: readonly ChatTurn[], deps: AdvanceChatRepliesDependencies):
+async function replan(input: AdvanceChat, reply: AnswerReply, situation: Situation, turns: readonly ChatTurn[], deps: AdvanceChatRepliesDependencies):
   Done<Readonly<{ plan: ReplyPlan; orders: ReplyOrdersState; newerChanged: boolean }>> {
   const covered = turns.filter((turn) => turn.replyMessageId === reply.messageId && turn.state === "replied");
   const newer = turns.filter((turn) => turn.state !== "replied");
@@ -302,7 +310,7 @@ async function replan(input: AdvanceChat, reply: ReplyRecord, situation: Situati
   return ok({ plan: planReply(replyState(orders.data, covered.map((turn) => plannedTurn(turn, orders.data, false)), situation)), orders: orders.data, newerChanged });
 }
 
-function logSettled(input: AdvanceChat, reply: ReplyRecord, status: ReplyStatus, turns: readonly ChatTurn[], attempt: number, deps: AdvanceChatRepliesDependencies) {
+function logSettled(input: AdvanceChat, reply: AnswerReply, status: ReplyStatus, turns: readonly ChatTurn[], attempt: number, deps: AdvanceChatRepliesDependencies) {
   const level = status.kind === "not_sent" || status.kind === "in_doubt" ? "warn" : "info";
   const first = turns[0];
   deps.log[level]({ event: "buyer_reply_settled", companyId: input.companyId, replyId: reply.id, state: status.kind,
@@ -311,12 +319,12 @@ function logSettled(input: AdvanceChat, reply: ReplyRecord, status: ReplyStatus,
 }
 
 /** `ended`: this run closed the reply without sending. `lost`: another run changed it, so this one stops. */
-type Look = Readonly<{ reply: ReplyRecord; mark: Date; notices: ReadonlyMap<ChatMessageId, NoticeDecision> }> | "ended" | "lost";
+type Look = Readonly<{ reply: AnswerReply; mark: Date; notices: ReadonlyMap<ChatMessageId, NoticeDecision> }> | "ended" | "lost";
 
 /** Ends a saved reply with its result, its link action, notices and turns: false, and nothing written, when the reply is no longer as expected. */
-async function conclude(input: AdvanceChat, reply: ReplyRecord, mark: Date | null, status: ReplyStatus, turns: readonly ChatTurn[],
+async function conclude(input: AdvanceChat, reply: AnswerReply, mark: Date | null, status: ReplyStatus, turns: readonly ChatTurn[],
   planned: ReadonlyMap<ChatMessageId, NoticeDecision>, deps: AdvanceChatRepliesDependencies, attempt: number): Done<boolean> {
-  const moved = await deps.settleReply(reply.messageId, { state: "saved", sendStartedAt: mark }, status, deps.clock());
+  const moved = await deps.settleReply(reply.id, { state: "saved", sendStartedAt: mark }, status, deps.clock());
   if (!moved.success || !moved.data) return moved;
   if (status.kind !== "not_sent" && reply.content.complete) {
     const linked = await deps.recordReplyLink({ id: reply.id, orderId: reply.content.complete.orderId });
@@ -331,16 +339,16 @@ async function conclude(input: AdvanceChat, reply: ReplyRecord, mark: Date | nul
 }
 
 /** The reply as it is once its contact is locked. */
-async function lockedReply(reply: ReplyRecord, deps: AdvanceChatRepliesDependencies): Done<ReplyRecord | null> {
+async function lockedReply(reply: AnswerReply, deps: AdvanceChatRepliesDependencies): Done<ReplyRecord | null> {
   const locked = await deps.lockContact(reply.contactId);
   return locked.success ? deps.findReplyOfMessage(reply.messageId) : locked;
 }
 
 /** The second look, on current data, right before sending: it claims the send, or ends the reply when it does not leave. */
-async function lastLook(input: AdvanceChat, seen: ReplyRecord, deps: AdvanceChatRepliesDependencies, attempt: number): Done<Look> {
+async function lastLook(input: AdvanceChat, seen: AnswerReply, deps: AdvanceChatRepliesDependencies, attempt: number): Done<Look> {
   const current = await lockedReply(seen, deps);
   if (!current.success) return current;
-  if (!current.data || current.data.status.kind !== "saved") return ok("lost");
+  if (!current.data || current.data.purpose !== null || current.data.status.kind !== "saved") return ok("lost");
   const saved = current.data;
   const found = await deps.findChatTurns(input.chatId);
   if (!found.success) return found;
@@ -360,7 +368,7 @@ async function lastLook(input: AdvanceChat, seen: ReplyRecord, deps: AdvanceChat
   }
 
   const stop = async (status: ReplyStatus, then: () => Done): Done<Look> => {
-    const moved = await deps.settleReply(saved.messageId, { state: "saved", sendStartedAt: null }, status, situation.now);
+    const moved = await deps.settleReply(saved.id, { state: "saved", sendStartedAt: null }, status, situation.now);
     if (!moved.success) return moved;
     if (!moved.data) return ok("lost");
     const done = await then();
@@ -412,20 +420,20 @@ async function lastLook(input: AdvanceChat, seen: ReplyRecord, deps: AdvanceChat
   const { content } = rebuiltPlan;
   const oldLink = saved.content.complete?.link;
   const newLink = content.complete?.link;
-  const reply: ReplyRecord = differs ? { ...saved, content, text: deps.fixedText(content), writtenBy: "fixed" }
+  const reply: AnswerReply = differs ? { ...saved, content, text: deps.fixedText(content), writtenBy: "fixed" }
     : oldLink && newLink && oldLink !== newLink ? { ...saved, content, text: saved.text.replaceAll(oldLink, newLink) } : saved;
   if (reply !== saved) {
     const rewritten = await deps.rewriteReply(reply);
     if (!rewritten.success) return rewritten;
     if (!rewritten.data) return ok("lost");
   }
-  const started = await deps.markSendStarted(reply.messageId, null, situation.now);
+  const started = await deps.markSendStarted(reply.id, null, situation.now);
   if (!started.success) return started;
   return ok(started.data ? { reply, mark: situation.now, notices: rebuiltPlan.notices } : "lost");
 }
 
 /** The exit towards the buyer, with no transaction open. Whatever cannot be told apart from a message that left is in doubt. */
-async function send(input: AdvanceChat, reply: ReplyRecord, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Promise<SendOutcome> {
+async function send(input: AdvanceChat, reply: AnswerReply, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Promise<SendOutcome> {
   const deadline = AbortSignal.any([signal, deps.signalAfter(replySendDeadlineMs)]);
   // The job was stopped before the call: certainly nothing left.
   if (deadline.aborted) return { kind: "not_sent", reason: "other", retryable: true };
@@ -435,7 +443,7 @@ async function send(input: AdvanceChat, reply: ReplyRecord, deps: AdvanceChatRep
     deadline.addEventListener("abort", abort, { once: true });
   });
   try {
-    return await Promise.race([deps.sender.send({ companyId: input.companyId, replyId: reply.id, chatId: reply.chatId, text: reply.text }, deadline), expired]);
+    return await Promise.race([deps.sender.send({ companyId: input.companyId, replyId: reply.id, chatId: reply.chatId, message: { kind: "text", text: reply.text } }, deadline), expired]);
   } catch (cause) {
     deps.log.error({ event: "buyer_reply_send_failed", companyId: input.companyId, replyId: reply.id, err: cause }, "buyer_reply_send_failed");
     return { kind: "in_doubt" };
@@ -460,7 +468,7 @@ async function settle(input: AdvanceChat, { reply, mark, notices }: Exclude<Look
     if (concluded.data) return ok("ended");
     // Another run left it in doubt while this send was out: only what is now known changes, the rest is already written.
     if (status.kind === "sent") {
-      const confirmed = await deps.settleReply(reply.messageId, { state: "in_doubt", sendStartedAt: mark }, status, now);
+      const confirmed = await deps.settleReply(reply.id, { state: "in_doubt", sendStartedAt: mark }, status, now);
       if (!confirmed.success) return confirmed;
       if (confirmed.data) logSettled(input, reply, status, turns, attempt, deps);
     }
@@ -471,13 +479,13 @@ async function settle(input: AdvanceChat, { reply, mark, notices }: Exclude<Look
 /** Gives a refused send back to be retried: false when the reply is no longer this run's. */
 const release = ({ reply, mark }: Exclude<Look, string>, deps: AdvanceChatRepliesDependencies): Done<boolean> => deps.transaction(async () => {
   const locked = await deps.lockContact(reply.contactId);
-  return locked.success ? deps.markSendStarted(reply.messageId, mark, null) : locked;
+  return locked.success ? deps.markSendStarted(reply.id, mark, null) : locked;
 });
 
 type Finished = "ended" | "lost";
 
 /** Takes a saved reply to its end. */
-async function finish(input: AdvanceChat, saved: ReplyRecord, deps: AdvanceChatRepliesDependencies, context: AdvanceContext): Done<Finished> {
+async function finish(input: AdvanceChat, saved: AnswerReply, deps: AdvanceChatRepliesDependencies, context: AdvanceContext): Done<Finished> {
   const looked = await deps.transaction(() => lastLook(input, saved, deps, context.attempt));
   if (!looked.success) return looked;
   if (typeof looked.data === "string") return ok(looked.data);
@@ -551,7 +559,7 @@ export async function giveUpOnChat(input: AdvanceChat, deps: AdvanceChatRepliesD
     const { saved, turns } = found.data;
     if (saved) {
       const status: ReplyStatus = saved.sendStartedAt ? { kind: "in_doubt" } : { kind: "not_sent", reason: "other" };
-      const moved = await deps.settleReply(saved.messageId, { state: "saved", sendStartedAt: saved.sendStartedAt }, status, deps.clock());
+      const moved = await deps.settleReply(saved.id, { state: "saved", sendStartedAt: saved.sendStartedAt }, status, deps.clock());
       if (!moved.success) return moved;
       if (!moved.data) return ok(null);
       if (status.kind === "in_doubt" && saved.orderId) {

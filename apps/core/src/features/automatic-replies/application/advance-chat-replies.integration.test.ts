@@ -44,7 +44,7 @@ async function fixture(options: Readonly<{ send?: readonly ScriptedAnswer[]; sen
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
     await prisma.chat.create({ data: { id: chatId, contactId } });
-    await prisma.automaticReplySettings.create({ data: { switchedOnAt: new Date(Date.now() - minute) } });
+    await prisma.automaticReplySettings.create({ data: { mode: "attends", switchedOnAt: new Date(Date.now() - minute) } });
     const polo = await seedProduct({ name: "Polo básico", variants: ["S", "M"].map((Talla) => ({ attributes: { Talla }, salePrice: 35, stock: 3 })) });
     const cap = await seedProduct({ name: "Gorra trucker", variants: [{ salePrice: 20, stock: 3 }] });
     return { polo, cap };
@@ -311,7 +311,7 @@ test("an order edited by the seller leaves with the fixed text and current data"
 
 test("switching off with a question saved stops it and sends the notice it had replaced", () => scenario(async (f) => {
   const message = await f.asksSize();
-  f.whileWriting(() => f.inTenant(() => prisma.automaticReplySettings.updateMany({ data: { switchedOnAt: null } })));
+  f.whileWriting(() => f.inTenant(() => prisma.automaticReplySettings.updateMany({ data: { mode: "off", switchedOnAt: null } })));
   await f.advance();
   expect([f.sent.length, await f.states()]).toEqual([0, [["cancelled", "switched_off"]]]);
   expect(await f.notice(message)).toEqual({ kind: "outcomes", positions: [0, 1], others: [] });
@@ -322,7 +322,7 @@ test("switching off with a question saved stops it and sends the notice it had r
 test("switching off and on again before the job runs answers nothing that arrived earlier", () => scenario(async (f) => {
   const message = await f.asksSize();
   f.at(2);
-  await f.inTenant(() => prisma.automaticReplySettings.updateMany({ data: { switchedOnAt: f.time() } }));
+  await f.inTenant(() => prisma.automaticReplySettings.updateMany({ data: { mode: "attends", switchedOnAt: f.time() } }));
   await f.advance();
   expect([f.sent.length, await f.states(), f.written]).toEqual([0, [], []]);
   expect(await f.notice(message)).toEqual({ kind: "outcomes", positions: [0, 1], others: [] });
@@ -412,7 +412,7 @@ test("in the production composition a buyer message leaves no turn, so no writer
 
 test("the handler of buyer_reply_due takes the chat with the production composition", () => scenario(async (f) => {
   await f.addsPolo();
-  await f.inTenant(() => prisma.automaticReplySettings.updateMany({ data: { switchedOnAt: null } }));
+  await f.inTenant(() => prisma.automaticReplySettings.updateMany({ data: { mode: "off", switchedOnAt: null } }));
   const handled = await advanceHandler.handler({ companyId: f.companyId, chatId: f.chatId }, { eventId: randomUUID(), occurredAt: new Date().toISOString() },
     { signal: new AbortController().signal, attempt: 1 });
   expect(handled).toEqual({ success: true, data: undefined });

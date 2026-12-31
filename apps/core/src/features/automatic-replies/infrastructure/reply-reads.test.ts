@@ -15,7 +15,7 @@ const right = "00000000-0000-4000-8000-000000000003" as ChatId;
 
 describe("findAskedByYoyos", () => {
   test("a stored reply with invalid content leaves out its chat, not the others", async () => {
-    rows.mockResolvedValueOnce([{ chatId: broken, content: { language: "xx" } }, { chatId: right, content }]);
+    rows.mockResolvedValueOnce([{ chatId: broken, purpose: null, content: { language: "xx" } }, { chatId: right, purpose: null, content }]);
     expect(await findAskedByYoyos([broken, right])).toEqual(ok(new Map([[right, pendingId]])));
   });
 });

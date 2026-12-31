@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
-import { advanceChatReplies, type AdvanceChatRepliesDependencies, type ChatTurn, type ReplyRecord } from "@core/src/features/automatic-replies/application/advance-chat-replies";
+import { advanceChatReplies, type AdvanceChatRepliesDependencies, type AnswerReply, type ChatTurn } from "@core/src/features/automatic-replies/application/advance-chat-replies";
 import type { SentReply } from "@core/src/features/automatic-replies/application/open-reply-reading";
 import type { SendOutcome } from "@core/src/features/automatic-replies/application/reply-sender";
 
@@ -9,7 +9,7 @@ const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_00
 const input = { companyId: "company" as never, chatId: "chat" as never };
 const context = { signal: new AbortController().signal, attempt: 1, lastAttempt: false };
 const content = { language: "es", changes: [], unavailable: [], stillMissing: [], question: null, complete: null } as const;
-const savedReply = (sendStartedAt: Date | null): ReplyRecord => ({ id: "reply" as never, messageId: "message" as never, chatId: input.chatId, content, text: "Listo", writtenBy: "fixed",
+const savedReply = (sendStartedAt: Date | null): AnswerReply => ({ id: "reply" as never, purpose: null, messageId: "message" as never, chatId: input.chatId, content, text: "Listo", writtenBy: "fixed",
   status: { kind: "saved", sendStartedAt }, sendStartedAt, contactId: "contact" as never });
 const turn = (state: ChatTurn["state"], at: Date): ChatTurn => ({ messageId: "message" as never, state, replyMessageId: state === "replied" ? "message" as never : null, at, receivedAt: at,
   text: "hola", contactId: "contact" as never, reading: { facts: "no_text", intent: "requests", payment: null, lowerPrice: false, unavailable: [] } });
@@ -38,7 +38,7 @@ function dependencies(over: Partial<AdvanceChatRepliesDependencies>) {
 }
 
 test("the pause counts from the seller's last message and ignores Yoyos' own and the history", async () => {
-  const sent: SentReply = { at: minutesAgo(20), text: "Listo", content, externalMessageId: "wa-yoyos" };
+  const sent: SentReply = { at: minutesAgo(20), text: "Listo", purpose: null, content, externalMessageId: "wa-yoyos" };
   // The history is left out by the read of the last seller message; Yoyos' own are left out by their ids.
   const findLastSellerMessageTime = vi.fn(async () => ok(minutesAgo(10)));
   const { deps, moveTurns, send } = dependencies({ findChatTurns: async () => ok([turn("open", minutesAgo(5))]), findSentReplies: async () => ok([sent]), findLastSellerMessageTime });
@@ -49,10 +49,10 @@ test("the pause counts from the seller's last message and ignores Yoyos' own and
 });
 
 test("a send that started and has no result is in doubt and is never repeated", async () => {
-  const saved = vi.fn(async () => ok<ReplyRecord | null>(null)).mockResolvedValueOnce(ok(savedReply(minutesAgo(1))));
+  const saved = vi.fn(async () => ok<AnswerReply | null>(null)).mockResolvedValueOnce(ok(savedReply(minutesAgo(1))));
   const { deps, settleReply, send } = dependencies({ findSavedReply: saved, findReplyOfMessage: async () => ok(savedReply(minutesAgo(1))), findChatTurns: async () => ok([turn("replied", minutesAgo(2))]) });
   await advanceChatReplies(input, deps, context);
-  expect(settleReply).toHaveBeenCalledWith("message", { state: "saved", sendStartedAt: minutesAgo(1) }, { kind: "in_doubt" }, now);
+  expect(settleReply).toHaveBeenCalledWith("reply", { state: "saved", sendStartedAt: minutesAgo(1) }, { kind: "in_doubt" }, now);
   expect(send).not.toHaveBeenCalled();
 });
 
@@ -67,8 +67,8 @@ test("a retryable refusal is sent again; a final one is not", async () => {
   };
   const again = await run(true);
   expect(again.result).toMatchObject({ success: false, error: { code: "REPLY_NOT_SENT_YET" } });
-  expect(again.markSendStarted).toHaveBeenLastCalledWith("message", now, null);
+  expect(again.markSendStarted).toHaveBeenLastCalledWith("reply", now, null);
   expect(again.settleReply).not.toHaveBeenCalled();
   const final = await run(false);
-  expect(final.settleReply).toHaveBeenCalledWith("message", { state: "saved", sendStartedAt: now }, { kind: "not_sent", reason: "refused" }, now);
+  expect(final.settleReply).toHaveBeenCalledWith("reply", { state: "saved", sendStartedAt: now }, { kind: "not_sent", reason: "refused" }, now);
 });

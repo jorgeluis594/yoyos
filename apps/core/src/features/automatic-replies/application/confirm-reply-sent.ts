@@ -24,10 +24,10 @@ export async function confirmReplySent(input: ConfirmReplySentInput, deps: Confi
     const reply = await deps.findReplyById(input.replyId);
     if (!reply.success) return reply;
     if (!reply.data) return err({ code: "REPLY_NOT_FOUND", message: "The reply does not exist" });
-    const { status, messageId, sendStartedAt } = reply.data;
+    const { status, sendStartedAt } = reply.data;
     if (status.kind === "sent" && status.externalMessageId === input.externalMessageId) return ok(null);
     if (!canMoveReply(status, "sent") || status.kind !== "in_doubt") return err({ code: "INVALID_REPLY_STATE", message: "Only a reply in doubt can be confirmed" });
-    const moved = await deps.settleReply(messageId, { state: "in_doubt", sendStartedAt }, { kind: "sent", at: input.at, externalMessageId: input.externalMessageId }, input.at);
+    const moved = await deps.settleReply(input.replyId, { state: "in_doubt", sendStartedAt }, { kind: "sent", at: input.at, externalMessageId: input.externalMessageId }, input.at);
     if (!moved.success) return moved;
     return moved.data ? ok(null) : err({ code: "INVALID_REPLY_STATE", message: "Only a reply in doubt can be confirmed" });
   });

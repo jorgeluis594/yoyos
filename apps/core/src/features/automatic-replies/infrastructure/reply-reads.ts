@@ -5,7 +5,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import { isFeatureOn, automaticRepliesFeature } from "@core/src/features/business-features/composition";
-import { replyContentSchema } from "@core/src/features/automatic-replies/infrastructure/reply-content-row";
+import { parseStoredContent } from "@core/src/features/automatic-replies/infrastructure/taking-content-row";
 import type { StoredReply } from "@core/src/features/automatic-replies/application/find-chat-replies";
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -65,19 +65,19 @@ export const findAskedByYoyos: FindAskedByYoyos = async (chatIds) => {
   if (!feature.success) return feature;
   if (!feature.data) return ok(none);
   try {
-    const rows = await prisma.$queryRaw<{ chatId: ChatId; content: unknown }[]>(Prisma.sql`
-      SELECT reply."chatId", reply."content" FROM (
-        SELECT DISTINCT ON ("chatId") "companyId", "chatId", "content", "sentAt" FROM "BuyerReply"
+    const rows = await prisma.$queryRaw<{ chatId: ChatId; purpose: string | null; content: unknown }[]>(Prisma.sql`
+      SELECT reply."chatId", reply."purpose", reply."content" FROM (
+        SELECT DISTINCT ON ("chatId") "companyId", "chatId", "purpose", "content", "sentAt" FROM "BuyerReply"
         WHERE "companyId" = ${companyId}::uuid AND "chatId" IN (${Prisma.join(chatIds.map((id) => Prisma.sql`${id}::uuid`))}) AND "state" = 'sent'
         ORDER BY "chatId", "sentAt" DESC
       ) reply
       WHERE NOT EXISTS (SELECT 1 FROM "ChatMessage" message WHERE message."companyId" = reply."companyId" AND message."chatId" = reply."chatId"
         AND message."direction" = 'incoming' AND NOT message."fromHistory" AND message."receivedAt" > (reply."sentAt" AT TIME ZONE 'UTC'))`);
     for (const row of rows) {
-      const content = replyContentSchema.safeParse(row.content);
+      const stored = parseStoredContent(row.purpose, row.content);
       // One bad stored reply leaves its chat without the mark, never the other chats without theirs.
-      if (!content.success) log.error({ event: "invalid_stored_buyer_reply", companyId, chatId: row.chatId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_buyer_reply");
-      else if (content.data.question) none.set(row.chatId, content.data.question.pendingId);
+      if (!stored) log.error({ event: "invalid_stored_buyer_reply", companyId, chatId: row.chatId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_buyer_reply");
+      else if (stored.content.question) none.set(row.chatId, stored.content.question.pendingId);
     }
     return ok(none);
   } catch (cause) {
