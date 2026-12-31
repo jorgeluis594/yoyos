@@ -25,7 +25,6 @@ import { messagingConnectionEnv } from "@core/src/features/messaging-connection/
 import { openAccess, sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
 import { readMetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
 import { configuredMessagingProvider, createMetaAccessOperations } from "@core/src/features/messaging-connection/infrastructure/meta/meta-messaging-provider";
-import { addressChallengeOf, noticesOf, signatureRefusalOf } from "@core/src/features/messaging-connection/infrastructure/meta/notices";
 
 // Read once at startup.
 const metaEnv = readMetaEnv(process.env);
@@ -74,13 +73,6 @@ export const messagingConnection = {
     requireNoActiveTransaction();
     return withTenantIsolation(access.companyId, () => disconnectMessagingNumber(access, { transaction, clock: () => new Date(), deleteConnected: repository.deleteConnected, log: connectionLog }));
   },
-};
-
-/** The provider's notices: proves who sent one and reads its cuts. */
-export const messagingNotices = {
-  addressChallenge: (query: Readonly<Record<string, unknown>>) => addressChallengeOf(query, metaEnv.noticeVerifyToken),
-  signatureRefusal: (body: Buffer, signature: string | undefined) => signatureRefusalOf(body, signature, metaEnv.appSecret),
-  read: (body: Buffer) => noticesOf(body, metaEnv.appId),
 };
 
 /** Applies a proven cut to every company connected with the account, each under its own isolation. */

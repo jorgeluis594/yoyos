@@ -1,6 +1,6 @@
 import { workerEventBus } from "@core/src/composition/event-bus";
 import { recoverStockDeductionsJob } from "@core/src/features/orders/composition";
-import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
+import { bootstrapEventHandlers, eventHandlersWith } from "@core/src/composition/event-handlers";
 import { readMessageTraceSettings } from "@core/src/features/orders/infrastructure/message-trace-env";
 import { warnIfTaxSubmissionChecksUnconfigured } from "@core/src/features/invoicing/sale-document-composition";
 import { warnIfTaxSubmissionAlertsUnconfigured } from "@core/src/features/invoicing/tax-document-problems-composition";
@@ -25,13 +25,14 @@ for (const queue of retiredQueues) {
   if (!retired.success) log.error({ event: "event_queue_retire_failed", queue, errorCode: retired.error.code }, "event_queue_retire_failed");
   else if (retired.data) log.info({ event: "event_queue_retired", queue }, "event_queue_retired");
 }
-const bootstrap = bootstrapEventHandlers(provider, eventHandlers);
+const handlers = eventHandlersWith(provider);
+const bootstrap = bootstrapEventHandlers(provider, handlers);
 const registered = await bootstrap();
 if (!registered.success) {
   await provider.stop();
   throw new Error(registered.error.message);
 }
-const scheduled = await registerScheduledJobs(provider, scheduledJobs(ttlDays.data, { reader: provider, handlerIds: orderedHandlerIds(eventHandlers) }, recoverStockDeductionsJob,
+const scheduled = await registerScheduledJobs(provider, scheduledJobs(ttlDays.data, { reader: provider, handlerIds: orderedHandlerIds(handlers) }, recoverStockDeductionsJob,
   deleteExpiredMessageTracesJob(undefined, undefined, traceSettings.deleteBatch)));
 if (!scheduled.success) {
   await registered.data();
