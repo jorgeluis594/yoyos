@@ -22,11 +22,17 @@ export type ConnectMessagingNumberDependencies = Readonly<MessagingProvider & {
   newId: () => MessagingConnectionId;
   sealAccess: (access: GrantedAccess) => Result<SealedAccess, TokenSealUnavailable>;
   transaction: CompanyTransaction;
-  saveConnection: (connection: NewMessagingConnection) => Promise<Result<null, NumberTaken | PersistenceError>>;
+  /** Also removes this attempt's mark, not one a later attempt left. */
+  saveConnection: (connection: NewMessagingConnection, markId: NumberMarkId) => Promise<Result<null, NumberTaken | PersistenceError>>;
+  /** Leaves the mark that a number is being connected: its notices are asked again until the connection is saved. */
+  markConnecting: (mark: Readonly<{ externalNumberId: string; at: Date }>) => Promise<Result<NumberMarkId, PersistenceError>>;
+  clearConnecting: (markId: NumberMarkId) => Promise<Result<null, PersistenceError>>;
   log: ConnectionLog;
 }>;
 
-type Stage = "exchange" | "number" | "seal" | "subscribe" | "persist";
+export type NumberMarkId = string & { readonly __brand: "NumberMarkId" };
+
+type Stage = "mark" | "exchange" | "number" | "seal" | "subscribe" | "persist";
 
 /** Finishes the signup: trades the code for the access, checks the number at the provider, seals, subscribes to notices and saves. */
 export async function connectMessagingNumber(
@@ -44,35 +50,54 @@ export async function connectMessagingNumber(
     return err(error);
   };
 
-  const exchanged = await deps.exchangeCode(input.code);
-  if (!exchanged.success) return failed("exchange", exchanged.error);
-  const granted = exchanged.data;
-
-  const { externalAccountId, externalNumberId } = input;
-  const number = await deps.readNumber({ externalAccountId, externalNumberId, accessToken: granted.accessToken });
-  if (!number.success) return failed("number", number.error);
-  if (number.data === null || !number.data.usedInBusinessApp) {
-    deps.log("info", "messaging_connection_rejected", { ...base, reason: "number_not_eligible" });
-    return err({ code: "NUMBER_NOT_ELIGIBLE", message: "The number cannot be connected." });
+  // Before calling the provider, so the mark exists before it is asked to send notices.
+  const mark = await deps.markConnecting({ externalNumberId: input.externalNumberId, at: connectedAt });
+  if (!mark.success) return failed("mark", mark.error);
+  const markId = mark.data;
+  let saved = false;
+  try {
+    const finished = await finish();
+    saved = finished.success;
+    return finished;
+  } finally {
+    // Saving removes the mark itself. One that cannot be removed stops counting on its own.
+    if (!saved) {
+      const cleared = await deps.clearConnecting(markId);
+      if (!cleared.success) deps.log("warn", "messaging_connection_mark_left", { ...base, errorCode: cleared.error.code });
+    }
   }
-  const { phoneNumber } = number.data;
 
-  // Sealing goes before subscribing, so a wrong key leaves nothing more at the provider.
-  const sealed = deps.sealAccess(granted);
-  if (!sealed.success) return failed("seal", sealed.error);
-  // Subscribing goes before saving, so that a connection without notices cannot exist.
-  const subscribed = await deps.subscribeToNotices({ externalAccountId, accessToken: granted.accessToken });
-  if (!subscribed.success) return failed("subscribe", subscribed.error);
+  async function finish(): Promise<Result<ConnectedMessagingNumber, ConnectMessagingNumberError>> {
+    const exchanged = await deps.exchangeCode(input.code);
+    if (!exchanged.success) return failed("exchange", exchanged.error);
+    const granted = exchanged.data;
 
-  const connectionId = deps.newId();
-  const saved = await deps.transaction(access.companyId, () => deps.saveConnection(
-    { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt },
-  ));
-  if (!saved.success) {
-    if (saved.error.code !== "NUMBER_TAKEN") return failed("persist", saved.error);
-    deps.log("info", "messaging_connection_rejected", { ...base, reason: "number_taken" });
-    return err(saved.error);
+    const { externalAccountId, externalNumberId } = input;
+    const number = await deps.readNumber({ externalAccountId, externalNumberId, accessToken: granted.accessToken });
+    if (!number.success) return failed("number", number.error);
+    if (number.data === null || !number.data.usedInBusinessApp) {
+      deps.log("info", "messaging_connection_rejected", { ...base, reason: "number_not_eligible" });
+      return err({ code: "NUMBER_NOT_ELIGIBLE", message: "The number cannot be connected." });
+    }
+    const { phoneNumber } = number.data;
+
+    // Sealing goes before subscribing, so a wrong key leaves nothing more at the provider.
+    const sealed = deps.sealAccess(granted);
+    if (!sealed.success) return failed("seal", sealed.error);
+    // Subscribing goes before saving, so that a connection without notices cannot exist.
+    const subscribed = await deps.subscribeToNotices({ externalAccountId, accessToken: granted.accessToken });
+    if (!subscribed.success) return failed("subscribe", subscribed.error);
+
+    const connectionId = deps.newId();
+    const saved = await deps.transaction(access.companyId, () => deps.saveConnection(
+      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt }, markId,
+    ));
+    if (!saved.success) {
+      if (saved.error.code !== "NUMBER_TAKEN") return failed("persist", saved.error);
+      deps.log("info", "messaging_connection_rejected", { ...base, reason: "number_taken" });
+      return err(saved.error);
+    }
+    deps.log("info", "messaging_connection_connected", { ...base, connectionId, accessExpires: granted.accessExpiresAt !== null, durationMs: durationMs() });
+    return ok({ connectionId, phoneNumber, connectedAt });
   }
-  deps.log("info", "messaging_connection_connected", { ...base, connectionId, accessExpires: granted.accessExpiresAt !== null, durationMs: durationMs() });
-  return ok({ connectionId, phoneNumber, connectedAt });
 }

@@ -15,3 +15,4 @@ import { providerContactRepository } from "@core/src/features/contacts/infrastru
 /** The contact of a person of the provider; requires the caller's transaction. */
 export const resolveProviderContact = (input: ResolveProviderContactInput) => resolveProviderContactWithRepository(input, providerContactRepository);
 export type { ProviderContact } from "@core/src/features/contacts/domain/contact";
+export { saveLinkedStoreNumber } from "@core/src/features/contacts/infrastructure/linked-store-number-repository";
