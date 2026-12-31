@@ -63,6 +63,7 @@ import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, P
 import { readRegisteredImage, registerImageFile, scopeOfCompany, companyIdOfScope, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 
 /**
  * The production code path of message-to-order, wired as `orders/composition.ts` and `products/composition.ts` wire it, against the
@@ -213,7 +214,12 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       return ok({ ...message, companyId: message.companyId as string as CompanyId, chatId: message.chatId as ChatId,
         contactId: message.contactId as ContactId, uploadedByUserId: message.uploadedByUserId as string as UserId, imageId: message.imageId as ImageId | null });
     },
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findOrderClosing,
+    findDocumentClosedOrderIds,
+    findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants),
+    publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: company.companyId as CompanyId, warehouseId, variantIds }),
+    findVariantStock: orderStockReader(findVariantStock),
     findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
@@ -231,7 +237,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     saveScreenshotCase: async () => ok(null),
     readImage: (imageId) => readRegisteredImage(imageId),
     identifyProductsInImage: identify,
-    loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
+    loadReadingContext: (message, target, pendings, photoMemory, closing, reply) => loadReadingContext(message, target, pendings, photoMemory, closing, reply),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
     findTagVocabulary: () => products.findTagVocabulary(),
@@ -253,7 +259,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       const ensured = await ensureCustomerForContact(contactId);
       return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
     },
-    findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    findChatOrderTargetForUpdate: (chatId, closing) => findChatOrderTargetForUpdate(chatId, closing, findProductIdsOfVariants),
     mainBranchId: async () => map(await branches.mainBranch(company.companyId as CompanyId, "eval"), (branch) => branch.id),
     allocateNumber: () => allocateOrderNumber(company.companyId as CompanyId),
     saveNewOrder: (order, link) => savePendingOrder(order, link),
@@ -619,7 +625,7 @@ async function readLegacy(input: MessageInput, wiring: Wiring, company: EvalComp
     uploadedByUserId: found.data.uploadedByUserId as string as UserId, imageId: found.data.imageId as ImageId | null };
   const price = priceOf(wiring.legacyModel);
   const shadowReader = createLegacyShadowReader({ readChatMessage: wiring.legacyReader,
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,
+    findOrderClosing, findDocumentClosedOrderIds, findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants), findChatOrdersOpenedSince, findChatPendings,
     findProductsForReading: (ids) => products.findProductsForReading(ids), findMessageCandidates: (text) => products.findMessageCandidates(text),
     costOf: (usage) => price ? (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1_000_000 : null,
     clock: () => new Date(), limits: wiring.limits });

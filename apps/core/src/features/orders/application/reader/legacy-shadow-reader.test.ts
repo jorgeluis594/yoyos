@@ -14,6 +14,7 @@ function fakes(readChatMessage: ReadChatMessage, over: Partial<LegacyShadowReade
   const seen: ChatReadingContext[] = [];
   const deps: LegacyShadowReaderDependencies = {
     readChatMessage: async (context, meta, signal) => { seen.push(context); return readChatMessage(context, meta, signal); },
+    findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
     findChatOrderTarget: async () => ok({ kind: "none" } as never),
     findChatOrdersOpenedSince: async () => ok([]),
     findChatPendings: async () => ok({ pendings: [] } as never),

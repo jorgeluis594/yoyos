@@ -19,6 +19,7 @@ import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-co
 import type { StockEventResult } from "@core/src/features/orders/application/describe-order-stock-due";
 import { planItemsEdit, settleEditStock, writeItemsEdit, type ItemsEditRecords, type PlannedItemsEdit, type PlanItemsEditDependencies, type SettleEditStockDependencies } from "@core/src/features/orders/application/apply-items-edit";
 import type { LinkActionKind } from "@core/src/features/orders/application/record-link-action";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 
 export type ConfirmOrderReviewInput = Readonly<{
   /** Client UUID, the idempotency key. */
@@ -51,6 +52,7 @@ export type ConfirmOrderReviewDependencies = PlanItemsEditDependencies<ConfirmOr
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, ConfirmOrderReviewError>>;
   findChatPendingsForUpdate: (chatId: ChatId) => Promise<Result<ChatPendings, ConfirmOrderReviewError>>;
   findLatestChatOrder: (chatId: ChatId) => Promise<Result<OrderId | null, ConfirmOrderReviewError>>;
+  findOrderClosing: () => Promise<Result<OrderClosing, ConfirmOrderReviewError>>;
   findReview: (reviewId: OrderReviewId) => Promise<Result<StoredReview | null, ConfirmOrderReviewError>>;
   findChangesAfter: (orderId: OrderId, afterSeq: number) => Promise<Result<readonly OrderItemChange[], ConfirmOrderReviewError>>;
   findChangesByIds: (orderId: OrderId, ids: readonly OrderItemChangeId[]) => Promise<Result<readonly OrderItemChange[], ConfirmOrderReviewError>>;
@@ -94,8 +96,10 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     if (!after.success) return after;
     const latest = await deps.findLatestChatOrder(order.chatId);
     if (!latest.success) return latest;
+    const closing = await deps.findOrderClosing();
+    if (!closing.success) return closing;
     const now = deps.clock();
-    const points = pointsOfOrder(stored.data.pendings, order, latest.data, now, deps.pendingTtlMs);
+    const points = pointsOfOrder(stored.data.pendings, order, latest.data, now, deps.pendingTtlMs, closing.data);
     const delta = reviewDelta(input.loaded, after.data, points.map((pending) => ({ key: { pendingId: pending.id, since: pending.pointSince }, acknowledged: (pending.acknowledgedAt?.getTime() ?? -1) >= pending.pointSince.getTime() })));
 
     const corrected = new Set(input.corrections.map((correction) => correction.itemId));

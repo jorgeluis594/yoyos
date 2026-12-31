@@ -57,7 +57,7 @@ export function createChatMessageHandler(deps: ChatMessageHandlerDependencies): 
     if (result.success) {
       const outcome = result.data;
       if (outcome.kind === "skipped") log.info({ event: "orders_chat_message_skipped", ...base(), reason: outcome.reason }, "orders_chat_message_skipped");
-      else if (outcome.kind === "applied") log.info({ event: "orders_chat_message_applied", ...base(), chatId: payload.chatId, orderId: outcome.orderId, createdOrder: outcome.createdOrder,
+      else if (outcome.kind === "applied") log.info({ event: "orders_chat_message_applied", ...base(), chatId: payload.chatId, orderId: outcome.orderId, createdOrder: outcome.createdOrder, closing: outcome.closing, additionsOnly: outcome.additionsOnly,
         outcomeKinds: outcome.outcomes.map(({ kind }) => kind), answer: outcome.trace.answer, actionKinds: outcome.trace.actionKinds, stageCalls: outcome.trace.stageCalls,
         decisionKinds: outcome.trace.decisionKinds, doubtfulCount: outcome.trace.doubtfulCount, urgentCount: outcome.trace.urgentCount, confirmingRun: outcome.trace.confirmingRun,
         contextMessages: outcome.trace.contextMessages, queuedMs: outcome.trace.queuedMs, decidedMs: outcome.trace.decidedMs, costUsd: outcome.trace.costUsd, photoMs: outcome.trace.photoMs, photoCostUsd: outcome.trace.photoCostUsd, pendingsBefore: outcome.pendingsBefore, pendingsAfter: outcome.pendingsAfter, repricedLines: outcome.repricedLines, candidateMs: outcome.trace.candidateMs,

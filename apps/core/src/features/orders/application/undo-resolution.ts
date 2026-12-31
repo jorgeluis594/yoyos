@@ -8,6 +8,7 @@ import type { ChatMemory } from "@core/src/features/orders/application/apply-cha
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import { lockPendings, type ChoiceMessage, type LockedPendingsDependencies } from "@core/src/features/orders/application/pending-choice";
 import type { UndoMessageError, UndoMessageInput } from "@core/src/features/orders/application/undo-message-changes";
+import { readPendingLifeFacts } from "@core/src/features/orders/application/pending-life-facts";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -16,7 +17,7 @@ export type UndoResolutionError = UndoMessageError | Readonly<{ code: "RESOLUTIO
 export type UndoneResolution = Readonly<{
   resolutionId: PendingResolutionId;
   /** Null when the undo wrote nothing here: a repeat, or an added product, which the undo of its changes reports. */
-  declined: null | Readonly<{ orderId: OrderId | null }>;
+  declined: null | Readonly<{ orderId: OrderId | null; pendingsEnded: number }>;
 }>;
 
 export type UndoResolutionDependencies = LockedPendingsDependencies & Readonly<{
@@ -61,14 +62,17 @@ async function returnDeclined(resolution: PendingResolution, orderId: OrderId | 
     if (!current.data || current.data.undoneAt) return ok<UndoneResolution>({ resolutionId: resolution.id, declined: null });
     const openedSince = await deps.findChatOrdersOpenedSince(chatId, new Date(Math.min(...current.data.pendingsBefore.map((pending) => pending.lastChangedAt.getTime()))));
     if (!openedSince.success) return openedSince;
-    const life = pendingLife({ pendings: current.data.pendingsBefore }, { target: locked.data.target, openedSince: openedSince.data }, locked.data.now, deps.pendingTtlMs);
-    if (life.ended.length > 0) return err<UndoResolutionError>({ code: "UNDO_REFUSED", message: "The pending would no longer be alive", reason: "order_moved_on" });
+    const facts = await readPendingLifeFacts(current.data.pendingsBefore, locked.data.target, openedSince.data, locked.data.closing, deps.findDocumentClosedOrderIds);
+    if (!facts.success) return facts;
+    const life = pendingLife({ pendings: current.data.pendingsBefore }, facts.data, locked.data.now, deps.pendingTtlMs);
+    if (life.ended.length > 0 || life.held.length > 0) return err<UndoResolutionError>({ code: "UNDO_REFUSED", message: "The pending would no longer be alive", reason: "order_moved_on" });
     const returned = new Set(life.alive.map((pending) => pending.id));
-    const { restored, remaining } = limitRestored(locked.data.life.alive.filter((pending) => !returned.has(pending.id)), life.alive);
+    const others = [...locked.data.life.alive.filter((pending) => !returned.has(pending.id)), ...locked.data.life.held];
+    const { restored, remaining, ended } = limitRestored(others, life.alive, new Set(locked.data.life.held.map(({ id }) => id)));
     const saved = await deps.saveChatPendings(chatId, { pendings: [...remaining, ...restored], readyRemembered: locked.data.stored.readyRemembered || current.data.readyBefore }, locked.data.memory);
     if (!saved.success) return saved;
     const marked = await deps.markResolutionUndone(resolution.id, locked.data.now);
     if (!marked.success) return marked;
-    return ok<UndoneResolution>({ resolutionId: resolution.id, declined: { orderId } });
+    return ok<UndoneResolution>({ resolutionId: resolution.id, declined: { orderId, pendingsEnded: ended } });
   });
 }

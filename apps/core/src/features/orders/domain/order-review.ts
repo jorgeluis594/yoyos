@@ -6,6 +6,7 @@ import { isMarked, itemOfSnapshot, undoability, undoPendings, type ChangeSeq, ty
 import { isOpenForMessageItems, type ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import type { OrderId, OrderItem, OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import { orderRevisions, type OrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import type { DoubtReason } from "@core/src/features/orders/domain/reader/decision";
@@ -47,15 +48,15 @@ export type MessageRows = OrderReviewProjection["messageRows"];
 /** «Cambios por mensajes»: each message with its changes, whether its undo is available, refused with a reason, or done, and the points an undo would bring back or end. */
 export function messageRows(input: Readonly<{ order: OrderAggregate; rows: readonly MessageRowSource[]; pendings: readonly ChatPending[];
   /** Changes of the order newer than the oldest row, whatever their message. */
-  laterChanges: readonly OrderItemChange[]; sellable: readonly SellableVariant[]; now: Date; pendingTtlMs: number;
+  laterChanges: readonly OrderItemChange[]; sellable: readonly SellableVariant[]; now: Date; pendingTtlMs: number; closing: OrderClosing; heldIds?: ReadonlySet<ChatPendingId>;
   describePoint: (pending: StoredChatPending) => Pick<ReviewPoint, "product"> }>): MessageRows {
   const label = (pending: StoredChatPending): PointLabel => ({ kind: pointKind(pending), product: input.describePoint(pending).product });
   return input.rows.map((row): MessageRows[number] => {
     const base = { messageId: row.messageId, at: row.at, changes: row.changes };
     if (row.undoneAt) return { ...base, undo: { kind: "undone" }, pendings: { back: [], end: [] } };
-    const verdict = undoability({ order: input.order, message: row, pendings: input.pendings, laterChanges: input.laterChanges, sellable: input.sellable });
+    const verdict = undoability({ order: input.order, message: row, pendings: input.pendings, laterChanges: input.laterChanges, sellable: input.sellable, closing: input.closing });
     const undo = verdict.kind === "available" ? { kind: "available" } as const : { kind: "refused", reason: verdict.reason } as const;
-    const plan = undoPendings({ order: input.order, message: row, pendings: input.pendings, pendingTtlMs: input.pendingTtlMs, now: input.now });
+    const plan = undoPendings({ order: input.order, message: row, pendings: input.pendings, pendingTtlMs: input.pendingTtlMs, now: input.now, heldIds: input.heldIds });
     const after = new Set(row.pendingsAfter.map((pending) => pending.id));
     const restored = new Set(plan.restored.map((pending) => pending.id));
     const back = recognizedPendings(plan.restored).filter((pending) => !after.has(pending.id));
@@ -73,22 +74,22 @@ const isFinished = (order: Pick<OrderAggregate, "cancelled" | "completedAt">) =>
  * last change and within the pending's lifetime. A pending is only alive while its order is open for messages, so a closed order shows none.
  * Unrecognized products are not points of the review or of the list badge.
  */
-export function pointsOfOrder(pendings: readonly ChatPending[], order: OrderAggregate, latestChatOrderId: OrderId | null, now: Date, ttlMs: number): readonly StoredChatPending[] {
-  if (!isWhatsAppOrder(order) || !isOpenForMessageItems(order, order.chatId)) return [];
+export function pointsOfOrder(pendings: readonly ChatPending[], order: OrderAggregate, latestChatOrderId: OrderId | null, now: Date, ttlMs: number, closing: OrderClosing): readonly StoredChatPending[] {
+  if (!isWhatsAppOrder(order) || !isOpenForMessageItems(order, order.chatId, closing)) return [];
   return recognizedPendings(pendings).filter((pending) => {
     if (pending.order) return pending.order.orderId === order.id;
     return latestChatOrderId === order.id && order.createdAt.getTime() >= pending.lastChangedAt.getTime() && now.getTime() < pending.lastChangedAt.getTime() + ttlMs;
   });
 }
 
-export type ReviewStatusInput = Readonly<{ order: OrderAggregate; unreviewed: readonly OrderItemChange[]; points: readonly ReviewPoint[]; hasPreviousReview: boolean }>;
+export type ReviewStatusInput = Readonly<{ order: OrderAggregate; unreviewed: readonly OrderItemChange[]; points: readonly ReviewPoint[]; hasPreviousReview: boolean; closing: OrderClosing }>;
 
 /** Whether the order has something to review and where the review opens from. Marks and points are never counted on cancelled or completed orders. */
 export function reviewStatus(input: ReviewStatusInput): ReviewStatus {
   const { order, hasPreviousReview } = input;
   const none = { openForMessages: false, toReview: false, doubtfulCount: 0, pointCount: 0, entry: "none", hasPreviousReview } as const;
-  if (!isWhatsAppOrder(order) || isFinished(order)) return { ...none, openForMessages: isWhatsAppOrder(order) && isOpenForMessageItems(order, order.chatId) };
-  const openForMessages = isOpenForMessageItems(order, order.chatId);
+  if (!isWhatsAppOrder(order) || isFinished(order)) return { ...none, openForMessages: isWhatsAppOrder(order) && isOpenForMessageItems(order, order.chatId, input.closing) };
+  const openForMessages = isOpenForMessageItems(order, order.chatId, input.closing);
   const doubtfulCount = input.unreviewed.filter((change) => isMarked(change, order)).length;
   if (!openForMessages) return { openForMessages, toReview: doubtfulCount > 0, doubtfulCount, pointCount: 0, entry: "detail", hasPreviousReview };
   const pointCount = input.points.filter((point) => !point.acknowledged).length;
@@ -138,25 +139,28 @@ export type ReviewProjectionInput = Readonly<{
   laterChanges: readonly OrderItemChange[];
   sellable: readonly SellableVariant[];
   moreRows: number;
+  closing: OrderClosing;
+  /** The chat's pendings held by a document, for the preview of what an undo ends. */
+  heldIds?: ReadonlySet<ChatPendingId>;
 }>;
 
 /** The review of an order: marks, points, products, removals since the last review and «Cambios por mensajes», with the snapshot a confirmation will compare. */
 export function reviewProjection(input: ReviewProjectionInput): OrderReviewProjection {
   const { order, unreviewed } = input;
-  const points = pointsOfOrder(input.pendings, order, input.latestChatOrderId, input.now, input.pendingTtlMs).map((pending): ReviewPoint => ({
+  const points = pointsOfOrder(input.pendings, order, input.latestChatOrderId, input.now, input.pendingTtlMs, input.closing).map((pending): ReviewPoint => ({
     key: { pendingId: pending.id, since: pending.pointSince }, messageId: pending.sourceMessageId, kind: pointKind(pending), quantity: pending.quantity,
     doubt: pending.doubt?.reason ?? null, acknowledged: (pending.acknowledgedAt?.getTime() ?? Number.NEGATIVE_INFINITY) >= pending.pointSince.getTime(), ...input.describePoint(pending) }));
   const shown = isWhatsAppOrder(order) && !isFinished(order);
   const touched = new Set(unreviewed.flatMap((change) => (change.after ? [change.after.itemId] : [])));
   const kept = new Set(order.items.map((item) => item.id));
   return {
-    status: reviewStatus({ order, unreviewed, points, hasPreviousReview: input.hasPreviousReview }),
+    status: reviewStatus({ order, unreviewed, points, hasPreviousReview: input.hasPreviousReview, closing: input.closing }),
     doubtful: shown ? unreviewed.filter((change) => isMarked(change, order)).map((change) => ({ change, quote: input.quoteOf(change) })) : [],
     points: shown ? points : [],
     products: order.items.map((item) => ({ itemId: item.id, changedSinceLastReview: touched.has(item.id) })),
     removedSinceLastReview: shown ? unreviewed.filter((change) => change.decision.kind === "applied" && change.before && !change.after && !kept.has(change.before.itemId)).map((change) => change.before!) : [],
     messageRows: shown ? messageRows({ order, rows: input.rows, pendings: input.pendings, laterChanges: input.laterChanges, sellable: input.sellable,
-      now: input.now, pendingTtlMs: input.pendingTtlMs, describePoint: input.describePoint }) : [],
+      now: input.now, pendingTtlMs: input.pendingTtlMs, describePoint: input.describePoint, closing: input.closing, heldIds: input.heldIds }) : [],
     moreRows: shown ? input.moreRows : 0,
     loaded: { changesThrough: input.lastSeq, changeIds: unreviewed.map((change) => change.id), points: points.map((point) => point.key), itemsRevision: orderRevisions(order).items },
   };
