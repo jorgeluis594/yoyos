@@ -102,7 +102,7 @@ async function fixture() {
 /** An incoming photo whose fake QR content is given by `codes`, a product photo that adds the variant it `shows`, or a text. */
 const photos = new Map<string, readonly string[]>();
 const shownVariants = new Map<string, VariantId>();
-async function message(f: Fixture, content: { codes: readonly string[] } | { shows: string } | { text: string }, over: { uploader?: string } = {}) {
+async function message(f: Fixture, content: { codes: readonly string[] } | { shows: string } | { text: string }, over: { uploader?: string | null } = {}) {
   const messageId = randomUUID() as ChatMessageId;
   const imageId = "text" in content ? null : randomUUID();
   if ("shows" in content) shownVariants.set(messageId, content.shows as VariantId);
@@ -110,7 +110,7 @@ async function message(f: Fixture, content: { codes: readonly string[] } | { sho
   await withTenantIsolation(f.companyId, async () => {
     if (imageId) await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
     await prisma.chatMessage.create({ data: { id: messageId, chatId: f.chatId, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
-      source: "contact", type: imageId ? "image" : "text", imageId, text: "text" in content ? content.text : null, uploadedByUserId: over.uploader ?? f.sellerId, sentAt: new Date(), receivedAt: new Date() } });
+      source: "contact", type: imageId ? "image" : "text", imageId, text: "text" in content ? content.text : null, uploadedByUserId: over.uploader === undefined ? f.sellerId : over.uploader, sentAt: new Date(), receivedAt: new Date() } });
   });
   return messageId;
 }
@@ -2633,6 +2633,42 @@ test("under dispatch a paid and deducted order grows, keeps its payment and dedu
   expect(await balanceOf(f, orderId)).toBe(25);
   expect(order.items.map((item) => item.stockDeductedQuantity)).toEqual([1, 1]);
   expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 3]);
+}));
+
+const setNamedQuantity = (productId: string, quantity: number): Reader => (text) => ({ intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: "change_quantity", quote: quote(text) }], language: "es", addresses: [] },
+  extraction: [{ request: "R1" as RequestRef, kind: "change_quantity", target: { kind: "named", words: quote(text) }, values: [], quantity: { value: quantity, mode: "set", quote: quote(text) }, price: null, changeVerb: null }],
+  resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: [] }] });
+/** A text of the buyer that the provider brought (no user uploaded it) or the seller's phone did. */
+async function sayThrough(f: Fixture, uploader: string | null, text: string, catalog: Catalog, reader: Reader) {
+  const messageId = await message(f, { text }, { uploader });
+  const over = { ...asReader(reader), ...mentionsOf(catalog.gorra.productId) };
+  const result = await apply(f, messageId, over);
+  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+  // A redelivery of the same message changes nothing.
+  expect((await apply(f, messageId, over)).success).toBe(true);
+}
+const editMovementsOf = (f: Fixture, orderId: string) => inTenant(f, async () => (await prisma.stockMovement.findMany({ where: { orderId, kind: "order_edit" }, orderBy: { position: "asc" } }))
+  .map((movement) => ({ variantId: movement.variantId, quantity: Number(movement.quantity), userId: movement.userId })));
+
+test.each([["the provider", false], ["the phone", true]])("under dispatch a message from %s adds to and changes a deducted order, once, and records who", (_way, fromPhone) => withFixture(async (f) => {
+  const { orderId, catalog, shirt, cap } = await committedOrder(f);
+  const user = fromPhone ? f.sellerId : null;
+
+  await sayThrough(f, user, "agrégame una gorra", catalog, addProduct(catalog.gorra.productId));
+  expect((await orderOfDb(f, orderId)).items.map((item) => item.stockDeductedQuantity)).toEqual([1, 1]);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 3]);
+
+  await sayThrough(f, user, "mejor que sean 2 gorras", catalog, setNamedQuantity(catalog.gorra.productId, 2));
+  expect((await orderOfDb(f, orderId)).items.map((item) => [Number(item.quantity), item.stockDeductedQuantity])).toEqual([[1, 1], [2, 2]]);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 2]);
+
+  // The closing rules only let a message add to a deducted order: a removal moves nothing.
+  await sayThrough(f, user, "ya no quiero la gorra", catalog, removeProduct(catalog.gorra.productId));
+  expect((await orderOfDb(f, orderId)).items).toHaveLength(2);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 2]);
+
+  expect(await editMovementsOf(f, orderId)).toEqual([{ variantId: cap, quantity: -1, userId: user }, { variantId: cap, quantity: -1, userId: user }]);
+  expect(await chatOrders(f)).toHaveLength(1);
 }));
 
 test("an added product without stock leaves the order waiting and the rest deducted", () => withFixture(async (f) => {
