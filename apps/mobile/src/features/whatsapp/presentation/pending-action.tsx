@@ -169,7 +169,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   // Three fit side by side at 360 wide; with large fonts they take more rows.
   const cell = [styles.cell, { minWidth: 96 * fontScale }];
   const linkRow = <View style={styles.row}>
-    <View style={[cell, styles.centered]}>{asked ?? <Button variant="link" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button>}</View>
+    <View style={[cell, styles.centered, asked && styles.middle]}>{asked ?? <Button variant="link" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button>}</View>
     <View style={[cell, styles.centered]}><Button variant="link" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
   </View>;
 
@@ -261,6 +261,8 @@ const styles = StyleSheet.create({
   addRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: tokens.spacing["2"] },
   cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   centered: { alignItems: "center" },
+  // The cell is as tall as the button beside it: a text in its place sits in the middle.
+  middle: { justifyContent: "center" },
   add: { minWidth: 160 },
   stepper: { width: 144 },
   flex: { flex: 1 },
