@@ -33,6 +33,15 @@ describe("reply writer", () => {
     expect(body.input).not.toContain("secret-id");
   });
 
+  test("tells the model what each kind of change and a missing variant mean", async () => {
+    const create = vi.fn(async (...body: Parameters<Create>) => response(JSON.stringify(body.length ? draft : null)));
+
+    await write(create);
+
+    const [{ instructions }] = create.mock.calls[0]!;
+    for (const meaning of ['"added" means', '"changed" that', '"removed" that', "the shop does not have it"]) expect(instructions).toContain(meaning);
+  });
+
   test("a timeout and an invalid answer are writer errors", async () => {
     const late = await write((_, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))));
     expect(late).toMatchObject({ success: false, error: { code: "DEADLINE_EXCEEDED" } });

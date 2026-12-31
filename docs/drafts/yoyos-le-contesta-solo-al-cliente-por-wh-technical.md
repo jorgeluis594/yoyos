@@ -563,6 +563,7 @@ T1's tests check the reading up to the turn; the notice of AC 32 is checked by T
 - Nothing is sent and no turn is created in production: §5.1 refuses to switch on. The whole path runs only in tests.
 - No test or script calls a paid provider. Estimates for the pull request, to be recalculated from the final prompts with `model-prices.ts`: about 1,500 input and 200 output tokens per reply, US$ 0.00025; about US$ 0.00005 more per reading for the new facts; 2 to 4 seconds for the AI text, 10 at most before the fixed text. They are estimates, not measurements, and the price table itself asks to be verified.
 - The check cannot see a promise in words («te llega mañana»); only the instructions prevent it.
+- Accepted limit (product question 8, founder): the check does not judge meaning, so a sentence can state the opposite of the data and pass, as «Polo básico sí viene en XL» when XL does not exist, or a removed line said as added. Only the instructions prevent it. A second AI that judges the text comes later, in another task.
 - A quantity in words of a third language is not recognized. The digits of the right quantity are always required.
 - Check that the id of a point in `message-questions` is its pending's; if not, `findOpenQuestions` maps it.
 - Check that the message trace accepts the version names with `+reply-facts-v1`, without storing the new facts in a strict schema.
