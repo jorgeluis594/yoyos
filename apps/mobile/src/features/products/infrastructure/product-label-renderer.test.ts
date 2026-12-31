@@ -66,7 +66,7 @@ test("an SKU that does not fit is rejected", async () => {
   const { renderProductLabel } = jest.requireActual("@mobile/features/products/infrastructure/product-label-renderer");
   const label = { productName: "Camisa de algodón ".repeat(10) } satisfies ProductLabel;
   expect(await renderProductLabel(label, profile)).toMatchObject({ success: true });
-  expect(await renderProductLabel({ ...label, sku: "W".repeat(200) }, profile)).toMatchObject({ success: false, error: { code: "LABEL_CONTENT_OVERFLOW" } });
+  expect(await renderProductLabel({ ...label, sku: "W".repeat(100) }, profile)).toMatchObject({ success: false, error: { code: "LABEL_CONTENT_OVERFLOW" } });
 });
 
 test("reports a render failure even when cleanup also fails", async () => {
