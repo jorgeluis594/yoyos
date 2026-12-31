@@ -490,6 +490,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 **Files:** modifies `apps/core/prisma/schema.prisma`, `account-deletion/infrastructure/company-tables.ts`, `shared/contracts/seller-notices.ts`, `chats/infrastructure/mobile-message-repository.ts`, `apps/core/evals/lib/production.ts`; creates the migration, `shared/contracts/messaging-connection.ts`, `messaging-connection/domain/{provider-message,number-connection}.ts`. Pattern: `prisma/migrations/20261231023532_add_messaging_connection/migration.sql`.
 **Review:** own — isolation, constraints on existing tables, web and mobile contract.
 **Depends on:** nothing.
+**Implementation notes:** indexes on the existing `ChatMessage`, `Contact` and `MessagingConnection` are built `CONCURRENTLY`, each in its own re-runnable migration file ([persistence.md](../persistence.md)); constraints on existing tables are added `NOT VALID` and validated in a separate statement outside the transaction that adds them, with a bounded `lock_timeout`.
 
 ### T1. One chat for two ways
 
@@ -507,6 +508,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 **Files:** modifies `chats/{store-mobile-message,register-mobile-message,composition,index}.ts`, `chats/infrastructure/{mobile-message-repository,mobile-message-dispatch,event-payloads}.ts`, `contacts/application/ensure-whatsapp-contact.ts`, `contacts/infrastructure/contact-repository.ts`, `shared/images/application/images.ts`, `shared/events/{application/contracts,infrastructure/pg-boss-provider}.ts`; creates the chats and contacts files of section 12, except `linked-store-number-repository.ts`. Pattern: `chats/application/store-mobile-message.ts`.
 **Review:** own — concurrency, idempotency.
 **Depends on:** T0.
+**Implementation notes:** inside the contact lock, read the rows that match the identifiers of the whole group and the candidates of its time window in one query each, not per message; insert in batch where the pairing allows it. No event is published and no image is stored or deleted while the lock is held.
 
 ### T2. Orders without a seller and notices to the team
 
@@ -540,6 +542,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 **Files:** modifies `messaging-connection/{composition,application/messaging-provider,infrastructure/access-seal,infrastructure/messaging-connection-repository}.ts`, `…/infrastructure/meta/{meta-messaging-provider,meta-mapping,fake-meta-server}.ts`, `chats/presentation/mobile-message-routes.ts`, `composition/scheduled-jobs.ts`, `app.ts`, `compose.yaml`, `apps/core/.env.example`; creates the request, number and hold files of section 12 and `contacts/infrastructure/linked-store-number-repository.ts`. Pattern: `messaging-connection/application/cut-messaging-connection.ts` and `republishDueRepliesJob`.
 **Review:** own — external integration, access, isolation between businesses, contract.
 **Depends on:** T0.
+**Implementation notes:** the hold of `POST /api/messages` takes the feature from the session access already loaded and ends there when it is off; otherwise one query reads the connection and the account's reported number together.
 
 ### T4. App: linking, WhatsApp screen and chat band
 
@@ -579,6 +582,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 **Files:** modifies `messaging-connection/{composition,presentation/notice-routes,infrastructure/meta/notices,infrastructure/meta/fake-meta-server}.ts`, `composition/event-handlers.ts`; creates `application/receive-provider-notice.ts`, `domain/history-window.ts`, `infrastructure/meta/{message-notices,message-mapping}.ts`, `tests/e2e/receive-official-messages.spec.ts`. Pattern: `infrastructure/meta/notices.ts` and `tests/e2e/messaging-connection.spec.ts`.
 **Review:** own — external integration, isolation, idempotency.
 **Depends on:** T1, T2, T3.
+**Implementation notes:** find the holder and its features once per number id and delivery, not per person (the choice by `sentAt` is made in memory). Store the groups of a delivery one after another, not all at once, so a large history notice does not take every database connection.
 
 ### Final verification
 
