@@ -27,7 +27,7 @@ Vende por WhatsApp e Instagram y confirma tus pagos de Yape al instante.
 ```text
 El sistema para emprendedores que venden por redes sociales.
 
-Vincula el WhatsApp de tu negocio y, cuando tu cliente te manda la foto del producto, Yoyos arma el pedido.
+Vincula el WhatsApp de tu negocio y abre Yoyos: arma los pedidos con las fotos de producto que te mandan tus clientes.
 
 Con Yoyos puedes:
 
@@ -141,37 +141,9 @@ Google lo usa para diagnóstico y analítica de uso, y dice que no lo pasa a ter
 | WhatsApp | Los mensajes los envía quien vende desde su propia cuenta |
 | Compradores en el checkout | Quien vende publica las cuentas de sus medios de cobro para que le paguen |
 
-## WhatsApp en segundo plano (servicio en primer plano)
-
-[Declaración](https://support.google.com/googleplay/android-developer/answer/13392821) en App content, tipo **Remote messaging** (`FOREGROUND_SERVICE_REMOTE_MESSAGING`).
-
-**Use case:** `Relay text communication to another device`
-
-**Descripción de la función:**
-
-```text
-The seller links the business WhatsApp account to Yoyos by scanning a QR code, as a linked device. While linked, a foreground service keeps the connection open so buyers' text messages and photos reach this phone and Yoyos, where the order is built. A permanent notification is shown the whole time. The seller starts it by scanning the QR code and stops it by unlinking WhatsApp or signing out.
-```
-
-**Impacto si Android la pospone o interrumpe:**
-
-```text
-Buyers' messages arrive late and the order is not built while the customer is waiting, so the seller can lose the sale.
-```
-
-**Guion del video** (menos de un minuto, en YouTube como no listado, con datos de prueba y ningún comprador real):
-
-1. Abre Yoyos y entra a WhatsApp.
-2. Toca **Vincular WhatsApp** y escanea el código desde WhatsApp > Dispositivos vinculados del otro teléfono.
-3. Muestra «WhatsApp conectado» y la notificación permanente «Conexión de WhatsApp activa».
-4. Sal de la app.
-5. Desde otro teléfono, envía un mensaje como comprador.
-6. Abre la conversación en Yoyos y muestra el mensaje.
-7. Toca **Desvincular** y muestra que la notificación desaparece.
-
 ## Acceso a las notificaciones (lector de pagos)
 
-No tiene un formulario propio: la revisión se apoya en la ficha, el aviso dentro de la app y Data safety. La [declaración de permisos](https://support.google.com/googleplay/android-developer/answer/9214102) no nombra este acceso; si Play Console la pide igual, se responde con lo de abajo y el mismo video.
+No tiene un formulario propio: la revisión se apoya en la ficha, el aviso dentro de la app y Data safety. La [declaración de permisos](https://support.google.com/googleplay/android-developer/answer/9214102) no nombra este acceso; si Play Console la pide igual, se responde con lo de abajo.
 
 **Aviso destacado** que la app muestra antes de abrir el acceso de Android, para pegar si lo piden:
 
@@ -206,7 +178,7 @@ El lector es opcional, solo lo activa quien administra y se apaga con **Desactiv
 **Acceso para revisores** (Sign-in details, «Any other instructions»). La cuenta de prueba la crea el founder; su contraseña se escribe solo en Play Console, nunca en Git. Debe ser de un negocio de prueba con productos, pedidos y una conversación, sin datos reales.
 
 ```text
-Sign in with the email and password provided above. The account belongs to a test business with sample products, orders and chats. Linking WhatsApp needs a second phone with a WhatsApp account to scan the QR code; the video in the foreground service declaration shows the whole flow. The payment reader only reads notifications of Peruvian wallet apps (Yape and banks with Plin). Account deletion is requested from Cuenta > Solicitar eliminación de cuenta, which opens https://yoyos.lat/eliminar-cuenta; Yoyos verifies the person and deletes the data by hand.
+Sign in with the email and password provided above. The account belongs to a test business with sample products, orders and chats. Linking WhatsApp needs a second phone with a WhatsApp account to scan the QR code. WhatsApp messages arrive while the app is open; when it is opened again it reconnects without a new QR code and brings the messages received meanwhile. The payment reader only reads notifications of Peruvian wallet apps (Yape and banks with Plin). Account deletion is requested from Cuenta > Solicitar eliminación de cuenta, which opens https://yoyos.lat/eliminar-cuenta; Yoyos verifies the person and deletes the data by hand.
 ```
 
 **Clasificación de contenido** (cuestionario IARC; [su página](https://support.google.com/googleplay/android-developer/answer/9859655) no publica las preguntas). Correo: `administracion@yoyos.lat`. Categoría: la que no sea juego. Responde con estos hechos:
@@ -230,9 +202,7 @@ El build de release falla si aparece uno fuera de esta lista (`apps/mobile/relea
 | `WRITE_EXTERNAL_STORAGE` | 32 | Guardar las fotos elegidas y tomadas hasta Android 12 |
 | `POST_NOTIFICATIONS` | — | Avisos de chats y pedidos |
 | `VIBRATE` | — | Vibrar con un aviso |
-| `WAKE_LOCK` | — | Mantener el teléfono despierto al recibir un aviso o un mensaje |
-| `FOREGROUND_SERVICE` | — | WhatsApp en segundo plano |
-| `FOREGROUND_SERVICE_REMOTE_MESSAGING` | — | Tipo del servicio de WhatsApp |
+| `WAKE_LOCK` | — | Mantener el teléfono despierto al recibir un aviso |
 | `com.google.android.c2dm.permission.RECEIVE` | — | Avisos por Firebase |
 | `com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE` | — | Lo agrega `expo-application` para leer el origen de instalación de Play |
 | `com.yoyos.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | — | Lo agrega AndroidX para que otra app no use los receptores de Yoyos |
@@ -243,16 +213,16 @@ El build de release falla si aparece uno fuera de esta lista (`apps/mobile/relea
 | `ACCESS_COARSE_LOCATION` | 30 | Android hasta 11 lo exige para buscar impresoras Bluetooth |
 | `ACCESS_FINE_LOCATION` | 30 | Igual que el anterior |
 
-No pide micrófono, superposición sobre otras apps, biometría, inicio con el teléfono ni contadores en el icono.
+No pide servicio en primer plano (no hay declaración que llenar ni video que grabar), micrófono, superposición sobre otras apps, biometría, inicio con el teléfono ni contadores en el icono.
 
 ## A mano, en orden
 
 1. Borrar del servidor las copias de la base de datos y el volumen antiguo que quedaron de la mudanza del 2026-12-12.
 2. Revisar en el panel del servidor si hay una copia de seguridad programada y cuánto se guarda, y decir ese plazo en la política y en `/eliminar-cuenta`, que hoy no prometen ninguno.
 3. Publicar core y la landing.
-4. Probar el release en un teléfono (fotos, avisos con la app cerrada, WhatsApp en segundo plano, lector, impresión) y en un emulador de páginas de 16 KB (abrir, vincular y recibir).
+4. Probar el release en un teléfono (fotos, avisos con la app cerrada, WhatsApp al volver a abrir la app, lector, impresión) y en un emulador de páginas de 16 KB (abrir, vincular y recibir).
 5. Subir la versión, generar `bundleRelease` y firmarlo.
-6. Crear la cuenta de Play Console y la app, la cuenta de prueba, las imágenes y el video.
+6. Crear la cuenta de Play Console y la app, la cuenta de prueba y las imágenes.
 7. Completar las secciones de arriba y enviar a revisión.
 
-Google puede rechazar el uso de WhatsApp en segundo plano o el acceso a las notificaciones. Este material reduce el riesgo, no lo elimina.
+Google puede rechazar el acceso a las notificaciones. Este material reduce el riesgo, no lo elimina.

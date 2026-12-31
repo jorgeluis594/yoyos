@@ -149,6 +149,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
       const parsed = state === "connected" && accountId !== undefined ? parseAccountId(accountId) : null;
       const connected = parsed?.success ? parsed.data : null;
       publish(state === "connected" ? { connection: state, accountId: connected, qr: null, lastError: null } : { connection: state, accountId: null });
+      if (state === "connected") deps.sync.wake(); // the photos waiting for the connection
     }),
     deps.whatsapp.addListener("error", (error) => {
       debug("library_error", { code: error.code });

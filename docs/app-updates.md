@@ -32,8 +32,9 @@ The app looks for a newer version on a cold start, when its first screen mounts 
 to the foreground, at most every 15 minutes after a look that answered. It never restarts to
 download.
 
-With WhatsApp linked or the payment reader on, closing the app does not end its process. So an
-opening is either a cold start or opening the app again while the process stayed alive.
+Closing the app does not always end its process: the payment reader keeps it, and Android may keep it
+for a while. So an opening is either a cold start or opening the app again while the process stayed
+alive.
 
 - **The first opening of a process never restarts.** A cold start already runs the newest version
   downloaded before, and restarting there could loop on an update that crashed.
