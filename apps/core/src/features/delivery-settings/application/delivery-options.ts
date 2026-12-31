@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import type { Locations } from "@shared/locations";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { initialDeliverySettings, parseDeliverySettings, type CourierCatalogId, type DeliverySettings, type DeliverySettingsError } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -39,10 +40,12 @@ export type SaveDeliveryOptionDependencies = SaveDependencies & Readonly<{
 export type SaveDeliveryZoneInput = ZoneEdit & Readonly<{ expectedVersion: number }>;
 export type SaveDeliveryOptionInput = OptionEdit & Readonly<{ expectedVersion: number }>;
 
-function checkCountry(configuration: DeliveryConfiguration): Result<DeliveryConfiguration, DeliveryOptionsError> {
+type SupportedConfiguration = DeliveryConfiguration & Readonly<{ locations: Locations }>;
+
+function checkCountry(configuration: DeliveryConfiguration): Result<SupportedConfiguration, DeliveryOptionsError> {
   const supported = checkDeliveryCountry(configuration);
   if (!supported.success) return supported;
-  return ok(configuration);
+  return ok({ ...configuration, locations: supported.data });
 }
 
 export async function readDeliveryOptions(context: DeliverySettingsAccess, deps: ReadDeliveryOptionsDependencies): Promise<Result<DeliveryOptionsState, DeliveryOptionsError>> {
@@ -58,7 +61,7 @@ export async function readDeliveryOptions(context: DeliverySettingsAccess, deps:
 
 /** Locks the settings, checks the version the client edited, writes what `write` decides over the current zones and returns the new state. */
 function save<Saved>(expectedVersion: number, context: DeliverySettingsAccess, deps: SaveDependencies,
-  write: (configuration: DeliveryConfiguration) => Promise<Result<Saved, DeliveryOptionsError>>):
+  write: (configuration: SupportedConfiguration) => Promise<Result<Saved, DeliveryOptionsError>>):
   Promise<Result<Readonly<{ state: DeliveryOptionsState; saved: Saved }>, DeliveryOptionsError>> {
   const version = parseDeliverySettings({ ...initialDeliverySettings(), version: expectedVersion });
   if (!version.success) return Promise.resolve(version);
@@ -84,7 +87,7 @@ function save<Saved>(expectedVersion: number, context: DeliverySettingsAccess, d
 /** Writes only the zone's name, places and switch. Its options stay as they are. */
 export function saveDeliveryZone(input: SaveDeliveryZoneInput, context: DeliverySettingsAccess, deps: SaveDeliveryZoneDependencies) {
   return save(input.expectedVersion, context, deps, async (configuration) => {
-    const zone = prepareZone(input, configuration.zones, deps.generateZoneId);
+    const zone = prepareZone(input, configuration.zones, deps.generateZoneId, configuration.locations);
     if (!zone.success) return zone;
     const written = await deps.saveZone(context.companyId, zone.data);
     return written.success ? ok(zone.data) : written;

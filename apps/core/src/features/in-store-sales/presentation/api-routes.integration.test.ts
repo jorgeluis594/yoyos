@@ -7,7 +7,6 @@ import { createFeatureSwitchStore } from "@core/src/features/business-features/i
 import { cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
-import { products } from "@core/src/features/products/composition";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
@@ -163,27 +162,23 @@ test("a refusal carries its code, its text and its details", async () => {
   expect(await broken.json()).toMatchObject({ code: "INVALID_INPUT" });
 });
 
-test("the scanned code finds a SKU before a label and only within the company", async () => {
+test("the scanned code finds a SKU, ignoring case and spaces, and only within the company", async () => {
   const store = await createStore();
   const other = await createStore();
   const find = (code: string) => call(store.seller, "GET", `/api/in-store-sales/codes?code=${encodeURIComponent(code)}`);
-  expect((await find(store.label)).body).toMatchObject({ match: { status: "sellable", variant: { variantId: store.shirt } } });
+  expect((await find("CAM-1")).body).toMatchObject({ match: { status: "sellable", variant: { variantId: store.shirt } } });
   expect((await find(" cam-1 ")).body).toMatchObject({ match: { variant: { variantId: store.shirt } } });
-  expect((await find(other.label)).body).toEqual({ match: null });
-  // A SKU that equals another variant's label wins.
-  const trousers = randomUUID();
-  await withTenantIsolation(store.company.id, async () => { await seedProduct({ name: "Pantalón", variants: [{ id: trousers, sku: store.label, salePrice: 50, stock: 1n }] }); });
-  expect((await find(store.label)).body).toMatchObject({ match: { variant: { variantId: trousers } } });
+  const foreignSku = `OTRA-${randomUUID().slice(0, 8)}`;
+  await withTenantIsolation(other.company.id, async () => { await seedProduct({ name: "Ajena", variants: [{ sku: foreignSku, salePrice: 10, stock: 1n }] }); });
+  expect((await find(foreignSku)).body).toEqual({ match: null });
   expect((await find("")).status).toBe(400);
 });
 
-test("the web lookup ignores the QR of a label", async () => {
+test("the QR of an old label finds nothing", async () => {
   const store = await createStore();
-  await withTenantIsolation(store.company.id, async () => {
-    const warehouses = (await prisma.warehouse.findMany({ select: { id: true } })).map((warehouse) => warehouse.id) as never;
-    expect(await products.findVariantByCode(warehouses, store.label)).toEqual({ success: true, data: null });
-    expect(await products.findVariantByScannedCode(warehouses, store.label)).toMatchObject({ success: true, data: { status: "sellable" } });
-  });
+  const { qrCode } = await withTenantIsolation(store.company.id, async () => await prisma.productVariant.findUniqueOrThrow({ where: { id: store.shirt } }));
+  expect(qrCode).toBe(store.label);
+  expect((await call(store.seller, "GET", `/api/in-store-sales/codes?code=${encodeURIComponent(qrCode)}`)).body).toEqual({ match: null });
 });
 
 test("a seller reads only the shift they just closed and never the list", async () => {

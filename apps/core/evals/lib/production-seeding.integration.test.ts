@@ -69,7 +69,7 @@ describe("seeding the start of a case", () => {
     expect(itemsOf(target)).toEqual([item("camisa", { Talla: "M", Color: "Negro" }, 2), item("gorra", { Color: "Rojo" }, 1)].sort());
   });
 
-  test("the label photos that seed the order leave no photo just sent in the chat's memory", async () => {
+  test("the photos that seed the order leave no photo just sent in the chat's memory", async () => {
     const { chatId } = await seedChatStart(start({ order: [line("gorra", { Color: "Azul" })] }), "private");
     const memory = await withTenantIsolation(privateCompanyId, () => findChatMemory(chatId as ChatId));
 

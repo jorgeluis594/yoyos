@@ -67,13 +67,14 @@ suite skips with a message and the end-to-end suite runs only its text cases.
 
 | Suite | Pass | Production path |
 | --- | --- | --- |
-| `interpretation.eval.ts` | Interpretation and arguments (criteria 1, 4) | `applyChatMessage` with the staged reader (intent, extraction and resolution; the shadow is off), candidate search, checks and order transaction. The photo's identification is given by the case (visual match 0.95, QR label or «not a product») so only the reading is measured. |
+| `interpretation.eval.ts` | Interpretation and arguments (criteria 1, 4) | `applyChatMessage` with the staged reader (intent, extraction and resolution; the shadow is off), candidate search, checks and order transaction. The photo's identification is given by the case (visual match 0.95 or «not a product») so only the reading is measured. |
 | `identification-image.eval.ts` | Non-product photos and visual identification (criteria 2, 5) | `identifyProductsInImage`: real QR reader, local embedding search and vision chooser. |
 | `end-to-end.eval.ts` | The whole message | `applyChatMessage` with the real photo cascade, staged reader and order transaction. |
 | `conversation.eval.ts` | Conversations | One chat with 2 to 4 messages applied in order, with events between them, on a simulated clock. |
 
 Faked: image storage (fixture files instead of R2). Nothing publishes events, so no notice reaches WhatsApp or push. An open
-order is seeded by sending QR label photos through `applyChatMessage` (deterministic, no model call). A case or conversation may
+order is seeded by sending photos through `applyChatMessage`, each with a fixed visual match of its product and only the wanted variant
+on sale (deterministic, no model call). A case or conversation may
 also start with chat pendings (saved through the real repository) and with the order closed (paid in full, as `confirm_payment`);
 a seeded line of an inactive product or variant is seeded while active, then deactivated. `evals/lib/production-seeding.integration.test.ts`
 seeds each start and checks what the reader would see, with no model call (`sh scripts/run-tests.sh integration evals`). Retryable failures are
@@ -82,7 +83,7 @@ retried up to three attempts, like the queue would.
 ## Cases
 
 `cases/*.ts` are TypeScript tables validated with Zod (`cases/schema.ts`) when loaded. Image cases are not written by hand: each
-manifest photo outside `catalog/` and `understanding/` is one case, expected to be found (`match`; `label` also by the color of the QR variant), not
+manifest photo outside `catalog/` and `understanding/` is one case, expected to be found (`match`), not
 identified (`no_match`) or not a product (`not_product`), with its `scenario` as kind. `catalog/` photos are what the seller
 uploads: they are indexed and never used as queries, since they would match their own embedding; the first photo of each answer and the first worn photo are tagged `consistency`. End-to-end cases pick
 their photo from the manifest by product, folder and a hint (`photo({ folder: "customer", productKey: "polo-basico", hint: "worn" })`)
@@ -122,7 +123,7 @@ eval-results/<run>.json`, which writes `<run>.dev.json` and leaves the run as it
 
 ## Pinned misses
 
-`cases/pinned-misses.ts` lists the 28 suite misses of the Todoist task (19 in dev, 9 in test) and `casesOf` tags them `pinned-miss`
+`cases/pinned-misses.ts` lists the 26 suite misses of the Todoist task (17 in dev, 9 in test) and `casesOf` tags them `pinned-miss`
 (paraphrases by their own id). `txt-gorra-two-candidates` and `txt-polera-two-candidates` are **not applicable**: they were text-identification
 cases of the text pass, which no longer exists, so they have no message, order or notice and carry no case. Cases relabeled from the
 rules sheet cite their rule in the `ambiguous` note or in a comment above the case.
@@ -293,7 +294,7 @@ true) and `variants` (non-empty list). A variant has `attributes` (an object who
   photo, and the chat's starting state before the message, all optional: `earlier` (up to 12 messages the chat already had, oldest first, each
   `{ from: "buyer" | "seller", text }`: context for the reader, never applied), `order` (the open order: a list of order lines, default
   empty), `pendings` (a list of pendings, default empty) and `orderState` (only `"closed"`). A `photo` is `{ shows }` with a product
-  `key` of the catalog or `not_product`, plus optional `label` (an attributes object: the photo is a printed label of that variant).
+  `key` of the catalog or `not_product`.
 - A conversation has `steps`: a list with 2 to 4 message steps and any number of event steps. Next to `steps` it may have the same
   starting state, applied before the first step: `earlier`, `order`, `pendings` and `orderState` (same fields and values as in a message
   case's `input`). A message step has `input` (as above, with no `earlier`, `order`, `pendings` or `orderState`), `expected` and optionally

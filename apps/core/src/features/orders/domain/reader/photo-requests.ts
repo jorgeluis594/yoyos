@@ -229,7 +229,7 @@ export function readPhotoRequests(requests: readonly VerifiedRequest[], resoluti
     const pointed = target.kind === "product" ? photo.refs.get(target.ref)?.productId
       : target.kind === "named" && own?.kind === "chosen" ? own.productId : undefined;
     const named = pointed !== undefined && !shownIds.includes(pointed) ? pointed : undefined;
-    // One of several QR products: the photo's add limited to it, which keeps the variant of its QR.
+    // One of several shown products: the photo's add limited to it, which keeps the variant the photo shows.
     if (target.kind === "product" && shownIds.length > 1 && pointed !== undefined && shownIds.includes(pointed)) {
       return { kind: "choose", entry: { ...entry, request: { ...request, target: { kind: "photo_same_message" } } }, shown: [pointed], resolution: own ?? null };
     }

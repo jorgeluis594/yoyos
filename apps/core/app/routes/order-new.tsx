@@ -3,6 +3,7 @@ import { deliverySettings, toDeliverySettingsResponse } from "@core/src/features
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { CountryPlaces } from "@core/app/components/places";
 import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
@@ -49,7 +50,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const saleBranch = await readSaleBranch({ companyId: access.company.id as CompanyId, userId: access.user.id as UserId, permissions: access.permissions, features: access.features }, request);
   return { saleBranch, ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
-    userName: access.user.name,
+    userName: access.user.name, country: access.company.country,
     discountLimit: await discountLimitOf(access),
     canConfigure: access.permissions.includes("settings.manage"), canCreateProducts: access.permissions.includes("products.manage") };
 }
@@ -209,7 +210,7 @@ export default function OrderNew() {
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
     userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")} onDiscard={discard} />;
-  return loaded.saleBranch.kind === "off" ? view : <div className="flex flex-col gap-3">{branchLine}{view}</div>;
+  return <CountryPlaces country={loaded.country}>{loaded.saleBranch.kind === "off" ? view : <div className="flex flex-col gap-3">{branchLine}{view}</div>}</CountryPlaces>;
 }
 
 export function ErrorBoundary() {

@@ -1,5 +1,5 @@
 import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
-import { productById, describeVariantId, type CatalogScope } from "@core/evals/fixtures/catalog";
+import { productById, type CatalogScope } from "@core/evals/fixtures/catalog";
 import { isMessageStep, needsJudge, type ConversationCase, type MessageExpectation, type EvalCase, type ImageCase, type MessageCase, type MessageInput, type OrderLine, type OutcomeKind } from "@core/evals/cases/schema";
 import type { JudgeModel, JudgeVerdict } from "@core/evals/lib/judge";
 import { appendRecord, type CaseRecord, type ReadingRecord, type StageFacts } from "@core/evals/lib/case-record";
@@ -62,7 +62,7 @@ const messageKindOf = (input: Pick<MessageInput, "text" | "photo" | "caption">):
   input.photo === undefined ? "text" : input.caption ? "photo_caption" : "photo";
 
 function describeMessage(input: Pick<MessageInput, "text" | "photo" | "caption">): string {
-  const photo = input.photo ? ("file" in input.photo ? `photo ${input.photo.file}` : `photo showing ${input.photo.shows}${"label" in input.photo && input.photo.label ? " (QR label)" : ""}`) : "";
+  const photo = input.photo ? ("file" in input.photo ? `photo ${input.photo.file}` : `photo showing ${input.photo.shows}`) : "";
   return input.text !== undefined ? `text «${input.text}»` : `${photo}${input.caption ? ` caption «${input.caption}»` : ""}`;
 }
 
@@ -237,12 +237,8 @@ export function runImageCase(context: RunCaseContext, testCase: ImageCase, repea
     const image = await readFixtureImage(testCase.input.file);
     const { value: identified, latencyMs } = await timed(() => context.path.identifyImage(image, testCase.input.caption ?? null));
     const data = identified.success ? identified.data : null;
-    const labelled = (variantIds: readonly string[]): ImageActual => {
-      const read = variantIds.map(describeVariantId);
-      return { kind: "found", products: read.map((variant) => variant?.product ?? null), colors: read.map((variant) => variant?.attributes.Color ?? null) };
-    };
     const actual: ImageActual = !data ? { kind: "error", code: identified.success ? "NO_RESULT" : identified.error.code }
-      : data.kind === "found" ? (data.method === "qr" ? labelled(data.items.map(({ variantId }) => variantId)) : { kind: "found", products: [keyOf(data.productId)], colors: [null] })
+      : data.kind === "found" ? { kind: "found", products: [keyOf(data.productId)] }
         : data.kind === "not_found" ? { kind: "not_found", reason: data.reason } : data.kind === "between" ? { kind: "between" } : { kind: "not_product" };
     const scored = scoreImage(actual, testCase.expected);
     const signature = actual.kind === "found" ? `found:${actual.products.join("+")}` : actual.kind;

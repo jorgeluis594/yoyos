@@ -25,7 +25,6 @@ test("the case decision of each identification result", () => {
   expect(caseDecisionOf({ kind: "not_found", reason: "low_confidence" })).toBe("none");
   expect(caseDecisionOf({ kind: "not_found", reason: "invalid_answer" })).toBe("failed");
   expect(caseDecisionOf({ kind: "not_product" })).toBe("not_product");
-  expect(caseDecisionOf({ kind: "found", method: "qr", items: [], unknownCodes: [] })).toBeNull();
 });
 
 test("maps kept, quantity changed and not reviewed verdicts to kept and removed or undone to corrected", () => {
@@ -49,10 +48,9 @@ test("keeps the model's product and confidence in a case where the pick was unde
   expect(built.box).toEqual({ x: 0.1, y: 0.1, width: 0.5, height: 0.5 });
 });
 
-test("applies the confidence of the pick on a chosen case and keeps no case for a QR hit", () => {
+test("applies the confidence of the pick on a chosen case", () => {
   const input = { messageId: "m" as ChatMessageId, chatId: "c" as ChatId, orderId: null, pendingId: null, messageAt: new Date(), reading, taxonomyVersion: "v1", retentionDays: 90 };
   expect(buildScreenshotCase({ ...input, identification: found })).toMatchObject({ decision: "chosen", chosenProductId: p15, confidence: 0.9 });
-  expect(buildScreenshotCase({ ...input, identification: { kind: "found", method: "qr", items: [], unknownCodes: [] } })).toBeNull();
 });
 
 test("the products of new lines exclude the ones the order had and count a product once", () => {

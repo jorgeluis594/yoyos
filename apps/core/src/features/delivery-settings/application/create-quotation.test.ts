@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { initialDeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -10,9 +11,9 @@ const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(
 const input = { companyId: id(1), country: "PE", districtCode: "150122", address: null, instructions: null };
 const configuration = (): DeliveryConfiguration => {
   const zone = parseDeliveryZone({ id: id(2), name: "Zone", enabled: true, districtCodes: ["150122"],
-    options: [{ id: id(3), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }, "PEN");
+    options: [{ id: id(3), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }, "PEN", peruPlaces);
   if (!zone.success) throw new Error(zone.error.message);
-  return { country: "PE", currency: "PEN", settings: { ...initialDeliverySettings(), home: { enabled: true }, version: 7 }, zones: [zone.data], agencies: [] };
+  return { locations: peruPlaces, currency: "PEN", settings: { ...initialDeliverySettings(), home: { enabled: true }, version: 7 }, zones: [zone.data], agencies: [] };
 };
 function fake(config = configuration()) {
   let sequence = 10;
@@ -36,7 +37,7 @@ test("quotation persists and returns the complete generated aggregate without al
   expect(result).toMatchObject({ success: true, data: { quotation: { id: id(10), companyId: input.companyId },
     rates: [{ rate: { id: id(11), quotationId: id(10), optionId: id(3), settingsVersion: 7, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }, name: "Standard", zoneName: "Zone" }] } });
   expect(stored).toHaveLength(1);
-  if (result.success) expect({ ...stored[0], savedOption: null }).toEqual(result.data);
+  if (result.success) expect({ ...stored[0], locations: peruPlaces, savedOption: null }).toEqual(result.data);
   expect(config).toEqual(configuration());
 });
 
@@ -48,7 +49,7 @@ test("valid destination without coverage persists a quotation with zero rates", 
 });
 
 test("invalid identity, country, district or destination rejects without persistence", async () => {
-  for (const change of [{ companyId: "bad" }, { country: "US" }, { districtCode: "999999" }, { districtCode: "" }, { address: "a".repeat(501) }]) {
+  for (const change of [{ companyId: "bad" }, { address: "a".repeat(501) }]) {
     const { deps, stored } = fake();
     expect((await createQuotation({ ...input, ...change }, { ...deps,
       readConfigurationForShare: async () => { throw new Error("Rejected input must not access persistence"); },
@@ -77,7 +78,7 @@ test("retries create fresh quotation and rate identities without changing the se
 });
 
 test("business country and currency must match the Peru pilot before writing", async () => {
-  for (const config of [{ ...configuration(), country: "US" }, { ...configuration(), currency: "USD" as const }]) {
+  for (const config of [{ ...configuration(), locations: null }, { ...configuration(), currency: "USD" as const }]) {
     const { deps, stored } = fake(config);
     expect((await createQuotation(input, deps)).success).toBe(false);
     expect(stored).toEqual([]);
@@ -94,4 +95,12 @@ test("the saved option answers its current days, also when it is turned off", as
   expect(await createQuotation({ ...input, savedOptionId: id(3) }, fake().deps)).toMatchObject({ success: true, data: { savedOption: { dispatch: null } } });
   // An option of another store is not among this company's, so it says nothing about it.
   expect(await createQuotation({ ...input, savedOptionId: id(99) }, deps)).toMatchObject({ success: true, data: { savedOption: null } });
+});
+
+test("a district or a country outside the company's catalog is refused without storing anything", async () => {
+  for (const change of [{ districtCode: "999999" }, { districtCode: "" }, { country: "US" }]) {
+    const { deps, stored } = fake();
+    expect((await createQuotation({ ...input, ...change }, deps)).success).toBe(false);
+    expect(stored).toEqual([]);
+  }
 });

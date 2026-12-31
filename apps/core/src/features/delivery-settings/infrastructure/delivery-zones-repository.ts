@@ -10,7 +10,7 @@ import type { QuotationStorageError } from "@core/src/features/delivery-settings
 import { readDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
 import { readCourierAgencies, readCourierDepartments } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-repository";
 import { courierIdsOf } from "@core/src/features/delivery-settings/application/delivery-zones";
-import { departmentOfDistrict, type DistrictCode } from "@shared/locations";
+import { locationsFor } from "@shared/countries/locations";
 import { extraFeeFromColumns, extraFeeToColumns } from "@core/src/features/delivery-settings/infrastructure/extra-fee-columns";
 import { dispatchFromColumns } from "@core/src/features/delivery-settings/infrastructure/dispatch-columns";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -28,9 +28,11 @@ async function readStoredZones(companyId: string, lockMode: "shared" | "exclusiv
     const settings = await readDeliverySettings(companyId, lockMode);
     if (!settings.success) return err({ code: settings.error.code === "PERSISTENCE_UNAVAILABLE" ? "SERVICE_UNAVAILABLE" : "INTERNAL_ERROR", message: settings.error.message });
     const currency = countryCurrencies[company.country];
+    const locations = locationsFor(company.country);
     // An absent settings row is the initial snapshot, even if another transaction creates it later.
-    if (!settings.data) return ok({ country: company.country, currency, settings: initialDeliverySettings(), zones: [] });
-    const rows = await prisma.deliveryZone.findMany({ where: { companyId }, orderBy: { id: "asc" }, include: {
+    if (!settings.data) return ok({ locations, currency, settings: initialDeliverySettings(), zones: [] });
+    // Without a catalog there is no place a zone could name.
+    const rows = !locations ? [] : await prisma.deliveryZone.findMany({ where: { companyId }, orderBy: { id: "asc" }, include: {
       departments: { where: { companyId }, orderBy: { departmentCode: "asc" } },
       provinces: { where: { companyId }, orderBy: { provinceCode: "asc" } },
       districts: { where: { companyId }, orderBy: { districtCode: "asc" } },
@@ -42,14 +44,14 @@ async function readStoredZones(companyId: string, lockMode: "shared" | "exclusiv
         options: row.options.map(option => ({ id: option.id, method: option.method, name: option.name, enabled: option.enabled,
           price: option.priceAmount === null ? null : { amount: option.priceAmount.toNumber(), currency: option.priceCurrency }, deliveryPayment: option.deliveryPayment,
           extraFee: extraFeeFromColumns(option), dispatch: dispatchFromColumns(option),
-          ...(option.method === "agency" ? { courierId: option.courierId } : {}) })) }, currency);
+          ...(option.method === "agency" ? { courierId: option.courierId } : {}) })) }, currency, locations!);
       if (!parsed.success) {
         log.error({ event: "delivery_zones_stored_data_invalid", companyId, zoneId: row.id }, "Invalid stored delivery zone");
         return err({ code: "INTERNAL_ERROR", message: "Invalid stored delivery zones" });
       }
       zones.push(parsed.data);
     }
-    return ok({ country: company.country, currency, settings: settings.data, zones });
+    return ok({ locations, currency, settings: settings.data, zones });
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "delivery_zones_read_failed", companyId, err: cause }, "Unable to read delivery zones");
@@ -60,7 +62,8 @@ async function readStoredZones(companyId: string, lockMode: "shared" | "exclusiv
 async function withAgencies(stored: Result<StoredZones, QuotationStorageError>, courierZones: (zones: StoredZones["zones"]) => StoredZones["zones"],
   departmentCode?: string): Promise<Result<DeliveryConfiguration, QuotationStorageError>> {
   if (!stored.success) return stored;
-  const agencies = await readCourierAgencies(courierIdsOf(courierZones(stored.data.zones)), departmentCode);
+  const { locations, zones } = stored.data;
+  const agencies = locations ? await readCourierAgencies(courierIdsOf(courierZones(zones)), locations, departmentCode) : ok([]);
   return agencies.success ? ok({ ...stored.data, agencies: agencies.data }) : err(asQuotationError(agencies.error));
 }
 
@@ -73,11 +76,11 @@ export async function readDeliveryConfiguration(companyId: string, lockMode: "sh
 }
 
 /** For quoting a district: only the agencies of the enabled options' couriers in its department, since proximity never needs another one. */
-export async function readDeliveryConfigurationForDistrict(companyId: string, districtCode: DistrictCode, lockMode: "shared" | "exclusive")
+export async function readDeliveryConfigurationForDistrict(companyId: string, districtCode: string, lockMode: "shared" | "exclusive")
   : Promise<Result<DeliveryConfiguration, QuotationStorageError>> {
-  return withAgencies(await readStoredZones(companyId, lockMode),
-    zones => zones.filter(zone => zone.enabled).map(zone => ({ ...zone, options: zone.options.filter(option => option.enabled) })),
-    departmentOfDistrict(districtCode) ?? undefined);
+  const stored = await readStoredZones(companyId, lockMode);
+  return withAgencies(stored, zones => zones.filter(zone => zone.enabled).map(zone => ({ ...zone, options: zone.options.filter(option => option.enabled) })),
+    (stored.success ? stored.data.locations?.departmentOfDistrict(districtCode) : null) ?? undefined);
 }
 
 /** For coverage, which needs no agency rows, only the departments where each courier has some. */

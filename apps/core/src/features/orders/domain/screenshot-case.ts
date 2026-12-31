@@ -62,16 +62,15 @@ export const screenshotCaseJson = {
 
 /** What the case reads of a photo identification: the structural subset of the products cascade's result, so the domain depends on no application type. */
 export type CaseIdentification =
-  | Readonly<{ kind: "found"; method: "qr"; items: readonly unknown[]; unknownCodes: readonly unknown[] }>
   | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence }>
   | Readonly<{ kind: "between"; productIds: readonly ProductId[] }>
   | Readonly<{ kind: "not_found"; reason: string }>
   | Readonly<{ kind: "not_product" }>;
 
-/** The case decision of an identification result; null for a QR hit, which is no screenshot. */
-export function caseDecisionOf(identification: CaseIdentification): ScreenshotCaseDecision | null {
+/** The case decision of an identification result. */
+export function caseDecisionOf(identification: CaseIdentification): ScreenshotCaseDecision {
   switch (identification.kind) {
-    case "found": return identification.method === "visual" ? "chosen" : null;
+    case "found": return "chosen";
     case "between": return "between";
     case "not_product": return "not_product";
     case "not_found": return identification.reason === "several_products" ? "several" : identification.reason === "invalid_answer" ? "failed" : "none";
@@ -88,12 +87,11 @@ export type BuildScreenshotCaseInput = Readonly<{
   reading: ScreenshotReading; identification: CaseIdentification; taxonomyVersion: string; retentionDays: number;
 }>;
 
-/** The case of a screenshot read, or null when its result is no screenshot case (a QR hit). */
-export function buildScreenshotCase(input: BuildScreenshotCaseInput): ScreenshotCase | null {
+/** The case of a screenshot read. */
+export function buildScreenshotCase(input: BuildScreenshotCaseInput): ScreenshotCase {
   const decision = caseDecisionOf(input.identification);
-  if (!decision) return null;
   const { reading, identification } = input;
-  const chosen = decision === "chosen" && identification.kind === "found" && identification.method === "visual" ? identification : null;
+  const chosen = decision === "chosen" && identification.kind === "found" ? identification : null;
   return {
     messageId: input.messageId, chatId: input.chatId, orderId: input.orderId, pendingId: input.pendingId, decision,
     chosenProductId: chosen ? chosen.productId : null, confidence: chosen ? chosen.confidence : null,

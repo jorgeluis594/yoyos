@@ -45,8 +45,8 @@ describe("conversation cases", () => {
 });
 
 describe("pinned misses", () => {
-  test("there are 28 pinned ids: 19 in dev and 9 in test, by the id hash", () => {
-    expect(pinnedMissIds.dev).toHaveLength(19);
+  test("there are 26 pinned ids: 17 in dev and 9 in test, by the id hash", () => {
+    expect(pinnedMissIds.dev).toHaveLength(17);
     expect(pinnedMissIds.test).toHaveLength(9);
     expect(pinnedMissIds.dev.every((id) => splitOf(id.split("~")[0]!) === "dev")).toBe(true);
     expect(pinnedMissIds.test.every((id) => splitOf(id.split("~")[0]!) === "test")).toBe(true);

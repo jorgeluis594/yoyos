@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
@@ -34,7 +35,7 @@ test("the catalog lists enabled agencies of the courier by department, district 
   const [lambayeque, miraflores, lima, limaB] = [await agency({ name: `${tag} A`, districtCode: "140101" }), await agency({ name: `${tag} B`, districtCode: "150122" }),
     await agency({ name: `${tag} C`, districtCode: "150101" }), await agency({ name: `${tag} A2`, districtCode: "150101" })];
   await agency({ name: `${tag} disabled`, districtCode: "150101", enabled: false });
-  const result = await inCompany(() => readAgencyCatalog(catalogId as CourierCatalogId));
+  const result = await inCompany(() => readAgencyCatalog(catalogId as CourierCatalogId, peruPlaces));
   if (!result.success) throw new Error(result.error.message);
   expect(result.data.filter(value => value.name.startsWith(tag)).map(value => value.id)).toEqual([lambayeque, limaB, lima, miraflores]);
   expect(result.data.every(value => value.enabled && value.courierId === catalogId)).toBe(true);
@@ -43,8 +44,8 @@ test("the catalog lists enabled agencies of the courier by department, district 
 test("a stored district outside the Peru catalog fails the whole read instead of returning a partial list", async () => {
   const valid = await agency({ name: "Valid", districtCode: "150101" });
   const invalid = await agency({ name: "Invalid", districtCode: "999999" });
-  expect(await inCompany(() => readAgencyCatalog(catalogId as CourierCatalogId))).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
-  expect(await inCompany(() => readAgencies([valid, invalid]))).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+  expect(await inCompany(() => readAgencyCatalog(catalogId as CourierCatalogId, peruPlaces))).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
+  expect(await inCompany(() => readAgencies([valid, invalid], peruPlaces))).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
   await withCatalogAdmin(query => query('DELETE FROM "DeliveryAgency" WHERE id = $1', [invalid]));
-  expect(await inCompany(() => readAgencies([valid]))).toMatchObject({ success: true, data: [{ id: valid, courierEnabled: true }] });
+  expect(await inCompany(() => readAgencies([valid], peruPlaces))).toMatchObject({ success: true, data: [{ id: valid, courierEnabled: true }] });
 });

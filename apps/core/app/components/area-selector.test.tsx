@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CountryPlaces } from "@core/app/components/places";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { act, useState } from "react";
@@ -21,7 +22,7 @@ afterEach(() => { mounted.splice(0).forEach(unmount => unmount()); document.body
 async function mount(initial: AreaSelection, changes: AreaSelection[]) {
   function Harness() {
     const [value, setValue] = useState(initial);
-    return <I18nextProvider i18n={i18n}><AreaSelector value={value} onChange={next => { changes.push(next); setValue(next); }} /></I18nextProvider>;
+    return <CountryPlaces country="PE"><I18nextProvider i18n={i18n}><AreaSelector value={value} onChange={next => { changes.push(next); setValue(next); }} /></I18nextProvider></CountryPlaces>;
   }
   const container = document.createElement("div");
   document.body.append(container);

@@ -31,7 +31,7 @@ function toCatalogItem(row: SellableRow, attributes: VariantAttributes): Catalog
     unitPrice: { amount: row.salePrice.toNumber(), currency: row.product.currency } };
 }
 
-/** The products-side row of the sale reads only: the reading, QR and pending item types stay free of tiers. */
+/** The products-side row of the sale reads only: the reading and pending item types stay free of tiers. */
 export type SaleVariant = CatalogItem & Readonly<{ productId: string; imageId: string | null; available: number; volumePrices: readonly VolumePrice[] }>;
 
 /** Stored tiers of one variant as money of the product's currency; an invalid stored tier makes the whole read INVALID_STORED_DATA. */
@@ -77,27 +77,6 @@ export const findSellableVariants = (scope: StockScope, ids: readonly string[]) 
 
 /** Offered: sellable and not hidden. The buyer's cart and **Continuar** read this. */
 export const findOfferedVariants = (scope: StockScope, ids: readonly string[]) => readSaleVariants(scope, ids, { status: "active", hidden: false });
-
-export async function findSellableVariantsByQrCodes(codes: readonly string[]) {
-  try {
-    const { rows, attributes } = await withinReadSnapshot(async () => {
-      const rows = await prisma.productVariant.findMany({ where: { qrCode: { in: [...codes] }, status: "active", product: { status: "active" } }, include: { product: true } });
-      return { rows, attributes: await loadAttributesOfVariants(rows.map((row) => row.id)) };
-    });
-    const items: Array<CatalogItem & Readonly<{ qrCode: string; productId: string }>> = [];
-    for (const row of rows) {
-      const item = toCatalogItem(row, attributes);
-      // Una variante corrupta no debe bloquear las demás ni reintentarse: se omite como si no existiera.
-      if (!item) { log.error({ event: "invalid_stored_sale_variant", variantId: row.id }, "invalid_stored_sale_variant"); continue; }
-      items.push({ ...item, qrCode: row.qrCode, productId: row.productId });
-    }
-    return ok(items);
-  } catch (cause) {
-    if (!knownFailure(cause)) throw cause;
-    log.error({ event: "unable_to_read_sale_variants_by_qr_code", err: cause }, "unable_to_read_sale_variants_by_qr_code");
-    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
-  }
-}
 
 export type StockQuantities = ReadonlyMap<VariantId, unknown>;
 
@@ -255,13 +234,6 @@ const findBySku = async (code: string): Promise<CodeRow | undefined> => (await p
   JOIN "Product" p ON p.id = v."productId" AND p."companyId" = v."companyId"
   WHERE v."companyId" = ${getCompanyId()}::uuid AND v.sku IS NOT NULL AND lower(btrim(v.sku)) = lower(btrim(${code}))`))[0];
 
-/** The variant of a Yoyos label: its QR exactly, through the unique index. */
-async function findByQrCode(code: string): Promise<CodeRow | undefined> {
-  const found = await prisma.productVariant.findFirst({ where: { companyId: getCompanyId(), qrCode: code },
-    select: { id: true, status: true, product: { select: { name: true, status: true } } } });
-  return found ? { id: found.id, productName: found.product.name, sellable: found.status === "active" && found.product.status === "active" } : undefined;
-}
-
 /** What a code found: the variant when it can be sold, its name when it cannot, `null` when no variant has the code. */
 async function scannedFrom(scope: StockScope, row: CodeRow | undefined) {
   if (!row) return ok<ScannedVariant | null>(null);
@@ -279,11 +251,4 @@ export async function findVariantByCode(scope: StockScope, code: string) {
   try {
     return await scannedFrom(scope, await findBySku(code));
   } catch (cause) { return unreadableCatalog(cause, "unable_to_find_variant_by_code"); }
-}
-
-/** As `findVariantByCode`, then by the QR of a Yoyos label. Only the app asks for this: the web lookup leaves labels out. */
-export async function findVariantByScannedCode(scope: StockScope, code: string) {
-  try {
-    return await scannedFrom(scope, await findBySku(code) ?? await findByQrCode(code));
-  } catch (cause) { return unreadableCatalog(cause, "unable_to_find_variant_by_scanned_code"); }
 }

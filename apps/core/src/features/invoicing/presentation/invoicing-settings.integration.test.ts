@@ -49,7 +49,7 @@ const secrets = (company: { token: string }) => [accountToken, company.token];
 const bodiesOf = (path: string, method = "POST") => fake.requests.filter((entry) => entry.path === path && entry.method === method).map((entry) => entry.body);
 
 test("a company that never saved reads no profile", async () => {
-  expect(await read(companyA)).toEqual({ profile: null, salesNoteSeries: { series: "NV01", nextNumber: 1 } });
+  expect(await read(companyA)).toEqual({ profile: null, salesNoteSeries: { series: "NV01", nextNumber: 1 }, country: "PE" });
 });
 
 test("the first save creates the company, updates it, creates the establishment and both series at the provider, and reads back connected", async () => {

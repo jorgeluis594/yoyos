@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { deliverySettings } from "@mobile/features/delivery-settings";
 // Run by core/tests/e2e/mobile-order-creation.spec.ts against its isolated API/database.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
@@ -16,7 +17,8 @@ import NewOrderScreen from "@mobile/features/orders/presentation/new-order-scree
 import "@mobile/i18n";
 import type { ChoosablePaymentMethod } from "@mobile/features/orders/domain/payment-method-choice";
 import { deliveryZonesSchema } from "@shared/contracts/delivery-settings";
-import { getDistrict, getProvinces, departments, provinceLabel, titleCase, type District } from "@shared/locations";
+import { titleCase, type District } from "@shared/locations";
+const { getDistrict, getProvinces, departments, provinceLabel } = peruPlaces;
 
 const mockReplace = jest.fn();
 let mockOrders: ReturnType<typeof createOrderOperations>;
@@ -61,7 +63,7 @@ jest.mock("@mobile/features/delivery-settings/composition", () => {
   const { createDeliverySettingsApi } = jest.requireActual<typeof import("@mobile/features/delivery-settings/infrastructure/delivery-settings-api")>("@mobile/features/delivery-settings/infrastructure/delivery-settings-api");
   const { createQuotationApi } = jest.requireActual<typeof import("@mobile/features/delivery-settings/infrastructure/quotation-api")>("@mobile/features/delivery-settings/infrastructure/quotation-api");
   return { deliverySettings: { get: () => createDeliverySettingsApi(mockRequest).get(),
-    createQuotation: (districtCode: string) => createQuotationApi(mockRequest)(districtCode) } };
+    createQuotation: (...args: Parameters<ReturnType<typeof createQuotationApi>>) => createQuotationApi(mockRequest)(...args) } };
 });
 // The customer search is not part of this journey; the real composition would load the auth client.
 jest.mock("@mobile/features/customers/composition", () => ({ customers: { search: jest.fn(), conflicts: jest.fn() } }));
@@ -343,7 +345,7 @@ test("a restarted rated attempt with a real HTTP price conflict saves a fresh ra
   const companyId = process.env.ORDER_JOURNEY_COMPANY!;
   await priceJourneyHomeAt10();
   const catalog = await mockOrders.searchOrderCatalog("Journey product");
-  const quote = await deliverySettings.createQuotation("150122");
+  const quote = await deliverySettings.createQuotation(peruPlaces, "150122");
   if (!catalog.success || !catalog.data[0]?.variants[0] || !quote.success) throw new Error("Missing recovery fixtures");
   const rate = quote.data.rates.find(value => value.method === "home" && value.price?.amount === 10);
   if (!rate) throw new Error("Missing changed price rate");

@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { mainStock } from "@core/tests/support/main-stock";
 import { applicationEventBus } from "@core/src/composition/event-bus";
@@ -811,7 +812,7 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
     store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
   const orderBefore = await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json();
   const browserFetch = fetchOnHost(sellerHost);
-  const a = await requestBuyerDeliveryQuotation({ orderId, districtCode: destination.districtCode }, undefined, browserFetch);
+  const a = await requestBuyerDeliveryQuotation({ orderId, districtCode: destination.districtCode }, peruPlaces, undefined, browserFetch);
   const b = await buyer(sellerHost);
   expect(a.success).toBe(true);
   expect(b.status).toBe(201);
@@ -840,7 +841,7 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   const cancelled = await buyer(sellerHost);
   expect(cancelled.status).toBe(422);
   expect(await cancelled.json()).toMatchObject({ code: "ORDER_CANCELLED" });
-  expect(await requestBuyerDeliveryQuotation({ orderId, districtCode: destination.districtCode }, undefined, browserFetch))
+  expect(await requestBuyerDeliveryQuotation({ orderId, districtCode: destination.districtCode }, peruPlaces, undefined, browserFetch))
     .toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
   await withTenantIsolation(seller.companyId, async () => expect(await prisma.quotation.count()).toBe(2));
   const sellerQuote = await (await call("/api/quotations", seller.cookie, { destination })).json();

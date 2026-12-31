@@ -2,7 +2,6 @@ import { Asset } from "expo-asset";
 import * as Crypto from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { Skia } from "@shopify/react-native-skia";
-import QRCode from "qrcode";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { RenderError } from "@mobile/features/printing/application/contracts";
@@ -30,16 +29,8 @@ export async function renderProductLabel(label: ProductLabel, profile: RenderPro
   let file: File | null = null;
   try {
     const face = await typeface();
-    const qr = QRCode.create(label.qrCode, { errorCorrectionLevel: "M" }).modules;
     const margin = Math.ceil(dpiX / 25.4);
-    const qrPixels = Math.min(heightPx - 2 * margin, Math.floor(widthPx * 0.39));
-    const modulePixels = Math.floor(qrPixels / (qr.size + 8));
-    if (modulePixels < 1) return err({ code: "UNSUPPORTED_FORMAT", message: "Label is too small for its QR code" });
-    const qrSize = modulePixels * (qr.size + 8);
-    const qrX = margin;
-    const qrY = Math.floor((heightPx - qrSize) / 2);
-    const textX = qrX + qrSize + margin;
-    const textWidth = widthPx - textX - margin;
+    const textWidth = widthPx - 2 * margin;
     if (textWidth <= 0) return err({ code: "LABEL_CONTENT_OVERFLOW", message: "No space for label text" });
     const nameFont = Skia.Font(face, 9 * dpiY / 72);
     const skuFont = Skia.Font(face, 8 * dpiY / 72);
@@ -59,16 +50,12 @@ export async function renderProductLabel(label: ProductLabel, profile: RenderPro
     canvas.clear(Skia.Color("white"));
     const paint = Skia.Paint();
     paint.setColor(Skia.Color("black"));
-    paint.setAntiAlias(false);
-    for (let row = 0; row < qr.size; row++) for (let col = 0; col < qr.size; col++) {
-      if (qr.get(row, col)) canvas.drawRect(Skia.XYWHRect(qrX + (col + 4) * modulePixels, qrY + (row + 4) * modulePixels, modulePixels, modulePixels), paint);
-    }
     paint.setAntiAlias(true);
     let baseline = margin + nameHeight;
-    for (const line of nameLines) { canvas.drawText(line, textX, baseline, paint, nameFont); baseline += nameHeight; }
+    for (const line of nameLines) { canvas.drawText(line, margin, baseline, paint, nameFont); baseline += nameHeight; }
     baseline += gap;
-    for (const line of combinationLines) { canvas.drawText(line, textX, baseline, paint, skuFont); baseline += skuHeight; }
-    for (const line of skuLines) { canvas.drawText(line, textX, baseline, paint, skuFont); baseline += skuHeight; }
+    for (const line of combinationLines) { canvas.drawText(line, margin, baseline, paint, skuFont); baseline += skuHeight; }
+    for (const line of skuLines) { canvas.drawText(line, margin, baseline, paint, skuFont); baseline += skuHeight; }
     surface.flush();
     const png = surface.makeImageSnapshot().encodeToBytes();
     file = new File(Paths.cache, labelImageName(Crypto.randomUUID()));

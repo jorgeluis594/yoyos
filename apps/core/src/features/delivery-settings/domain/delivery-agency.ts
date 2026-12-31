@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { parseDistrictCode, type DistrictCode } from "@shared/locations";
+import type { DistrictCode, Locations } from "@shared/locations";
 import type { Result } from "@shared/result";
 import type { CourierCatalogId, DeliverySettingsReadError } from "@core/src/features/delivery-settings/domain/delivery-settings";
 
@@ -11,19 +11,16 @@ export type DeliveryAgency = Readonly<{
   enabled: boolean; courierEnabled: boolean;
 }>;
 
-const districtCode = z.string().transform((value, context) => {
-  const parsed = parseDistrictCode(value);
-  if (parsed.success) return parsed.data;
-  context.addIssue({ code: "custom", message: parsed.error.message });
-  return z.NEVER;
-});
 const agencySchema = z.strictObject({
   id: z.uuid().transform(value => value as DeliveryAgencyId), courierId: z.uuid().transform(value => value as CourierCatalogId),
-  name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500), districtCode,
+  name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500), districtCode: z.string(),
   enabled: z.boolean(), courierEnabled: z.boolean(),
 });
 
-export function parseDeliveryAgency(value: unknown): Result<DeliveryAgency, DeliverySettingsReadError> {
+/** An agency of a courier that works in the country of these places. */
+export function parseDeliveryAgency(value: unknown, locations: Locations): Result<DeliveryAgency, DeliverySettingsReadError> {
   const parsed = agencySchema.safeParse(value);
-  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_STORED_DATA", message: "Stored delivery agency is invalid" });
+  const district = parsed.success ? locations.parseDistrictCode(parsed.data.districtCode) : null;
+  return parsed.success && district?.success ? ok({ ...parsed.data, districtCode: district.data })
+    : err({ code: "INVALID_STORED_DATA", message: "Stored delivery agency is invalid" });
 }

@@ -4,6 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
+import { CountryPlaces } from "@core/app/components/places";
 import { CheckoutDeliveryFields } from "@core/app/components/checkout-delivery-fields";
 import { CheckoutBuyerDetails, CheckoutOrderSummary, CheckoutShell, checkoutCard } from "@core/app/components/checkout-sections";
 import type { AreaSelection } from "@shared/locations";
@@ -44,7 +45,7 @@ function CheckoutPage({ theme, state, logoUrl = null }: PageProps) {
     </div></I18nextProvider>,
   }]);
   }, [theme, state, logoUrl, pending, cancelled]);
-  return <RouterProvider router={router} />;
+  return <CountryPlaces country="PE"><RouterProvider router={router} /></CountryPlaces>;
 }
 
 const meta = {

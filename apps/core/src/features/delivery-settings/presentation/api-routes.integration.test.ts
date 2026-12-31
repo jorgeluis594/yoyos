@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { quotationResponseSchema } from "@shared/contracts/quotations";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test, vi } from "vitest";
@@ -314,18 +315,18 @@ test("mobile seller quotation adapter consumes overlapping real rates, empty cov
     const body: unknown = await response.json();
     return response.ok ? ok(body) : err({ code: "API_ERROR", message: "Request failed", http: { status: response.status, body } });
   });
-  const first = await api("150122");
+  const first = await api(peruPlaces, "150122");
   expect(first.success).toBe(true);
   if (!first.success) throw new Error("Expected quotation");
   expect(first.data.rates.map(rate => rate.price!.amount)).toEqual([0, 8, 8]);
   expect(first.data.rates.map(rate => rate.zoneName).sort()).toEqual(["First", "Free", "Second"]);
   expect(first.data.rates.every(rate => rate.name === "Home" && rate.method === "home")).toBe(true);
-  const second = await api("150122");
+  const second = await api(peruPlaces, "150122");
   expect(second.success).toBe(true);
   if (!second.success) throw new Error("Expected repeated quotation");
   expect(second.data.id).not.toBe(first.data.id);
   expect(second.data.rates.every(rate => !first.data.rates.some(previous => previous.id === rate.id))).toBe(true);
-  expect(await api("040110")).toMatchObject({ success: true, data: { districtCode: "040110", rates: [] } });
+  expect(await api(peruPlaces, "040110")).toMatchObject({ success: true, data: { districtCode: "040110", rates: [] } });
   await withTenantIsolation(seller.companyId ?? "", async () => {
     expect(await prisma.quotation.count()).toBe(3);
     expect(await prisma.deliveryRate.count()).toBe(6);

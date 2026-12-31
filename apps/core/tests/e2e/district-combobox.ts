@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
-import { getDepartment, getDistrict, getProvince, provinceLabel, titleCase } from "@shared/locations";
+import { titleCase } from "@shared/locations";
+import { locationsFor } from "@shared/countries/locations";
 import { browserExpect } from "@core/tests/e2e/fixtures";
+const { getDepartment, getDistrict, getProvince, provinceLabel } = locationsFor("PE")!;
 
 function names(districtCode: string) {
   const district = getDistrict(districtCode);

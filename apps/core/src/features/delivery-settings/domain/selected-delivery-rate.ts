@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compare, type Money } from "@shared/money";
-import { isLocationCountry, type DistrictCode } from "@shared/locations";
+import type { DeliveryDistrict, DistrictCode } from "@shared/locations";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
 import type { Result } from "@shared/result";
@@ -16,6 +16,8 @@ export type ResolveSelectedRateInput =
 type ResolvedRateBase = Readonly<{
   quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null;
   settingsVersion: DeliverySettingsVersion;
+  /** The names of the quoted district, frozen on the order. */
+  destination: DeliveryDistrict;
   /** The zone of the option as configured now. */
   zoneId: DeliveryZoneId;
   /** The option's days offered now with the transit time quoted; null when the option has no dispatch days. */
@@ -26,7 +28,7 @@ export type ResolvedDeliveryRate =
   | ResolvedRateBase & Readonly<{
       method: "agency";
       courier: Readonly<{ id: CourierId; name: string }>;
-      agency: Readonly<{ id: DeliveryAgencyId; name: string; address: string; districtCode: DistrictCode }>;
+      agency: Readonly<{ id: DeliveryAgencyId; name: string; address: string; location: DeliveryDistrict }>;
     }>;
 export type SelectedRateError = Readonly<{ code: "RATE_UNAVAILABLE"; message: string }>
   | Readonly<{ code: "TOTAL_CHANGED"; message: string; currentPrice: Money }>;
@@ -44,8 +46,10 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
   const { quotation, rate } = value;
   if (rate.id !== input.rateId || rate.companyId !== input.companyId || quotation.companyId !== input.companyId ||
     rate.quotationId !== quotation.id || rate.method !== input.method || rate.districtCode !== input.districtCode ||
-    quotation.destination.districtCode !== input.districtCode || !isLocationCountry(quotation.destination.country) || (rate.price !== null && rate.price.currency !== configuration.currency))
+    quotation.destination.districtCode !== input.districtCode || quotation.destination.country !== configuration.locations?.country || (rate.price !== null && rate.price.currency !== configuration.currency))
     return unavailable();
+  const destination = configuration.locations.deliveryDistrict(input.districtCode);
+  if (!destination) return unavailable();
   const applicable = applicableDeliveryOptions(configuration, input.districtCode).find(entry => entry.option.id === rate.optionId && entry.option.method === input.method);
   if (!applicable || (applicable.option.price !== null && applicable.option.price.currency !== configuration.currency)) return unavailable();
   // The agency is checked before the price: a vanished agency is unavailable even when the price also changed.
@@ -64,9 +68,11 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
   const plan = applicable.option.dispatch;
   // A rate quoted before the option had days takes its current transit time.
   const dispatch = plan && offeredDispatchDays({ ...plan, transitDays: rate.transitDays ?? plan.transitDays }, today);
-  const base = { dispatch, quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion, zoneId: applicable.option.zoneId };
+  const base = { dispatch, destination, quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion, zoneId: applicable.option.zoneId };
   if (!eligible) return ok({ ...base, method: "home" });
   const { agency, courier } = eligible;
+  const location = configuration.locations.deliveryDistrict(agency.districtCode);
+  if (!location) return unavailable();
   return ok({ ...base, method: "agency", courier: { id: courier.id, name: courier.name },
-    agency: { id: agency.id, name: agency.name, address: agency.address, districtCode: agency.districtCode } });
+    agency: { id: agency.id, name: agency.name, address: agency.address, location } });
 }

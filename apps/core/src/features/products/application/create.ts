@@ -140,14 +140,14 @@ async function createInTransaction(input: CreateInput, actor: UserId, deps: Crea
       ...(variant.sku === undefined ? {} : { sku: variant.sku }),
       salePrice: { amount: variant.salePrice, currency: value.currency },
       ...(variant.purchasePrice === undefined ? {} : { purchasePrice: { amount: variant.purchasePrice, currency: value.currency } }),
-      volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency: value.currency } })), qrCode: deps.newId(), status: "active", stock: { variantId, quantity: variant.initialStock },
+      volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency: value.currency } })), status: "active", stock: { variantId, quantity: variant.initialStock },
     };
   }) as [ProductVariant, ...ProductVariant[]];
   const product: Product = {
     id, name: value.name,
     ...(value.description === undefined ? {} : { description: value.description }),
     photoIds: photos.data.photos,
-    currency: value.currency, qrCode: deps.newId(), status: "active",
+    currency: value.currency, status: "active",
     hidden: input.hidden ?? false, createdAt: new Date(now), updatedAt: new Date(now), structureVersion: 1, options: value.options, variants,
   };
   const inserted = await deps.insertProduct(product, actor, input.warehouseId);

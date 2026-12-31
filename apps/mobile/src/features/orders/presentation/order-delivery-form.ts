@@ -2,7 +2,6 @@ import { arrivalDate, clearsDispatchDay, type OfferedDispatch, type TransitDays 
 import type { DispatchDate } from "@shared/dispatch-date";
 import { deliveryAmendmentSchema, ratedDeliverySelectionSchema, type ChangeOrderDeliveryRequest, type OrderAggregateResponse, type SetRatedOrderDeliveryRequest } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
-import { getDistrict } from "@shared/locations";
 import type { Money } from "@shared/money";
 import type { AgencyLevel, DeliveryQuotation, QuotedAgency, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";
 
@@ -224,8 +223,9 @@ const recipientOf = (values: OrderDeliveryFormValues) => ({ name: values.name.tr
 export function missingData(values: OrderDeliveryFormValues, model: DeliveryModel): DeliveryErrors {
   const errors: DeliveryErrors = {};
   const agency = model.method === "agency";
-  if (!model.choice) errors[values.method && values.method !== "store" && !getDistrict(values.districtCode) ? "districtCode" : "choice"] =
-    values.method && values.method !== "store" && !getDistrict(values.districtCode) ? "invalidHomeDestination" : "deliveryForm.chooseOption";
+  // The district comes from the selector or the saved delivery, so an empty one is the only missing case.
+  const noDistrict = !!values.method && values.method !== "store" && !values.districtCode;
+  if (!model.choice) errors[noDistrict ? "districtCode" : "choice"] = noDistrict ? "invalidHomeDestination" : "deliveryForm.chooseOption";
   if (agency && !model.agencyId) errors.agencyId = "deliveryForm.chooseAgency";
   if (model.method === "home" && !values.address.trim()) errors.address = "deliveryForm.writeAddress";
   const recipientError = agency ? "invalidRatedAgencyRecipient" : "invalidOrderDelivery";
