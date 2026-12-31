@@ -16,7 +16,7 @@ export type AskedQuestion = ReplyQuestion;
 export type ReplyState = Omit<ReplyOrdersState, "outcomes"> & Readonly<{
   /** Oldest first. */
   turns: readonly PlannedTurn[];
-  /** Questions of replies sent in this chat. */
+  /** Questions of replies sent in this chat, oldest first. */
   asked: readonly AskedQuestion[];
   /** What sent replies already said does not exist. */
   denied: readonly UnavailableChoice[];
@@ -224,7 +224,8 @@ function questionFor(touched: readonly ReplyPendingState[], turns: readonly Plan
       });
       if (products.length >= 2) candidate = { kind: "which_product", pendingId: pending.id, products };
     }
-    if (candidate && !question && !state.asked.some((asked) => sameQuestion(candidate, asked))) question = candidate;
+    const last = candidate && state.asked.findLast((asked) => asked.pendingId === candidate.pendingId);
+    if (candidate && !question && !(last && sameQuestion(candidate, last))) question = candidate;
   }
   return { question, withoutStock };
 }

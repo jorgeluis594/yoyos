@@ -468,6 +468,10 @@ test("a question is repeated when what is known changes, not when only the stock
   };
   expect(question("Blanco", askedWith("Negro", ["S", "M"]))).toMatchObject({ known: { Color: "Blanco" } });
   expect(question("Negro", askedWith("Negro", ["S", "M", "L"]))).toBeNull();
+  // Only the last question of the pending counts: Negro, then Blanco, then Negro again is asked.
+  const back = planReply(state({ turns: [turn(asksSize("p1"))], pendings: [pending("p1", polo, { Color: "Negro" })], products: catalog(colors),
+    asked: [askedWith("Negro", ["S", "M"]), askedWith("Blanco", ["S", "M"])] }));
+  expect(contentOf(back).question).toMatchObject({ known: { Color: "Negro" } });
 });
 
 describe("a doubtful product that still waits", () => {
