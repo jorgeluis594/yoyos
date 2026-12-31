@@ -60,7 +60,7 @@ Meeting point with the official connection: that task receives a saved reply for
 
 Reason: a switch that seems on while buyers get nothing would make the seller trust it and lose sales.
 
-**Before the feature is given to any business,** besides the official connection: how WhatsApp Business greeting and away messages arrive is checked with real messages and decided (question 5), and the store keeps its stock counts in Yoyos.
+**Before the feature is given to any business,** besides the official connection: how WhatsApp Business greeting and away messages arrive is checked with real messages and decided (question 5), a second AI judges that each text says the same as the data (question 8) and has been tested with the real AI, and the store keeps its stock counts in Yoyos.
 
 The rest of the document describes the behavior with the setting on.
 
