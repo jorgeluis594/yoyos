@@ -17,6 +17,7 @@ import { readAgencies, readAgencyCatalog, readCourierAgencies } from "@core/src/
 import { getDeliveryZones, saveDeliveryZones, type SaveDeliveryZonesInput } from "@core/src/features/delivery-settings/application/delivery-zones";
 import { readCoverageConfiguration, readDeliveryConfiguration, readDeliveryConfigurationForDistrict, writeDeliveryZones } from "@core/src/features/delivery-settings/infrastructure/delivery-zones-repository";
 import { createQuotation, type CreateQuotationInput, type QuotationStorageError } from "@core/src/features/delivery-settings/application/create-quotation";
+import { quoteForChat, type QuoteForChatDependencies, type QuoteForChatInput } from "@core/src/features/delivery-settings/application/quote-for-chat";
 import { findRateWithQuotation, insertQuotationWithRates } from "@core/src/features/delivery-settings/infrastructure/quotation-repository";
 
 import { offeredZones } from "@core/src/features/delivery-settings/domain/quotation";
@@ -53,6 +54,10 @@ async function agencyRead<T>(read: Promise<Result<T, DeliverySettingsReadError>>
 }
 
 export const deliverySettings = {
+  /** The delivery of an order taken in a chat; the order capabilities come from the caller, which also runs it in the company's context. */
+  quoteForChat: (input: QuoteForChatInput, orderCapabilities: Pick<QuoteForChatDependencies, "activeFreeDeliveries" | "previewOrderTotal">) => quoteForChat(input, {
+    ...orderCapabilities, createQuotation: (destination) => deliverySettings.createQuotation(destination), getStoreSettings: (companyId) => deliverySettings.getForCompany(companyId),
+  }),
   /** The store's couriers by name, disabled included, read without locking the settings row. */
   listCouriers: (companyId: string) => listCompanyCouriers({ companyId }, readCompanyCouriers),
   getForCompany: (companyId: string) => quotationTransaction(companyId,

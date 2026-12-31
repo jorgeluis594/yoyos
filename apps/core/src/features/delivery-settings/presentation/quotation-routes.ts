@@ -5,27 +5,15 @@ import { subtract, type Money } from "@shared/money";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { FreeDeliveryTerms } from "@shared/discounts";
-import type { Locations } from "@shared/locations";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { quotationMetrics } from "@core/src/features/delivery-settings/domain/quotation-metrics";
-import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
+import { toRateContract, totalQuotedRates } from "@core/src/features/delivery-settings/application/quote-for-chat";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { BrandHostLocals } from "@core/src/shared/infrastructure/brand-host-locals";
 import { apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
-
-/** `withZone` is the seller's quotation read by a client that shows discounts; `withDispatch`, a client that reads dispatch days. */
-function toRateContract(quoted: QuotedDeliveryRate, locations: Locations, { withZone, withDispatch }: Readonly<{ withZone: boolean; withDispatch: boolean }>) {
-  const { rate, name, zoneName, zoneId } = quoted;
-  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee,
-    ...withZone ? { zoneId } : {}, ...withDispatch ? { dispatch: quoted.dispatch } : {} };
-  return "agencies" in quoted
-    ? { ...common, method: "agency", ...withDispatch ? { level: quoted.level } : {}, agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
-      location: locations.deliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
-    : { ...common, method: "home" };
-}
 
 export const quotationRoutes = express.Router();
 quotationRoutes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
@@ -93,11 +81,8 @@ quotationRoutes.post("/", (request, response, next) => {
   const offers = buyer || sellerReadsDiscounts ? await orders.activeFreeDeliveries(companyId as CompanyId) : null;
   if (offers && !offers.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
   // The buyer's quotation carries what core would charge and total for each rate; the seller's does not.
-  const buyerRates = buyer && products && offers ? result.data.rates.map(({ rate, zoneId }, index) => {
-    const preview = orders.previewOrderTotal({ products, kept: response.locals.quotationKept, offers: offers.data },
-      { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
-    return preview.success ? { ...rates[index], orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge } : null;
-  }) : null;
+  const buyerRates = buyer && products && offers ? totalQuotedRates(result.data.rates, result.data.locations,
+    { products, kept: response.locals.quotationKept, offers: offers.data }, orders.previewOrderTotal, { withDispatch }) : null;
   const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })
     : quotationResponseSchema.safeParse({ ...quotation, rates, ...offers ? { freeDeliveries: offers.data } : {},
       ...withDispatch ? { savedOption: result.data.savedOption } : {} });

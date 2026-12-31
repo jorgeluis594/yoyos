@@ -14,7 +14,7 @@ import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
 import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { useClientReady } from "@core/app/use-client-ready";
 import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-destination";
-import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
+import { agencyChoices, chosenAgency } from "@core/src/features/delivery-settings/domain/agency-choices";
 import { DispatchDayField, formatDispatchDay } from "@core/app/components/dispatch-day-field";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { titleCase, type Area, type Locations } from "@shared/locations";
