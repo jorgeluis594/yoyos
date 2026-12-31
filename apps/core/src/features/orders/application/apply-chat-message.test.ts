@@ -28,9 +28,9 @@ import type { CatalogSearchReadiness } from "@core/src/features/products/domain/
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { createReaderStages } from "@core/src/features/orders/infrastructure/reader/runtime/create-stage";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
-import type { StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { testBranchId } from "@core/tests/support/test-branch";
 
@@ -166,6 +166,7 @@ function harness(options: Options = {}) {
   const message = options.message === undefined ? photoMessage() : options.message;
   const deps: ApplyChatMessageDependencies = {
     mainBranchId: async () => ok(testBranchId),
+    replies: null,
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findChatOrderTarget: async () => called("findChatOrderTarget", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),
@@ -708,7 +709,7 @@ describe("applyChatMessage: the staged pipeline", () => {
   test("ends as already processed without any work for a message with an outcome", async () => {
     const h = harness({ stored: { outcomes: [{ kind: "no_intent" }], noticeSentAt: null } });
 
-    expect(await succeeded(h.run())).toEqual({ kind: "already_processed", noticeDue: false });
+    expect(await succeeded(h.run())).toEqual({ kind: "already_processed", noticeDue: false, replyDue: false });
     expect(h.calls).toEqual(["findOutcome"]);
   });
 

@@ -1,12 +1,10 @@
-import type { ModelUsage, ReaderStage } from "@core/src/features/orders/domain/reader/readings";
-import type { StageError } from "@core/src/features/orders/application/reader/stages";
-import { failureOf, type StructuredModel, type StructuredModelRequest } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import { failureOf, type ModelUsage, type StructuredModel, type StructuredModelError, type StructuredModelRequest } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
-export type FakeStageAnswer = Readonly<{ json: unknown; usage?: ModelUsage }> | Readonly<{ error: StageError["code"] }>;
+export type FakeStageAnswer = Readonly<{ json: unknown; usage?: ModelUsage }> | Readonly<{ error: StructuredModelError["code"] }>;
 export type FakeStructuredModel = StructuredModel & Readonly<{ requests: readonly StructuredModelRequest[] }>;
 
-/** A scripted model for tests: each stage answers its scripted answers in order, and fails once they run out. Refused in production. */
-export function createFakeStructuredModel(answers: Partial<Record<ReaderStage, readonly FakeStageAnswer[]>>, nodeEnv: string | undefined = process.env.NODE_ENV): FakeStructuredModel {
+/** A scripted model for tests: each `stage` answers its scripted answers in order, and fails once they run out. Refused in production. */
+export function createFakeStructuredModel(answers: Readonly<Record<string, readonly FakeStageAnswer[]>>, nodeEnv: string | undefined = process.env.NODE_ENV): FakeStructuredModel {
   if (nodeEnv === "production") throw new Error("The fake structured model is refused in production");
   const queues = new Map(Object.entries(answers).map(([stage, scripted]) => [stage, [...scripted]]));
   const requests: StructuredModelRequest[] = [];

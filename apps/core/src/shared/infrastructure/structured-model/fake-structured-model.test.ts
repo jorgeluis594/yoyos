@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
-import type { StructuredModelRequest } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
+import type { StructuredModelRequest } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 const request = (stage: StructuredModelRequest["stage"]): StructuredModelRequest => ({ stage, model: "scripted", instructions: "i", input: "x", schemaName: "s", jsonSchema: {}, reasoningEffort: "none", maxOutputTokens: 10 });
 const signal = new AbortController().signal;

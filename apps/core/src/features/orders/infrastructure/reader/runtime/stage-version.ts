@@ -2,7 +2,7 @@
 import type { Result } from "@shared/result";
 import type { ExtractedRequest, IntentReading, ProductMention, ProductResolution, ReaderStage, ReadingInput, RequestIntent } from "@core/src/features/orders/domain/reader/readings";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
-import type { ReasoningEffort } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { ReasoningEffort } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 export type ExtractionInput = Readonly<{ input: ReadingInput; intents: readonly RequestIntent[] }>;
 /** `photoResult`: the message or its context had what a photo search answered (`hasPhotoResult` of the reading input). */

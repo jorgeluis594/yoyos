@@ -35,10 +35,16 @@ export type IdentifyInput = Readonly<{
   vocabulary: TagVocabulary;
   /** The recent chat, oldest first; the locator reads its last messages to know what the buyer asks. */
   recentMessages: readonly RecentText[];
+  /** Also ask whether the photo is a payment screenshot; only for a message read with automatic replies on. */
+  asksPayment?: true;
 }>;
 
+export type PaymentScreenshot = "yes" | "no" | "unsure";
+
 // A visual hit names only the product: the variant is chosen later by the single variant authority (`resolveVariant`).
-export type ImageIdentification = IdentificationAnswer & Readonly<{ search: PhotoSearch }>;
+export type ImageIdentification = IdentificationAnswer & Readonly<{ search: PhotoSearch;
+  /** Read only of a photo of another matter, when asked. */
+  paymentScreenshot?: PaymentScreenshot }>;
 
 type IdentificationAnswer =
   | Readonly<{ kind: "found"; method: "qr"; items: readonly IdentifiedItem[]; unknownCodes: readonly VariantQrCode[] }>
@@ -75,9 +81,9 @@ type LocatorFailure = Readonly<{ code: "PRODUCT_LOCATOR_UNAVAILABLE" | "INVALID_
 type MatcherFailure = Readonly<{ code: "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE"; call: ModelCallSummary | null; message: string }>;
 
 /** What the locator says of the photo besides where the product is, as it answered: the application cleans and verifies it. */
-export type PhotoNotes = Readonly<{ seen: string; askedValues: readonly AskedValue[]; otherMatter: boolean }>;
+export type PhotoNotes = Readonly<{ seen: string; askedValues: readonly AskedValue[]; otherMatter: boolean; paymentScreenshot?: PaymentScreenshot }>;
 
-export type LocateProduct = (input: Readonly<{ image: ImageBytes; caption: string | null; vocabulary: readonly TagVocabularyEntry[]; recentMessages: readonly RecentText[] }>, signal?: AbortSignal) =>
+export type LocateProduct = (input: Readonly<{ image: ImageBytes; caption: string | null; vocabulary: readonly TagVocabularyEntry[]; recentMessages: readonly RecentText[]; asksPayment?: true }>, signal?: AbortSignal) =>
   Promise<Result<Readonly<{ location: ProductLocation; notes: PhotoNotes; call: ModelCallSummary }>, LocatorFailure>>;
 
 /** The chooser's answer about one candidate: how probably it is the photo's model apart from the options of the asked values, and which of those values its photo shows. */
@@ -191,7 +197,7 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   // A screenshot of a post or chat is cut to its photo first, so the app screen around it neither distracts the locator nor pulls other products into the search.
   const working = await visual.cropPostPhoto(input.image) ?? input.image;
   const recentMessages = input.recentMessages.slice(-visual.contextMessages).map(({ from, text }) => ({ from, text: text.slice(0, visual.contextChars) }));
-  const located = await visual.locateProduct({ image: working, caption: input.caption, vocabulary: input.vocabulary.entries, recentMessages }, signal);
+  const located = await visual.locateProduct({ image: working, caption: input.caption, vocabulary: input.vocabulary.entries, recentMessages, ...(input.asksPayment ? { asksPayment: true as const } : {}) }, signal);
   if (!located.success) {
     if (located.error.call) calls.push(located.error.call);
     if (located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
@@ -205,7 +211,10 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   run.unverifiedValues = Math.max(0, notes.askedValues.length - askedValues.length);
   const searched = (result: PhotoSearch["result"], products: readonly PhotoSearchProduct[] = []): PhotoSearch =>
     ({ result, seen: parsePhotoDescription(notes.seen), askedValues, products, otherMatter: result === "not_product" && notes.otherMatter });
-  if (location.kind === "not_product") return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls), search: searched("not_product") });
+  if (location.kind === "not_product") {
+    const { paymentScreenshot } = notes;
+    return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls), search: searched("not_product"), ...(notes.otherMatter && paymentScreenshot ? { paymentScreenshot } : {}) });
+  }
   if (location.kind !== "located") return notFound("several_products", { reading: reading(location), ...usageOf(calls) }, searched("several"));
   const miss = (reason: IdentificationMissReason, extra: Parameters<typeof notFound>[1], products: readonly PhotoSearchProduct[] = []) => notFound(reason, extra, searched("not_found", products));
 

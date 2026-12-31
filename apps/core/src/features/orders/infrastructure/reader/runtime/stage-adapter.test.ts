@@ -2,9 +2,9 @@ import { describe, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { createStageAdapter } from "@core/src/features/orders/infrastructure/reader/runtime/stage-adapter";
 import { createReadingDeadline } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import { testVersion } from "@core/src/features/orders/infrastructure/reader/runtime/runtime-test-support";
-import type { StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 import type { ReaderStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";
 
 const config = (overrides: Partial<ReaderStageConfig> = {}): ReaderStageConfig => ({ stage: "intent", reading: "primary", provider: "openai", model: "gpt-6-luna", promptVersion: "intent-v1" as ReaderStageConfig["promptVersion"], timeoutMs: 10_000, ...overrides });

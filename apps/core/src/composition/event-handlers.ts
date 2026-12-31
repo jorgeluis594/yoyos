@@ -2,7 +2,8 @@ import { err } from "@shared/functional";
 import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
-import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler } from "@core/src/features/orders/composition";
+import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler } from "@core/src/features/orders/composition";
+import { replyReadingCapabilities } from "@core/src/features/automatic-replies/composition";
 import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core/src/features/notifications/application/send-chat-message-notice-policy";
 import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
@@ -76,8 +77,9 @@ export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancel
 // The parser comes from event-payloads, not chats/index. The cycle orders/composition → chats → mobile-message-dispatch
 // → event-bus → event-handlers is safe: the handler is wrapped lazily and nothing is evaluated while modules load.
 // Orders of one chat run one at a time; a message that cannot be applied is released by its dead-letter handler.
+let applyChatMessageHandler: ReturnType<typeof createApplyChatMessageHandler> | undefined;
 export const applyChatMessage = defineEventHandler<AppEvents, "message_created">("message_created",
-  (payload, metadata, context) => applyChatMessageHandler(payload, metadata, context),
+  (payload, metadata, context) => (applyChatMessageHandler ??= createApplyChatMessageHandler(replyReadingCapabilities))(payload, metadata, context),
   { id: applyChatMessageQueueId, parsePayload: parseMessageCreated, policy: { ...chatMessagePolicy, deadLetter: {
     id: applyChatMessageDeadLetterId, handler: (payload, metadata, context) => chatMessageDeadLetterHandler(payload, metadata, context), policy: chatMessageDeadLetterPolicy } } });
 let sendChatMessageNoticeHandler: ReturnType<typeof createSendChatMessageNoticeHandler> | undefined;
