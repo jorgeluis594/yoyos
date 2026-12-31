@@ -20,6 +20,15 @@ const detail = () => ({
   },
 });
 
+test("the product detail is valid with and without QR values", () => {
+  assert.ok(productDetailResponseSchema.safeParse(detail()).success);
+  const body = detail();
+  delete body.product.qrCode;
+  for (const variant of body.product.variants) delete variant.qrCode;
+  const parsed = productDetailResponseSchema.safeParse(body);
+  assert.ok(parsed.success, JSON.stringify(parsed.error?.issues));
+});
+
 test("product detail schema accepts unknown fields on options, values and variants", () => {
   const body = detail();
   body.product.options[0].color = "red";
