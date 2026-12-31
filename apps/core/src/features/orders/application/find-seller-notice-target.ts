@@ -1,15 +1,16 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import type { StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
-import { chooseSellerNotice, sellerNoticeTarget, type SellerNoticeTarget } from "@core/src/features/orders/domain/seller-notice";
+import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
+import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
+import { noticeOfDecision, sellerNoticeTarget, type SellerNoticeTarget } from "@core/src/features/orders/domain/seller-notice";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 export type FindSellerNoticeTargetError = Failure | Readonly<{ code: "NOTICE_NOT_FOUND"; message: string }>;
 
 export type FindSellerNoticeTargetDependencies = Readonly<{
-  findOutcome: (messageId: ChatMessageId) => Promise<Result<StoredChatMessageOutcome | null, Failure>>;
+  findNoticeState: (messageId: ChatMessageId) => Promise<Result<Readonly<{ outcomes: ChatMessageOutcomes; decision?: NoticeDecision | null }> | null, Failure>>;
   orderExists: (id: OrderId) => Promise<Result<boolean, Failure>>;
 }>;
 
@@ -20,9 +21,9 @@ export async function findSellerNoticeTarget(
   messageId: ChatMessageId,
   deps: FindSellerNoticeTargetDependencies,
 ): Promise<Result<SellerNoticeTarget, FindSellerNoticeTargetError>> {
-  const stored = await deps.findOutcome(messageId);
+  const stored = await deps.findNoticeState(messageId);
   if (!stored.success) return stored;
-  const notice = stored.data && chooseSellerNotice(stored.data.outcomes);
+  const notice = stored.data && noticeOfDecision(stored.data.outcomes, stored.data.decision ?? null);
   if (!notice) return notFound;
   const target = sellerNoticeTarget(notice);
   if (target.kind === "message") return ok(target);

@@ -1,0 +1,46 @@
+import { ok } from "@shared/functional";
+import { isDeepStrictEqual } from "node:util";
+import type { Result } from "@shared/result";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
+import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
+import type { OrderId } from "@core/src/features/orders/domain/order";
+import { closesLinkCycle, noticeOfDecision } from "@core/src/features/orders/domain/seller-notice";
+
+type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+
+export type SettleNoticeDependencies = Readonly<{
+  findNoticeState: (messageId: ChatMessageId) => Promise<Result<Readonly<{ outcomes: ChatMessageOutcomes; decision: NoticeDecision | null }> | null, Failure>>;
+  findLinkNoticeArming: (orderId: OrderId) => Promise<Result<boolean, Failure>>;
+  saveNoticeDecision: (messageId: ChatMessageId, decision: NoticeDecision, resend: boolean) => Promise<Result<null, Failure>>;
+  markLinkChangeNotice: (orderId: OrderId, messageId: ChatMessageId) => Promise<Result<null, Failure>>;
+}>;
+
+const isFailedReply = (decision: NoticeDecision) => decision.kind === "reply"
+  && (decision.notice.kind === "reply_not_sent" || decision.notice.kind === "short_stock" || decision.notice.kind === "without_stock");
+
+/**
+ * Writes which notice a message with a turn deserves, and closes the «Pedido #N cambió» cycle when that notice tells the change. It runs
+ * inside the caller's transaction, with the chat's contact locked, so two messages of one order cannot both tell it.
+ */
+export async function settleNotice(messageId: ChatMessageId, decision: NoticeDecision, deps: SettleNoticeDependencies): Promise<Result<null, Failure>> {
+  const state = await deps.findNoticeState(messageId);
+  if (!state.success) return state;
+  if (!state.data) return ok(null);
+  const { outcomes, decision: previous } = state.data;
+  const changed = outcomes.find((outcome) => outcome.kind === "changed_after_link");
+  let decided = decision;
+  let closes = false;
+  if (changed && decision.kind === "outcomes") {
+    const armed = await deps.findLinkNoticeArming(changed.orderId);
+    if (!armed.success) return armed;
+    // Another message already told this change.
+    if (!armed.data) decided = { ...decision, positions: decision.positions.filter((position) => outcomes[position]?.kind !== "changed_after_link") };
+    closes = closesLinkCycle(noticeOfDecision(outcomes, decided));
+  }
+  // A reply that waited for a pause had its notice decided then: the failure found at the end of it is a notice of its own.
+  const resend = isFailedReply(decided) && previous !== null && previous.kind !== "undecided" && !isDeepStrictEqual(previous, decided);
+  const saved = await deps.saveNoticeDecision(messageId, decided, resend);
+  if (!saved.success) return saved;
+  return changed && closes ? deps.markLinkChangeNotice(changed.orderId, messageId) : ok(null);
+}

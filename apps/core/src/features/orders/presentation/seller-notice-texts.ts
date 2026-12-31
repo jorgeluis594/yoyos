@@ -37,6 +37,13 @@ type Texts = Readonly<{
   readyWithPendings: (orderNumber: number | null, missing: ProductList) => Text;
   variantForSeveralPendings: (missing: ProductList) => Text;
   newOrderNote: (orderNumber: number) => string;
+  replyNotSent: Text;
+  lowerPrice: Text;
+  paymentReported: Text;
+  needsAnswer: Text;
+  shortStock: (orderNumber: number | null, products: ProductList) => Text;
+  withoutStock: (name: string | null) => Text;
+  alsoWrote: string;
 }>;
 
 const maxQuantity = 99;
@@ -81,6 +88,13 @@ const es: Texts = {
   readyWithPendings: (number, { names, more }) => ({ title: "Revisa el chat", body: `Un cliente dice que terminó ${number === null ? "su pedido" : `el pedido #${number}`}, pero falta completar ${names.length ? listWithMore(names, more, " y ", (n) => `${n} más`) : more === 1 ? "un producto" : `${more} productos`}.` }),
   variantForSeveralPendings: ({ names, more }) => ({ title: "Revisa el chat", body: `Un cliente mencionó una variante sin decir de cuál ${names.length ? `producto: ${listWithMore(names, more, " y ", (n) => `${n} más`)}` : `de ${more} productos`}.` }),
   newOrderNote: (number) => `Se creó el pedido nuevo #${number}.`,
+  replyNotSent: { title: "No pudimos responderle a un cliente", body: "Revisa el chat y contéstale." },
+  lowerPrice: { title: "Revisa el chat", body: "Un cliente pidió otro precio." },
+  paymentReported: { title: "Revisa el chat", body: "Un cliente dice que ya pagó." },
+  needsAnswer: { title: "Revisa el chat", body: "Un cliente escribió algo que necesita tu respuesta." },
+  shortStock: (number, { names, more }) => ({ title: "Revisa el chat", body: `El pedido${ref(number)} no tiene stock suficiente de ${names.length ? listWithMore(names, more, " y ", (n) => `${n} más`) : more === 1 ? "un producto" : `${more} productos`}.` }),
+  withoutStock: (name) => ({ title: "Revisa el chat", body: `Un cliente pidió ${name ?? "un producto"}, que no tiene stock.` }),
+  alsoWrote: "También escribió algo más.",
 };
 
 const pt: Texts = {
@@ -123,6 +137,13 @@ const pt: Texts = {
   readyWithPendings: (number, { names, more }) => ({ title: "Veja o chat", body: `Um cliente diz que terminou o pedido${number === null ? "" : ` #${number}`}, mas falta completar ${names.length ? listWithMore(names, more, " e ", (n) => `mais ${n}`) : more === 1 ? "um produto" : `${more} produtos`}.` }),
   variantForSeveralPendings: ({ names, more }) => ({ title: "Veja o chat", body: `Um cliente mencionou uma variante sem dizer de qual ${names.length ? `produto: ${listWithMore(names, more, " e ", (n) => `mais ${n}`)}` : `de ${more} produtos`}.` }),
   newOrderNote: (number) => `Foi criado o novo pedido #${number}.`,
+  replyNotSent: { title: "Não conseguimos responder a um cliente", body: "Veja o chat e responda." },
+  lowerPrice: { title: "Veja o chat", body: "Um cliente pediu outro preço." },
+  paymentReported: { title: "Veja o chat", body: "Um cliente diz que já pagou." },
+  needsAnswer: { title: "Veja o chat", body: "Um cliente escreveu algo que precisa da sua resposta." },
+  shortStock: (number, { names, more }) => ({ title: "Veja o chat", body: `O pedido${ref(number)} não tem estoque suficiente de ${names.length ? listWithMore(names, more, " e ", (n) => `mais ${n}`) : more === 1 ? "um produto" : `${more} produtos`}.` }),
+  withoutStock: (name) => ({ title: "Veja o chat", body: `Um cliente pediu ${name ?? "um produto"}, que não tem estoque.` }),
+  alsoWrote: "Também escreveu outra coisa.",
 };
 
 const textsOf: Readonly<Record<NoticeLocale, Texts>> = { es, "pt-BR": pt };
@@ -181,6 +202,15 @@ function textOf(notice: SellerNotice, texts: Texts, { names }: NoticeContext): T
     case "only_item_kept": return texts.onlyItemKept(orderNumber(notice.orderId));
     case "ready": return texts.ready(orderNumber(notice.orderId));
     case "new_order": return texts.newOrder(orderNumber(notice.orderId), orderNumber(notice.previousOrderId));
+    case "reply_not_sent": return texts.replyNotSent;
+    case "lower_price": return texts.lowerPrice;
+    case "payment_reported": return texts.paymentReported;
+    case "needs_answer": return texts.needsAnswer;
+    case "short_stock": {
+      const { names: named, more } = listOf(notice.productIds, 0);
+      return texts.shortStock(orderNumber(notice.orderId), { names: named, more: more + notice.more });
+    }
+    case "without_stock": return texts.withoutStock(productName(notice.productId));
   }
 }
 
@@ -194,7 +224,7 @@ export function renderSellerNotice(notice: SellerNotice, locale: NoticeLocale, c
     : [];
   const created = "newOrderId" in notice && notice.newOrderId ? context.names.orderNumbers.get(notice.newOrderId) : undefined;
   // The new-order sentence belongs to the device's own text, so the question still closes the body.
-  const body = [ownBody, created === undefined ? null : texts.newOrderNote(created), ...suffixes].flatMap((text) => text ?? []).join(" ");
+  const body = [ownBody, created === undefined ? null : texts.newOrderNote(created), ...suffixes, notice.alsoWrote ? texts.alsoWrote : null].flatMap((text) => text ?? []).join(" ");
   // The data is the contract the phone parses on tap: a payload that does not match is never sent.
   const data = sellerNoticeDataSchema.safeParse({ v: 1, companyId: context.companyId, messageId: context.messageId, target: sellerNoticeTarget(notice).kind });
   if (!data.success) return err({ code: "INVALID_NOTICE_DATA", message: "Invalid seller notice data", retryable: false });
