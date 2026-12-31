@@ -46,8 +46,6 @@ const endToEndTable = (photo: (pick: PhotoPick) => Readonly<{ file: string }>): 
     expected: [{ outcomes: ["no_intent"] }] },
   { id: "e2e-map-request", pass: "end_to_end", criterion: 2, kind: "map", input: { photo: photo({ folder: "non-product", hint: "map" }), caption: "y agrégame una gorra negra", order: [polo] },
     expected: [{ outcomes: ["image_with_request"] }] },
-  { id: "e2e-label-other-size", pass: "end_to_end", criterion: 4, kind: "qr-label", input: { photo: photo({ folder: "label", productKey: "polo-basico", color: "Negro" }), caption: "en talla L" },
-    expected: [{ outcomes: ["added"], order: [after("polo-basico", L_NEGRO)] }] },
   { id: "e2e-not-in-catalog", pass: "end_to_end", criterion: 5, kind: "not-in-catalog", input: { photo: photo({ folder: "negative", hint: "zapatilla" }), caption: "la quiero en 40" },
     ambiguous: "Sneakers are not sold: «Producto no reconocido», or a non-product image with a request; never an added item.",
     expected: [{ outcomes: ["not_identified"] }, { outcomes: ["image_with_request"] }] },

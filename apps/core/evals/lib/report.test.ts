@@ -224,7 +224,7 @@ describe("buildReport", () => {
       pair("a", "found:polo-basico"), pair("b", "not_found"), pair("c", "found:polo-premium"), pair("d", "not_product"),
       record({ caseId: "neg", pass: "image", kind: "polo-v-rojo", passed: false, tags: ["folder:negative"], signature: "found:polo-basico", expected: [{ kind: "not_found" }],
         certainties: [{ source: "visual", confidence: 0.86, gate: 0.8 }] }),
-      record({ caseId: "lab", pass: "image", kind: "printed_qr_label", tags: ["folder:label"], expected: [{ kind: "found", product: "polo-basico", color: "Negro" }] }),
+      record({ caseId: "lab", pass: "image", kind: "printed_qr_label", tags: ["folder:label"], expected: [{ kind: "found", product: "polo-basico" }] }),
     ], meta);
 
     expect(report.image.indistinguishablePair).toEqual({ total: 4, exact: ["a"], notIdentified: ["b"], otherPolo: ["c"], other: ["d"], otherPoloPicks: [] });

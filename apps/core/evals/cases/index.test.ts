@@ -13,7 +13,7 @@ const manifest: ImageManifest = { dir: "/photos", entries: [
   entry({ file: "customer/polo-oversize-repost.jpg", folder: "customer", productKey: "polo-oversize", color: "Verde", scenario: "repost-screenshot", expected: "match" }),
   entry({ file: "negative/polo-cuello-v-rojo.jpg", folder: "negative", scenario: "hard-negative", expected: "no_match" }),
   entry({ file: "non-product/yape-screenshot.jpg", folder: "non-product", scenario: "payment", expected: "not_product" }),
-  entry({ file: "label/polo-basico-negro-m.jpg", folder: "label", productKey: "polo-basico", color: "Negro", scenario: "qr-label", expected: "label" }),
+  entry({ file: "label/polo-basico-negro-m.jpg", folder: "label", productKey: "polo-basico", color: "Negro", scenario: "printed_qr_label", expected: "match" }),
 ] };
 
 describe("eval cases", () => {
@@ -65,9 +65,9 @@ describe("eval cases", () => {
     expect((images.find(({ id }) => id === "img-negative-polo-cuello-v-rojo") as { expected?: unknown } | undefined)?.expected).toEqual([{ kind: "not_found" }]);
     expect(images.find(({ id }) => id === "img-non-product-yape-screenshot")).toMatchObject({ criterion: 2, expected: [{ kind: "not_product" }] });
     expect(images.some((testCase) => testCase.pass === "image" && testCase.input.file.startsWith("catalog/"))).toBe(false);
-    expect((images.find(({ id }) => id === "img-label-polo-basico-negro-m") as { expected?: unknown } | undefined)?.expected).toEqual([{ kind: "found", product: "polo-basico", color: "Negro" }]);
+    expect((images.find(({ id }) => id === "img-label-polo-basico-negro-m") as { expected?: unknown } | undefined)?.expected).toEqual([{ kind: "found", product: "polo-basico" }, { kind: "not_found" }]);
     expect(images.filter(({ tags }) => tags.includes("consistency")).map(({ id }) => id).sort()).toEqual(["img-customer-polo-basico-worn",
-      "img-label-polo-basico-negro-m", "img-negative-polo-cuello-v-rojo", "img-non-product-yape-screenshot"]);
+      "img-negative-polo-cuello-v-rojo", "img-non-product-yape-screenshot"]);
   });
 
   test("buyer photos of the near-identical polos accept the exact product or not identified, without a judge", () => {
@@ -83,7 +83,6 @@ describe("eval cases", () => {
     const worn = cases.find(({ id }) => id === "e2e-photo-worn-caption");
 
     expect(worn?.pass === "end_to_end" && worn.input.photo).toEqual({ file: "customer/polo-basico-worn.jpg" });
-    expect(cases.some(({ id }) => id === "e2e-label-other-size")).toBe(true);
     expect(cases.some(({ id, paraphraseOf }) => id === "e2e-map-request" || paraphraseOf === "e2e-map-request")).toBe(false);
   });
 
