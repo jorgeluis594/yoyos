@@ -89,7 +89,8 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     links, api: connectionApi, session, officialAllowed: () => officialAllowed, logout: reception.logout, inbox: deps.gateway, drain,
     halted: reception.halted, resumeDraining: reception.requestDrain, wakeSync: sync.wake, now: deps.now, debug: deps.debug,
   });
-  const startLink = linkAccount({ links, session, now: deps.now, startReception: reception.start });
+  // Linking always restarts reception: one started during an unlink still listens for the link that ended.
+  const startLink = linkAccount({ links, session, now: deps.now, startReception: () => { reception.stop(); return reception.start(); } });
   // Lives as long as the runtime: the QR is shown in Yoyos web too, so it can be scanned from a computer.
   shareLinkQrChanges({ subscribe: reception.subscribe, share: createLinkQrApi(deps.request).share });
 

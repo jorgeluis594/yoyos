@@ -151,3 +151,55 @@ test.each(["new numbers", "numbers linked before"] as const)("after a rejected n
     .toEqual([{ id: "wa-message:v1:m11", link_id: linkId }]);
   database.close();
 });
+
+test.each(["a manual unlink", "a rejected number"] as const)("a return to the foreground during the logout does not leave the next link unchecked (%s)", async (kind) => {
+  const database = openTestDatabase();
+  await migrateWhatsAppDatabase(database);
+  const listeners = new Map<string, Set<Handler>>();
+  let inbox: InboxEntry[] = [];
+  let returnToApp: (() => Promise<unknown>) | null = null;
+  const gateway = {
+    initialize: async () => ok(undefined), connect: async () => ok(undefined), disconnect: async () => ok(undefined),
+    logout: async () => { await returnToApp?.(); returnToApp = null; return ok(undefined); },
+    readInbox: async (limit: number) => ok(inbox.slice(0, limit)),
+    deleteInboxEntries: async (sequences: readonly number[]) => { inbox = inbox.filter((entry) => !sequences.includes(entry.sequence)); return ok(undefined); },
+    addListener: (name: string, listener: Handler) => {
+      const set = listeners.get(name) ?? new Set<Handler>();
+      set.add(listener);
+      listeners.set(name, set);
+      return { remove: () => { set.delete(listener); } };
+    },
+  } as unknown as WhatsAppGateway;
+  let ids = 0;
+  let answer = kind === "a rejected number" ? "connected_elsewhere" : "free";
+  const runtime = createWhatsAppRuntime({
+    orders: fakeOrders().orders, database, gateway, generation: () => 1, newId: () => `link-${++ids}`, now: () => new Date(5000), random: () => 0.5,
+    schedule: () => () => undefined, onForeground: () => undefined,
+    request: (path) => path.endsWith("/linked-number") ? Promise.resolve(ok({ version: 1, result: answer })) : new Promise(() => undefined),
+  });
+  runtime.setIdentity({ companyId: "c1", userId: "u1" });
+  runtime.setOfficialAllowed(true);
+  const emit = (name: string, payload: unknown) => listeners.get(name)?.forEach((listener) => listener(payload));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const connect = async (accountId: string) => { emit("connectionChanged", { state: "connected", accountId, phoneNumber: "+51987654321" }); await settle(); };
+
+  await runtime.linkAccount();
+  returnToApp = () => runtime.reception.signedIn();
+  await connect("1@lid");
+  if (kind === "a manual unlink") await runtime.unlinkAccount();
+  expect(await runtime.links.active()).toEqual({ success: true, data: null });
+
+  answer = "free";
+  await runtime.linkAccount();
+  inbox = [{
+    sequence: 1, kind: "message",
+    message: { id: "wa-message:v1:m1", accountId: "3@lid", whatsappMessageId: "W1", chatId: "2@lid", direction: "incoming", timestamp: 1000, text: "hi" },
+  }];
+  await connect("3@lid");
+
+  expect(await runtime.links.active()).toMatchObject({ data: { id: "link-2", numberCheckedAt: new Date(5000) } });
+  expect(await database.getAllAsync("SELECT id, link_id FROM whatsapp_messages", [])).toEqual([{ id: "wa-message:v1:m1", link_id: "link-2" }]);
+  expect(inbox).toEqual([]);
+  expect(listeners.get("inboxChanged")?.size).toBe(1);
+  database.close();
+});
