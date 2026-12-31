@@ -65,7 +65,7 @@ const contentOf = (plan: ReplyPlan) => {
 const noticeOf = (plan: ReplyPlan, message: PlannedTurn) => noticeOfDecision(message.outcomes, plan.notices.get(message.messageId) as NoticeDecision);
 const textOf = (plan: ReplyPlan) => fixedReplyText(contentOf(plan));
 
-const sizeQuestion = { kind: "options" as const, pendingId: id<ChatPendingId>("p1"), quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["S", "M", "L"] }] };
+const sizeQuestion = { kind: "options" as const, pendingId: id<ChatPendingId>("p1"), quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: ["S", "M", "L"] }] };
 
 test("two polos in M get their total and link, and the seller no notice", () => {
   const message = turn([added("polo-M", polo, 2)]);
@@ -456,4 +456,16 @@ describe("a problem a later covered message solved", () => {
     expect(plan.kind).toBe("none");
     expect(noticeOf(plan, second)).toMatchObject({ kind: "short_stock" });
   });
+});
+
+test("a question is repeated when what is known changes, not when only the stock does", () => {
+  const colors = product(polo, "Polo básico", [{ name: "Color", values: ["Negro", "Blanco"] }, { name: "Talla", values: ["S", "M"] }],
+    ["Negro", "Blanco"].flatMap((color) => ["S", "M"].map((size) => variant(`polo-${color}-${size}`, { Color: color, Talla: size }, 5))));
+  const askedWith = (color: string, values: readonly string[]) => ({ ...sizeQuestion, known: { Color: color }, options: [{ name: "Talla", values }] });
+  const question = (color: string, asked: ReturnType<typeof askedWith>) => {
+    const plan = planReply(state({ turns: [turn(asksSize("p1"))], pendings: [pending("p1", polo, { Color: color })], products: catalog(colors), asked: [asked] }));
+    return plan.kind === "reply" ? plan.content.question : null;
+  };
+  expect(question("Blanco", askedWith("Negro", ["S", "M"]))).toMatchObject({ known: { Color: "Blanco" } });
+  expect(question("Negro", askedWith("Negro", ["S", "M", "L"]))).toBeNull();
 });

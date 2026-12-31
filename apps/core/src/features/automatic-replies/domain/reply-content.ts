@@ -10,7 +10,7 @@ export type ReplyLine = Readonly<{ variantId: VariantId; product: string; values
 
 export type ReplyQuestion =
   /** An option with empty `values` has too many to list, so only the option is asked. */
-  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
+  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; known: Readonly<Record<string, string>>; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
   | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 
 export type ReplyContent = Readonly<{

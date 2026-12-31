@@ -16,7 +16,7 @@ const quantity = z.number().int().min(0);
 const lineFields = { variantId, product: name, values: z.array(name), quantity };
 
 const question = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("options"), pendingId, quantity: z.number().int().min(1), product: name,
+  z.strictObject({ kind: z.literal("options"), pendingId, quantity: z.number().int().min(1), product: name, known: z.record(z.string(), z.string()),
     options: z.array(z.strictObject({ name, values: z.array(name) })).min(1) }),
   z.strictObject({ kind: z.literal("which_product"), pendingId, products: z.array(z.strictObject({ productId, name })).min(2) }),
 ]);

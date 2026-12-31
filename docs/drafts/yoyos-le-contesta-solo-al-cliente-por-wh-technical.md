@@ -306,7 +306,7 @@ type ReplyContent = Readonly<{
   complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
 }>;
 type ReplyQuestion =
-  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
+  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; known: Readonly<Record<string, string>>; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
   | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 type ReplyStatus =
   | Readonly<{ kind: "saved"; sendStartedAt: Date | null }>

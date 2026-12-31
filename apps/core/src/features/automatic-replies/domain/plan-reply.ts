@@ -137,9 +137,11 @@ function denials(turns: readonly PlannedTurn[], state: ReplyState, settled: Read
 const deniesPending = (said: ReplyContent["unavailable"], pending: ReplyPendingState) => said.some((choice) => choice.kind === "photo_model"
   ? pending.subject.kind === "product" : pending.subject.kind === "variant" && pending.subject.productId === choice.productId);
 
-const sameQuestion = (one: ReplyQuestion, other: ReplyQuestion) => one.pendingId === other.pendingId
-  && (one.kind === "which_product" || (other.kind === "options" && one.quantity === other.quantity
-    && one.options.length === other.options.length && one.options.every((option) => other.options.some(({ name }) => name === option.name))));
+const sameKnown = (one: Readonly<Record<string, string>>, other: Readonly<Record<string, string>>) =>
+  Object.keys(one).length === Object.keys(other).length && Object.entries(one).every(([name, value]) => other[name] === value);
+/** The offered values do not count: a stock change alone does not repeat a question. */
+const sameQuestion = (one: ReplyQuestion, other: ReplyQuestion) => one.pendingId === other.pendingId && (one.kind === "which_product"
+  ? other.kind === "which_product" : other.kind === "options" && one.quantity === other.quantity && sameKnown(one.known, other.known));
 
 type Question = Readonly<{ question: ReplyQuestion | null; withoutStock: ReadonlyMap<ProductId, ChatPendingId> }>;
 
@@ -158,7 +160,7 @@ function questionFor(touched: readonly ReplyPendingState[], turns: readonly Plan
       if (!product || pending.refused || denied.has(product.productId)) continue;
       const open = openOptions(product, pending.known, pending.quantity);
       if (open.kind === "without_stock") withoutStock.set(product.productId, pending.id);
-      if (open.kind === "ask") candidate = { kind: "options", pendingId: pending.id, quantity: pending.quantity, product: product.name, options: open.options };
+      if (open.kind === "ask") candidate = { kind: "options", pendingId: pending.id, quantity: pending.quantity, product: product.name, known: pending.known, options: open.options };
     } else {
       if (photoMiss && pending.subject.candidates.some((productId) => photoCandidates.has(productId))) continue;
       const products = pending.subject.candidates.flatMap((productId) => {
