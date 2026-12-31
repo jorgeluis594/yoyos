@@ -157,7 +157,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   findOutcome: (messageId: ChatMessageId) => Promise<Result<StoredChatMessageOutcome | null, PersistenceError | InvalidStoredData>>;
   /** Automatic replies; null where no feature answers, and the reading is then the one without them. */
   replies: ReplyCapabilities | null;
-  findSourceMessage: (messageId: ChatMessageId) => Promise<Result<ChatSourceMessage | null, PersistenceError>>;
+  findSourceMessage: (messageId: ChatMessageId) => Promise<Result<ChatSourceMessage | null, PersistenceError | InvalidStoredData>>;
   /** Same shape as findChatOrderTargetForUpdate, without locks: the context the reader sees. */
   findChatOrderTarget: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
   /** Aggregates of the chat's orders that may have opened for messages after `since`; read only when an orderless pending exists. */
