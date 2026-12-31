@@ -7,7 +7,7 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 /** The numbered list Yoyos last sent, for the pending it asked about. */
 export type SentList = Readonly<{ pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 /** A request that chooses a line of that list. */
-export type ListPick = Readonly<{ request: RequestRef; ref: PendingRef; productId: ProductId; position: number; words: string; picking: string }>;
+export type ListPick = Readonly<{ request: RequestRef; ref: PendingRef; productId: ProductId; position: number; words: string; picking: string; message: string }>;
 
 const folded = (text: string) => messageWords(text).join(" ");
 const namesListed = (words: string, list: SentList): boolean => {
@@ -27,15 +27,33 @@ export function listPickOf(intent: IntentReading, input: ReadingInput, list: Sen
   const product = list.products[choice.position - 1];
   const pending = input.pendings.find(({ pendingId }) => pendingId === list.pendingId);
   if (!request || !product || !pending || !hasWords(input.current.text, choice.words) || namesListed(request.quote.text, list)) return null;
-  return { request: request.id, ref: pending.ref, productId: product.productId, position: choice.position, words: request.quote.text, picking: choice.words };
+  return { request: request.id, ref: pending.ref, productId: product.productId, position: choice.position, words: request.quote.text, picking: choice.words, message: input.current.text };
 }
 
-/** The number that picks the line is not a quantity of units: it is one only while it is not also said outside the words that pick. */
+type Span = Readonly<{ from: number; to: number }>;
+/** Where the words of `part` appear, whole, in these words. */
+function spansOf(words: readonly string[], part: string): readonly Span[] {
+  const wanted = messageWords(part);
+  return words.flatMap((_, from) => (wanted.length && wanted.every((word, index) => words[from + index] === word) ? [{ from, to: from + wanted.length }] : []));
+}
+const overlap = (one: Span, other: Span) => one.from < other.to && other.from < one.to;
+const inside = (one: Span, other: Span) => one.from >= other.from && one.to <= other.to;
+
+/**
+ * The number that picks the line is not a quantity of units: when its words touch the ones that pick, it is one only if the request also says
+ * them apart. Positions are those of the message, so it does not matter where the model cut the quotes.
+ */
 function quantityWithoutPick(request: ExtractedRequest, pick: ListPick): ExtractedRequest["quantity"] {
   const { quantity } = request;
-  if (quantity?.value !== pick.position || !hasWords(pick.picking, quantity.quote.text)) return quantity;
-  const rest = phrase(pick.words).replace(phrase(pick.picking), " | ");
-  return rest.includes(phrase(quantity.quote.text)) ? quantity : null;
+  if (quantity?.value !== pick.position) return quantity;
+  const words = messageWords(pick.message);
+  const picked = spansOf(words, pick.picking)[0]!;
+  const said = spansOf(words, quantity.quote.text);
+  if (!said.some((span) => overlap(span, picked))) return quantity;
+  const requested = spansOf(words, pick.words);
+  // A request cut inside a word is not found: the whole message stands for it.
+  const within = requested.length ? requested : [{ from: 0, to: words.length }];
+  return said.some((span) => !overlap(span, picked) && within.some((of) => inside(span, of))) ? quantity : null;
 }
 
 /** The picked request aims at the list's pending, named by the buyer's words. */

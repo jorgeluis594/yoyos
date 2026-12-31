@@ -89,7 +89,10 @@ function pricedOf(input: BuildReplyReadingInput, evidence: ReadEvidence, ref: st
   };
   switch (action?.kind) {
     case "add": return { variantId: action.item.variantId };
-    case "change_variant": return action.to.kind === "resolved" ? { variantId: action.to.item.variantId } : null;
+    case "change_variant":
+      if (action.to.kind === "resolved") return { variantId: action.to.item.variantId };
+      // The variant asked for does not exist: the price is about the line that stays, or about that product.
+      return action.target.kind === "variant" ? { variantId: action.target.variantId } : { productIds: [action.to.productId], known: values(), quantity: null };
     case "remove": case "set_quantity": case "increase_quantity": case "lower_quantity": case "set_mentioned_price":
       return action.target.kind === "variant" ? { variantId: action.target.variantId } : null;
     case "set_photo_item_quantity": return { variantId: action.variantId };

@@ -34,10 +34,22 @@ describe("listPickOf", () => {
     ["quiero 2 del segundo", "del segundo", "2", 2, true],
     ["dos del 2", "del 2", "dos", 2, true],
     ["el 2, quiero dos", "el 2", "dos", 2, true],
+    ["el 2", "2", "el 2", 2, false],
   ])("in «%s» the number that picks the line is not a quantity, and a quantity is kept", (text, words, quantityWords, value, kept) => {
     const pick = listPickOf(intent(text, { request: 1, position: 2, words }), said(text), list);
     const quantity = { value, mode: "set" as const, quote: { source: "current" as const, text: quantityWords } };
     const [retargeted] = retargetPick([{ complete: true, request: { request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "none" }, values: [], price: null, changeVerb: null, quantity } }], pick);
     expect(retargeted!.request).toMatchObject({ target: { kind: "pending", ref: "Q1", named: { text } }, quantity: kept ? quantity : null });
+  });
+
+  test.each([
+    ["only the number as the request's words", "el 2", "2", "el 2", "2", false],
+    ["the picking words cut to the number and the quantity quoted with its article", "quiero el 2", "el 2", "2", "el 2", false],
+    ["a request cut inside a word keeps a number said apart", "quiero 2 del segundo", "iero 2 del segundo", "del segundo", "2", true],
+  ])("with %s, «%s» keeps a quantity only when it is said apart from the pick", (_, text, requestWords, picking, quantityWords, kept) => {
+    const pick = listPickOf(intent(requestWords, { request: 1, position: 2, words: picking }), said(text), list);
+    const quantity = { value: 2, mode: "set" as const, quote: { source: "current" as const, text: quantityWords } };
+    const [retargeted] = retargetPick([{ complete: true, request: { request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "none" }, values: [], price: null, changeVerb: null, quantity } }], pick);
+    expect(retargeted!.request.quantity).toEqual(kept ? quantity : null);
   });
 });
