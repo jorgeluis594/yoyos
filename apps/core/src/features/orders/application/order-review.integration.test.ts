@@ -92,6 +92,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
   return {
     ...orderDiscountDependencies,
     mainBranchId: async () => ok(companyId as string as BranchId),
+    replies: null,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {

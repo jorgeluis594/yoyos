@@ -166,6 +166,7 @@ function harness(options: Options = {}) {
   const message = options.message === undefined ? photoMessage() : options.message;
   const deps: ApplyChatMessageDependencies = {
     mainBranchId: async () => ok(testBranchId),
+    replies: null,
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findChatOrderTarget: async () => called("findChatOrderTarget", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),
@@ -708,7 +709,7 @@ describe("applyChatMessage: the staged pipeline", () => {
   test("ends as already processed without any work for a message with an outcome", async () => {
     const h = harness({ stored: { outcomes: [{ kind: "no_intent" }], noticeSentAt: null } });
 
-    expect(await succeeded(h.run())).toEqual({ kind: "already_processed", noticeDue: false });
+    expect(await succeeded(h.run())).toEqual({ kind: "already_processed", noticeDue: false, replyDue: false });
     expect(h.calls).toEqual(["findOutcome"]);
   });
 
