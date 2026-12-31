@@ -1,3 +1,4 @@
+import { ordersThatMayHold } from "@core/src/features/orders/domain/chat-pendings";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
@@ -13,6 +14,8 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import type { FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
 
 export type OrderChanges = Readonly<{
   /** No verdict, no review and no live superseder: what a review of the order still has to show. */
@@ -36,6 +39,8 @@ export type LoadOrderReviewDependencies = Readonly<{
   findOrderChanges: (orderId: OrderId, options: Readonly<{ allRows: boolean }>) => Promise<Result<OrderChanges, LoadOrderReviewError>>;
   findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, LoadOrderReviewError>>;
   findLatestChatOrder: (chatId: ChatId) => Promise<Result<OrderId | null, LoadOrderReviewError>>;
+  findOrderClosing: () => Promise<Result<OrderClosing, LoadOrderReviewError>>;
+  findDocumentClosedOrderIds: FindDocumentClosedOrderIds<LoadOrderReviewError>;
   /** A missing or expired trace is `null`; it only removes the quotes. */
   findTraceQuotes: (messageId: ChatMessageId) => Promise<Result<readonly TraceQuote[] | null, LoadOrderReviewError>>;
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], LoadOrderReviewError>>;
@@ -77,14 +82,20 @@ export async function loadOrderReview(input: LoadOrderReviewInput, access: Order
     if (!order) return err<LoadOrderReviewError>({ code: "ORDER_NOT_FOUND", message: "Order is not available" });
     const changes = await deps.findOrderChanges(input.orderId, { allRows: input.allRows ?? false });
     if (!changes.success) return changes;
-    if (!order.chatId) return ok({ order, changes: changes.data, pendings: [] as readonly ChatPending[], latest: null });
+    const closing = await deps.findOrderClosing();
+    if (!closing.success) return closing;
+    if (!order.chatId) return ok({ order, changes: changes.data, pendings: [] as readonly ChatPending[], latest: null, closing: closing.data, documentClosed: new Set<OrderId>() as ReadonlySet<OrderId> });
     const [pendings, latest] = [await deps.findChatPendings(order.chatId), await deps.findLatestChatOrder(order.chatId)];
     if (!pendings.success) return pendings;
     if (!latest.success) return latest;
-    return ok({ order, changes: changes.data, pendings: pendings.data.pendings, latest: latest.data });
+    const mayHold = ordersThatMayHold(pendings.data.pendings, { kind: "open", order, productIds: new Map() }, [], closing.data);
+    const documentClosed = mayHold.length > 0 ? await deps.findDocumentClosedOrderIds(mayHold) : ok<ReadonlySet<OrderId>>(new Set());
+    if (!documentClosed.success) return documentClosed;
+    return ok({ order, changes: changes.data, pendings: pendings.data.pendings, latest: latest.data, closing: closing.data, documentClosed: documentClosed.data });
   });
   if (!snapshot.success) return snapshot;
-  const { order, changes, pendings, latest } = snapshot.data;
+  const { order, changes, pendings, latest, closing, documentClosed } = snapshot.data;
+  const heldIds = new Set(pendings.flatMap((pending) => (pending.order && documentClosed.has(pending.order.orderId) ? [pending.id] : [])));
 
   const restored = changes.rows.flatMap((row) => row.changes.flatMap((change) => (change.before ? [change.before.variantId] : [])));
   const sellable = restored.length === 0 ? ok<readonly SellableVariant[]>([]) : await deps.findSellableVariants([...new Set(restored)]);
@@ -100,7 +111,7 @@ export async function loadOrderReview(input: LoadOrderReviewInput, access: Order
 
   const projection = reviewProjection({ order, latestChatOrderId: latest, pendings, unreviewed: changes.unreviewed, lastSeq: changes.lastSeq, hasPreviousReview: changes.hasPreviousReview, now: deps.clock(),
     pendingTtlMs: deps.pendingTtlMs, quoteOf: (change) => quotes.get(change.id) ?? null, describePoint: (pending) => questionOfPending(pending, names.data), rows: changes.rows,
-    laterChanges: changes.laterChanges, sellable: sellable.data, moreRows: changes.moreRows });
+    laterChanges: changes.laterChanges, sellable: sellable.data, moreRows: changes.moreRows, closing, heldIds });
   return ok(askedPending ? { ...projection, points: projection.points.map((point) => point.key.pendingId === askedPending ? { ...point, askedByYoyos: true as const } : point) } : projection);
 }
 

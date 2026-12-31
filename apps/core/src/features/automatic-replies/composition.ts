@@ -28,7 +28,8 @@ import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastru
 import { findChatTurns, findLastBuyerLanguage, findOpenTurnRefs, findReplyById, findReplyOfMessage, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
   listCompaniesWithDueTurns, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrastructure/writer/create-writer";
-import { fixedReplyText, replyAmount } from "@core/src/features/automatic-replies/presentation/reply-texts";
+import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
+import { formatAmount } from "@core/src/shared/presentation/format-amount";
 import { findSentReplies } from "@core/src/features/automatic-replies/infrastructure/sent-reply-repository";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
 import type { ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
@@ -124,7 +125,7 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
       }));
     },
     composeText: (input, signal) => composeReplyText(input, { writeReply,
-      findCatalogTerms: (companyId, text) => findCatalogTerms(companyId, text, signal), fallbackText: fixedReplyText, formatAmount: replyAmount }, signal),
+      findCatalogTerms: (companyId, text) => findCatalogTerms(companyId, text, signal), fallbackText: fixedReplyText, formatAmount }, signal),
     fixedText: fixedReplyText,
     sender,
     newReplyId: () => randomUUID() as BuyerReplyId,

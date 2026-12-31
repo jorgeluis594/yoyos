@@ -42,8 +42,8 @@ export type ChatMessageOutcome =
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }>
   | Readonly<{ kind: "caption_not_applied"; productId: ProductId; orderId: OrderId | null }>
   | Readonly<{ kind: "payment_requested"; order: PaymentOrder; productIds: readonly ProductId[]; unnamed: number }>
-  /** A sure change after the seller took the checkout link: it arms «Pedido #N cambió». */
-  | Readonly<{ kind: "changed_after_link"; orderId: OrderId }>
+  /** A sure change after the seller took the checkout link, or after the order was confirmed or paid: it arms «Pedido #N cambió». */
+  | Readonly<{ kind: "changed_after_link"; orderId: OrderId; /** The order was already confirmed or paid. */ afterCommitment?: true }>
   /** Questions the seller may send the buyer, structured; never buyer text. */
   | Readonly<{ kind: "questions"; questions: readonly SuggestedQuestion[] }>
   | Readonly<{ kind: "failed"; errorCode: ChatMessageFailureCode }>;
@@ -95,7 +95,7 @@ const outcomeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("ready_with_pendings"), orderId: orderId.nullable(), productIds: z.array(productId), unnamed: count }),
   z.strictObject({ kind: z.literal("caption_not_applied"), productId, orderId: orderId.nullable() }),
   z.strictObject({ kind: z.literal("payment_requested"), order: paymentOrder, productIds: z.array(productId), unnamed: count }),
-  z.strictObject({ kind: z.literal("changed_after_link"), orderId }),
+  z.strictObject({ kind: z.literal("changed_after_link"), orderId, afterCommitment: z.literal(true).optional() }),
   z.strictObject({ kind: z.literal("questions"), questions: z.array(suggestedQuestionSchema).min(1).max(10) }),
   z.strictObject({ kind: z.literal("failed"), errorCode: failureCode }),
 ]);

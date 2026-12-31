@@ -112,6 +112,7 @@ test("a seller is refused on each administrator route and nothing changes", asyn
     ["PUT", "/api/company/dispatch-sender", {}], ["PUT", "/api/delivery-settings", {}], ["PUT", "/api/delivery-settings/zones", {}],
     ["GET", "/api/catalog/settings"], ["PUT", "/api/catalog/settings", {}], ["GET", "/api/catalog/subdomain-availability?subdomain=kira"], ["PUT", "/api/catalog/subdomain", {}],
     ["GET", "/api/store-appearance"], ["PUT", "/api/store-appearance", {}], ["POST", "/api/wallet-payments", {}],
+    ["GET", "/api/order-closing"], ["PUT", "/api/order-closing", { version: 1, closing: "dispatch" }],
   ];
   for (const [method, path, body] of attempts) {
     const response = await call(path, ana.cookie, body, method);

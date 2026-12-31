@@ -156,7 +156,9 @@ export const rejectionDataSchema = z.strictObject({ report: reportDataSchema, re
 const paymentIdentitySchema = { id: z.uuid(), orderId: z.uuid() };
 export const paymentSchema = z.discriminatedUnion("status", [
   z.strictObject({ ...paymentIdentitySchema, status: z.literal("reported"), currency: z.enum(currencies),
-    amount: z.null(), method: z.null(), data: reportDataSchema.extend({ amountMismatch: amountMismatchSchema.nullable() }) }),
+    amount: z.null(), method: z.null(), data: reportDataSchema.extend({ amountMismatch: amountMismatchSchema.nullable(),
+      /** Only for a client that sends `x-order-chat-additions`. */
+      productsAddedAfterReport: z.literal(true).optional() }) }),
   z.strictObject({ ...paymentIdentitySchema, status: z.literal("confirmed"), amount: moneySchema,
     method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), data: confirmationDataSchema })
     .refine(walletProviderFitsMethod, { message: "Only a digital wallet has a provider" }),

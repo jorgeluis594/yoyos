@@ -344,3 +344,37 @@ test("disables Confirmar pago while the list loads and shows the load error with
   const { paymentChoices } = jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures");
   expect(paymentChoices.retry).toHaveBeenCalledTimes(1);
 });
+
+const explanation = "Se agregaron productos desde el chat después de este comprobante. Escribe el monto que llegó.";
+const afterAddition = (notice: ReturnType<typeof noticeOf> | null): OrderAggregateResponse => ({ ...baseOrder, total: pen(120), itemsTotal: pen(120), balanceDue: pen(120),
+  payments: [{ ...reportedPayment, data: { ...reportedPayment.data, amountMismatch: notice, productsAddedAfterReport: true } }] });
+
+test("the approval opens empty with its explanation after a chat addition", async () => {
+  mockOrder = afterAddition(null);
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  expect(await screen.findByText(explanation)).toBeTruthy();
+  expect(amountField(screen)).toBe("");
+  expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeDisabled();
+  expect(screen.queryByText("Escribe el importe del pago.")).toBeNull();
+  fireEvent.changeText(screen.getAllByLabelText(/Importe recibido/).find((node) => typeof node.props.value === "string")!, "95");
+  expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeEnabled();
+});
+
+test("the approval opens with the received amount even after a chat addition", async () => {
+  mockOrder = afterAddition(noticeOf(95, new Date().toISOString()));
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByText("El nombre coincide, pero el monto no");
+  expect(amountField(screen)).toBe("95.00");
+  expect(screen.queryByText(explanation)).toBeNull();
+});
+
+test("the approval opens with the balance without additions", async () => {
+  mockOrder = baseOrder;
+  const screen = render(<OrderDetailScreen />);
+  await openReview(screen);
+  await screen.findByRole("button", { name: "Confirmar pago" });
+  expect(amountField(screen)).toBe(baseOrder.balanceDue.amount.toFixed(2));
+  expect(screen.queryByText(explanation)).toBeNull();
+});

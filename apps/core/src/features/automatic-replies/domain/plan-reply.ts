@@ -2,7 +2,7 @@ import type { Money } from "@shared/money";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { chooseNoticeDecision, type NoticeFacts } from "@core/src/features/automatic-replies/domain/choose-notice-decision";
 import { missingOptions, openOptions } from "@core/src/features/automatic-replies/domain/option-values";
-import type { ReplyContent, ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
+import type { LinkPurpose, ReplyContent, ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
 import type { ReplyOrdersState, ReplyPendingState } from "@core/src/features/orders/domain/reply-state";
 import type { ChatMessageOutcome, ChatMessageOutcomes, ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
@@ -298,10 +298,16 @@ function changesOf(turns: readonly PlannedTurn[], state: ReplyState): ReplyConte
 
 /** The products of a complete order with fewer units than ordered, over all their lines. */
 function shortProducts(state: ReplyState): readonly ProductId[] {
-  if (!state.order || state.order.stockDeducted) return [];
-  const ordered = new Map<VariantId, number>();
-  for (const line of state.order.lines) ordered.set(line.variantId, (ordered.get(line.variantId) ?? 0) + line.quantity);
-  return [...new Set(state.order.lines.filter((line) => line.stock < ordered.get(line.variantId)!).map((line) => line.productId))];
+  if (!state.order) return [];
+  const wanted = new Map<VariantId, number>();
+  for (const line of state.order.lines) wanted.set(line.variantId, (wanted.get(line.variantId) ?? 0) + line.undeducted);
+  return [...new Set(state.order.lines.filter((line) => wanted.get(line.variantId)! > 0 && line.stock < wanted.get(line.variantId)!).map((line) => line.productId))];
+}
+
+/** A confirmed order is not confirmed again: the link is to pay what is left, or only to see it when its page asks for no payment. */
+function linkPurposeOf({ confirmed, standing }: NonNullable<ReplyState["order"]>): LinkPurpose {
+  if (!confirmed) return "confirm";
+  return standing.kind === "none" || (standing.kind === "confirmed" && standing.balance.amount > 0) ? "pay" : "see";
 }
 
 /** Whether a covered message left something of the order nobody resolved: a part only the seller can. */
@@ -404,7 +410,8 @@ export function planReply(state: ReplyState): ReplyPlan {
   }
 
   const linked = complete && state.link !== null ? { orderId: complete.orderId, total: complete.total as Money, link: state.link,
-    lines: complete.lines.map(({ variantId, product, values, quantity }): ReplyLine => ({ variantId, product, values, quantity })) } : null;
+    lines: complete.lines.map(({ variantId, product, values, quantity }): ReplyLine => ({ variantId, product, values, quantity })),
+    payment: complete.standing.kind === "confirmed" ? { paid: complete.standing.paid, balance: complete.standing.balance } : null, linkPurpose: linkPurposeOf(complete) } : null;
   // With something to ask there is no link; with the link there is nothing else to tell.
   const content: ReplyContent = { language: languageOf(covered, state), changes, unavailable: denied.said, stillMissing, question, complete: linked };
   const asksBuyer = question !== null || denied.said.length > 0;

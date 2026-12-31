@@ -114,7 +114,7 @@ export function createChat(start: ChatStart = {}) {
   const target = (): ChatOrderTarget => {
     const last = latest();
     if (!last) return { kind: "none" };
-    if (isOpenForMessageItems(last, chatId)) return { kind: "open", order: last, productIds: productByVariant };
+    if (isOpenForMessageItems(last, chatId, "confirmation_or_payment")) return { kind: "open", order: last, productIds: productByVariant };
     return last.cancelled ? { kind: "cancelled" } : { kind: "closed", orderId: last.id, number: last.number };
   };
 
@@ -133,7 +133,7 @@ export function createChat(start: ChatStart = {}) {
     },
     say(answer: ReaderAnswer, reading: Reading = {}): Said {
       if (reading.after) now = new Date(now.getTime() + reading.after);
-      const life = pendingLife(pendings, { target: target(), openedSince: orders }, now, pendingTtlMs);
+      const life = pendingLife(pendings, { target: target(), openedSince: orders, closing: "confirmation_or_payment", documentClosedOrderIds: new Set() }, now, pendingTtlMs);
       pendings = { ...pendings, pendings: life.alive };
       const ended: ChatMessageOutcome[] = life.ended.map((entry) => ({ kind: "pending_ended", pendingId: entry.id, reason: entry.reason }));
       const actions = checkReaderAnswer(answer, this.context(reading), { captionDoubt: reading.captionDoubt ?? false });

@@ -17,6 +17,8 @@ import type { SentList } from "@core/src/features/orders/domain/reader/list-pick
 import type { ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { numberPhotoProducts } from "@core/src/features/orders/domain/reader/photo-refs";
 import type { ContextMessageRef, ContextPhoto, ItemRef, PendingRef, ReadingContextMessage, ReadingEndedPending, ReadingInput, ReadingItem, ReadingPending } from "@core/src/features/orders/domain/reader/readings";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -30,6 +32,7 @@ export type LoadReadingContextDependencies = Readonly<{
   /** The stored masks of the messages; a message without one is absent. */
   findMaskedTexts: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, string>, LoadReadingContextError>>;
   findOutcome: (messageId: ChatMessageId) => Promise<Result<StoredChatMessageOutcome | null, LoadReadingContextError>>;
+  findDocumentClosedOrderIds: FindDocumentClosedOrderIds<LoadReadingContextError>;
   findChatOrdersOpenedSince: (chatId: ChatId, since: Date) => Promise<Result<readonly OrderAggregate[], LoadReadingContextError>>;
   /** The currency of the company's prices, or null when the company has none on record. */
   findShopCurrency: () => Promise<Result<Currency | null, LoadReadingContextError>>;
@@ -154,7 +157,7 @@ const withSentReplies = (messages: readonly RecentChatMessage[], sent: ReadonlyM
  * All reads are outside the message transaction.
  */
 export async function loadReadingContext(deps: LoadReadingContextDependencies, message: ReadingMessage, target: ChatOrderTarget, stored: ChatPendings,
-  photoMemory: LastIncomingPhoto | null, reply: ReplyReadingContext | null = null): Promise<Result<ReadingContextData, LoadReadingContextError>> {
+  photoMemory: LastIncomingPhoto | null, closing: OrderClosing, reply: ReplyReadingContext | null = null): Promise<Result<ReadingContextData, LoadReadingContextError>> {
   const { budgets } = deps;
   // Unrecognized products are never part of what the stages read.
   const pendings = { ...stored, pendings: recognizedPendings(stored.pendings) };
@@ -182,7 +185,9 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
   const readProductIds = [...new Set([...pendingProductIds, ...[...searches.data.values()].flatMap(shownProductsOf)])];
   const catalog = readProductIds.length ? await deps.findProductsForReading(readProductIds) : ok<readonly ProductForReading[]>([]);
   if (!catalog.success) return catalog;
-  const life = pendingLife(pendings, { target, openedSince: openedSince.data }, deps.clock(), deps.pendingTtlMs);
+  const facts = await readPendingLifeFacts(pendings.pendings, target, openedSince.data, closing, deps.findDocumentClosedOrderIds);
+  if (!facts.success) return facts;
+  const life = pendingLife(pendings, facts.data, deps.clock(), deps.pendingTtlMs);
   const productsById = new Map(catalog.data.map((product) => [product.productId, product] as const));
   // A reply of Yoyos has nothing to mask, and is no chat message the trace or the masks may point at.
   const context = contextOf(recent, masks.data, budgets.contextMessageChars, searches.data, productsById).map((line, index) => (sent.has(recent[index]!.id) ? { ...line, masked: true } : line));

@@ -1,0 +1,26 @@
+export const translations = {
+  es: {
+    closingTitle: "Cierre de pedidos",
+    closingDescription: "Mientras un pedido está abierto, lo que el cliente pide por WhatsApp se agrega a ese pedido. Cuando se cierra, lo siguiente que pida crea un pedido nuevo.",
+    closingQuestion: "¿Cuándo se cierra un pedido?",
+    closingOnPayment: "Al confirmar o pagar", closingOnPaymentHelp: "Se cierra apenas el cliente confirma su pedido o paga.",
+    closingOnDispatch: "Al despachar",
+    closingOnDispatchHelp: "El cliente puede seguir sumando productos después de pagar, hasta que marques el pedido como enviado o entregado, o emitas su boleta o factura. Lo que agregue queda por cobrar.",
+    closingDispatchNote: "Registra el pago y marca tus pedidos como enviados: los que no marques seguirán recibiendo productos.",
+    closingSave: "Guardar", closingSaved: "Cierre de pedidos guardado.", closingSaveFailed: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.",
+    closingInDoubt: "No sabemos si se guardó. Verificando…", closingLoading: "Cargando…", closingLoadError: "No se pudo cargar.",
+    closingRetry: "Reintentar", closingLeaveTitle: "¿Descartar los cambios?", closingLeaveConfirm: "Descartar", closingLeaveStay: "Seguir editando",
+  },
+  "pt-BR": {
+    closingTitle: "Fechamento de pedidos",
+    closingDescription: "Enquanto um pedido está aberto, o que o cliente pede pelo WhatsApp é adicionado a esse pedido. Quando fecha, o próximo item que ele pedir cria um pedido novo.",
+    closingQuestion: "Quando um pedido fecha?",
+    closingOnPayment: "Ao confirmar ou pagar", closingOnPaymentHelp: "Fecha assim que o cliente confirma o pedido ou paga.",
+    closingOnDispatch: "Ao despachar",
+    closingOnDispatchHelp: "O cliente pode continuar adicionando produtos depois de pagar, até você marcar o pedido como enviado ou entregue, ou emitir a boleta ou fatura dele. O que ele adicionar fica a cobrar.",
+    closingDispatchNote: "Registre o pagamento e marque seus pedidos como enviados: os que você não marcar continuarão recebendo produtos.",
+    closingSave: "Salvar", closingSaved: "Fechamento de pedidos salvo.", closingSaveFailed: "Não foi possível salvar. Verifique sua conexão e tente de novo.",
+    closingInDoubt: "Não sabemos se foi salvo. Verificando…", closingLoading: "Carregando…", closingLoadError: "Não foi possível carregar.",
+    closingRetry: "Tentar de novo", closingLeaveTitle: "Descartar as alterações?", closingLeaveConfirm: "Descartar", closingLeaveStay: "Continuar editando",
+  },
+} as const;
