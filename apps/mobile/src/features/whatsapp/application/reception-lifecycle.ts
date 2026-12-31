@@ -5,6 +5,7 @@ import { parseAccountId, type WhatsAppAccountId } from "@mobile/features/whatsap
 import type { Clock, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
+import type { ConnectedIdentity } from "@mobile/features/whatsapp/application/check-linked-number";
 
 export type ReceptionHandle = Readonly<{ stop(): void }>;
 export type StartError =
@@ -37,6 +38,8 @@ export type ReceptionDeps = Readonly<{
   /** Same port as sync: the JavaScript thread yields between batches. */
   schedule: (ms: number, run: () => void) => () => void;
   sync: Readonly<{ wake(): void; stop(): void }>;
+  /** Checks the number of a connected phone against core (`createLinkedNumberCheck`). */
+  checkNumber?: (identity: ConnectedIdentity) => void;
   /** Development diagnostics: event names and codes only, never message content, ids or LIDs. */
   debug?: (event: string, detail?: Readonly<Record<string, string | number | boolean | null>>) => void;
 }>;
@@ -81,6 +84,20 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     const isStale = () => startedGeneration !== generation;
     let more = false;
     try {
+      // Nothing is read from a link whose number is not checked yet: it may be one that must not be linked.
+      const active = await deps.links.active();
+      if (!active.success) reportFailure("link", active.error);
+      else if (active.data?.numberCheckedAt === null) debug("inbox_drain_held", {});
+      else await drainOnce();
+    } finally {
+      draining = false;
+    }
+    // An `again` set by a newer generation while a stale run finished still needs its run.
+    if ((more && !isStale()) || again) {
+      cancelNext = deps.schedule(0, () => { cancelNext = null; void runDrain(); });
+    }
+
+    async function drainOnce(): Promise<void> {
       if (resolveAll) {
         resolveAll = false;
         const begun = deps.now().getTime();
@@ -110,12 +127,6 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
           more = result.data.more;
         }
       }
-    } finally {
-      draining = false;
-    }
-    // An `again` set by a newer generation while a stale run finished still needs its run.
-    if ((more && !isStale()) || again) {
-      cancelNext = deps.schedule(0, () => { cancelNext = null; void runDrain(); });
     }
   }
 
@@ -144,12 +155,15 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
   const listen = () => [
     deps.whatsapp.addListener("inboxChanged", () => { requestDrain(); }),
     deps.whatsapp.addListener("qr", (qr) => { debug("qr", { expiresAt: qr.expiresAt }); publish({ qr }); }),
-    deps.whatsapp.addListener("connectionChanged", ({ state, accountId }) => {
+    deps.whatsapp.addListener("connectionChanged", ({ state, accountId, phoneNumber }) => {
       debug("connection_changed", { state });
       const parsed = state === "connected" && accountId !== undefined ? parseAccountId(accountId) : null;
       const connected = parsed?.success ? parsed.data : null;
       publish(state === "connected" ? { connection: state, accountId: connected, qr: null, lastError: null } : { connection: state, accountId: null });
-      if (state === "connected") deps.sync.wake(); // the photos waiting for the connection
+      if (state === "connected") {
+        deps.sync.wake(); // the photos waiting for the connection
+        deps.checkNumber?.({ accountId: connected, phoneNumber: phoneNumber ?? null });
+      }
     }),
     deps.whatsapp.addListener("error", (error) => {
       debug("library_error", { code: error.code });
@@ -210,6 +224,8 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     /** Asks the library for a fresh QR (or a new connection attempt) while reception is running. */
     connect: () => deps.whatsapp.connect(),
     status: () => status,
+    /** Reads the inbox again, after something that held it back ended. */
+    requestDrain: () => { if (subscriptions.length > 0) requestDrain(); },
     subscribe(listener: (status: ReceptionStatus) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

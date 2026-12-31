@@ -4,7 +4,7 @@ import type { ResolvableIdentity } from "@mobile/features/whatsapp/application/p
 import type { CompanyId, LinkId, UserId } from "@mobile/features/whatsapp/domain/ids";
 import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 
-const link = (accountId: string | null, ended = false): WhatsAppLink => ({ id: "l1" as LinkId, companyId: "c1" as CompanyId, linkedByUserId: "u1" as UserId, accountId: accountId as never, startedAt: new Date(0), endedAt: ended ? new Date(1) : null });
+const link = (accountId: string | null, ended = false): WhatsAppLink => ({ id: "l1" as LinkId, companyId: "c1" as CompanyId, linkedByUserId: "u1" as UserId, accountId: accountId as never, phoneNumber: null, numberCheckedAt: new Date(0), startedAt: new Date(0), endedAt: ended ? new Date(1) : null });
 const item = (n: number): ResolvableIdentity => ({ key: { accountId: "1@lid", phoneId: "51999@s.whatsapp.net", whatsappMessageId: `P${n}` } as never, draft: `wa-draft:v1:d${n}` as never, chatId: "7@lid" as never, history: false });
 const received = (n: number) => ({ id: `wa-message:v1:m${n}`, accountId: "1@lid", whatsappMessageId: `P${n}`, chatId: "7@lid", direction: "incoming" as const, timestamp: 1000, text: `late ${n}` });
 

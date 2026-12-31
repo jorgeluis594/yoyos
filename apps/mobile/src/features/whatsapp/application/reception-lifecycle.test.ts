@@ -7,7 +7,7 @@ import type { WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
 import type { DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 
 const session: Session = { companyId: "c1" as CompanyId, userId: "u1" as UserId, generation: 1 };
-const link = (companyId: string): WhatsAppLink => ({ id: "l1" as LinkId, companyId: companyId as CompanyId, linkedByUserId: "u1" as UserId, accountId: null, startedAt: new Date(0), endedAt: null });
+const link = (companyId: string): WhatsAppLink => ({ id: "l1" as LinkId, companyId: companyId as CompanyId, linkedByUserId: "u1" as UserId, accountId: null, phoneNumber: null, numberCheckedAt: new Date(0), startedAt: new Date(0), endedAt: null });
 
 function setup(options: { active?: WhatsAppLink | null; session?: Session | null; connectFails?: boolean; activeGate?: Promise<void> } = {}) {
   const calls: string[] = [];
@@ -237,6 +237,7 @@ test("the lifecycle runs another drain when inboxChanged arrives during a drain"
   drain.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(ok(sevenEntries())); }));
   emit("inboxChanged", {});
   emit("inboxChanged", {});
+  await settle();
   expect(drain).toHaveBeenCalledTimes(1);
   finish();
   await settle();

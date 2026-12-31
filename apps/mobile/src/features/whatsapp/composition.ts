@@ -22,6 +22,8 @@ import { refreshContactNames } from "@mobile/features/whatsapp/application/refre
 import { createMessageQuestionsApi } from "@mobile/features/whatsapp/infrastructure/message-questions-api";
 import { createChatRepliesApi } from "@mobile/features/whatsapp/infrastructure/chat-replies-api";
 import { loadChatReplies } from "@mobile/features/whatsapp/application/load-chat-replies";
+import { createLinkedNumberCheck } from "@mobile/features/whatsapp/application/check-linked-number";
+import { createMessagingConnectionApi } from "@mobile/features/whatsapp/infrastructure/messaging-connection-api";
 import { createLinkQrApi } from "@mobile/features/whatsapp/infrastructure/link-qr-api";
 import { shareLinkQrChanges } from "@mobile/features/whatsapp/application/share-link-qr";
 import { createSqliteLinkStore } from "@mobile/features/whatsapp/infrastructure/sqlite-link-store";
@@ -65,6 +67,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   const links = createSqliteLinkStore(sql, deps.newId);
   let identity: SessionIdentity | null = null;
   let historyAllowed = false;
+  let officialAllowed = false;
   const session = (): Session | null => identity === null ? null : {
     companyId: identity.companyId as CompanyId, userId: identity.userId as UserId, generation: deps.generation(),
   };
@@ -79,7 +82,14 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   const draftListeners = new Set<() => void>();
   const resolveIdentities = resolvePendingIdentities({ store, links, whatsapp: deps.gateway, now: deps.now, wakeSync: sync.wake });
   const drain = () => drainInbox({ inbox: deps.gateway, links, store, resolveIdentities, now: deps.now, wakeSync: sync.wake });
-  const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug });
+  const connectionApi = createMessagingConnectionApi(deps.request);
+  // The check and the reception need each other: the reception reports connections and the check logs out through it.
+  const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug, checkNumber: (connected) => { void numberCheck.run(connected); } });
+  const numberCheck = createLinkedNumberCheck({
+    links, api: connectionApi, session, officialAllowed: () => officialAllowed, logout: reception.logout, inbox: deps.gateway, drain,
+    resumeDraining: reception.requestDrain, wakeSync: sync.wake, now: deps.now, debug: deps.debug,
+  });
+  const startLink = linkAccount({ links, session, now: deps.now, startReception: reception.start });
   // Lives as long as the runtime: the QR is shown in Yoyos web too, so it can be scanned from a computer.
   shareLinkQrChanges({ subscribe: reception.subscribe, share: createLinkQrApi(deps.request).share });
 
@@ -103,6 +113,8 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
       if (next === null) {
         drafts.clear();
         historyAllowed = false;
+        officialAllowed = false;
+        numberCheck.clearRejection();
       }
     },
     /** Whether the company's access lists the history feature. Allowing it wakes the sync, without touching reception. */
@@ -111,6 +123,10 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
       historyAllowed = allowed;
       if (allowed && !wasAllowed) sync.wake();
     },
+    /** Whether the company's access lists the official connection: it decides what a failed number check does. */
+    setOfficialAllowed(allowed: boolean) { officialAllowed = allowed; },
+    numberCheck,
+    readNumberConnection: () => connectionApi.read(),
     drafts: {
       get: (chatId: string) => drafts.get(chatId) ?? "",
       set: (chatId: string, text: string) => {
@@ -129,8 +145,8 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     sendOrderLink: sender.sendOrderLink,
     loadOrderForReview: (orderId: string) => deps.orders.loadOrderForReview(orderId),
     undoOrderMessage: (orderId: string, messageId: string, onInDoubt: () => void) => deps.orders.undoMessage(orderId, messageId, onInDoubt),
-    linkAccount: linkAccount({ links, session, now: deps.now, startReception: reception.start }),
-    unlinkAccount: unlinkAccount({ links, logout: reception.logout, now: deps.now }),
+    linkAccount: () => { numberCheck.clearRejection(); return startLink(); },
+    unlinkAccount: unlinkAccount({ links, logout: reception.logout, inbox: deps.gateway, now: deps.now }),
     viewImage: viewImage({ store, whatsapp: deps.gateway }),
     releaseImage: releaseImage({ whatsapp: deps.gateway }),
   } as const;

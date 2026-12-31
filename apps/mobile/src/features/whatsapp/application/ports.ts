@@ -143,6 +143,10 @@ export type LinkStore = Readonly<{
   /** Fails while another link is active. */
   start(companyId: CompanyId, userId: UserId, now: Date): Promise<Result<WhatsAppLink, StoreError>>;
   end(id: LinkId, now: Date): Promise<Result<void, StoreError>>;
+  /** Keeps the number on the link and, by account, for the chats that outlive it. */
+  saveNumber(id: LinkId, accountId: WhatsAppAccountId, phoneNumber: string): Promise<Result<void, StoreError>>;
+  markNumberChecked(id: LinkId, now: Date): Promise<Result<void, StoreError>>;
+  numberOfAccount(accountId: WhatsAppAccountId): Promise<Result<string | null, StoreError>>;
 }>;
 
 export type Clock = () => Date;

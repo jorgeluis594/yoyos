@@ -59,6 +59,21 @@ function fakeGateway() {
   };
 }
 
+type Context = Awaited<ReturnType<typeof setup>>;
+
+/** These tests are about the drain, so their links already had their number checked. */
+async function startCheckedLink(ctx: Context) {
+  const link = await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  if (!link.success) throw new Error("not linked");
+  await ctx.runtime.links.markNumberChecked(link.data.id, new Date(0));
+}
+
+async function linkCheckedAccount(ctx: Context) {
+  const link = await ctx.runtime.linkAccount();
+  if (!link.success) throw new Error("not linked");
+  await ctx.runtime.links.markNumberChecked(link.data.id, new Date(0));
+}
+
 async function setup() {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
@@ -86,7 +101,7 @@ async function setup() {
 
 test("drainInbox stores a redelivered batch as duplicates and deletes it", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   const batch = [message(1), message(2), message(3)];
   ctx.fake.put(batch);
@@ -104,7 +119,7 @@ test("drainInbox stores a redelivered batch as duplicates and deletes it", async
 
 test("drainInbox claims the active link once and keeps an unknown account's messages as orphans", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   ctx.fake.put([message(1), message(2, "other", lidOf(9)), message(3)]);
   ctx.fake.announce();
@@ -130,7 +145,7 @@ test("drainInbox stores a message of an unknown account as orphaned when there i
 
 test("drainInbox keeps an unresolved message and resolves it when its mapping arrives in a later batch", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   ctx.fake.put([message(1), unresolved(2, 7)]);
   ctx.fake.announce();
@@ -151,7 +166,7 @@ test("drainInbox keeps an unresolved message and resolves it when its mapping ar
 
 test("drainInbox resolves an unresolved message whose mapping was drained earlier", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   ctx.fake.put([message(1), mappings(2, [[7, 70]])]);
   ctx.fake.announce();
@@ -167,7 +182,7 @@ test("drainInbox resolves an unresolved message whose mapping was drained earlie
 
 test("a pending identity without a mapping survives a restart of reception and resolves at start once its mapping is stored", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   ctx.fake.put([message(1), unresolved(2, 7)]);
   ctx.fake.announce();
@@ -184,7 +199,7 @@ test("a pending identity without a mapping survives a restart of reception and r
 
 test("account A unlinked with an unresolved message: the notice stays off for account B and A's pending identity is kept", async () => {
   const ctx = await setup();
-  expect(await ctx.runtime.linkAccount()).toMatchObject({ success: true });
+  await linkCheckedAccount(ctx);
   ctx.fake.put([message(1), unresolved(2, 7)]);
   ctx.fake.announce();
   await ctx.idle();
@@ -192,7 +207,7 @@ test("account A unlinked with an unresolved message: the notice stays off for ac
 
   expect(await ctx.runtime.unlinkAccount()).toMatchObject({ success: true });
   expect(ctx.runtime.reception.status().notice).toBeNull();
-  expect(await ctx.runtime.linkAccount()).toMatchObject({ success: true });
+  await linkCheckedAccount(ctx);
   await new Promise((resolve) => setTimeout(resolve, 30));
   expect(ctx.runtime.reception.status().notice).toBeNull(); // the new link has no account yet
 
@@ -223,7 +238,7 @@ function bigInbox(): InboxEntry[] {
 
 test("a drain of 10,000 entries with a fake inbox stores each message once and leaves the inbox empty", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   // 10 of the 50 unresolved messages (blocks 40..49) get a mapping for another phone: they stay pending.
   const entries = bigInbox().map((entry) => {
     if (entry.kind !== "identityMappings") return entry;
@@ -249,7 +264,7 @@ test("a drain of 10,000 entries with a fake inbox stores each message once and l
 test("each drain issues one read, one local transaction and one delete whatever waits behind the batch", async () => {
   const measure = async (waiting: number) => {
     const ctx = await setup();
-    await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+    await startCheckedLink(ctx);
     ctx.fake.put(Array.from({ length: waiting }, (_, i) => message(i + 1)));
       const result = await drainInbox({
       inbox: ctx.fake.gateway, links: ctx.runtime.links, store: ctx.runtime.store, now: () => new Date(0), wakeSync: () => undefined,
@@ -269,7 +284,7 @@ test("each drain issues one read, one local transaction and one delete whatever 
 
 test("a local transaction failure leaves the fake inbox unchanged and publishes LOCAL_STORAGE_FAILED", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   await ctx.database.execAsync("DROP TABLE whatsapp_identity_mappings");
   ctx.fake.put([message(1), mappings(2, [[7, 70]])]);
@@ -283,7 +298,7 @@ test("a local transaction failure leaves the fake inbox unchanged and publishes 
 
 test("drainInbox stores contact profiles in the same transaction as the batch messages", async () => {
   const ctx = await setup();
-  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await startCheckedLink(ctx);
   await ctx.runtime.reception.start();
   ctx.fake.put([message(1), profiles(2, [[2, "carla.rios"], [3, "otro"]]), profiles(3, [[2, "carla.rios2"]])]);
   ctx.fake.announce();
