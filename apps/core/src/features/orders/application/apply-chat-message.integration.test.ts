@@ -2497,7 +2497,7 @@ test("«el 2» chooses the second product of the list and «quiero 2» does not"
     const picking = (quantity: number | null): Reader => completeFirst({}, quantity);
     await say(f, "quiero 2", withFacts(picking(2)), { replies: repliesOn({ lastList }), ...search });
     expect((await itemsOf(f)).flat()).not.toContain(cap.variantIds[0]);
-    await say(f, "el 2", withFacts(picking(2), { listChoice: { request: 1, position: 2 } }), { replies: repliesOn({ lastList }), ...search });
+    await say(f, "el 2", withFacts(picking(2), { listChoice: { request: 1, position: 2, words: "el 2" } }), { replies: repliesOn({ lastList }), ...search });
     expect((await itemsOf(f)).flat()).toContain(cap.variantIds[0]);
     expect((await itemsOf(f)).flat()).not.toContain(polo.variantIds[0]);
   } finally { await f.cleanup(); }

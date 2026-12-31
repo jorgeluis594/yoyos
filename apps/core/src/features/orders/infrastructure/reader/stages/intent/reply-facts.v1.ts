@@ -11,7 +11,8 @@ const replyAnswerSchema = z.strictObject({
   waitsForSeller: sureness.describe("Whether the buyer is waiting for a person of the shop to answer or to do something."),
   otherLanguage: z.boolean().describe("True when the buyer writes in neither Spanish nor Portuguese."),
   listChoice: z.strictObject({ request: z.number().int().describe("The position, starting at 1, of the entry of requests that chooses from the list."),
-    position: z.number().int().describe("The number of the chosen line of the list.") })
+    position: z.number().int().describe("The number of the chosen line of the list."),
+    words: z.string().describe("The shortest words copied from the message that pick the line, never the words that say how many units.") })
     .nullable().describe("Only when the buyer picks a line of the numbered list the shop sent, by its number or its place. Null otherwise."),
 });
 type ReplyAnswerShape = z.infer<typeof replyAnswerSchema>;
@@ -30,7 +31,7 @@ The shop answers some messages by itself. Besides your answer above, say these f
 - waitsForSeller: yes when the buyer expects a person to answer or act.
 - Use unsure for a fact you cannot tell.
 - otherLanguage: true when the buyer writes in neither Spanish nor Portuguese. Keep answering language as asked above.
-- listChoice: the input may start with the numbered list the shop sent last. When the buyer picks one of its lines, such as «el 2» or «el segundo», give the entry of requests that picks it and the number of the line. A number that is a quantity of units, such as «quiero 2», picks nothing. Null when there is no list or no pick.`;
+- listChoice: the input may start with the numbered list the shop sent last. When the buyer picks one of its lines, such as «el 2» or «el segundo», give the entry of requests that picks it, the number of the line and, in words, the shortest words copied from the message that pick it, such as «el 2» or «del segundo», without the number of units. A number that is a quantity of units, such as «quiero 2», picks nothing. Null when there is no list or no pick.`;
 
 /** The list the shop sent last, before the input of the base version, which stays as it is. */
 const listBlock = (list: readonly string[] | null): string => list && list.length

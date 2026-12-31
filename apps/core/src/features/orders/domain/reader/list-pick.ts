@@ -7,7 +7,7 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 /** The numbered list Yoyos last sent, for the pending it asked about. */
 export type SentList = Readonly<{ pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 /** A request that chooses a line of that list. */
-export type ListPick = Readonly<{ request: RequestRef; ref: PendingRef; productId: ProductId; position: number; words: string }>;
+export type ListPick = Readonly<{ request: RequestRef; ref: PendingRef; productId: ProductId; position: number; words: string; picking: string }>;
 
 const folded = (text: string) => messageWords(text).join(" ");
 const namesListed = (words: string, list: SentList): boolean => {
@@ -15,20 +15,28 @@ const namesListed = (words: string, list: SentList): boolean => {
   return list.products.some(({ name }) => folded(name) !== "" && said.includes(` ${folded(name)} `));
 };
 
-/** Null when there is no pick, or it is dropped: out of the list, its pending gone, or words that name one of the listed products. */
+const phrase = (text: string): string => ` ${folded(text)} `;
+/** Whole words only. */
+const hasWords = (text: string, words: string): boolean => folded(words) !== "" && phrase(text).includes(phrase(words));
+
+/** Null when there is no pick, or it is dropped: out of the list, its pending gone, words that pick it not in the message, or a listed product named. */
 export function listPickOf(intent: IntentReading, input: ReadingInput, list: SentList | null): ListPick | null {
   const choice = intent.reply?.listChoice;
   if (!list || !choice || intent.kind !== "requests") return null;
   const request = intent.requests[choice.request - 1];
   const product = list.products[choice.position - 1];
   const pending = input.pendings.find(({ pendingId }) => pendingId === list.pendingId);
-  if (!request || !product || !pending || namesListed(request.quote.text, list)) return null;
-  return { request: request.id, ref: pending.ref, productId: product.productId, position: choice.position, words: request.quote.text };
+  if (!request || !product || !pending || !hasWords(input.current.text, choice.words) || namesListed(request.quote.text, list)) return null;
+  return { request: request.id, ref: pending.ref, productId: product.productId, position: choice.position, words: request.quote.text, picking: choice.words };
 }
 
-/** The number that picks the line is not a quantity of units: read as one when the words state that number once. */
-const quantityWithoutPick = (request: ExtractedRequest, pick: ListPick): ExtractedRequest["quantity"] =>
-  request.quantity?.value === pick.position && messageWords(pick.words).filter((word) => word === String(pick.position)).length === 1 ? null : request.quantity;
+/** The number that picks the line is not a quantity of units: it is one only while it is not also said outside the words that pick. */
+function quantityWithoutPick(request: ExtractedRequest, pick: ListPick): ExtractedRequest["quantity"] {
+  const { quantity } = request;
+  if (quantity?.value !== pick.position || !hasWords(pick.picking, quantity.quote.text)) return quantity;
+  const rest = phrase(pick.words).replace(phrase(pick.picking), " | ");
+  return rest.includes(phrase(quantity.quote.text)) ? quantity : null;
+}
 
 /** The picked request aims at the list's pending, named by the buyer's words. */
 export const retargetPick = (requests: readonly VerifiedRequest[], pick: ListPick | null): readonly VerifiedRequest[] => (pick

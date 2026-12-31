@@ -36,7 +36,7 @@ export type IntentReading = Readonly<{
 export type IntentReplyAnswer = Readonly<{
   facts: Readonly<{ otherLanguage: boolean; alsoForSeller: boolean; complaint: boolean; waitsForSeller: boolean }> | "unavailable";
   /** `request` is the 1-based position among the requests; `position` the line of the numbered list. */
-  listChoice: Readonly<{ request: number; position: number }> | null;
+  listChoice: Readonly<{ request: number; position: number; words: string }> | null;
 }>;
 export type RequestIntent = Readonly<{ id: RequestRef; kind: RequestKind; quote: Quote }>;
 /** Only for messages marked unmasked. */

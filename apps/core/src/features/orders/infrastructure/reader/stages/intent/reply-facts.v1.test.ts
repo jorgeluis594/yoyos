@@ -50,6 +50,13 @@ describe("reply facts of the intent stage", () => {
     }
   });
 
+  test("a pick of the list is read with the words that pick it", () => {
+    const input = readingInput({ reply: { list: ["Polo", "Gorra"] } });
+    const listChoice = { request: 1, position: 2, words: "el 2" };
+    const parsed = running("intent-v1", input).parse(answer({ listChoice }), input);
+    expect(parsed).toMatchObject({ success: true, data: { reply: { listChoice } } });
+  });
+
   test("an unsure fact counts as yes", () => {
     const input = readingInput({ reply: { list: null } });
     const parsed = running("intent-v1", input).parse(answer({ complaint: "unsure", waitsForSeller: "yes" }), input);
