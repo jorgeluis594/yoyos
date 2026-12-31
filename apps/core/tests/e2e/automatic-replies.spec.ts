@@ -34,6 +34,34 @@ test("an administrator saves the pause while the switch is not available yet", a
     await browserExpect(pause).toBeEnabled();
     await page.screenshot({ path: "test-results/automatic-replies.png", fullPage: true });
 
+    // A save that gets no usable answer, or cannot leave, keeps the screen and what was typed.
+    const kept = async (value: string) => {
+      await browserExpect(page.getByText("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.")).toBeVisible({ timeout: 10_000 });
+      await browserExpect(pause).toHaveValue(value);
+      await browserExpect(page.getByRole("complementary").getByRole("link", { name: "Inicio" })).toBeVisible();
+    };
+    await page.route("**/settings/automatic-replies.data*", async (route) => {
+      if (route.request().method() === "POST") await route.fulfill({ status: 502, body: "Bad gateway" });
+      else await route.fallback();
+    }, { times: 1 });
+    await pause.fill("46");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await kept("46");
+    await page.context().setOffline(true);
+    await pause.fill("47");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await kept("47");
+    await page.context().setOffline(false);
+    await pause.fill("45");
+    await browserExpect(page.getByRole("button", { name: "Guardar" })).toBeDisabled();
+    await pause.fill("48");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(page.getByText("Cambios guardados.").first()).toBeVisible();
+    await pause.fill("45");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(pause).toBeEnabled();
+    await browserExpect(page.getByRole("button", { name: "Guardar" })).toBeDisabled();
+
     // Leaving with an unsaved pause asks first.
     await pause.fill("50");
     await page.getByRole("complementary").getByRole("link", { name: "Inicio" }).click();

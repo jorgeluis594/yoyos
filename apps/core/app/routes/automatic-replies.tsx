@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
-  isRouteErrorResponse, Link, useBlocker, useFetcher, useLoaderData, useLocation, useRouteError,
+  data, Link, useBlocker, useFetcher, useLoaderData, useLocation, useRouteError,
   type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs,
 } from "react-router";
 import {
@@ -15,6 +15,8 @@ import { localizedPath } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
 import { requireActionPermission, requirePageFeature, requirePagePermission } from "@core/app/page-access";
 import { requestJson } from "@core/app/lib/request";
+import { accessRefusalKeys, refusalOf } from "@core/app/lib/access-refusal";
+import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { catalogPublicationAnchor } from "@core/app/components/store-appearance-editor-actions";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -64,10 +66,12 @@ export async function action({ context, request }: ActionFunctionArgs) {
 
 // A lost response is in doubt, not failed: the save may have been applied. Redirects and refusals keep their usual handling.
 export async function clientAction({ serverAction }: ClientActionFunctionArgs) {
+  // Asked before the call: once a request leaves, the save may be applied.
+  if (navigator.onLine === false) return data({ error: "save_failed" as const, current: null }, { status: lostResponseStatus });
   try { return await serverAction<typeof action>(); }
   catch (cause) {
-    if ((cause instanceof Response && cause.status < 500) || isRouteErrorResponse(cause)) throw cause;
-    return { error: "in_doubt" as const };
+    if (!lostResponse(cause)) throw cause;
+    return data({ error: "in_doubt" as const }, { status: lostResponseStatus });
   }
 }
 
@@ -96,7 +100,8 @@ function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Chang
     queryKey: ["reply-settings", save],
     queryFn: ({ signal }) => requestJson("/api/automatic-replies/settings", replySettingsResponseSchema, { signal }),
     enabled: phase === "in_doubt",
-    retry: true,
+    // A refusal of access answers the same every time; anything else is tried again.
+    retry: (_failures, error) => !refusalOf(error),
     retryDelay: rereadPauseMs,
     gcTime: 0,
   });
@@ -130,7 +135,8 @@ function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Chang
     void fetcher.submit({ version: 1, change: next }, { method: "post", encType: "application/json" });
   };
 
-  return { settings, phase, failed, sending: phase === "idle" ? null : sent, change };
+  return { settings, phase, failed, sending: phase === "idle" ? null : sent, change,
+    refusal: phase === "in_doubt" ? refusalOf(reread.error) : null, verifyAgain: () => void reread.refetch() };
 }
 
 const switchText = ({ on, availability }: ReplySettingsResponse) =>
@@ -144,7 +150,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   const [pause, setPause] = useState<PauseInput>(() => pauseInputOf(loaded.pauseMinutes));
   const [outOfRange, setOutOfRange] = useState(false);
   const [toast, setToast] = useState<number | null>(null);
-  const { settings, phase, failed, sending, change } = useReplySettings(loaded, (saved, read) => {
+  const { settings, phase, failed, sending, change, refusal, verifyAgain } = useReplySettings(loaded, (saved, read) => {
     if (saved.kind === "pause") setPause(pauseInputOf(read.pauseMinutes));
     setToast((current) => (current ?? 0) + 1);
   });
@@ -202,7 +208,9 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
         <Button type="submit" className="self-start max-md:min-h-touch" disabled={busy || !dirty}>{t("automaticReplies.save")}</Button>
       </form>
     </CardContent></Card>
-    {phase === "in_doubt" && <FieldDescription role="status">{t("automaticReplies.inDoubt")}</FieldDescription>}
+    {phase === "in_doubt" && !refusal && <FieldDescription role="status">{t("automaticReplies.inDoubt")}</FieldDescription>}
+    {refusal && <Alert variant="destructive"><AlertDescription>{t(accessRefusalKeys[refusal])}</AlertDescription></Alert>}
+    {refusal === "signed_out" && <Button variant="outline" className="self-start max-md:min-h-touch" onClick={verifyAgain}>{t("automaticReplies.retry")}</Button>}
     {failed && <Alert variant="destructive"><AlertDescription>{t("automaticReplies.saveFailed")}</AlertDescription></Alert>}
     <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open) blocker.reset?.(); }}>
       <DialogContent className="sm:max-w-md" aria-describedby={undefined}>

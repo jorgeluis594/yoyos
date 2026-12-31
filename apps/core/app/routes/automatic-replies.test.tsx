@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ReplySettingsResponse } from "@shared/contracts/automatic-replies";
 import resources from "@core/app/locales";
-import AutomaticReplies from "@core/app/routes/automatic-replies";
+import AutomaticReplies, { clientAction } from "@core/app/routes/automatic-replies";
 
 vi.mock("@core/src/features/automatic-replies/composition", () => ({ replySettings: {} }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -17,7 +17,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 let root: Root | undefined;
 let container: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const off: ReplySettingsResponse = { version: 1, on: false, availability: "not_connected", pauseMinutes: 30 };
 
@@ -78,3 +78,60 @@ test("a doubtful save blocks the controls until the state is read", async () => 
   expect(container.textContent).not.toContain("Verificando");
   expect(field().value).toBe("45");
 });
+
+const send = (serverAction: () => Promise<unknown>) => clientAction({ serverAction } as never) as Promise<unknown>;
+
+test("a save with no usable answer is in doubt and keeps the screen; a refusal is rethrown", async () => {
+  for (const cause of [new Response(null, { status: 502 }), new TypeError("Failed to fetch")]) {
+    expect(await send(() => Promise.reject(cause))).toMatchObject({ data: { error: "in_doubt" }, init: { status: 503 } });
+  }
+  const forbidden = new Response(null, { status: 403 });
+  await expect(send(() => Promise.reject(forbidden))).rejects.toBe(forbidden);
+});
+
+test("a save without connection is not sent", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const serverAction = vi.fn(async () => ({}));
+  expect(await send(serverAction)).toMatchObject({ data: { error: "save_failed", current: null }, init: { status: 503 } });
+  expect(serverAction).not.toHaveBeenCalled();
+});
+
+const doubtfulSave = async () => {
+  await mount(off, () => ({ error: "in_doubt" }));
+  await type("45");
+  await act(async () => save().click());
+};
+const button = (label: string) => [...container.querySelectorAll("button")].find((found) => found.textContent === label);
+const stored = () => Response.json({ ...off, pauseMinutes: 45 });
+
+test("an expired session stops the reading until the person asks again", async () => {
+  const fetch = vi.fn(async () => Response.json({ code: "UNAUTHORIZED", error: "Session expired" }, { status: 401 }));
+  vi.stubGlobal("fetch", fetch);
+  await doubtfulSave();
+  await vi.waitFor(() => expect(container.textContent).toContain("Tu sesión venció."));
+  expect(container.textContent).not.toContain("Verificando");
+  expect(field().disabled).toBe(true);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fetch.mockImplementation(async () => stored());
+  await act(async () => button("Reintentar")!.click());
+  await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."));
+  expect(field().disabled).toBe(false);
+});
+
+test("a feature switched off ends the reading with its reason", async () => {
+  const fetch = vi.fn(async () => Response.json({ code: "FEATURE_OFF", error: "Feature off" }, { status: 403 }));
+  vi.stubGlobal("fetch", fetch);
+  await doubtfulSave();
+  await vi.waitFor(() => expect(container.textContent).toContain("Esta función no está activada en tu negocio."));
+  expect(container.textContent).not.toContain("Verificando");
+  expect(button("Reintentar")).toBeUndefined();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("a read that fails on the server is tried again", async () => {
+  const fetch = vi.fn<() => Promise<Response>>().mockResolvedValueOnce(new Response(null, { status: 503 })).mockImplementation(async () => stored());
+  vi.stubGlobal("fetch", fetch);
+  await doubtfulSave();
+  await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."), { timeout: 8000 });
+  expect(fetch).toHaveBeenCalledTimes(2);
+}, 15_000);
