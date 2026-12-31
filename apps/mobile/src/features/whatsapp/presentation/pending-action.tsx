@@ -151,6 +151,9 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     if (save === undefined) onQuestion(choice.pending.question);
     else action.ask(save.productId);
   };
+  // Another product is a new question: Preguntar comes back.
+  const asked = choice.pending.askedByYoyos && askToSave(choice) === undefined
+    ? <ThemedText type="small" themeColor="textSecondary" style={styles.askedText}>{t("whatsappAskedByYoyos")}</ThemedText> : null;
   const messages: ReactNode[] = [];
   const say = (key: string, text: string, alert = true) => messages.push(
     <ThemedText key={key} type="small" accessibilityRole={alert ? "alert" : undefined} accessibilityLiveRegion="polite" style={alert ? { color: theme.error } : undefined}>{text}</ThemedText>);
@@ -166,7 +169,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   // Three fit side by side at 360 wide; with large fonts they take more rows.
   const cell = [styles.cell, { minWidth: 96 * fontScale }];
   const linkRow = <View style={styles.row}>
-    <View style={[cell, styles.centered]}><Button variant="link" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
+    <View style={[cell, styles.centered, asked && styles.middle]}>{asked ?? <Button variant="link" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button>}</View>
     <View style={[cell, styles.centered]}><Button variant="link" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
   </View>;
 
@@ -210,7 +213,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     const unmatched = choice.pending.kind === "unrecognized" || choice.pending.kind === "unavailable";
     const controls = <View style={styles.row}>
       <View style={cell}><Button compact variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={action.openSearch}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
-      <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
+      <View style={[cell, asked && styles.centered, asked && styles.middle]}>{asked ?? <Button compact variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button>}</View>
       <View style={cell}><Button compact variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
     </View>;
     body = <>
@@ -258,6 +261,10 @@ const styles = StyleSheet.create({
   addRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: tokens.spacing["2"] },
   cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
   centered: { alignItems: "center" },
+  // The cell is as tall as the button beside it: a text in its place sits in the middle.
+  middle: { justifyContent: "center" },
+  // It wraps in a narrow cell: its lines center too.
+  askedText: { textAlign: "center" },
   add: { minWidth: 160 },
   stepper: { width: 144 },
   flex: { flex: 1 },

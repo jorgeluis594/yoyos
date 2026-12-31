@@ -51,4 +51,19 @@ describe("findOpenQuestions", () => {
     expect(await findOpenQuestions([message], dependencies({ findOutcomes: async () => failure }))).toEqual(failure);
     expect(await findOpenQuestions([message], dependencies({ findChatQuestionStates: async () => failure }))).toEqual(failure);
   });
+
+  test("marks only the question about the product Yoyos asked for, when a message left two", async () => {
+    const other = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee" as ChatPendingId;
+    const questions = ["Polo básico", "Gorra"].map((product) => ({ language: "es", kind: "which_variant", product, attribute: "Talla", values: [] }) as const);
+    const deps = dependencies({
+      findOutcomes: async () => ok([{ messageId: message, readAt,
+        outcomes: [{ kind: "pending_created", pendingId }, { kind: "pending_created", pendingId: other }, { kind: "questions", questions }] as const }]),
+      askedByYoyos: {
+        find: async () => ok(new Map([[chat, other]])),
+        findChatPendings: async () => ok({ readyRemembered: false, pendings: [{ id: other, subject: { kind: "variant", productId: "cap" } } as never] }),
+        findProductNames: async () => ok(new Map([["cap" as never, { name: "Gorra" }]])),
+      },
+    });
+    expect(await findOpenQuestions([message], deps)).toEqual(ok([{ messageId: message, questions, asked: [1] }]));
+  });
 });

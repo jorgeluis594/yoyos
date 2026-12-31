@@ -3,6 +3,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ChatMessageOutcome, ChatMessageOutcomes, OfferedOption, PaymentOrder } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
+import type { NoticeDecision, ReplyNotice } from "@core/src/features/orders/domain/notice-decision";
 
 /**
  * Every kind a seller notice has, including the ones whose data fields arrive with the staged reader (`not_applied`, `product_not_available`,
@@ -12,6 +13,8 @@ export const sellerNoticeKinds = [
   "not_identified", "not_clear", "variant_missing", "variant_not_available", "asked_variant_not_found", "quantity_above_limit", "unclear_item", "unnamed_add", "variant_only",
   "image_with_request", "no_open_order", "failed", "order_closed", "several_problems", "only_item_kept", "ready", "new_order",
   "not_applied", "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "payment_request", "order_changed_after_link",
+  // Only of a message with a turn of the automatic replies.
+  "reply_not_sent", "lower_price", "payment_reported", "needs_answer", "short_stock", "without_stock",
 ] as const;
 export type SellerNoticeKind = (typeof sellerNoticeKinds)[number];
 
@@ -38,8 +41,10 @@ type ProblemNotice =
   /** `productIds` are up to three distinct identified products; the other `problemCount - productIds.length` problems are counted. */
   | Readonly<{ kind: "several_problems"; problemCount: number; productIds: readonly ProductId[] }>;
 
-/** The one notice of a message. Ids only: product names and order numbers come with the texts. */
-export type SellerNotice =
+/** The one notice of a message. Ids only: product names and order numbers come with the texts. `alsoWrote`: something else applied too. */
+export type SellerNotice = NoticeOfKind & Readonly<{ alsoWrote?: true }>;
+type NoticeOfKind =
+  | ReplyNotice
   | (ProblemNotice & NewOrderNote & NoticeSuffixes)
   | Readonly<{ kind: "order_changed_after_link" | "only_item_kept" | "ready"; orderId: OrderId }>
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }> & NoticeSuffixes
@@ -123,9 +128,33 @@ export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice 
   return created ? { kind: "new_order", orderId: created.orderId, previousOrderId: created.previousOrderId } : null;
 }
 
+/** Today's rules over the outcomes at these positions; null when they call for no notice. */
+export function noticeOfPositions(outcomes: ChatMessageOutcomes, positions: readonly number[]): SellerNotice | null {
+  const [first, ...rest] = positions.flatMap((position) => outcomes[position] ?? []);
+  return first ? chooseSellerNotice([first, ...rest]) : null;
+}
+
+/** The notice a message deserves: today's rules without a decision, otherwise what was decided when its reply ended. */
+export function noticeOfDecision(outcomes: ChatMessageOutcomes, decision: NoticeDecision | null): SellerNotice | null {
+  if (!decision) return chooseSellerNotice(outcomes);
+  if (decision.kind !== "outcomes" && decision.kind !== "reply") return null;
+  const notice = decision.kind === "reply" ? decision.notice : noticeOfPositions(outcomes, decision.positions);
+  const alsoWrote = decision.kind === "reply" ? decision.alsoWrote : decision.others.length > 0;
+  return notice && alsoWrote ? { ...notice, alsoWrote: true } : notice;
+}
+
 /** A notice closes the link cycle when it is «Pedido #N cambió» or an urgent notice that carries the changed-after-link sentence. */
 export const closesLinkCycle = (notice: SellerNotice | null): boolean =>
   notice !== null && (notice.kind === "order_changed_after_link" || ("changedAfterLink" in notice && notice.changedAfterLink === true));
+
+const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["changed_after_link", "only_item_kept", "ready", "new_order_after_closed"]);
+
+/** The order an order notice of these outcomes opens, whatever else they hold; null when they can give none. */
+export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTarget | null {
+  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind));
+  const notice = first ? chooseSellerNotice([first, ...rest]) : null;
+  return notice ? sellerNoticeTarget(notice) : null;
+}
 
 /** Order notices open the order; every other notice opens the chat on the message. */
 export function sellerNoticeTarget(notice: SellerNotice): SellerNoticeTarget {

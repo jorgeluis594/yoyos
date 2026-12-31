@@ -18,11 +18,16 @@ import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { readsChatPendings } from "@core/src/shared/presentation/reads-chat-pendings";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { readsInStore } from "@core/src/shared/presentation/reads-in-store";
+import { readsAutomaticReplies } from "@core/src/shared/presentation/reads-automatic-replies";
+import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 export type MessageUndoRoutesDependencies = Readonly<{
   undo: (input: UndoMessageInput, access: OrderAccess) => Promise<Result<UndoneMessage, UndoMessageError>>;
+  /** Passed on only for a client that sends `x-automatic-replies: 1`. */
+  findAskedByYoyos?: FindAskedByYoyos;
   /** The review of the order after the undo, read once the undo is committed. */
-  loadReview: (input: LoadOrderReviewInput, access: OrderAccess) => Promise<Result<OrderReviewProjection, Readonly<{ code: string; message: string }>>>;
+  loadReview: (input: LoadOrderReviewInput, access: OrderAccess, findAskedByYoyos?: FindAskedByYoyos) => Promise<Result<OrderReviewProjection, Readonly<{ code: string; message: string }>>>;
 }>;
 
 const paramsSchema = z.strictObject({ orderId: z.uuid(), messageId: z.uuid() });
@@ -38,7 +43,7 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
     const input = { orderId: params.data.orderId as OrderId, sourceId: params.data.messageId as ChatMessageId };
     const undone = await deps.undo(input, access);
     if (!undone.success) return undoFailure(response, input, undone.error, readsDiscounts(request));
-    const review = await deps.loadReview({ orderId: input.orderId }, access);
+    const review = await deps.loadReview({ orderId: input.orderId }, access, readsAutomaticReplies(request) ? deps.findAskedByYoyos : undefined);
     if (!review.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Order review unavailable");
     const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), inStore: readsInStore(request), place: await requestOrderPlace(undone.data.order.id, response) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request), chatPendings: readsChatPendings(request) }) });
     if (!body.success) {
@@ -63,4 +68,4 @@ function undoFailure(response: Response<unknown, PrivateLocals>, input: UndoMess
   }
 }
 
-export const messageUndoRoutes = createMessageUndoRoutes({ undo: orders.undoMessage, loadReview: orders.loadOrderReview });
+export const messageUndoRoutes = createMessageUndoRoutes({ undo: orders.undoMessage, loadReview: orders.loadOrderReview, findAskedByYoyos });

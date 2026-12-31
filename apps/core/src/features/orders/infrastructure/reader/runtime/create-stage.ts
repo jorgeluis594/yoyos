@@ -3,7 +3,7 @@ import type { ReaderStages } from "@core/src/features/orders/application/reader/
 import type { PromptRegistry, StageIO } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { createStageAdapter, type StageRunner } from "@core/src/features/orders/infrastructure/reader/runtime/stage-adapter";
 import { readStageConfig, type ReaderStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";
-import type { Provider, StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { Provider, StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 type Env = Readonly<Record<string, string | undefined>>;
 /** One structured model per provider; null when the provider is not configured (no OPENAI_API_KEY, no fake). */

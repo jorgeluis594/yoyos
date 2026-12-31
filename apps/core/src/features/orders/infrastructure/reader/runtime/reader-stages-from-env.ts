@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { readChatReaderEnv } from "@core/src/features/orders/infrastructure/chat-reader-env";
 import { createReaderStages } from "@core/src/features/orders/infrastructure/reader/runtime/create-stage";
-import { createOpenAiStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/openai-structured-model";
+import { createOpenAiStructuredModel } from "@core/src/shared/infrastructure/structured-model/openai-structured-model";
 import { createPromptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 
 type Env = Readonly<Record<string, string | undefined>>;

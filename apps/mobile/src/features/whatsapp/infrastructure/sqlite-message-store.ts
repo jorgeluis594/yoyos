@@ -430,12 +430,15 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
       const rows = await sql.all<{
         chat_id: string; account_id: string; content_type: "text" | "image"; text: string | null; sent_at: number | null;
         direction: "incoming" | "outgoing"; send_state: SendColumn | null; send_may_have_arrived: number; message_count: number; unsynced: number; contact_username: string | null; contact_phone_id: string | null;
-        customer_name: string | null;
+        customer_name: string | null; last_incoming_core_id: string | null;
       }>(
         `SELECT m.chat_id, l.account_id, m.content_type, m.text, m.sent_at, m.direction, m.send_state, m.send_may_have_arrived, s.message_count, s.unsynced,
            p.username AS contact_username, n.name AS customer_name,
            (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = l.account_id AND x.chat_id = l.chat_id
-            ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
+            ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id,
+           (SELECT i.core_message_id FROM whatsapp_messages i
+            WHERE i.company_id = ? AND i.chat_id = s.chat_id AND i.direction = 'incoming' AND i.core_message_id IS NOT NULL
+            ORDER BY ${sortAt("i.sent_at")} DESC, i.arrival_seq DESC LIMIT 1) AS last_incoming_core_id
          FROM (SELECT g.chat_id, MAX(g.arrival_seq) AS last_seq, COUNT(*) AS message_count, SUM(g.sync_state = 'pending' AND g.history = 0 AND ${reachedWhatsApp("g.")}) AS unsynced,
                       COALESCE((SELECT d.arrival_seq FROM whatsapp_messages d
                                 WHERE d.company_id = ? AND d.chat_id = g.chat_id AND ${sortAt("d.sent_at")} < ${undatedSortAt}
@@ -446,7 +449,7 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
          LEFT JOIN whatsapp_contact_profiles p ON p.account_id = l.account_id AND p.chat_id = l.chat_id
          LEFT JOIN whatsapp_contact_names n ON n.company_id = ? AND n.account_id = l.account_id AND n.chat_id = l.chat_id
          ORDER BY m.sent_at IS NULL, m.sent_at DESC, m.arrival_seq DESC`,
-        companyId, companyId, companyId,
+        companyId, companyId, companyId, companyId,
       );
       return rows.map((row): ConversationSummary => ({
         chatId: unwrap(parseChatId(row.chat_id)),
@@ -457,6 +460,7 @@ export function createSqliteMessageStore(sql: LocalSql, newId: () => string): Me
           preview: row.text, type: row.content_type, sentAt: row.sent_at === null ? null : new Date(row.sent_at), direction: row.direction,
           send: toSend(row.send_state, row.send_may_have_arrived),
         },
+        lastIncomingCoreId: row.last_incoming_core_id,
         messageCount: row.message_count,
         unsynced: row.unsynced,
       }));

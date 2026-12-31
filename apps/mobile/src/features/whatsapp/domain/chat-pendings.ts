@@ -14,6 +14,7 @@ export type CurrentPending = Readonly<{
   /** What the buyer already said, by attribute name. */
   known: Readonly<Record<string, string>>;
   quantity: number;
+  askedByYoyos?: true | undefined;
   question: string;
   seen: SeenChanges | null;
 }>;
