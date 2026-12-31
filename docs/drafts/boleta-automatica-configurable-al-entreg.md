@@ -107,7 +107,7 @@ How the business finds it: it is in the page where it completed its data to be a
 
 When a seller touches **Enviar boleta** and WhatsApp opens, the line goes away for good, for everyone in the business and on every device, and the button stays. Yoyos does not say that it was sent, because it cannot know.
 
-**The document that did not go out,** one line in the same place, until the order has its boleta or factura:
+**The document that did not go out,** one line until the order has its boleta or factura. On the web it goes under the header; in the app, under the two buttons of the header, where the block of the boleta would be. That block does not exist yet, so the line stands alone, without **Enviar boleta**:
 
 | Reason | Line |
 | --- | --- |
@@ -195,19 +195,21 @@ Only photos **the seller sends** in the chat, new ones, never history. The photo
 5. The voucher's number was not used for another order.
 6. The order can be sent under the [rules that exist](../orders.md#lifecycle): one confirmed payment, partial or full, and stock.
 
-**Which orders the voucher could be from.** The buyer's orders are those of the chat, those of the same customer and those with the same document of who collects. Of them, not cancelled, for a Shalom agency or without a delivery chosen, and leaving out those whose document or agency is another than the voucher's, the voucher could be from:
+**Which orders the voucher could be from.** The buyer's orders are those of the chat, those of the same customer and those with the same document of who collects. Of them, not cancelled, for a Shalom agency or without a delivery chosen, and leaving out those created on a day after the voucher's date and those whose document or agency is another than the voucher's, the voucher could be from:
 
 - each one not yet sent;
 - each one marked «Enviado» or «Entregado» **without a voucher**, if it was sent, or delivered without being sent, from 7 days before the voucher's date onward (initial value, adjustable).
 
-With more than one, nothing is marked and the seller is notified. Reason: an order marked by hand does not say which voucher was its own. Example: Pedido #1042 was marked «Enviado» by hand yesterday; Pedido #1050, of Carla too, is paid and waits for the same agency. The seller sends the voucher of #1042, dated yesterday. It could be from either, so #1050 is not marked. If #1042 had been sent a month before, today's voucher could only be from #1050.
+With more than one, nothing is marked and the seller is notified. Reason: an order marked by hand does not say which voucher was its own. Example: Pedido #1042 was marked «Enviado» by hand yesterday; Pedido #1050, of Carla too, was created two days ago, is paid and waits for the same agency. The seller sends the voucher of #1042, dated yesterday. It could be from either, so #1050 is not marked and the seller is notified. If #1050 had been created today, the voucher could only be from #1042, and nothing happens. If #1042 had been sent a month before, today's voucher could only be from #1050.
 
 | Case | Result |
 | --- | --- |
 | A photo that is not a Shalom voucher, or whose text cannot be read | Nothing, without notice. The order stays as today. Reason: most photos a seller sends are products, and a notice for each would be noise |
-| It is a Shalom voucher and any of the others fails | Nothing is marked and the seller is notified |
-| The same voucher again on its own order | Nothing, without notice |
-| Order already sent, delivered or cancelled | Nothing, without notice |
+| A Shalom voucher whose number or date cannot be read | Nothing is marked and the seller is notified |
+| The same voucher again, already used for its order | Nothing, without notice |
+| It could only be from an order already marked by hand | Nothing, without notice: that order is already sent |
+| It could be from several orders, one marked by hand included | Nothing is marked and the seller is notified |
+| It could be from none, or any other condition fails | Nothing is marked and the seller is notified |
 
 Marking has the effects of **Marcar enviado**: stock is deducted, products and delivery are locked, and the order closes to new products.
 
@@ -228,12 +230,12 @@ Only what **the buyer writes**, in new messages.
 1. The message says without doubt that the buyer, or someone for them, has the order. Two readings must agree, as for any [high-risk change](../message-to-order.md#decision).
 2. The chat has exactly one order with a confirmed payment that is not delivered or cancelled.
 3. That order is «Enviado», or is a store pickup, which has no sending.
-4. No other order of the buyer, of the chat or of the same customer, was delivered in the last 7 days (initial value, adjustable), in-store sales aside. With one, nothing is marked and the seller is notified. Reason: «ya lo recogí» may speak of that one.
+4. No other order of the buyer, of the chat or of the same customer, was delivered in the last 7 days (initial value, adjustable), in-store sales aside. With one, nothing is marked and the seller is notified. Reason: «ya lo recogí» may speak of that one. If the order that waits is for home or agency and is not «Enviado», a clear reception without a problem can only speak of the delivered one: nothing is marked and there is no notice.
 5. There is stock, if it was not deducted yet. A store pickup can be paid and waiting for stock: it is not marked and the seller is notified.
 
 **Declared risk:** a buyer who confirms an earlier order more than 7 days after it was delivered, while another one is «Enviado», marks the other one, and its boleta goes out.
 
-- **An order at home or by agency that is not «Enviado»** is not marked and the seller is notified. Reason: the buyer may be speaking of an earlier purchase, and the boleta would go out for a package that is still in the store.
+- **An order at home or by agency that is not «Enviado»** is not marked and the seller is notified, except in the case of condition 4. Reason: the buyer may be speaking of an earlier purchase, and the boleta would go out for a package that is still in the store.
 - **A closed order is found too.** Once sent, an order is closed to products under both choices of [«Cierre de pedidos»](../message-to-order.md#order-closing-setting). The confirmation looks at the chat's orders that are not delivered, open or closed, and changes nothing else in them.
 - «Ya me llegó, y quiero una gorra» marks the order as delivered and adds the gorra where it goes today: a new order, if there is none open.
 - An order that does not have a chat is marked only by hand.
@@ -366,13 +368,13 @@ Orders from before this version have none of it, and nothing is filled in.
 11. An in-store sale charged with «Sin comprobante» issues nothing.
 12. The seller sends the voucher of Pedido #1042, with the same DNI and agency: «Enviado», with «por el voucher de Shalom».
 13. The voucher has another DNI: nothing is marked and the seller is notified. A photo of a polo: nothing and no notice.
-14. Two orders of Carla for the same agency wait to be sent: the voucher marks neither and the seller is notified. If one was sent with that voucher, sending it again does not mark the other. If one was marked «Enviado» by hand yesterday, its voucher does not mark the other either, and the seller is notified.
+14. Two orders of Carla for the same agency wait to be sent: the voucher marks neither and the seller is notified. If one was sent with that voucher, sending it again does not mark the other. If one was marked «Enviado» by hand yesterday, its voucher does not mark the other either, and the seller is notified; if the other was created after the voucher's date, there is no notice. A voucher whose number or date cannot be read marks nothing and the seller is notified.
 15. The voucher matches and the order has no confirmed payment: it is not marked and the notice says so.
 16. The buyer sends a photo of the voucher: nothing is marked.
 17. «ya lo recogí, gracias» on an order «Enviado» and paid: «Entregado», «Completado» and one boleta. It happens with both choices of «Cierre de pedidos».
 18. «ya llegó a la agencia» and «mañana lo recojo»: nothing and no notice.
 19. «me llegó, pero en otra talla»: not marked, with notice.
-20. «ya lo recibí», with an order paid today and not sent: not marked, with notice. With two paid orders not delivered, or with another one delivered 3 days ago: the same. A store pickup, paid and without stock: not marked, and the notice says what is missing.
+20. «ya lo recibí», with an order paid today and not sent: not marked, with notice. With two paid orders not delivered, or with one «Enviado» and another delivered 3 days ago: the same. With one delivered yesterday and another paid and not sent, «todo llegó bien» marks nothing and gives no notice. A store pickup, paid and without stock: not marked, and the notice says what is missing.
 21. «Ya me llegó, y quiero una gorra negra»: the order is delivered and the gorra goes to a new order.
 22. The buyer wrote 2 hours ago and the number can send: the PDF arrives once, the order says «Enviada al cliente» and the monthly counter adds one.
 23. The buyer wrote 30 hours ago: the boleta is issued, no message goes out, and the order says why.
@@ -384,7 +386,7 @@ Orders from before this version have none of it, and nothing is filled in.
 
 No test issues to SUNAT or writes to a real customer.
 
-**Evaluations with real AI,** only for the new cases: receptions, doubts and requests for a factura. About 60 cases, 3 runs, near US$0.30 at the reader's cost of US$0.0015 per message. It is spent only with the founder's yes. No wrong «Entregado» is accepted. How the voucher photo is read is decided in the architecture; if it uses AI, its cost is added to the estimate before asking.
+**Evaluations with real AI,** only for the new cases: receptions, doubts, a second message about an order already delivered while another waits, and requests for a factura. About 60 cases, 3 runs, near US$0.30 at the reader's cost of US$0.0015 per message. It is spent only with the founder's yes. No wrong «Entregado» is accepted. How the voucher photo is read is decided in the architecture; if it uses AI, the founder is told the running cost per photo, since every photo a seller sends in those chats would pay it, together with the cost of its evaluation.
 
 ## Open items
 
@@ -397,10 +399,10 @@ To be confirmed by the founder in the final pull request.
 | Question | Answer | Decided by | Reason | Discarded |
 | --- | --- | --- | --- | --- |
 | 1. Does the reader mark «Enviado» and «Entregado» for every business? | Yes, whatever the setting of the boleta | Product reviewer, approved by the coordinator | «Sin configurar, todo sigue como hoy» speaks of the boleta; it also helps those who do not issue, and only cases without doubt are marked | Only with the setting on: a business without electronic invoicing would get nothing |
-| 2. How does Yoyos know that the buyer asked for a factura? | By the order's RUC and by what the buyer asks in the chat | Same | The checkout already requires RUC and razón social, so the missing datum appears in the chat | Only the RUC: whoever asked in the chat would get a boleta |
-| 3. What does **Enviar boleta** send? | A WhatsApp message with a link that opens the PDF | Same | One touch, the right chat, and the same pattern as **Enviar enlace** | The file: the seller would have to look for the chat |
+| 2. How does Yoyos know that the buyer asked for a factura? | By the order's RUC and by what the buyer asks in the chat | Product reviewer, approved by the coordinator | The checkout already requires RUC and razón social, so the missing datum appears in the chat | Only the RUC: whoever asked in the chat would get a boleta |
+| 3. What does **Enviar boleta** send? | A WhatsApp message with a link that opens the PDF | Product reviewer, approved by the coordinator | One touch, the right chat, and the same pattern as **Enviar enlace** | The file: the seller would have to look for the chat |
 
-**Decided unless objected**
+**Decided unless objected,** accepted by the review gate:
 
 - The setting is only on the web, in «Facturación electrónica», and applies when touched.
 - In-store sales are left out: the seller already chose the voucher when charging.
@@ -415,6 +417,7 @@ To be confirmed by the founder in the final pull request.
 - Only the seller's voucher photo counts, and only the buyer's words confirm the reception.
 - A home or agency order that is not «Enviado» is never marked «Entregado» by a message: the seller is notified.
 - A photo that is not recognized as a voucher gives no notice, so a very blurry voucher passes in silence.
-- A voucher that could also be from an order marked by hand up to 7 days before its date marks nothing. The same for a reception when another order was delivered in the last 7 days.
+- A voucher that could also be from an order marked by hand up to 7 days before its date marks nothing. The same for a reception when another order was delivered in the last 7 days; there is no notice if the one that waits was not sent.
+- An order created on a day after the voucher's date is never its owner.
 - «Sí» after «¿ya lo recogiste?» counts as reception.
 - Marks without doubt give no notice; the order says «por el voucher de Shalom» or «por un mensaje del cliente».
