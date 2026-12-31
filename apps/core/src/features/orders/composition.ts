@@ -1139,7 +1139,7 @@ function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access
 
 async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess) {
   const started = performance.now();
-  const result = await resolvePending(input, access, { ...pendingChoiceDependencies(), findOfferedVariants: findMainOfferedVariants, findResolution: findPendingResolution,
+  const result = await resolvePending(input, access, { ...pendingChoiceDependencies(), transaction: producerTransaction, findOfferedVariants: findMainOfferedVariants, findResolution: findPendingResolution,
     findLaterMessageChanges, mainBranchId: (companyId) => mainBranchId(companyId, "resolve_pending"), allocateNumber: allocateOrderNumber, insertResolution: insertPendingResolution,
     findNextChangePosition, saveResolutionChanges, recordCaseResolution: recordResolvedProduct });
   if (result.success && result.data.written) {
