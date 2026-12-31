@@ -155,6 +155,25 @@ test("adding a value keeps the seller's order of the values even when a variant 
   });
 });
 
+test("products and variants are created and saved without a QR value from the application", async () => {
+  await asCompany(companyA, async () => {
+    const size = { id: randomUUID(), name: "Talla", values: [{ id: randomUUID(), name: "S" }] };
+    const created = await productEditing.create({ name: "Sin QR", currency: "PEN", warehouseId: null, photoIds: [] as never, options: [size],
+      variants: [{ values: [size.values[0]!.id], salePrice: 10 }] } as never, testSeller());
+    if (!created.success) throw new Error(JSON.stringify(created.error));
+    const form = formOf(await load(created.data));
+    const added = { id: randomUUID(), name: "M" };
+    const saved = await productEditing.save({ ...form, options: [{ ...form.options[0]!, values: [...form.options[0]!.values, added] }],
+      newVariants: [{ values: [added.id], sku: null, salePrice: 12, purchasePrice: null, initialStock: 0 }] }, testSeller());
+    if (!saved.success) throw new Error(JSON.stringify(saved.error));
+    const stored = await prisma.product.findUniqueOrThrow({ where: { id: created.data }, include: { variants: true } });
+    const codes = [stored.qrCode, ...stored.variants.map((variant) => variant.qrCode)];
+    expect(codes).toHaveLength(3);
+    expect(new Set(codes).size).toBe(3);
+    expect(codes.every((code) => code.length === 36)).toBe(true);
+  });
+});
+
 test("swapping SKUs between two variants in one save succeeds", async () => {
   await asCompany(companyA, async () => {
     const seeded = await seedProduct({ name: "Canje", options: [{ name: "Talla", values: ["S", "M"] }], variants: [{ attributes: { Talla: "S" }, sku: "AAA" }, { attributes: { Talla: "M" }, sku: "BBB" }] });
@@ -246,7 +265,7 @@ test("the combination unique index rejects a duplicate combination", async () =>
     const seeded = await seedProduct({ name: "Duplicado", options: [{ name: "Talla", values: ["S"] }], variants: [{ attributes: { Talla: "S" } }] });
     const product = await load(seeded.productId);
     const combination = product.variants[0].combination;
-    const error = await applied({ ...emptyChange(seeded.productId), insertVariants: [{ id: randomUUID() as VariantId, combination, combinationKey: Object.values(combination)[0].toLowerCase(), salePrice: 1, qrCode: randomUUID(), initialStock: 0, photoId: null }] });
+    const error = await applied({ ...emptyChange(seeded.productId), insertVariants: [{ id: randomUUID() as VariantId, combination, combinationKey: Object.values(combination)[0].toLowerCase(), salePrice: 1, initialStock: 0, photoId: null }] });
     expect(error).toMatchObject({ code: "DUPLICATE_COMBINATION" });
   });
 });

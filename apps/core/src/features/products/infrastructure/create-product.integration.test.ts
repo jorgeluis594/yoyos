@@ -83,7 +83,6 @@ test("creates a product with options, values, links and stock in one transaction
     expect(product.options.map((option) => [option.name, option.values.map((value) => value.name)])).toEqual([["Opción 0", ["V0-0", "V0-1", "V0-2"]], ["Opción 1", ["V1-0", "V1-1"]]]);
     expect(product.variants).toHaveLength(6);
     expect(product.variants.every((variant) => variant.status === "active" && variant.stock.quantity === 1 && Object.keys(variant.combination).length === 2)).toBe(true);
-    expect(new Set(product.variants.map((variant) => variant.qrCode)).size).toBe(6);
     expect(product.variants.map((variant) => variant.sku)).toEqual(input.variants.map((variant) => variant.sku));
     const keys = await prisma.productVariant.findMany({ where: { productId: created.data }, select: { id: true, combinationKey: true } });
     expect(keys.map((row) => row.combinationKey).sort()).toEqual(product.variants.map((variant) => combinationKey(variant.combination)).sort());
@@ -141,8 +140,8 @@ test("an option id used by another product is a 422 ID_CONFLICT issue and a prim
     const seeded = await seedProduct({ variants: [{ attributes: { Color: "Rojo" } }] });
     const product = await productRepository.get(seeded.productId as ProductId);
     if (!product.success || !product.data) throw new Error("Product was not loaded");
-    const duplicate: Product = { ...product.data, id: randomUUID() as ProductId, qrCode: randomUUID(),
-      variants: product.data.variants.map((variant) => ({ ...variant, id: randomUUID() as Product["variants"][0]["id"], qrCode: randomUUID(), sku: undefined, stock: { variantId: randomUUID() as never, quantity: 0 } })) as unknown as Product["variants"] };
+    const duplicate: Product = { ...product.data, id: randomUUID() as ProductId,
+      variants: product.data.variants.map((variant) => ({ ...variant, id: randomUUID() as Product["variants"][0]["id"], sku: undefined, stock: { variantId: randomUUID() as never, quantity: 0 } })) as unknown as Product["variants"] };
     // Same option and value ids inside the same company: the second aggregate repeats them.
     expect(await insertProduct({ ...duplicate, variants: duplicate.variants.map((variant) => ({ ...variant, stock: { ...variant.stock, variantId: variant.id } })) as unknown as Product["variants"] }, testSeller(), (await mainStock()).warehouseId))
       .toMatchObject({ success: false, error: { code: "ID_CONFLICT" } });

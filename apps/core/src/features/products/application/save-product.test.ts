@@ -13,13 +13,13 @@ const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: 
 
 function variant(id: string, size: string, sku?: string): Product["variants"][number] {
   return { id: id as VariantId, productId, combination: { [talla.id]: size as OptionValueId }, ...(sku ? { sku } : {}), salePrice: { amount: 10, currency: "PEN" }, volumePrices: [], photoId: null,
-    qrCode: `qr-${id}`, status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
+    status: "active", stock: { variantId: id as VariantId, quantity: 0 } };
 }
 
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const photos = (...ids: ImageId[]) => ids as unknown as ProductPhotos;
 
-const stored: Product = { id: productId, name: "Polo", photoIds: photos(), currency: "PEN", qrCode: "q", status: "active", hidden: false, createdAt: new Date(0), updatedAt: new Date(0), structureVersion: 3,
+const stored: Product = { id: productId, name: "Polo", photoIds: photos(), currency: "PEN", status: "active", hidden: false, createdAt: new Date(0), updatedAt: new Date(0), structureVersion: 3,
   options: [talla], variants: [variant("a", "v-m", "SKU-A"), variant("b", "v-l")] };
 
 const unchanged = (): SaveProductInput => ({
