@@ -15,7 +15,6 @@ export const peruCatalog: LocationCatalog<typeof peru.code> = {
     .filter(([code]) => !code.endsWith("00"))
     .map(([code, name]) => ({ code: code as DistrictCode, name,
       provinceCode: code.slice(0, 4) as ProvinceCode, departmentCode: code.slice(0, 2) as DepartmentCode })),
-  codePatterns: { department: /^\d{2}$/, province: /^\d{4}$/, district: /^\d{6}$/ },
   // The catalog names province 1501 "Lima Metropolitana"; the product calls it Lima.
   commonProvinceNames: { "1501": "Lima" },
 };

@@ -56,6 +56,7 @@ export default defineConfig([
       'src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway.ts',
       'src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-files.ts',
       'src/features/social-publications/infrastructure/tiktok/tiktok-social-network.ts',
+      'src/features/messaging-connection/infrastructure/meta/meta-messaging-provider.ts',
     ],
     rules: {
       'no-restricted-globals': ['error', ...['fetch', 'XMLHttpRequest', 'EventSource'].map((name) => ({ name, message: browserRequest }))],

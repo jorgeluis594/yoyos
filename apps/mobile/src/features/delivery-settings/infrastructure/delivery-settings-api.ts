@@ -1,4 +1,4 @@
-import { parseAreaSelection, locationCurrency } from "@shared/locations";
+import type { Locations } from "@shared/locations";
 import { createDeliveryOptionSchema, deliveryOptionsApiErrorSchema, deliveryOptionsSchema, deliverySettingsApiErrorSchema, deliverySettingsSchema,
   saveDeliveryOptionSchema, saveDeliverySettingsSchema, saveDeliveryZoneSchema, type CreateDeliveryOptionRequest, type DeliveryOptionsResponse,
   type DeliverySettingsResponse, type SaveDeliveryOptionRequest, type SaveDeliverySettingsRequest, type SaveDeliveryZoneRequest } from "@shared/contracts/delivery-settings";
@@ -34,12 +34,12 @@ function settingsResponse(raw: Result<unknown, TransportError>, saving: boolean)
   return refusal(raw.error, saving, statusByCode, body.success ? { code: body.data.code, error: body.data.error } : null);
 }
 
-function optionsResponse(raw: Result<unknown, TransportError>, saving: boolean): Result<DeliveryOptionsResponse, DeliverySettingsError> {
+function optionsResponse(locations: Locations, raw: Result<unknown, TransportError>, saving: boolean): Result<DeliveryOptionsResponse, DeliverySettingsError> {
   if (raw.success) {
     const parsed = deliveryOptionsSchema.safeParse(raw.data);
     const options = parsed.success ? parsed.data.zones.flatMap(zone => zone.options) : [];
-    if (!parsed.success || parsed.data.currency !== locationCurrency || new Set(parsed.data.zones.map(zone => zone.id)).size !== parsed.data.zones.length ||
-      new Set(options.map(option => option.id)).size !== options.length || parsed.data.zones.some(zone => !parseAreaSelection(zone).success) ||
+    if (!parsed.success || parsed.data.currency !== locations.currency || new Set(parsed.data.zones.map(zone => zone.id)).size !== parsed.data.zones.length ||
+      new Set(options.map(option => option.id)).size !== options.length || parsed.data.zones.some(zone => !locations.parseAreaSelection(zone).success) ||
       options.some(option => option.price !== null && (option.price.currency !== parsed.data.currency || option.price.amount < 0)))
       return err({ code: "INVALID_RESPONSE", message: "Invalid delivery options response" });
     return ok(parsed.data);
@@ -55,8 +55,8 @@ const nextVersion = <Saved extends Readonly<{ version: number }>>(result: Result
   result.success && result.data.version !== expected + 1 ? err<DeliverySettingsError>({ code: "INVALID_RESPONSE", message: "Unexpected saved version" }) : result;
 
 export function createDeliverySettingsApi(request: Request) {
-  const saveOptions = async (path: string, method: "PUT" | "POST", input: Readonly<{ expectedVersion: number }>) =>
-    nextVersion(optionsResponse(await request(path, json(method, input)), true), input.expectedVersion);
+  const saveOptions = async (locations: Locations, path: string, method: "PUT" | "POST", input: Readonly<{ expectedVersion: number }>) =>
+    nextVersion(optionsResponse(locations, await request(path, json(method, input)), true), input.expectedVersion);
   return {
     get: async (): Promise<Result<DeliverySettingsResponse, DeliverySettingsError>> => settingsResponse(await request("/api/delivery-settings"), false),
     save: async (input: SaveDeliverySettingsRequest): Promise<Result<DeliverySettingsResponse, DeliverySettingsError>> => {
@@ -64,23 +64,23 @@ export function createDeliverySettingsApi(request: Request) {
       if (!parsed.success) return invalidInput();
       return nextVersion(settingsResponse(await request("/api/delivery-settings", json("PUT", parsed.data)), true), parsed.data.expectedVersion);
     },
-    getOptions: async (): Promise<Result<DeliveryOptionsResponse, DeliverySettingsError>> =>
-      optionsResponse(await request("/api/delivery-settings/options"), false),
+    getOptions: async (locations: Locations): Promise<Result<DeliveryOptionsResponse, DeliverySettingsError>> =>
+      optionsResponse(locations, await request("/api/delivery-settings/options"), false),
     /** A null zone id creates the zone. */
-    saveZone: async (zoneId: string | null, input: SaveDeliveryZoneRequest) => {
+    saveZone: async (locations: Locations, zoneId: string | null, input: SaveDeliveryZoneRequest) => {
       const parsed = saveDeliveryZoneSchema.safeParse(input);
       if (!parsed.success) return invalidInput();
-      return saveOptions(`/api/delivery-settings/zones${zoneId === null ? "" : `/${encodeURIComponent(zoneId)}`}`, zoneId === null ? "POST" : "PUT", parsed.data);
+      return saveOptions(locations, `/api/delivery-settings/zones${zoneId === null ? "" : `/${encodeURIComponent(zoneId)}`}`, zoneId === null ? "POST" : "PUT", parsed.data);
     },
-    createOption: async (zoneId: string, input: CreateDeliveryOptionRequest) => {
+    createOption: async (locations: Locations, zoneId: string, input: CreateDeliveryOptionRequest) => {
       const parsed = createDeliveryOptionSchema.safeParse(input);
       if (!parsed.success) return invalidInput();
-      return saveOptions(`/api/delivery-settings/zones/${encodeURIComponent(zoneId)}/options`, "POST", parsed.data);
+      return saveOptions(locations, `/api/delivery-settings/zones/${encodeURIComponent(zoneId)}/options`, "POST", parsed.data);
     },
-    saveOption: async (optionId: string, input: SaveDeliveryOptionRequest) => {
+    saveOption: async (locations: Locations, optionId: string, input: SaveDeliveryOptionRequest) => {
       const parsed = saveDeliveryOptionSchema.safeParse(input);
       if (!parsed.success) return invalidInput();
-      return saveOptions(`/api/delivery-settings/options/${encodeURIComponent(optionId)}`, "PUT", parsed.data);
+      return saveOptions(locations, `/api/delivery-settings/options/${encodeURIComponent(optionId)}`, "PUT", parsed.data);
     },
   };
 }

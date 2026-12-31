@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { expect, test } from "vitest";
 import { initialDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
@@ -11,12 +12,12 @@ type OptionSpec = Readonly<{ id: number; amount: number | null; method?: "home" 
 const zone = (value: number, options: readonly OptionSpec[], districtCode = "150122", enabled = true, name = "Zone"): DeliveryZone => {
   const parsed = parseDeliveryZone({ id: id(value), name, enabled, districtCodes: [districtCode], options: options.map(option => ({
     id: id(option.id), method: option.method ?? "home", name: option.name ?? `Option ${option.id}`, enabled: option.enabled ?? true,
-    price: option.amount === null ? null : { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", extraFee: option.extraFee ?? null, ...(option.method === "agency" ? { courierId: option.courierId === undefined ? id(51) : option.courierId } : {}) })) }, "PEN");
+    price: option.amount === null ? null : { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", extraFee: option.extraFee ?? null, ...(option.method === "agency" ? { courierId: option.courierId === undefined ? id(51) : option.courierId } : {}) })) }, "PEN", peruPlaces);
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 };
 const configuration = (zones: readonly DeliveryZone[], overrides: Partial<DeliveryConfiguration> = {}): DeliveryConfiguration =>
-  ({ country: "PE", currency: "PEN", settings, zones, agencies: [], ...overrides });
+  ({ locations: peruPlaces, currency: "PEN", settings, zones, agencies: [], ...overrides });
 const input = (zones: readonly DeliveryZone[], rateIds: readonly string[], overrides: Partial<DeliveryConfiguration> = {}) => ({
   id: id(20), companyId: id(21), createdAt: new Date("2026-10-07T16:00:00.000Z"),
   destination: { country: "PE", districtCode: "150122" }, configuration: configuration(zones, overrides), rateIds,
@@ -98,14 +99,14 @@ test("valid uncovered destination creates a quotation with no rates rather than 
 });
 
 test("destination allows district without street, normalizes optional text and rejects absent or unknown destinations", () => {
-  expect(parseQuotationDestination({ country: "PE", districtCode: "150122", address: "  Street  ", instructions: " " }))
+  expect(parseQuotationDestination({ country: "PE", districtCode: "150122", address: "  Street  ", instructions: " " }, peruPlaces))
     .toMatchObject({ success: true, data: { address: "Street", instructions: null } });
   for (const destination of [null, undefined, {}, { country: "PE" }, { country: "PE", districtCode: "150122", kind: "home" },
     { country: "PE", districtCode: "150122", address: "a".repeat(501) }, { country: "PE", districtCode: "150122", instructions: "a".repeat(1001) }]) {
-    expect(parseQuotationDestination(destination)).toMatchObject({ success: false, error: { code: "INVALID_DESTINATION" } });
+    expect(parseQuotationDestination(destination, peruPlaces)).toMatchObject({ success: false, error: { code: "INVALID_DESTINATION" } });
   }
-  expect(parseQuotationDestination({ country: "US", districtCode: "150122" })).toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
-  expect(parseQuotationDestination({ country: "PE", districtCode: "999999" })).toMatchObject({ success: false, error: { code: "INVALID_DISTRICT" } });
+  expect(parseQuotationDestination({ country: "US", districtCode: "150122" }, peruPlaces)).toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
+  expect(parseQuotationDestination({ country: "PE", districtCode: "999999" }, peruPlaces)).toMatchObject({ success: false, error: { code: "INVALID_DISTRICT" } });
 });
 
 test("invalid timestamps, IDs, repeated zones or options and inconsistent generated identity counts are rejected", () => {
@@ -138,7 +139,7 @@ test("stored rates validate the immutable destination and quotation relationship
 
 const unitZone = (value: number, units: object, name = "Zona sur") => {
   const parsed = parseDeliveryZone({ id: id(value), name, enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: [], ...units,
-    options: [{ id: id(value + 100), method: "home", name: `Option ${value}`, enabled: true, price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }, "PEN");
+    options: [{ id: id(value + 100), method: "home", name: `Option ${value}`, enabled: true, price: { amount: 15, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }, "PEN", peruPlaces);
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 };
@@ -170,7 +171,7 @@ test("applicableDeliveryOptions yields one rate per zone when a whole department
 const agencyOption = (amount = 5, enabled = true): OptionSpec => ({ id: 11, amount, method: "agency", enabled });
 const reaching = (...departmentCodes: string[]) => [{ courierId: courier.catalogId, departmentCodes }];
 const coverage = (zones: readonly DeliveryZone[], overrides: Partial<CoverageConfiguration> = {}): CoverageConfiguration =>
-  ({ country: "PE", currency: "PEN", settings: agencySettings(), zones, courierDepartments: reaching("15"), ...overrides });
+  ({ locations: peruPlaces, currency: "PEN", settings: agencySettings(), zones, courierDepartments: reaching("15"), ...overrides });
 const empty = { departmentCodes: [], provinceCodes: [], districtCodes: [] };
 
 test("checkout coverage is null for a method whose switch is off even with covered zones", () => {
@@ -227,10 +228,10 @@ test("copies a null price into the rate", () => {
 });
 
 test("a company outside the catalog's country gets UNSUPPORTED_COUNTRY before its currency is checked", () => {
-  expect(checkDeliveryCountry({ country: "US", currency: "USD" })).toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
+  expect(checkDeliveryCountry({ locations: null, currency: "USD" })).toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
 });
 
 test("a company whose currency is not its country's gets INVALID_DELIVERY_SETTINGS", () => {
-  expect(checkDeliveryCountry({ country: "PE", currency: "USD" })).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_SETTINGS" } });
-  expect(checkDeliveryCountry({ country: "PE", currency: "PEN" })).toEqual({ success: true, data: null });
+  expect(checkDeliveryCountry({ locations: peruPlaces, currency: "USD" })).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_SETTINGS" } });
+  expect(checkDeliveryCountry({ locations: peruPlaces, currency: "PEN" })).toEqual({ success: true, data: peruPlaces });
 });

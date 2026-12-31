@@ -64,6 +64,9 @@ export SOCIAL_ACCOUNT_TOKEN_KEY=dGVzdC1vbmx5LXNvY2lhbC1hY2NvdW50LXRva2VuLWs=
 export TIKTOK_API_URL=http://127.0.0.1:${TIKTOK_FAKE_PORT:-4940}
 export TIKTOK_AUTH_URL=http://127.0.0.1:${TIKTOK_FAKE_PORT:-4940}/v2/auth/authorize/
 export TIKTOK_REDIRECT_URI=http://127.0.0.1:${CORE_E2E_PORT:-4173}/tiktok/callback
+# Test-only key of the sealed messaging access, and the fake Meta server's address. The app id and secret are deliberately not exported: a suite that connects sets them.
+export MESSAGING_CONNECTION_TOKEN_KEY=dGVzdC1vbmx5LW1lc3NhZ2luZy1jb25uZWN0aW9uLWs=
+export META_API_URL=http://127.0.0.1:${META_FAKE_PORT:-4950}
 export FACTPRO_API_URL=${FACTPRO_API_URL:-http://127.0.0.1:${FACTPRO_FAKE_PORT:-4930}/api/v2}
 export FACTPRO_ACCOUNT_TOKEN=${FACTPRO_ACCOUNT_TOKEN:-test-account-token} # the fake server's account token (the founder's real one is never used in tests)
 export FACTPRO_API_VERSION=v2 # pinned: the fake server and the default URL speak v2, whatever the shell exports

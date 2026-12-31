@@ -201,6 +201,7 @@ model Company {
   sellerDiscountCap          SellerDiscountCap?
   socialPublications         SocialPublication[]
   socialAccountConnections   SocialAccountConnection[]
+  messagingConnection        MessagingConnection?
   socialPublicationProducts  SocialPublicationProduct[]
   orders                     Order[]
   cashRegisters              CashRegister[]
@@ -1856,6 +1857,20 @@ model SocialAccountConnection {
   updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
 
   @@unique([companyId, channel])
+}
+
+model MessagingConnection {
+  id                String    @id @db.Uuid
+  companyId         String    @unique @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company           Company   @relation(fields: [companyId], references: [id])
+  phoneNumber       String    @db.VarChar(16)
+  externalAccountId String    @db.VarChar(64)
+  externalNumberId  String    @db.VarChar(64)
+  status            String    @db.VarChar(20)
+  access            Bytes?
+  connectedAt       DateTime  @db.Timestamptz(3)
+  disconnectedAt    DateTime? @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
 }
 
 model SocialPublicationProduct {

@@ -7,7 +7,8 @@ import type { DispatchDate } from "@shared/dispatch-date";
 import type { TransitDays } from "@shared/dispatch-days";
 import { freeDeliveryFor, type FreeDeliveryTerms } from "@shared/discounts";
 import type { Money } from "@shared/money";
-import { getDistrict, deliveryDistrict, type DistrictCode, districtPlaceNames, titleCase, locationCountry, locationCurrency } from "@shared/locations";
+import { titleCase, type DistrictCode, type Locations } from "@shared/locations";
+import { usePlaces } from "@core/app/components/places";
 import { jsonBody, requestJson } from "@core/app/lib/request";
 import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { DistrictSelector } from "@core/app/components/district-selector";
@@ -29,8 +30,8 @@ import {
 } from "@core/src/features/orders/presentation/order-view-state";
 
 /** `POST /api/quotations` for the seller: the rates with their price and zone, and the active free deliveries, of the district asked and no other. */
-const sellerQuotationSchema = (districtCode: string | null) => quotationResponseSchema.refine(({ destination, rates }) => destination.districtCode === districtCode
-  && rates.every(rate => rate.price === null || rate.price.currency === locationCurrency) && new Set(rates.map(rate => rate.id)).size === rates.length);
+const sellerQuotationSchema = (districtCode: string | null, locations: Locations | null) => quotationResponseSchema.refine(({ destination, rates }) => destination.districtCode === districtCode
+  && rates.every(rate => rate.price === null || rate.price.currency === locations?.currency) && new Set(rates.map(rate => rate.id)).size === rates.length);
 
 /** «Se quitará el día de despacho…» or «El día de despacho cambia…», before saving. */
 export function DispatchNoticeText({ state }: Readonly<{ state: OrderViewState }>) {
@@ -91,19 +92,20 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
 }>) {
   const { t } = useTranslation();
   const ready = useClientReady();
+  const locations = usePlaces();
   const { delivery } = state.draft;
   const { fields, tab } = delivery;
   const order = state.loaded?.order ?? null;
   const saved = state.base && state.base.delivery.saved.tab !== "none" ? state.base.delivery.saved : null;
   const agreed = saved ? order?.delivery ?? null : null;
   const savedOptionId = saved && saved.tab !== "store" ? saved.fields.optionId : undefined;
-  const district = fields.districtCode === null ? null : getDistrict(fields.districtCode);
+  const district = fields.districtCode === null ? null : locations?.getDistrict(fields.districtCode);
   const quotes = district !== null && district !== undefined && !disabled;
   // A query although it posts: the last district wins. It is asked once per district, never again by itself, and a failed one waits for **Reintentar**.
   const { data, isError, refetch } = useQuery({
     queryKey: ["orders", "quotation", fields.districtCode, savedOptionId, state.quoteEpoch ?? 0, settings?.version],
-    queryFn: ({ signal }) => requestJson("/api/quotations", sellerQuotationSchema(fields.districtCode),
-      { ...jsonBody("POST", { destination: { country: locationCountry, districtCode: fields.districtCode }, savedOptionId }, discountHeaders), signal }),
+    queryFn: ({ signal }) => requestJson("/api/quotations", sellerQuotationSchema(fields.districtCode, locations),
+      { ...jsonBody("POST", { destination: { country: locations?.country, districtCode: fields.districtCode }, savedOptionId }, discountHeaders), signal }),
     enabled: query => quotes && query.state.status !== "error",
     staleTime: Infinity,
   });
@@ -159,7 +161,7 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
   const savedAgency = agreed?.method === "agency" && tab === "agency" && savedChosen ? agreed.agency : null;
   const outside = savedAgency && !quotedAgencies.some(item => item.id === savedAgency.id) ? savedAgency : null;
   const agencies = tab !== "agency" ? [] : outside ? [outside, ...quotedAgencies] : quotedAgencies;
-  const places = district ? deliveryDistrict(district.code as DistrictCode) : null;
+  const places = district ? locations?.deliveryDistrict(district.code as DistrictCode) : null;
 
   const offered = delivery.offered ?? null;
   const savedDay = (order?.scheduledDispatchDate ?? null) as DispatchDate | null;
@@ -181,7 +183,7 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
     {quotation && rates.length === 0 && <Alert><AlertDescription>{places ? t("orderDelivery.noRates", { district: titleCase(places.district) }) : t("orderDelivery.noRatesHere")}</AlertDescription></Alert>}
     {agencies.length > 0 && places && <div id={`${idPrefix}-agencyId`} tabIndex={-1} className="min-w-0 outline-none" onKeyDown={preventSubmit}>
       <AgencyList key={`${fields.districtCode}-${fields.optionId}-${fields.courierId}`} id={`${idPrefix}-agencies`} agencies={agencies} value={fields.agencyId} disabled={disabled}
-        level={rate?.method === "agency" ? rate.level : undefined} buyerDistrict={districtPlaceNames(places)}
+        level={rate?.method === "agency" ? rate.level : undefined} buyerDistrict={locations!.districtPlaceNames(places)}
         detail={savedAgency ? agency => agency.id === savedAgency.id ? t("orderDelivery.currentAgency") : null : undefined}
         error={invalid.has("agencyId") ? t("orderDelivery.chooseAgency") : undefined}
         onChange={agencyId => onChange(chooseAgency(state, agencyId, rate, { freeDeliveries: offers }))} /></div>}

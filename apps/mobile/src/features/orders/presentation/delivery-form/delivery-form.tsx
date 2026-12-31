@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { getDistrict, getProvinces, departments, provinceLabel, titleCase } from "@shared/locations";
+import { titleCase } from "@shared/locations";
 import type { Money } from "@shared/money";
 import { savedPhoneForForm } from "@shared/phone";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -9,6 +9,7 @@ import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { DistrictSelector } from "@mobile/components/district-selector";
+import { countryContext, usePlaces } from "@mobile/components/places";
 import { deliverySettings, type DeliveryQuotation } from "@mobile/features/delivery-settings";
 import { AgencyList } from "@mobile/features/orders/presentation/delivery-form/agency-list";
 import { DeliveryOptionList, type DeliveryOptionItem } from "@mobile/features/orders/presentation/delivery-form/delivery-option-list";
@@ -25,16 +26,17 @@ export function useDeliveryQuotation({ enabled, requestKey, districtCode, savedO
   enabled: boolean; requestKey: string; districtCode: string; savedOptionId?: string;
 }) {
   const [result, setResult] = useState<{ key: string; quotation: DeliveryQuotation | null } | null>(null);
+  const locations = usePlaces();
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !locations) return;
     let active = true;
-    void deliverySettings.createQuotation(districtCode, savedOptionId).then(response => {
+    void deliverySettings.createQuotation(locations, districtCode, savedOptionId).then(response => {
       if (active) setResult({ key: requestKey, quotation: response.success ? response.data : null });
     });
     return () => { active = false; };
-  }, [enabled, districtCode, requestKey, savedOptionId]);
+  }, [enabled, locations, districtCode, requestKey, savedOptionId]);
   const current = enabled && result?.key === requestKey ? result : null;
-  return { quotation: current?.quotation ?? null, quoting: enabled && !current, quoteError: !!current && !current.quotation };
+  return { quotation: current?.quotation ?? null, quoting: enabled && !!locations && !current, quoteError: !!current && !current.quotation };
 }
 
 type Props = Readonly<{
@@ -66,10 +68,12 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
   const canConfigure = useCan("settings.manage");
   const [editingDistrict, setEditingDistrict] = useState(false);
   const { settings, saved, quotation } = context;
-  const district = getDistrict(values.districtCode);
-  const province = district ? getProvinces(district.departmentCode).find(item => item.code === district.provinceCode) : undefined;
-  const department = district ? departments.find(item => item.code === district.departmentCode) : undefined;
-  const districtLabel = district ? `${district.name} · ${province?.name} · ${department?.name}` : "";
+  const locations = usePlaces();
+  const district = locations?.getDistrict(values.districtCode) ?? null;
+  const province = district ? locations?.getProvince(district.provinceCode) : null;
+  const department = district ? locations?.getDepartment(district.departmentCode) : null;
+  // A province without a third level shows only itself and its department.
+  const districtLabel = district ? [district.standsForProvince ? null : district.name, province?.name, department?.name].filter(Boolean).join(" · ") : "";
   const money = (value: Money) => new Intl.NumberFormat(locale, { style: "currency", currency: value.currency }).format(value.amount);
   // The amount alone goes on the right of the row; how it is paid goes under the name.
   const priceText = (price: Money | null, free: boolean) => price === null ? "" : free ? t("orderDiscounts.free") : price.amount === 0 ? t("zonesFree") : money(price);
@@ -120,17 +124,17 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
   const agencyMethod = model.method === "agency";
   const notice = agencyMethod && district && model.level && model.level !== "district"
     ? t(model.level === "province" ? "deliveryForm.agenciesOfProvince" : "deliveryForm.agenciesOfDepartment", { district: titleCase(district.name),
-      area: model.level === "province" ? provinceLabel(district.provinceCode, province?.name ?? "") : titleCase(department?.name ?? "") }) : null;
+      area: model.level === "province" ? locations!.provinceLabel(district.provinceCode, province?.name ?? "") : titleCase(department?.name ?? "") }) : null;
   const error = (key: keyof DeliveryErrors) => errors[key] ? <FieldError>{t(errors[key])}</FieldError> : null;
   return <FieldGroup>
     {values.method && !settings[values.method].enabled && !model.kept ? <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")}</ThemedText> : null}
-    <View style={styles.section}>
-      <ThemedText type="subtitle" accessibilityRole="header">{t("orderDeliveryDistrict")}</ThemedText>
-      {district && !editingDistrict ? <Field><Button variant="secondary" accessibilityLabel={`${t("orderDeliveryDistrict")}: ${districtLabel}`} disabled={busy}
+    {locations ? <View style={styles.section}>
+      <ThemedText type="subtitle" accessibilityRole="header">{t("orderDeliveryDistrict", countryContext(locations))}</ThemedText>
+      {district && !editingDistrict ? <Field><Button variant="secondary" accessibilityLabel={`${t("orderDeliveryDistrict", countryContext(locations))}: ${districtLabel}`} disabled={busy}
         onPress={() => setEditingDistrict(true)}>{districtLabel}</Button></Field>
         : <DistrictSelector value={district?.code ?? null} disabled={busy} onChange={code => changeDistrict(code ?? "")} />}
       {errors.districtCode ? <ThemedText accessibilityRole="alert">{t(errors.districtCode)}</ThemedText> : null}
-    </View>
+    </View> : null}
     <View style={styles.section}>
       <ThemedText type="subtitle" accessibilityRole="header">{t("deliveryForm.option")}</ThemedText>
       {quoting ? <ThemedText accessibilityLiveRegion="polite">{t("orderQuotationLoading")}</ThemedText> : null}

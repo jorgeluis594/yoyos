@@ -66,6 +66,7 @@ export default [
       route("branches", "routes/branches.tsx", { id: "public-branches" }),
       route("settings/assistants", "routes/assistant-settings.tsx", { id: "public-assistant-settings" }),
       route("social-publications", "routes/social-publications.tsx", { id: "public-social-publications" }),
+      route("settings/messaging", "routes/messaging-connection.tsx", { id: "public-messaging-connection" }),
     ]),
   ]),
   route(":locale", "routes/locale-layout.tsx", [
@@ -128,6 +129,7 @@ export default [
         route("branches", "routes/branches.tsx", { id: "localized-branches" }),
         route("settings/assistants", "routes/assistant-settings.tsx", { id: "localized-assistant-settings" }),
         route("social-publications", "routes/social-publications.tsx", { id: "localized-social-publications" }),
+        route("settings/messaging", "routes/messaging-connection.tsx", { id: "localized-messaging-connection" }),
       ]),
     ]),
   ]),

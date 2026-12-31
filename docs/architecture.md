@@ -140,10 +140,11 @@ features/invoicing/infrastructure/
         └── factpro/                 # Adapters of a provider that serves only this country
 
 shared/countries/                    # Country data several features or both apps use
-├── index.ts                         # Chooses the country: code, time zone and wallets
-├── locations.ts                     # Chooses its place catalog, apart so pages without places do not load it
+├── index.ts                         # The fixed country of time zone and wallets
+├── locations.ts                     # Selects a place catalog by country, apart so pages without places do not load it
 └── peru/
     ├── geography.ts                 # Place catalog
+    ├── places.ts                    # The general place operations over that catalog
     ├── settings.ts                  # Country code and time zone
     └── wallets.ts
 ```
@@ -152,13 +153,16 @@ A country module is infrastructure: it implements contracts declared by `domain/
 
 Composition is the single place where a feature's country module is selected, by the company's country: the feature's composition file imports the country folders, returns the general interface (or nothing when the country is not supported) and supplies it to the use cases. Presentation receives it from composition; when browser code needs the rules, a separate composition file that imports no server code selects them. Supporting one country today is no exception: there is one implementation, selected in one place.
 
-Data in root `shared/countries/` is designed to be selected by the company's country too, as invoicing already does: places would be read through something like `locationsFor(country)`, picked in composition, returning nothing for a country without a catalog. **Temporary shortcut:** places, time zone, phone default and wallets are today fixed to Peru for every company, chosen once in `shared/countries/` and read by general `shared/` modules (`locations.ts`, `phone.ts`, `orders-date.ts`, `wallet-providers.ts`). Reason: Peru is the only country with this data. Adding a second country requires selecting them by the company's country. Only general `shared/` modules, composition files and country folders import `shared/countries/`, and browser code imports the general modules.
+Data in root `shared/countries/` is selected by the company's country too. Places are read through `locationsFor(country)` in `shared/countries/locations.ts`, which returns the operations over that country's catalog (`createLocations` in [`shared/locations.ts`](../shared/locations.ts)), or nothing for a country without one. Core composition and persistence, the web routes (through `CountryPlaces`) and the mobile session (through `usePlaces`) select them; domain, use cases and components receive them and never ask which country it is. The public checkout uses the country of the store that owns the order. A company whose country has no catalog has no delivery zones and sees no places.
 
-- **Two choice files:** `index.ts` is light and `locations.ts` carries the place catalog; a type ties both to the same country. Reason: pages that show no places, and the landing, read the time zone or phone default without loading the catalog, and the catalog is loaded only once on web and in the app.
+**Temporary shortcut:** time zone, phone default and wallets are fixed to Peru for every company, chosen once in `shared/countries/index.ts` and read by general `shared/` modules (`phone.ts`, `orders-date.ts`, `wallet-providers.ts`). Reason: Peru is the only country with this data. Adding a second country requires selecting them by the company's country. Only general `shared/` modules, composition files and country folders import `shared/countries/`; the exception is the selector `shared/countries/locations.ts`, which any layer outside domain and application may ask.
+
+- **Light and heavy apart:** `index.ts` is light and `locations.ts` carries the place catalogs. Reason: pages that show no places, and the landing, read the time zone or phone default without loading a catalog.
 - **One time zone per country,** read as `salesTimeZone` from [`shared/orders-date.ts`](../shared/orders-date.ts) and never written by hand. Reason: every store today sells in that zone, so a zone per store is not modeled.
-- **Place levels:** `department`, `province` and `district` are the permanent uniform names of the three place levels in every country (in Chile `district` would hold the comuna); only the label shown on screen varies. A country may use only two levels, leaving the third absent; that is not built yet. Reason: columns, JSON and installed apps use them (rejected: level 1, 2 and 3 in code only, a translation at every boundary with no visible gain).
-- **Place codes:** general code reads a place's parents from the catalog and does not cut them out of a code. The exception is the delivery settings persistence, which takes a courier agency's department from the first two characters of its district code, the size of the stored column.
-- **Contracts:** country data lives behind the general modules while the JSON between server and apps keeps its field names, stored codes and country values. Reason: installed apps keep working without an update.
+- **Place levels:** `department`, `province` and `district` are the permanent uniform names of the three place levels in every country (in Chile `district` would hold the comuna); only the label shown on screen varies, as a translation with the country as context (`…district_CL`). Reason: columns, JSON and installed apps use them (rejected: level 1, 2 and 3 in code only, a translation at every boundary with no visible gain).
+- **Two levels:** a country may use only department and province. Its catalog gives each province one stand-in district (`standsForProvince`), which forms hide and search skips, and choosing the province completes the place. Reason: the database requires a six-character district code (rejected: a migration making the third level optional in every table that stores one).
+- **Place codes:** general code reads a place's parents from the catalog and does not cut them out of a code. The exception is the delivery settings persistence, which takes a courier agency's department from the first two characters of its district code, the size of the stored column. Codes are two, four and six digits.
+- **Contracts:** JSON between server and apps checks places by the shape of their codes; whether a place exists is decided in the domain with the places of the company's country. Field names, stored codes and country values do not change. Reason: installed apps keep working without an update.
 
 ### Country-agnostic check
 

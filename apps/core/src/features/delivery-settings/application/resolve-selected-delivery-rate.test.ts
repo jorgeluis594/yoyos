@@ -1,3 +1,5 @@
+import type { DistrictCode } from "@shared/locations";
+import { peruPlaces } from "@shared/countries/peru/places";
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { resolveSelectedDeliveryRate } from "@core/src/features/delivery-settings/application/resolve-selected-delivery-rate";
@@ -13,11 +15,11 @@ function fixture() {
   const other = parseQuotationCompanyId(id(99));
   if (!other.success) throw new Error(other.error.message);
   const parsed = parseDeliveryZone({ id: id(1), name: "Zone", enabled: true, districtCodes: ["150122"],
-    options: [{ id: id(5), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }, "PEN");
+    options: [{ id: id(5), method: "home", name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }, "PEN", peruPlaces);
   if (!parsed.success) throw new Error(parsed.error.message);
   const zone = parsed.data;
   const settings = { ...initialDeliverySettings(), home: { enabled: true }, version: 2 };
-  const configuration: { -readonly [K in keyof DeliveryConfiguration]: DeliveryConfiguration[K] } = { country: "PE", currency: "PEN" as const, settings, zones: [zone], agencies: [] };
+  const configuration: { -readonly [K in keyof DeliveryConfiguration]: DeliveryConfiguration[K] } = { locations: peruPlaces, currency: "PEN" as const, settings, zones: [zone], agencies: [] };
   const built = buildQuotationWithRates({ id: id(2), companyId: id(3), createdAt: new Date(), destination: { country: "PE", districtCode: "150122" },
     configuration, rateIds: [id(4)] });
   if (!built.success) throw new Error(built.error.message);
@@ -31,7 +33,8 @@ test("selected rate preserves its snapshot version across unrelated configuratio
   const f = fixture();
   f.configuration.settings = { ...f.configuration.settings, version: 9 };
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId,
-    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, dispatch: null, method: "home", optionId: f.zone.options[0].id, zoneId: f.zone.id }));
+    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, dispatch: null, method: "home", optionId: f.zone.options[0].id, zoneId: f.zone.id,
+    destination: peruPlaces.deliveryDistrict("150122" as DistrictCode)! }));
 });
 
 test("price changes return currentPrice without modifying the generated rate", async () => {
@@ -87,7 +90,8 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
   const deps = { ...f.deps, readConfigurationForShare: async () => ok(configuration), findRateWithQuotation: async () => ok(value) };
   expect(await resolveSelectedDeliveryRate(input, deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId, optionId: option.id, zoneId: f.zone.id,
     price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, dispatch: null, method: "agency", courier: { id: courier.id, name: "Courier" },
-    agency: { id: agency.id, name: "Agency", address: "Street", districtCode: "150122" } }));
+    destination: peruPlaces.deliveryDistrict("150122" as DistrictCode)!,
+    agency: { id: agency.id, name: "Agency", address: "Street", location: peruPlaces.deliveryDistrict("150122" as DistrictCode)! } }));
   // An agency that is not one of the courier's is unavailable.
   expect(await resolveSelectedDeliveryRate({ ...input, agencyId: id(71) as unknown as DeliveryAgencyId }, deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   // A vanished agency wins over a price change: the buyer must pick again, not just accept a new total.

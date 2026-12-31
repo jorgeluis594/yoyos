@@ -9,6 +9,7 @@ import { deliverySettings } from "@mobile/features/delivery-settings/composition
 import { coverageWarnings, pickupOf, pickupStore, settingsRequest, type PickupField } from "@mobile/features/delivery-settings/application/delivery-settings";
 import { useDeliverySettings, type DeliverySettingsState, type SaveStatus, type SaveTarget } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
 import { DeliveryZonesSection } from "@mobile/features/delivery-settings/presentation/delivery-zones-section";
+import { usePlaces } from "@mobile/components/places";
 import { DeliveryZoneEditor, EditorStatus } from "@mobile/features/delivery-settings/presentation/delivery-zone-editor";
 import { DeliveryOptionEditor } from "@mobile/features/delivery-settings/presentation/delivery-option-editor";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
@@ -118,7 +119,8 @@ export default function DeliverySettingsScreen() {
   const { state } = useAccess();
   const theme = useTheme();
   const company = state.status === "ready" ? state.company : null;
-  const data = useDeliverySettings(company?.id ?? "", company?.country ?? "");
+  const locations = usePlaces();
+  const data = useDeliverySettings(company?.id ?? "", locations);
   const { settings, options, status, busy } = data;
   const editing = useEditor(data);
   const scroll = useRef<ScrollView>(null);
@@ -129,7 +131,7 @@ export default function DeliverySettingsScreen() {
     : <ScreenState status="error" title={t("deliverySettingsLoadError")} onRetry={data.reload} />;
 
   const { editor } = editing;
-  const warnings = options ? coverageWarnings(options, { home: settings.home.enabled, agency: settings.agency.enabled }) : null;
+  const warnings = options && locations ? coverageWarnings(options, { home: settings.home.enabled, agency: settings.agency.enabled }, locations) : null;
   const pending = status.kind === "saving" ? status.operation : null;
   const checked = (target: "store" | "home" | "agency") => pending?.target === target && pending.pending !== undefined ? pending.pending : settings[target].enabled;
   const point = settings.store.pickupPoint;
@@ -192,7 +194,7 @@ export default function DeliverySettingsScreen() {
         onRetry={data.retry} onCancel={editing.cancel} onSave={input => {
           const request = { ...input, expectedVersion: options.version };
           const before = new Set(options.zones.map(value => value.id));
-          data.save({ target: "editor", send: () => deliverySettings.saveZone(editor.zoneId, request), done: editing.closer(),
+          data.save({ target: "editor", send: () => deliverySettings.saveZone(locations!, editor.zoneId, request), done: editing.closer(),
             stored: editor.zoneId === null ? fresh => fresh.zones.some(value => !before.has(value.id) && value.name === request.name) : undefined });
         }} />
     </EditorSheet> : null}
@@ -202,7 +204,7 @@ export default function DeliverySettingsScreen() {
           const request = { ...input, expectedVersion: options.version };
           const { zoneId, optionId } = editor;
           data.save({ target: "editor", done: editing.closer(),
-            send: () => optionId === null ? deliverySettings.createOption(zoneId, { ...request, method }) : deliverySettings.saveOption(optionId, request) });
+            send: () => optionId === null ? deliverySettings.createOption(locations!, zoneId, { ...request, method }) : deliverySettings.saveOption(locations!, optionId, request) });
         }} />
     </EditorSheet> : null}
   </SafeAreaView></ThemedView>;

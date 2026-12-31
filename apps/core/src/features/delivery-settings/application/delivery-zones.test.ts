@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { initialDeliverySettings, type CourierCatalogId, type CourierCode, type CourierId } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -13,11 +14,11 @@ const fields = { name: " Nearby ", enabled: true, districtCodes: ["150122"] };
 const newOption = { kind: "new" as const, method: "home" as const, name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const, extraFee: null };
 function zone(value: number): DeliveryZone {
   const result = parseDeliveryZone({ id: id(value), name: "Nearby", enabled: true, districtCodes: ["150122"],
-    options: [{ id: id(value + 100), method: "home", name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const, extraFee: null }] }, "PEN");
+    options: [{ id: id(value + 100), method: "home", name: "Standard", enabled: true, price: price(8), deliveryPayment: "prepaid" as const, extraFee: null }] }, "PEN", peruPlaces);
   if (!result.success) throw new Error(result.error.message);
   return result.data;
 }
-const initial = (): DeliveryConfiguration => ({ country: "PE", currency: "PEN", settings: initialDeliverySettings(), zones: [], agencies: [] });
+const initial = (): DeliveryConfiguration => ({ locations: peruPlaces, currency: "PEN", settings: initialDeliverySettings(), zones: [], agencies: [] });
 function repository(configuration = initial()) {
   let stored = configuration;
   let sequence = 10;
@@ -75,12 +76,12 @@ test("stale versions, omitted zones or options and invalid prices reject without
 
 test("configuration reads propagate storage errors and reject businesses outside the Peru pilot", async () => {
   expect(await getDeliveryZones(context, async () => ok(initial())))
-    .toEqual(ok({ home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN", zones: [], agencies: [] }));
+    .toEqual(ok({ home: { enabled: false }, agency: { enabled: false }, version: 0, currency: "PEN", zones: [], agencies: [], locations: peruPlaces }));
   const failure = err({ code: "SERVICE_UNAVAILABLE" as const, message: "Database unavailable" });
   expect(await getDeliveryZones(context, async () => failure)).toEqual(failure);
-  expect(await getDeliveryZones(context, async () => ok({ ...initial(), country: "US" })))
+  expect(await getDeliveryZones(context, async () => ok({ ...initial(), locations: null })))
     .toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
-  const repo = repository({ ...initial(), country: "US" });
+  const repo = repository({ ...initial(), locations: null });
   expect(await saveDeliveryZones({ expectedVersion: 0, zones: [] }, context, repo.deps))
     .toMatchObject({ success: false, error: { code: "UNSUPPORTED_COUNTRY" } });
   expect(repo.read().settings.version).toBe(0);
@@ -131,7 +132,7 @@ test("unknown agencies, agencies of several couriers and a new option without an
 
 test("an option without courier cannot be turned on", async () => {
   const stored = parseDeliveryZone({ id: id(10), name: "Nearby", enabled: true, districtCodes: ["150122"], options: [
-    { id: id(11), method: "agency", name: "Shalom", enabled: false, price: price(5), deliveryPayment: "prepaid", extraFee: null, courierId: null }] }, "PEN");
+    { id: id(11), method: "agency", name: "Shalom", enabled: false, price: price(5), deliveryPayment: "prepaid", extraFee: null, courierId: null }] }, "PEN", peruPlaces);
   if (!stored.success) throw new Error(stored.error.message);
   const repo = repository({ ...initial(), zones: [stored.data], agencies: [agency(60)] });
   expect(await saveDeliveryZones({ expectedVersion: 0, zones: [savedZone([])] }, context, repo.deps))

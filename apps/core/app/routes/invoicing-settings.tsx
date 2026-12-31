@@ -1,3 +1,4 @@
+import { CountryPlaces } from "@core/app/components/places";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { data, isRouteErrorResponse, useBlocker, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
@@ -28,7 +29,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
   if (!result.success) throw result.error.code === "INVOICING_UNAVAILABLE" ? new Response("Not found", { status: 404 }) : new Response("Unable to load the fiscal profile", { status: 503 });
   const series = await invoicing.getSalesNoteSeries(seller);
   if (!series.success) throw new Response("Unable to load the sales note series", { status: 503 });
-  return toFiscalProfileResponse(result.data, series.data);
+  return { ...toFiscalProfileResponse(result.data, series.data), country: seller.country };
 }
 
 export async function action({ context, request }: ActionFunctionArgs): Promise<SaveAnswer> {
@@ -72,7 +73,7 @@ export async function clientAction({ serverAction }: ClientActionFunctionArgs) {
 }
 
 // A profile read that gets no answer (offline, a gateway failing) is not a load error once the page is open: the form keeps what was typed.
-export async function clientLoader({ serverLoader }: ClientLoaderFunctionArgs): Promise<FiscalProfileResponse | Readonly<{ reloadFailed: true }>> {
+export async function clientLoader({ serverLoader }: ClientLoaderFunctionArgs): Promise<(FiscalProfileResponse & Readonly<{ country: string }>) | Readonly<{ reloadFailed: true }>> {
   try { return await serverLoader<typeof loader>(); }
   catch (cause) {
     if (lostResponse(cause) === undefined) throw cause;
@@ -94,7 +95,7 @@ function LoadError() {
 
 export default function InvoicingSettings() {
   const { t } = useTranslation();
-  const data = useLoaderData<FiscalProfileResponse | Readonly<{ reloadFailed: true }>>();
+  const data = useLoaderData<(FiscalProfileResponse & Readonly<{ country: string }>) | Readonly<{ reloadFailed: true }>>();
   const loaded = "reloadFailed" in data ? null : data;
   // The last profile read that worked stays on the page while a later read fails.
   const [kept, setKept] = useState(loaded);
@@ -106,7 +107,7 @@ export default function InvoicingSettings() {
   const blocker = useBlocker(profileUnsaved || salesNoteUnsaved);
   return <PageContainer width="form" className="flex flex-col gap-6"><PageHeader><PageHeader.Heading>
     <PageHeader.Title>{t("invoicingSettings.title")}</PageHeader.Title><PageHeader.Description>{t("invoicingSettings.description")}</PageHeader.Description>
-  </PageHeader.Heading></PageHeader>{shown ? <><InvoicingSettingsForm profile={shown.profile} onUnsavedChange={setProfileUnsaved} /><SalesNoteSeriesForm series={shown.salesNoteSeries} onUnsavedChange={setSalesNoteUnsaved} /></> : <LoadError />}
+  </PageHeader.Heading></PageHeader>{shown ? <><CountryPlaces country={shown.country}><InvoicingSettingsForm profile={shown.profile} onUnsavedChange={setProfileUnsaved} /></CountryPlaces><SalesNoteSeriesForm series={shown.salesNoteSeries} onUnsavedChange={setSalesNoteUnsaved} /></> : <LoadError />}
     <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
       <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
         <DialogHeader><DialogTitle>{t("invoicingSettings.leaveTitle")}</DialogTitle></DialogHeader>
