@@ -146,7 +146,7 @@ The «Agenda una demo» form and the endpoint that creates the lead in the CRM (
 | `rubro` | Required: `ropa`, `zapatillas`, `joyeria_accesorios`, `mascotas`, `cosmeticos` or `otro`. |
 | `contacto_preferido` | Required: `whatsapp` (checked by default) or `llamada`. |
 | `consentimiento` | Required checkbox, unchecked by default, value `acepto`; absent means no consent. |
-| `consent_text_version` | Hidden, `privacidad-v3-2026-12`; changes when the privacy text changes. |
+| `consent_text_version` | Hidden, `privacidad-v4-2026-12`; changes when the privacy text changes. |
 | `website` | Honeypot, kept off-screen (not `display: none`), must be empty. If filled, the endpoint creates no lead and still answers success. |
 | Consent time | Recorded by the endpoint at reception with the server clock; the form sends no timestamp. |
 | Success | `303 See Other` to `{landing URL}/?demo=ok#demo-ok-whatsapp` or `#demo-ok-llamada`, matching `contacto_preferido`. |
