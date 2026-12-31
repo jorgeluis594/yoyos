@@ -7,7 +7,7 @@ import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import type { StageVersion } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
 import { logMetaOf, remainingMsOf } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import type { ReaderStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";
-import type { StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
+import type { StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 /** A stage does not start with less than this left of the reading budget. */
 export const MIN_STAGE_START_MS = 2000;
