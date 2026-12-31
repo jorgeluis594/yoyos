@@ -424,7 +424,7 @@ With simulated AI answers and a simulated sender, unless it says otherwise.
 
 ## Questions decided by the review gate
 
-Every one was decided by the product reviewer of the gate on 2026-12-30, confirmed in its second round, for the founder to confirm in the final pull request.
+Questions 1 to 7 were decided by a product reviewer on 2026-12-30, for the founder to confirm in the final pull request. Question 8 was decided by the founder.
 
 | Question | Answer | Decided by | Why | Discarded |
 | --- | --- | --- | --- | --- |
@@ -435,6 +435,7 @@ Every one was decided by the product reviewer of the gate on 2026-12-30, confirm
 | 5. Do the greeting and away messages of WhatsApp Business count as «the seller wrote»? | Yes for now, and it must be closed before the feature is given to any business | Product reviewer | How they arrive cannot be checked today, and nothing is sent yet | Taking as automatic what leaves up to 5 seconds after the buyer's message: never verified, and it could talk over a fast seller |
 | 6. Yoyos sent the list of candidates for a doubtful product, the buyer did not choose and adds something else. How is that product named? (during implementation) | With the "still missing" text and the candidate names: «Para terminar tu pedido falta: Gorra trucker o Gorra clásica (cuál).»; in Portuguese «Para terminar seu pedido falta: Gorra trucker ou Gorra clásica (qual).». Three or four go «A, B o C (cuál)»; several missing products are separated by «;». If the product was never asked about, or fewer than two candidates are still on sale, it is not named and the seller is notified | Product reviewer | Question 3 requires naming what is missing, and this is how Yoyos already names candidates | Joining with « / », which already joins the values of one variant; the buyer's own words, which are not kept; only the seller's notice, as the buyer would believe the order is done |
 | 7. The buyer declines a pending product and there is no order («ya no quiero el polo»). What happens? (during implementation) | No reply and no notice, as today, also if Yoyos was waiting for an answer about it. Another matter in the same message still notifies, and a decline that completes an order with products gets its reply | Product reviewer | The buyer waits for nothing, and a declined pending already ends without notice | The «needs your answer» notice, whose text would be false; replying «Quitamos…», as nothing was in the order; a lost-sale notice, which is new scope |
+| 8. The check compares products, values and quantities but cannot understand a sentence: «Polo básico sí viene en XL» passes when XL does not exist. Fixed sentences for the data, or free text? (during implementation) | Free text, written by the AI in the buyer's language. The check also rejects any product or value of the store that did not have to be said. A sentence that states the opposite of the data is an accepted limit for now; a second AI that judges the text will be added later, in another task | Founder, 2026-12-30 | The reply follows the conversation and works in any language | Fixed sentences for the data, with the AI writing only greeting, link invitation and closing: no inverted meaning, but it sounds like a template and other languages would get the fixed text |
 
 Decided unless objected:
 
