@@ -232,12 +232,12 @@ test("with the history accepted, 29 days enter and 31 do not", async () => {
 });
 
 test("the worker brings the photo of a notice and releases what waits for one that does not arrive", async () => {
-  const { eventHandlersWith, bootstrapEventHandlers } = await import("@core/src/composition/event-handlers");
+  const { bootstrapEventHandlers } = await import("@core/src/composition/event-handlers");
   const previous = (globalThis as { __yoyosEvents?: unknown }).__yoyosEvents;
-  const { provider } = bus.workerEventBus();
+  const { provider, handlers } = bus.workerEventBus();
   await provider.start();
   // Only the two handlers of chats: the text stays unread by orders, which this test does not look at.
-  const registered = await bootstrapEventHandlers(provider, eventHandlersWith(provider).filter(({ name }) => name === "message_photo_due" || name === "held_messages_due"))();
+  const registered = await bootstrapEventHandlers(provider, handlers.filter(({ name }) => name === "message_photo_due" || name === "held_messages_due"))();
   try {
     expect(registered.success).toBe(true);
     const { companyId, number } = await connectedCompany();

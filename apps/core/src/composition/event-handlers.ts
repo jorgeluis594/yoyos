@@ -5,7 +5,7 @@ import { parseHeldMessagesDue, parseMessageCreated, parseMessagePhotoDue } from 
 import { createMessagePhotoHandlers, createReleaseHeldMessagesHandler } from "@core/src/features/chats/chat-events";
 import { bringMessagePhotoPolicy, bringMessagePhotoQueueId, messagePhotoDeadLetterId, messagePhotoDeadLetterPolicy, releaseHeldMessagesPolicy,
   releaseHeldMessagesQueueId } from "@core/src/features/chats/application/message-photo-policy";
-import { fetchPhoto } from "@core/src/features/messaging-connection/composition";
+import { fetchPhoto } from "@core/src/features/messaging-connection/photo-composition";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
   findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";

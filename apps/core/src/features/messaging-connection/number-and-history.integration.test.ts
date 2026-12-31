@@ -273,7 +273,8 @@ test("a photo is brought with the business's access, which no log has, also when
   const demo = await company();
   await connect(demo);
   fake.script.media.media1 = { bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" };
-  const fetchPhoto = () => withTenantIsolation(demo.companyId, () => composition.fetchPhoto("media1", new AbortController().signal));
+  const photos = await import("@core/src/features/messaging-connection/photo-composition");
+  const fetchPhoto = () => withTenantIsolation(demo.companyId, () => photos.fetchPhoto("media1", new AbortController().signal));
   expect(await fetchPhoto()).toEqual(ok({ bytes: new Uint8Array([1, 2, 3]), filename: "photo", declaredContentType: "image/jpeg" }));
   fake.script.override = (request) => request.path.startsWith("/media-download/") ? { kind: "status", status: 500 } : null;
   const failed = await fetchPhoto();

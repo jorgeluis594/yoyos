@@ -25,9 +25,11 @@ export function createPublishEvent<Events extends object>(
 export function createEventBusRuntime(consume = false) {
   // The handlers publish through the provider they are registered in, read when they run.
   const publisher: EventPublisher<AppEvents> = { publish: (...args) => provider.publish(...args) };
+  // The provider only subscribes these same objects, so the worker takes them from the runtime instead of building its own.
+  const handlers = eventHandlersWith(publisher);
   const provider: ReturnType<typeof createPgBossProvider<AppEvents>> = createPgBossProvider<AppEvents>({
     connectionString: process.env.EVENT_BUS_DATABASE_URL ?? process.env.DATABASE_URL ?? "",
-    subscriptions: eventHandlersWith(publisher),
+    subscriptions: handlers,
     consume,
   });
   const publishEvent = createPublishEvent<AppEvents>({ publish: async (name, payload, metadata) => {
@@ -42,7 +44,7 @@ export function createEventBusRuntime(consume = false) {
       return err({ code: "EVENT_BUS_UNAVAILABLE", message: "Event publication failed" });
     }
   } });
-  return { provider, publishEvent };
+  return { provider, publishEvent, handlers };
 }
 
 // The server entry and React Router build share the same process runtime.

@@ -60,8 +60,8 @@ beforeAll(async () => {
   runtime = createEventBusRuntime(true);
   globalEvents.__yoyosEvents = runtime;
   await runtime.provider.start();
-  const { bootstrapEventHandlers, eventHandlersWith } = await import("@core/src/composition/event-handlers");
-  const subscribed = await bootstrapEventHandlers(runtime.provider, eventHandlersWith(runtime.provider))();
+  const { bootstrapEventHandlers } = await import("@core/src/composition/event-handlers");
+  const subscribed = await bootstrapEventHandlers(runtime.provider, runtime.handlers)();
   if (!subscribed.success) throw new Error(subscribed.error.message);
 });
 afterAll(async () => {
@@ -118,6 +118,8 @@ test("a text and a photo received through Meta build one order without a seller"
     await withTenantIsolation(companyId, async () => {
       await prisma.messagingConnection.deleteMany();
       await prisma.messagingNumberMark.deleteMany();
+      // Variant QR codes are unique across companies and other journeys reuse this label.
+      await prisma.productVariant.updateMany({ where: { qrCode: labelQr }, data: { qrCode: randomUUID() } });
     });
   }
 }, 120_000);
