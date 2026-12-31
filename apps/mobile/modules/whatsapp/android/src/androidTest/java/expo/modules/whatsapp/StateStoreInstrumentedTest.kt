@@ -492,7 +492,6 @@ class StateStoreInstrumentedTest {
       { it.getJSONObject("options").put("maxRecoveryBufferBytes", "100") },
       { it.getJSONObject("options").put("maxRecoveryBufferBytes", 9007199254740992L) },
       { it.put("unexpected", true) },
-      { it.put("androidService", org.json.JSONObject().put("receiveRequested", true).put("accountId", "123@lid")) },
       { it.put("pending", org.json.JSONArray()) },
     )
     for (mutate in invalid) {
@@ -500,6 +499,31 @@ class StateStoreInstrumentedTest {
       assertEquals("0", currentRevision(root))
       makeStore(root).open()
     }
+  }
+
+  @Test fun aSessionLinkedWithTheReceiveServiceSurvivesTheUpgrade() {
+    val root = freshRoot
+    val before = makeStore(root)
+    before.open()
+    before.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
+    fun control(change: ((org.json.JSONObject) -> Unit)? = null): org.json.JSONObject =
+      android.database.sqlite.SQLiteDatabase.openDatabase(stateFile(root).path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
+        val stored = db.rawQuery("SELECT control FROM meta WHERE id = 1", null).use { it.moveToFirst(); org.json.JSONObject(String(it.getBlob(0))) }
+        if (change != null) {
+          change(stored)
+          db.execSQL("UPDATE meta SET control = ? WHERE id = 1", arrayOf(stored.toString().toByteArray()))
+        }
+        stored
+      }
+    // What versions up to 1.4 stored next to the session.
+    control { it.put("androidService", org.json.JSONObject().put("receiveRequested", true).put("accountId", "123@lid")) }
+
+    val upgraded = makeStore(root)
+    assertEquals("123@lid", upgraded.open().getJSONObject("session").getString("accountId"))
+    assertTrue(upgraded.canRestoreSession())
+    upgraded.updateOptions(20L * 1024 * 1024, 50L * 1024 * 1024)
+    assertFalse("the next commit drops the old field", control().has("androidService"))
+    assertTrue(makeStore(root).canRestoreSession())
   }
 
   private fun currentRevision(root: File): String = database(root) { db ->

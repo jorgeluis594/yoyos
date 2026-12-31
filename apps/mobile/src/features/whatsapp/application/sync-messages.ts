@@ -17,6 +17,8 @@ export type SyncWorkerDeps = Readonly<{
   session: () => Session | null;
   /** The last access read lists `whatsapp_history`. False with no session. */
   historyAllowed: () => boolean;
+  /** Photos are downloaded from WhatsApp: without a connection they wait for it without spending attempts. */
+  whatsAppConnected: () => boolean;
   now: Clock;
   /** A value in [0, 1) used for backoff jitter. */
   random: () => number;
@@ -172,7 +174,7 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
 
     run: while (unchanged()) {
       batches: while (unchanged()) {
-        const pending = await deps.store.nextPending(session.companyId, deps.now(), batchSize, "new");
+        const pending = await deps.store.nextPending(session.companyId, deps.now(), batchSize, "new", deps.whatsAppConnected());
         if (!pending.success) return pending;
         if (pending.data.length === 0) break;
         for (const message of pending.data) {
@@ -192,7 +194,7 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
         if (taken.data.stoppedFor !== null) takenStopped = taken.data;
       }
       if (stoppedFor === "batch" || historyStopped !== null || !deps.historyAllowed() || !unchanged()) break;
-      const waiting = await deps.store.nextPending(session.companyId, deps.now(), 1, "history");
+      const waiting = await deps.store.nextPending(session.companyId, deps.now(), 1, "history", deps.whatsAppConnected());
       if (!waiting.success) return waiting;
       const message = waiting.data[0];
       if (message === undefined || message.companyId !== session.companyId || !unchanged()) break;
@@ -209,12 +211,13 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
     }
 
     if (stoppedFor !== "cancel" && unchanged()) {
-      const nextMessage = await deps.store.nextRetryAt(session.companyId, "new");
+      const photosToo = deps.whatsAppConnected();
+      const nextMessage = await deps.store.nextRetryAt(session.companyId, "new", photosToo);
       if (!nextMessage.success) return nextMessage;
       const nextTaken = takenStopped?.stoppedFor === "refused" ? ok(null) : await deps.store.nextTakenRetryAt(session.companyId);
       if (!nextTaken.success) return nextTaken;
       // Refused history continues on the next wake, and history not allowed is not even read.
-      const nextHistory = historyStopped === "refused" || !deps.historyAllowed() ? ok(null) : await deps.store.nextRetryAt(session.companyId, "history");
+      const nextHistory = historyStopped === "refused" || !deps.historyAllowed() ? ok(null) : await deps.store.nextRetryAt(session.companyId, "history", photosToo);
       if (!nextHistory.success) return nextHistory;
       const wait = (at: Date, floorMs: number) => Math.max(0, at.getTime() - deps.now().getTime(), floorMs);
       const waits = [
