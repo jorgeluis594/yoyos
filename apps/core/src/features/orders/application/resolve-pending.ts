@@ -4,13 +4,13 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import type { OfferedVariant } from "@core/src/features/orders/domain/catalog-order";
 import { applyChatActions, needsNewChatOrder, type ChatOrderBuyerCopy, type ChatOrderTarget, type NewChatOrderSeed, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
-import { recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingSubject } from "@core/src/features/orders/domain/chat-pendings";
+import { keepHeld, recognizedPendings, type ChatPending, type ChatPendingId, type ChatPendings, type PendingSubject } from "@core/src/features/orders/domain/chat-pendings";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { diffMessageChanges, type ChangeSeq, type OrderItemChange, type OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
 import type { CompanyId, ContactId, OrderId, OrderItem, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
-import type { OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
+import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { PendingResolution, PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import { declinePending } from "@core/src/features/orders/domain/pending-transitions";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -18,6 +18,8 @@ import type { ChatMemory } from "@core/src/features/orders/application/apply-cha
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import { alivePending, findChoiceMessage, lockPendings, type ChoiceMessage, type LockedPendings, type LockedPendingsDependencies, type PendingChoiceError } from "@core/src/features/orders/application/pending-choice";
 import { saveChatOrder, writeChatOrder, type WriteChatOrderDependencies, type WriteChatOrderError } from "@core/src/features/orders/application/write-chat-order";
+import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
+import { settleEditStock, type SettleEditStockDependencies } from "@core/src/features/orders/application/apply-items-edit";
 
 /** The open order and its highest change the seller saw when choosing. */
 export type SeenChanges = Readonly<{ orderId: OrderId; seq: number }>;
@@ -41,13 +43,15 @@ export type ResolvedPending = Readonly<{
   written: null | Readonly<{
     chatId: ChoiceMessage["chatId"]; messageId: ChatMessageId; subject: PendingSubject["kind"]; orderId: OrderId | null; createdOrder: boolean;
     discountsRemoved: Readonly<{ orderDiscount: boolean; lineCount: number }> | null;
+    /** The order open before the choice only took additions. */
+    additionsOnly: boolean;
   }>;
 }>;
 
 /** A choice adds to one line what a seller's edit can, not the limit of one buyer message. */
 const limits = { maxItemQuantity: 9999 as PositiveInteger };
 
-export type ResolvePendingDependencies = LockedPendingsDependencies & WriteChatOrderDependencies & Readonly<{
+export type ResolvePendingDependencies = LockedPendingsDependencies & WriteChatOrderDependencies & SettleEditStockDependencies & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, ResolvePendingError>>) => Promise<Result<T, ResolvePendingError>>;
   findSourceMessage: (id: ChatMessageId) => Promise<Result<ChoiceMessage | null, PersistenceError>>;
   findOfferedVariants: (ids: readonly VariantId[]) => Promise<Result<readonly OfferedVariant[], PersistenceError | InvalidStoredData>>;
@@ -113,12 +117,12 @@ async function decline(choice: Choice, deps: ResolvePendingDependencies): Promis
   const step = declinePending({ ...locked.stored, pendings: locked.life.alive }, pending.id);
   // The remembered «listo» ends without outcome or notice with the last recognized pending; the resolution keeps its previous value for the undo.
   const readyRemembered = step.set.readyRemembered && recognizedPendings(step.set.pendings).length > 0;
-  const saved = await deps.saveChatPendings(message.chatId, { ...step.set, readyRemembered }, locked.memory);
+  const saved = await deps.saveChatPendings(message.chatId, { pendings: keepHeld(step.set.pendings, locked.life.held).pendings, readyRemembered }, locked.memory);
   if (!saved.success) return saved;
   const orderId = openOrderOf(locked.target)?.id ?? null;
   const inserted = await deps.insertResolution(resolutionOf(choice, { kind: "declined", orderId, productIds: productsOf(pending) }));
   if (!inserted.success) return inserted;
-  return ok({ resolutionId: input.resolutionId, written: { chatId: message.chatId, messageId: pending.sourceMessageId, subject: pending.subject.kind, orderId, createdOrder: false, discountsRemoved: null } });
+  return ok({ resolutionId: input.resolutionId, written: { chatId: message.chatId, messageId: pending.sourceMessageId, subject: pending.subject.kind, orderId, createdOrder: false, discountsRemoved: null, additionsOnly: isCommitted(openOrderOf(locked.target)) } });
 }
 
 /** Whether a buyer message added or raised the variant in the open order after what the seller saw: the choice would add it twice. */
@@ -160,7 +164,7 @@ async function add(choice: Choice, chosen: Extract<ResolvePendingInput["choice"]
   const customerId = seed.data.customerId;
   const saved = await saveChatOrder({ createdOrder: customerId ? createdOrder : null, link: customerId ? { chatId: message.chatId, customerId } : null, changedOrder, changes }, deps);
   if (!saved.success) return saved;
-  const kept = await deps.saveChatPendings(message.chatId, pendings, locked.memory);
+  const kept = await deps.saveChatPendings(message.chatId, { ...pendings, pendings: keepHeld(pendings.pendings, locked.life.held).pendings }, locked.memory);
   if (!kept.success) return kept;
   const removed = written.data.removed;
   const inserted = await deps.insertResolution(resolutionOf(choice, { kind: "added", orderId: order.id, createdOrder: createdOrder !== null,
@@ -171,9 +175,16 @@ async function add(choice: Choice, chosen: Extract<ResolvePendingInput["choice"]
   if (!rows.success) return rows;
   const cased = await deps.recordCaseResolution(pending.id, productId);
   if (!cased.success) return cased;
+  const additionsOnly = isCommitted(previous);
+  if (previous && additionsOnly && changedOrder) {
+    const settled = await settleEditStock(previous, changedOrder, { items: true, delivery: false }, [], choice.access.userId as UserId, deps);
+    if (!settled.success) return settled;
+  }
   return ok({ resolutionId: input.resolutionId, written: { chatId: message.chatId, messageId: pending.sourceMessageId, subject: pending.subject.kind, orderId: order.id, createdOrder: createdOrder !== null,
-    discountsRemoved: discountsCount(removed) } });
+    discountsRemoved: discountsCount(removed), additionsOnly } });
 }
+
+const isCommitted = (order: OrderAggregate | null): boolean => order !== null && acceptsOnlyAdditions(order);
 
 const discountsCount = (removed: DiscountsBefore | null) =>
   removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;

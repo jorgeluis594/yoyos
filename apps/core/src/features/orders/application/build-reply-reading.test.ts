@@ -27,7 +27,7 @@ function changeAt(amount: number, lines: readonly ReturnType<typeof variant>[]) 
     price: { amount, currency: "order", basis: "unit", quote: say(`a ${amount}`) } } };
   const resolutions: readonly ProductResolution[] = [{ request: "R1" as RequestRef, kind: "chosen", productId,
     values: [{ attribute: "Color", value: "Rojo", quote: say("rojo") }, { attribute: "Talla", value: "XL", quote: say("XL") }] }];
-  const [checked] = checkRequests([request], resolutions, { messageKind: "text", language: "es", products: [product], items, pendings: [], order: "open",
+  const [checked] = checkRequests([request], resolutions, { additionsOnly: false, messageKind: "text", language: "es", products: [product], items, pendings: [], order: "open",
     photoJustSent: null, lastPhoto: { kind: "none" }, contextProducts: new Map() });
   expect(checked!.action).toMatchObject({ kind: "report", outcome: { kind: "variant_not_available" } });
   return buildReplyReading({ said: null, photoAlone: false, payment: null, photoAsked: [], outcomes: [], pendings: [], pendingsAfter: [],

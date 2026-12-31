@@ -36,6 +36,8 @@ import type { UnpaidSummary } from "@core/src/features/orders/application/summar
 import type { StockOrderRow } from "@core/src/features/orders/application/deduct-due-stock";
 import type { CustomerDocument, CustomerId, CustomerName, DocumentNumber, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { openForMessagesSql } from "@core/src/features/orders/infrastructure/open-order-sql";
 import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
@@ -817,14 +819,12 @@ export async function allocateOrderNumber(companyId: CompanyId) {
 }
 
 /** Most recent order of the chat that still accepts items; mirrors `isOpenForMessageItems` and is re-checked after locking. */
-export async function findOpenChatOrderCandidate(chatId: ChatId) {
+export async function findOpenChatOrderCandidate(chatId: ChatId, closing: OrderClosing) {
   const companyId = getCompanyId();
   try {
     const rows = await prisma.$queryRaw<Array<{ id: string }>>`SELECT o.id FROM "Order" o
       WHERE o."companyId" = ${companyId}::uuid AND o."chatId" = ${chatId}::uuid
-        AND o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL
-        AND o."deliveryStatus" = 'pending' AND o."stockDeducted" = false
-        AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."companyId" = o."companyId" AND p.status IN ('confirmed', 'reported'))
+        AND ${openForMessagesSql(closing)}
       ORDER BY o."createdAt" DESC, o.number DESC LIMIT 1`;
     return ok(rows[0] ? rows[0].id as OrderId : null);
   } catch (cause) {
@@ -1081,24 +1081,24 @@ type FindProductIds = (variantIds: readonly VariantId[]) => Promise<Result<Reado
  * The state of the chat's order under lock: the open order with the product of every item, or why there is none.
  * `findProductIds` is the products capability that names the product of each item's variant.
  */
-export function findChatOrderTargetForUpdate(chatId: ChatId, findProductIds: FindProductIds) {
-  return readChatOrderTarget(chatId, findProductIds, true);
+export function findChatOrderTargetForUpdate(chatId: ChatId, closing: OrderClosing, findProductIds: FindProductIds) {
+  return readChatOrderTarget(chatId, closing, findProductIds, true);
 }
 
 /** The same target without locks: what the reader sees. The transaction reads it again under lock. */
-export function findChatOrderTarget(chatId: ChatId, findProductIds: FindProductIds) {
-  return readChatOrderTarget(chatId, findProductIds, false);
+export function findChatOrderTarget(chatId: ChatId, closing: OrderClosing, findProductIds: FindProductIds) {
+  return readChatOrderTarget(chatId, closing, findProductIds, false);
 }
 
-async function readChatOrderTarget(chatId: ChatId, findProductIds: FindProductIds, lock: boolean) {
+async function readChatOrderTarget(chatId: ChatId, closing: OrderClosing, findProductIds: FindProductIds, lock: boolean) {
   const companyId = getCompanyId();
-  const candidate = await findOpenChatOrderCandidate(chatId);
+  const candidate = await findOpenChatOrderCandidate(chatId, closing);
   if (!candidate.success) return candidate;
   if (candidate.data) {
     const found = lock ? await findOrderForUpdate(candidate.data, companyId as CompanyId) : await findOrderAggregate(candidate.data, companyId as CompanyId, "apply_chat_message");
     if (!found.success) return found.error.code === "PERSISTENCE_UNAVAILABLE" ? err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: found.error.message })
       : err<InvalidStoredData>({ code: "INVALID_STORED_DATA", message: "Invalid stored chat order" });
-    if (found.data && isOpenForMessageItems(found.data, chatId)) {
+    if (found.data && isOpenForMessageItems(found.data, chatId, closing)) {
       const productIds = await findProductIds(found.data.items.map((item) => item.variantId));
       if (!productIds.success) return productIds;
       if (found.data.items.some((item) => !productIds.data.has(item.variantId))) return err<InvalidStoredData>({ code: "INVALID_STORED_DATA", message: "Order item without product" });

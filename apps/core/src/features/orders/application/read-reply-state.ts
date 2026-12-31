@@ -13,12 +13,16 @@ import { parseStockQuantity } from "@core/src/features/orders/domain/stock-deduc
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 export type ReadReplyStateDependencies = Readonly<{
   findOutcomes: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatMessageOutcomes>, Failure>>;
-  findChatOrderTarget: (chatId: ChatId) => Promise<Result<ChatOrderTarget, Failure>>;
+  findOrderClosing: () => Promise<Result<OrderClosing, Failure>>;
+  findDocumentClosedOrderIds: FindDocumentClosedOrderIds<Failure>;
+  findChatOrderTarget: (chatId: ChatId, closing: OrderClosing) => Promise<Result<ChatOrderTarget, Failure>>;
   findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, Failure>>;
   findChatOrdersOpenedSince: (chatId: ChatId, after: Date) => Promise<Result<readonly OrderAggregate[], Failure>>;
   findProductIdsOfVariants: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, ProductId>, Failure>>;
@@ -46,7 +50,9 @@ const productsNamed = (outcomes: Iterable<ChatMessageOutcomes>): readonly Produc
 export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMessageId[], deps: ReadReplyStateDependencies): Promise<Result<ReplyOrdersState, Failure>> {
   const outcomes = await deps.findOutcomes(messageIds);
   if (!outcomes.success) return outcomes;
-  const target = await deps.findChatOrderTarget(chatId);
+  const closing = await deps.findOrderClosing();
+  if (!closing.success) return closing;
+  const target = await deps.findChatOrderTarget(chatId, closing.data);
   if (!target.success) return target;
   const stored = await deps.findChatPendings(chatId);
   if (!stored.success) return stored;
@@ -54,7 +60,9 @@ export async function readReplyState(chatId: ChatId, messageIds: readonly ChatMe
   const opened = orderless.length === 0 ? ok<readonly OrderAggregate[]>([])
     : await deps.findChatOrdersOpenedSince(chatId, new Date(Math.min(...orderless.map((pending) => pending.lastChangedAt.getTime()))));
   if (!opened.success) return opened;
-  const { alive } = pendingLife(stored.data, { target: target.data, openedSince: opened.data }, deps.clock(), deps.pendingTtlMs);
+  const facts = await readPendingLifeFacts(stored.data.pendings, target.data, opened.data, closing.data, deps.findDocumentClosedOrderIds);
+  if (!facts.success) return facts;
+  const { alive } = pendingLife(stored.data, facts.data, deps.clock(), deps.pendingTtlMs);
   const recognized = alive.filter(isRecognized).sort((one, other) => one.lastChangedAt.getTime() - other.lastChangedAt.getTime() || one.id.localeCompare(other.id));
   const order = target.data.kind === "open" ? target.data.order : null;
 

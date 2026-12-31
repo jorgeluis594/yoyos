@@ -8,8 +8,9 @@ import { removedDiscountsMoved, restoreDiscounts, storedManualDiscountSchema, st
 import { productsAfterDiscounts } from "@core/src/features/orders/domain/order-discounts";
 import type { LineDiscounts } from "@core/src/features/orders/domain/order";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
-import { maxChatPendings, type ChatPending, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { maxChatPendings, type ChatPending, type ChatPendingId, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { isOpenForMessageItems } from "@core/src/features/orders/domain/message-order";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import type { OrderId, OrderItem, OrderItemId, PositiveInteger, MentionedPrice } from "@core/src/features/orders/domain/order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import type { PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
@@ -207,12 +208,12 @@ function linesMoved(message: UndoMessage, order: OrderAggregate, laterChanges: r
 
 export type UndoabilityInput = Readonly<{ order: OrderAggregate; message: UndoMessage; pendings: readonly ChatPending[];
   /** Changes of other messages newer than the message's own, for the order. */
-  laterChanges: readonly OrderItemChange[]; sellable: readonly SellableVariant[] }>;
+  laterChanges: readonly OrderItemChange[]; sellable: readonly SellableVariant[]; closing: OrderClosing }>;
 
 /** Whether the message can be undone on the locked order and pendings. Reasons are checked in the product's order. */
 export function undoability(input: UndoabilityInput): Undoability {
   const { order, message } = input;
-  if (!order.chatId || !isOpenForMessageItems(order, order.chatId)) return { kind: "refused", reason: "order_moved_on" };
+  if (!order.chatId || !isOpenForMessageItems(order, order.chatId, input.closing)) return { kind: "refused", reason: "order_moved_on" };
   if (linesMoved(message, order, input.laterChanges) || pendingsMoved(message, input.pendings)
     || removedDiscountsMoved(order, snapshottedItems(message.changes), message.discountsBefore ?? null)) return { kind: "refused", reason: "later_change" };
   const restored = linesBefore(order.items, message.changes);
@@ -229,7 +230,9 @@ export function undoability(input: UndoabilityInput): Undoability {
 export type UndoPlan = Readonly<{ order: OrderAggregate; changes: OrderItemChanges; pendings: readonly ChatPending[]; pendingsRestored: number; pendingsEnded: number }>;
 export type UndoPlanInput = Readonly<{ order: OrderAggregate; message: UndoMessage; pendings: readonly ChatPending[]; pendingTtlMs: number; now: Date; newItemId: () => OrderItemId;
   /** The unrecognized products the message had taken the place of and are still alive: they return with what it replaced. */
-  replaced?: readonly ChatPending[] }>;
+  replaced?: readonly ChatPending[];
+  /** The pendings held by a document, which end first when the limit is passed. */
+  heldIds?: ReadonlySet<ChatPendingId> }>;
 
 /** A restored pending is dropped when its order is another one, or when it has no order and its time is up. */
 function isRestorable(pending: ChatPending, orderId: OrderId, now: Date, ttlMs: number): boolean {
@@ -240,16 +243,16 @@ function isRestorable(pending: ChatPending, orderId: OrderId, now: Date, ttlMs: 
 export type UndoPendings = Readonly<{ restored: readonly ChatPending[]; remaining: readonly ChatPending[]; ended: number; overflow: readonly ChatPending[] }>;
 
 /** The pendings an undo brings back, keeps and ends: the least recently changed other ones end when the restored ones would pass the limit. */
-export function undoPendings(input: Pick<UndoPlanInput, "order" | "message" | "pendings" | "pendingTtlMs" | "now" | "replaced">): UndoPendings {
+export function undoPendings(input: Pick<UndoPlanInput, "order" | "message" | "pendings" | "pendingTtlMs" | "now" | "replaced" | "heldIds">): UndoPendings {
   const { message, replaced = [] } = input;
   const touched = new Set([...message.pendingsBefore, ...message.pendingsAfter, ...replaced].map((pending) => pending.id));
   const restored = [...message.pendingsBefore.filter((pending) => isRestorable(pending, input.order.id, input.now, input.pendingTtlMs)), ...replaced];
-  return limitRestored(input.pendings.filter((pending) => !touched.has(pending.id)), restored);
+  return limitRestored(input.pendings.filter((pending) => !touched.has(pending.id)), restored, input.heldIds);
 }
 
-/** The restored pendings and the others, with the least recently changed other ones ending past the limit. */
-export function limitRestored(others: readonly ChatPending[], restored: readonly ChatPending[]): UndoPendings {
-  const byAge = (a: ChatPending, b: ChatPending) => a.lastChangedAt.getTime() - b.lastChangedAt.getTime();
+/** The restored pendings and the others, with the least recently changed other ones ending past the limit, the held ones first. */
+export function limitRestored(others: readonly ChatPending[], restored: readonly ChatPending[], heldIds: ReadonlySet<ChatPendingId> = new Set()): UndoPendings {
+  const byAge = (a: ChatPending, b: ChatPending) => Number(heldIds.has(b.id)) - Number(heldIds.has(a.id)) || a.lastChangedAt.getTime() - b.lastChangedAt.getTime();
   const overflow: ChatPending[] = [];
   let remaining = [...others];
   while (remaining.length + restored.length > maxChatPendings && remaining.length > 0) {
@@ -275,7 +278,7 @@ export function undoPlan(input: UndoPlanInput): Result<UndoPlan, OrderDomainErro
     }),
     removedItemIds: order.items.filter((item) => !kept.has(item.id)).map((item) => item.id),
   };
-  const { restored, remaining, ended } = undoPendings({ order, message, pendings: input.pendings, pendingTtlMs: input.pendingTtlMs, now: input.now, replaced: input.replaced });
+  const { restored, remaining, ended } = undoPendings({ order, message, pendings: input.pendings, pendingTtlMs: input.pendingTtlMs, now: input.now, replaced: input.replaced, heldIds: input.heldIds });
   const pendings = [...remaining, ...restored].slice(-maxChatPendings);
   return ok({ order: rebuilt.data, changes, pendings, pendingsRestored: restored.length, pendingsEnded: ended });
 }

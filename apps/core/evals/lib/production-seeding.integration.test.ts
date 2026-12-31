@@ -30,10 +30,10 @@ const start = (value: Partial<ChatStart>): ChatStart => ({ order: [], pendings: 
 
 async function seen(chatId: string) {
   return await withTenantIsolation(privateCompanyId, async () => {
-    const target = await findChatOrderTarget(chatId as ChatId, findProductIdsOfVariants);
+    const target = await findChatOrderTarget(chatId as ChatId, "confirmation_or_payment", findProductIdsOfVariants);
     const pendings = await findChatPendings(chatId as ChatId);
     if (!target.success || !pendings.success) throw new Error("The chat state cannot be read");
-    const life = pendingLife(pendings.data, { target: target.data, openedSince: [] }, new Date(Date.now() + 1000), ten * 1000);
+    const life = pendingLife(pendings.data, { target: target.data, openedSince: [], closing: "confirmation_or_payment", documentClosedOrderIds: new Set() }, new Date(Date.now() + 1000), ten * 1000);
     return { target: target.data, stored: pendings.data, life };
   });
 }

@@ -56,6 +56,10 @@ import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/
 import type { ReplyCapabilities, ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { orderStateMachine, type DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
+import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findVariantStock } from "@core/src/features/products";
+import { publishStockEvent } from "@core/src/features/orders/composition";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -118,7 +122,12 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
         uploadedByUserId: row.uploadedByUserId as UserId, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findOrderClosing,
+    findDocumentClosedOrderIds,
+    findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants),
+    publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId, warehouseId, variantIds }),
+    findVariantStock: orderStockReader(findVariantStock),
     findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
@@ -150,7 +159,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     transaction: (_company, work) => withinTransaction(work),
     lockContact,
     ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured; },
-    findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    findChatOrderTargetForUpdate: (chatId, closing) => findChatOrderTargetForUpdate(chatId, closing, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(companyId),
     saveNewOrder: savePendingOrder,
     saveItemChanges: saveChatItemChanges,

@@ -19,7 +19,7 @@ const item = (key: ProductKey, attributes: Record<string, string>, quantity = 1)
   const variant = variantOf(key, attributes);
   return { ref: "I1" as ItemRef, variantId: variant.variantId, productId: productId(key), productName: variant.productName, variantAttributes: variant.variantAttributes, quantity, unitPrice: variant.unitPrice };
 };
-const snapshot = (over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({ messageKind: "text", language: "es", products: Object.values(catalog), items: [], pendings: [], order: "open",
+const snapshot = (over: Partial<CheckSnapshot> = {}): CheckSnapshot => ({ additionsOnly: false, messageKind: "text", language: "es", products: Object.values(catalog), items: [], pendings: [], order: "open",
   photoJustSent: null, lastPhoto: { kind: "none" }, contextProducts: new Map(), ...over });
 const request = (over: Partial<ExtractedRequest>): VerifiedRequest => ({ complete: true,
   request: { request: "R1" as RequestRef, kind: "add", target: { kind: "none" }, values: [], quantity: null, price: null, changeVerb: null, ...over } });
