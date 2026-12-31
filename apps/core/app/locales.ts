@@ -585,7 +585,7 @@ const es = {
       variant_missing: "Falta la variante: {{product}} ×{{quantity}} — falta {{missing}}.", variant_missing_unnamed: "Falta la variante de un producto ×{{quantity}}.",
       not_clear: "No quedó claro qué producto: {{product}} ×{{quantity}}.", not_clear_unnamed: "No quedó claro qué producto agregar ×{{quantity}}.",
       variant_not_available: "Variante no disponible: {{product}} ×{{quantity}}.", variant_not_available_unnamed: "Una variante no está disponible ×{{quantity}}.",
-      howWeb: "Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.", ask: "Pregúntale al cliente:",
+      howWeb: "Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.", howWebAsked: "Agrégalo en Productos, después de cerrar esta revisión.", ask: "Pregúntale al cliente:",
       copy: "Copiar pregunta", copyAbout: "Copiar pregunta sobre {{product}}", copyUnnamed: "Copiar pregunta", copied: "Pregunta copiada", askedByYoyos: "Yoyos ya le preguntó",
     },
     card: {
@@ -1501,7 +1501,7 @@ const pt = {
       variant_missing: "Falta a variante: {{product}} ×{{quantity}} — falta {{missing}}.", variant_missing_unnamed: "Falta a variante de um produto ×{{quantity}}.",
       not_clear: "Não ficou claro qual produto: {{product}} ×{{quantity}}.", not_clear_unnamed: "Não ficou claro qual produto adicionar ×{{quantity}}.",
       variant_not_available: "Variante indisponível: {{product}} ×{{quantity}}.", variant_not_available_unnamed: "Uma variante está indisponível ×{{quantity}}.",
-      howWeb: "Pergunte ao cliente ou adicione em Produtos, depois de fechar esta revisão.", ask: "Pergunte ao cliente:",
+      howWeb: "Pergunte ao cliente ou adicione em Produtos, depois de fechar esta revisão.", howWebAsked: "Adicione em Produtos, depois de fechar esta revisão.", ask: "Pergunte ao cliente:",
       copy: "Copiar pergunta", copyAbout: "Copiar pergunta sobre {{product}}", copyUnnamed: "Copiar pergunta", copied: "Pergunta copiada", askedByYoyos: "O Yoyos já perguntou",
     },
     card: {
