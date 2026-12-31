@@ -10,7 +10,7 @@ import { NoticesProvider } from '@mobile/features/notifications/composition';
 import { PendingUnregisterFlush } from '@mobile/features/notifications/presentation/pending-unregister-flush';
 import { NoticeResponseCapture } from '@mobile/features/notifications/presentation/notice-responses';
 import { NoticeOpener } from '@mobile/composition/notice-opener';
-import { loadCatalogReadiness, noticeInbox, notices, resolveNoticeOrder } from '@mobile/composition/notifications';
+import { loadCatalogReadiness, noticeInbox, notices, resolveNoticeTarget } from '@mobile/composition/notifications';
 import { useAccess } from '@/features/users/presentation/access-provider';
 
 export function AccessGate() {
@@ -33,5 +33,5 @@ function NoticesGate({ companyId, children }: { companyId: string; children?: Re
   // Push notices exist on phones only; web has no push registration.
   if (Platform.OS === 'web') return children;
   // The opener follows the stack so the navigator exists when the first held notice opens.
-  return createElement(NoticesProvider, { controller: notices, companyId, loadCatalogReadiness }, children, createElement(NoticeOpener, { inbox: noticeInbox, resolveOrder: resolveNoticeOrder }));
+  return createElement(NoticesProvider, { controller: notices, companyId, loadCatalogReadiness }, children, createElement(NoticeOpener, { inbox: noticeInbox, resolveTarget: resolveNoticeTarget }));
 }

@@ -1,5 +1,10 @@
 export const translations = {
   es: {
+    customerMessage: {
+      back: "Volver", title: "Mensaje de un cliente", loading: "Cargando mensaje", failed: "No pudimos cargar el mensaje.", gone: "Este mensaje ya no está disponible.",
+      today: "Hoy", yesterday: "Ayer", content: { text: "texto", photo: "foto" }, answer: "Contesta desde WhatsApp Business.",
+      order: "Ver pedido #{{number}}", copy: "Copiar número", copied: "Número copiado",
+    },
     deliveryForm: {
       option: "Envío", agency: "Agencia", currentAgency: "Agencia actual", pickAgency: "Elegir agencia", changeAgency: "Cambiar agencia",
       searchAgencies: "Buscar entre {{count}} agencias", noAgencyMatches: "Ninguna agencia coincide. Prueba con otro nombre o distrito.",
@@ -269,6 +274,11 @@ export const translations = {
     offlineEditing: 'Sin conexión. Puedes seguir editando.',
   },
   'pt-BR': {
+    customerMessage: {
+      back: "Voltar", title: "Mensagem de um cliente", loading: "Carregando mensagem", failed: "Não conseguimos carregar a mensagem.", gone: "Esta mensagem não está mais disponível.",
+      today: "Hoje", yesterday: "Ontem", content: { text: "texto", photo: "foto" }, answer: "Responda pelo WhatsApp Business.",
+      order: "Ver pedido #{{number}}", copy: "Copiar número", copied: "Número copiado",
+    },
     deliveryForm: {
       option: "Envio", agency: "Agência", currentAgency: "Agência atual", pickAgency: "Escolher agência", changeAgency: "Trocar agência",
       searchAgencies: "Buscar entre {{count}} agências", noAgencyMatches: "Nenhuma agência corresponde. Tente outro nome ou distrito.",
