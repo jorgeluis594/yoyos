@@ -1,6 +1,6 @@
 # Receiving WhatsApp through the official connection: technical design
 
-**Status:** design closed, pending implementation. Based on [the product definition](whatsapp-oficial-de-meta-recibir-mensaje.md). Base: branch `whatsapp-oficial-de-meta-recibir-mensaje`, commit `bb5913672`.
+**Status:** design closed, pending implementation, 31/12/2026. The review gate approved it; the founder confirms [its decisions](#questions-decided-by-the-review-gate) in the final pull request. Based on [the product definition](whatsapp-oficial-de-meta-recibir-mensaje.md). Base: branch `whatsapp-oficial-de-meta-recibir-mensaje`, commit `bb5913672`.
 
 ## 1. Technical goal
 
@@ -84,7 +84,7 @@ Errors are `Result`; `PERSISTENCE_UNAVAILABLE` is common to all and not repeated
 - **Output:** `{ stored, duplicates, dropped }`. Any failure, or a number being connected, makes the route answer `503`.
 
 1. Group by `externalNumberId` and person; order each group by `sentAt`, keeping the order of the delivery on a tie.
-2. Choose the business with `holderAt` (6), from the rows and marks of that number id. The endings of a number are the `disconnectedAt` of its cut rows and its `ended` marks.
+2. Read the rows and the marks of that number id in **one SQL statement**, so both come from the same snapshot: `saveConnection` replaces the mark with the row in one transaction, and the notice always sees one of the two. Choose the business with `holderAt` (6). The endings of a number are the `disconnectedAt` of its cut rows and its `ended` marks.
    - **New message.** The earliest ending at or after `sentAt` says who held the number then: it goes to that business if it still has a row of the number (cut, or connected again), and is dropped if not. Without such an ending, it goes to the connected business. Without one, it is dropped.
    - **History.** It belongs to the connected business only. What was sent at or before the last ending of **another** business is dropped, also inside the hour of the change.
    - **Nobody connected and a `connecting` mark less than 10 minutes old** (initial value, adjustable): the message without a holder is not dropped; the answer is `503`, and Meta's repetition finds the connection saved. A failed attempt removes the mark, so later repetitions are dropped with `200`.
@@ -161,6 +161,8 @@ A row that is deleted was never published, so no order, outcome or trace points 
 Input: `{ chatId, messageId? }`. Reads the new messages of the chat without `eventDispatchedAt`, of **both ways**, received in the last 7 days (the time Meta repeats a delivery), plus `messageId` whatever its age. The limit keeps an old phone message whose publication was lost from reaching an order long after. They are ordered by `(receivedAt, sentAt, id)`, applies `releasableMessages` (6), publishes each `message_created` and marks it, as `registerMobileMessage` does today. If something is left waiting for a photo, it publishes `held_messages_due` for the moment the wait ends. Called by the notice request, by `POST /api/messages`, by `bringMessagePhoto` and by the handler of `held_messages_due`.
 
 `receivedAt` grows by at least 1 ms from one message of a delivery to the next, so the order of the delivery is kept. A chat without photos of the provider being brought publishes at once, as today.
+
+A message whose publication is refused for good (`INVALID_EVENT`, `INVALID_STORED_DATA`) is logged and skipped, and the newer ones of the chat go on; only the request that brought that same message answers with its error, as today, and a notice from Meta answers `200`. With the bus or the database unavailable, the release stops there and answers `503`, so the order is kept.
 
 A message affects the order once: a matched copy never has a second row, the event id is the message id, and `applyChatMessage` ends when the outcome exists.
 
@@ -298,7 +300,7 @@ Migration `receive_messages_through_provider`, created as [the migrations skill]
 
 `externalId` of a provider message holds the same identifier as `whatsappMessageId`.
 
-`SECURITY DEFINER` functions, with the pattern and grants of `find_connected_messaging_accounts`; each returns only what is listed:
+`SECURITY DEFINER` functions, with the pattern and grants of `find_connected_messaging_accounts`; each returns only what is listed. The first two are `STABLE` and are called in the same statement (5.1):
 
 | Function | Returns |
 | --- | --- |
@@ -362,6 +364,7 @@ The bus gains one optional argument, `publish(name, payload, metadata, { delaySe
 | Published, `200` lost | The repeated delivery is `duplicate`; a second `message_created` finds the outcome and ends | None |
 | A notice arrives while its number is being connected | The `connecting` mark makes the answer `503`; Meta's repetition finds the connection | The message arrives later and creates its order |
 | The phone's message is stored and stays waiting for a photo | Its delayed event is saved before answering; if that fails, `503` and the phone repeats | It is read after the photo |
+| An older message of the chat can never be published | It is logged and skipped; the newer ones are published | None for the newer ones |
 | Two callers release the same chat | Both publish the same prefix in the same order | None |
 | The worker is stopped | Jobs wait in the database | Orders appear when it returns |
 | A photo is brought and the job dies before settling | The retry brings it again; an image without a message remains | None |
@@ -446,6 +449,7 @@ No external call happens inside a transaction.
 | `message_copy_paired` | info | Either way | `["companyId","messageId","by","deltaMs"]`, by `identifier`, `text`, `photo` |
 | `message_photo_stored`, `message_photo_retry`, `message_photo_failed` | info, warn, error | Worker | `["companyId","messageId","history","attempt","errorCode","durationMs"]` |
 | `held_messages_released` | info | Worker | `["companyId","chatId","count"]` |
+| `message_release_skipped` | error | Notice request, `POST /api/messages`, worker | `["companyId","chatId","messageId","errorCode"]` |
 | `message_history_requested`, `message_history_declined` | info | Worker, notice request | `["companyId","connectionId","elapsedMs"]` |
 | `message_history_request_failed` | warn; error when the 24 hours end | Worker | `["companyId","connectionId","kind","errorCode","providerErrorCode"]` |
 | `mobile_message_held` | info | `POST /api/messages` | `["companyId"]` |
@@ -493,12 +497,14 @@ No external call happens inside a transaction.
 - `test("a worker that finishes after the phone's copy leaves one image and one event")`
 - `test("a phone text waits for a provider photo and is answered as stored")`
 - `test("a chat without pending photos publishes a phone message at once")`
+- `test("a message that can never be published does not stop the newer ones of its chat")`
 - `test("a photo that cannot be brought is announced and its text is not read")`
 - `test("each business receives only the messages of its number")`
 - `test("a text sent before a cut is stored and one sent after is not")`
 - `test("a late message of a business that disconnected does not enter the next one")`
 - `test("a notice while the number is being connected answers 503 and its repetition is stored")`
 - `test("a failed connection stops asking for repetitions")`
+- `test("connecting leaves no mark when it ends, and disconnecting or changing the number leaves its date")`
 - `test("two workers request the history once")`
 - `test("a worker restarted after the claim requests the history again")`
 - `test("a history notice ends the request")`
@@ -565,7 +571,7 @@ Wave 2   T1 one chat for two ways │ T2 orders and notices │ T3 what Yoyos as
 Wave 3   T5 receive from Meta (after T1, T2 and T3)
 ```
 
-6 tasks. Not fewer: T0 frees four tasks that run at once; T1 (chats, contacts), T2 (orders, notifications and its small app screen), T3 (messaging-connection, outgoing) and T4 (app, native module) are different areas of about 1,000 to 1,500 lines each; T5 works in T3's feature but needs T1, and together they would pass 2,500 lines. Estimates include tests.
+6 tasks. Not fewer: T0 frees four tasks that run at once; T1 (chats, contacts), T2 (orders, notifications and its small app screen), T3 (messaging-connection, outgoing) and T4 (app, native module) are different areas, of about 1,000 to 1,500 lines each except T1, which is expected to pass 1,500: splitting it would put two tasks in the same files of `chats`; T5 works in T3's feature but needs T1, and together they would pass 2,500 lines. Estimates include tests.
 
 Shared files touched by more than one task of wave 2, with additions only: `contacts/index.ts` (T1, T3) and the mobile translations (T2, T4). T4 uses the contracts of T0 with a fake; it is tried against core in the final verification.
 
@@ -600,6 +606,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 9. The same with another identifier: one row remains, before «en M», with one event.
 10. A `pending` history photo that the phone uploads as new is published once, with the phone's image.
 11. The phone's copy of the held «en M» is answered `200` and the text still goes after the photo.
+12. In a business that only uses the QR, an older message whose event is refused for good is logged, and the next one of the chat is published and answered as today.
 **Tests:** the unit titles of waiting and same message; the integration titles from `a provider person joins…` to `a photo that cannot be brought…`, except the ones listed in T5.
 **Files:** modifies `chats/{store-mobile-message,register-mobile-message,composition,index}.ts`, `chats/infrastructure/{mobile-message-repository,mobile-message-dispatch,event-payloads}.ts`, `chats/application/{register-mobile-message,store-mobile-message,events}.ts`, `chats/domain/mobile-message.ts`, `contacts/{index,composition}.ts`, `contacts/domain/contact.ts`, `contacts/application/ensure-whatsapp-contact.ts`, `contacts/infrastructure/contact-repository.ts`, `shared/images/application/images.ts`, `shared/images/infrastructure/image-repository.ts`, `shared/events/{application/contracts,infrastructure/pg-boss-provider}.ts`; creates the chats and contacts files of section 12, except `linked-store-number-repository.ts`. Pattern: `chats/application/store-mobile-message.ts`.
 **Review:** own — concurrency, idempotency.
@@ -636,7 +643,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 6. The access appears in no log, also when the download fails.
 7. Two workers at the same minute send one request; one that dies after claiming leaves it to the next minute.
 8. Connecting leaves the `connecting` mark before the first call to Meta, and none after success or failure. **Desconectar**, and connecting another number, leave an `ended` mark with its date.
-**Tests:** the unit title of the history request; the integration titles of unreported number, of another business, of the two workers and of the restarted worker.
+**Tests:** the unit title of the history request; the integration titles of unreported number, of another business, of the two workers, of the restarted worker and of the marks (`connecting leaves no mark…`).
 **Files:** modifies `messaging-connection/{composition,application/messaging-provider,application/connect-messaging-number,application/disconnect-messaging-number,infrastructure/access-seal,infrastructure/messaging-connection-repository}.ts`, `…/infrastructure/meta/{meta-messaging-provider,meta-mapping,fake-meta-server}.ts`, `chats/presentation/mobile-message-routes.ts`, `composition/scheduled-jobs.ts`, `app.ts`, `compose.yaml`, `apps/core/.env.example`; creates the request, number and hold files of section 12 and `contacts/infrastructure/linked-store-number-repository.ts`. Pattern: `messaging-connection/application/cut-messaging-connection.ts` and `republishDueRepliesJob`.
 **Review:** own — external integration, access, isolation between businesses, contract.
 **Depends on:** T0.
@@ -679,7 +686,7 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 10. A message notified between the subscription and the saving of the connection gets `503`; repeated, it is stored and creates its order.
 11. With the number connected, «Respuestas automáticas» still says «Aún no disponible».
 **Tests:** the unit titles of notices and history window; the integration titles of business, change of business, cut, connecting, `503`, repeated message and history notice; the E2E.
-**Files:** modifies `messaging-connection/{composition,presentation/notice-routes,infrastructure/meta/notices,infrastructure/meta/fake-meta-server}.ts`, `composition/event-handlers.ts`; creates `application/receive-provider-notice.ts`, `domain/{history-window,number-holder}.ts`, `infrastructure/meta/{message-notices,message-mapping}.ts`, `tests/e2e/receive-official-messages.spec.ts`. Pattern: `infrastructure/meta/notices.ts` and `tests/e2e/messaging-connection.spec.ts`.
+**Files:** modifies `messaging-connection/{composition,presentation/notice-routes,infrastructure/messaging-connection-repository,infrastructure/meta/notices,infrastructure/meta/fake-meta-server}.ts`, `composition/event-handlers.ts`; creates `application/receive-provider-notice.ts`, `domain/{history-window,number-holder}.ts`, `infrastructure/meta/{message-notices,message-mapping}.ts`, `tests/e2e/receive-official-messages.spec.ts`. Pattern: `infrastructure/meta/notices.ts` and `tests/e2e/messaging-connection.spec.ts`.
 **Review:** own — external integration, isolation, idempotency.
 **Depends on:** T1, T2, T3.
 **Implementation notes:** find the holder and its features once per number id and delivery, not per person (the choice by `sentAt` is made in memory). Store the groups of a delivery one after another, not all at once, so a large history notice does not take every database connection.
@@ -692,23 +699,28 @@ Shared files touched by more than one task of wave 2, with additions only: `cont
 
 Results go in the pull request description.
 
-## 17. Open items and questions
+## 17. Open items
 
-**Questions:** none. The product definition closes what belongs to the founder.
+- **Waiting for the founder:** permission to edit `compose.prod.yaml`, which declares none of Meta's variables for web or worker (section 15). No task includes it. Without them the worker cannot bring photos or ask for the history, so the feature is not switched on for anyone.
+- **Deferred with real risk:** the push when Meta cuts the connection (section 15).
 
-**Decided unless objected:**
+## Questions decided by the review gate
 
-1. The photo is brought by a worker job. It replaces the recorded chat v1 rule that images finish inside the webhook.
-2. The raw notice is never stored; a message that Meta could not deliver in 7 days is lost.
-3. A photo is tried for about 3 hours before it is given up.
-4. The person of Meta is recognized per store number: a store that connects a different number starts new chats with its buyers.
-5. Core calculates the hash of every new image, product photos included, and does not calculate it for earlier ones.
-6. The app reports its number in every business, also without the feature, because the number must be known before connecting.
-7. If a notice fails twice on one phone and arrived at another, it is not repeated.
-8. A cut between storing and bringing a photo gives «No pudimos revisar un mensaje».
-9. The worker receives the key that opens the access. Until now only web had it.
-10. If Meta does not say whose a later history photo sent by the store is, that photo does not enter.
-11. A message goes to the business that held the number when it was sent. To know it, Yoyos keeps the identifier Meta gives the number and the date each business stopped holding it, also after **Desconectar**; not the phone number nor the access.
-12. History sent while another business held the number does not enter, also when both businesses are of the same owner.
-13. While a number is being connected, its notices get `503` for at most 10 minutes, so that Meta repeats them.
-14. A phone message also waits, at most 2 minutes, for an earlier photo that is being brought from Meta. In a chat without one nothing changes.
+To be confirmed by the founder in the final pull request. All were proposed by this design, accepted by the design reviewer and approved by the coordinator.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| 1. Where is a photo brought? | In a worker job. It replaces the recorded chat v1 rule that images finish inside the webhook | Design reviewer, approved by the coordinator | Retries and the 2-minute wait need a job, and the job system now exists | Inside the notice request: it cannot retry for hours |
+| 2. Is Meta's raw notice stored? | Never; a message that Meta could not deliver in 7 days is lost | Design reviewer, approved by the coordinator | It would keep texts that must be discarded, and Meta already repeats | A table or queue of raw notices |
+| 3. How long is a photo tried? | About 3 hours | Design reviewer, approved by the coordinator | It covers a passing failure of Meta and still tells the seller the same day | Giving up at the first failure: loses the photo. Trying without end: nobody learns of it |
+| 4. How is Meta's person recognized? | Per store number: a store that connects a different number starts new chats with its buyers | Design reviewer, approved by the coordinator | The phone's contacts are per number too | One person per business: joins chats of different numbers |
+| 5. Which images get a hash? | Every new image, product photos included; not the earlier ones | Design reviewer, approved by the coordinator | The cost is negligible and there is one path to store images | Only chat photos: a second path. Meta's own hash: its encoding is not documented |
+| 6. Which businesses report the phone's number? | All, also without the feature | Design reviewer, approved by the coordinator | The number must be known before connecting | Only with the feature on: it would be known too late |
+| 7. Is a notice repeated on a phone that failed twice? | Not if it arrived at another phone | Design reviewer, approved by the coordinator | Repeating would notify the others twice | Repeating the whole notice |
+| 8. What happens to a photo not yet brought when the connection is cut? | «No pudimos revisar un mensaje» | Design reviewer, approved by the coordinator | The access is gone, and the seller must know | Dropping it in silence |
+| 9. Does the worker receive the key that opens the access? | Yes. Until now only web had it. It is never logged | Design reviewer, approved by the coordinator | It brings the photos and asks for the history | Doing that work in web: loses the retries of the worker |
+| 10. What happens to a later history photo sent by the store if Meta does not say to whom? | It does not enter | Design reviewer, approved by the coordinator | A guess could put it in another buyer's chat | Placing it by its time |
+| 11. Which business gets a message of a number that changed hands? | The one that held the number when it was sent. Yoyos keeps the identifier Meta gives the number and the date each business stopped holding it, also after **Desconectar**; not the phone number nor the access | Design reviewer, approved by the coordinator | Each business receives only what is of its number, and **Desconectar** deletes the row that knew it | Comparing only with the date of the connection: drops late messages that must enter and does not recognize a number left by another business |
+| 12. Does history from the time of another business enter? | No, also when both businesses have the same owner | Design reviewer, approved by the coordinator | Businesses are isolated, whoever owns them | An exception for the same owner |
+| 13. What is answered to a notice of a number being connected? | `503` for at most 10 minutes, so that Meta repeats it | Design reviewer, approved by the coordinator | Messages that arrive during the change are not lost | `503` for every unknown number: Meta would repeat for days the notices of every disconnected number |
+| 14. Does a phone message wait for an earlier photo from Meta? | Yes, at most 2 minutes. In a chat without one nothing changes | Design reviewer, approved by the coordinator | It is the product's rule, applied to both ways | Publishing it at once: the text would be read before its photo |

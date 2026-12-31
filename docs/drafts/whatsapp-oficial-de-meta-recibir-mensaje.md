@@ -172,6 +172,7 @@ Meta does not document whether its message identifier matches the one the phone 
 | Not accepted in 24 hours | The number stays «Conectado» and keeps receiving. Yoyos's team sees an error and decides with the business when to connect again |
 | Without `whatsapp_history` | What arrives is discarded without storing it, except [the hour of the change](#the-hour-of-the-change) |
 | With `whatsapp_history` | The 30 × 24 hours before the connection are stored, in both directions |
+| Sent while another business held the number | It does not enter, not even within [the hour of the change](#the-hour-of-the-change) or when both businesses have the same owner |
 | The business declines sharing in Meta's window | No history. The connection is complete |
 | Photos | Meta gives only those of about the last 14 days. An older one does not enter, nor its caption, as on the phone |
 | Effect | Context only: it creates no order, pending, customer or notice, and costs no AI call |
@@ -229,7 +230,8 @@ The business accepts it before connecting, in [the message it receives](#switchi
 | Number of the phone linked by QR | With the business, only to know that both ways are the same number |
 | History without acceptance | Not stored, except [the hour of the change](#the-hour-of-the-change), which stays like any other message |
 | Address book, profile names, types that are not read | Not stored |
-| On **Desconectar** | The connection is deleted; chats, messages and orders stay |
+| Identifier Meta gives the number, and date the business stopped holding it | With the business, also after **Desconectar**, only so that a late message or history never enters the business that has the number now. Not the phone number nor Meta's access |
+| On **Desconectar** | The connection is deleted, except the identifier and date of the row above; chats, messages and orders stay |
 
 ## Vocabulary
 
@@ -369,6 +371,8 @@ To be confirmed by the founder in the final pull request.
 - A text waits at most 2 minutes for an earlier photo.
 - The address book is requested, because it shares the 24-hour deadline, and never stored.
 - History without acceptance is discarded, except the hour of the change; accepting later requires connecting again.
+- Yoyos keeps the identifier Meta gives the number and the date the business stopped holding it, also after **Desconectar**.
+- History sent while another business held the number does not enter, also when both have the same owner.
 - A notice opens the open order; without one, a small screen that says who wrote and when.
 - A photo that cannot be brought gives «No pudimos revisar un mensaje».
 - The web page does not change.
