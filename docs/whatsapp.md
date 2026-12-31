@@ -1,6 +1,6 @@
 # WhatsApp
 
-Yoyos reads the seller's WhatsApp conversations on the seller's phone and lets the seller answer them ([Answering](#answering)). A business may also have an [official connection](#official-connection) with Meta, made on the web, which carries no messages. The mobile app links a WhatsApp account by QR, receives text and image messages, keeps them in an encrypted local database and registers each one in core, where other features consume them: [message-to-order](message-to-order.md) turns them into order changes, and [notifications](notifications.md) tells the seller when a message needs them.
+Yoyos reads the seller's WhatsApp conversations on the seller's phone and lets the seller answer them ([Answering](#answering)). A business may also have an [official connection](#official-connection) with Meta, made on the web, which carries no messages. A number goes [one way only](#rules): a WhatsApp Business number through Meta, a normal WhatsApp number by QR. The mobile app links a WhatsApp account by QR, receives text and image messages, keeps them in an encrypted local database and registers each one in core, where other features consume them: [message-to-order](message-to-order.md) turns them into order changes, and [notifications](notifications.md) tells the seller when a message needs them.
 
 Where each part is documented:
 
@@ -297,7 +297,7 @@ It has a state and nothing else: no message, chat, contact or history is receive
 
 ### States and screen
 
-One web page, «WhatsApp» (`/settings/messaging`), in the menu between «Publicaciones en redes» and «Modalidades de entrega», in Spanish and Portuguese. Only an administrator of a business with the feature `official_whatsapp` sees and uses it ([Access](access.md#business-features)), because it gives access to all the business's chats. A seller still links by QR from the app.
+One web page, «WhatsApp» (`/settings/messaging`), in the menu between «Publicaciones en redes» and «Modalidades de entrega», in Spanish and Portuguese. Only an administrator of a business with the feature `official_whatsapp` sees and uses it ([Access](access.md#business-features)), because it gives access to all the business's chats.
 
 | State | Shows | Action |
 | --- | --- | --- |
@@ -333,7 +333,8 @@ If Meta answers that the number is already registered, its window says to discon
 - **A notice from Meta never connects, it only cuts.** A cut is final until the administrator finishes Meta's window again, also when Meta reports that the account came back: that report can come from another Yoyos business connecting the number, which would leave one number in two businesses.
 - A cut counts only when it is newer than the connection, so a late or repeated notice of an old cut changes nothing (see the [limit of a retried notice](#accepted-limits-of-the-official-connection)). A repeated cut keeps the first date.
 - **Feature off:** no menu entry, connecting and disconnecting are refused and notices are not applied. The connection is kept, its number stays held, and it returns when the feature is switched on.
-- The link by QR is independent: neither connection reads, changes or replaces the other in Yoyos, and duplicates are not avoided. Meta does affect it on every connection ([below](#what-connecting-changes-on-the-phone)).
+- **One way per number.** A WhatsApp Business number goes through Meta and a normal WhatsApp number by QR; a number connected through Meta is not linked by QR again. Reason: every connection through Meta [closes the linked devices](#what-connecting-changes-on-the-phone), Yoyos's included (rejected: linking by QR again, to use both on one number).
+- The code does not enforce it: the two links are independent, neither reads, changes or replaces the other, and nothing prevents or detects linking by QR a number connected through Meta. That block belongs to the work that [receives messages through Meta](#before-the-first-client).
 
 **Freeing a number held by another business** (feature off, or a false «Conectado»): an administrator of the business that holds it presses **Desconectar**; if its feature is off, Yoyos switches it on for that moment and off again. Without an administrator of that business who can enter, the number is freed only when Yoyos deletes the business.
 
@@ -341,7 +342,7 @@ If Meta answers that the number is already registered, its window says to discon
 
 Meta's rules, on every connection, reconnection and change of number ([onboarding of WhatsApp Business app users][onboarding]):
 
-- **Every linked device is unlinked**, so Yoyos's link by QR stops and must be scanned again. What buyers write meanwhile creates no order and nobody is told, and after linking it arrives as [history](#history).
+- **Every linked device is unlinked**, so Yoyos's link by QR stops, and it is [not scanned again](#rules) for that number. The official connection brings no messages, so what buyers write creates no order in Yoyos and nobody is told. If the number goes [back to the QR](#before-the-first-client), what was written while it was unlinked arrives as [history](#history).
 - WhatsApp Web closes and can be linked again. WhatsApp for Windows and for watches cannot.
 - Broadcast lists become read-only and no new ones can be created. Disappearing messages, view once and live location are turned off in individual chats.
 - Groups, calls, labels, catalog and statuses keep working on the phone.
@@ -359,7 +360,7 @@ Meta's rules, on every connection, reconnection and change of number ([onboardin
 
 Sources: Meta's [account notices][notices] and [policy enforcement][policy]. The text on screen is the same for every cut, also when the seller made it.
 
-A cut that Yoyos never learned about, because the feature was off or the notice did not arrive, leaves a **false «Conectado»**. It is corrected by hand: on the phone, WhatsApp Business → Ajustes → Cuenta → Plataforma para empresas shows whether Yoyos is still there; if not, the administrator presses **Desconectar** and then **Conectar WhatsApp**, which unlinks the QR again.
+A cut that Yoyos never learned about, because the feature was off or the notice did not arrive, leaves a **false «Conectado»**. It is corrected by hand: on the phone, WhatsApp Business → Ajustes → Cuenta → Plataforma para empresas shows whether Yoyos is still there; if not, the administrator presses **Desconectar** and then **Conectar WhatsApp**, which closes every linked device again.
 
 ### Data kept
 
@@ -424,24 +425,23 @@ An empty variable counts as missing and only leaves connecting unconfigured. A m
 
 ### Before the first client
 
-Meta's documentation does not settle these and the fake server cannot. They are tried with Yoyos's own number and the production app, except the retried notice, which uses a test app. **The feature is switched on for no client until check 1 and every condition of the second table pass and Meta has approved the app's permissions.** Until then only Yoyos's own accounts use it.
+**The feature is switched on for no real business until Yoyos receives its messages and makes its orders through Meta, tried with a number of Yoyos's own.** This does not exist yet: it belongs to the later work that receives messages through the official connection. The way back and every condition of the first table below must also pass, and Meta must have approved the app's permissions. Until then only Yoyos's own accounts use it.
 
-**Check 1: linking by QR again after connecting.** With the number linked by QR and then connected through Meta:
+Meta's documentation does not settle the conditions below and the fake server cannot. They are tried with Yoyos's own number and the production app, except the retried notice, which uses a test app.
 
-1. The app shows that the link ended, and scanning the QR links it again.
-2. With Yoyos open on that phone, another phone writes a text and sends a photo of a product: both arrive complete and create the order. Meta shows a placeholder instead of the message on unsupported devices ([onboarding][onboarding]), so a phone that says it is linked is not enough.
+**The way back.** The QR remains only to leave the official connection. With the number linked by QR and then connected through Meta:
+
+1. **Desconectar**, remove Yoyos on the phone, scan the QR and switch the feature off.
+2. With Yoyos open on that phone, another phone writes a text and sends a photo of a product: both arrive complete and create the order.
 3. A message answered from the app reaches the buyer.
-4. The next day, without linking again, the link and «Conectado» are still there and step 2 works.
-5. **Desconectar**, removing Yoyos on the phone and scanning the QR leave the business as before. This is the way back of the procedure.
-
-If it fails, the feature stays off for every client, who would trade their only source of orders for a screen that shows a state, and the founder decides whether to wait until orders arrive through the official connection. Coexistence with the link by QR depends on this check.
+4. The next day, without linking again, step 2 still works.
 
 | Condition | How it is tried | If it fails |
 | --- | --- | --- |
 | A real number connects and is stored complete, as `+51…` | Finish the window and compare the screen with the phone | The reading of Meta's answer is corrected; the log's `stage` and `errorCode` say which part |
 | A retried notice keeps its first time (Meta's pages disagree on whether `entry.time` is when it happened or when it was sent) | With a test app whose notice address points to a capture of our own: connect Yoyos's number through that app, because a cut reaches only the app that holds the connection, remove it on the phone, answer `503` and compare `entry.time` of the first delivery and the retry, keeping no bodies | The feature stays off; the founder decides between accepting the limit and a design that asks Meta before cutting |
 | Connecting again is not followed by a late cut of the previous permission | After **Volver a conectar**, «Conectado» is still there an hour and a day later | As above |
-| The connection lives with only `account_update` subscribed (Meta asks for four types) | «Conectado» and the notices still work the next day | Subscribe the four; core already ignores the others, but buyers' messages would reach it and be dropped |
+| The connection lives with only `account_update` subscribed (Meta asks for four types) | «Conectado» and the notices still work the next day | Subscribe the four; core already ignores the others, but with today's code buyers' messages would reach it and be dropped |
 | The access does not expire | `accessExpires` is `false` in the log of the connection | Correct the configuration in Meta and connect again |
 
 These also change what Yoyos tells the business, or the order of later work:
@@ -458,29 +458,27 @@ History is not requested, so a business connected today must connect again to br
 
 Whoever at Yoyos runs the [features command](access.md#business-features) follows this, once [everything above](#before-the-first-client) has passed. The switch is the only record that the business accepted.
 
-1. **Find every phone with Yoyos linked to the number.** Ask the administrator; it is often a seller's phone. Agree on a time with few chats when the WhatsApp Business phone and all those phones are together, each signed in to Yoyos by its own person.
-2. **Send the administrator this message**, ask them to share it with those people and to answer that they accept:
+1. **Send the administrator this message**, ask them to share it with whoever has Yoyos linked to the number, often a seller, and to answer that they accept:
 
-   > «Al conectar tu WhatsApp Business con Meta se cierran todos los dispositivos vinculados, también Yoyos. Apenas termines, vuelve a escanear el código QR en cada celular que usa Yoyos: lo que te escriban antes de escanear no crea pedidos y Yoyos no te avisa, así que regístralo a mano. WhatsApp Web se vuelve a vincular, pero WhatsApp para Windows ya no se puede usar. Tus listas de difusión quedan solo para leer. Lo mismo pasa cada vez que vuelvas a conectar o cambies de número, así que guarda este mensaje.»
+   > «Al conectar tu WhatsApp Business con Meta se cierran todos los dispositivos vinculados, también Yoyos, que entró con el código QR. No vuelvas a escanear el código QR de Yoyos para este número en ningún celular. WhatsApp Web se vuelve a vincular, pero WhatsApp para Windows ya no se puede usar. Tus listas de difusión quedan solo para leer. Lo mismo pasa cada vez que vuelvas a conectar o cambies de número, así que guarda este mensaje.»
 
    In Portuguese:
 
-   > «Ao conectar seu WhatsApp Business com a Meta, todos os dispositivos conectados são desconectados, inclusive o Yoyos. Assim que terminar, escaneie de novo o código QR em cada celular que usa o Yoyos: o que escreverem para você antes de escanear não cria pedidos e o Yoyos não avisa, então registre à mão. O WhatsApp Web pode ser conectado de novo, mas o WhatsApp para Windows não pode mais ser usado. Suas listas de transmissão ficam só para leitura. O mesmo acontece sempre que você conectar de novo ou mudar de número, então guarde esta mensagem.»
+   > «Ao conectar seu WhatsApp Business com a Meta, todos os dispositivos conectados são desconectados, inclusive o Yoyos, que entrou pelo código QR. Não escaneie de novo o código QR do Yoyos para este número em nenhum celular. O WhatsApp Web pode ser conectado de novo, mas o WhatsApp para Windows não pode mais ser usado. Suas listas de transmissão ficam só para leitura. O mesmo acontece sempre que você conectar de novo ou mudar de número, então guarde esta mensagem.»
 
-3. **Switch `official_whatsapp` on.** The administrator connects from the web.
-4. **Link by QR again at once** on every phone of step 1: in the app, WhatsApp → **Volver a vincular**.
-5. **Test each one**, with Yoyos open on it, since it receives only then. Someone writes to the number asking for a product and the order appears. An administrator cancels that test order, so it is not dispatched or counted as a sale. Record by hand what buyers wrote between steps 3 and 4.
-6. **If a phone does not link again or does not read the test,** go back: **Desconectar**, remove Yoyos on the phone and scan the QR. Switch the feature off, and switch it on for no one else until the cause is known.
+2. **Switch `official_whatsapp` on.** The administrator connects from the web.
+3. **Test it.** Someone writes to the number asking for a product and the order appears. An administrator cancels that test order, so it is not dispatched or counted as a sale.
+4. **If the test fails,** take [the way back](#before-the-first-client): **Desconectar**, remove Yoyos on the phone, scan the QR and switch the feature off. Record by hand what buyers wrote while the number was not linked, and switch the feature on for no one else until the cause is known.
 
-Later connections happen without Yoyos: the message of step 2 says what to do and the administrator tells the sellers whose phones are linked. A linked phone that was forgotten shows «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» only when its WhatsApp screen is opened. Switching the feature on again for a business that had a connection also asks for the check of a [false «Conectado»](#cuts).
+Later connections happen without Yoyos: the message of step 1 says what to expect. A phone that had the number linked shows «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» when its WhatsApp screen is opened, and the app does not say that a number connected through Meta must not be linked. Switching the feature on again for a business that had a connection also asks for the check of a [false «Conectado»](#cuts).
 
 ### Accepted limits of the official connection
 
-- **A retried cut stamped with the time of sending.** If Meta retried an old cut with a new time after the business had connected again, it would cut the live connection and delete its access: a false «Desconectado», and connecting again unlinks the QR. Core cannot tell it from a real cut. It needs Meta to be retrying while the business connects again, and is accepted only if the condition above passes.
+- **A retried cut stamped with the time of sending.** If Meta retried an old cut with a new time after the business had connected again, it would cut the live connection and delete its access: a false «Desconectado», and connecting again closes every linked device. Core cannot tell it from a real cut. It needs Meta to be retrying while the business connects again, and is accepted only if the condition above passes.
 - A cut in the seconds between finishing the window and saving leaves a false «Conectado».
 - Two tabs of one business connecting leave the last one. If both are its first connection at the same instant, one can very rarely read that the number is taken, while the screen shows «Conectado».
 - The notice route has no request limit: an unproven request costs one hash and no database access.
-- A business that reconnects through the screen gets no warning there about its linked phones; the message of the procedure is the warning.
+- A business that reconnects through the screen gets no warning there that every linked device closes; the message of the procedure is the warning.
 
 [onboarding]: https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users
 [notices]: https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update
