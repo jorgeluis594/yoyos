@@ -15,7 +15,7 @@ Sources of truth: use cases `load-order-review.ts`, `confirm-order-review.ts`, `
 | The seller confirms or corrects in a review with the order's products when taking the link, doubtful points highlighted | One place, at the moment that matters; the seller lives in the chat |
 | No approving change by change, and no moving between apps | Yoyos builds and corrects the order alone while it is pending |
 | Pendings show as «Por resolver»; a review acknowledges them; only new points reopen it | Otherwise a link can go out missing a requested product; acknowledging avoids a review loop |
-| Suggested questions are sent by the seller; the only messages Yoyos writes on its own are [automatic replies](automatic-replies.md) | Every message takes a tap of the seller; a WhatsApp message cannot point to the buyer's chat, so the push opens the exact chat |
+| Suggested questions are sent by the seller; the only messages Yoyos writes on its own are [automatic replies](automatic-replies.md) | Each one takes a tap of the seller; a WhatsApp message cannot point to the buyer's chat, so the push opens the exact chat |
 | One «Pedido #N cambió» per review cycle after the link was taken | The link never expires and the buyer pays the current total, so the seller is the only one who can miss the change |
 | Mobile removes items, changes quantities and adds products; changing the variant of a line stays on web | The seller resolves without a computer; a wrong variant is replaced by adding the right one and removing the other |
 | Marks use the amber of the short-stock notice, contrast ≥ 4.5:1 in light and dark | Reuses an existing signal; never color alone |
