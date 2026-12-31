@@ -261,6 +261,7 @@ The list of features is closed and declared in code (`business-features/domain/f
 | `branches_and_warehouses` («Sucursales y almacenes») | [Branches and warehouses](branches.md): «Sucursales», assignments in «Equipo», the «Almacenero» role, a register per branch and stock per warehouse |
 | `official_whatsapp` («WhatsApp oficial») | The [official WhatsApp connection](whatsapp.md#official-connection): the web menu entry and page «WhatsApp», connecting and disconnecting, and applying Meta's cuts; [what to do before switching it on](whatsapp.md#switching-the-official-connection-on-for-a-business) |
 | `whatsapp_history` («Historial de WhatsApp») | Uploading the last 30 days of WhatsApp [history](whatsapp.md#history) from the seller's phone to Yoyos. No screen; [what to do before switching it on](whatsapp.md#switching-it-on-for-a-business) |
+| `automatic_replies` («Respuestas automáticas») | The [automatic replies](automatic-replies.md) setting and the replies in the chat; [what to check before giving it](automatic-replies.md#setting) |
 
 The application database role can only read the features table. The command writes it with the administrator connection `MIGRATION_DATABASE_URL`, never `DATABASE_URL`, and without it changes nothing.
 

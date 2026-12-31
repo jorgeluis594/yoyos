@@ -115,6 +115,39 @@ export const chatRepository = {
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
     }
   },
+  /** Whether anybody wrote in the chat after `after` and before `before`, leaving out the message with that external id. */
+  async hasMessageBetween(chatId: string, after: Date, before: Date, exceptExternalId: string | null): Promise<Result<boolean, ChatError>> {
+    const companyId = getCompanyId();
+    try {
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, fromHistory: false, receivedAt: { gt: after, lt: before },
+        ...(exceptExternalId ? { externalId: { not: exceptExternalId } } : {}) }, select: { id: true } });
+      return ok(found !== null);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_read_chat_messages", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_messages");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
+    }
+  },
+  /**
+   * The latest message of one direction, by the time it counts from: `sentAt`, never later than `receivedAt`, or `receivedAt` without one
+   * (`LEAST` skips a null). Ordered by that time, so a phone whose clock is ahead does not hide a later message. History never counts.
+   */
+  async findLastMessageTime(chatId: string, direction: "incoming" | "outgoing", excludedExternalIds: readonly string[]):
+    Promise<Result<Readonly<{ at: Date; sentAt: Date | null }> | null, ChatError>> {
+    const companyId = getCompanyId();
+    const own = excludedExternalIds.length ? Prisma.sql`AND "externalId" NOT IN (${Prisma.join([...excludedExternalIds])})` : Prisma.empty;
+    try {
+      const rows = await prisma.$queryRaw<{ at: Date; sentAt: Date | null }[]>`
+        SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "ChatMessage"
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}
+        ORDER BY "at" DESC LIMIT 1`;
+      return ok(rows[0] ?? null);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_read_chat_messages", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_messages");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
+    }
+  },
   /**
    * Reads under the company's RLS. The row comparison and the order match the index `(companyId, chatId, sentAt, id)`;
    * a message without `sentAt` never satisfies the comparison.

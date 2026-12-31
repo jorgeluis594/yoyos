@@ -199,7 +199,7 @@ export async function settleUnreviewedChanges(orderId: OrderId, at: Date): Promi
 }
 
 /** A repeated id succeeds without writing. It takes no order lock: the window is accepted (design section 11). */
-export async function saveLinkAction(action: Readonly<{ id: OrderLinkActionId; orderId: OrderId; userId: UserId; action: LinkActionKind; reviewId: OrderReviewId | null; takenAt: Date }>):
+export async function saveLinkAction(action: Readonly<{ id: OrderLinkActionId; orderId: OrderId; userId: UserId | null; action: LinkActionKind; reviewId: OrderReviewId | null; takenAt: Date }>):
   Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();
   try {

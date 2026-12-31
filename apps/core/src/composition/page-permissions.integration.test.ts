@@ -35,6 +35,7 @@ const pages: Readonly<Record<string, PagePermissions>> = {
   "routes/store-appearance-preview.tsx": read("settings.manage"),
   "routes/store-appearance-catalog-cards.ts": read("settings.manage"),
   "routes/catalog-settings.tsx": read("settings.manage"),
+  "routes/automatic-replies.tsx": both("settings.manage"),
   "routes/assistant-settings.tsx": both("assistants.manage"),
   "routes/team.tsx": read("team.manage"),
   "routes/branches.tsx": read("branches.manage"),

@@ -105,6 +105,9 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "Payment" (id, "companyId", "orderId", amount, currency, method, status, data) VALUES (${u("payment")}, ${c}, ${u("order")}, 10, 'PEN', 'cash', 'voided', '{}')`,
     `INSERT INTO "OrderReview" (id, "companyId", "orderId", "reviewedById", origin, "shownPoints", "correctedItems", "changesThrough", "confirmedThrough", "confirmedAt") VALUES (${u("review")}, ${c}, ${u("order")}, ${seller}, 'detail', '[]', 0, 0, 0, now())`,
     `INSERT INTO "OrderLinkAction" (id, "companyId", "orderId", "userId", action, "takenAt") VALUES (${u("link-action")}, ${c}, ${u("order")}, ${seller}, 'copy', now())`,
+    `INSERT INTO "AutomaticReplySettings" ("companyId", "switchedOnAt", "updatedAt") VALUES (${c}, now(), now())`,
+    `INSERT INTO "BuyerReply" ("companyId", "messageId", id, "chatId", "orderId", content, text, "writtenBy", state) VALUES (${c}, ${u("message")}, ${u("reply")}, ${u("chat")}, ${u("order")}, '{}', 'Listo', 'fixed', 'saved')`,
+    `INSERT INTO "ReplyTurn" ("companyId", "messageId", "chatId", reading, state, "replyMessageId", "dueAt") VALUES (${c}, ${u("message")}, ${u("chat")}, '{}', 'replied', ${u("message")}, now())`,
     `INSERT INTO "PendingResolution" ("companyId", id, "chatId", "messageId", "pendingId", kind, "orderId", item, "pendingsBefore", "pendingsAfter", "readyBefore", "userId", "createdAt") VALUES
       (${c}, ${u("resolution")}, ${u("chat")}, ${u("message")}, ${u("pending")}, 'added', ${u("order")}, '{}', '[]', '[]', false, ${seller}, now())`,
     `INSERT INTO "OrderItemChange" (id, "companyId", "orderId", "messageId", position, seq, kind, after, decision, "reviewId", "resolutionId") VALUES (${u("change")}, ${c}, ${u("order")}, ${u("message")}, 0, 1, 'added', '{}', 'applied', ${u("review")}, ${u("resolution")})`,

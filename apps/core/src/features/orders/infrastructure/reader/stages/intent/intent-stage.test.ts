@@ -1,6 +1,6 @@
 import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import { describe, expect, test } from "vitest";
-import { createFakeStructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/fake-structured-model";
+import { createFakeStructuredModel } from "@core/src/shared/infrastructure/structured-model/fake-structured-model";
 import { createStage } from "@core/src/features/orders/infrastructure/reader/runtime/create-stage";
 import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { readStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";

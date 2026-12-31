@@ -12,6 +12,7 @@ import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggest
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 export type OrderChanges = Readonly<{
   /** No verdict, no review and no live superseder: what a review of the order still has to show. */
@@ -41,6 +42,8 @@ export type LoadOrderReviewDependencies = Readonly<{
   findProductNames: (ids: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, ProductNames>, LoadOrderReviewError>>;
   clock: () => Date;
   pendingTtlMs: number;
+  /** Absent for a client that does not show what Yoyos asked. */
+  findAskedByYoyos?: FindAskedByYoyos;
 }>;
 
 const pendingProductIds = (pending: StoredChatPending): readonly ProductId[] => (pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates);
@@ -91,9 +94,14 @@ export async function loadOrderReview(input: LoadOrderReviewInput, access: Order
   if (!names.success) return names;
   const quotes = await findQuotes(changes.unreviewed, order, deps);
 
-  return ok(reviewProjection({ order, latestChatOrderId: latest, pendings, unreviewed: changes.unreviewed, lastSeq: changes.lastSeq, hasPreviousReview: changes.hasPreviousReview, now: deps.clock(),
+  const asked = order.chatId && deps.findAskedByYoyos ? await deps.findAskedByYoyos([order.chatId]) : null;
+  if (asked && !asked.success) return err(asked.error);
+  const askedPending = order.chatId ? asked?.data.get(order.chatId) : undefined;
+
+  const projection = reviewProjection({ order, latestChatOrderId: latest, pendings, unreviewed: changes.unreviewed, lastSeq: changes.lastSeq, hasPreviousReview: changes.hasPreviousReview, now: deps.clock(),
     pendingTtlMs: deps.pendingTtlMs, quoteOf: (change) => quotes.get(change.id) ?? null, describePoint: (pending) => questionOfPending(pending, names.data), rows: changes.rows,
-    laterChanges: changes.laterChanges, sellable: sellable.data, moreRows: changes.moreRows }));
+    laterChanges: changes.laterChanges, sellable: sellable.data, moreRows: changes.moreRows });
+  return ok(askedPending ? { ...projection, points: projection.points.map((point) => point.key.pendingId === askedPending ? { ...point, askedByYoyos: true as const } : point) } : projection);
 }
 
 /** The buyer's words behind each doubtful change, while the trace exists. A missing trace or a failed read only removes the quote. */

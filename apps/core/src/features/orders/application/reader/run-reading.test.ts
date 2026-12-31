@@ -340,3 +340,15 @@ describe("runReading with the store's tags", () => {
     expect(seen).toEqual(vocabulary.entries);
   });
 });
+
+describe("an unread photo caption that asks a question", () => {
+  test("keeps what the intent said, with its reply facts", async () => {
+    const said: IntentReading = { kind: "no_intent", reason: "question", language: "es", addresses: [],
+      reply: { facts: { otherLanguage: false, alsoForSeller: true, complaint: false, waitsForSeller: false }, listChoice: null } };
+    const { deps } = fakes({ intent: said });
+    const stages: ReaderStages = { ...deps.stages, extractRequests: async (_input, _intents, reading) =>
+      err({ code: "INVALID_AI_RESPONSE" as const, stage: "extraction" as const, message: "unusable", call: call("extraction", reading) }) };
+    const read = await runReading({ ...deps, stages }, context, [productId], signal());
+    expect(read.success && read.data.primary.said).toEqual(said);
+  });
+});

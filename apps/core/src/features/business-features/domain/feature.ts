@@ -15,8 +15,11 @@ export const branchesFeature = defineFeature("branches_and_warehouses");
 /** «Historial de WhatsApp»: the last month of conversations, stored without being processed. */
 export const whatsappHistoryFeature = defineFeature("whatsapp_history");
 
+/** «Respuestas automáticas»: Yoyos answers the buyer on WhatsApp up to the checkout link. */
+export const automaticRepliesFeature = defineFeature("automatic_replies");
+
 /** The business's WhatsApp number connected through the provider's official API. The key identifies the feature for the person who runs the command. */
 export const messagingConnectionFeature = defineFeature("official_whatsapp");
 
 /** The closed list of features. */
-export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature, branchesFeature, whatsappHistoryFeature, messagingConnectionFeature];
+export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature, branchesFeature, whatsappHistoryFeature, automaticRepliesFeature, messagingConnectionFeature];

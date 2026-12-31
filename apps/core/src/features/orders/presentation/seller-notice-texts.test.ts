@@ -250,3 +250,15 @@ describe("renderSellerNotice with the single reader", () => {
     expect(pt(notice(order(9))).body).toBe("Um cliente escreveu algo que não conseguimos aplicar a um pedido.");
   });
 });
+
+test("the notices of a turn open the message and say when something else was written", () => {
+  const short: SellerNotice = { kind: "short_stock", orderId: order(1), productIds: [product(1), product(2), product(3)], more: 2, alsoWrote: true };
+  expect(es(short)).toMatchObject({ title: "Revisa el chat", data: { target: "message" },
+    body: "El pedido #1023 no tiene stock suficiente de Polo básico, Polo premium, Gorra y 2 más. También escribió algo más." });
+  expect(pt(short).body).toBe("O pedido #1023 não tem estoque suficiente de Polo básico, Polo premium, Gorra e mais 2. Também escreveu outra coisa.");
+  expect(es({ kind: "without_stock", productId: product(1) }).body).toBe("Un cliente pidió Polo básico, que no tiene stock.");
+  expect(es({ kind: "reply_not_sent" })).toMatchObject({ title: "No pudimos responderle a un cliente", body: "Revisa el chat y contéstale." });
+  expect([es({ kind: "needs_answer" }).body, es({ kind: "payment_reported" }).body, es({ kind: "lower_price" }).body])
+    .toEqual(["Un cliente escribió algo que necesita tu respuesta.", "Un cliente dice que ya pagó.", "Un cliente pidió otro precio."]);
+  expect(pt({ kind: "needs_answer" }).body).toBe("Um cliente escreveu algo que precisa da sua resposta.");
+});

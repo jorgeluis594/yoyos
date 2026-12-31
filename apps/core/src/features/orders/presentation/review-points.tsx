@@ -25,14 +25,15 @@ export function ReviewPoints({ points, money, currency }: Readonly<{ points: Ord
     <ul className="grid gap-4">{points.map((point) => <li key={`${point.pendingId}-${point.since}`} className="grid gap-2">
       <p className="font-medium">{pointText(point, t)}</p>
       {point.doubt && <DoubtMark reasons={[reasonText(point.doubt, t, money, currency)]} />}
-      <p className="text-sm text-muted-foreground">{t("orderReview.point.howWeb")}</p>
-      <div className="grid gap-1 rounded-md border bg-muted/40 p-3 text-sm">
+      <p className="text-sm text-muted-foreground">{t(point.askedByYoyos ? "orderReview.point.howWebAsked" : "orderReview.point.howWeb")}</p>
+      {point.askedByYoyos ? <p className="rounded-md border bg-muted/40 p-3 text-sm">{t("orderReview.point.askedByYoyos")}</p>
+        : <div className="grid gap-1 rounded-md border bg-muted/40 p-3 text-sm">
         <p className="text-muted-foreground">{t("orderReview.point.ask")}</p>
         <p className="select-text">{point.question}</p>
         <Button type="button" variant="outline" size="sm" className="w-fit min-h-control max-md:min-h-touch"
           aria-label={point.product ? t("orderReview.point.copyAbout", { product: point.product }) : t("orderReview.point.copyUnnamed")} onClick={() => void copy(point.pendingId, point.question)}>
           <Copy data-icon="inline-start" aria-hidden="true" />{t("orderReview.point.copy")}</Button>
-      </div>
+      </div>}
     </li>)}</ul>
     <p role="status" aria-live="polite" className="text-sm text-muted-foreground">{copied ? t("orderReview.point.copied") : ""}</p>
   </>;
