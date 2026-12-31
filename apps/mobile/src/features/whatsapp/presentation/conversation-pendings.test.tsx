@@ -30,6 +30,7 @@ const drafts = {
   subscribe: (listener: () => void) => { mockListeners.add(listener); return () => { mockListeners.delete(listener); }; },
 };
 const mockRuntime = {
+  links: { numberOfAccount: async () => ok(null) },
   drafts, supportsSending: () => mockSupported.value, reception: { connect: jest.fn() },
   loadChatOrders: async () => ok({ orders: { marks: new Map(), orderInProgress: order }, failed: new Set() }),
   loadChatPendings: loadChatPendings({ api: mockApi }),
@@ -54,7 +55,7 @@ jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
-jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 }, refresh: jest.fn(), messagesVersion: mockVersion.value }) }));
+jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 }, refresh: jest.fn(), connection: { status: "off" }, reloadConnection: async () => undefined, messagesVersion: mockVersion.value }) }));
 
 /** What core holds: each read answers the pendings as they are now. */
 let core: ChatPendings;

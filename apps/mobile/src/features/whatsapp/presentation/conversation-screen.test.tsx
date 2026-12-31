@@ -36,7 +36,9 @@ const drafts = {
 };
 const connected = { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 };
 let mockStatus: Record<string, unknown> = connected;
-const runtime = { get drafts() { return drafts; }, supportsSending: () => mockSupported, sendText: (...args: unknown[]) => mockSendText(...args), retryMessage: (...args: unknown[]) => mockRetry(...args), sendOrderLink: (...args: unknown[]) => mockSendLink(...args), loadOrderForReview: (...args: unknown[]) => mockLoadReview(...args), reception: { connect: () => mockConnect() }, loadChatOrders: (...args: unknown[]) => mockLoadOrders(...args), refreshContactNames: (...args: unknown[]) => mockRefreshNames(...args), questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { findMessage: (...args: unknown[]) => mockFindMessage(...args), listUnsentLinks: (...args: unknown[]) => mockUnsentLinks(...args), listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
+let mockConnection: unknown = { status: "off" };
+const mockReloadConnection = jest.fn(async () => undefined);
+const mockRuntime = { links: { numberOfAccount: async (account: string) => ({ success: true, data: account === "1@lid" ? "+51987654321" : null }) }, get drafts() { return drafts; }, supportsSending: () => mockSupported, sendText: (...args: unknown[]) => mockSendText(...args), retryMessage: (...args: unknown[]) => mockRetry(...args), sendOrderLink: (...args: unknown[]) => mockSendLink(...args), loadOrderForReview: (...args: unknown[]) => mockLoadReview(...args), reception: { connect: () => mockConnect() }, loadChatOrders: (...args: unknown[]) => mockLoadOrders(...args), refreshContactNames: (...args: unknown[]) => mockRefreshNames(...args), questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { findMessage: (...args: unknown[]) => mockFindMessage(...args), listUnsentLinks: (...args: unknown[]) => mockUnsentLinks(...args), listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
 let mockFocused = true;
 let mockCompany = "c1";
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mockPush, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
@@ -57,9 +59,9 @@ jest.mock("@mobile/features/orders/ui-composition", () => {
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: mockCompany } } }) }));
-jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime, status: mockStatus, refresh: jest.fn(), messagesVersion: mockVersion }) }));
+jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: mockStatus, refresh: jest.fn(), messagesVersion: mockVersion, connection: mockConnection, reloadConnection: mockReloadConnection }) }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockCompany = "c1"; mockParams = { chatId: "123456@lid" }; mockSupported = true; mockStatus = connected; mockDraftTexts.clear(); mockUnsentLinks.mockResolvedValue(ok([])); mockFindMessage.mockResolvedValue(ok({ send: { kind: "sending" } })); mockCanConfigure = true; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockCompany = "c1"; mockParams = { chatId: "123456@lid" }; mockSupported = true; mockStatus = connected; mockConnection = { status: "off" }; mockDraftTexts.clear(); mockUnsentLinks.mockResolvedValue(ok([])); mockFindMessage.mockResolvedValue(ok({ send: { kind: "sending" } })); mockCanConfigure = true; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const text = (seq: number, sentAt: Date | null = new Date(1_700_000_000_000)) => ({
@@ -739,6 +741,25 @@ describe("answering", () => {
       fireEvent.press(screen.getByRole("button", { name: action }));
       expect(mockPush).toHaveBeenCalledWith("/whatsapp");
     }
+  });
+
+  test("the chat of the connected number blocks sending and keeps the draft", async () => {
+    mockConnection = { status: "ready", connection: { status: "connected", phoneNumber: "+51987654321" } };
+    mockDraftTexts.set("123456@lid", "Hola Carla");
+    const screen = await open([failed(1)]);
+    const notice = "Este número se conectó con Meta. Contesta desde WhatsApp Business.";
+    await waitFor(() => expect(screen.getByText(notice)).toBeTruthy());
+    expect(box(screen).props.value).toBe("Hola Carla");
+    for (const button of [sendButton(screen), screen.getByRole("button", { name: "Reintentar: mensaje 1" })]) {
+      expect(disabled(button)).toBe(true);
+      expect(button.props.accessibilityHint).toBe(notice);
+    }
+    expect(screen.queryByRole("button", { name: "Volver a vincular" })).toBeNull();
+    expect(mockReloadConnection).toHaveBeenCalled();
+    // After a cut the number can be linked by QR again, and the chat answers as before.
+    mockConnection = { status: "ready", connection: { status: "cut", phoneNumber: "+51987654321" } };
+    screen.rerender(<ConversationScreen />);
+    expect(screen.queryByText(notice)).toBeNull();
   });
 
   test("a disconnected or connecting chat can still send, and reconnects from the band", async () => {
