@@ -580,7 +580,7 @@ T1's tests check the reading up to the turn; the notice of AC 32 is checked by T
 ```text
 Wave 1:  T0
 Wave 2:  T1 · T2 · T3 · T4 · T5   (in parallel, after T0)
-Wave 3:  T6                       (after T1, T2 and T5)
+Wave 3:  T6 · T7                  (in parallel; T6 after T1, T2 and T5; T7 after T1 to T5)
 ```
 
 Seven tasks. Why not fewer: T0 frees five parallel tasks; T1 is the reader and the photo search; T3 is settings screens; T4 is the chat and the review; T2, T5 and T6 share a folder, but any two of them together pass the 1,500 lines with their tests, T2 and T5 advance in parallel, and T6 needs both finished. At most four agents run tests at once on this machine, so T5, which nobody else waits for but T6, starts when the first slot is free.
@@ -722,6 +722,22 @@ Shared files. `src/app.ts` and `apps/mobile/src/i18n.ts` are touched by T3 and T
 **Depends on:** T1, T2, T5.
 
 **Implementation notes:** `findLastSellerMessageTime` is a top-1 read over the existing `(companyId, chatId, sentAt, id)` index, which decides what a null `sentAt` means and excludes only the ids of recent replies; the AI, the search of mentioned products and the sender run outside any transaction; the minute job wakes and republishes with one statement per company, in bounded batches.
+
+### T7. Small fixes left by the reviews
+
+**Scope:** each item with a unit test that fails before the fix, except where it says otherwise.
+1. `check-draft`: an apostrophe counts as a word edge, so «I'm» counts as size M and a missing size passes.
+2. `draftText`: collapse spaces and line breaks.
+3. List pick in the reader facts: «el 2» can keep 2 units when the quotes are cut oddly.
+4. Web setting (`app/routes/automatic-replies.tsx`): the pause is copied once from the loader, so saving can revert a pause changed elsewhere. Use the typed value or, without one, the stored one, as mobile does.
+5. Mobile setting (`reply-settings-api.ts`): saving with an expired session blames the connection and does not go to sign in.
+6. `reply-texts.ts`: «Polo u Hoodie» must be «Polo o Hoodie».
+7. `plan-reply-problems.test.ts`, "a waiting unit of the same product...": assert that the size is asked and «Roja» is denied (test only).
+8. Reported by a review and not reproduced; reproduce each with a test first, fix it if real and say so if not: `run-reading.ts`, the `unread` fallback leaves out `said`; `reply-reads.ts`, one stored reply with invalid content makes the read fail for every chat in the request; `load-reading-context.ts`, a sent reply could appear twice in the reader context; `build-reply-reading.ts`, a lower price may be missed on an unresolved variant change; mobile `chat-labels.ts` and `conversation-row.tsx`, the preview may show a reply that was not sent as sent, or the time of an older message.
+**Out of scope:** everything T6 owns; new behavior; how the list tells that a reply was not sent (a question for the founder).
+**Acceptance criteria:** with the setting off, the reader request stays identical to today's.
+**Review:** own.
+**Depends on:** T1 to T5.
 
 ### Final verification
 
