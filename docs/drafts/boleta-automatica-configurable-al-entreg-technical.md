@@ -568,6 +568,8 @@ Shared files of two tasks of a wave, with additions only: `composition/event-han
 **Review:** own — money, concurrency, isolation, jobs.
 **Depends on:** T0.
 
+**Implementation notes:** every order creation updates the `Company` row (`allocateOrderNumber`) and holds it until its commit, so `FOR SHARE` on that row makes issuing and new orders of the business wait for each other. Step 3 of 5.2 reads the setting without a lock; the `FOR SHARE` check runs once more just before `takeNextNumber`, so the lock covers only the last statements.
+
 ### T2. Notices to the team
 
 **Scope:** 5.5; texts of the document's notices in es and pt; the target route; opening them in the app; the unsent ones in `republishDueReplies`.
@@ -647,6 +649,8 @@ Shared files of two tasks of a wave, with additions only: `composition/event-han
 **Files:** modifies `invoicing/application/note-verdict.ts`, `invoicing/domain/document-share.ts`, `messaging-connection/domain/outgoing-message.ts`, `messaging-connection/infrastructure/meta/send-message.ts`, `composition/{event-handlers,scheduled-jobs}.ts`; creates `invoicing/application/send-issued-document.ts` and its migration. Pattern: M4's `send-provider-message.ts`.
 **Review:** own — external integration, idempotency.
 **Depends on:** T3; **M4 in `main`**. If it is not there when T5 ends, T6 leaves this pull request and becomes its own.
+
+**Implementation notes:** the minute job looks for due sends, so `SaleDocumentShare.sendDueAt` needs two partial indexes where the send is due and not settled, the pair of `OrderDocumentRequest`: `(companyId, sendDueAt)` for one company and `(sendDueAt, companyId)` for the list of companies. Publish at most 50 per company in each run, oldest first.
 
 ### Final verification
 
