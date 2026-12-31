@@ -1,6 +1,6 @@
 # Automatic tax document on delivery, and dispatch and delivery read from the chat: technical design
 
-**Status:** design closed, pending implementation. Based on [boleta-automatica-configurable-al-entreg.md](boleta-automatica-configurable-al-entreg.md) («the product» below). Base: branch `boleta-automatica-configurable-al-entreg`, commit `6d74a1a24`, which comes from `main` (`8bcf03477`). «Modo ahorro» is the design in the branch `modo-ahorro-el-vendedor-conversa-y-yoyos`; its tasks are cited as M0 to M7.
+**Status:** design closed, pending implementation, 31/12/2026. The review gate approved it and answered the two questions ([section 17](#questions-decided-by-the-review-gate)); the founder confirms them in the final pull request. Based on [boleta-automatica-configurable-al-entreg.md](boleta-automatica-configurable-al-entreg.md) («the product» below). Base: branch `boleta-automatica-configurable-al-entreg`, commit `6d74a1a24`, which comes from `main` (`8bcf03477`). «Modo ahorro» is the design in the branch `modo-ahorro-el-vendedor-conversa-y-yoyos`; its tasks are cited as M0 to M7.
 
 ## 1. Technical goal
 
@@ -578,7 +578,7 @@ Wave 5   T7 dispatch from the voucher           (with the founder's photos)
 Wave 6   T8 automatic send of the PDF           (after M4; may leave this pull request)
 ```
 
-9 tasks, at most 2 at once. Estimated lines, with tests: T0 700, T1 1,500, T2 1,100, T3 800, T4 1,500, T5 1,300, T6 900, T7 1,300, T8 900. They are estimates, not measurements. If T1 or T4 grows well past its number, its implementer says so before going on.
+9 tasks, at most 2 at once. Estimated lines, with tests: T0 700, T1 1,500, T2 1,100, T3 800, T4 1,500, T5 1,300, T6 900, T7 1,300 (some 400 more if it builds the photo reading), T8 900. They are estimates, not measurements. If T1 or T4 grows well past its number, its implementer says so before going on.
 
 Not fewer:
 
