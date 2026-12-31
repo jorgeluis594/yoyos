@@ -113,3 +113,10 @@ test("storefront and private design texts exist in both languages and fill the m
   expect(i18n.t("storePreview.privateLabel", { origin: "Seus produtos" })).toBe("Design sob medida · Seus produtos");
   expect(catalog("catalogStorefront.newest")).toBe("Nuevo ingreso");
 });
+
+test("no product text mentions a QR in any language", () => {
+  for (const language of ["es", "pt"] as const) {
+    const { productEditor, variantDetail } = resources[language].translation;
+    expect(JSON.stringify({ productEditor, variantDetail })).not.toMatch(/\bQR\b/i);
+  }
+});

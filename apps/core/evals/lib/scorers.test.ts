@@ -111,21 +111,13 @@ test("unit prices are intact only for catalog variants at their catalog price", 
 
 describe("scoreImage", () => {
   test("a photo is identified when it yields exactly the expected product", () => {
-    expect(scoreImage({ kind: "found", products: ["polo-basico"], colors: [null] }, [{ kind: "found", product: "polo-basico" }]).passed).toBe(true);
-    expect(scoreImage({ kind: "found", products: ["polo-premium"], colors: [null] }, [{ kind: "found", product: "polo-basico" }]).passed).toBe(false);
-  });
-
-  test("a QR label must also yield the variant of its color", () => {
-    const label = [{ kind: "found" as const, product: "polo-basico", color: "Negro" }];
-
-    expect(scoreImage({ kind: "found", products: ["polo-basico"], colors: ["Negro"] }, label)).toMatchObject({ passed: true, fields: { identification: true, color: true } });
-    expect(scoreImage({ kind: "found", products: ["polo-basico"], colors: ["Blanco"] }, label)).toMatchObject({ passed: false, fields: { identification: true, color: false } });
-    expect(scoreImage({ kind: "not_found", reason: "low_confidence" }, label).fields).toEqual({ identification: false, color: false });
+    expect(scoreImage({ kind: "found", products: ["polo-basico"] }, [{ kind: "found", product: "polo-basico" }]).passed).toBe(true);
+    expect(scoreImage({ kind: "found", products: ["polo-premium"] }, [{ kind: "found", product: "polo-basico" }]).passed).toBe(false);
   });
 
   test("a hard negative passes as not found and fails when matched", () => {
     expect(scoreImage({ kind: "not_found", reason: "low_confidence" }, [{ kind: "not_found" }]).passed).toBe(true);
-    expect(scoreImage({ kind: "found", products: ["polo-basico"], colors: [null] }, [{ kind: "not_found" }]).passed).toBe(false);
+    expect(scoreImage({ kind: "found", products: ["polo-basico"] }, [{ kind: "not_found" }]).passed).toBe(false);
   });
 });
 

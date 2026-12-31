@@ -111,7 +111,7 @@ export type ReadingTrace = Readonly<{
 
 export type ApplyChatMessageOutcome =
   | Readonly<{ kind: "applied"; orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; noticeDue: boolean; pendingsBefore: number; pendingsAfter: number; repricedLines: number; trace: ReadingTrace;
-    /** What a screenshot reading decided, for the case storage after commit; null for text, QR and photos with no screenshot reading. */ photoCase: PhotoCase | null;
+    /** What a screenshot reading decided, for the case storage after commit; null for text and for photos with no screenshot reading. */ photoCase: PhotoCase | null;
     replyTurn: boolean; replyDue: boolean }>
   | Readonly<{ kind: "already_processed"; noticeDue: boolean; replyDue: boolean }>
   | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>;
@@ -544,16 +544,11 @@ const nonEmpty = (actions: readonly ResolvedChatAction[], fallback: ResolvedChat
 
 type IdentifiedProduct = ShownProduct;
 
-/** The products a photo shows, or why it shows none. A product shown by several QR labels counts once, with its first label. */
+/** The product a photo shows, or why it shows none. */
 function productsOf(identified: ImageIdentification): readonly IdentifiedProduct[] | "not_product" | "not_found" {
   if (identified.kind === "not_product") return "not_product";
   if (identified.kind === "not_found" || identified.kind === "between") return "not_found";
-  if (identified.method === "visual") {
-    return [{ productId: identified.productId, preselectedVariantId: null, identification: { method: "visual", productId: identified.productId, confidence: identified.confidence } }];
-  }
-  const labels = identified.items.map((item): IdentifiedProduct => ({ productId: item.productId, preselectedVariantId: item.variantId,
-    identification: { method: "qr", productId: item.productId, confidence: null } }));
-  return labels.filter((label, index) => labels.findIndex(({ productId }) => productId === label.productId) === index);
+  return [{ productId: identified.productId, preselectedVariantId: null, identification: { method: "visual", productId: identified.productId, confidence: identified.confidence } }];
 }
 
 /** The tokens and dollars of the cascade's model calls; cost stays null when no call reported one. */
@@ -570,7 +565,7 @@ function photoTrace(identified: ImageIdentification, products: readonly Identifi
   const method = identified.kind === "found" ? identified.method : identified.kind === "between" ? "visual" : "none";
   const only = Array.isArray(products) && products.length === 1 ? products[0]! : null;
   const result = identified.kind === "between" ? "several" : products === "not_found" ? "not_found" : products === "not_product" ? "not_product" : Array.isArray(products) && products.length > 1 ? "several" : "matched";
-  return { method: method === "qr" || method === "visual" ? method : "none", result, productId: only?.productId ?? null,
+  return { method, result, productId: only?.productId ?? null,
     confidence: only?.identification.confidence ?? null, ...photoCost(identified), durationMs };
 }
 
@@ -725,7 +720,7 @@ const withSilentTextMisses = (plan: Plan): Plan => ({ ...plan, decide: (locked) 
     ? { ...action, outcome: { ...action.outcome, silent: true } } : action) as [ResolvedChatAction, ...ResolvedChatAction[]], decided };
 } });
 
-/** A product photo with no readable caption: the shown products are added with their QR values and no model is called; an unreadable caption marks the add «Con duda». */
+/** A product photo with no readable caption: the shown products are added with no model call; an unreadable caption marks the add «Con duda». */
 async function fixedPhoto(message: ChatSourceMessage, shown: readonly IdentifiedProduct[], captionDoubt: boolean, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal,
   startedAt: Date, photo: TracePhoto): Promise<Result<Staged, RunFailure>> {
   // Only a product photo with no caption reaches the fixed answer, so no text is searched.

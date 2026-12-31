@@ -75,22 +75,22 @@ export type ReaderAnswer =
 export const maxReaderActions = 10;
 
 /**
- * What a product photo asks without reading: each shown product with its QR attributes. The quantity is left unstated:
+ * What a product photo asks without reading: each shown product with the attributes of the variant the photo shows. The quantity is left unstated:
  * it is ×1 only when the add or draft is new, and an existing pending of that product keeps its own quantity.
  */
 export function fixedShownAnswer(context: ChatReadingContext): ReaderAnswer {
   const [first, ...rest] = context.products.filter((product) => product.shown).map((product): ReaderAction => ({
-    kind: "add", product: { kind: "ref", ref: product.ref }, attributes: qrChoices(product), quantity: null, price: null }));
+    kind: "add", product: { kind: "ref", ref: product.ref }, attributes: shownVariantChoices(product), quantity: null, price: null }));
   return first ? { kind: "actions", actions: [first, ...rest], moreActions: false } : { kind: "no_intent" };
 }
 
-const qrChoices = (product: ReadingProduct): readonly AttributeChoice[] => {
+const shownVariantChoices = (product: ReadingProduct): readonly AttributeChoice[] => {
   const variant = product.shownVariantId ? product.variants.find((candidate) => candidate.variantId === product.shownVariantId) : undefined;
   return Object.entries(variant?.variantAttributes ?? {}).map(([name, value]) => ({ name, value }));
 };
 
-/** The QR label's values first, so what the message names replaces them. */
-const choicesFor = (product: ReadingProduct, attributes: readonly AttributeChoice[]): readonly AttributeChoice[] => [...qrChoices(product), ...attributes];
+/** The shown variant's values first, so what the message names replaces them. */
+const choicesFor = (product: ReadingProduct, attributes: readonly AttributeChoice[]): readonly AttributeChoice[] => [...shownVariantChoices(product), ...attributes];
 
 type World = Readonly<{
   context: ChatReadingContext;

@@ -24,9 +24,3 @@ test("logs a failed insert and answers its error without throwing", async () => 
   expect(error).toHaveBeenCalledWith(expect.objectContaining({ event: "screenshot_case_save_failed", errorCode: "PERSISTENCE_UNAVAILABLE", messageId: "m" }), expect.any(String));
   error.mockRestore();
 });
-
-test("sends no insert for a result that is no screenshot case", async () => {
-  const insert = vi.fn(async () => ok(null));
-  await saveScreenshotCase({ ...input, identification: { kind: "found", method: "qr", items: [], unknownCodes: [] } }, { taxonomyVersion: () => "v", retentionDays: 90, insertScreenshotCase: insert });
-  expect(insert).not.toHaveBeenCalled();
-});

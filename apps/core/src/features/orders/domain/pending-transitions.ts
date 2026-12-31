@@ -24,7 +24,7 @@ export type VariantResolution =
   | Readonly<{ kind: "not_offered"; known: KnownValues }>;
 
 /**
- * Filters the sellable variants by the values. `base` (a pending's values, a QR label) is leniently kept; the `choices` are the message's words
+ * Filters the sellable variants by the values. `base` (a pending's values, the variant a photo shows) is leniently kept; the `choices` are the message's words
  * and any that the catalog does not offer make the whole resolution `not_offered`. Later values replace earlier ones of the same attribute.
  */
 export function resolveVariant(product: ProductForReading, base: KnownValues, choices: readonly AttributeChoice[]): VariantResolution {

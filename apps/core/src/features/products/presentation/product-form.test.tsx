@@ -95,7 +95,7 @@ test("removing a value of a saved product marks it with its variants and Deshace
   mount({ draft: draftFromProduct(product(false)) });
   click(button("Editar Color"));
   click(button("Quitar «Azul»"));
-  expect(container.textContent).toContain("Azul se eliminará al guardar con 1 variante y su QR");
+  expect(container.textContent).toContain("Azul se eliminará al guardar con 1 variante");
   expect(container.textContent).toContain("Se eliminará");
   expect(container.textContent).toContain("Todas las variantes · 1");
   click(button("Deshacer", container));

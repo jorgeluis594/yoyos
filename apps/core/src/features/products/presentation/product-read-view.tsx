@@ -93,6 +93,6 @@ export function ProductReadView({ product, categories, catalog, noStock, warehou
         </Card></li>;
       })}
     </ul>
-    {printing && <VariantLabel ref={label} productName={product.name} combination={variantLabel(product, printing)} sku={printing.sku} qrCode={printing.qrCode} />}
+    {printing && <VariantLabel ref={label} productName={product.name} combination={variantLabel(product, printing)} sku={printing.sku} />}
   </PageContainer>;
 }

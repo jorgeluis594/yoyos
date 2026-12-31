@@ -1,13 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { identifyProductsInImage, type IdentifyInput, type IdentifyProductsDependencies, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
-import type { CatalogItem, EmbeddingModel, EmbeddingVector, ImageBytes, MatchConfidence, VariantQrCode, VisualCandidate } from "@core/src/features/products/domain/image-identification";
+import type { EmbeddingModel, EmbeddingVector, ImageBytes, MatchConfidence, VisualCandidate } from "@core/src/features/products/domain/image-identification";
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
 import type { ProductLocation, ScreenshotChoice } from "@core/src/features/products/domain/screenshot-reading";
 import type { MentionCandidates } from "@core/src/features/products/application/find-mention-candidates";
 import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
-import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import { emptyPhotoSearch } from "@core/src/features/products/domain/photo-search";
 import { log } from "@core/src/shared/infrastructure/logger";
 
@@ -16,7 +16,6 @@ const image = { bytes: new Uint8Array([1]), contentType: "image/jpeg" };
 const cropBytes = { bytes: new Uint8Array([2]), contentType: "image/jpeg" };
 const brightBytes = { bytes: new Uint8Array([3]), contentType: "image/jpeg" };
 const [productP, productQ, productR, productS] = [1, 2, 3, 4].map((n) => id(n) as ProductId);
-const item = (n: number): CatalogItem => ({ variantId: id(100 + n) as VariantId, productName: `Variant ${n}`, variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" } });
 const candidate = (productId: ProductId, n: number): VisualCandidate => ({ productId, imageId: id(10 + n) as ImageId, position: 0, distance: n / 10 });
 const call = (step: ModelCallSummary["step"], inputTokens: number): ModelCallSummary => ({ step, model: "gpt-6-luna", usage: { inputTokens, outputTokens: 1 }, costUsd: 0.001, durationMs: 5, attempts: 1 });
 const located: ProductLocation = { kind: "located", box: { x: 0.1, y: 0.1, width: 0.5, height: 0.5 }, tags: ["tag-red" as TaxonomyId] };
@@ -26,7 +25,7 @@ const mentions = (...reasons: { productId: ProductId; nameScore: number | null }
   mentions: [{ productIds: reasons.map(({ productId }) => productId), unavailableProductIds: [], matchCount: reasons.length, tagMatchCount: 0, wordsSearched: 1,
     reasons: reasons.map((reason) => ({ ...reason, tagIds: ["tag-red" as TaxonomyId] })) }] });
 
-type Options = Readonly<{ decoded?: readonly string[]; qrError?: "UNREADABLE_IMAGE" | "QR_READER_UNAVAILABLE"; qrVariants?: (CatalogItem & { productId: ProductId; qrCode: VariantQrCode })[];
+type Options = Readonly<{ decoded?: readonly string[]; qrError?: "UNREADABLE_IMAGE" | "QR_READER_UNAVAILABLE";
   visual?: Partial<VisualSearch> | null; input?: Partial<IdentifyInput> }>;
 
 function harness(options: Options = {}) {
@@ -54,45 +53,46 @@ function harness(options: Options = {}) {
   };
   const deps: IdentifyProductsDependencies = {
     readQrCodes: async () => called("readQrCodes", options.qrError ? err({ code: options.qrError, message: "x" }) : ok(options.decoded ?? [])),
-    findVariantsByCodes: async (codes) => called("findVariantsByCodes", ok((options.qrVariants ?? []).filter((variant) => codes.includes(variant.qrCode)))),
     visual: options.visual === null ? null : visual,
   };
   const input: IdentifyInput = { image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary, recentMessages: [], ...options.input };
   return { calls, asked, called, run: (signal?: AbortSignal) => identifyProductsInImage(input, deps, signal) };
 }
 
-const qrVariant = (n: number) => ({ ...item(n), productId: id(300 + n) as ProductId, qrCode: id(200 + n) as VariantQrCode });
-
 describe("identifyProductsInImage", () => {
-  test("returns the QR variants without calling visual search", async () => {
-    const h = harness({ decoded: [id(201), id(299)], qrVariants: [qrVariant(1)] });
-    expect(await h.run()).toEqual(ok({ kind: "found", method: "qr", items: [qrVariant(1)], unknownCodes: [id(299)], search: expect.objectContaining({ result: "found", seen: null, askedValues: [] }) }));
-    expect(h.calls).toEqual(["readQrCodes", "findVariantsByCodes"]);
+  test("a photo whose only QR is a payment is not a product and calls no model", async () => {
+    const h = harness({ decoded: ["https://pay.example/yape"] });
+    expect(await h.run()).toEqual(ok({ kind: "not_product", search: emptyPhotoSearch("not_product") }));
+    expect(h.calls).toEqual(["readQrCodes"]);
   });
 
-  test("a product QR still resolves without any locator or chooser call", async () => {
-    const h = harness({ decoded: [id(201)], qrVariants: [qrVariant(1)] });
-    await h.run();
-    expect(h.calls).not.toContain("locateProduct");
-    expect(h.calls).not.toContain("chooseProduct");
+  test("a photo ruled out by its QR gives no payment answer, even when it is asked for", async () => {
+    const h = harness({ decoded: ["https://pay.example/yape"], input: { asksPayment: true } });
+    const result = await h.run();
+    expect(result.success && result.data).not.toHaveProperty("paymentScreenshot");
+    expect(h.calls).toEqual(["readQrCodes"]);
   });
 
-  test("stops with unknown_qr_codes when product codes match no sellable variant", async () => {
-    const h = harness({ decoded: [id(299)] });
-    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "unknown_qr_codes", search: emptyPhotoSearch("not_found") }));
-    expect(h.calls).not.toContain("locateProduct");
+  test("a photo of an old product label is identified by its look, without looking up its code", async () => {
+    const h = harness({ decoded: [id(201), "https://pay.example/yape"] });
+    expect(await h.run()).toMatchObject({ success: true, data: { kind: "found", method: "visual", productId: productP } });
+    expect(h.calls).toContain("locateProduct");
+    expect(h.calls).toContain("chooseProduct");
   });
 
-  test("stops with unreadable_image without calling visual search", async () => {
+  test("an old label in a store without visual search is not found", async () => {
+    const h = harness({ decoded: [id(201)], visual: null });
+    expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "visual_search_disabled", search: emptyPhotoSearch("not_found") }));
+  });
+
+  test("an unreadable image stops without calling visual search", async () => {
     const h = harness({ qrError: "UNREADABLE_IMAGE" });
     expect(await h.run()).toEqual(ok({ kind: "not_found", reason: "unreadable_image", search: emptyPhotoSearch("not_found") }));
     expect(h.calls).toEqual(["readQrCodes"]);
   });
 
-  test("returns not product without calling visual search when the image only has non-product QR codes", async () => {
-    const h = harness({ decoded: ["https://pay.example/yape"] });
-    expect(await h.run()).toEqual(ok({ kind: "not_product", search: emptyPhotoSearch("not_product") }));
-    expect(h.calls).toEqual(["readQrCodes"]);
+  test("a retryable QR reader failure is still an error", async () => {
+    expect(await harness({ qrError: "QR_READER_UNAVAILABLE" }).run()).toMatchObject({ success: false, error: { code: "QR_READER_UNAVAILABLE" } });
   });
 
   test("returns visual_search_disabled when visual search is not configured", async () => {
@@ -259,12 +259,6 @@ describe("identifyProductsInImage", () => {
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_product", search: { result: "not_product", seen: "Comprobante de una transferencia", otherMatter: true, products: [] } } });
   });
 
-  test("a photo with a QR code has no description and calls no model", async () => {
-    const h = harness({ decoded: [id(201)], qrVariants: [qrVariant(1)] });
-    expect(await h.run()).toMatchObject({ success: true, data: { search: { seen: null, askedValues: [], products: [{ productId: id(301), role: "shown", confidence: null }] } } });
-    expect(h.calls).toEqual(["readQrCodes", "findVariantsByCodes"]);
-  });
-
   test("an unusable locator answer leaves a search without description", async () => {
     vi.spyOn(log, "warn").mockImplementation(() => undefined);
     const h = harness({ visual: { locateProduct: async () => err({ code: "INVALID_LOCATOR_RESPONSE", call: null, message: "x" }) } });
@@ -324,9 +318,9 @@ describe("identifyProductsInImage", () => {
       vi.restoreAllMocks();
     });
 
-    test("logs no visual match completion on the QR path, before the locate call or on a locator outage", async () => {
+    test("logs no visual match completion on a ruled-out photo, before the locate call or on a locator outage", async () => {
       const info = logged();
-      await harness({ decoded: [id(201)], qrVariants: [qrVariant(1)] }).run();
+      await harness({ decoded: ["https://pay.example/yape"] }).run();
       await harness({ visual: { hasIndexedProducts: async () => ok(false) } }).run();
       await harness({ visual: null }).run();
       await harness({ visual: { locateProduct: async () => err({ code: "PRODUCT_LOCATOR_UNAVAILABLE", call: null, message: "x" }) } }).run();
@@ -348,6 +342,5 @@ describe("identifyProductsInImage", () => {
       [{ hasIndexedProducts: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "x" }) }, "PERSISTENCE_UNAVAILABLE"],
     ];
     for (const [visual, code] of failures) expect(await harness({ visual }).run()).toMatchObject({ success: false, error: { code } });
-    expect(await harness({ qrError: "QR_READER_UNAVAILABLE" }).run()).toMatchObject({ success: false, error: { code: "QR_READER_UNAVAILABLE" } });
   });
 });
