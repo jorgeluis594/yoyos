@@ -895,7 +895,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const pricing = await readPricing(changeTargetsOf(actions), deps);
   if (!pricing.success) return pricing;
   const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
-    { number: number.data, companyId: message.companyId, branchId: branchId.data, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data });
+    { number: number.data, companyId: message.companyId, branchId: branchId.data, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data, { photoMessage: Boolean(message.imageId), replaceable: replaceable.data }, life.held);
   if (!actionsApplied.success) return actionsApplied;
   const written = await writeChatOrder(target.data, actionsApplied.data, pricing.data, deps);
   if (!written.success) return written;

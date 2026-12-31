@@ -143,7 +143,7 @@ export function paymentStandingOf(order: OrderAggregate): Result<PaymentStanding
 
 **Intervals.** Under `dispatch` there is one interval from `createdAt` to the first of `cancelledAt`, `shippedAt` and `deliveredAt`; payments, confirmation and stock do not cut it. The document lock has no stored time and reverts, so it never enters the intervals: it acts through the target.
 
-**Held pendings.** `PendingLifeFacts` gains `closing` and `documentClosedOrderIds: ReadonlySet<OrderId>`: the chat's orders that only their document closes. `PendingLife` gains `held`: attached pendings of those orders. Held pendings are not shown, answered or offered to the reader, and every save of the set keeps them. They end with `order_closed` when their order is sent, delivered or cancelled. The fact is read only under `dispatch` and when a pending belongs to an order that is not the open target.
+**Held pendings.** `PendingLifeFacts` gains `closing` and `documentClosedOrderIds: ReadonlySet<OrderId>`: the chat's orders that only their document closes. `PendingLife` gains `held`: attached pendings of those orders. Held pendings are not shown, answered or offered to the reader, and every save of the set keeps them. They end with `order_closed` when their order is sent, delivered or cancelled. When the buyer already has a newer order, the held pending of a reopened one ends as `order_closed` too, like the pendings of any order that is not the most recent. The fact is read only under `dispatch` and when a pending belongs to an order that is not the open target.
 
 Held pendings share the limit of `maxChatPendings` (10) with the live ones, and none disappears without a record:
 

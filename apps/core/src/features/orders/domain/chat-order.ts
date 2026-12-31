@@ -158,7 +158,9 @@ export function changeTargetsOf(actions: readonly ResolvedChatAction[]): readonl
 }
 
 export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings, actions: readonly ResolvedChatAction[], ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed,
-  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map(), unrecognized: UnrecognizedRules = noUnrecognizedRules): Result<AppliedChatActions, OrderDomainError> {
+  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map(), unrecognized: UnrecognizedRules = noUnrecognizedRules,
+  /** The pendings a tax document holds: the message cannot touch them, but they are still waited for. */
+  held: readonly ChatPending[] = []): Result<AppliedChatActions, OrderDomainError> {
   if (actions.length === 0) return err({ code: "INVALID_ORDER", message: "A message needs at least one action" });
   const state: State = { original: target, additionsOnly: target.kind === "open" && acceptsOnlyAdditions(target.order), target, createdOrder: null, productIds: new Map(target.kind === "open" ? target.productIds : []), outcomes: [], pendings,
     pendingsBefore: recognizedPendings(pendings.pendings).length, readyRequested: false, newRequest: false, pendingResolved: false, captionDoubts: [], pricing,
@@ -167,7 +169,7 @@ export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings
     const step = applyAction(state, action, ids, now, limits, seed);
     if (!step.success) return step;
   }
-  finishPendings(state, now);
+  finishPendings(state, now, recognizedPendings(held).length > 0);
   const [first, ...rest] = state.outcomes;
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
   const next: ChatOrderTarget = state.target.kind === "open" ? { ...state.target, productIds: state.productIds } : state.target;
@@ -390,7 +392,7 @@ function setPhotoItem(state: State, action: Extract<ResolvedChatAction, { kind: 
 const openOrderId = (state: State): OrderId | null => (state.target.kind === "open" ? state.target.order.id : null);
 
 /** After every action: pendings join the open order, the seller learns what a doubted photo caption did, and the remembered «listo» is evaluated. */
-function finishPendings(state: State, now: Date): void {
+function finishPendings(state: State, now: Date, hasHeld: boolean): void {
   if (state.target.kind === "open") {
     state.pendings = attachOrderless(state.pendings, state.target.order.id, now);
     if (state.answered && !state.answered.order) state.answered = { ...state.answered, order: { orderId: state.target.order.id, attachedAt: now } };
@@ -405,8 +407,9 @@ function finishPendings(state: State, now: Date): void {
     else { state.outcomes.push(state.target.kind === "open" ? { kind: "ready", orderId: state.target.order.id } : { kind: "no_intent" }); remembered = false; }
   } else if (remembered && state.pendingsBefore > 0 && left.length === 0 && state.pendingResolved) {
     if (state.target.kind === "open") state.outcomes.push({ kind: "ready", orderId: state.target.order.id });
+    remembered = false;
   }
-  state.pendings = { ...state.pendings, readyRemembered: left.length > 0 && remembered };
+  state.pendings = { ...state.pendings, readyRemembered: (left.length > 0 || hasHeld) && remembered };
 }
 
 /** A payment request goes to the order open after the message, else to the closed one it found, and carries what the chat still waits for. */

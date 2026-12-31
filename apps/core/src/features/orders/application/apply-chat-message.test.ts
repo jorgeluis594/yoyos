@@ -1358,3 +1358,12 @@ describe("applyChatMessage: an order that only takes additions", () => {
     expect(h.store.pendings.pendings.map((pending) => pending.id)).not.toContain(held[0]!.id);
   });
 });
+
+test("a remembered «listo» stays while only held pendings remain", async () => {
+  const heldOrder = id(90) as OrderId;
+  const held = pointOf({ order: { orderId: heldOrder, attachedAt: hourBefore }, doubt: null });
+  const h = harness({ message: textMessage("hola, buenas tardes"), pendings: { pendings: [held], readyRemembered: true },
+    overrides: { findOrderClosing: async () => ok("dispatch" as const), findDocumentClosedOrderIds: async () => ok(new Set([heldOrder])) } });
+  await succeeded(h.run());
+  expect(h.store.pendings).toMatchObject({ readyRemembered: true, pendings: [{ id: held.id }] });
+});

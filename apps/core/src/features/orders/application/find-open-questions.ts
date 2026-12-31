@@ -29,8 +29,8 @@ export type FindOpenQuestionsDependencies = Readonly<{
   findOutcomes: (messageIds: readonly ChatMessageId[]) => Promise<Result<readonly StoredOutcome[], Failure>>;
   /** The chat of each message, by primary key. */
   findMessageChats: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatId>, Failure>>;
-  /** The pendings' ids and `lastRequestAt` of each chat that has a row. */
   findOrderClosing: () => Promise<Result<OrderClosing, Failure>>;
+  /** The pendings' ids and `lastRequestAt` of each chat that has a row. */
   findChatQuestionStates: (chatIds: readonly ChatId[], closing: OrderClosing) => Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>>;
   findOrderQuestionFacts: (orderIds: readonly OrderId[], closing: OrderClosing) => Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>>;
   /** The messages among these that left an unrecognized product still to be resolved. */

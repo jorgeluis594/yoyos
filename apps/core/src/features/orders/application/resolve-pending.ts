@@ -116,7 +116,7 @@ async function decline(choice: Choice, deps: ResolvePendingDependencies): Promis
   const { locked, message, pending, input } = choice;
   const step = declinePending({ ...locked.stored, pendings: locked.life.alive }, pending.id);
   // The remembered «listo» ends without outcome or notice with the last recognized pending; the resolution keeps its previous value for the undo.
-  const readyRemembered = step.set.readyRemembered && recognizedPendings(step.set.pendings).length > 0;
+  const readyRemembered = step.set.readyRemembered && recognizedPendings([...step.set.pendings, ...locked.life.held]).length > 0;
   const saved = await deps.saveChatPendings(message.chatId, { pendings: keepHeld(step.set.pendings, locked.life.held).pendings, readyRemembered }, locked.memory);
   if (!saved.success) return saved;
   const orderId = openOrderOf(locked.target)?.id ?? null;
@@ -150,7 +150,7 @@ async function add(choice: Choice, chosen: Extract<ResolvePendingInput["choice"]
 
   const seed = await newOrderSeed(choice, action, set, deps);
   if (!seed.success) return seed;
-  const applied = applyChatActions(locked.target, set, [action], { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, locked.now, limits, seed.data.seed);
+  const applied = applyChatActions(locked.target, set, [action], { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, locked.now, limits, seed.data.seed, undefined, undefined, locked.life.held);
   if (!applied.success) return applied;
   if (applied.data.outcomes.some((outcome) => outcome.kind === "quantity_above_limit")) return err({ code: "QUANTITY_ABOVE_LIMIT", message: "The line would hold too many units" });
   const written = await writeChatOrder(locked.target, applied.data, new Map(), deps);

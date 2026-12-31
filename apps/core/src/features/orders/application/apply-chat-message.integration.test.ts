@@ -16,7 +16,7 @@ import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
 import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
-import { findOpenChatOrderCandidate, allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges, saveDelivery } from "@core/src/features/orders/infrastructure/order-repository";
+import { setTaxSubmissionLock, findOpenChatOrderCandidate, allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges, saveDelivery } from "@core/src/features/orders/infrastructure/order-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { deleteUnrecognizedPendings, findAnsweredUnrecognizedForUpdate, markUnrecognizedAnswered } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
@@ -1558,34 +1558,44 @@ test("two sellers resolving the same pending leave one product", async () => {
   } finally { await f.cleanup(); }
 });
 
-/** Holds the order's row lock while the writers queue behind it in the given order: the first holds the contact lock, so the second waits for that one. */
-async function queuedBehindOrderLock<First, Second>(f: Fixture, orderId: string, first: () => Promise<First>, second: () => Promise<Second>): Promise<[First, Second]> {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => { release = resolve; });
-  let locked!: () => void;
-  const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+/** Holds the order's row lock in a transaction of its own until released; `beforeCommit` writes in it, so whoever waits reads that once the lock is free. */
+async function holdOrderLock(f: Fixture, orderId: string) {
+  let release!: (beforeCommit?: () => Promise<unknown>) => void;
+  const released = new Promise<(() => Promise<unknown>) | undefined>((resolve) => { release = resolve; });
+  let locked!: (pid: number) => void;
+  const hasLock = new Promise<number>((resolve) => { locked = resolve; });
   const holder = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
     await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId}::uuid`, () => ok(null));
-    locked();
-    await released;
+    const [own] = await prisma.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+    locked(own!.pid);
+    const beforeCommit = await released;
+    await beforeCommit?.();
     return ok(null);
   }));
-  await hasLock;
+  const pid = await hasLock;
+  /** Waits until `count` backends are blocked by this holder, directly or behind one that is. */
   const waiters = async (count: number) => {
     for (let attempt = 0; attempt < 200; attempt++) {
-      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%FOR UPDATE%'`);
+      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`WITH RECURSIVE blocked(pid) AS (
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+          UNION SELECT activity.pid FROM pg_stat_activity activity JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid)))
+        SELECT count(*)::int AS n FROM blocked`);
       if (waiting!.n >= count) return;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error(`Fewer than ${count} writers waited for a row lock`);
+    throw new Error(`Fewer than ${count} writers waited for the held lock`);
   };
+  return { waiters, async release(beforeCommit?: () => Promise<unknown>) { release(beforeCommit); await holder; } };
+}
+
+/** Holds the order row while the two writes start, so the first one is queued before the second and both re-check under the lock. */
+async function queuedBehindOrderLock<First, Second>(f: Fixture, orderId: string, first: () => Promise<First>, second: () => Promise<Second>): Promise<[First, Second]> {
+  const lock = await holdOrderLock(f, orderId);
   const one = first();
-  await waiters(1);
+  await lock.waiters(1);
   const two = second();
-  await waiters(2);
-  release();
-  await holder;
+  await lock.waiters(2);
+  await lock.release();
   return [await one, await two];
 }
 
@@ -2634,6 +2644,11 @@ test("the SQL rule and the domain rule agree for every order state and both clos
   await agree("reported payment");
   await voidPayment(f, reported, at.toISOString());
   await agree("voided payment");
+  const rejected = randomUUID();
+  await inTenant(f, () => prisma.payment.create({ data: { id: rejected, orderId: order!.id, status: "rejected", amount: null, currency: "PEN", method: null,
+    data: { report: { receiptImageId: randomUUID(), reportedAt: at.toISOString() }, rejectedAt: at.toISOString(), rejectedBy: f.sellerId, reason: "unreadable" } } }));
+  await agree("rejected payment");
+  await inTenant(f, () => prisma.payment.delete({ where: { id: rejected } }));
   await addPayment(f, order!.id, "confirmed", at.toISOString());
   await agree("confirmed payment");
   await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { ...plain, ...deducted, deliveryStatus: "delivered", shippedAt: at, deliveredAt: at, completedAt: at } as never }));
@@ -2683,6 +2698,7 @@ test("an added product without stock leaves the order waiting and the rest deduc
   expect(order.items).toHaveLength(2);
   expect(order.items.map((item) => item.stockDeductedQuantity).sort()).toEqual([0, 1]);
   expect(await stockOf(f, shirt)).toBe(4);
+  expect(await inTenant(f, () => orders.ship(orderId as OrderId, access(f)))).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK" } });
 }));
 
 test("a paid order waiting for stock that grows deducts nothing until the difference is paid", () => withFixture(async (f) => {
@@ -2690,6 +2706,11 @@ test("a paid order waiting for stock that grows deducts nothing until the differ
   await addCapTo(f, catalog);
   expect((await orderOfDb(f, orderId)).stockDeducted).toBe(false);
   expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([0, 4]);
+  await inTenant(f, () => setTestStock(shirt, 5));
+  expect((await orderOfDb(f, orderId)).stockDeducted).toBe(false);
+  await pay(f, orderId, 25);
+  expect((await orderOfDb(f, orderId)).stockDeducted).toBe(true);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 3]);
 }));
 
 test("free delivery won by an addition after paying leaves the order paid with its excess", () => withFixture(async (f) => {
@@ -2754,14 +2775,19 @@ test("the same message applied twice adds and deducts once", () => withFixture(a
   expect(await stockOf(f, cap)).toBe(3);
 }));
 
-test("a message that waits for the dispatch creates a new order", () => withFixture(async (f) => {
+test("a message that waits for the dispatch creates a new order", () => withOrderTableGate("shared", () => withFixture(async (f) => {
   const { orderId, catalog } = await committedOrder(f);
   const messageId = await message(f, { text: "agrégame una gorra" });
   const over = { ...asReader(addProduct(catalog.gorra.productId)), ...mentionsOf(catalog.gorra.productId) };
-  await inTenant(f, async () => { const shipped = await orders.ship(orderId as OrderId, access(f)); if (!shipped.success) throw new Error(shipped.error.code); });
-  expect(await apply(f, messageId, over)).toMatchObject({ success: true, data: { createdOrder: true } });
+  // The message finds the order open, waits for its lock, and reads it sent once the holder commits.
+  const lock = await holdOrderLock(f, orderId);
+  const waiting = apply(f, messageId, over);
+  await lock.waiters(1);
+  await lock.release(() => prisma.order.update({ where: { id: orderId }, data: { deliveryStatus: "shipped", shippedAt: new Date() } }));
+  expect(await waiting).toMatchObject({ success: true, data: { createdOrder: true } });
+  expect((await orderOfDb(f, orderId)).items).toHaveLength(1);
   expect(await chatOrders(f)).toHaveLength(2);
-}));
+})));
 
 test("undoing the addition returns its unit and the order is paid again", () => withFixture(async (f) => {
   const { orderId, catalog, cap } = await committedOrder(f);
@@ -2795,4 +2821,21 @@ test("changing the closing rule applies to the next message of an earlier order"
   const all = await chatOrders(f);
   expect(all).toHaveLength(2);
   expect(all.find(({ id }) => id === orderId)!.items).toHaveLength(1);
+}));
+
+test("a product held by a boleta is asked again in the same order once the boleta is rejected", () => withFixture(async (f) => {
+  await setClosing(f, "dispatch");
+  const catalog = await seedCatalog(f);
+  await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+  const [order] = await chatOrders(f);
+  await showProduct(f, catalog.polo.productId);
+  const setLock = (lock: Parameters<typeof setTaxSubmissionLock>[2]) => inTenant(f, () => withinTransaction(() => setTaxSubmissionLock(order!.id as OrderId, f.companyId as CompanyId, lock)));
+  await setLock({ saleDocumentId: randomUUID() as never, status: "in_doubt" });
+  await say(f, "hola", noIntent);
+  expect(await pendingCount(f)).toBe(1);
+  await setLock(null);
+  await say(f, "en talla M negro", completeFirst({ Talla: "M", Color: "Negro" }));
+  expect(await chatOrders(f)).toHaveLength(1);
+  expect((await orderOfDb(f, order!.id)).items.map((item) => item.variantId).sort()).toEqual([f.variantIds[0]!, variantOf(catalog.polo, "M", "Negro")].sort());
+  expect(await pendingCount(f)).toBe(0);
 }));

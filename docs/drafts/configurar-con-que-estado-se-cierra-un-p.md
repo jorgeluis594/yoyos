@@ -121,7 +121,7 @@ What the seller sees before marking as sent is that same information, with no ne
 | Cancelled | Closes | Closes |
 
 - An order is closed while any row that closes it is true today; it is read from the order's current state and the current setting.
-- A rejected boleta or factura, and a nota de venta, close nothing. An order whose document ends up rejected is open again, and a product still unresolved in it is «Por resolver» again.
+- A rejected boleta or factura, and a nota de venta, close nothing. An order whose document ends up rejected is open again, and a product still unresolved in it is «Por resolver» again. As a consequence, when the buyer already has a newer order, that unresolved product ends instead, like the pendings of any order that is not the most recent.
 - Dispatched or delivered orders are always closed. Reason: the package left, and products of a sent order are locked in every edit.
 - Voiding a payment behaves as today under «Al confirmar o pagar» and has no effect on closing under «Al despachar».
 
@@ -276,6 +276,7 @@ The founder confirms them in the final pull request.
 | Is «Al entregar» offered as a third option? | No: only «Al confirmar o pagar» and «Al despachar». **It departs from the founder's example «al entregar».** | Product reviewer | It would act only when the package already left: a product would be charged and marked as delivered without having travelled. Stores that deliver without marking «enviado» have their orders open until the delivery. | Offering it: the lock on sent orders would open for messages, and a second dispatch would have to be defined |
 | Under «Al despachar», what happens with an order that already has a boleta or factura? | The document closes it and the product goes to a new order. The default option does not change. | Product reviewer | The order does not change silently and the new product can have its own document. | Adding it and notifying: the product would be left without a boleta |
 | Can the buyer remove or change products by message on an order already confirmed or paid? | No, only add; the rest goes to the seller as «Revisa el chat». | Product reviewer | Removing something paid means returning money, which is agreed in the chat. | Allowing everything: a misread message could lower a paid order |
+| When a rejected document reopens an order and the buyer already has a newer one, what happens with its unresolved product? | It ends, like the pendings of any order that is not the most recent. | Coordinator, during implementation | Items always go to the most recent open order, and that is today's rule for other orders. | Reviving it on an order that no longer receives messages |
 
 Routine decisions, accepted by the reviewer without objection:
 

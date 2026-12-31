@@ -39,9 +39,9 @@ export type LoadOrderReviewDependencies = Readonly<{
   findOrderChanges: (orderId: OrderId, options: Readonly<{ allRows: boolean }>) => Promise<Result<OrderChanges, LoadOrderReviewError>>;
   findChatPendings: (chatId: ChatId) => Promise<Result<ChatPendings, LoadOrderReviewError>>;
   findLatestChatOrder: (chatId: ChatId) => Promise<Result<OrderId | null, LoadOrderReviewError>>;
-  /** A missing or expired trace is `null`; it only removes the quotes. */
   findOrderClosing: () => Promise<Result<OrderClosing, LoadOrderReviewError>>;
   findDocumentClosedOrderIds: FindDocumentClosedOrderIds<LoadOrderReviewError>;
+  /** A missing or expired trace is `null`; it only removes the quotes. */
   findTraceQuotes: (messageId: ChatMessageId) => Promise<Result<readonly TraceQuote[] | null, LoadOrderReviewError>>;
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], LoadOrderReviewError>>;
   findProductNames: (ids: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, ProductNames>, LoadOrderReviewError>>;
