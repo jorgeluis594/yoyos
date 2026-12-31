@@ -4,7 +4,8 @@ import type { MessagePhotoDue } from "@core/src/features/chats/application/event
 import type { FetchPhoto } from "@core/src/features/chats/application/fetch-photo";
 import { bringMessagePhotoPolicy } from "@core/src/features/chats/application/message-photo-policy";
 import { giveUpPhoto, isPhotoPending, settlePhoto } from "@core/src/features/chats/infrastructure/message-photo-repository";
-import { releaseChatMessages } from "@core/src/features/chats/release-chat-messages";
+import { createReleaseChatMessages } from "@core/src/features/chats/chat-release";
+import type { ChatEventPublisher } from "@core/src/features/chats/infrastructure/mobile-message-dispatch";
 import type { EventHandler, EventHandlerContext } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { deleteCompanyImage, storeCompanyImage } from "@core/src/shared/images";
@@ -16,9 +17,9 @@ const photoFields = (payload: MessagePhotoDue, context: EventHandlerContext, sta
 
 const retryable = (error: BringPhotoError) => err({ code: error.code, message: error.message, retryable: true });
 
-function photoDependencies(fetchPhoto: FetchPhoto, context: EventHandlerContext, started: number): BringMessagePhotoDependencies {
+function photoDependencies(fetchPhoto: FetchPhoto, release: BringMessagePhotoDependencies["release"], context: EventHandlerContext, started: number): BringMessagePhotoDependencies {
   return {
-    isPending: isPhotoPending, fetchPhoto, storeImage: storeCompanyImage, deleteImage: deleteCompanyImage, settlePhoto, giveUpPhoto, release: releaseChatMessages,
+    isPending: isPhotoPending, fetchPhoto, storeImage: storeCompanyImage, deleteImage: deleteCompanyImage, settlePhoto, giveUpPhoto, release,
     reportStored: (payload, settled) => {
       log.info({ event: "message_photo_stored", ...photoFields(payload, context, started) }, "message_photo_stored");
       if (settled.kind === "paired") log.info({ event: "message_copy_paired", companyId: payload.companyId, messageId: settled.messageId, by: "photo", deltaMs: settled.deltaMs }, "message_copy_paired");
@@ -27,30 +28,37 @@ function photoDependencies(fetchPhoto: FetchPhoto, context: EventHandlerContext,
   };
 }
 
-/** Handlers of `message_photo_due`; `fetchPhoto` is the provider's, joined at composition. */
-export function createMessagePhotoHandlers(fetchPhoto: FetchPhoto): Readonly<{
+/**
+ * Handlers of `message_photo_due`; `fetchPhoto` is the provider's and `publisher` the event bus, both joined at composition. This file must not reach
+ * `composition/event-bus.ts`: `composition/event-handlers.ts` imports it.
+ */
+export function createMessagePhotoHandlers(fetchPhoto: FetchPhoto, publisher: ChatEventPublisher): Readonly<{
   handler: EventHandler<AppEvents, "message_photo_due">; deadLetterHandler: EventHandler<AppEvents, "message_photo_due">;
 }> {
+  const release = createReleaseChatMessages(publisher);
   return {
     handler: (payload, _metadata, context) => withTenantIsolation(payload.companyId, async () => {
       const started = performance.now();
       const signal = AbortSignal.any([context.signal, AbortSignal.timeout(bringMessagePhotoPolicy.expireInSeconds * 1000)]);
-      const result = await bringMessagePhoto(payload, signal, photoDependencies(fetchPhoto, context, started));
+      const result = await bringMessagePhoto(payload, signal, photoDependencies(fetchPhoto, release, context, started));
       if (result.success) return ok(undefined);
       log.warn({ event: "message_photo_retry", ...photoFields(payload, context, started, result.error.code) }, "message_photo_retry");
       return retryable(result.error);
     }),
     deadLetterHandler: (payload, _metadata, context) => withTenantIsolation(payload.companyId, async () => {
-      const result = await giveUpMessagePhoto(payload, "RETRIES_EXHAUSTED", photoDependencies(fetchPhoto, context, performance.now()));
+      const result = await giveUpMessagePhoto(payload, "RETRIES_EXHAUSTED", photoDependencies(fetchPhoto, release, context, performance.now()));
       return result.success ? ok(undefined) : retryable(result.error);
     }),
   };
 }
 
 /** Handler of `held_messages_due`: the wait for a photo ended. */
-export const releaseHeldMessagesHandler: EventHandler<AppEvents, "held_messages_due"> = (payload) => withTenantIsolation(payload.companyId, async () => {
-  const released = await releaseChatMessages({ chatId: payload.chatId });
-  if (!released.success) return err({ code: released.error.code, message: released.error.message, retryable: true });
-  log.info({ event: "held_messages_released", companyId: payload.companyId, chatId: payload.chatId, count: released.data.released }, "held_messages_released");
-  return ok(undefined);
-});
+export function createReleaseHeldMessagesHandler(publisher: ChatEventPublisher): EventHandler<AppEvents, "held_messages_due"> {
+  const release = createReleaseChatMessages(publisher);
+  return (payload) => withTenantIsolation(payload.companyId, async () => {
+    const released = await release({ chatId: payload.chatId });
+    if (!released.success) return err({ code: released.error.code, message: released.error.message, retryable: true });
+    log.info({ event: "held_messages_released", companyId: payload.companyId, chatId: payload.chatId, count: released.data.released }, "held_messages_released");
+    return ok(undefined);
+  });
+}

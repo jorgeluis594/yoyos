@@ -3,6 +3,7 @@ import type { Result } from "@shared/result";
 import { ensureWhatsAppContact, lockContact, recordContactDetails } from "@core/src/features/contacts";
 import { storeMobileMessage } from "@core/src/features/chats/application/store-mobile-message";
 import { chatRepository } from "@core/src/features/chats/infrastructure/chat-repository";
+import { reportPairedCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
 import { mobileMessageRepository } from "@core/src/features/chats/infrastructure/mobile-message-repository";
 import type { NewMobileMessage, RegisterMobileMessageError, StoreOutcome } from "@core/src/features/chats/domain/mobile-message";
 import { withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -15,7 +16,7 @@ const unavailable = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to persi
 export async function storeOnce(input: NewMobileMessage): Promise<Result<StoreOutcome, RegisterMobileMessageError>> {
   return withTenantIsolation(input.companyId, async () => {
     try {
-      return await storeMobileMessage(input, {
+      const stored = await storeMobileMessage(input, {
         ensureContact: async (identity) => {
           const result = await ensureWhatsAppContact(identity);
           return result.success ? result : err(result.error.code === "PERSISTENCE_UNAVAILABLE" ? unavailable : invalidStoredData);
@@ -37,6 +38,8 @@ export async function storeOnce(input: NewMobileMessage): Promise<Result<StoreOu
         recordIncomingTime: (chatId, at) => chatRepository.recordIncomingTime(chatId, at),
         transaction: withinTransaction,
       });
+      if (stored.success && stored.data.paired) reportPairedCopies([{ row: stored.data.message, paired: stored.data.paired }]);
+      return stored;
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_commit_mobile_message", err: cause }, "unable_to_commit_mobile_message");

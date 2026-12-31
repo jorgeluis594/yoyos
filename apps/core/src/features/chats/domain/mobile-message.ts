@@ -39,8 +39,9 @@ export type MobileMessage = Readonly<{
   id: ChatMessageId; companyId: CompanyId; chatId: string; direction: "incoming" | "outgoing";
   sentAt: Date | null; receivedAt: Date; fromHistory: boolean; eventDispatchedAt: Date | null;
 }>;
-/** `filledPhoto`: a provider photo that lacked its file took the phone's. */
-export type StoreOutcome = Readonly<{ created: boolean; becameNew: boolean; filledPhoto: boolean; message: MobileMessage }>;
+export type CopyPairing = Readonly<{ by: "identifier" | "text" | "photo"; deltaMs: number | null }>;
+/** `filledPhoto`: a provider photo that lacked its file took the phone's. `paired`: set when this copy joined the two ways, to report after the commit. */
+export type StoreOutcome = Readonly<{ created: boolean; becameNew: boolean; filledPhoto: boolean; paired?: CopyPairing; message: MobileMessage }>;
 export type RegisterOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: ChatMessageId; eventId: ChatMessageId; receivedAt: Date }>;
 export type RegisterMobileMessageError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "EVENT_BUS_UNAVAILABLE" | "INVALID_STORED_DATA" | "INVALID_EVENT" | "IMAGE_NOT_FOUND"; message: string }>;
 

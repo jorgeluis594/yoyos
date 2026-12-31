@@ -104,7 +104,7 @@ import * as customerCapabilities from "@core/src/features/customers/composition"
 import * as contactCapabilities from "@core/src/features/contacts/composition";
 import * as customers from "@core/src/features/customers/composition";
 import type { CreateCustomerEvent } from "@core/src/features/orders/application/create-order";
-import { findOrderSourceMessage } from "@core/src/features/chats";
+import { findOrderSourceMessage } from "@core/src/features/chats/composition";
 import { findRecentChatMessages, hasOutgoingMessageBetween } from "@core/src/features/chats/composition";
 import { loadReadingContext as loadReadingContextWith, type ReadingMessage } from "@core/src/features/orders/application/reader/load-reading-context";
 import { findMaskedTexts } from "@core/src/features/orders/infrastructure/message-masked-text-lookup";

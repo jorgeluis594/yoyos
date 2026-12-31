@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { BringPhotoError, SettleResult } from "@core/src/features/chats/application/bring-message-photo";
 import { isSameMessage, type CopyRow } from "@core/src/features/chats/domain/message-copy";
-import { copyWindowMs } from "@core/src/features/chats/domain/chat-timing";
+import { copyWindowMs } from "@core/src/features/chats/infrastructure/chat-timing";
 import { mapCopyRow } from "@core/src/features/chats/infrastructure/message-copy-repository";
 import { lockContact } from "@core/src/features/contacts";
 import { getCompanyId, prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -79,14 +79,14 @@ export function settlePhoto({ chatId, messageId, imageId }: Readonly<{ chatId: s
 }
 
 export function giveUpPhoto({ chatId, messageId }: Readonly<{ chatId: string; messageId: string }>) {
-  return guarded<null>("unable_to_give_up_message_photo", messageId, () => withinTransaction(async (): Promise<Result<null, BringPhotoError>> => {
+  return guarded<boolean>("unable_to_give_up_message_photo", messageId, () => withinTransaction(async (): Promise<Result<boolean, BringPhotoError>> => {
     const companyId = getCompanyId();
     const pending = await lockedPendingRow(chatId, messageId);
     if (!pending.success) return pending;
-    if (!pending.data) return ok(null);
+    if (!pending.data) return ok(false);
     // An old photo enters neither with nor without its caption.
     if (pending.data.fromHistory) await prisma.chatMessage.deleteMany({ where: { companyId, id: messageId } });
     else await prisma.chatMessage.updateMany({ where: { companyId, id: messageId }, data: { photoState: "unavailable" } });
-    return ok(null);
+    return ok(true);
   }));
 }

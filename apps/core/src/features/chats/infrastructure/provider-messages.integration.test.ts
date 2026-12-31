@@ -3,7 +3,8 @@ import sharp from "sharp";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { applicationEventBus } from "@core/src/composition/event-bus";
-import { createMessagePhotoHandlers, registerProviderMessages, releaseChatMessages, releaseHeldMessagesHandler } from "@core/src/features/chats";
+import { createMessagePhotoHandlers, registerProviderMessages, releaseChatMessages, createReleaseHeldMessagesHandler } from "@core/src/features/chats";
+import { applicationPublisher } from "@core/src/features/chats/infrastructure/application-publisher";
 import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
 import { parseMobileMessage } from "@core/src/features/chats/presentation/mobile-message-schemas";
 import type { MobileMessageInput, RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
@@ -50,7 +51,7 @@ const photosDue = () => published.filter((event) => event.name === "message_phot
 const picture = (red: number) => sharp({ create: { width: 8, height: 8, channels: 3, background: { r: red, g: 0, b: 0 } } }).jpeg().toBuffer();
 const serving = (bytes: Uint8Array): FetchPhoto => async () => ok({ bytes, filename: "photo.jpg", declaredContentType: "image/jpeg" });
 const bring = (due: MessagePhotoDue, fetchPhoto: FetchPhoto) =>
-  createMessagePhotoHandlers(fetchPhoto).handler(due, { eventId: due.messageId, occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+  createMessagePhotoHandlers(fetchPhoto, applicationPublisher).handler(due, { eventId: due.messageId, occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
 
 async function fixture(options: Readonly<{ reportsNumber?: boolean }> = {}) {
   const companyId = randomUUID() as RegistrationContext["companyId"];
@@ -257,7 +258,7 @@ test("a phone text waits for a provider photo and is answered as stored", () => 
   vi.stubEnv("CHAT_PHOTO_WAIT_SECONDS", "1");
   await new Promise((resolve) => setTimeout(resolve, 1100));
   const chatId = (await f.messages())[0]!.chatId;
-  await releaseHeldMessagesHandler({ companyId: f.companyId, chatId }, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+  await createReleaseHeldMessagesHandler(applicationPublisher)({ companyId: f.companyId, chatId }, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
   expect(read()).toEqual([(await f.messages())[1]!.id]);
 }));
 
@@ -291,4 +292,12 @@ test("a photo that cannot be brought is announced and its text is not read", () 
   await bring(photosDue()[0]!, gone);
   expect(await f.messages()).toHaveLength(2);
   expect(read()).toEqual([]);
+}));
+
+test("uno más written twice stays two messages when the phone stored only the second", () => using(async (f) => {
+  await f.phone("w2", words("uno más"), { at: 10_000 });
+  expect(await f.provider([text("w1", "uno más"), text("w2", "uno más", 10_000)])).toEqual(ok({ stored: 1, duplicates: 1 }));
+  const rows = await f.messages();
+  expect(rows).toHaveLength(2);
+  expect(read().sort()).toEqual(rows.map((row) => row.id).sort());
 }));

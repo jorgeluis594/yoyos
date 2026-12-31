@@ -4,7 +4,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { MobileMessage, ReceivedMobileMessage, RegisterMobileMessageError, StoreOutcome } from "@core/src/features/chats/domain/mobile-message";
 import type { IncomingCopy } from "@core/src/features/chats/domain/message-copy";
-import { reportPairedCopies, storeMessageCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
+import { storeMessageCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -63,12 +63,11 @@ export const mobileMessageRepository = {
     if (!stored.success) return stored;
     const [outcome] = stored.data;
     if (!outcome) return err(invalidStoredData);
-    reportPairedCopies(stored.data);
     try {
       const row = await prisma.chatMessage.findFirst({ where: { companyId: getCompanyId(), id: outcome.row.id }, include: { chat: { select: { companyId: true } } } });
       if (!row) return err(invalidStoredData);
       const mapped = mapMobileMessage(row);
-      return mapped.success ? ok({ created: outcome.created, becameNew: outcome.becameNew, filledPhoto: outcome.tookImage, message: mapped.data }) : mapped;
+      return mapped.success ? ok({ created: outcome.created, becameNew: outcome.becameNew, filledPhoto: outcome.tookImage, ...(outcome.paired ? { paired: outcome.paired } : {}), message: mapped.data }) : mapped;
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_store_mobile_message", err: cause }, "unable_to_store_mobile_message");

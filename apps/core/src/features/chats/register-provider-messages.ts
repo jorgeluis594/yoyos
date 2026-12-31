@@ -3,6 +3,7 @@ import { err } from "@shared/functional";
 import { lockContact, resolveProviderContact } from "@core/src/features/contacts";
 import { registerProviderMessages as register, type RegisterProviderMessages, type RegisterProviderMessagesError } from "@core/src/features/chats/application/register-provider-messages";
 import type { ChatMessageId, CompanyId } from "@core/src/features/chats/domain/mobile-message";
+import { applicationPublisher } from "@core/src/features/chats/infrastructure/application-publisher";
 import { chatRepository } from "@core/src/features/chats/infrastructure/chat-repository";
 import { publishPhotoDue } from "@core/src/features/chats/infrastructure/mobile-message-dispatch";
 import { reportPairedCopies, storeMessageCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
@@ -42,7 +43,7 @@ export const registerProviderMessages: RegisterProviderMessages = (input) => reg
       return err(unavailable);
     }
   },
-  publishPhotoDue,
+  publishPhotoDue: (payload) => publishPhotoDue(applicationPublisher, payload),
   release: releaseChatMessages,
   reportPaired: reportPairedCopies,
   reportStored: (entry) => log.info({ event: "provider_messages_stored", ...entry }, "provider_messages_stored"),

@@ -19,8 +19,8 @@ export type BringMessagePhotoDependencies = Readonly<{
   deleteImage: (imageId: string) => Promise<unknown>;
   /** One transaction under the contact lock, reading the row again. */
   settlePhoto: (input: Readonly<{ chatId: string; messageId: string; imageId: string }>) => Promise<Result<SettleResult, BringPhotoError>>;
-  /** Under the same lock and only while pending: a new photo becomes unavailable, a history one is removed. */
-  giveUpPhoto: (input: Readonly<{ chatId: string; messageId: string }>) => Promise<Result<null, BringPhotoError>>;
+  /** Under the same lock and only while pending: a new photo becomes unavailable, a history one is removed. False when nothing was pending. */
+  giveUpPhoto: (input: Readonly<{ chatId: string; messageId: string }>) => Promise<Result<boolean, BringPhotoError>>;
   release: (input: Readonly<{ chatId: string }>) => Promise<Result<unknown, BringPhotoError>>;
   reportStored: (payload: MessagePhotoDue, settled: SettleResult) => void;
   reportFailed: (payload: MessagePhotoDue, errorCode: string) => void;
@@ -35,7 +35,7 @@ async function released(payload: MessagePhotoDue, dependencies: BringMessagePhot
 export async function giveUpMessagePhoto(payload: MessagePhotoDue, errorCode: string, dependencies: BringMessagePhotoDependencies): Promise<Result<null, BringPhotoError>> {
   const given = await dependencies.giveUpPhoto({ chatId: payload.chatId, messageId: payload.messageId });
   if (!given.success) return given;
-  dependencies.reportFailed(payload, errorCode);
+  if (given.data) dependencies.reportFailed(payload, errorCode);
   return released(payload, dependencies);
 }
 

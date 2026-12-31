@@ -55,3 +55,12 @@ test("a history row met by a new copy becomes new with that copy's reception", (
   const plan = planMessageCopies([row({ fromHistory: true })], [copy()], 60_000);
   expect(plan.changed).toMatchObject([{ fromHistory: false, receivedAt: later(5000), uploadedByUserId: null, pairedMessageId: "wamid-1" }]);
 });
+
+test("a row with the identifier of a later copy is not taken by an equal text", () => {
+  const plan = planMessageCopies([row({ id: "stored-b", externalId: "phone-b", whatsappMessageId: "b", sentAt: later(10_000), content: text("uno más") })], [
+    copy({ id: "a", whatsappMessageId: "a", content: text("uno más") }),
+    copy({ id: "b", whatsappMessageId: "b", content: text("uno más"), sentAt: later(10_000) }),
+  ], 60_000);
+  expect(plan.inserted.map((inserted) => inserted.id)).toEqual(["a"]);
+  expect(plan.outcomes).toMatchObject([{ created: true, row: { id: "a" } }, { created: false, row: { id: "stored-b" }, paired: { by: "identifier" } }]);
+});

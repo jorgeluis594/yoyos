@@ -539,6 +539,7 @@ Manual checks: section [Final verification](#final-verification) and the product
 - When some phones of a team received a notice and one failed twice, that one does not get it. Repeating would notify the others twice.
 - If the phone's photo has another identifier and Meta's copy can never be brought, the phone's is read and the other still gives «No pudimos revisar un mensaje»: nothing proves that they are the same.
 - A message that Meta delivers between the end of its window and the request that finishes the connection finds neither connection nor mark. It only happens if the account was already subscribed, and lasts what the browser takes to send the request.
+- When one way stored only the second of two equal messages and the other brings them in separate deliveries, or in separate groups of 100, the first joins that stored row by its content and the second finds it by its identifier: one of the two does not enter. It follows from step 2 of 5.3.
 - A held message of an old app is asked again up to every 5 minutes.
 - After the 24 hours Yoyos only logs the error of the history request; the business must connect again.
 

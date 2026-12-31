@@ -1,3 +1,4 @@
+import type { CopyPairing } from "@core/src/features/chats/domain/mobile-message";
 import type { PhotoState } from "@core/src/features/chats/domain/provider-message";
 
 /** Which way brought a message. A row without uploader was brought by the provider. */
@@ -18,7 +19,7 @@ export type CopyRow = Readonly<{
 /** What one way brings. `id` is the one the row takes when the message is new to the chat. */
 export type IncomingCopy = Omit<CopyRow, "pairedMessageId" | "fromHistory"> & Readonly<{ history: boolean }>;
 
-export type CopyPairing = Readonly<{ by: "identifier" | "text" | "photo"; deltaMs: number | null }>;
+export type { CopyPairing };
 
 export type CopyOutcome = Readonly<{
   row: CopyRow;
@@ -80,11 +81,13 @@ export function planMessageCopies(stored: readonly CopyRow[], copies: readonly I
   const rows = new Map(stored.map((row) => [row.id, row]));
   const inserted = new Set<string>();
   const changed = new Set<string>();
+  // A row whose identifier comes in this batch belongs to that copy, so no other takes it by its content.
+  const brought = new Set(copies.map((copy) => copy.whatsappMessageId));
   const outcomes = copies.map((copy): CopyOutcome => {
     const identifier = copy.whatsappMessageId;
     const byIdentifier = [...rows.values()].find((row) => row.whatsappMessageId === identifier || row.pairedMessageId === identifier);
     const match = byIdentifier ?? [...rows.values()]
-      .filter((row) => !inserted.has(row.id) && isSameMessage(row, copy, windowMs))
+      .filter((row) => !inserted.has(row.id) && !brought.has(row.whatsappMessageId) && isSameMessage(row, copy, windowMs))
       .sort((a, b) => gap(a.sentAt, copy.sentAt)! - gap(b.sentAt, copy.sentAt)!)[0];
     if (!match) {
       const { history, ...message } = copy;

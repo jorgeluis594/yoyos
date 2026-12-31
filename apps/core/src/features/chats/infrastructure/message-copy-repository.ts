@@ -3,7 +3,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { planMessageCopies, wayOf, type CopyOutcome, type CopyRow, type IncomingCopy } from "@core/src/features/chats/domain/message-copy";
-import { copyWindowMs } from "@core/src/features/chats/domain/chat-timing";
+import { copyWindowMs } from "@core/src/features/chats/infrastructure/chat-timing";
 import type { RegisterMobileMessageError } from "@core/src/features/chats/domain/mobile-message";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -100,7 +100,7 @@ export async function storeMessageCopies(chatId: string, brought: readonly Incom
 }
 
 /** Logged after the commit of the transaction that joined the two ways. */
-export function reportPairedCopies(outcomes: readonly CopyOutcome[]): void {
+export function reportPairedCopies(outcomes: readonly Readonly<{ row: Readonly<{ id: string }>; paired: CopyOutcome["paired"] }>[]): void {
   for (const { row, paired } of outcomes) {
     if (paired) log.info({ event: "message_copy_paired", companyId: getCompanyId(), messageId: row.id, by: paired.by, deltaMs: paired.deltaMs }, "message_copy_paired");
   }

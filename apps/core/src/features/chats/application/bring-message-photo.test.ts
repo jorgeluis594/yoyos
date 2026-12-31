@@ -15,7 +15,7 @@ function dependencies() {
     storeImage: vi.fn<BringMessagePhotoDependencies["storeImage"]>(async () => ok({ id: "image" })),
     deleteImage: vi.fn<BringMessagePhotoDependencies["deleteImage"]>(async () => undefined),
     settlePhoto: vi.fn<BringMessagePhotoDependencies["settlePhoto"]>(async () => ok({ kind: "stored" })),
-    giveUpPhoto: vi.fn<BringMessagePhotoDependencies["giveUpPhoto"]>(async () => ok(null)),
+    giveUpPhoto: vi.fn<BringMessagePhotoDependencies["giveUpPhoto"]>(async () => ok(true)),
     release: vi.fn<BringMessagePhotoDependencies["release"]>(async () => ok(undefined)),
     reportStored: vi.fn<BringMessagePhotoDependencies["reportStored"]>(),
     reportFailed: vi.fn<BringMessagePhotoDependencies["reportFailed"]>(),
@@ -63,4 +63,13 @@ test("a permanent failure ends the photo and any other one is retried", async ()
   passing.fetchPhoto.mockResolvedValue(err({ code: "PROVIDER_UNAVAILABLE", message: "Later" }));
   expect(await bringMessagePhoto(payload, signal, passing)).toMatchObject({ success: false, error: { code: "PROVIDER_UNAVAILABLE" } });
   expect(passing.giveUpPhoto).not.toHaveBeenCalled();
+});
+
+test("a photo that was no longer pending is not reported as failed", async () => {
+  const deps = dependencies();
+  deps.giveUpPhoto.mockResolvedValue(ok(false));
+  deps.fetchPhoto.mockResolvedValue(err({ code: "PHOTO_GONE", message: "No" }));
+  expect(await bringMessagePhoto(payload, signal, deps)).toEqual(ok(null));
+  expect(deps.reportFailed).not.toHaveBeenCalled();
+  expect(deps.release).toHaveBeenCalled();
 });
