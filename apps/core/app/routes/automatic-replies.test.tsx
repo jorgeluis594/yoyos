@@ -135,3 +135,10 @@ test("a read that fails on the server is tried again", async () => {
   await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."), { timeout: 8000 });
   expect(fetch).toHaveBeenCalledTimes(2);
 }, 15_000);
+
+test("a pause changed elsewhere replaces the stored one on screen and saving cannot revert it", async () => {
+  await mount({ ...off, on: true }, () => ({ saved: { ...off, on: false, pauseMinutes: 120 } }));
+  await act(async () => toggle().click());
+  await vi.waitFor(() => expect(field().value).toBe("2"));
+  expect(save().disabled).toBe(true);
+});
