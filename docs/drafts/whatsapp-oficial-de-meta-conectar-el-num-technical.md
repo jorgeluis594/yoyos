@@ -388,6 +388,7 @@ An empty value counts as missing and leaves the feature unconfigured without sto
 | `messaging_connection_cut_failed` | error | `cutMessagingConnection` | `["companyId","connectionId","stage","errorCode"]`, without company when finding the holders fails |
 | `messaging_notice_refused` | warn | Notice route | `["reason"]`, reason `unsigned`, `wrong_signature` or `unconfigured` |
 | `messaging_notice_invalid` | error | Notice route | `["invalidCount"]` |
+| `messaging_connection_token_key_invalid` | error | Startup, reading `MESSAGING_CONNECTION_TOKEN_KEY` | `["variable","reason"]`, reason `wrong_length`. Never the value |
 
 Never logged: the access, the code, the app secret, the verification token, the number, the identifiers at Meta, the body of a notice. `accessExpires` is a boolean: `true` reveals a wrong configuration in Meta before the access ends.
 

@@ -13,6 +13,7 @@ import { paymentMethodRoutes } from "@core/src/features/companies/presentation/p
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { oauthMetadataRoutes } from "@core/src/features/assistants/presentation/oauth-metadata-routes";
 import { assistantMcpRoutes } from "@core/src/composition/assistant-server";
+import { noticeRoutes } from "@core/src/features/messaging-connection/presentation/notice-routes";
 import { anyActivePerson, apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import type { Response } from "express";
 import { imageRoutes } from "@core/src/shared/images/presentation/routes";
@@ -69,6 +70,8 @@ app.all("/api/auth/{*splat}", toNodeHandler(auth));
 app.use(oauthMetadataRoutes);
 // The remote MCP endpoint: outside /api, with its own body parser and bearer check.
 app.use(assistantMcpRoutes);
+// The messaging provider's notices: no session, their signature proves them over the raw body.
+app.use(noticeRoutes);
 
 app.use("/api/products", (_request, response, next) => {
   response.set("Cache-Control", "no-store");

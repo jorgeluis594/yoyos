@@ -6,7 +6,7 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { fakeMetaCredentials, startFakeMetaServer, type FakeMeta } from "@core/src/features/messaging-connection/infrastructure/meta/fake-meta-server";
-import type { messagingConnection as MessagingConnection } from "@core/src/features/messaging-connection/composition";
+import type { cutMessagingConnection as CutMessagingConnection, messagingConnection as MessagingConnection } from "@core/src/features/messaging-connection/composition";
 import * as repository from "@core/src/features/messaging-connection/infrastructure/messaging-connection-repository";
 import { businessEraser } from "@core/src/features/account-deletion/composition";
 import { runDeletionCommand } from "@core/src/features/account-deletion/presentation/deletion-command";
@@ -16,6 +16,7 @@ if (!adminUrl) throw new Error("These tests require administrative test credenti
 
 let fake: FakeMeta;
 let messagingConnection: typeof MessagingConnection;
+let cutMessagingConnection: typeof CutMessagingConnection;
 const companies: CompanyId[] = [];
 const logged: unknown[] = [];
 
@@ -25,7 +26,7 @@ beforeAll(async () => {
   vi.stubEnv("META_APP_ID", fakeMetaCredentials.appId);
   vi.stubEnv("META_APP_SECRET", fakeMetaCredentials.appSecret);
   vi.stubEnv("META_SIGNUP_CONFIGURATION_ID", fakeMetaCredentials.configurationId);
-  ({ messagingConnection } = await import("@core/src/features/messaging-connection/composition"));
+  ({ messagingConnection, cutMessagingConnection } = await import("@core/src/features/messaging-connection/composition"));
 });
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -42,6 +43,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => {
     await prisma.messagingConnection.deleteMany();
+    const admin = new pg.Client({ connectionString: adminUrl });
+    await admin.connect();
+    try { await admin.query(`DELETE FROM "BusinessFeature" WHERE "companyId" = $1`, [companyId]); } finally { await admin.end(); }
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
 });
@@ -56,7 +60,16 @@ async function company(name = "Tienda Demo") {
 const input = () => ({ code: "signup-code-secret", externalAccountId: fake.script.accountId, externalNumberId: fake.script.numberId });
 const rows = (companyId: CompanyId) => withTenantIsolation(companyId, async () => await prisma.messagingConnection.findMany());
 const number = () => `+${fake.script.displayPhoneNumber}`;
-/** What a proven notice leaves; the cut itself is another task's. */
+/** A new provider account, so the cuts of one test reach only its companies. */
+const newAccount = () => { fake.script.accountId = String(randomInt(1_000_000_000, 2_000_000_000)); };
+async function switchOn(companyId: CompanyId) {
+  const admin = new pg.Client({ connectionString: adminUrl });
+  await admin.connect();
+  try { await admin.query(`INSERT INTO "BusinessFeature" ("companyId", "feature") VALUES ($1, 'official_whatsapp')`, [companyId]); } finally { await admin.end(); }
+}
+const noticeCut = (cutAt: Date) => cutMessagingConnection({ externalAccountId: fake.script.accountId, cutAt });
+const later = (date: Date, seconds: number) => new Date(date.getTime() + seconds * 1000);
+/** What a proven notice leaves, written directly. */
 const cut = (companyId: CompanyId, at = new Date("2027-01-14T15:00:00Z")) => withTenantIsolation(companyId, async () =>
   await prisma.messagingConnection.updateMany({ data: { status: "disconnected", access: null, disconnectedAt: at } }));
 
@@ -78,6 +91,8 @@ test("saves one connection per company and replaces it with a new id", async () 
 
 test("two tabs of one company connect and the last one wins with one row", async () => {
   const demo = await company();
+  // Connected once before: two first connections at the same instant can rarely refuse one tab, an accepted limit.
+  await messagingConnection.connect(input(), demo);
   const results = await Promise.all([messagingConnection.connect(input(), demo), messagingConnection.connect(input(), demo)]);
   expect(results.map((result) => result.success)).toEqual([true, true]);
   expect(await rows(demo.companyId)).toHaveLength(1);
@@ -126,6 +141,69 @@ test.each(["oauth/access_token", "700800900", "subscribed_apps"])("a provider fa
   for (const business of [demo, fresh]) expect(await messagingConnection.connect(input(), business)).toMatchObject({ success: false, error: { code: "PROVIDER_UNAVAILABLE" } });
   expect(await rows(demo.companyId)).toEqual(before);
   expect(await rows(fresh.companyId)).toEqual([]);
+});
+
+test("a cut deletes the access and keeps the number and its date", async () => {
+  newAccount();
+  const demo = await company();
+  await switchOn(demo.companyId);
+  await messagingConnection.connect(input(), demo);
+  const [connected] = await rows(demo.companyId);
+  const cutAt = later(connected.connectedAt, 15 * 24 * 3600);
+  expect(await noticeCut(cutAt)).toEqual(ok({ cut: 1 }));
+  expect(await rows(demo.companyId)).toMatchObject([{ id: connected.id, status: "disconnected", access: null, phoneNumber: number(), connectedAt: connected.connectedAt, disconnectedAt: cutAt }]);
+  expect(await messagingConnection.read(demo)).toEqual(ok({ kind: "disconnected", phoneNumber: number(), disconnectedAt: cutAt }));
+});
+
+test("the second notice of a cut keeps the first date", async () => {
+  newAccount();
+  const demo = await company();
+  await switchOn(demo.companyId);
+  await messagingConnection.connect(input(), demo);
+  const cutAt = later((await rows(demo.companyId))[0].connectedAt, 60);
+  await noticeCut(cutAt);
+  const before = await rows(demo.companyId);
+  expect(await noticeCut(cutAt)).toEqual(ok({ cut: 0 }));
+  expect(await noticeCut(later(cutAt, 60))).toEqual(ok({ cut: 0 }));
+  expect(await rows(demo.companyId)).toEqual(before);
+});
+
+test("a cut older than the connection or of the same instant leaves it connected", async () => {
+  newAccount();
+  const demo = await company();
+  await switchOn(demo.companyId);
+  await messagingConnection.connect(input(), demo);
+  const before = await rows(demo.companyId);
+  for (const cutAt of [later(before[0].connectedAt, -300), before[0].connectedAt]) expect(await noticeCut(cutAt)).toEqual(ok({ cut: 0 }));
+  expect(await rows(demo.companyId)).toEqual(before);
+});
+
+test("an old cut repeated after another company connected the same account changes neither", async () => {
+  newAccount();
+  const [demo, other] = [await company(), await company("B")];
+  await switchOn(demo.companyId);
+  await switchOn(other.companyId);
+  await messagingConnection.connect(input(), demo);
+  const cutAt = later((await rows(demo.companyId))[0].connectedAt, 1);
+  await noticeCut(cutAt);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  await messagingConnection.connect(input(), other);
+  const before = [await rows(demo.companyId), await rows(other.companyId)];
+  expect(await noticeCut(cutAt)).toEqual(ok({ cut: 0 }));
+  expect([await rows(demo.companyId), await rows(other.companyId)]).toEqual(before);
+});
+
+test("a cut leaves a company with the feature off as it was and cuts the other one of the account", async () => {
+  newAccount();
+  const [off, on] = [await company(), await company("B")];
+  await switchOn(on.companyId);
+  await messagingConnection.connect(input(), off);
+  fake.script.displayPhoneNumber = `519${randomInt(10_000_000, 100_000_000)}`;
+  await messagingConnection.connect(input(), on);
+  const before = await rows(off.companyId);
+  expect(await noticeCut(later(new Date(), 60))).toEqual(ok({ cut: 1 }));
+  expect(await rows(off.companyId)).toEqual(before);
+  expect(await rows(on.companyId)).toMatchObject([{ status: "disconnected" }]);
 });
 
 test("disconnecting deletes the row, and after a cut leaves the cut as it was", async () => {

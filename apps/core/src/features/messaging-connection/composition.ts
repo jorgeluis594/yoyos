@@ -3,11 +3,13 @@ import { err } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { isFeatureOn, messagingConnectionFeature } from "@core/src/features/business-features/composition";
 import { getCompanyId, requireNoActiveTransaction, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { connectMessagingNumber, type ConnectMessagingNumberInput } from "@core/src/features/messaging-connection/application/connect-messaging-number";
 import { readMessagingConnection } from "@core/src/features/messaging-connection/application/read-messaging-connection";
 import { disconnectMessagingNumber } from "@core/src/features/messaging-connection/application/disconnect-messaging-number";
+import { cutMessagingConnection as cutConnection, type ConnectionCut } from "@core/src/features/messaging-connection/application/cut-messaging-connection";
 import type { ConnectionAccess, ConnectionLog } from "@core/src/features/messaging-connection/application/connection-access";
 import type { PersistenceError } from "@core/src/features/messaging-connection/application/errors";
 import type { MessagingConnectionId } from "@core/src/features/messaging-connection/domain/messaging-connection";
@@ -16,6 +18,7 @@ import { messagingConnectionEnv } from "@core/src/features/messaging-connection/
 import { sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
 import { readMetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
 import { configuredMessagingProvider } from "@core/src/features/messaging-connection/infrastructure/meta/meta-messaging-provider";
+import { addressChallengeOf, noticesOf, signatureRefusalOf } from "@core/src/features/messaging-connection/infrastructure/meta/notices";
 
 // Read once at startup.
 const metaEnv = readMetaEnv(process.env);
@@ -62,3 +65,18 @@ export const messagingConnection = {
     return withTenantIsolation(access.companyId, () => disconnectMessagingNumber(access, { transaction, deleteConnected: repository.deleteConnected, log: connectionLog }));
   },
 };
+
+/** The provider's notices: proves who sent one and reads its cuts. */
+export const messagingNotices = {
+  addressChallenge: (query: Readonly<Record<string, unknown>>) => addressChallengeOf(query, metaEnv.noticeVerifyToken),
+  signatureRefusal: (body: Buffer, signature: string | undefined) => signatureRefusalOf(body, signature, metaEnv.appSecret),
+  read: (body: Buffer) => noticesOf(body, metaEnv.appId),
+};
+
+/** Applies a proven cut to every company connected with the account, each under its own isolation. */
+export const cutMessagingConnection = (cut: ConnectionCut) => cutConnection(cut, {
+  findHolders: repository.findHolders,
+  isFeatureOn: (companyId) => isFeatureOn(companyId, messagingConnectionFeature),
+  markCut: (holder, cutAt) => withTenantIsolation(holder.companyId, () => repository.markCut(holder.connectionId, cutAt)),
+  log: connectionLog,
+});
