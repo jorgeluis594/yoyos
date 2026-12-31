@@ -18,7 +18,7 @@ WORKDIR /workspace/apps/core
 
 # The local image model is fetched at build from a pinned revision and verified by sha256; the embedder loads only from models/ and never
 # downloads at runtime (models/README.md). Before the installs, with plain node (type stripping), so the 372 MB layer stays cached until
-# the script changes, not on every dependency or schema change.
+# the script changes, not on every dependency change.
 COPY --chown=node:node apps/core/scripts/fetch-image-model.ts ./scripts/
 RUN node scripts/fetch-image-model.ts
 
@@ -27,8 +27,8 @@ RUN pnpm --dir /workspace/shared install --frozen-lockfile
 
 COPY --chown=node:node apps/core/package.json apps/core/pnpm-lock.yaml apps/core/pnpm-workspace.yaml ./
 COPY --chown=node:node patches /workspace/patches
-COPY --chown=node:node apps/core/prisma ./prisma
-COPY --chown=node:node apps/core/prisma.config.ts ./
+# Only the files that define the dependencies go before this install: anything else, like the Prisma schema, would add
+# another copy of this multi-gigabyte layer to the build cache on every change.
 RUN pnpm install --frozen-lockfile
 
 COPY --chown=node:node apps/core/. .
