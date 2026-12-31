@@ -379,8 +379,8 @@ The bus gains one optional argument, `publish(name, payload, metadata, { delaySe
 | `domain/number-check.ts` (new) | Pure: result of the check, feature on or off and link checked or not → `keep`, `unlink` with its message, or `retry_later` |
 | `domain/screen-state.ts` (new) | Pure: link, number of the last link, connection and feature → the rows of the product's table |
 | `application/check-linked-number.ts` (new) | Reports the number on each `connected` and applies the decision |
-| `application/reception-lifecycle.ts` | Does not drain the inbox while the active link is unchecked |
-| `application/link-account.ts` | Unlinking an unchecked link empties the inbox before ending it |
+| `application/reception-lifecycle.ts` | Does not drain the inbox while the active link is unchecked, and holds its QR until the inbox is emptied |
+| `application/link-account.ts` | Unlinking an unchecked link empties the inbox before ending it; a checked one reads it completely first |
 | `infrastructure/messaging-connection-api.ts` (new) | The two calls of section 8 |
 | `infrastructure/{local-database,sqlite-link-store}.ts` | Schema v11 |
 | `presentation/{whatsapp-link-screen,whatsapp-provider,whatsapp-status,connection-band,conversation-screen}.tsx`, translations | States of the screen, band `provider_number` with `blocked: true` and no action, notices prompt and banner with «Conectado con Meta»; es and pt-BR |
@@ -389,9 +389,13 @@ The bus gains one optional argument, `publish(name, payload, metadata, { delaySe
 
 **Local schema v11.** `whatsapp_links` adds `phone_number TEXT` and `number_checked_at INTEGER`; existing links take `started_at` as checked, since they were linked before the check existed. New table `whatsapp_account_numbers (account_id PRIMARY KEY, phone_number)`, to know the number of a chat whose link ended.
 
-**New link.** Connected → check → only then drain. An app that dies in between checks first when it returns, because the link is still unchecked. Without `phoneNumber` from the module, the check counts as failed. When it must be undone: log out, read and delete the inbox until it is empty, end the link. Reason to empty it: what the rejected number left would be stored under the next number linked.
+**New link.** Connected → check → only then drain. An app that dies in between checks first when it returns, because the link is still unchecked. Without `phoneNumber` from the module, the check counts as failed. When it must be undone: log out, read and delete the inbox until it is empty, end the link. Reason to empty it: what the rejected number left would be stored under the next number linked. If that is interrupted, the QR of the unchecked link waits until the inbox is emptied; a failure keeps it hidden and the next QR tries again. If the number cannot be unlinked, the screen shows why reception stopped and offers to reconnect.
 
-**Checked link.** The number is reported on each connection. `connected_here` and `connected_elsewhere` drain once, unlink and say why; what was received keeps uploading. A failure changes nothing and is tried on the next connection. A successful report wakes the sync, so what core was holding leaves at once.
+**Checked link.** The number is reported on each connection. `connected_here` and `connected_elsewhere` unlink and say why, after reading the whole inbox; what was received keeps uploading. A failure changes nothing and is tried on the next connection. A successful report wakes the sync, so what core was holding leaves at once.
+
+A checked link ends, by hand or by rejection, only after its inbox is read completely: batches repeat while there is more, a failed identity resolution does not stop it, and a failed read, save or delete keeps the link.
+
+The number report is given up after 15 s and counts as a failed check.
 
 The connection is read when the screen opens and when returning to the app, only with `official_whatsapp` in the access; it lives in memory.
 
