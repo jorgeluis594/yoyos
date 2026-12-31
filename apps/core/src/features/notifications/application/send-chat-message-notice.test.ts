@@ -6,7 +6,7 @@ import {
 } from "@core/src/features/notifications/application/send-chat-message-notice";
 
 const input = { companyId: "company-1", messageId: "message-1" };
-const claim: NoticeClaim = { messageId: "message-1", chatId: "chat-1", sessionId: "session-1", notice: { kind: "order_ready" } };
+const claim: NoticeClaim = { messageId: "message-1", chatId: "chat-1", recipients: { kind: "session", sessionId: "session-1" }, notice: { kind: "order_ready" } };
 const device = { id: "device-1", sessionId: "session-1", token: "ExponentPushToken[a]", platform: "ios", locale: "pt-BR" } as unknown as PushDevice;
 const rendered: RenderedNotice = { title: "T", body: "B", data: { v: 1 }, groupKey: "chat-1" };
 
@@ -22,6 +22,7 @@ function setup(overrides: Partial<SendChatMessageNoticeDependencies> = {}) {
     findDeviceForSession: async (...args) => { calls.push("find"); lookups.push(args); return ok(device); },
     sendPush: async (target, notice) => { calls.push("send"); sent.push({ device: target, notice }); return ok(null); },
     removeDevice: async () => { calls.push("remove"); return ok(null); },
+    findAttendingDevices: async () => { calls.push("find"); return ok([device]); },
     ...overrides,
   };
   return { deps, calls, sent, locales, lookups };
@@ -103,4 +104,38 @@ test("fails retryably and keeps the device when removing it fails", async () => 
     removeDevice: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "db down" }),
   });
   expect(await run(deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", retryable: true } });
+});
+
+const attending: NoticeClaim = { ...claim, recipients: { kind: "attending" } };
+const second = { ...device, id: "device-2", token: "ExponentPushToken[b]", locale: "es" } as unknown as PushDevice;
+const unavailable = err({ code: "PROVIDER_UNAVAILABLE" as const, message: "down", retryable: true });
+
+test("a notice reaches every phone once and is not released after one delivery", async () => {
+  const attempts: string[] = [];
+  const events: unknown[] = [];
+  const { deps, calls, locales } = setup({
+    claimNotice: async () => ok(attending),
+    findAttendingDevices: async () => ok([device, second]),
+    sendPush: async (target) => { attempts.push(target.id); return target.id === "device-2" ? unavailable : ok(null); },
+    onSent: (event) => events.push(event),
+  });
+  expect(await run(deps)).toEqual(ok({ status: "sent" }));
+  expect(attempts.filter((id) => id === "device-1")).toHaveLength(1);
+  expect(attempts.filter((id) => id === "device-2")).toHaveLength(2);
+  expect(locales).toEqual(["pt-BR", "es"]);
+  expect(calls).not.toContain("release");
+  expect(events).toMatchObject([{ devices: 2, failedDevices: 1 }]);
+});
+
+test("releases the notice to everyone only when no phone received it", async () => {
+  const { deps, calls } = setup({ claimNotice: async () => ok(attending), findAttendingDevices: async () => ok([device, second]), sendPush: async () => unavailable });
+  expect(await run(deps)).toMatchObject({ success: false, error: { code: "PROVIDER_UNAVAILABLE" } });
+  expect(calls.filter((call) => call === "release")).toHaveLength(1);
+});
+
+test("keeps the claim when one phone may have received it and the other failed", async () => {
+  const { deps, calls } = setup({ claimNotice: async () => ok(attending), findAttendingDevices: async () => ok([device, second]),
+    sendPush: async (target) => (target.id === "device-2" ? unavailable : err({ code: "SEND_TIMEOUT", message: "slow", retryable: false })) });
+  expect(await run(deps)).toEqual(ok({ status: "dropped", reason: "timeout" }));
+  expect(calls).not.toContain("release");
 });

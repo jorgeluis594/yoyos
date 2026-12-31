@@ -28,9 +28,10 @@ export function createPushSender(env: NotificationsEnv): SendChatMessageNoticeDe
 }
 
 /** The send handler's infrastructure half; the orders capabilities (claim, describe, release) come in `sendChatMessageNoticeHandler`. */
-export function pushNoticeDependencies(env: NotificationsEnv = readNotificationsEnv()): Pick<SendChatMessageNoticeDependencies, "findDeviceForSession" | "sendPush" | "removeDevice"> {
+export function pushNoticeDependencies(env: NotificationsEnv = readNotificationsEnv()): Pick<SendChatMessageNoticeDependencies, "findDeviceForSession" | "findAttendingDevices" | "sendPush" | "removeDevice"> {
   return {
     findDeviceForSession: pushDeviceRepository.findForSession,
+    findAttendingDevices: pushDeviceRepository.findAttending,
     sendPush: createPushSender(env),
     removeDevice: pushDeviceRepository.remove,
   };
@@ -45,9 +46,9 @@ export type NoticeOrders = Readonly<{
   releaseChatMessageNotice: (messageId: ChatMessageId) => ReturnType<SendChatMessageNoticeDependencies["releaseNotice"]>;
 }>;
 
-/** Handler of `chat_message_processed`: claims the notice in orders, then sends it to the phone that registered the message. */
+/** Handler of `chat_message_processed`: claims the notice in orders, then sends it to the phone that registered the message, or to every phone that attends. */
 export function createSendChatMessageNoticeHandler(
-  infrastructure: Pick<SendChatMessageNoticeDependencies, "findDeviceForSession" | "sendPush" | "removeDevice">,
+  infrastructure: Pick<SendChatMessageNoticeDependencies, "findDeviceForSession" | "findAttendingDevices" | "sendPush" | "removeDevice">,
   orders: NoticeOrders,
 ): EventHandler<AppEvents, "chat_message_processed"> {
   return (payload, _metadata, context) => withTenantIsolation(payload.companyId, async () => {

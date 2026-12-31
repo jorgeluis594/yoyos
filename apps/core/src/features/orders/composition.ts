@@ -157,10 +157,11 @@ import { markCorrectedCases } from "@core/src/features/orders/application/mark-c
 import { countScreenshotCases, deleteExpiredScreenshotCases as deleteCompanyExpiredScreenshotCases, insertScreenshotCase, listCompaniesWithExpiredScreenshotCases, recordCorrectedProduct, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
 import { readScreenshotCaseSettings } from "@core/src/features/orders/infrastructure/screenshot-case-env";
 import { findRecentPhotoProducts } from "@core/src/features/orders/infrastructure/recent-photo-products";
-import { claimNotice, findNoticeState, releaseNotice, saveNoticeDecision } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
+import { claimNotice, findNoticeState, findProviderMessage, releaseNotice, saveNoticeDecision } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
 import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-notice";
 import { describeChatMessageNotice as describeNotice, type NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
 import { findSellerNoticeTarget } from "@core/src/features/orders/application/find-seller-notice-target";
+import { findCustomerMessage } from "@core/src/features/orders/application/find-customer-message";
 import { findOpenQuestions } from "@core/src/features/orders/application/find-open-questions";
 import { findChatQuestionStates, findMessageChats, findMessageTimes, findOrderQuestionFacts, findOutcomes } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { findChatOrders } from "@core/src/features/orders/application/find-chat-orders";
@@ -1169,7 +1170,10 @@ export const orders = {
   describeChatMessageNotice: (claim: ClaimedNotice, locale: NoticeLocale) => describeNotice(claim, locale, {
     companyId: getCompanyId, findOrderNumbers, findProductNames: findProductNoticeNames, render: renderSellerNotice }),
   releaseChatMessageNotice: (messageId: ChatMessageId) => releaseNotice(messageId),
-  findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists }),
+  findSellerNoticeTarget: (messageId: ChatMessageId) => findSellerNoticeTarget(messageId, { findNoticeState, orderExists,
+    findProviderMessageChat: async (id) => { const found = await findProviderMessage(id); return found.success ? ok(found.data?.chatId ?? null) : found; },
+    findOpenChatOrder: async (chatId) => { const found = await findChatOrderTarget(chatId, findProductIdsOfVariants); return found.success ? ok(found.data.kind === "open" ? found.data.order.id : null) : found; } }),
+  findCustomerMessage: (messageId: ChatMessageId) => findCustomerMessage(messageId, { findProviderMessage, findLatestChatOrder, findOrderNumbers }),
   findOpenQuestions: (messageIds: readonly ChatMessageId[], findAskedByYoyos?: FindAskedByYoyos) => findOpenQuestions(messageIds, { askedByYoyos: findAskedByYoyos && { find: findAskedByYoyos, findChatPendings, findProductNames: findProductNoticeNames }, findOutcomes, findMessageChats, findChatQuestionStates, findOrderQuestionFacts, findUnrecognizedMessageIds, findResolvedMessageIds }),
   findChatOrders: (messageIds: readonly ChatMessageId[]) => findChatOrders(messageIds, { findMessageChats, findOrderMarks, findOrderInProgress }),
   confirmCheckoutDelivery: async (input: ConfirmCheckoutDeliveryInput, access: CheckoutAccess) => {

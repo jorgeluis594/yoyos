@@ -5,6 +5,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { seedMainPlaces } from "@core/tests/support/main-places";
+import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -41,7 +42,26 @@ async function seller() {
     await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(number), sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
     return id;
   });
-  return { companyId, userId, cookie, messageWith, orderWithNumber };
+  /** A message the provider brought: no uploader, from a buyer only the provider knows. */
+  const providerMessage = (outcomes: ChatMessageOutcomes) => withTenantIsolation(companyId, async () => {
+    const customer = await prisma.customer.create({ data: { id: randomUUID(), name: "Carla Ríos", createdAt: new Date() } });
+    const contact = await prisma.contact.create({ data: { externalStorePhone: "+51900000001", externalUserId: randomUUID(), phone: "+51988111222", customerId: customer.id } });
+    const chat = await prisma.chat.create({ data: { contactId: contact.id } });
+    const messageId = randomUUID();
+    await prisma.chatMessage.create({ data: { id: messageId, chatId: chat.id, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
+      source: "contact", type: "image", photoState: "unavailable", sentAt: new Date("2026-12-31T02:04:00.000Z"), receivedAt: new Date() } });
+    await prisma.chatMessageOutcome.create({ data: { messageId, outcomes } });
+    return { messageId, chatId: chat.id };
+  });
+  const chatOrder = (chatId: string, number: number, completed: boolean) => withTenantIsolation(companyId, async () => {
+    const id = randomUUID();
+    const createdAt = new Date();
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(number), sellerId: null, chatId, currency: "PEN", total: 10, itemsTotal: 10, createdAt, ...(completed ? { completedAt: createdAt } : {}) } });
+    const variantId = [...(await seedProduct({ variants: [{}] })).variantIds][0]!;
+    await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId, productName: "Gorra trucker", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 } });
+    return id;
+  });
+  return { companyId, userId, cookie, messageWith, orderWithNumber, providerMessage, chatOrder };
 }
 
 afterAll(async () => {
@@ -49,10 +69,13 @@ afterAll(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.chatMessageOutcome.deleteMany();
       await prisma.chatMessage.deleteMany();
+      await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
+      await deleteSeededProducts();
       await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
+      await prisma.customer.deleteMany();
     });
     await systemPrisma.user.delete({ where: { id: userId } });
     await withTenantIsolation(companyId, async () => await prisma.company.delete({ where: { id: companyId } }));
@@ -92,4 +115,33 @@ test("GET /api/seller-notices/:messageId rejects an invalid id and an anonymous 
   const user = await seller();
   expect((await get(user.cookie, "not-a-uuid")).status).toBe(400);
   expect((await get("", randomUUID())).status).toBe(401);
+});
+
+const failed: ChatMessageOutcomes = [{ kind: "failed", errorCode: "PHOTO_UNAVAILABLE" }];
+const customerMessage = (cookie: string, messageId: string) => fetch(`${base}/api/seller-notices/${messageId}/customer-message`, { headers: { cookie } });
+
+test("the notice opens the open order and otherwise the customer message", async () => {
+  const [a, b] = [await seller(), await seller()];
+  const { messageId, chatId } = await a.providerMessage(failed);
+
+  expect(await (await get(a.cookie, messageId)).json()).toEqual({ version: 1, target: { kind: "customer_message" } });
+  const without = await customerMessage(a.cookie, messageId);
+  expect(without.status).toBe(200);
+  expect(without.headers.get("cache-control")).toBe("no-store");
+  expect(await without.json()).toEqual({ version: 1, buyer: { name: "Carla Ríos", phone: "+51988111222", username: null },
+    sentAt: "2026-12-31T02:04:00.000Z", content: "photo", latestOrder: null });
+
+  const paid = await a.chatOrder(chatId, 1042, true);
+  expect(await (await get(a.cookie, messageId)).json()).toEqual({ version: 1, target: { kind: "customer_message" } });
+  expect(await (await customerMessage(a.cookie, messageId)).json()).toMatchObject({ latestOrder: { id: paid, number: 1042 } });
+
+  const open = await a.chatOrder(chatId, 1043, false);
+  expect(await (await get(a.cookie, messageId)).json()).toEqual({ version: 1, target: { kind: "order", orderId: open } });
+
+  expect((await customerMessage(b.cookie, messageId)).status).toBe(404);
+  expect(await (await customerMessage(b.cookie, messageId)).json()).toMatchObject({ code: "CUSTOMER_MESSAGE_NOT_FOUND" });
+  expect((await customerMessage(a.cookie, await a.messageWith(failed))).status).toBe(404);
+  expect((await customerMessage(a.cookie, "not-a-uuid")).status).toBe(400);
+  await systemPrisma.user.update({ where: { id: a.userId }, data: { companyRole: "warehouse_keeper" } });
+  expect((await customerMessage(a.cookie, messageId)).status).toBe(403);
 });
