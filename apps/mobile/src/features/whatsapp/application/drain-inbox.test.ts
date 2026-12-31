@@ -5,7 +5,7 @@ import type { LinkStore, MessageStore } from "@mobile/features/whatsapp/applicat
 import type { CompanyId, LinkId, UserId } from "@mobile/features/whatsapp/domain/ids";
 import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 
-const link = (accountId: string | null): WhatsAppLink => ({ id: "l1" as LinkId, companyId: "c1" as CompanyId, linkedByUserId: "u1" as UserId, accountId: accountId as never, startedAt: new Date(0), endedAt: null });
+const link = (accountId: string | null): WhatsAppLink => ({ id: "l1" as LinkId, companyId: "c1" as CompanyId, linkedByUserId: "u1" as UserId, accountId: accountId as never, phoneNumber: null, numberCheckedAt: new Date(0), startedAt: new Date(0), endedAt: null });
 const message = (n: number, accountId = "1@lid"): InboxEntry => ({
   sequence: n, kind: "message",
   message: { id: `wa-message:v1:m${n}`, accountId, whatsappMessageId: `W${n}`, chatId: "2@lid", direction: "incoming", timestamp: 1000, text: `hi ${n}` },

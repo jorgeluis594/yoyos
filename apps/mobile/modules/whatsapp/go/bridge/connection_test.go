@@ -108,6 +108,7 @@ func TestOnlyTheConnectedEventCarriesTheAccountID(t *testing.T) {
 		want  string
 	}{
 		{connection.Event{State: connection.Connected, AccountID: "111@lid"}, `"payload":{"state":"connected","accountId":"111@lid"}`},
+		{connection.Event{State: connection.Connected, AccountID: "111@lid", PhoneNumber: "+51987654321"}, `"payload":{"state":"connected","accountId":"111@lid","phoneNumber":"+51987654321"}`},
 		{connection.Event{State: connection.Disconnected}, `"payload":{"state":"disconnected"}`},
 	} {
 		raw, err := json.Marshal(connectionEvent(tc.event))

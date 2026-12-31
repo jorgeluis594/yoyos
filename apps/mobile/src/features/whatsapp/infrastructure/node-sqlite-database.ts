@@ -15,8 +15,14 @@ export function openTestDatabase(): SqlDatabase & Readonly<{ close(): void }> {
   };
 }
 
+/** Test-only: takes a migrated database back to the shape of schema 10. */
+export const undoSchemaV11 = `
+  DROP TABLE whatsapp_account_numbers;
+  ALTER TABLE whatsapp_links DROP COLUMN phone_number; ALTER TABLE whatsapp_links DROP COLUMN number_checked_at;
+`;
+
 /** Test-only: takes a migrated database back to the shape of schema 9. */
-export const undoSchemaV10 = `
+export const undoSchemaV10 = `${undoSchemaV11}
   DROP INDEX whatsapp_messages_outbox;
   CREATE INDEX whatsapp_messages_outbox ON whatsapp_messages (company_id, sync_state, next_attempt_at) WHERE sync_state = 'pending';
   ALTER TABLE whatsapp_messages DROP COLUMN history; ALTER TABLE whatsapp_pending_identities DROP COLUMN history;

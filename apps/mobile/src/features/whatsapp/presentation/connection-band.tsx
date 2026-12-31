@@ -8,6 +8,7 @@ import tokens from "../../../../../../docs/design-tokens.json";
 
 export const bandTexts = {
   unsupported: "whatsappIphoneNotice",
+  provider_number: "whatsappBandProviderNumber",
   not_linked: "whatsappBandNotLinked",
   expired: "whatsappBandExpired",
   disconnected: "whatsappBandDisconnected",

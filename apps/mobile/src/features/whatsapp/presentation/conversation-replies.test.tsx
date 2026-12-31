@@ -17,6 +17,7 @@ let mockPoint: object = {};
 let mockCurrent = currentPending({ options: polos });
 const drafts = { get: () => "", set: () => undefined, subscribe: () => () => undefined };
 const mockRuntime = {
+  links: { numberOfAccount: async () => ok(null) },
   drafts, supportsSending: () => true, reception: { connect: jest.fn() },
   loadChatOrders: async () => ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() }),
   loadChatPendings: loadChatPendings({ api: { read: async () => ok({ pendings: mockCurrent ? [{ id: mockCurrent.id, messageId }] : [], current: mockCurrent, resolutions: [] }) } }),
@@ -40,7 +41,7 @@ jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
-jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 }, refresh: jest.fn(), messagesVersion: 0 }) }));
+jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime: mockRuntime, status: { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 }, refresh: jest.fn(), connection: { status: "off" }, reloadConnection: async () => undefined, messagesVersion: 0 }) }));
 
 const reply = (id: string, state: ChatReply["state"], reason: ChatReply["reason"] = null): ChatReply =>
   ({ id, messageId, text: `Respuesta ${id}`, at: new Date(sentAt.getTime() + 60_000), state, reason });

@@ -202,9 +202,10 @@ func connectionEvent(event connection.Event) any {
 		}{event.QR, event.ExpiresAt}}
 	}
 	return connectionEnvelope{1, "connectionChanged", struct {
-		State     connection.State `json:"state"`
-		AccountID string           `json:"accountId,omitempty"`
-	}{event.State, event.AccountID}}
+		State       connection.State `json:"state"`
+		AccountID   string           `json:"accountId,omitempty"`
+		PhoneNumber string           `json:"phoneNumber,omitempty"`
+	}{event.State, event.AccountID, event.PhoneNumber}}
 }
 func publicCode(err error) string {
 	var typed *protocolstore.Error
@@ -317,6 +318,14 @@ func (s *ConnectionSession) ConnectedAccount() string {
 		return ""
 	}
 	return s.controller.ConnectedAccount()
+}
+
+// ConnectedPhoneNumber is the own number of the connected device, or "" while not connected or unknown.
+func (s *ConnectionSession) ConnectedPhoneNumber() string {
+	if s == nil || s.controller == nil {
+		return ""
+	}
+	return s.controller.ConnectedPhoneNumber()
 }
 func (s *ConnectionSession) CanUpdateOptions() bool {
 	return s != nil && s.controller != nil && s.controller.CanUpdateOptions()
