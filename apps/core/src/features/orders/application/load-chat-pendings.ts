@@ -16,6 +16,7 @@ import type { ProductId, VariantId } from "@core/src/features/products/domain/pr
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import { pendingQuestion, storedLanguageOf } from "@core/src/features/orders/application/pending-question";
 import type { questionOfPending } from "@core/src/features/orders/application/load-order-review";
+import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -34,6 +35,7 @@ export type CurrentPending<Product extends OfferedProduct> = Readonly<{
   quantity: number;
   question: SuggestedQuestion;
   seen: Readonly<{ orderId: OrderId; seq: number }> | null;
+  askedByYoyos?: true;
 }>;
 
 export type ShownResolution = Readonly<{
@@ -71,6 +73,8 @@ export type LoadChatPendingsDependencies<Product extends OfferedProduct> = Reado
   findBuyerLanguage: (companyId: CompanyId) => Promise<Result<BuyerLanguage, PersistenceError | InvalidStoredData>>;
   clock: () => Date;
   pendingTtlMs: number;
+  /** Absent for a client that does not show what Yoyos asked. */
+  findAskedByYoyos?: FindAskedByYoyos;
 }>;
 
 const maxMessages = 100;
@@ -87,6 +91,8 @@ export async function loadChatPendings<Product extends OfferedProduct>(messageId
   const [chatId, ...others] = new Set(chats.data.values());
   if (!chatId) return ok({ pendings: [], current: null, resolutions: [] });
   if (others.length > 0) return err({ code: "INVALID_INPUT", message: "The messages belong to more than one chat" });
+  const asked = deps.findAskedByYoyos ? await deps.findAskedByYoyos([chatId]) : null;
+  if (asked && !asked.success) return asked;
   return deps.inSnapshot(async () => {
     const state = await readState(chatId, messageIds, deps);
     if (!state.success) return state;
@@ -96,7 +102,8 @@ export async function loadChatPendings<Product extends OfferedProduct>(messageId
     if (!current.success) return current;
     const resolutions = await shownResolutions(state.data, access, deps);
     if (!resolutions.success) return resolutions;
-    return ok({ pendings: pendings.data.map((pending) => ({ id: pending.id, messageId: pending.sourceMessageId })), current: current.data, resolutions: resolutions.data });
+    return ok({ pendings: pendings.data.map((pending) => ({ id: pending.id, messageId: pending.sourceMessageId })), resolutions: resolutions.data,
+      current: current.data && asked?.data.get(chatId) === current.data.id ? { ...current.data, askedByYoyos: true as const } : current.data });
   });
 }
 

@@ -1,9 +1,19 @@
 import { chatRepository, type RecentChatMessage, type RecentChatMessagesQuery } from "@core/src/features/chats/infrastructure/chat-repository";
 
 export type { RecentChatMessage, RecentChatMessagesQuery };
+export { incomingMessageTime } from "@core/src/features/chats/domain/mobile-message";
 
 /** Whether the seller wrote to the buyer in that span; see `chatRepository.hasOutgoingMessageBetween`. */
 export const hasOutgoingMessageBetween = (chatId: string, after: Date, until: Date) => chatRepository.hasOutgoingMessageBetween(chatId, after, until);
+/** Whether anybody wrote in the chat in that span; see `chatRepository.hasMessageBetween`. */
+export const hasMessageBetween = (chatId: string, after: Date, before: Date, exceptExternalId: string | null) => chatRepository.hasMessageBetween(chatId, after, before, exceptExternalId);
+/** When the seller last wrote, leaving out the replies Yoyos sent; see `chatRepository.findLastMessageTime`. */
+export const findLastSellerMessageTime = async (chatId: string, excludedExternalIds: readonly string[]) => {
+  const found = await chatRepository.findLastMessageTime(chatId, "outgoing", excludedExternalIds);
+  return found.success ? { success: true as const, data: found.data?.at ?? null } : found;
+};
+/** The buyer's last message, with the send time WhatsApp gave it, if any. */
+export const findLastBuyerMessage = (chatId: string) => chatRepository.findLastMessageTime(chatId, "incoming", []);
 /** The messages of a chat just before a message, for the reader's context; see `chatRepository.findRecentChatMessages`. */
 export const findRecentChatMessages = (query: RecentChatMessagesQuery) => chatRepository.findRecentChatMessages(query);
 

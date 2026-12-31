@@ -84,6 +84,16 @@ test('a failed refresh keeps the current screen', async () => {
   expect(mockMounted).toHaveBeenCalledTimes(1);
 });
 
+test('a refresh without a session goes to sign in', async () => {
+  const ops = operations();
+  ops.refreshAccess.mockResolvedValue(err({ code: 'UNAUTHENTICATED', message: 'expired' }));
+  await open(ops);
+  ops.restoreSession.mockResolvedValue(ok(null as never));
+  await act(async () => returnToApp());
+  expect(screen.queryByText('Private tabs')).toBeNull();
+  expect(screen.getByText('Iniciar sesión')).toBeTruthy();
+});
+
 test('an ACCESS_DEACTIVATED answer shows the deactivated screen', async () => {
   const companyId = '123e4567-e89b-42d3-a456-426614174000';
   let active = true;

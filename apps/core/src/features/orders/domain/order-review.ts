@@ -16,7 +16,8 @@ export type { UndoRefusal };
 
 export type PointKey = Readonly<{ pendingId: ChatPendingId; since: Date }>;
 export type ReviewPoint = Readonly<{ key: PointKey; messageId: ChatMessageId; kind: "variant_missing" | "not_clear" | "variant_not_available"; product: string | null;
-  quantity: PositiveInteger; missing: readonly string[]; doubt: DoubtReason | null; acknowledged: boolean; question: SuggestedQuestion }>;
+  quantity: PositiveInteger; missing: readonly string[]; doubt: DoubtReason | null; acknowledged: boolean; question: SuggestedQuestion;
+  askedByYoyos?: true }>;
 export type PointLabel = Pick<ReviewPoint, "kind" | "product">;
 export type ReviewStatus = Readonly<{ openForMessages: boolean; toReview: boolean; doubtfulCount: number; pointCount: number;
   entry: "link" | "detail" | "none"; hasPreviousReview: boolean }>;

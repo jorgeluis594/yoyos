@@ -263,6 +263,31 @@ describe("the review dialog", () => {
     expect(dialog()!.textContent).toContain("Pregunta copiada");
   });
 
+  test("a point Yoyos already asked about does not invite to ask, in the dialog and in the detail", async () => {
+    const asked = reviewJson({ points: [point({ askedByYoyos: true })], status: { ...reviewJson().status, pointCount: 1 } });
+    const offered = reviewJson({ points: [point()], status: asked.status });
+    const howToAsk = "Pregúntale al cliente o agrégalo en Productos, después de cerrar esta revisión.";
+    const howToAdd = "Agrégalo en Productos, después de cerrar esta revisión.";
+    const serving = (review: OrderReviewResponse) => ({ review, api: reviewServer({ review: vi.fn(() => json(review)), order: vi.fn(() => json(whatsappOrder())) }) });
+
+    await open(serving(asked));
+    expect(dialog()!.textContent).toContain("Yoyos ya le preguntó");
+    expect(dialog()!.textContent).toContain(howToAdd);
+    expect(dialog()!.textContent).not.toContain("Pregúntale al cliente");
+    unmount();
+
+    const detail = { ...asked, status: { ...asked.status, openForMessages: false, entry: "detail" as const } };
+    await mount(serving(detail));
+    expect(container.textContent).toContain(howToAdd);
+    expect(container.textContent).not.toContain("Pregúntale al cliente");
+    await reload({ ...detail, points: offered.points });
+    expect(container.textContent).toContain(howToAsk);
+  });
+
+  test("the point keeps only how to add the product in Portuguese too", () => {
+    expect(resources.pt.translation.orderReview.point.howWebAsked).toBe("Adicione em Produtos, depois de fechar esta revisão.");
+  });
+
   test("a line removed by a message shows that the discounts were removed, under its title", async () => {
     const removed = (reason: Parameters<typeof doubtfulChange>[0]) => doubtfulChange({ kind: "removed", after: null, ...reason });
     const change = removed({ decision: { kind: "doubtful", reason: { kind: "discounts_removed" } } });

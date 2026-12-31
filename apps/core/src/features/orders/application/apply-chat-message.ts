@@ -61,6 +61,11 @@ import type { IdentifyProductsError } from "@core/src/features/products/applicat
 import type { VariantPricing } from "@shared/volume-prices";
 import type { SaveScreenshotCaseInput } from "@core/src/features/orders/application/save-screenshot-case";
 import { log } from "@core/src/shared/infrastructure/logger";
+import type { ReplyCapabilities, ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
+import { buildReplyReading, type ReadEvidence } from "@core/src/features/orders/application/build-reply-reading";
+import type { ReplyReading } from "@core/src/features/orders/domain/reply-facts";
+import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
+import type { IntentReading } from "@core/src/features/orders/domain/reader/readings";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -75,6 +80,8 @@ export type AppliedChatMessage = Readonly<{ orderId: OrderId | null; createdOrde
   lateAnswer: Readonly<{ resolutionId: PendingResolutionId; kind: "value_only" | "repeat"; noticed: boolean }> | null;
   /** The first unrecognized pending the message left, which no outcome names. */
   unrecognizedId: ChatPendingId | null;
+  /** The message left a turn for an automatic reply, which decides its notice. */
+  replyTurn: boolean;
   /** The manual discounts this message removed because they covered the order or an amount reached a changed price. */
   discountsRemoved: Readonly<{ orderDiscount: boolean; lineCount: number }> | null }>;
 
@@ -104,8 +111,9 @@ export type ReadingTrace = Readonly<{
 
 export type ApplyChatMessageOutcome =
   | Readonly<{ kind: "applied"; orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; noticeDue: boolean; pendingsBefore: number; pendingsAfter: number; repricedLines: number; trace: ReadingTrace;
-    /** What a screenshot reading decided, for the case storage after commit; null for text, QR and photos with no screenshot reading. */ photoCase: PhotoCase | null }>
-  | Readonly<{ kind: "already_processed"; noticeDue: boolean }>
+    /** What a screenshot reading decided, for the case storage after commit; null for text, QR and photos with no screenshot reading. */ photoCase: PhotoCase | null;
+    replyTurn: boolean; replyDue: boolean }>
+  | Readonly<{ kind: "already_processed"; noticeDue: boolean; replyDue: boolean }>
   | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>;
 
 export type PermanentChatMessageErrorCode = Exclude<ChatMessageFailureCode, "RETRIES_EXHAUSTED">;
@@ -147,6 +155,8 @@ export type ChatMemory = Readonly<{ lastIncomingPhoto: LastIncomingPhoto | null;
 
 export type ApplyChatMessageDependencies = Readonly<{
   findOutcome: (messageId: ChatMessageId) => Promise<Result<StoredChatMessageOutcome | null, PersistenceError | InvalidStoredData>>;
+  /** Automatic replies; null where no feature answers, and the reading is then the one without them. */
+  replies: ReplyCapabilities | null;
   findSourceMessage: (messageId: ChatMessageId) => Promise<Result<ChatSourceMessage | null, PersistenceError>>;
   /** Same shape as findChatOrderTargetForUpdate, without locks: the context the reader sees. */
   findChatOrderTarget: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
@@ -172,7 +182,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** Products other chats of the company added by photo since `since`; a failure leaves the list empty. */
   findRecentPhotoProducts: (chatId: ChatId, since: Date) => Promise<Result<readonly ProductId[], PersistenceError>>;
   /** The reading input of section 5.1 step 2: three reads, outside the transaction. */
-  loadReadingContext: (message: ReadingMessage, target: ChatOrderTarget, pendings: ChatPendings, photoMemory: LastIncomingPhoto | null) => Promise<Result<ReadingContextData, PersistenceError | InvalidStoredData>>;
+  loadReadingContext: (message: ReadingMessage, target: ChatOrderTarget, pendings: ChatPendings, photoMemory: LastIncomingPhoto | null, reply?: ReplyReadingContext | null) => Promise<Result<ReadingContextData, PersistenceError | InvalidStoredData>>;
   /** All the mentions of a message in one statement; a timeout is a result, not an error. */
   findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   findProductsForReading: (productIds: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], PersistenceError | InvalidStoredData>>;
@@ -210,7 +220,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** Writes the change rows, the supersessions and the touched pendings of the message; after `recordOrderMessage`. */
   saveMessageChanges: (changes: MessageChanges) => Promise<Result<null, PersistenceError>>;
   newChangeId: () => OrderItemChangeId;
-  recordOutcome: (record: Readonly<{ messageId: ChatMessageId; outcomes: ChatMessageOutcomes; createdAt?: Date }>) => Promise<Result<null, PersistenceError | InvalidStoredData | MessageAlreadyProcessed>>;
+  recordOutcome: (record: Readonly<{ messageId: ChatMessageId; outcomes: ChatMessageOutcomes; createdAt?: Date; noticeDecision?: NoticeDecision }>) => Promise<Result<null, PersistenceError | InvalidStoredData | MessageAlreadyProcessed>>;
   newOrderId: () => OrderId;
   newItemId: () => OrderItemId;
   newPendingId: () => ChatPendingId;
@@ -237,7 +247,11 @@ const unusedNumber = 0 as OrderNumber;
 /** The same for its branch. */
 const unusedBranch = "" as BranchId;
 
-const noticeDueOf = (stored: StoredChatMessageOutcome) => isNoticeDue(stored.outcomes, stored.noticeSentAt);
+/** With a decision stored, it rules: undecided waits for the reply, `none` says nothing and a decided notice goes out once. */
+const dueOf = ({ outcomes, noticeSentAt, noticeDecision }: StoredChatMessageOutcome): Readonly<{ noticeDue: boolean; replyDue: boolean }> => {
+  if (!noticeDecision) return { noticeDue: isNoticeDue(outcomes, noticeSentAt), replyDue: false };
+  return { noticeDue: noticeDecision.kind !== "undecided" && noticeDecision.kind !== "none" && !noticeSentAt, replyDue: noticeDecision.kind === "undecided" };
+};
 const hasChanges = (changes: OrderItemChanges) => changes.added.length + changes.updated.length + changes.removedItemIds.length > 0;
 /** A text or caption the reader can read: with at least one letter or digit; symbols and emoji alone count as no text. */
 export const hasReadableText = (text: string | null): text is string => text !== null && /[\p{L}\p{N}]/u.test(text);
@@ -259,11 +273,17 @@ type Plan = Readonly<{
   quoteIds: ReadonlyMap<string, QuoteId>;
   /** What the search of a photo message answered, stored with its outcome; absent for a text. */
   photoSearch?: PhotoSearch;
+  /** What the stages read and answered, for the turn of an automatic reply. */
+  evidence?: ReadEvidence;
+  /** Whether the photo may be a payment screenshot; only of a message read with automatic replies on. */
+  payment?: ReplyReading["payment"];
 }>;
 
 /** What the after-commit steps need of the reading. */
 type TraceData = Readonly<{
   intent: Parameters<BuildMessageTrace>[0]["intent"];
+  /** What the intent stage answered, when the reading acted on something else. */
+  said?: IntentReading;
   context: ReadingContextData | null;
   photo: TracePhoto | null;
   started: StartedReading | null;
@@ -286,7 +306,7 @@ const reportPlan = (outcome: ReportOutcome, kind: Plan["kind"] = "text"): Plan =
 export async function applyChatMessage(input: Input, deps: ApplyChatMessageDependencies, signal: AbortSignal): Promise<Result<ApplyChatMessageOutcome, ApplyChatMessageError>> {
   const processed = await deps.findOutcome(input.messageId);
   if (!processed.success) return err(toApplyError(processed.error));
-  if (processed.data) return ok({ kind: "already_processed", noticeDue: noticeDueOf(processed.data) });
+  if (processed.data) return ok({ kind: "already_processed", ...dueOf(processed.data) });
   const found = await deps.findSourceMessage(input.messageId);
   if (!found.success) return err(toApplyError(found.error));
   const message = found.data;
@@ -300,9 +320,10 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   const shadowEnd = new AbortController();
   const shadow = deps.shadowReader ? deps.shadowReader(message, AbortSignal.any([signal, AbortSignal.timeout(deps.limits.readingBudgetMs), shadowEnd.signal])) : null;
   try {
+    const reply = await openReply(message, deps);
     const state = await loadChatState(message.chatId, deps);
     if (!state.success) return err(toApplyError(state.error));
-    const staged = message.imageId ? await applyPhoto(message, message.imageId, state.data, deps, reading, startedAt) : await applyText(message, state.data, deps, reading, startedAt);
+    const staged = message.imageId ? await applyPhoto(message, message.imageId, state.data, deps, reading, startedAt, reply) : await applyText(message, state.data, deps, reading, startedAt, reply);
     if (!staged.success) {
       if (staged.error.trace) await afterCommit(message, staged.error.trace, null, null, shadow, deps);
       return staged.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(staged.error));
@@ -315,24 +336,43 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
       if (!readiness.success) return err(toApplyError(readiness.error));
       if (readiness.data === "no_active_products" || readiness.data === "all_products_hidden") plan = withSilentTextMisses(plan);
     }
-    const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, deps));
+    const turn = reply ? { said: staged.data.data.said ?? staged.data.data.intent } : null;
+    const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, deps));
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
     const { applied, decided, commitAt } = committed.data;
     if (applied.discountsRemoved && applied.orderId)
       deps.reportChatDiscountsRemoved({ companyId: input.companyId, orderId: applied.orderId, messageId: input.messageId, ...applied.discountsRemoved });
     if (applied.lateAnswer) log.info({ event: "chat_late_answer_ignored", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, ...applied.lateAnswer }, "chat_late_answer_ignored");
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
+    if (turn) reportMissingFacts(message, turn.said, staged.data.data.records);
     const sameModelProducts = plan.photoSearch?.products.filter(({ role }) => role === "same_model").length ?? 0;
     for (const { checked } of decided?.decided ?? []) {
       if (checked.photoChoice) log.info({ event: "reader_photo_product_chosen", companyId: input.companyId, messageId: input.messageId, ...checked.photoChoice, sameModelProducts }, "reader_photo_product_chosen");
     }
     const photoCase = photoCaseOf(staged.data.photoCase, applied);
     if (photoCase) await keepScreenshotCase(message, photoCase, deps);
-    return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: chooseSellerNotice(applied.outcomes) !== null,
+    return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: !applied.replyTurn && chooseSellerNotice(applied.outcomes) !== null,
+      replyTurn: applied.replyTurn, replyDue: applied.replyTurn,
       pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, trace, photoCase });
   } finally {
     shadowEnd.abort();
   }
+}
+
+/** A failed read of the reply context reads the message as with the setting off: it never stops or delays an order. */
+async function openReply(message: ChatSourceMessage, deps: ApplyChatMessageDependencies): Promise<ReplyReadingContext | null> {
+  if (!deps.replies) return null;
+  const opened = await deps.replies.openReplyReading({ chatId: message.chatId, receivedAt: message.receivedAt });
+  if (opened.success) return opened.data;
+  log.warn({ event: "reply_reading_unavailable", companyId: message.companyId, messageId: message.id, errorCode: opened.error.code }, "reply_reading_unavailable");
+  return null;
+}
+
+/** A text was read with automatic replies on and its facts did not come or were invalid. */
+function reportMissingFacts(message: ChatSourceMessage, said: IntentReading | null, records: readonly StageRecord[]): void {
+  if (!said || (said.reply && said.reply.facts !== "unavailable")) return;
+  const promptVersion = records.find(({ stage }) => stage === "intent")?.call?.promptVersion ?? null;
+  log.warn({ event: "buyer_reply_facts_missing", companyId: message.companyId, messageId: message.id, promptVersion }, "buyer_reply_facts_missing");
 }
 
 function photoCaseOf(staged: Staged["photoCase"], applied: AppliedChatMessage): PhotoCase | null {
@@ -367,7 +407,7 @@ function completedPendingProducts(outcomes: ChatMessageOutcomes, actions: readon
 async function rereadProcessed(messageId: ChatMessageId, deps: ApplyChatMessageDependencies): Promise<Result<ApplyChatMessageOutcome, ApplyChatMessageError>> {
   const winner = await deps.findOutcome(messageId);
   if (!winner.success) return err(toApplyError(winner.error));
-  return winner.data ? ok({ kind: "already_processed", noticeDue: noticeDueOf(winner.data) })
+  return winner.data ? ok({ kind: "already_processed", ...dueOf(winner.data) })
     : err({ code: "PERSISTENCE_UNAVAILABLE", message: "Processed message is not visible" });
 }
 
@@ -395,10 +435,10 @@ const readingMessageOf = (message: ChatSourceMessage): ReadingMessage => message
 
 const textTooLong = (): ReportOutcome => ({ kind: "invalid_action", orderId: null, reason: "text_too_long" });
 
-async function applyText(message: ChatSourceMessage, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date): Promise<Result<Staged, RunFailure>> {
+async function applyText(message: ChatSourceMessage, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date, reply: ReplyReadingContext | null): Promise<Result<Staged, RunFailure>> {
   const text = message.text ?? "";
   if (text.length > deps.limits.maxReaderTextChars) return ok({ plan: reportPlan(textTooLong()), data: emptyData(startedAt), hasTextMiss: false });
-  const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto);
+  const context = await deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, reply);
   if (!context.success) return context;
   return readStaged({ message, state, deps, signal, startedAt, context: context.data, kind: "text", shown: [], photo: null });
 }
@@ -430,7 +470,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   if (!started.success) return readingFailure(read, started.error);
   const { primary } = started.data;
   for (const drop of primary.quoteDrops) log.debug({ event: "reader_quote_dropped", companyId: read.message.companyId, messageId: read.message.id, ...drop }, "reader_quote_dropped");
-  const data: TraceData = { intent: primary.intent, context, photo: read.photo, started: started.data, records: started.data.records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] };
+  const data: TraceData = { intent: primary.intent, ...(primary.said ? { said: primary.said } : {}), context, photo: read.photo, started: started.data, records: started.data.records, confirmingRun: false, startedAt: read.startedAt, answer: "no_intent", actionKinds: [] };
   if (read.kind === "photo_product" && shown.length > 0 && (primary.intent.kind !== "requests" || !primary.chain)) {
     // The photo is the request: a caption that reads as no intent or as not about sales, or that cannot be read, leaves the shown products added (or pending), with a doubt for the unreadable one.
     const fixed = await fixedPhoto(read.message, shown, primary.intent.kind !== "no_intent" && primary.intent.kind !== "not_sales", state, deps, read.signal, read.startedAt, read.photo!);
@@ -456,6 +496,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   const quoteIds = new Map<string, QuoteId>();
   chain.requests.forEach(({ request }, index) => quoteIds.set(request.request, index as QuoteId));
   const plan: Plan = { intentRequests: true, kind: read.kind === "text" ? "text" : "photo", shownProductIds: shownIds, quoteIds,
+    evidence: { input: context.input, requests: chain.requests, resolutions: chain.resolutions, products: primary.catalog.products },
     decide: (locked) => {
       const snapshot = snapshotOf(locked);
       const checks = checkRequests(chain.requests, chain.resolutions, snapshot);
@@ -558,19 +599,20 @@ async function readRecentProducts(message: ChatSourceMessage, deps: ApplyChatMes
   return [];
 }
 
-async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date): Promise<Result<Staged, RunFailure>> {
+async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: ChatState, deps: ApplyChatMessageDependencies, signal: AbortSignal, startedAt: Date,
+  reply: ReplyReadingContext | null): Promise<Result<Staged, RunFailure>> {
   const caption = hasReadableText(message.caption) && deps.stages ? message.caption : null;
   const readable = caption !== null && caption.length <= deps.limits.maxReaderTextChars;
   // The photo is searched first and the reading starts when the search has finished. Only the search needs the loads above, so they run together.
   const cascadeStarted = performance.now();
   const [context, image, vocabulary, recentProductIds] = await Promise.all([
-    deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto),
+    deps.loadReadingContext(readingMessageOf(message), state.target, state.pendings, state.memory.lastIncomingPhoto, reply),
     deps.readImage(imageId, signal), readVocabulary(message, deps), readRecentProducts(message, deps),
   ]);
   if (!context.success) return context;
   if (!image.success) return image;
   const recentMessages = context.data.input.context.flatMap(({ direction, text }) => text ? [{ from: direction === "incoming" ? "buyer" as const : "seller" as const, text }] : []);
-  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages }, signal);
+  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages, ...(reply ? { asksPayment: true as const } : {}) }, signal);
   if (!identified.success) return identified;
   if (signal.aborted) return err({ code: "DEADLINE_EXCEEDED", message: "The attempt deadline passed" });
   const products = productsOf(identified.data);
@@ -605,7 +647,8 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   };
   const result = await staged();
   if (!result.success) return result;
-  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search }, ...(photoCase ? { photoCase } : {}) });
+  const { paymentScreenshot } = identified.data;
+  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search, ...(paymentScreenshot ? { payment: paymentScreenshot } : {}) }, ...(photoCase ? { photoCase } : {}) });
 }
 
 /** A photo of a product the shop does not show still has an answer when the values it contradicts are those of exactly one certain same model. */
@@ -794,7 +837,8 @@ async function findLateAnswer(message: ChatSourceMessage, target: ChatOrderTarge
 const lateActions = (answer: Exclude<LateAnswer, { kind: "none" }>): Decision =>
   ({ actions: [{ kind: "report", outcome: { kind: answer.kind === "value_only" && !answer.satisfied ? "variant_only" : "no_intent" } }], decided: null });
 
-async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
+async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Set when the message leaves a turn. */ turn: Readonly<{ said: IntentReading | null }> | null,
+  deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
   const locked = await deps.lockContact(message.contactId);
   if (!locked.success) return locked;
   const again = await deps.findOutcome(message.id);
@@ -880,7 +924,8 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   const [first, ...rest] = outcomes;
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
   const finalOutcomes: ChatMessageOutcomes = [first, ...rest];
-  const linkNotice = closesLinkCycle(chooseSellerNotice(finalOutcomes));
+  // With a turn the link cycle closes when the notice is decided, not here.
+  const linkNotice = !turn && closesLinkCycle(chooseSellerNotice(finalOutcomes));
   const saved = await saveChatOrder({ createdOrder: customer?.success ? createdOrder : null, changedOrder, changes,
     link: customer?.success ? { chatId: message.chatId, customerId: customer.data.customerId } : null }, deps);
   if (!saved.success) return saved;
@@ -911,15 +956,24 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
     const resolved = await deps.recordCaseResolution(pendingId, productId);
     if (!resolved.success) return resolved;
   }
-  const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now });
+  const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now, ...(turn ? { noticeDecision: { kind: "undecided" as const } } : {}) });
   if (!recordedOutcome.success) return recordedOutcome;
+  if (turn && deps.replies) {
+    const built = await buildReplyReading<RunError>({ said: turn.said, photoAlone: Boolean(message.imageId) && !hasReadableText(message.caption), payment: plan.payment ?? null,
+      evidence: plan.evidence ?? null, photoAsked: (plan.photoSearch?.askedValues ?? []).filter(({ inPhoto }) => inPhoto === "no"),
+      decided: late.data.kind === "none" ? decided?.decided ?? [] : [], outcomes: finalOutcomes, lines: openOrder?.items ?? [],
+      productIds: applied.target.kind === "open" ? applied.target.productIds : new Map(), pendings: aliveRecognized, pendingsAfter: recognizedAfter }, deps);
+    if (!built.success) return built;
+    const recordedTurn = await deps.replies.recordTurn({ messageId: message.id, chatId: message.chatId, reading: built.data });
+    if (!recordedTurn.success) return recordedTurn;
+  }
   // After the outcome: its key already turned a second run of this message into `MESSAGE_ALREADY_PROCESSED`.
   if (plan.photoSearch) {
     const savedSearch = await deps.savePhotoSearch(message.id, plan.photoSearch);
     if (!savedSearch.success) return savedSearch;
   }
   const discountsRemoved = removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;
-  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId,
+  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId, replyTurn: turn !== null,
     lateAnswer: late.data.kind === "none" ? null : { resolutionId: late.data.resolutionId, kind: late.data.kind, noticed: late.data.kind === "value_only" && !late.data.satisfied } },
     decided, commitAt: deps.clock() });
 }

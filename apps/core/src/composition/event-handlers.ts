@@ -2,7 +2,12 @@ import { err } from "@shared/functional";
 import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
-import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler } from "@core/src/features/orders/composition";
+import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
+  findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
+import { createChatReplies, notConnectedReplySender, replyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
+import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
+import { advanceChatRepliesPolicy, advanceChatRepliesQueueId, giveUpOnChatPolicy, giveUpOnChatQueueId } from "@core/src/features/automatic-replies/application/policy";
+import { parseBuyerReplyDue } from "@core/src/features/automatic-replies/infrastructure/event-payloads";
 import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core/src/features/notifications/application/send-chat-message-notice-policy";
 import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
@@ -76,8 +81,9 @@ export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancel
 // The parser comes from event-payloads, not chats/index. The cycle orders/composition → chats → mobile-message-dispatch
 // → event-bus → event-handlers is safe: the handler is wrapped lazily and nothing is evaluated while modules load.
 // Orders of one chat run one at a time; a message that cannot be applied is released by its dead-letter handler.
+let applyChatMessageHandler: ReturnType<typeof createApplyChatMessageHandler> | undefined;
 export const applyChatMessage = defineEventHandler<AppEvents, "message_created">("message_created",
-  (payload, metadata, context) => applyChatMessageHandler(payload, metadata, context),
+  (payload, metadata, context) => (applyChatMessageHandler ??= createApplyChatMessageHandler(replyReadingCapabilities))(payload, metadata, context),
   { id: applyChatMessageQueueId, parsePayload: parseMessageCreated, policy: { ...chatMessagePolicy, deadLetter: {
     id: applyChatMessageDeadLetterId, handler: (payload, metadata, context) => chatMessageDeadLetterHandler(payload, metadata, context), policy: chatMessageDeadLetterPolicy } } });
 let sendChatMessageNoticeHandler: ReturnType<typeof createSendChatMessageNoticeHandler> | undefined;
@@ -114,7 +120,32 @@ let sendTaxSubmissionHandler: ReturnType<typeof createSendTaxSubmissionHandler> 
 export const sendTaxSubmission = defineEventHandler<AppEvents, "tax_submission_queued">("tax_submission_queued",
   (payload, metadata, context) => (sendTaxSubmissionHandler ??= createSendTaxSubmissionHandler(orders))(payload, metadata, context),
   { id: sendTaxSubmissionQueueId, parsePayload: parseTaxSubmissionQueued, policy: sendTaxSubmissionPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainPlaces];
+/**
+ * What `automatic-replies` is given of `orders` and of the event bus, composed here so neither feature imports the other's composition.
+ * The capabilities are read on each use, as the handlers above, because of the cycle of `orders` with this module.
+ */
+export const chatRepliesWith = (ports: ChatRepliesPorts): ChatReplies => createChatReplies({
+  readReplyState: readConfiguredReplyState,
+  settleNotice: settleConfiguredNotice,
+  findUndecidedNotices: findConfiguredUndecidedNotices,
+  recordReplyLink: ({ id, orderId }) => recordConfiguredReplyLink({ id: id as string as OrderLinkActionId, orderId }),
+  publishNotice: publishChatMessageProcessed,
+}, ports);
+let chatReplies: ChatReplies | undefined;
+/** Production: the official connection does not exist, so nothing is sent. */
+const configuredChatReplies = () => chatReplies ??= chatRepliesWith({ sender: notConnectedReplySender });
+// One job at a time per chat writes and sends its reply; a job that ran out of retries gives the chat up and releases it.
+export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due">("buyer_reply_due",
+  async (payload, _metadata, context) => {
+    const advanced = await configuredChatReplies().advance(payload, { signal: context.signal, attempt: context.attempt, lastAttempt: context.attempt > advanceChatRepliesPolicy.retries });
+    return advanced.success ? ok(undefined) : err({ code: advanced.error.code, message: advanced.error.message, retryable: true });
+  },
+  { id: advanceChatRepliesQueueId, parsePayload: parseBuyerReplyDue, policy: { ...advanceChatRepliesPolicy, deadLetter: {
+    id: giveUpOnChatQueueId, policy: giveUpOnChatPolicy, handler: async (payload) => {
+      const given = await configuredChatReplies().giveUp(payload, "RETRIES_EXHAUSTED");
+      return given.success ? ok(undefined) : err({ code: given.error.code, message: given.error.message, retryable: true });
+    } } } });
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainPlaces, advanceChatReplies];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

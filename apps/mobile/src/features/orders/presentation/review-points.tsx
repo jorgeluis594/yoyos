@@ -73,7 +73,7 @@ function PointCard({ point, money, todo, children }: Readonly<{ point: Point; mo
       {doubt ? <ThemedText type="small" style={{ color: theme.warning }}>{doubt}</ThemedText> : null}
     </View>
     {children}
-    <QuestionBox point={{ id: point.pendingId, text: point.question, about: point.product ?? "" }} />
+    <QuestionBox point={{ id: point.pendingId, text: point.question, about: point.product ?? "", askedByYoyos: point.askedByYoyos }} />
   </View>;
 }
 

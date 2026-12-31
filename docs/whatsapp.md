@@ -27,7 +27,7 @@ core (features/chats): Contact → Chat → ChatMessage, then dispatch message_c
 | --- | --- |
 | The WhatsApp session, decryption and reception live only on the phone. Core never receives WhatsApp on the phone's behalf. Seller notices are display-only pushes drawn by the operating system: they never wake the app, start reception or receive messages. | The seller's credentials and conversations stay in the seller's custody. |
 | The library receives, and sends one thing: a text to an individual chat (Android). No groups, statuses, media, audio, documents or stickers. | The seller needs to answer the buyer; anything else adds risk to the number. |
-| Every send starts with a tap of the seller. Nothing is sent alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. | Automatic answers belong to another feature, and a late answer can arrive when it no longer applies. |
+| Every send from the phone starts with a tap of the seller. The phone sends nothing alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. [Automatic replies](automatic-replies.md) are the one exception to the seller writing: core writes them and only the official WhatsApp connection may send them, which the product does not have, so none leaves. | A late answer can arrive when it no longer applies, and automatic sends from the seller's phone put the number at risk. |
 | Linking is by QR only. One active WhatsApp account and one native client per installation. | Keeps one session and one durable queue per phone; changing account is `logout()` then a new QR. |
 | Yoyos sends through the linked device on the phone, never through an official API or from core. The library is not official and WhatsApp may block the number: accepted, because nothing is sent in bulk or automatically. | The session and conversations stay in the seller's custody. |
 | Yoyos receives with the app open. On Android the connection ends 5 s after the app leaves the screen, on iOS when it is suspended; opening the app reconnects with the saved session, without a QR, and WhatsApp delivers what arrived meanwhile. | Google Play asks to declare and film a foreground service, and the founder chose to publish without one (2026-12-30). The 5 s cover a quick app switch or picking a photo; ending the connection, instead of leaving it to Android, avoids reopening on a dead one while the payment reader keeps the process alive. |
@@ -262,6 +262,10 @@ Both are read from core with the Yoyos session, never stored on the phone, and s
 - **Without connection.** Names and numbers show while the app stays open, with the last known names; marks and strip are not shown and nothing says they are missing; what was loaded stays until the seller leaves the chat. A cold start without connection stops at the access gate, which conversations did not change.
 - No placeholder or spinner while marks and strip load. A message not yet synced or still being read has no mark until the next refresh after Yoyos records the change.
 - **Opening an order.** Marks and strip open the existing order detail on the route `/whatsapp/chats/order/[id]`, inside the WhatsApp tab, so **WhatsApp** stays selected and **Ventas** is untouched; going back returns to the chat at the same position and refreshes marks and strip. Exception: the order's delivery form still opens in the **Ventas** stack, as it does from stock movements.
+
+### Automatic replies
+
+With the feature `automatic_replies`, a chat also shows the replies Yoyos wrote, read from core, and the list can preview them ([automatic-replies](automatic-replies.md#in-the-apps)).
 
 ## Core: reading chat data for conversations
 

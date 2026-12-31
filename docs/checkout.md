@@ -48,6 +48,10 @@ Code: `apps/core/src/features/orders/` (domain `checkout.ts`, application `check
 - **Where the address is built:** core builds the `wa.me` address, with the message text, next to the checkout link: the ready `checkoutLink` of `GET /api/orders/:id/aggregate` and the web loader carry `sendUrl`, `null` when the link is not ready or the contact has no number; the contact number and the order number come from the aggregate already read, so it adds no query. Web and mobile only open it. Reason: one message template and one language rule, with no store name or country sent to mobile. The provider name `wa.me` appears only in `orders/presentation/chat-send-link.ts`; everything else says `contact`, `phone`, `username`, `sendUrl`, `send`. The message text, the address and the number are never stored or logged; the `order_link_action_recorded` log carries the action `send` among the others.
 - **Installed apps:** contracts change in place, so an installed mobile build that parses aggregates strictly fails on `buyerContact` and `sendUrl` until the seller updates the app.
 
+### Link sent by Yoyos
+
+With [automatic replies](automatic-replies.md) on, the reply to a complete order carries the store's link without a seller review. It is recorded as taken without a person, not as a review. Today no reply is sent.
+
 ### Send link from the chat
 
 On Android, the [chat](whatsapp.md) of a buyer with an order in progress has **Enviar link** on its own row of the order strip, under the line that opens the order. It refers to the order of the strip and sends the same message as [Send link](#send-link) from the linked phone to the open chat, so the buyer's number is not needed. The box and its text are not touched: the link must not erase what the seller was writing, and it takes one tap. It also shows for a paid order in progress. **Enviar enlace** of the order detail keeps opening WhatsApp, on web and mobile.

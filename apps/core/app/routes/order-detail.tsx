@@ -33,6 +33,7 @@ import { orderForSaleDocumentOf } from "@core/src/features/orders/domain/order-s
 import { withSendUrl } from "@core/src/features/orders/presentation/checkout-link-json";
 import { checkoutLinkOf } from "@core/src/features/orders/application/checkout-url";
 import { toCurrentCustomerJson, toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
+import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
 import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 import { orderDetailLoaderSchema, orderAggregateSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
@@ -157,7 +158,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const seller = { companyId: access.company.id, userId: access.user.id };
   const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer, inStore] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
-    orderLink(order, access.company, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), paymentNamesOf(order.id, seller),
+    orderLink(order, access.company, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller, findAskedByYoyos), paymentNamesOf(order.id, seller),
     saleDocumentCardOf(order, context), orders.readCustomer(order.id, seller), inStoreOf(order),
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });

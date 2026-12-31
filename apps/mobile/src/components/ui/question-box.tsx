@@ -6,11 +6,11 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
 
-type QuestionPoint = Readonly<{ id: string; text: string; about: string }>;
+type QuestionPoint = Readonly<{ id: string; text: string; about: string; askedByYoyos?: true | undefined }>;
 
 /**
  * A question the seller may send the buyer. With `onUse` the button places it in the text box of the screen; without it, it
- * copies it. A copy the system refuses fails silently: the text stays selectable.
+ * copies it. One Yoyos already asked only says so. A copy the system refuses fails silently: the text stays selectable.
  */
 export function QuestionBox({ point, onUse }: Readonly<{ point: QuestionPoint; onUse?: (text: string) => void }>) {
   const { t } = useTranslation();
@@ -20,6 +20,11 @@ export function QuestionBox({ point, onUse }: Readonly<{ point: QuestionPoint; o
     try { if (await Clipboard.setStringAsync(point.text)) { setCopied(true); AccessibilityInfo.announceForAccessibility(t("whatsappQuestionCopied")); } }
     catch { /* The seller can select the text instead. */ }
   };
+  if (point.askedByYoyos) return (
+    <View style={[styles.box, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+      <ThemedText type="small">{t("whatsappAskedByYoyos")}</ThemedText>
+    </View>
+  );
   return (
     <View style={[styles.box, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
       <ThemedText type="smallBold">{t("whatsappQuestionTitle")}</ThemedText>

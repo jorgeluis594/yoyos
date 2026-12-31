@@ -8,6 +8,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
 import { ScreenState } from "@mobile/components/ui/screen-state";
+import { useFeature } from "@mobile/features/users/ui-composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useNoticeArrivals } from "@mobile/features/notifications/composition";
 import { locateNoticeMessage, type NoticeSearchProgress } from "@mobile/features/whatsapp/application/locate-notice-message";
@@ -29,6 +30,9 @@ import { PendingAction } from "@mobile/features/whatsapp/presentation/pending-ac
 import { ResolutionLine } from "@mobile/features/whatsapp/presentation/resolution-line";
 import { useChatPendings } from "@mobile/features/whatsapp/presentation/use-chat-pendings";
 import { chatCoreIdsOf, useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
+import { placeReplies } from "@mobile/features/whatsapp/domain/chat-replies";
+import { ReplyBubble } from "@mobile/features/whatsapp/presentation/reply-bubble";
+import { useChatReplies } from "@mobile/features/whatsapp/presentation/use-chat-replies";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
 import { QuestionBox } from "@mobile/components/ui/question-box";
 import { addQuestion } from "@mobile/features/whatsapp/domain/draft-text";
@@ -104,6 +108,10 @@ export default function ConversationScreen() {
   }, [anchor, orders.marks]);
   const coreIds = useMemo(() => chatCoreIdsOf(messages, accountId), [messages, accountId]);
   const pendings = useChatPendings(runtime ? runtime.loadChatPendings ?? null : undefined, companyId as CompanyId | null, coreIds, focused);
+  const answers = useFeature("automatic_replies");
+  const replyIds = useMemo(() => [...chatCoreIdsOf(messages, accountId).keys()], [messages, accountId]);
+  const replies = useChatReplies(answers ? runtime?.loadChatReplies ?? null : null, companyId as CompanyId | null, replyIds, focused);
+  const placedReplies = useMemo(() => placeReplies(messages, replies, coreIds), [messages, replies, coreIds]);
   // Only what was read speaks for the chat: without it, or with a core without the feature, it works as before.
   const current = pendings.status === "known" ? pendings.current : null;
   // The loaded message of the shown pending, and those whose question the action replaces.
@@ -120,8 +128,8 @@ export default function ConversationScreen() {
   }, [pendings.status, pendings.resolutions, coreIds]);
   const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });
   // What the rows show besides the messages; a new object only when it changes, so rows are not rebuilt on every render.
-  const listState = useMemo(() => ({ marked, questions, marks: orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage }),
-    [marked, questions, orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage]);
+  const listState = useMemo(() => ({ marked, questions, marks: orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage, placedReplies }),
+    [marked, questions, orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage, placedReplies]);
   const announce = useRef(() => undefined as void);
   useEffect(() => { announce.current = () => { if (focused) AccessibilityInfo.announceForAccessibility(t("whatsappNoticeScreenReader")); }; });
 
@@ -462,7 +470,10 @@ export default function ConversationScreen() {
               : item.send.kind === "failed" ? time
               : `${incoming ? t("whatsappIncoming") : t("whatsappOutgoing")}, ${time}`;
             const older = messages[index + 1];
-            const newDay = dayOf(item) !== dayOf(older);
+            // Yoyos' replies after the older message are part of what comes before this one.
+            const olderReply = older === undefined ? undefined : placedReplies.get(older.id)?.at(-1);
+            const newDay = dayOf(item) !== (olderReply === undefined ? dayOf(older) : dayKey(olderReply.at));
+            const ownReplies = placedReplies.get(item.id) ?? [];
             return (
               <View>
                 {newDay ? (item.sentAt === null
@@ -472,7 +483,7 @@ export default function ConversationScreen() {
                   testID={isNotice ? "notice-message" : undefined}
                   notice={toResolve ? { label: t("pending.highlight"), spoken: t("pending.highlight") }
                     : isNotice ? { label: t("whatsappNoticeLabel"), spoken: t("whatsappNoticeScreenReader") } : null}
-                  turn={!newDay && older !== undefined && older.direction !== item.direction}
+                  turn={!newDay && older !== undefined && (olderReply === undefined ? older.direction : "outgoing") !== item.direction}
                   send={incoming ? null : item.send}
                   media={item.content.type === "image" && runtime && companyId ? <MessageImage runtime={runtime} companyId={companyId} messageId={item.id} /> : undefined} />
                 <View collapsable={false} onLayout={(event) => anchor.underLayout(item.id, event.nativeEvent.layout.height)}>
@@ -487,6 +498,14 @@ export default function ConversationScreen() {
                     {runtime ? <ResolutionLine resolution={resolution} send={runtime.resolvePending} onChanged={pendingsChanged} /> : null}
                   </View>)}
                   {(unresolvedMessages.has(item.id) ? [] : questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} onUse={supported ? placeQuestion : undefined} />)}
+                  {ownReplies.map((reply, position) => {
+                    const before = position === 0 ? item.sentAt : ownReplies[position - 1]!.at;
+                    return <View key={reply.id}>
+                      {before === null || dayKey(before) !== dayKey(reply.at)
+                        ? <DaySeparator text={daySeparatorLabel(reply.at, now, i18n.language, words)} spoken={daySeparatorSpokenLabel(reply.at, now, i18n.language, words)} /> : null}
+                      <ReplyBubble reply={reply} time={timeLabel(reply.at, i18n.language)} />
+                    </View>;
+                  })}
                 </View>
               </View>
             );
