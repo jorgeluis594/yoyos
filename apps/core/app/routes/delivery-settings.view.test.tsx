@@ -55,7 +55,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlo
 async function mount() {
   const router = createMemoryRouter([
     { path: "/settings", Component: DeliverySettings,
-      loader: () => ({ ...structuredClone(loaded), sender: { configured: { name: null, phone: null }, effective: { name: "Mi Negocio", phone: null } }, companyName: "Mi Negocio" }),
+      loader: () => ({ ...structuredClone(loaded), sender: { configured: { name: null, phone: null }, effective: { name: "Mi Negocio", phone: null } }, companyName: "Mi Negocio", country: "PE" }),
       action: async ({ request }) => {
         const body = await request.json();
         actions.push(body);

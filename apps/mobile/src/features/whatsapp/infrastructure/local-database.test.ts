@@ -50,7 +50,7 @@ const indexes = async (database: ReturnType<typeof openTestDatabase>) =>
 const userVersion = async (database: ReturnType<typeof openTestDatabase>) =>
   (await database.getFirstAsync<{ user_version: number }>("PRAGMA user_version", []))?.user_version;
 
-test("migrates v2 to v10 adding core_image_id and the core message index without dropping tables", async () => {
+test("migrates v2 to v11 adding core_image_id and the core message index without dropping tables", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
   await database.execAsync(`${undoSchemaV9} DROP TABLE whatsapp_contact_names; DROP TABLE whatsapp_pending_identities; DROP TABLE whatsapp_identity_mappings; DROP TABLE whatsapp_contact_profiles; ALTER TABLE whatsapp_messages DROP COLUMN core_image_id; PRAGMA user_version = 2;`);
@@ -58,33 +58,33 @@ test("migrates v2 to v10 adding core_image_id and the core message index without
   expect(await columns(database)).not.toContain("core_image_id");
   await migrateWhatsAppDatabase(database);
   expect(await columns(database)).toContain("core_image_id");
-  expect(await userVersion(database)).toBe(10);
+  expect(await userVersion(database)).toBe(11);
   expect(await indexes(database)).toContain("whatsapp_messages_core");
   expect(await database.getFirstAsync("SELECT id FROM whatsapp_links", [])).toMatchObject({ id: "l" });
   database.close();
 });
 
-test("migrates v3 to v10 adding the core message index and the identity tables", async () => {
+test("migrates v3 to v11 adding the core message index and the identity tables", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
   await database.execAsync(`${undoSchemaV9} DROP TABLE whatsapp_contact_names; DROP TABLE whatsapp_pending_identities; DROP TABLE whatsapp_identity_mappings; DROP TABLE whatsapp_contact_profiles; DROP INDEX whatsapp_messages_core; PRAGMA user_version = 3;`);
   await migrateWhatsAppDatabase(database);
   expect(await indexes(database)).toContain("whatsapp_messages_core");
-  expect(await userVersion(database)).toBe(10);
+  expect(await userVersion(database)).toBe(11);
   database.close();
 });
 
-test("creates v10 from an empty database", async () => {
+test("creates v11 from an empty database", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
   expect(await columns(database)).toContain("core_image_id");
-  expect(await userVersion(database)).toBe(10);
+  expect(await userVersion(database)).toBe(11);
   database.close();
 });
 
-test("rejects versions above 10", async () => {
+test("rejects versions above 11", async () => {
   const database = openTestDatabase();
-  await database.execAsync("PRAGMA user_version = 11");
+  await database.execAsync("PRAGMA user_version = 12");
   await expect(migrateWhatsAppDatabase(database)).rejects.toThrow("Unsupported WhatsApp database schema");
   database.close();
 });

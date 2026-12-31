@@ -74,7 +74,7 @@ A reader types like a keyboard. A burst of 3 or more characters less than 50 ms 
 | Unknown code, deactivated variant, failed lookup, order limit reached | Nothing is added and the screen says which. A hidden product can be sold |
 | Enter typed by hand in the search | Looks the text up as a code, which covers slow readers and codes shorter than a burst |
 
-The web's scanner reads the SKU. A variant without SKU is found only by name, and the QR of the labels Yoyos prints is not the SKU, so the web does not read it. The [app's camera](#scanning-with-the-camera) reads both.
+The web's scanner reads the SKU. A variant without SKU is found only by name.
 
 ### Charging
 
@@ -215,12 +215,12 @@ The scan button opens the camera over the sale and is the only way to it. It is 
 
 | Aspect | Rule |
 | --- | --- |
-| What adds | The variant whose SKU is exactly the code read, ignoring case and surrounding spaces; a partial match never adds. The QR of a label Yoyos prints also adds its variant. The sizes sheet does not open |
-| Codes read | Common barcodes and QR. UPC-A and EAN-13 are one number with or without a leading zero, so the other form is looked up only when the one read has no product |
+| What adds | The variant whose SKU is exactly the code read, ignoring case and surrounding spaces; a partial match never adds. A QR that holds no SKU, an old Yoyos label included, adds nothing. The sizes sheet does not open |
+| Codes read | Common barcodes and QR, because a seller's own label can hold the SKU in a QR. UPC-A and EAN-13 are one number with or without a leading zero, so the other form is looked up only when the one read has no product |
 | In the frame | A code counts when its center is inside the frame on screen (an iPhone does not report where a Code 39 is, so it counts anywhere). Two different codes read at the same moment add neither and show «Apunta a un solo código.»; when the phone reads only one of two labels in view, that one is added |
 | First read of a product in a sale | Adds one unit, also when tapping had already added it |
 | Same code still in view | Still seen more than 2.5 s after its read (adjustable), it asks «¿Cuántas unidades?»; if the phone misses it for more than 1 s it may ask a little earlier |
-| The same product read again | Shown again after more than about 1 s out of view (adjustable), and also after closing and opening the camera, it never adds by itself: it asks the same question. A second unit passed less than about 1 s after the first is not noticed. The product is the variant, so its SKU and its label's QR are the same one. A new sale starts clean; a sale recovered after the app was closed does not remember what the camera read |
+| The same product read again | Shown again after more than about 1 s out of view (adjustable), and also after closing and opening the camera, it never adds by itself: it asks the same question. A second unit passed less than about 1 s after the first is not noticed. The product is the variant, so two forms of its code are the same one. A new sale starts clean; a sale recovered after the app was closed does not remember what the camera read |
 | «¿Cuántas unidades?» | The phone vibrates and a sheet shows the product, size and color, price and the quantity in the sale, 0 when its line was removed. **Confirmar** sets that quantity, and 0 leaves the product out; **Cancelar**, back or a tap outside keep it as it was. Stock and limits work as in the sale's lines |
 | While it asks | The camera adds nothing and what it sees is ignored; reads made before still count. A label that never left the view does not ask again when the sheet closes, however long the phone missed it while the sheet was open; afterwards it asks again only if the phone misses it for more than 2.5 s |
 | Confirming a read | The phone vibrates and a card shows the product, size and color, price and quantity with **−** and **+**; **−** at one unit removes it. No sound |
@@ -288,4 +288,4 @@ Logs: `in_store_sale_charged`, `in_store_sale_refused` and `register_closed` say
 
 ## Not offered
 
-Several registers in one branch, counting by denomination, accounting, discounts, seller codes, commissions, sale by weight, tables or kitchen, card terminals (a card payment is only a record), printing without a dialog, offline sale, returns and exchanges, reading the Yoyos label QR with a reader on the web, cash of other orders in the shift, adding cash during a shift, printing or exporting the shift summary, closing notes, notices of open shifts, automatic closing and register tools for AI assistants. In the app also: direct connection to Bluetooth ticket printers, special support for Bluetooth readers, flashlight and sounds when scanning, the A4 of a voucher, seeing or issuing vouchers from an order, and configuring payment methods or invoicing. Each needs the founder's request.
+Several registers in one branch, counting by denomination, accounting, discounts, seller codes, commissions, sale by weight, tables or kitchen, card terminals (a card payment is only a record), printing without a dialog, offline sale, returns and exchanges, cash of other orders in the shift, adding cash during a shift, printing or exporting the shift summary, closing notes, notices of open shifts, automatic closing and register tools for AI assistants. In the app also: direct connection to Bluetooth ticket printers, special support for Bluetooth readers, flashlight and sounds when scanning, the A4 of a voucher, seeing or issuing vouchers from an order, and configuring payment methods or invoicing. Each needs the founder's request.

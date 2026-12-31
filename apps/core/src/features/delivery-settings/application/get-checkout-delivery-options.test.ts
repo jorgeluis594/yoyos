@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import { expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
@@ -11,9 +12,9 @@ const companyId = id(1) as CompanyId;
 const courier = { id: id(50), catalogId: id(51), name: "Courier", enabled: true, catalogEnabled: true } as unknown as Courier;
 const configuration = (withAgency: boolean): CoverageConfiguration => {
   const zone = parseDeliveryZone({ id: id(2), name: "Zone", enabled: true, districtCodes: ["150122"], options: [
-    { id: id(3), method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, courierId: courier.catalogId }] }, "PEN");
+    { id: id(3), method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, courierId: courier.catalogId }] }, "PEN", peruPlaces);
   if (!zone.success) throw new Error(zone.error.message);
-  return { country: "PE", currency: "PEN", settings: { ...initialDeliverySettings(), version: 4, agency: { enabled: true }, couriers: [courier] },
+  return { locations: peruPlaces, currency: "PEN", settings: { ...initialDeliverySettings(), version: 4, agency: { enabled: true }, couriers: [courier] },
     zones: [zone.data], courierDepartments: withAgency ? [{ courierId: courier.catalogId, departmentCodes: ["15"] }] : [] };
 };
 
@@ -21,7 +22,7 @@ test("checkout delivery options return settings and per-method coverage from the
   for (const withAgency of [true, false]) {
     const config = configuration(withAgency);
     const result = await getCheckoutDeliveryOptions({ companyId }, { readCoverageForShare: async id => { expect(id).toBe(companyId); return ok(config); } });
-    expect(result).toEqual(ok({ settings: config.settings, coverage: { home: null,
+    expect(result).toEqual(ok({ settings: config.settings, country: "PE", coverage: { home: null,
       agency: withAgency ? { departmentCodes: [], provinceCodes: [], districtCodes: ["150122"] } : null } }));
   }
 });

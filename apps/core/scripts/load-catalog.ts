@@ -2,13 +2,15 @@ import { readFile } from "node:fs/promises";
 import pg from "pg";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { parseAgencyCatalog, parseCourierCatalog } from "@core/src/features/delivery-settings/infrastructure/catalog-files";
+import { peruPlaces } from "@shared/countries/peru/places";
 
+// The agency file is Peru's, so its districts are checked against Peru's places.
 // Run by hand (never on deploy) with the migration role: `DATABASE_URL=<core role URL> pnpm catalog:load`. See prisma/catalog/README.md.
 const courierFile = process.env.COURIER_CATALOG_FILE ?? new URL("../prisma/catalog/couriers.json", import.meta.url);
 const agencyFile = process.env.AGENCY_CATALOG_FILE ?? new URL("../prisma/catalog/agencies.csv", import.meta.url);
 
 const couriers = parseCourierCatalog(await readFile(courierFile, "utf8"));
-const agencies = couriers.success ? parseAgencyCatalog(await readFile(agencyFile, "utf8"), new Set(couriers.data.map((courier) => courier.code))) : couriers;
+const agencies = couriers.success ? parseAgencyCatalog(await readFile(agencyFile, "utf8"), new Set(couriers.data.map((courier) => courier.code)), peruPlaces) : couriers;
 if (!agencies.success) {
   // The logger hides error messages; file problems carry no personal data and must reach whoever runs the load.
   log.error({ event: "catalog_load_failed", problems: agencies.error.message.split("\n") }, "Catalog files are invalid; nothing was loaded");

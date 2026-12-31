@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { getDistrict, parseAreaSelection, areaIncludes, type AreaSelection, type DistrictCode } from "@shared/locations";
+import { areaIncludes, type AreaSelection, type DistrictCode, type Locations } from "@shared/locations";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
@@ -82,13 +82,13 @@ export function parseDeliveryExtraFee(input: unknown, currency: Currency): Resul
   return amount.success && amount.data.amount > 0 ? ok({ name: parsed.data.name, amount: amount.data, payment: parsed.data.payment }) : invalid();
 }
 
-export function parseDeliveryZone(value: unknown, currency: Currency): Result<DeliveryZone, DeliveryZoneError> {
+export function parseDeliveryZone(value: unknown, currency: Currency, locations: Locations): Result<DeliveryZone, DeliveryZoneError> {
   const parsed = zoneSchema.safeParse(value);
   if (!parsed.success) {
     const field = (["id", "name", "enabled", "departmentCodes", "provinceCodes", "districtCodes"] as const).find(field => field === parsed.error.issues[0].path[0]);
     return err({ code: "INVALID_DELIVERY_ZONE", field, message: "A zone requires an identity, name and departments, provinces or districts" });
   }
-  const area = parseAreaSelection(parsed.data);
+  const area = locations.parseAreaSelection(parsed.data);
   if (!area.success) return err({ code: "INVALID_DELIVERY_ZONE", field: area.error.field, message: area.error.message });
   const options: DeliveryOption[] = [];
   for (const [optionIndex, raw] of parsed.data.options.entries()) {
@@ -108,7 +108,7 @@ export function parseDeliveryZone(value: unknown, currency: Currency): Result<De
 }
 
 export type PrepareDeliveryZonesContext = Readonly<{
-  current: readonly DeliveryZone[]; agencies: readonly DeliveryAgency[]; currency: Currency;
+  current: readonly DeliveryZone[]; agencies: readonly DeliveryAgency[]; currency: Currency; locations: Locations;
   generateZoneId: () => string; generateOptionId: () => string;
 }>;
 
@@ -162,7 +162,7 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
         ...(option.method === "agency" ? { courierId: agencies.get(option.agencyIds[0])?.courierId ?? storedCourier } : {}) };
     });
     const result = parseDeliveryZone({ id, name: zone.name, enabled: zone.enabled, departmentCodes: zone.departmentCodes,
-      provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, options }, context.currency);
+      provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, options }, context.currency, context.locations);
     if (!result.success) return err({ ...result.error, index });
     if (seenZones.has(result.data.id)) return err({ code: "INVALID_DELIVERY_ZONE", field: "id", index, message: "Zone identities must be unique" });
     seenZones.add(result.data.id);
@@ -191,7 +191,7 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
   return ok(zones);
 }
 
-export function zoneCoversDistrict(zone: DeliveryZone, districtCode: DistrictCode): boolean {
-  const district = getDistrict(districtCode);
+export function zoneCoversDistrict(zone: DeliveryZone, districtCode: DistrictCode, locations: Locations): boolean {
+  const district = locations.getDistrict(districtCode);
   return district !== null && areaIncludes(zone, district);
 }

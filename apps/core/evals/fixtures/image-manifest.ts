@@ -28,7 +28,7 @@ export const manifestEntry = z.strictObject({
   /** What the photo shows: «worn», «repost-screenshot», «second-color-worn», «payment»… Reported as `kind:<scenario>`. */
   scenario: z.string().min(1),
   /** `hand_off`: the photo shows several products and says nothing of which: the cascade answers «several products» or a doubt between them. */
-  expected: z.enum(["match", "no_match", "not_product", "label", "hand_off"]),
+  expected: z.enum(["match", "no_match", "not_product", "hand_off"]),
   /** The text the customer sent with the photo, when it had one. */
   caption: z.string().optional(),
   generator: z.string().min(1),
@@ -36,7 +36,7 @@ export const manifestEntry = z.strictObject({
   derivedFrom: z.string().nullable(),
 }).transform((entry) => entry.file.includes("/") ? entry : { ...entry, file: `${entry.folder}/${entry.file}` })
   .refine((entry) => entry.file.startsWith(`${entry.folder}/`), "The file lives in its folder")
-  .refine((entry) => (entry.expected !== "match" && entry.expected !== "label") || entry.productKey !== null, "A match or a label names its product")
+  .refine((entry) => entry.expected !== "match" || entry.productKey !== null, "A match names its product")
   .refine((entry) => entry.color === null || entry.productKey === null || entry.expected === "no_match"
     || products.find(({ key }) => key === entry.productKey)!.variants.some(({ attributes }) => attributes.Color === entry.color), "The color is one the product sells");
 /** `local`: the photo comes from the local folder, and `file` is its absolute path. */

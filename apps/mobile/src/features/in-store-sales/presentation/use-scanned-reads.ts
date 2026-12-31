@@ -69,7 +69,7 @@ function createReader(context: Context, cameraOpen: () => boolean, show: (read: 
     if (!match) return nothing(translate("inStoreScan.unknown", { code }));
     if (match.status === "deactivated") return nothing(translate("inStoreScan.deactivated", { name: match.name }));
     const { variant } = match;
-    // The same product by its SKU or by its label's QR.
+    // The same product by two forms of its code.
     if (current.scans.has(variant.variantId)) {
       current.scans.keep(code, variant);
       return again(variant);

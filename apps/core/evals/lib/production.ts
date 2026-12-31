@@ -14,7 +14,6 @@ import { catalogSearchReadiness } from "@core/src/features/products/application/
 import { productPresence } from "@core/src/features/products/infrastructure/catalog-search-readiness";
 import { hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
-import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { findVariantPricing, findProductIdsOfVariants, findVariantStock } from "@core/src/features/products";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -35,7 +34,7 @@ import { createLegacyShadowReader } from "@core/src/features/orders/application/
 import { readChatReaderEnv } from "@core/src/features/orders/infrastructure/chat-reader-env";
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
-import { type ImageBytes, type MatchConfidence, type VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import { type ImageBytes, type MatchConfidence } from "@core/src/features/products/domain/image-identification";
 import { applyChatMessage, isRetryableChatMessageError, type ApplyChatMessageDependencies, type ChatMessageLimits, type ApplyChatMessageOutcome, type ApplyChatMessageError } from "@core/src/features/orders/application/apply-chat-message";
 import { chatMessageDeadlineMs } from "@core/src/features/orders/application/chat-message-policy";
 import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, findOrderForUpdate, recordProcessedMessage, saveCancellation, saveCompletion, savePayment, savePendingOrder, updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
@@ -148,10 +147,6 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
     } };
   const imageIdentification: IdentifyProductsDependencies = {
     readQrCodes,
-    findVariantsByCodes: async (codes) => {
-      const found = await findSellableVariantsByQrCodes(codes);
-      return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found;
-    },
     visual,
   };
   const readiness = { visualModel: visual.model, productPresence, hasIndexedProducts };
@@ -187,7 +182,7 @@ type Wiring = Readonly<{
   limits: ChatMessageLimits;
 }>;
 
-/** What seeding a start needs of the wiring: label photos pass through `applyChatMessage` with no reader, so no model is called. */
+/** What seeding a start needs of the wiring: seeding photos pass through `applyChatMessage` with no reader, so no model is called. */
 const evalReadingLimits = (() => {
   const limits = readReadingLimits(process.env);
   if (!limits.success) throw new Error(limits.error.message);
@@ -198,7 +193,8 @@ type SeedWiring = Pick<Wiring, "readiness" | "limits">;
 
 type Persistence = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
-function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies["identifyProductsInImage"], company: EvalCompany, clock: () => Date): ApplyChatMessageDependencies {
+function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies["identifyProductsInImage"], company: EvalCompany, clock: () => Date,
+  findProductsForReading: ApplyChatMessageDependencies["findProductsForReading"] = (productIds) => products.findProductsForReading(productIds)): ApplyChatMessageDependencies {
   // The private company has no indexed photos: its catalog counts as searchable once it has active products.
   const readiness = company.scope === "private" ? { ...wiring.readiness, hasIndexedProducts: async () => ok(true) } : wiring.readiness;
   return {
@@ -233,7 +229,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     identifyProductsInImage: identify,
     loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
-    findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findProductsForReading,
     findTagVocabulary: () => products.findTagVocabulary(),
     // The eval path reads through the staged stages; T16 wires the fake mode and the compare command on top of it.
     get stages() { return createReaderStagePorts(); },
@@ -303,15 +299,9 @@ const foundSearch = (productId: ProductId, confidence: MatchConfidence | null): 
 
 const notProduct: ImageIdentification = { kind: "not_product", search: emptyPhotoSearch("not_product") };
 
-/** A product label photo identified by its QR code, as the cascade reports it. */
-async function labelIdentification(product: ProductKey, variant: Readonly<Record<string, string>>, company: EvalCompany): Promise<ImageIdentification> {
-  // The variant's own attribute order makes its id, whatever order the case wrote.
-  const code = variantIdOf(product, findVariant(product, variant, company.scope).attributes, company.scope);
-  const found = await inTenant(company, () => findSellableVariantsByQrCodes([code]));
-  if (!found.success || !found.data.length) throw new Error(`Seeded variant ${code} is missing`);
-  const items = found.data.map((item) => ({ ...item, productId: item.productId as ProductId }));
-  return { kind: "found", method: "qr", items, unknownCodes: [], search: foundSearch(items[0]!.productId, null) };
-}
+/** A photo identified by hand as a product, as a sure visual match of the cascade reports it. */
+const visualMatch = (productId: ProductId): ImageIdentification =>
+  ({ kind: "found", method: "visual", productId, confidence: 0.95 as MatchConfidence, candidates: 1, topDistance: 0, search: foundSearch(productId, 0.95 as MatchConfidence) });
 
 const fixed = (identification: ImageIdentification): ApplyChatMessageDependencies["identifyProductsInImage"] => async () => ok(identification);
 
@@ -330,7 +320,7 @@ async function setProductStatus(product: ProductKey, attributes: Readonly<Record
 const inactiveLines = (lines: readonly OrderLine[], company: EvalCompany) => lines.filter((line) =>
   !catalogOf(company.scope).products.find(({ key }) => key === line.product)?.active || !findVariant(line.product, line.variant, company.scope).active);
 
-/** Seeds the open order with label photos (QR, no caption): the deterministic path, no model call. */
+/** Seeds the open order with photos identified by hand and no caption: the deterministic path, no model call. */
 async function seedOrder(chat: Chat, lines: readonly OrderLine[], wiring: SeedWiring, company: EvalCompany): Promise<void> {
   const inactive = inactiveLines(lines, company);
   for (const line of inactive) await setProductStatus(line.product, line.variant, "active", company);
@@ -343,11 +333,17 @@ async function seedOrder(chat: Chat, lines: readonly OrderLine[], wiring: SeedWi
 
 async function addOrderLines(chat: Chat, lines: readonly OrderLine[], wiring: SeedWiring, company: EvalCompany): Promise<void> {
   for (const line of lines) {
-    const identified = await labelIdentification(line.product, line.variant, company);
+    // The variant's own attribute order makes its id, whatever order the case wrote.
+    const variantId = variantIdOf(line.product, findVariant(line.product, line.variant, company.scope).attributes, company.scope);
+    const identify = fixed(visualMatch(productIdOf(line.product, company.scope) as ProductId));
+    // The seeding photo is read with only the wanted variant on sale, so it is added without asking a model which one.
+    const onlyVariant: ApplyChatMessageDependencies["findProductsForReading"] = async (productIds) => map(await products.findProductsForReading(productIds), (read) =>
+      read.map((product) => product.variants.some((variant) => variant.variantId === variantId)
+        ? { ...product, variants: product.variants.filter((variant) => variant.variantId === variantId) } : product));
     for (let unit = 0; unit < line.quantity; unit += 1) {
       const messageId = await newMessage(chat, { image: true }, company, new Date());
       const applied = await inTenant(company, () => applyChatMessage({ companyId: company.companyId as CompanyId, messageId },
-        dependencies(wiring, fixed(identified), company, () => new Date()), AbortSignal.timeout(chatMessageDeadlineMs)));
+        dependencies(wiring, identify, company, () => new Date(), onlyVariant), AbortSignal.timeout(chatMessageDeadlineMs)));
       if (!applied.success || applied.data.kind !== "applied" || applied.data.outcomes[0].kind !== "added") throw new Error(`Seeding ${line.product} failed: ${JSON.stringify(applied)}`);
     }
   }
@@ -355,7 +351,7 @@ async function addOrderLines(chat: Chat, lines: readonly OrderLine[], wiring: Se
 
 /**
  * Saves the pendings through the repository, attached to the chat's order when it has one (a pending created while the order was open).
- * The start is a state, not a conversation: the label photos that seeded the order must not leave a photo just sent, or the first photo of the case
+ * The start is a state, not a conversation: the photos that seeded the order must not leave a photo just sent, or the first photo of the case
  * would count as a photo right after another photo and leave nothing. So the chat's photo memory is saved empty, with or without pendings.
  */
 async function seedPendings(chat: Chat, pendings: readonly PendingSeed[], company: EvalCompany): Promise<void> {
@@ -437,9 +433,7 @@ async function messageChangedLines(messageId: string, company: EvalCompany): Pro
 async function photoIdentification(photo: NonNullable<MessageInput["photo"]>, wiring: Wiring, company: EvalCompany): Promise<ApplyChatMessageDependencies["identifyProductsInImage"]> {
   if ("file" in photo) return (input, signal) => identifyProductsInImage(input, wiring.imageIdentification, signal);
   if (photo.shows === "not_product") return fixed(notProduct);
-  if ("label" in photo && photo.label) return fixed(await labelIdentification(photo.shows, photo.label, company));
-  const productId = productIdOf(photo.shows, company.scope) as ProductId;
-  return fixed({ kind: "found", method: "visual", productId, confidence: 0.95 as MatchConfidence, candidates: 1, topDistance: 0, search: foundSearch(productId, 0.95 as MatchConfidence) });
+  return fixed(visualMatch(productIdOf(photo.shows, company.scope) as ProductId));
 }
 
 const maxAttempts = 3;

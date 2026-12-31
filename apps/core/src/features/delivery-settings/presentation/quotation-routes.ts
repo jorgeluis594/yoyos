@@ -5,8 +5,8 @@ import { subtract, type Money } from "@shared/money";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { FreeDeliveryTerms } from "@shared/discounts";
+import type { Locations } from "@shared/locations";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
-import { deliveryDistrict } from "@shared/locations";
 import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { quotationMetrics } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
@@ -17,13 +17,13 @@ import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 
 /** `withZone` is the seller's quotation read by a client that shows discounts; `withDispatch`, a client that reads dispatch days. */
-function toRateContract(quoted: QuotedDeliveryRate, { withZone, withDispatch }: Readonly<{ withZone: boolean; withDispatch: boolean }>) {
+function toRateContract(quoted: QuotedDeliveryRate, locations: Locations, { withZone, withDispatch }: Readonly<{ withZone: boolean; withDispatch: boolean }>) {
   const { rate, name, zoneName, zoneId } = quoted;
   const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee,
     ...withZone ? { zoneId } : {}, ...withDispatch ? { dispatch: quoted.dispatch } : {} };
   return "agencies" in quoted
     ? { ...common, method: "agency", ...withDispatch ? { level: quoted.level } : {}, agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
-      location: deliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
+      location: locations.deliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
     : { ...common, method: "home" };
 }
 
@@ -87,7 +87,7 @@ quotationRoutes.post("/", (request, response, next) => {
   const quotation = { id: result.data.quotation.id, destination: result.data.quotation.destination, createdAt: result.data.quotation.createdAt.toISOString() };
   const withDispatch = readsDispatch(request);
   const sellerReadsDiscounts = !buyer && readsDiscounts(request);
-  const rates = result.data.rates.map((quoted) => toRateContract(quoted, { withZone: sellerReadsDiscounts, withDispatch }));
+  const rates = result.data.rates.map((quoted) => toRateContract(quoted, result.data.locations, { withZone: sellerReadsDiscounts, withDispatch }));
   const products = response.locals.quotationProducts;
   // The buyer's totals are computed with the active free deliveries; the seller's screen receives them to estimate.
   const offers = buyer || sellerReadsDiscounts ? await orders.activeFreeDeliveries(companyId as CompanyId) : null;

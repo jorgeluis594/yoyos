@@ -29,7 +29,6 @@ export type ProductVariant = Readonly<{
   purchasePrice?: Money;
   /** One of the product's photos (`Product.photoIds`), or none; the plan checks it under the product lock. */
   photoId: ImageId | null;
-  qrCode: string;
   status: VariantStatus;
   stock: ProductStock;
 }>;
@@ -39,7 +38,6 @@ export type Product = Readonly<{
   description?: string;
   photoIds: ProductPhotos;
   currency: Currency;
-  qrCode: string;
   status: "active";
   /** The seller hides the product from buyers: the public catalog and message reading. The seller still sells it. */
   hidden: boolean;

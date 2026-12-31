@@ -10,7 +10,8 @@ import { type DispatchDate } from "@shared/dispatch-date";
 import { z } from "zod";
 import { buildOrder, type RegisterShiftId, orderShareOf, regularUnitPriceOf, type LineDiscounts, type ManualDiscount, type OrderDiscounts, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
 import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
-import { locationCountry, parseDistrictCode, deliveryDistrict, type DeliveryDistrict, type DistrictCode, type DistrictError } from "@shared/locations";
+import { countries } from "@shared/country";
+import type { DeliveryDistrict, DistrictCode, DistrictError } from "@shared/locations";
 import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryExtraFee, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
 import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -188,6 +189,8 @@ const recordedBy = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("buyer") }),
 ]);
 const rateId = z.uuid().transform(value => value as DeliveryRateId);
+// The shape of a district code. Whether the district exists depends on the company's country: delivery settings decides it.
+const districtCodeShape = /^\d{6}$/;
 const ratedSelection = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("home"), recipient, rateId, destination: z.strictObject({ districtCode: z.string(),
     address: requiredText.max(500), instructions: z.string().trim().max(1000).nullable().transform(value => value || null) }) }),
@@ -200,10 +203,11 @@ export function parseRatedDeliverySelection(value: unknown): Result<RatedDeliver
   if (!parsed.success) return err({ code: "INVALID_ORDER", message: "Invalid rated delivery selection" });
   const selection = parsed.data;
   if (selection.method === "store") return ok(selection);
-  const district = parseDistrictCode(selection.method === "home" ? selection.destination.districtCode : selection.districtCode);
-  if (!district.success) return district;
-  return selection.method === "home" ? ok({ ...selection, destination: { ...selection.destination, districtCode: district.data } })
-    : ok({ ...selection, districtCode: district.data });
+  const code = selection.method === "home" ? selection.destination.districtCode : selection.districtCode;
+  if (!districtCodeShape.test(code)) return err({ code: "INVALID_DISTRICT", message: "Select a district from the catalog" });
+  const districtCode = code as DistrictCode;
+  return selection.method === "home" ? ok({ ...selection, destination: { ...selection.destination, districtCode } })
+    : ok({ ...selection, districtCode });
 }
 
 export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelection, { method: "store" }>, rate: ResolvedDeliveryRate,
@@ -211,18 +215,16 @@ export function buildRatedDeliverySnapshot(selection: Exclude<RatedDeliverySelec
   if (rate.method !== selection.method || rate.rateId !== selection.rateId)
     return err({ code: "INVALID_ORDER", message: "Resolved rate differs from delivery selection" });
   const code = selection.method === "home" ? selection.destination.districtCode : selection.districtCode;
-  const destination = deliveryDistrict(code);
-  if (!destination) return err({ code: "INVALID_DISTRICT", message: "Select a district from the catalog" });
+  const { destination } = rate;
+  if (destination.districtCode !== code) return err({ code: "INVALID_ORDER", message: "Resolved district differs from delivery selection" });
   const pricing: DeliveryPricing = { quotationId: rate.quotationId, rateId: rate.rateId, optionId: rate.optionId, settingsVersion: rate.settingsVersion,
     deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee };
   if (selection.method === "home")
     return parseDeliverySnapshot({ method: "home", recipient: selection.recipient, destination: { ...destination, address: selection.destination.address, instructions: selection.destination.instructions }, pricing, recordedBy: author });
   if (rate.method !== "agency" || rate.agency.id !== selection.agencyId)
     return err({ code: "INVALID_ORDER", message: "Resolved agency differs from delivery selection" });
-  const location = deliveryDistrict(rate.agency.districtCode);
-  if (!location) return err({ code: "INVALID_DISTRICT", message: "Select a district from the catalog" });
   return parseDeliverySnapshot({ method: "agency", recipient: selection.recipient, destination, courier: rate.courier,
-    agency: { id: rate.agency.id, name: rate.agency.name, address: rate.agency.address, location }, pricing, recordedBy: author });
+    agency: { id: rate.agency.id, name: rate.agency.name, address: rate.agency.address, location: rate.agency.location }, pricing, recordedBy: author });
 }
 
 const settingsVersion = z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion);
@@ -230,8 +232,9 @@ const pricing = z.strictObject({ quotationId: z.uuid().transform(value => value 
   rateId: z.uuid().transform(value => value as DeliveryRateId), optionId: z.uuid().transform(value => value as DeliveryOptionId), settingsVersion,
   deliveryPayment: z.enum(["prepaid", "at_destination"]),
   extraFee: z.strictObject({ name: requiredText.max(40), amount: z.strictObject({ amount: z.number().positive(), currency: z.enum(currencies) }), payment: z.enum(["prepaid", "at_destination"]) }).nullable() });
-const districtSnapshot = z.strictObject({ country: z.literal(locationCountry),
-  districtCode: z.string().refine(value => parseDistrictCode(value).success).transform(value => value as DistrictCode),
+// A frozen snapshot is checked by shape: its names and codes came from the catalog of the company's country.
+const districtSnapshot = z.strictObject({ country: z.enum(countries),
+  districtCode: z.string().regex(districtCodeShape).transform(value => value as DistrictCode),
   district: requiredText.max(120), province: requiredText.max(120), department: requiredText.max(120) });
 const ratedAgency = { method: z.literal("agency"), recipient: documentedRecipient, destination: districtSnapshot, pricing, recordedBy,
   courier: z.strictObject({ id: z.uuid().transform(value => value as CourierId), name: requiredText.max(120) }),

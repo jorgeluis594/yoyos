@@ -1,3 +1,4 @@
+import { peruPlaces } from "@shared/countries/peru/places";
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { ok, err } from "@shared/functional";
@@ -81,7 +82,7 @@ test("agency rates are answered with their eligible agencies, courier and catalo
   authorize();
   const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
   const base = { id: id(10), companyId, quotationId: id(11), price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 1, createdAt: new Date(0), optionId: id(12), districtCode: "150122" };
-  const value = { quotation: { id: id(11), companyId, destination: { country: "PE", districtCode: "150122", address: null, instructions: null }, createdAt: new Date(0) },
+  const value = { quotation: { id: id(11), companyId, destination: { country: "PE", districtCode: "150122", address: null, instructions: null }, createdAt: new Date(0) }, locations: peruPlaces,
     rates: [{ rate: { ...base, method: "agency" }, name: "Agency", zoneName: "Lima", dispatch: null, level: "district", agencies: [{ agency: { id: id(20), courierId: id(30), name: "Branch", address: "Av. Test 123",
       districtCode: "150122", enabled: true, courierEnabled: true }, courier: { id: id(31), catalogId: id(30), name: "Shalom", enabled: true, catalogEnabled: true } }] }] };
   vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(ok(value as unknown as CreatedQuotation));
@@ -103,7 +104,7 @@ test("quotation authorization reads the checkout without looking up product phot
 
 const rateId = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 function quoted(districtCode: string, rates: readonly unknown[]) {
-  return ok({ quotation: { id: rateId(11), companyId, destination: { country: "PE", districtCode, address: null, instructions: null }, createdAt: new Date(0) }, rates, savedOption: null } as unknown as CreatedQuotation);
+  return ok({ quotation: { id: rateId(11), companyId, destination: { country: "PE", districtCode, address: null, instructions: null }, createdAt: new Date(0) }, rates, savedOption: null, locations: peruPlaces } as unknown as CreatedQuotation);
 }
 const homeRate = { rate: { id: rateId(10), companyId, quotationId: rateId(11), method: "home", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 1, createdAt: new Date(0), optionId: rateId(12), districtCode: "080101" }, name: "Home", zoneName: "Zone", dispatch: null };
 const shalom = { rate: { ...homeRate.rate, id: rateId(13), method: "agency" }, name: "Shalom", zoneName: "Zone", dispatch: null, level: "department", agencies: [{ agency: { id: rateId(20), courierId: rateId(30), name: "Branch",

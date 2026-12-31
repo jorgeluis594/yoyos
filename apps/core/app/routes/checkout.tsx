@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useController, useForm, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { CountryPlaces } from "@core/app/components/places";
 import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { redirect, data, isRouteErrorResponse, useFetcher, useLoaderData, useParams, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
 import { z } from "zod";
@@ -44,7 +45,7 @@ export const handle = { colorScheme: (data: unknown) => (data as Partial<PageDat
 export const meta = () => [{ title: "Revisa tu pedido" }, { name: "robots", content: "noindex, nofollow" }];
 const unavailable = "Enlace no disponible";
 const retry = "No se pudo completar la solicitud. Inténtalo de nuevo.";
-type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; favoritePaymentMethodId?: string; invoiceNotAsked?: true; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
+type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymentView; favoritePaymentMethodId?: string; invoiceNotAsked?: true; appearance?: PublicStoreAppearance | null; deliveryOptions?: CheckoutDeliveryOptions; /** Whose places the delivery options name. */ country?: string | null; message: string | null; fieldErrors?: { name?: string; phone?: string; recipientName?: string; recipientPhone?: string; documentNumber?: true; taxId?: true; invoiceName?: true }; unavailable?: boolean; code?: string; currentPrice?: Money };
 const response = (value: PageData, status = 200) => data(value, { status, headers: privacyHeaders });
 
 function serialize({ checkout, photos }: CheckoutPage): PublicCheckoutResponse {
@@ -141,7 +142,7 @@ export async function loader({ params, context }: LoaderFunctionArgs) {
     throw new Response(retry, { status: 503, headers: privacyHeaders });
   }
   const favorite = storeAppearance.checkoutPaymentsOf(branded?.theme)?.favoriteMethodId;
-  return response({ checkout: serialize(result.data), deliveryOptions: options.data, appearance: branded, ...favorite ? { favoritePaymentMethodId: favorite } : {},
+  return response({ checkout: serialize(result.data), deliveryOptions: options.data, country: settings.data.country, appearance: branded, ...favorite ? { favoritePaymentMethodId: favorite } : {},
     ...storeAppearance.checkoutAsksInvoice(branded?.theme) ? {} : { invoiceNotAsked: true as const }, message: null });
 }
 
@@ -329,7 +330,7 @@ function useCustomerLookup(form: UseFormReturn<CheckoutForm>, confirming: boolea
   };
 }
 
-export default function Checkout() {
+function CheckoutScreen() {
   const { t } = useTranslation();
   const initialData = useLoaderData<typeof loader>();
   const initial = initialData.checkout!;
@@ -414,6 +415,11 @@ export default function Checkout() {
         delivery={<CheckoutDeliveryFields orderId={orderId} checkout={checkout} options={initialData.deliveryOptions!} recipient={recipient} onChange={setDeliveryDraft} recoveryVersion={recoveryVersion} dayRefused={dayRefusal !== null} dayAsked={dayAsked} disabled={pending} />} />
     </fetcher.Form>
   </CheckoutShell>;
+}
+
+export default function Checkout() {
+  const { country = null } = useLoaderData<typeof loader>();
+  return <CountryPlaces country={country}><CheckoutScreen /></CountryPlaces>;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {

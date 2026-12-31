@@ -1,5 +1,4 @@
 import { forwardRef, useImperativeHandle, useRef } from "react";
-import { QrCode } from "@core/app/components/qr-code";
 
 export type LabelHandle = Readonly<{ fits: () => boolean }>;
 
@@ -13,11 +12,11 @@ const printStyles = `
 }`;
 
 /**
- * The label the browser prints: product name, combination, SKU and QR, on 50 × 30 mm. It sits off screen so it can be measured:
+ * The label the browser prints: product name, combination and SKU, on 50 × 30 mm. It sits off screen so it can be measured:
  * `fits` is false when any line is cut, and the caller then does not print it.
  */
-export const VariantLabel = forwardRef<LabelHandle, Readonly<{ productName: string; combination: string; sku: string | null; qrCode: string }>>(
-  function VariantLabel({ productName, combination, sku, qrCode }, ref) {
+export const VariantLabel = forwardRef<LabelHandle, Readonly<{ productName: string; combination: string; sku: string | null }>>(
+  function VariantLabel({ productName, combination, sku }, ref) {
     const lines = useRef<HTMLDivElement>(null);
     useImperativeHandle(ref, () => ({
       fits: () => {
@@ -27,8 +26,7 @@ export const VariantLabel = forwardRef<LabelHandle, Readonly<{ productName: stri
     }), []);
     return <>
       <style>{printStyles}</style>
-      <div id="variant-label" aria-hidden="true" className="flex items-center gap-[1.5mm] bg-white p-[2mm] text-black" style={{ width: "50mm", height: "30mm", boxSizing: "border-box" }}>
-        <QrCode value={qrCode} label={qrCode} className="h-[24mm] w-[24mm] shrink-0" />
+      <div id="variant-label" aria-hidden="true" className="flex items-center bg-white p-[2mm] text-black" style={{ width: "50mm", height: "30mm", boxSizing: "border-box" }}>
         <div ref={lines} className="min-w-0 flex-1 overflow-hidden" style={{ maxHeight: "26mm", overflowWrap: "anywhere", lineHeight: 1.16 }}>
           <div style={{ fontSize: "9pt", fontWeight: 600, maxHeight: "8.5mm", overflow: "hidden" }}>{productName}</div>
           {combination !== "" && <div style={{ fontSize: "8pt", maxHeight: "8mm", overflow: "hidden" }}>{combination}</div>}

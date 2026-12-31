@@ -8,7 +8,7 @@ import { createPgBossProvider } from "@core/src/shared/events/infrastructure/pg-
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import type { EventSubscription } from "@core/src/shared/events/application/contracts";
 
-// Image bytes and QR decoding are faked by image id; everything else (bus, tenant isolation, use case, repositories) is real.
+// Image bytes, QR decoding and the visual match are faked; everything else (bus, tenant isolation, use case, repositories) is real.
 const { images, scans } = vi.hoisted(() => ({
   images: new Map<string, "missing">(),
   scans: new Map<string, Array<{ error: "QR_READER_UNAVAILABLE" } | { codes: string[] }>>(),
@@ -35,6 +35,18 @@ import { parseMobileMessage } from "@core/src/features/chats/presentation/mobile
 import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
 import type { RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { products } from "@core/src/features/products/composition";
+import { emptyPhotoSearch } from "@core/src/features/products/domain/photo-search";
+import type { ProductId } from "@core/src/features/products/domain/product";
+
+// Every photo the cascade lets through matches the one product of the message's company.
+const identify = products.identifyProductsInImage;
+vi.spyOn(products, "identifyProductsInImage").mockImplementation(async (input, signal) => {
+  const identified = await identify(input, signal);
+  if (!identified.success || identified.data.kind === "not_product") return identified;
+  const { id } = await prisma.product.findFirstOrThrow({ select: { id: true } });
+  return ok({ kind: "found", method: "visual", productId: id as ProductId, confidence: 0.99 as never, candidates: 1, topDistance: 0, search: emptyPhotoSearch("found") });
+});
 
 async function fixture() {
   const companyId = randomUUID();
@@ -46,7 +58,7 @@ async function fixture() {
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Handler orders", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
-    await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 10, qrCode: variantId }] });
+    await seedProduct({ id: productId, name: "Shirt", variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 10 }] });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
     await prisma.chat.create({ data: { id: chatId, contactId } });
   });
@@ -135,17 +147,17 @@ const outcomesOf = (companyId: string, messageId: string) => withTenantIsolation
   (await prisma.chatMessageOutcome.findFirst({ where: { messageId } }))?.outcomes ?? null);
 
 describe("message_created handler on the event bus", () => {
-  it("a published message_created runs apply-chat-message with tenant isolation", async () => {
+  it("a photo of a product with one variant creates the order through the event bus", async () => {
     const f = await fixture();
     const definition = subscription();
     const seen: string[] = [];
     const handler = definition.handler;
     try {
       await withBus({ ...definition, handler: async (...args) => { seen.push(getCompanyId()); return handler(...args); } }, async (bus) => {
-        const messageId = await f.photo([{ codes: [f.variantId] }]);
+        const messageId = await f.photo([{ codes: [] }]);
         expect(await bus.publish(f.companyId, messageId)).toEqual(ok(undefined));
         await vi.waitFor(async () => expect(await bus.job(messageId)).toMatchObject({ state: "completed" }), { timeout: 20_000, interval: 100 });
-        expect(await outcomesOf(f.companyId, messageId)).toMatchObject([{ kind: "added", variantId: f.variantId, quantity: 1, identification: { method: "qr", confidence: null } }]);
+        expect(await outcomesOf(f.companyId, messageId)).toMatchObject([{ kind: "added", variantId: f.variantId, quantity: 1, identification: { method: "visual", confidence: 0.99 } }]);
       });
       expect(seen).toEqual([f.companyId]);
       await withTenantIsolation(f.companyId, async () => {
@@ -168,7 +180,7 @@ describe("message_created handler on the event bus", () => {
       await withBus({ ...definition, handler }, async (bus) => {
         publishNotice.mockReset().mockImplementation((name: string, payload: { companyId: string; messageId: string }) =>
           name === "message_created" ? bus.publish(payload.companyId, payload.messageId) : ok(undefined));
-        const imageId = await f.image([{ codes: [f.variantId] }]);
+        const imageId = await f.image([{ codes: [] }]);
         // Registration awaits publication, so no publish call once it returns means no event.
         const history = await f.register("history", imageId, sentAt, true);
         expect(publishNotice).not.toHaveBeenCalled();
@@ -198,7 +210,7 @@ describe("message_created handler on the event bus", () => {
       await withBus(subscription(), async (bus) => {
         publishNotice.mockReset().mockImplementation((name: string, payload: { companyId: string; messageId: string }) =>
           name === "message_created" ? bus.publish(payload.companyId, payload.messageId) : ok(undefined));
-        const imageId = await f.image([{ codes: [f.variantId] }]);
+        const imageId = await f.image([{ codes: [] }]);
         const registered = await f.register("old", imageId, sentAt);
         await vi.waitFor(async () => expect(await bus.job(registered.messageId)).toMatchObject({ state: "completed" }), { timeout: 20_000, interval: 100 });
         expect(await f.register("old", imageId, sentAt, true)).toMatchObject({ status: "duplicate", messageId: registered.messageId });
@@ -216,7 +228,7 @@ describe("message_created handler on the event bus", () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
     try {
       await withBus(subscription({ retries: 1 }), async (bus) => {
-        const retried = await f.photo([{ error: "QR_READER_UNAVAILABLE" }, { codes: [f.variantId] }]);
+        const retried = await f.photo([{ error: "QR_READER_UNAVAILABLE" }, { codes: [] }]);
         await bus.publish(f.companyId, retried);
         await vi.waitFor(async () => expect(await bus.job(retried)).toMatchObject({ state: "completed", retry_count: 1 }), { timeout: 30_000, interval: 100 });
         expect(warn.mock.calls.map(([entry]) => entry as Record<string, unknown>).filter((entry) => entry.messageId === retried))
@@ -259,9 +271,9 @@ describe("message_created handler on the event bus", () => {
       } }, async (bus) => {
         const elsewhereChat = await f.otherChat();
         // The reader times out twice for the first message, and the next one is already waiting behind it.
-        const first = await f.photo([{ error: "QR_READER_UNAVAILABLE" }, { error: "QR_READER_UNAVAILABLE" }, { codes: [f.variantId] }]);
-        const second = await f.photo([{ codes: [f.variantId] }]);
-        const elsewhere = await f.photo([{ codes: [f.variantId] }], undefined, elsewhereChat);
+        const first = await f.photo([{ error: "QR_READER_UNAVAILABLE" }, { error: "QR_READER_UNAVAILABLE" }, { codes: [] }]);
+        const second = await f.photo([{ codes: [] }]);
+        const elsewhere = await f.photo([{ codes: [] }], undefined, elsewhereChat);
         await bus.publish(f.companyId, first);
         await bus.publish(f.companyId, second);
         await vi.waitFor(() => expect(events).toEqual([`start ${first}#1`, `end ${first}#1`]), { timeout: 30_000, interval: 50 });
@@ -294,7 +306,7 @@ describe("message_created handler on the event bus", () => {
     try {
       await withBus(subscription({ retries: 1 }), async (bus) => {
         const stuck = await f.photo([{ error: "QR_READER_UNAVAILABLE" }, { error: "QR_READER_UNAVAILABLE" }]);
-        const next = await f.photo([{ codes: [f.variantId] }]);
+        const next = await f.photo([{ codes: [] }]);
         await bus.publish(f.companyId, stuck);
         await bus.publish(f.companyId, next);
         await vi.waitFor(async () => expect(await bus.job(next)).toMatchObject({ state: "completed" }), { timeout: 45_000, interval: 200 });
@@ -359,7 +371,7 @@ describe("notice queue outage", () => {
       publishNotice.mockReset().mockImplementation((name: never, payload: never, metadata: never) => producer.publish(name, payload, metadata));
       await withBus(subscription(), async (bus) => {
         const lost = await f.photo([], "missing");
-        const next = await f.photo([{ codes: [f.variantId] }]);
+        const next = await f.photo([{ codes: [] }]);
         await bus.publish(f.companyId, lost);
         await bus.publish(f.companyId, next);
         // The next message of the chat runs while the notice of the first is still being retried or has been dropped.

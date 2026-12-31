@@ -4,7 +4,7 @@ import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts
 import { deliveryDistrictSchema, districtCodeSchema } from "@shared/contracts/location";
 import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
 import { agencyLevelSchema, offeredDispatchSchema } from "@shared/contracts/delivery-dispatch";
-import { locationCountry } from "@shared/locations";
+import { countries } from "@shared/country";
 
 export const createQuotationRequestSchema = z.strictObject({
   orderId: z.uuid().optional(),
@@ -17,7 +17,7 @@ export const createQuotationRequestSchema = z.strictObject({
   }),
 });
 export const quotationDestinationSchema = z.strictObject({
-  country: z.literal(locationCountry), districtCode: districtCodeSchema,
+  country: z.enum(countries), districtCode: districtCodeSchema,
   address: z.string().min(1).max(500).nullable(), instructions: z.string().min(1).max(1000).nullable(),
 });
 const ratePriceSchema = moneySchema.extend({ amount: z.number().finite().min(0).max(9999999999999.99).multipleOf(0.01) });

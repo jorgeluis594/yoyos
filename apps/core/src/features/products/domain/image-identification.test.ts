@@ -1,21 +1,22 @@
 import { describe, expect, test } from "vitest";
 import {
-  parseEmbeddingVector, parseMatchConfidence, selectProductCode,
+  parseEmbeddingVector, parseMatchConfidence, showsOnlyOtherQrCodes,
 } from "@core/src/features/products/domain/image-identification";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-describe("selectProductCode", () => {
-  test("selectProductCode skips with no_qr_code when nothing was decoded", () => {
-    expect(selectProductCode([])).toEqual({ kind: "skip", reason: "no_qr_code" });
+describe("showsOnlyOtherQrCodes", () => {
+  test("a photo without QR codes is not ruled out", () => {
+    expect(showsOnlyOtherQrCodes([])).toBe(false);
   });
 
-  test("selectProductCode skips with unrecognized_qr_code when no decoded value is a UUID", () => {
-    expect(selectProductCode(["https://pay.example/yape", "12345"])).toEqual({ kind: "skip", reason: "unrecognized_qr_code" });
+  test("a photo whose only QR is a payment or a link is ruled out", () => {
+    for (const decoded of [["00020101021143650012pe.yape.example"], ["https://pay.example/yape"], ["12345", "WIFI:S:tienda;;"]]) expect(showsOnlyOtherQrCodes(decoded)).toBe(true);
   });
 
-  test("selectProductCode keeps only UUID codes without duplicates in reading order", () => {
-    expect(selectProductCode([id(2), "https://x.test", id(1), id(2)])).toEqual({ kind: "codes", codes: [id(2), id(1)] });
+  test("a photo with an old product label is not ruled out, even beside a payment QR", () => {
+    expect(showsOnlyOtherQrCodes([id(1)])).toBe(false);
+    expect(showsOnlyOtherQrCodes(["https://pay.example/yape", id(2)])).toBe(false);
   });
 });
 

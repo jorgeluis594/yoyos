@@ -1,3 +1,5 @@
+import { peruPlaces } from "@shared/countries/peru/places";
+import type { DistrictCode } from "@shared/locations";
 import { orderStateMachine, parseDeliverySnapshot, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { expect, test, vi } from "vitest";
@@ -570,7 +572,7 @@ test("choosing store pickup leaves the discounted products to charge and the ord
 test("a free delivery that ended before confirming answers the new total and records nothing", async () => {
   const f = deliveryFixture();
   const offer = { id: uuid(50), name: "Free", minimum: { amount: 50, currency: "PEN" as const }, zones: { kind: "all" as const } };
-  const deps = { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1,
+  const deps = { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, destination: peruPlaces.deliveryDistrict("150122" as DistrictCode)!, quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1,
     price: { amount: 12, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, zoneId: uuid(23), dispatch: null } as never) };
   const input = { ...f.input, expectedTotal: { amount: 100, currency: "PEN" as const }, delivery: { kind: "replace" as const, dispatchDay: null, expectedPrice: { amount: 12, currency: "PEN" as const },
     selection: { method: "home" as const, rateId: uuid(21), recipient: f.input.delivery.selection.recipient, destination: { districtCode: "150122", address: "Street", instructions: null } } } } as unknown as Parameters<typeof confirmCheckoutDelivery>[0];
@@ -585,7 +587,7 @@ const offeredDays = { days: ["2026-10-06", "2026-10-08"], transitDays: 2 as cons
 function dispatchFixture(dispatch: typeof offeredDays | null, saved: Readonly<{ day: string | null; transit: 2 | null }> = { day: null, transit: null }) {
   const f = deliveryFixture();
   const order = { ...f.order, scheduledDispatchDate: saved.day as typeof f.order.scheduledDispatchDate, deliveryTransitDays: saved.transit };
-  const deps = { ...f.deps, findOrderForUpdate: async () => ok(order), resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, quotationId: uuid(20), rateId: uuid(21),
+  const deps = { ...f.deps, findOrderForUpdate: async () => ok(order), resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, destination: peruPlaces.deliveryDistrict("150122" as DistrictCode)!, quotationId: uuid(20), rateId: uuid(21),
     optionId: uuid(22), settingsVersion: 1, price: { amount: 12, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, zoneId: uuid(23), dispatch } as never) };
   const confirm = (dispatchDay: string | null) => confirmCheckoutDelivery({ ...f.input, expectedTotal: { amount: 112, currency: "PEN" as const },
     delivery: { kind: "replace" as const, dispatchDay, expectedPrice: { amount: 12, currency: "PEN" as const }, selection: { method: "home" as const, rateId: uuid(21),

@@ -20,7 +20,6 @@ export type SaveScreenshotCaseDependencies = Readonly<{
 export async function saveScreenshotCase(input: SaveScreenshotCaseInput, deps: SaveScreenshotCaseDependencies): Promise<Result<null, PersistenceError | InvalidStoredData>> {
   try {
     const built = buildScreenshotCase({ ...input, taxonomyVersion: deps.taxonomyVersion(), retentionDays: deps.retentionDays });
-    if (!built) return ok(null);
     const saved = await deps.insertScreenshotCase(built);
     if (!saved.success) log.error({ event: "screenshot_case_save_failed", companyId: input.companyId, messageId: input.messageId, errorCode: saved.error.code }, "screenshot_case_save_failed");
     return saved;

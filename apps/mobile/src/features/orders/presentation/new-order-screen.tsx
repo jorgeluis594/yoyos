@@ -52,7 +52,7 @@ import { useOrderDraft } from "@mobile/features/orders/presentation/order-draft-
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
 import { useTheme } from "@mobile/hooks/use-theme";
 import translations from "@mobile/i18n";
-import { locationCountry, locationCurrency } from "@shared/locations";
+import { countryCurrencies } from "@shared/country";
 
 type Catalog = z.infer<typeof orderCatalogSchema>;
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
@@ -132,6 +132,8 @@ function CompanyOrderScreen() {
   const leaveAllowed = useRef(false);
   const version = useRef(discardVersion);
   const companyId = state.status === "ready" ? state.company.id : "";
+  // Only rendered with a ready session.
+  const companyCountry = (state.status === "ready" ? state.company.country : undefined)!;
   const activeCompany = useRef(companyId);
   const choices = usePaymentMethods(companyId);
   const offline = network.isConnected === false || network.isInternetReachable === false;
@@ -145,7 +147,7 @@ function CompanyOrderScreen() {
   const method = model?.method ?? null;
   const deliveryEnabled = !!method && !!settings?.[method].enabled;
   const selectedRate = model?.rate ?? null;
-  const currencyOfDelivery = productTotal.success ? productTotal.data.shownTotal.currency : locationCurrency;
+  const currencyOfDelivery = productTotal.success ? productTotal.data.shownTotal.currency : countryCurrencies[companyCountry];
   const freeFor = (rate: DeliveryQuotation["rates"][number]) => !!productTotal.success && !!freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: null,
     products: productTotal.data.shownTotal, zoneId: rate.zoneId ?? null, cost: rate.price, payment: rate.deliveryPayment });
   const given = method !== "store" && deliveryEnabled && selectedRate && productTotal.success ? freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: null,
@@ -196,7 +198,7 @@ function CompanyOrderScreen() {
   };
   const currency = productTotal.success ? productTotal.data.shownTotal.currency : "";
   const orderTotal = reviewedTotal?.success ? reviewedTotal.data : productTotal.success ? productTotal.data.shownTotal : null;
-  const language = orderLanguage(state.status === "ready" ? state.company.country : locationCountry, i18n.language);
+  const language = orderLanguage(companyCountry, i18n.language);
   const deliveryState = draft.deliverImmediately ? "delivered" : "pending";
   const shippingSummary = useShippingSummary();
   const shippingChoice = !initialDelivery || !method ? null : method === "store" ? { method: "store" as const } : { method, districtCode: initialDelivery.districtCode };

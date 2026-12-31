@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { formatCurrency } from "@core/app/format-currency";
 import type { CustomerDetailJson, CustomerDetailLoaderJson } from "@shared/contracts/customer-detail";
-import { getDistrict } from "@shared/locations";
+import type { Locations } from "@shared/locations";
+import { usePlaces } from "@core/app/components/places";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
@@ -28,11 +29,11 @@ function DataRow({ term, children }: Readonly<{ term: string; children: ReactNod
   return <DescriptionItem><DescriptionTerm>{term}</DescriptionTerm><DescriptionDetails className="group-data-[orientation=vertical]/description-list:text-foreground">{children}</DescriptionDetails></DescriptionItem>;
 }
 
-function deliveryLines(customer: CustomerDetailJson, t: TFunction): ReactNode {
+function deliveryLines(customer: CustomerDetailJson, t: TFunction, locations: Locations | null): ReactNode {
   const delivery = customer.lastDelivery;
   if (!delivery) return muted(t("customersSection.detail.data.noDelivery"));
-  const district = getDistrict(delivery.districtCode);
-  return <><span className="block">{delivery.address}</span>{district && <span className="block text-muted-foreground">{deliveryAreaText(district)}</span>}</>;
+  const district = locations?.getDistrict(delivery.districtCode);
+  return <><span className="block">{delivery.address}</span>{district && <span className="block text-muted-foreground">{deliveryAreaText(district, locations!)}</span>}</>;
 }
 
 function billingLines(customer: CustomerDetailJson, t: TFunction): ReactNode {
@@ -45,6 +46,7 @@ function billingLines(customer: CustomerDetailJson, t: TFunction): ReactNode {
 /** «Datos»: what the customer has, with the helpers that say where the two addresses come from. `actions` is the card's main action. */
 export function CustomerDataCard({ customer, actions }: Readonly<{ customer: CustomerDetailJson; actions?: ReactNode }>) {
   const { t } = useTranslation();
+  const locations = usePlaces();
   return <Card role="region" aria-labelledby="customer-data-title" className="min-w-0">
     <CardHeader className="flex-row flex-wrap items-center gap-2">
       <CardTitle id="customer-data-title" className="mr-auto">{t("customersSection.detail.data.title")}</CardTitle>
@@ -56,7 +58,7 @@ export function CustomerDataCard({ customer, actions }: Readonly<{ customer: Cus
         <DataRow term={t("customersSection.detail.data.document")}>{customer.document ? documentText(t, customer.document) : muted(t("customersSection.detail.data.noDocument"))}</DataRow>
         <DataRow term={t("customersSection.detail.data.phone")}>{customer.phone
           ? <TextLink href={`tel:${customer.phone}`} className="w-fit font-normal">{spacedPhone(customer.phone)}</TextLink> : muted(t("customersSection.detail.data.noPhone"))}</DataRow>
-        <DataRow term={t("customersSection.detail.data.delivery")}>{deliveryLines(customer, t)}
+        <DataRow term={t("customersSection.detail.data.delivery")}>{deliveryLines(customer, t, locations)}
           <span className="block text-xs text-muted-foreground">{t("customersSection.detail.data.deliveryHint")}</span></DataRow>
         <DataRow term={t("customersSection.detail.data.billing")}>{billingLines(customer, t)}
           <span className="block text-xs text-muted-foreground">{t("customersSection.detail.data.billingHint")}</span></DataRow>
