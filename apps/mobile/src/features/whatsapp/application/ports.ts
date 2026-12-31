@@ -149,6 +149,9 @@ export type LinkStore = Readonly<{
   numberOfAccount(accountId: WhatsAppAccountId): Promise<Result<string | null, StoreError>>;
 }>;
 
+/** What a connection says about the linked device; either may be missing. */
+export type ConnectedIdentity = Readonly<{ accountId: WhatsAppAccountId | null; phoneNumber: string | null }>;
+
 export type Clock = () => Date;
 
 /** The native client operations the feature needs, supplied by composition so use cases run against fakes. */

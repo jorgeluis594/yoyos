@@ -1,6 +1,7 @@
-import type { MessagingConnectionResponse } from "@shared/contracts/messaging-connection";
-
-export type NumberConnection = MessagingConnectionResponse["connection"];
+/** The number that receives through the official connection, if any. */
+export type NumberConnection =
+  | Readonly<{ status: "none" }>
+  | Readonly<{ status: "connected" | "cut"; phoneNumber: string }>;
 
 /** The business's official connection as the app knows it. `off`: the business does not have the feature. */
 export type ConnectionView =

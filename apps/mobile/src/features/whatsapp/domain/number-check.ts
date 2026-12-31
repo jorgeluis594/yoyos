@@ -1,6 +1,6 @@
-import type { ReportLinkedNumberResponse } from "@shared/contracts/messaging-connection";
-
-export type LinkedNumberAnswer = ReportLinkedNumberResponse["result"] | "failed";
+/** Whether the linked number receives through the official connection, and in which business. */
+export type LinkedNumberResult = "free" | "connected_here" | "connected_elsewhere";
+export type LinkedNumberAnswer = LinkedNumberResult | "failed";
 /** Why the app ended a link by itself. */
 export type NumberRejection = "connected_here" | "connected_elsewhere" | "not_checked";
 export type NumberCheckDecision =

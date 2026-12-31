@@ -1,19 +1,15 @@
-import type { ReportLinkedNumberResponse } from "@shared/contracts/messaging-connection";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { WhatsAppError } from "@mobile/modules/whatsapp/types";
 import { emptyInbox, type Inbox } from "@mobile/features/whatsapp/application/link-account";
-import type { Clock, GatewayConfigurationError, LinkStore, Session } from "@mobile/features/whatsapp/application/ports";
+import type { Clock, ConnectedIdentity, GatewayConfigurationError, LinkStore, Session } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
-import { decideNumberCheck, type LinkedNumberAnswer, type NumberRejection } from "@mobile/features/whatsapp/domain/number-check";
-
-/** What a connection says about the linked device; either may be missing. */
-export type ConnectedIdentity = Readonly<{ accountId: WhatsAppAccountId | null; phoneNumber: string | null }>;
+import { decideNumberCheck, type LinkedNumberAnswer, type LinkedNumberResult, type NumberRejection } from "@mobile/features/whatsapp/domain/number-check";
 
 export type CheckLinkedNumberDeps = Readonly<{
   links: LinkStore;
-  api: Readonly<{ reportLinkedNumber(accountId: WhatsAppAccountId, phoneNumber: string): Promise<Result<ReportLinkedNumberResponse["result"], TransportError>> }>;
+  api: Readonly<{ reportLinkedNumber(accountId: WhatsAppAccountId, phoneNumber: string): Promise<Result<LinkedNumberResult, TransportError>> }>;
   session: () => Session | null;
   /** The company's access lists the official connection. */
   officialAllowed: () => boolean;

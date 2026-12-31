@@ -2,10 +2,9 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ConnectionState, WhatsAppError, WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
 import { parseAccountId, type WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
-import type { Clock, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import type { Clock, ConnectedIdentity, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
-import type { ConnectedIdentity } from "@mobile/features/whatsapp/application/check-linked-number";
 
 export type ReceptionHandle = Readonly<{ stop(): void }>;
 export type StartError =
