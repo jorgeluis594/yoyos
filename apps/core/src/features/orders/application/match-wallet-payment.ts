@@ -19,7 +19,7 @@ type Counts = Readonly<{ paymentCount: number; exactCount: number; competitorCou
 export type MatchOutcome = Counts & Readonly<{ orderId: OrderId | null; paymentId: PaymentId | null }> & (
   | Readonly<{ kind: "confirmed"; walletPaymentId: WalletPaymentId; stockStatus: StockStatus; paymentMethodAttached: boolean }>
   | Readonly<{ kind: "amount_mismatch"; walletPaymentId: WalletPaymentId }>
-  | Readonly<{ kind: "not_eligible" | "noticed" | "no_buyer_name" | "single_word_name" | "no_name_rules" | "no_name_match" | "ambiguous" | "competing" | "notice_competing" | "raced" }>);
+  | Readonly<{ kind: "not_eligible" | "noticed" | "waiting_for_details" | "no_buyer_name" | "single_word_name" | "no_name_rules" | "no_name_match" | "ambiguous" | "competing" | "notice_competing" | "raced" }>);
 export type MatchTruncation = Readonly<{ reason: "max_reports" | "budget"; evaluatedCount: number; remainingCount: number }>;
 /** A report seed evaluates one report; a read-payment seed evaluates each report it pairs with. */
 export type MatchResult = Readonly<{ outcomes: readonly MatchOutcome[]; truncated: boolean; truncation: MatchTruncation | null;

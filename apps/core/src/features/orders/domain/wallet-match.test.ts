@@ -11,7 +11,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const now = new Date("2026-12-07T10:43:00Z");
 const rules: NameMatchRules = { particles: new Set(["de", "la"]) };
 const report = (n: number, overrides: Partial<NamedReport> = {}): NamedReport => ({ orderId: id(100 + n) as OrderId, paymentId: id(200 + n) as PaymentId,
-  orderCreatedAt: new Date("2026-12-07T10:30:00Z"), total: { amount: 25, currency: "PEN" }, buyerName: "Lucía Quispe", noticed: false, ...overrides });
+  orderCreatedAt: new Date("2026-12-07T10:30:00Z"), total: { amount: 25, currency: "PEN" }, buyerName: "Lucía Quispe", noticed: false, waitingForDetails: false, ...overrides });
 const named = (n: number, overrides: Partial<NamedWalletPayment> = {}): NamedWalletPayment => ({ ...payment(n), code: null, senderName: "Lucía Quispe Mamani", ...overrides });
 const payment = (n: number, overrides: Partial<WalletPaymentCandidate> = {}): WalletPaymentCandidate => ({ id: id(300 + n) as WalletPaymentId, provider: "yape",
   amount: { amount: 25, currency: "PEN" }, occurredAt: new Date("2026-12-07T10:42:00Z"), ...overrides });
@@ -123,4 +123,12 @@ test("reportForMatch reads the buyer name, the notice and eligibility from the l
 test("isCandidate keeps the amount rule for hints", () => {
   expect(isCandidate(payment(1), report(1), now)).toBe(true);
   expect(isCandidate(payment(1, { amount: other(20) }), report(1), now)).toBe(false);
+});
+
+test("a chat report without delivery or name waits, and another report does not", () => {
+  expect(classifyReport(report(1, { waitingForDetails: true }), rules)).toBe("waiting_for_details");
+  expect(classifyReport(report(1, { waitingForDetails: true, buyerName: null }), rules)).toBe("waiting_for_details");
+  expect(classifyReport(report(1), rules)).toBe("matchable");
+  // It still competes, which can only avoid a confirmation.
+  expect(decideWithCompetitors({ kind: "exact", payment: named(1) }, [report(2, { waitingForDetails: true })], now, rules)).toEqual({ kind: "competing" });
 });
