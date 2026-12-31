@@ -28,7 +28,7 @@ const combination = content({
   unavailable: [{ kind: "combination", productId: "p1" as ProductId, product: "Polo básico", values: [{ attribute: "Color", value: "Blanco" }, { attribute: "Talla", value: "M" }] }],
 });
 const sizes = content({
-  question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["S", "M", "L"] }] },
+  question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: ["S", "M", "L"] }] },
 });
 const products = content({
   question: { kind: "which_product", pendingId: "q1" as ChatPendingId, products: [{ productId: "p1" as ProductId, name: "Casaca jean" }, { productId: "p2" as ProductId, name: "Casaca cuero" }] },
@@ -117,6 +117,9 @@ describe("checkDraft", () => {
   });
 
   test("what is still missing names its product and options", () => {
+    const doubtful = content({ stillMissing: [{ candidates: ["Gorra trucker", "Gorra clásica"] }] });
+    expect(codeOf([say("still_missing", "Falta elegir entre Gorra trucker o Gorra clásica.", 0)], doubtful)).toBe("passed");
+    expect(codeOf([say("still_missing", "Falta elegir la Gorra trucker.", 0)], doubtful)).toBe("WRONG_STILL_MISSING");
     const missing = content({ stillMissing: [{ product: "Polo básico", options: ["Talla"] }] });
     expect(codeOf([say("still_missing", "Falta la talla del Polo básico.", 0)], missing)).toBe("passed");
     expect(codeOf([say("still_missing", "Falta algo del Polo básico.", 0)], missing)).toBe("WRONG_STILL_MISSING");
@@ -146,8 +149,8 @@ describe("checkDraft", () => {
 
   test("a value of the catalog a sentence was not given is rejected in every kind of sentence", () => {
     const values = ["S", "M", "L", "XL", "Negro", "Azul"];
-    const onlyM = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["M"] }] } });
-    const open = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: [] }] } });
+    const onlyM = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: ["M"] }] } });
+    const open = content({ question: { kind: "options", pendingId: "q1" as ChatPendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: [] }] } });
     const noXl = content({ unavailable: [{ kind: "value", productId: "p1" as ProductId, attribute: "Talla", value: "XL", product: "Polo básico" }] });
     const missing = content({ stillMissing: [{ product: "Polo básico", options: ["Talla"] }] });
     const question = (text: string, of = sizes) => codeOf([say("question", `¿En qué talla quieres el Polo básico? ${text}`)], of, values);

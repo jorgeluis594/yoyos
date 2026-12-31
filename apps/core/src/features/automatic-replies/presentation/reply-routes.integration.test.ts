@@ -46,7 +46,7 @@ async function business(feature = true) {
   });
   const reply = (chatId: string, messageId: string, state: "saved" | "sent" | "not_sent" | "in_doubt" | "cancelled", pendingId: string | null = null) => run(async () => {
     const content = { language: "es", changes: [], unavailable: [], stillMissing: [], complete: null,
-      question: pendingId ? { kind: "options", pendingId, quantity: 1, product: "Polo básico", options: [{ name: "Talla", values: ["S", "M"] }] } : null };
+      question: pendingId ? { kind: "options", pendingId, quantity: 1, product: "Polo básico", known: {}, options: [{ name: "Talla", values: ["S", "M"] }] } : null };
     await prisma.buyerReply.create({ data: { id: randomUUID(), messageId, chatId, content, text: `Reply ${state}`, writtenBy: "fixed", state,
       reason: state === "not_sent" ? "out_of_stock" : state === "cancelled" ? "superseded" : null, sentAt: state === "sent" ? at(30) : null,
       externalMessageId: state === "sent" ? `out-${messageId}` : null, createdAt: at(29) } });

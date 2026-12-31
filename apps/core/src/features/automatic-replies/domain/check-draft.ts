@@ -52,6 +52,9 @@ function namesPattern(names: readonly string[]): RegExp | null {
 }
 const has = (text: string, name: string) => namesPattern([name])?.test(text) ?? false;
 
+/** What a sentence about something still missing has to name. */
+const missingNames = (missing: ReplyContent["stillMissing"][number]): readonly string[] => "candidates" in missing ? missing.candidates : [missing.product, ...missing.options];
+
 /** Every product and value name the content knows. */
 function contentNames(content: ReplyContent): string[] {
   const lines = [...content.changes, ...(content.complete?.lines ?? [])];
@@ -62,14 +65,14 @@ function contentNames(content: ReplyContent): string[] {
       choice.product ?? "",
       ...(choice.kind === "combination" ? choice.values.map(({ value }) => value) : [choice.value]),
     ]),
-    ...content.stillMissing.map(({ product }) => product),
+    ...content.stillMissing.flatMap((missing) => "candidates" in missing ? missing.candidates : [missing.product]),
     ...(question?.kind === "options" ? [question.product, ...question.options.flatMap(({ values }) => values)] : []),
     ...(question?.kind === "which_product" ? question.products.map(({ name }) => name) : []),
   ].filter(Boolean);
 }
 
 /** The names a sentence may say: those of the element it is about. */
-function ownNames(sentence: DraftSentence, content: ReplyContent): string[] {
+function ownNames(sentence: DraftSentence, content: ReplyContent): readonly string[] {
   const position = sentence.position ?? -1;
   const question = content.question;
   if (sentence.about === "change") {
@@ -83,7 +86,7 @@ function ownNames(sentence: DraftSentence, content: ReplyContent): string[] {
   }
   if (sentence.about === "still_missing") {
     const missing = content.stillMissing[position];
-    return missing ? [missing.product, ...missing.options] : [];
+    return missing ? missingNames(missing) : [];
   }
   if (sentence.about === "question" && question?.kind === "options")
     return [question.product, ...question.options.flatMap(({ name, values }) => [name, ...values])];
@@ -215,7 +218,7 @@ function checkElement(sentence: DraftSentence, content: ReplyContent): Result<tr
     case "still_missing": {
       const missing = content.stillMissing[position]!;
       if (!saysNoOtherNumber(words, [])) return failure("WRONG_NUMBER", "A sentence has a number of its own");
-      return [missing.product, ...missing.options].every((name) => has(text, name)) ? ok(true)
+      return missingNames(missing).every((name) => has(text, name)) ? ok(true)
         : failure("WRONG_STILL_MISSING", "What is still missing is not named");
     }
     case "question":

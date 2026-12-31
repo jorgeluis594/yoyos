@@ -1173,6 +1173,19 @@ export async function recordProcessedMessage(orderId: OrderId, messageId: ChatMe
   }
 }
 
+/** Closes the «Pedido #N cambió» cycle from a message already recorded, once its notice is decided. */
+export async function markLinkChangeNotice(orderId: OrderId, messageId: ChatMessageId) {
+  const companyId = getCompanyId();
+  try {
+    await prisma.orderMessage.updateMany({ where: { companyId, orderId, messageId }, data: { linkChangeNotice: true } });
+    return ok<null>(null);
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_mark_link_change_notice", orderId, err: cause }, "unable_to_mark_link_change_notice");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to mark the link change notice" });
+  }
+}
+
 /** The sequential numbers of the orders that exist, in one query; an order that was deleted is absent. */
 export async function findOrderNumbers(ids: readonly OrderId[]) {
   if (ids.length === 0) return ok<ReadonlyMap<OrderId, number>>(new Map());

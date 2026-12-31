@@ -16,7 +16,7 @@ const quantity = z.number().int().min(0);
 const lineFields = { variantId, product: name, values: z.array(name), quantity };
 
 const question = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("options"), pendingId, quantity: z.number().int().min(1), product: name,
+  z.strictObject({ kind: z.literal("options"), pendingId, quantity: z.number().int().min(1), product: name, known: z.record(z.string(), z.string()),
     options: z.array(z.strictObject({ name, values: z.array(name) })).min(1) }),
   z.strictObject({ kind: z.literal("which_product"), pendingId, products: z.array(z.strictObject({ productId, name })).min(2) }),
 ]);
@@ -38,7 +38,7 @@ export const replyContentSchema: z.ZodType<ReplyContent> = z.strictObject({
   language: z.enum(["es", "pt"]),
   changes: z.array(z.strictObject({ kind: z.enum(["added", "changed", "removed"]), ...lineFields })),
   unavailable: z.array(unavailable),
-  stillMissing: z.array(z.strictObject({ product: name, options: z.array(name) })),
+  stillMissing: z.array(z.union([z.strictObject({ product: name, options: z.array(name) }), z.strictObject({ candidates: z.array(name).min(2) })])),
   question: question.nullable(),
   complete: z.strictObject({
     orderId, lines: z.array(z.strictObject(lineFields)).min(1),

@@ -257,15 +257,15 @@ A retryable refusal clears `sendStartedAt` and fails the job. After the retries,
 
 ### 5.6 Notices (`orders`)
 
-- **`settleNotice(messageId, decision)`**: writes `noticeDecision`. It also clears `noticeSentAt` when the decision is the failure of a reply that waited for a pause, because that notice is its own.
+- **`settleNotice(messageId, decision)`**: writes `noticeDecision`. It also clears `noticeSentAt` when the decision is the failure of a reply that waited for a pause, because that notice is its own. Any other decision leaves a notice already sent as it was, the same decision twice writes nothing, and an order push already delivered still opens its order.
 - **Link cycle.** Today `applyInTransaction` closes the cycle by marking `OrderMessage.linkChangeNotice` from the chosen notice, even before it is sent. With a turn, `settleNotice` does it, in its transaction, only when the decided notice is «Pedido #N cambió» or carries its sentence (`closesLinkCycle`). A change answered by Yoyos tells the seller nothing and leaves the cycle open, so the next change nobody answers still notifies; a reply with the link takes the link again, as any link action. Before deciding, `settleNotice` reads `findLinkNoticeArming`: if another message already closed the cycle, `changed_after_link` is left out, so two messages read together give one such notice.
 - **`claimNotice`** reads the column: null, today's rules; `undecided` or `none`, nothing to send; otherwise the decided notice.
 
 ```ts
 type NoticeDecision =
   | Readonly<{ kind: "undecided" | "none" }>
-  /** Today's rules over the outcomes nobody answered. */
-  | Readonly<{ kind: "outcomes"; positions: readonly number[]; alsoWrote: boolean }>
+  /** Today's rules over the outcomes nobody answered. `others`: what else applies, by precedence, used when dropping a change already told leaves nothing. */
+  | Readonly<{ kind: "outcomes"; positions: readonly number[]; others: readonly ReplyNotice[] }>
   | Readonly<{ kind: "reply"; notice: ReplyNotice; alsoWrote: boolean }>;
 type ReplyNotice =
   | Readonly<{ kind: "reply_not_sent" | "lower_price" | "payment_reported" | "needs_answer" }>
@@ -301,12 +301,12 @@ type ReplyContent = Readonly<{
   language: BuyerLanguage;                       // of the fixed text: the country's with `otherLanguage`; without text, the buyer's last known, then the country's
   changes: readonly Readonly<{ kind: "added" | "changed" | "removed"; variantId: VariantId; product: string; values: readonly string[]; quantity: number }>[];
   unavailable: readonly (UnavailableChoice & Readonly<{ product: string | null }>)[];
-  stillMissing: readonly Readonly<{ product: string; options: readonly string[] }>[];
+  stillMissing: readonly (Readonly<{ product: string; options: readonly string[] }> | Readonly<{ candidates: readonly string[] }>)[];
   question: ReplyQuestion | null;
   complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
 }>;
 type ReplyQuestion =
-  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
+  | Readonly<{ kind: "options"; pendingId: ChatPendingId; quantity: number; product: string; known: Readonly<Record<string, string>>; options: readonly Readonly<{ name: string; values: readonly string[] }>[] }>
   | Readonly<{ kind: "which_product"; pendingId: ChatPendingId; products: readonly Readonly<{ productId: ProductId; name: string }>[] }>;
 type ReplyStatus =
   | Readonly<{ kind: "saved"; sendStartedAt: Date | null }>

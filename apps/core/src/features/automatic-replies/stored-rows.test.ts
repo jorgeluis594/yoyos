@@ -15,7 +15,7 @@ test("the stored reply content keeps what it was saved with and rejects anything
   const content = {
     language: "es", changes: [{ kind: "added", ...line }], stillMissing: [{ product: "Gorra", options: ["Color"] }],
     unavailable: [{ kind: "value", productId: uuid, attribute: "talla", value: "XL", product: "Casaca" }],
-    question: { kind: "options", pendingId: uuid, quantity: 1, product: "Polo", options: [{ name: "Talla", values: ["S", "M"] }] },
+    question: { kind: "options", pendingId: uuid, quantity: 1, product: "Polo", known: {}, options: [{ name: "Talla", values: ["S", "M"] }] },
     complete: { orderId: uuid, lines: [line], total: { amount: 35, currency: "PEN" }, link: "https://kira.yoyos.lat/checkout/x" },
   };
   expect(replyContentSchema.parse(content)).toEqual(content);
