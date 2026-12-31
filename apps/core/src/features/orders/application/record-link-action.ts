@@ -13,7 +13,7 @@ export type RecordLinkActionError = Readonly<{ code: "ORDER_NOT_FOUND" | "PERSIS
 export type RecordLinkActionDependencies = Readonly<{
   orderExists: (orderId: OrderId, companyId: CompanyId) => Promise<Result<boolean, RecordLinkActionError>>;
   /** Inserts the row; a repeated id succeeds without writing. */
-  saveLinkAction: (action: Readonly<{ id: OrderLinkActionId; orderId: OrderId; userId: UserId; action: LinkActionKind; reviewId: OrderReviewId | null; takenAt: Date }>) => Promise<Result<null, RecordLinkActionError>>;
+  saveLinkAction: (action: Readonly<{ id: OrderLinkActionId; orderId: OrderId; userId: UserId | null; action: LinkActionKind; reviewId: OrderReviewId | null; takenAt: Date }>) => Promise<Result<null, RecordLinkActionError>>;
   clock: () => Date;
 }>;
 
@@ -24,4 +24,10 @@ export async function recordLinkAction(input: RecordLinkActionInput, access: Ord
   if (!exists.data) return err({ code: "ORDER_NOT_FOUND", message: "Order is not available" });
   const saved = await deps.saveLinkAction({ id: input.id, orderId: input.orderId, userId: access.userId, action: input.action, reviewId: null, takenAt: deps.clock() });
   return saved.success ? ok(null) : saved;
+}
+
+/** The link a reply of Yoyos carried: a `send` by no person, keyed by the reply so it is recorded once. It arms «Pedido #N cambió» and is not a review. */
+export async function recordReplyLink(input: Readonly<{ id: OrderLinkActionId; orderId: OrderId }>, deps: Pick<RecordLinkActionDependencies, "saveLinkAction" | "clock">):
+  Promise<Result<null, RecordLinkActionError>> {
+  return deps.saveLinkAction({ id: input.id, orderId: input.orderId, userId: null, action: "send", reviewId: null, takenAt: deps.clock() });
 }

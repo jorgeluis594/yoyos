@@ -49,6 +49,13 @@ const has = (turn: PlannedTurn, effect: OutcomeEffect) => turn.outcomes.some((ou
 const factsOf = (turn: PlannedTurn) => typeof turn.reading.facts === "string" ? null : turn.reading.facts;
 const isStopped = (turn: PlannedTurn) => turn.reading.facts === "unavailable" || factsOf(turn)?.complaint === true || turn.reading.lowerPrice || has(turn, "stops");
 
+/** The turns a reply can cover: what stops one is judged message by message, and jointly for the ones that waited for the same pause. */
+export function coveredTurns(turns: readonly PlannedTurn[]): readonly PlannedTurn[] {
+  // The messages that waited for one pause are answered together or not at all.
+  const groupStopped = turns.some((turn) => turn.waitedForPause && isStopped(turn));
+  return turns.filter((turn) => turn.waitedForPause ? !groupStopped : !isStopped(turn));
+}
+
 /** What one message asks of the seller by itself, whatever the reply does. */
 function noticeFacts(turn: PlannedTurn, questionWaiting: boolean): Omit<NoticeFacts, "positions" | "stock" | "unanswered"> {
   const { reading, outcomes } = turn;
@@ -339,10 +346,7 @@ function answers(outcome: ChatMessageOutcome, { content, pendings }: Answered, s
  * product — stops, nothing asked, changes, what does not exist, one question, what is still missing, and the complete order.
  */
 export function planReply(state: ReplyState): ReplyPlan {
-  const waited = state.turns.filter((turn) => turn.waitedForPause);
-  // The messages that waited for one pause are answered together or not at all.
-  const groupStopped = waited.some(isStopped);
-  const covered = state.turns.filter((turn) => turn.waitedForPause ? !groupStopped : !isStopped(turn));
+  const covered = coveredTurns(state.turns);
   const questionWaiting = questionWaitingIn(state);
   const notices = new Map<ChatMessageId, NoticeDecision>(state.turns.map((turn) => [turn.messageId, noticeWithoutReply(turn, state)]));
   const asks = covered.filter((turn) => has(turn, "reply"));

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { countNewChatsPerBucket, findRecentChatMessages, firstMessageReceivedAt } from "@core/src/features/chats/composition";
+import { countNewChatsPerBucket, findLastBuyerMessage, findRecentChatMessages, firstMessageReceivedAt } from "@core/src/features/chats/composition";
 import { storeOnce } from "@core/src/features/chats/store-mobile-message";
 import type { NewMobileMessage } from "@core/src/features/chats/domain/mobile-message";
 import { readFileSync, readdirSync } from "node:fs";
@@ -185,5 +185,19 @@ test("the backfill sets each development chat's first incoming time from its ear
     const read = (id: string) => withTenantIsolation(a.id, async () => (await prisma.chat.findFirstOrThrow({ where: { id } })).firstIncomingAt);
     expect(await read(first.id)).toEqual(new Date("2026-11-08T10:00:00.000Z"));
     expect(await read(seller.id)).toBeNull();
+  } finally { await a.cleanup(); }
+});
+
+test("the last message of a chat is the latest by the time it counts from, however far ahead a phone's clock is", async () => {
+  const a = await company();
+  try {
+    await withTenantIsolation(a.id, async () => {
+      // Both arrived `now`: the first one's clock is a day ahead, so it counts from when it arrived; the second one has no send time.
+      const { chat } = await chatWithMessages([{ key: "ahead", sentAt: at(-24) }, { key: "earlier", sentAt: at(2) }]);
+      expect(await findLastBuyerMessage(chat.id)).toEqual({ success: true, data: { at: now, sentAt: at(-24) } });
+      await prisma.chatMessage.create({ data: { chatId: chat.id, externalId: "later", whatsappMessageId: "later", direction: "incoming", source: "contact",
+        type: "text", text: "later", sentAt: at(-1), receivedAt: at(-0.5), uploadedByUserId: "uploader" } });
+      expect(await findLastBuyerMessage(chat.id)).toEqual({ success: true, data: { at: at(-0.5), sentAt: at(-1) } });
+    });
   } finally { await a.cleanup(); }
 });

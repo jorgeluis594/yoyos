@@ -163,3 +163,9 @@ test("the read payment cleanup deletes what is older than one hour and fails for
   info.mockRestore();
   error.mockRestore();
 });
+
+test("schedules republish-due-buyer-replies every minute", async () => {
+  const bus = createInMemoryEventBus();
+  await registerScheduledJobs(bus, scheduledJobs(7, { reader: noBlockedKeys, handlerIds: [] }, async () => ok(undefined)));
+  expect(bus.scheduled()).toContainEqual(expect.objectContaining({ name: "republish-due-buyer-replies", cron: "* * * * *", tz: "America/Lima" }));
+});
