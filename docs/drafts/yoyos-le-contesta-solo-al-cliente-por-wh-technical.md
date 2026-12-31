@@ -301,7 +301,7 @@ type ReplyContent = Readonly<{
   language: BuyerLanguage;                       // of the fixed text: the country's with `otherLanguage`; without text, the buyer's last known, then the country's
   changes: readonly Readonly<{ kind: "added" | "changed" | "removed"; variantId: VariantId; product: string; values: readonly string[]; quantity: number }>[];
   unavailable: readonly (UnavailableChoice & Readonly<{ product: string | null }>)[];
-  stillMissing: readonly Readonly<{ product: string; options: readonly string[] }>[];
+  stillMissing: readonly (Readonly<{ product: string; options: readonly string[] }> | Readonly<{ candidates: readonly string[] }>)[];
   question: ReplyQuestion | null;
   complete: Readonly<{ orderId: OrderId; lines: readonly ReplyLine[]; total: Money; link: string }> | null;
 }>;

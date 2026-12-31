@@ -230,8 +230,6 @@ function questionFor(touched: readonly ReplyPendingState[], turns: readonly Plan
   return { question, withoutStock };
 }
 
-const either: Readonly<Record<BuyerLanguage, string>> = { es: "o", pt: "ou" };
-
 type Missing = Readonly<{
   named: readonly Readonly<{ pendingId: ChatPendingId; entry: ReplyContent["stillMissing"][number] }>[];
   /** Whether something that waits cannot be named, so the seller has to hear of it. */
@@ -239,7 +237,7 @@ type Missing = Readonly<{
 }>;
 
 /** What still waits besides the question: asked products with their missing options, and doubtful ones whose list was already sent. */
-function missingFor(question: ReplyQuestion | null, said: ReplyContent["unavailable"], turns: readonly PlannedTurn[], state: ReplyState, language: BuyerLanguage): Missing {
+function missingFor(question: ReplyQuestion | null, said: ReplyContent["unavailable"], turns: readonly PlannedTurn[], state: ReplyState): Missing {
   const photoCandidates = new Set(said.some((choice) => choice.kind === "photo_model")
     ? turns.flatMap((turn) => turn.outcomes.flatMap((outcome) => outcome.kind === "asked_variant_not_found" ? outcome.productIds : [])) : []);
   const named: Missing["named"][number][] = [];
@@ -261,8 +259,7 @@ function missingFor(question: ReplyQuestion | null, said: ReplyContent["unavaila
         return product && product.variants.length > 0 ? [product.name] : [];
       });
       if (names.length >= 2 && asked.some((one) => one.kind === "which_product")) {
-        const product = `${names.slice(0, -1).join(", ")} ${either[language]} ${names.at(-1)}`;
-        named.push({ pendingId: pending.id, entry: { product, options: [] } });
+        named.push({ pendingId: pending.id, entry: { candidates: names } });
       } else unnamed = true;
     }
   }
@@ -389,8 +386,7 @@ export function planReply(state: ReplyState): ReplyPlan {
     if (turn) stockNotices.set(turn.messageId, { kind: "without_stock", productId });
   }
 
-  const language = languageOf(covered, state);
-  const { named, unnamed } = missingFor(question, denied.said, covered, state, language);
+  const { named, unnamed } = missingFor(question, denied.said, covered, state);
   const stillMissing = named.map(({ entry }) => entry);
 
   const stuck = unresolved(covered, state, settled);
@@ -406,7 +402,7 @@ export function planReply(state: ReplyState): ReplyPlan {
   const linked = complete && state.link !== null ? { orderId: complete.orderId, total: complete.total as Money, link: state.link,
     lines: complete.lines.map(({ variantId, product, values, quantity }): ReplyLine => ({ variantId, product, values, quantity })) } : null;
   // With something to ask there is no link; with the link there is nothing else to tell.
-  const content: ReplyContent = { language, changes, unavailable: denied.said, stillMissing, question, complete: linked };
+  const content: ReplyContent = { language: languageOf(covered, state), changes, unavailable: denied.said, stillMissing, question, complete: linked };
   const asksBuyer = question !== null || denied.said.length > 0;
   // With a product only the seller can resolve and nothing left for the buyer to answer, Yoyos stays quiet.
   const blocked = state.unrecognized > 0 && !asksBuyer && stillMissing.length === 0;

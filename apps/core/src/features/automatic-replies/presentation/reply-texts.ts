@@ -21,6 +21,7 @@ const counted = (line: ReplyLine) => `${line.quantity} × ${named(line)}`;
 
 type Texts = Readonly<{
   and: string;
+  or: (next: string) => string;
   complete: (lines: string, total: string, link: string) => string;
   moreLines: (count: number) => string;
   added: (lines: string) => string;
@@ -39,6 +40,8 @@ type Texts = Readonly<{
 const texts: Readonly<Record<BuyerLanguage, Texts>> = {
   es: {
     and: "y",
+    // «u» before a word that sounds with an o: «Polo u Oversize».
+    or: (next) => /^h?[oó]/i.test(next) ? "u" : "o",
     complete: (lines, total, link) => `Tu pedido: ${lines}. Total: ${total}. Revísalo y confírmalo aquí: ${link}`,
     moreLines: (count) => `y ${count} más`,
     added: (lines) => `Agregamos ${lines}.`,
@@ -55,6 +58,7 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
   },
   pt: {
     and: "e",
+    or: () => "ou",
     complete: (lines, total, link) => `Seu pedido: ${lines}. Total: ${total}. Revise e confirme aqui: ${link}`,
     moreLines: (count) => `e mais ${count}`,
     added: (lines) => `Adicionamos ${lines}.`,
@@ -103,8 +107,9 @@ export function fixedReplyText(content: ReplyContent, language: BuyerLanguage = 
     const lines = content.changes.filter((line) => line.kind === kind);
     return lines.length === 0 ? null : text[kind](lines.map(kind === "removed" ? named : counted).join(", "));
   });
-  const missing = content.stillMissing.map(({ product, options }) =>
-    `${product} (${options.length === 0 ? text.which : listOf(options.map((name) => name.toLocaleLowerCase(language)), text.and)})`);
+  const missing = content.stillMissing.map((entry) => "candidates" in entry
+    ? `${listOf(entry.candidates, text.or(entry.candidates.at(-1) ?? ""))} (${text.which})`
+    : `${entry.product} (${listOf(entry.options.map((name) => name.toLocaleLowerCase(language)), text.and)})`);
   return [
     ...changes,
     ...content.unavailable.map((choice) => unavailableText(choice, text)),

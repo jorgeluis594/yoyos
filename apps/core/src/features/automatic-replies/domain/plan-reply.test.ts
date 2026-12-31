@@ -500,6 +500,12 @@ describe("a doubtful product that still waits", () => {
       .toBe("Para terminar tu pedido falta: Polo básico (talla); Gorra trucker, Gorra clásica o Visera (cuál).");
   });
 
+  test("«u» before a name that sounds with an o", () => {
+    const known = catalog(capProduct, oneSize(classic, "Oversize"), basicPolo);
+    expect(missing(plan([doubtful(cap, classic)], [listed], "es", known))).toBe("Para terminar tu pedido falta: Gorra trucker u Oversize (cuál).");
+    expect(missing(plan([doubtful(cap, classic)], [listed], "pt", known))).toBe("Para terminar seu pedido falta: Gorra trucker ou Oversize (qual).");
+  });
+
   test("never asked, or with one candidate left on sale, it is not named and the seller hears", () => {
     for (const result of [plan([doubtful(cap, classic)], []), plan([doubtful(cap, classic)], [listed], "es", catalog(capProduct, basicPolo))]) {
       expect(contentOf(result).stillMissing).toEqual([]);

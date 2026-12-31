@@ -38,7 +38,7 @@ export const replyContentSchema: z.ZodType<ReplyContent> = z.strictObject({
   language: z.enum(["es", "pt"]),
   changes: z.array(z.strictObject({ kind: z.enum(["added", "changed", "removed"]), ...lineFields })),
   unavailable: z.array(unavailable),
-  stillMissing: z.array(z.strictObject({ product: name, options: z.array(name) })),
+  stillMissing: z.array(z.union([z.strictObject({ product: name, options: z.array(name) }), z.strictObject({ candidates: z.array(name).min(2) })])),
   question: question.nullable(),
   complete: z.strictObject({
     orderId, lines: z.array(z.strictObject(lineFields)).min(1),
