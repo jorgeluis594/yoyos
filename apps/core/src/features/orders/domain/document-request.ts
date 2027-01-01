@@ -9,7 +9,10 @@ export type DocumentRequest = Readonly<{
   id: SaleDocumentId; orderId: OrderId; state: DocumentRequestState;
   /** Whether the seller who completed the order did it on a screen. */
   attended: boolean;
-  reason: NotIssuedReason | null; firstFailedAt: Date | null;
+  reason: NotIssuedReason | null;
+  /** The document that was not issued; null unless `reason` is set. */
+  kind: NoticeDocumentKind | null;
+  firstFailedAt: Date | null;
 }>;
 
 /** How a request leaves `due`. */
