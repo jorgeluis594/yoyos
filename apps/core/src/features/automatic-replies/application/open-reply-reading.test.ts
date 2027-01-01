@@ -51,7 +51,7 @@ describe("openReplyReading", () => {
 
   test("a taking in progress gives its context and what the picked row meant", async () => {
     const replyId = "11111111-1111-4111-8111-111111111111";
-    const taking = { id: "t", orderId: null, returnedAt: null, finishedAt: null, handedOverAt: at("11:30:00") } as unknown as OrderTaking;
+    const taking = { id: "t", orderId: null, returnedAt: null, finishedAt: null, handedOverAt: at("11:30:00"), startedAt: at("11:00:00") } as unknown as OrderTaking;
     const deps = dependencies({
       findSettings: vi.fn(async () => ok({ mode: "takes_order" as const, keyword: null, switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })),
       findUnfinishedTakings: vi.fn(async () => ok([taking])),
@@ -65,12 +65,12 @@ describe("openReplyReading", () => {
   });
 
   test("the taking of the open order goes before the last handed over, and one of another order leaves it as it was", async () => {
-    const taking = (id: string, orderId: string, time: string) => ({ id, orderId, returnedAt: null, finishedAt: null, handedOverAt: at(time) }) as unknown as OrderTaking;
+    const taking = (id: string, orderId: string, time: string) => ({ id, orderId, returnedAt: null, finishedAt: null, handedOverAt: at(time), startedAt: at(time) }) as unknown as OrderTaking;
     const deps = dependencies({
       findSettings: vi.fn(async () => ok({ mode: "takes_order" as const, keyword: null, switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })),
       findUnfinishedTakings: vi.fn(async () => ok([taking("open", "o1", "11:00:00"), taking("later", "o2", "11:30:00")])),
     });
-    expect(await openReplyReading({ ...message, openOrderId: "o1" as never }, deps)).toMatchObject({ success: true, data: { taking: { id: "open", handedOverAt: at("11:00:00") } } });
+    expect(await openReplyReading({ ...message, openOrderId: "o1" as never }, deps)).toMatchObject({ success: true, data: { taking: { id: "open", startedAt: at("11:00:00") } } });
     expect(await openReplyReading({ ...message, openOrderId: "o3" as never }, deps)).toMatchObject({ success: true, data: { taking: { id: "later" } } });
   });
 

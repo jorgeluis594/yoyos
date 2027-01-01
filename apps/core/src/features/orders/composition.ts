@@ -1884,3 +1884,16 @@ export function sellerOrderPorts(stages: ReaderStages | null | undefined = chatM
     },
   };
 }
+
+/** The last change of the chat's waiting products and of the ones declined since `since`, which the seller can still bring back. */
+export async function readLastPendingChange(chatId: ChatId, since: Date) {
+  const stored = await findChatPendings(chatId);
+  if (!stored.success) return stored;
+  const resolutions = await findLiveResolutions(chatId, null, since);
+  if (!resolutions.success) return resolutions;
+  const changed = [...stored.data.pendings.map((pending) => pending.lastChangedAt),
+    ...resolutions.data.filter((resolution) => resolution.kind === "declined").map((resolution) => resolution.createdAt)];
+  return ok(changed.length > 0 ? new Date(Math.max(...changed.map((at) => at.getTime()))) : null);
+}
+/** How long a waiting product lives. */
+export const chatPendingTtlMs = () => chatMessageDependencies.limits.pendingTtlMs;

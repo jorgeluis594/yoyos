@@ -50,7 +50,7 @@ export const effectOf = (outcome: ChatMessageOutcome): OutcomeEffect => outcome.
 
 const has = (turn: PlannedTurn, effect: OutcomeEffect) => turn.outcomes.some((outcome) => effectOf(outcome) === effect);
 const factsOf = (turn: PlannedTurn) => typeof turn.reading.facts === "string" ? null : turn.reading.facts;
-const isStopped = (turn: PlannedTurn) => turn.reading.facts === "unavailable" || factsOf(turn)?.complaint === true || turn.reading.lowerPrice || has(turn, "stops");
+export const isStopped = (turn: PlannedTurn) => turn.reading.facts === "unavailable" || factsOf(turn)?.complaint === true || turn.reading.lowerPrice || has(turn, "stops");
 
 /** The turns a reply can cover: what stops one is judged message by message, and jointly for the ones that waited for the same pause. */
 export function coveredTurns(turns: readonly PlannedTurn[]): readonly PlannedTurn[] {
@@ -82,6 +82,12 @@ const questionWaitingIn = (state: ReplyState) => state.asked.some((question) => 
 /** The notice of a message as if there were no reply: today's rules and what its own facts ask for. A pause decides with it at once. */
 export function noticeWithoutReply(turn: PlannedTurn, state: ReplyState): NoticeDecision {
   return chooseNoticeDecision({ ...noticeFacts(turn, questionWaitingIn(state)), positions: everyPosition(turn), stock: null, unanswered: factsMissing(turn) });
+}
+
+/** The notice of a message while an order is taken: what the taking itself does not answer or ask for. */
+export function noticeDuringTaking(turn: PlannedTurn): NoticeDecision {
+  const positions = everyPosition(turn).filter((position) => !["reply", "with_link"].includes(effectOf(turn.outcomes[position]!)));
+  return chooseNoticeDecision({ ...noticeFacts(turn, false), positions, stock: null, unanswered: factsMissing(turn) });
 }
 
 /** The pendings these outcomes created or changed, with the ones of the products they name. */

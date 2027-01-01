@@ -12,6 +12,8 @@ export type RepublishDueRepliesDependencies = Readonly<{
   withTenant: <T>(companyId: CompanyId, work: () => Promise<T>) => Promise<T>;
   /** Moves the due time of up to `limit` chats ahead and answers them. */
   takeDueChats: (now: Date, later: Date, limit: number) => Promise<Result<readonly ChatId[], AdvanceFailure>>;
+  /** The chats of up to `limit` due order takings. */
+  takeDueTakings: (now: Date, later: Date, limit: number) => Promise<Result<readonly ChatId[], AdvanceFailure>>;
   publishReplyDue: (payload: Readonly<{ companyId: CompanyId; chatId: ChatId }>) => Promise<Result<unknown, AdvanceFailure>>;
   clock: () => Date;
   log: Logger;
@@ -28,10 +30,13 @@ export async function republishDueReplies(signal: AbortSignal, deps: RepublishDu
     if (signal.aborted) break;
     const served = await deps.withTenant(companyId, async (): Promise<boolean> => {
       const now = deps.clock();
-      const chats = await deps.takeDueChats(now, new Date(now.getTime() + replyRedeliveryMs), dueChatsPerCompany);
+      const later = new Date(now.getTime() + replyRedeliveryMs);
+      const chats = await deps.takeDueChats(now, later, dueChatsPerCompany);
       if (!chats.success) return false;
+      const takings = await deps.takeDueTakings(now, later, dueChatsPerCompany);
+      if (!takings.success) return false;
       let complete = true;
-      for (const chatId of chats.data) {
+      for (const chatId of new Set([...chats.data, ...takings.data])) {
         const sent = await deps.publishReplyDue({ companyId, chatId });
         if (sent.success) published += 1; else complete = false;
       }

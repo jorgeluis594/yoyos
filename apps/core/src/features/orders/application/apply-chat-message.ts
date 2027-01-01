@@ -1080,7 +1080,8 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
     if (!built.success) return built;
     const recordedTurn = turn.taking
       ? await deps.replies.recordTaking({ takingId: turn.taking.id, messageId: message.id, chatId: message.chatId, ...takenBy(message, turn), reading: built.data,
-        due: openOrderId === null && pendingsAfter.pendings.length === 0 ? "keep" : "now" })
+        ...(openOrderId === null && pendingsAfter.pendings.length === 0
+          ? { due: "keep" as const, keepUntil: new Date(now.getTime() + deps.limits.pendingTtlMs) } : { due: "now" as const }) })
       : await deps.replies.recordTurn({ messageId: message.id, chatId: message.chatId, reading: built.data });
     if (!recordedTurn.success) return recordedTurn;
   }

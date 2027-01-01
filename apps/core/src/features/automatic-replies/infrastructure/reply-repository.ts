@@ -178,6 +178,16 @@ export const findLastBuyerLanguage = (chatId: ChatId): Promise<Result<BuyerLangu
 
 export type TurnMove = Readonly<{ state: "open" | "waiting" | "replied" | "closed"; dueAt: Date | null; replyMessageId?: ChatMessageId | null }>;
 
+/** The newest message of the chat with a turn, received since then, closed or not. */
+export const findLastTurn = (chatId: ChatId, since: Date): Promise<Result<Readonly<{ messageId: ChatMessageId; reading: ChatTurn["reading"] }> | null, Failure>> =>
+  guarded("unable_to_find_last_turn", async () => {
+    const row = await prisma.replyTurn.findFirst({ where: { companyId: getCompanyId(), chatId, message: { receivedAt: { gt: since } } },
+      orderBy: [{ createdAt: "desc" }, { messageId: "desc" }], select: { messageId: true, reading: true } });
+    if (!row) return ok(null);
+    const reading = replyReadingSchema.safeParse(row.reading);
+    return reading.success ? ok({ messageId: row.messageId as ChatMessageId, reading: reading.data }) : err(invalid("invalid_stored_reply_turn", chatId));
+  });
+
 /** Only unfinished turns move: a closed one never comes back. */
 export const moveTurns = (messageIds: readonly ChatMessageId[], move: TurnMove): Promise<Result<null, Failure>> => guarded("unable_to_move_turns", async () => {
   if (messageIds.length === 0) return ok(null);

@@ -23,8 +23,8 @@ export type TakingContext = Readonly<{
   id: string;
   /** Null while it has no order. */
   orderId: OrderId | null;
-  /** When the chat was last handed over: what the buyer wrote after it may carry data of the order. */
-  handedOverAt: Date;
+  /** When the chat was first handed over for it: what the buyer wrote after that may carry data of the order, however often it is handed over again. */
+  startedAt: Date;
   /** The data its last sent message asked for. */
   asked: readonly TakingDatum[];
   /** What the message picked in a list of Yoyos; null when it picked nothing or the row is not one of this chat. */
@@ -75,6 +75,8 @@ export type RecordTakingInput = Readonly<{
   chosen: ChosenDelivery | null;
   /** `keep` when the message leaves neither an order nor a product alive: the taking is due when it was going to be. */
   due: "now" | "keep";
+  /** With `keep` after the message left nothing to order: until when what it declined can still be brought back. */
+  keepUntil?: Date;
   reading: ReplyReading | null;
 }>;
 
