@@ -83,6 +83,15 @@ test("a paid order marked as delivered shows its boleta", async ({ page, request
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
   expect((await request.get(`/documents/${crypto.randomUUID()}`)).status()).toBe(404);
 
+  // Once the document is refused the same link says so instead of giving the PDF. This suite's worker sends nothing, so the state is set here.
+  const shareId = link.split("/").pop() ?? "";
+  await withTenantIsolation(companyId, async () => await prisma.taxSubmission.updateMany({ where: { saleDocument: { orderId } }, data: { status: "rejected", rejectedAt: new Date(), rejectionReason: "provider_rejected" } }));
+  expect((await page.goto(`/documents/${shareId}`))?.status()).toBe(410);
+  await browserExpect(page.getByText("Esta boleta ya no es válida. Escríbele a la tienda.")).toBeVisible();
+  await screenshot(page, "shared-link-voided");
+  expect((await page.goto(`/documents/${crypto.randomUUID()}`))?.status()).toBe(404);
+  await screenshot(page, "shared-link-not-found");
+
   // Above the limit without the buyer's document: the line says why, next to «Emitir comprobante».
   const overId = await paidOrder(8);
   await page.goto(`/es-PE/orders/${overId}`);
