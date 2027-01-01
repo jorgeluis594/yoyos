@@ -60,9 +60,10 @@ describe("chooseSellerNotice", () => {
   });
 
   test("sends a doubtful delivery once, after the problems: the message when unclear and the order when stock is missing", () => {
-    const unclear: ChatMessageOutcome = { kind: "delivery_doubt", orderId: order(2), reason: "delivery_unclear", told: true };
-    const short: ChatMessageOutcome = { kind: "delivery_doubt", orderId: order(2), reason: "delivery_short_stock", told: true, productId: product(31) };
-    expect(chooseSellerNotice(outcomes(unclear))).toEqual({ kind: "delivery_unclear" });
+    const unclear: ChatMessageOutcome = { kind: "delivery_doubt", orderId: order(2), reason: "not_clear", told: true };
+    const short: ChatMessageOutcome = { kind: "delivery_doubt", orderId: order(2), reason: "short_stock", told: true, productId: product(31) };
+    for (const reason of ["not_clear", "problem", "not_sent", "several"] as const)
+      expect(chooseSellerNotice(outcomes({ ...unclear, reason }))).toEqual({ kind: "delivery_unclear" });
     expect(sellerNoticeTarget({ kind: "delivery_unclear" })).toEqual({ kind: "message" });
     expect(chooseSellerNotice(outcomes(short))).toMatchObject({ kind: "delivery_short_stock", orderId: order(2), productId: product(31) });
     expect(chooseSellerNotice(outcomes({ ...unclear, told: false }))).toBeNull();

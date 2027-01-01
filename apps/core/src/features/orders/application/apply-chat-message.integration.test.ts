@@ -2907,7 +2907,7 @@ test("two readings that disagree leave the order as it was and tell the seller",
 
   const done = await say(f, "Sí", saying("received", noIntent, "unsure"));
 
-  expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "delivery_unclear", told: true });
+  expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "not_clear", told: true });
   expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "shipped", deliveredMessageId: null });
 }));
 
@@ -2932,7 +2932,7 @@ test("a pickup without stock is not delivered and the notice names the product",
 
   const done = await say(f, "ya lo recogí", saying("received"));
 
-  expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "delivery_short_stock", told: true, productId: f.productId });
+  expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "short_stock", told: true, productId: f.productId });
   expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "delivery_short_stock", productId: f.productId });
   expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "pending", deliveredMessageId: null });
   expect(await stockOf(f, shirt)).toBe(0);
@@ -2947,7 +2947,26 @@ test("the same doubt about an order notifies once", () => withFixture(async (f) 
   expect(outcomesOfApplied(first)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", told: true }));
   expect(outcomesOfApplied(second)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", told: false }));
   expect(noticeDue(second)).toBe(false);
-  expect((await storedOrder(f, orderId)).toldDoubts).toEqual(["delivery_unclear"]);
+  expect((await storedOrder(f, orderId)).toldDoubts).toEqual(["delivery_problem"]);
+}));
+
+test("another doubt about the same order notifies again", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId } = await committedOrder(f);
+
+  const notSent = await say(f, "ya lo recibí", saying("received"));
+  await saveHomeDelivery(f, orderId, 0);
+  const shipped = await inTenant(f, () => orders.ship(orderId as OrderId, access(f)));
+  if (!shipped.success) throw new Error(shipped.error.code);
+  const unclear = await say(f, "mi hermana fue ayer", saying("unsure"));
+  const broken = await say(f, "me llegó roto", saying("received_with_problem"));
+  const again = await say(f, "sí, está roto", saying("received_with_problem"));
+
+  for (const [done, reason] of [[notSent, "not_sent"], [unclear, "not_clear"], [broken, "problem"]] as const)
+    expect(outcomesOfApplied(done)).toContainEqual({ kind: "delivery_doubt", orderId, reason, told: true });
+  expect(broken.applied.kind === "applied" && chooseSellerNotice(broken.applied.outcomes)).toMatchObject({ kind: "delivery_unclear" });
+  expect(outcomesOfApplied(again)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "problem", told: false });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "shipped", toldDoubts: ["delivery_not_sent", "delivery_not_clear", "delivery_problem"] });
 }));
 
 test("a chat without an order that waits calls the same stages with the same versions as before", () => withFixture(async (f) => {

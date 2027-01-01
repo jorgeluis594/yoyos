@@ -5,7 +5,7 @@ import type { CompanyId, ContactId, OrderId } from "@core/src/features/orders/do
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
-import { decideReception, receptionDoubtReasonOf, receptionOf, type Reception, type ReceptionDoubtCause, type ReceptionDoubtReason, type ReceptionOrder, type ReceptionReading } from "@core/src/features/orders/domain/reception";
+import { decideReception, receptionOf, type Reception, type ReceptionDoubtReason, type ReceptionOrder, type ReceptionReading, type ToldReceptionDoubt } from "@core/src/features/orders/domain/reception";
 import { deliverOrder, type FulfillOrderDependencies, type FulfillOrderError } from "@core/src/features/orders/application/fulfill-order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
@@ -21,7 +21,7 @@ export type ReceptionDependencies = Readonly<{
   findProductIdsOfVariants: (variantIds: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, ProductId>, PersistenceError | InvalidStoredData>>;
   saveDeliveredMessage: (orderId: OrderId, messageId: ChatMessageId) => Promise<Result<null, PersistenceError>>;
   /** False when the seller was already told this doubt of the order. */
-  addToldDoubt: (orderId: OrderId, reason: ReceptionDoubtReason) => Promise<Result<boolean, PersistenceError>>;
+  addToldDoubt: (orderId: OrderId, reason: ToldReceptionDoubt) => Promise<Result<boolean, PersistenceError>>;
 }>;
 
 export type ReceptionInput = Readonly<{ companyId: CompanyId; chatId: ChatId; contactId: ContactId; messageId: ChatMessageId; reception: ReceptionReading; now: Date; recentDays: number }>;
@@ -33,7 +33,7 @@ export type AppliedReception = Readonly<{
   reading: Reception;
   confirmed: boolean;
   result: "delivered" | "doubt" | "nothing";
-  reason: ReceptionDoubtCause | null;
+  reason: ReceptionDoubtReason | null;
 }>;
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -68,7 +68,7 @@ export async function applyReception(input: ReceptionInput, deps: ReceptionDepen
   const order = waiting.find(({ id }) => id === decision.orderId)!;
   const orderNumber = candidates.data.find(({ id }) => id === order.id)!.number;
   const done = { ...unmarked, orderNumber };
-  if (decision.kind === "doubt") return doubt(done, order.id, decision.cause, null, deps);
+  if (decision.kind === "doubt") return doubt(done, order.id, decision.reason, null, deps);
 
   const delivered = await deliverOrder(order, input.now, deps.delivery);
   if (!delivered.success) {
@@ -85,9 +85,8 @@ export async function applyReception(input: ReceptionInput, deps: ReceptionDepen
   return ok({ ...done, outcome: { kind: "order_delivered", orderId: order.id }, result: "delivered" });
 }
 
-async function doubt(done: AppliedReception, orderId: OrderId, cause: ReceptionDoubtCause, productId: ProductId | null, deps: ReceptionDependencies): Promise<Result<AppliedReception, PersistenceError>> {
-  const reason = receptionDoubtReasonOf(cause);
-  const told = await deps.addToldDoubt(orderId, reason);
+async function doubt(done: AppliedReception, orderId: OrderId, reason: ReceptionDoubtReason, productId: ProductId | null, deps: ReceptionDependencies): Promise<Result<AppliedReception, PersistenceError>> {
+  const told = await deps.addToldDoubt(orderId, `delivery_${reason}`);
   if (!told.success) return told;
-  return ok({ ...done, result: "doubt", reason: cause, outcome: { kind: "delivery_doubt", orderId, reason, told: told.data, ...(productId ? { productId } : {}) } });
+  return ok({ ...done, result: "doubt", reason, outcome: { kind: "delivery_doubt", orderId, reason, told: told.data, ...(productId ? { productId } : {}) } });
 }

@@ -200,7 +200,7 @@ As M6 describes them, with the same names and files.
 
 **Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days (`CHAT_RECEPTION_RECENT_DAYS`), in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
 
-**What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
+**What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`, with `reason` one of `not_clear`, `problem`, `not_sent`, `several` or `short_stock`. The seller gets `delivery_short_stock` for the last one and `delivery_unclear` for the other four. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
 
 ### 5.9 Request for a factura (orders, changed)
 
@@ -217,7 +217,7 @@ Only for an **outgoing** message with a photo. Today's `skipped` stands for ever
 3. One transaction: contact lock; lock the buyer's orders that could match, in order of `id` (chat, customer, or document of who collects); `decideShipment(voucher, orders)`; then `shipOrder`, with courier and number of the voucher, or a doubt.
 4. Outcome `order_shipped { orderId }`, `shipment_doubt { orderId, reason, told }` or `voucher_nothing`.
 
-`told` is false when `Order.toldDoubts` already has that reason, and then there is no notice: at most one per order and reason.
+`told` is false when `Order.toldDoubts` already has that reason, and then there is no notice: at most one per order and reason. The stored value carries its origin (`delivery_problem`), so a doubt of a reception does not silence one of a shipment with the same reason.
 
 ### 5.11 `sendIssuedDocument` (invoicing, new; T8)
 
@@ -517,6 +517,7 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `«ya me llegó, y quiero una gorra» delivers the order and opens a new one`
 - `a pickup without stock is not delivered and the notice names the product`
 - `the same doubt about an order notifies once`
+- `another doubt about the same order notifies again`
 - `a chat without an order that waits calls the same stages with the same versions as before`
 - `a factura asked before the order exists stays with the order the chat creates`
 - `a doubtful request for a factura counts as asked`

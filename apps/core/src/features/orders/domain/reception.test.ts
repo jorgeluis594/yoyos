@@ -13,15 +13,15 @@ describe("decideReception", () => {
   it.each<[string, Reception, ReceptionOrders, unknown]>([
     ["says nothing of the order", "none", waiting([sent]), { kind: "nothing" }],
     ["with no order waiting", "received", waiting([]), { kind: "nothing" }],
-    ["a problem", "received_with_problem", waiting([sent]), { kind: "doubt", orderId: "a", cause: "problem" }],
-    ["not clear", "unsure", waiting([sent]), { kind: "doubt", orderId: "a", cause: "not_clear" }],
+    ["a problem", "received_with_problem", waiting([sent]), { kind: "doubt", orderId: "a", reason: "problem" }],
+    ["not clear", "unsure", waiting([sent]), { kind: "doubt", orderId: "a", reason: "not_clear" }],
     ["not sent, with a recent delivery", "received", waiting([notSent], true), { kind: "nothing" }],
-    ["several waiting", "received", waiting([sent, later]), { kind: "doubt", orderId: "b", cause: "several" }],
-    ["sent, with a recent delivery", "received", waiting([sent], true), { kind: "doubt", orderId: "a", cause: "several" }],
-    ["a pickup, with a recent delivery", "received", waiting([pickup], true), { kind: "doubt", orderId: "a", cause: "several" }],
+    ["several waiting", "received", waiting([sent, later]), { kind: "doubt", orderId: "b", reason: "several" }],
+    ["sent, with a recent delivery", "received", waiting([sent], true), { kind: "doubt", orderId: "a", reason: "several" }],
+    ["a pickup, with a recent delivery", "received", waiting([pickup], true), { kind: "doubt", orderId: "a", reason: "several" }],
     ["one sent", "received", waiting([sent]), { kind: "deliver", orderId: "a" }],
     ["one pickup", "received", waiting([pickup]), { kind: "deliver", orderId: "a" }],
-    ["one not sent", "received", waiting([notSent]), { kind: "doubt", orderId: "a", cause: "not_sent" }],
+    ["one not sent", "received", waiting([notSent]), { kind: "doubt", orderId: "a", reason: "not_sent" }],
   ])("follows each row of its table: %s", (_, reading, orders, expected) => {
     expect(decideReception(reading, orders)).toEqual(expected);
   });

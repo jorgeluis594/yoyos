@@ -131,7 +131,7 @@ export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice 
   const pendingReady = outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "ready_with_pendings" }> => outcome.kind === "ready_with_pendings");
   if (pendingReady) return withSuffixes({ kind: "ready_with_pendings", orderId: pendingReady.orderId, productIds: [...new Set(pendingReady.productIds)], unnamed: pendingReady.unnamed }, outcomes);
   const delivery = outcomes.find(isToldDoubt);
-  if (delivery) return withSuffixes(delivery.reason === "delivery_short_stock"
+  if (delivery) return withSuffixes(delivery.reason === "short_stock"
     ? { kind: "delivery_short_stock", orderId: delivery.orderId, productId: delivery.productId ?? null } : { kind: "delivery_unclear" }, outcomes);
   const changed = changeOf(outcomes);
   if (changed) return { kind: "order_changed_after_link", orderId: changed.orderId, ...(changed.afterCommitment ? { afterCommitment: true as const } : {}) };
@@ -167,7 +167,7 @@ const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["chan
 
 /** The order an order notice of these outcomes opens, whatever else they hold; null when they can give none. */
 export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTarget | null {
-  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind) || (isToldDoubt(outcome) && outcome.reason === "delivery_short_stock"));
+  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind) || (isToldDoubt(outcome) && outcome.reason === "short_stock"));
   const notice = first ? chooseSellerNotice([first, ...rest]) : null;
   return notice ? sellerNoticeTarget(notice) : null;
 }

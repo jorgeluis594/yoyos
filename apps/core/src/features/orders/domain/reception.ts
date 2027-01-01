@@ -18,17 +18,16 @@ export type ReceptionOrders = Readonly<{
   recentlyDelivered: boolean;
 }>;
 
-/** Why nothing was marked. */
-export type ReceptionDoubtCause = "not_clear" | "problem" | "not_sent" | "several" | "short_stock";
-/** What the seller is told; each is told at most once per order. */
-export const receptionDoubtReasons = ["delivery_unclear", "delivery_short_stock"] as const;
+/** Why nothing was marked; the seller is told each reason at most once per order. */
+export const receptionDoubtReasons = ["not_clear", "problem", "not_sent", "several", "short_stock"] as const;
 export type ReceptionDoubtReason = (typeof receptionDoubtReasons)[number];
-export const receptionDoubtReasonOf = (cause: ReceptionDoubtCause): ReceptionDoubtReason => cause === "short_stock" ? "delivery_short_stock" : "delivery_unclear";
+/** A reason as `Order.toldDoubts` keeps it: the prefix tells it apart from the doubts of other origins. */
+export type ToldReceptionDoubt = `delivery_${ReceptionDoubtReason}`;
 
 export type ReceptionDecision =
   | Readonly<{ kind: "nothing" }>
   | Readonly<{ kind: "deliver"; orderId: OrderId }>
-  | Readonly<{ kind: "doubt"; orderId: OrderId; cause: ReceptionDoubtCause }>;
+  | Readonly<{ kind: "doubt"; orderId: OrderId; reason: ReceptionDoubtReason }>;
 
 const nothing: ReceptionDecision = { kind: "nothing" };
 
@@ -36,7 +35,7 @@ const nothing: ReceptionDecision = { kind: "nothing" };
 export function decideReception(reading: Reception, { waiting, recentlyDelivered }: ReceptionOrders): ReceptionDecision {
   const [latest] = [...waiting].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id));
   if (reading === "none" || !latest) return nothing;
-  const doubt = (cause: ReceptionDoubtCause): ReceptionDecision => ({ kind: "doubt", orderId: latest.id, cause });
+  const doubt = (reason: ReceptionDoubtReason): ReceptionDecision => ({ kind: "doubt", orderId: latest.id, reason });
   if (reading === "received_with_problem") return doubt("problem");
   if (reading === "unsure") return doubt("not_clear");
   if (waiting.length > 1) return doubt("several");

@@ -6,7 +6,7 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import type { ContactId, OrderId } from "@core/src/features/orders/domain/order";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import type { ReceptionDoubtReason } from "@core/src/features/orders/domain/reception";
+import type { ToldReceptionDoubt } from "@core/src/features/orders/domain/reception";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -49,7 +49,7 @@ export async function findReceptionCandidates(chatId: ChatId, contactId: Contact
 }
 
 /** Remembers that the seller was told this doubt; false when they already were. The order is locked by the caller. */
-export async function addToldDoubt(orderId: OrderId, reason: ReceptionDoubtReason): Promise<Result<boolean, PersistenceError>> {
+export async function addToldDoubt(orderId: OrderId, reason: ToldReceptionDoubt): Promise<Result<boolean, PersistenceError>> {
   try {
     const { count } = await prisma.order.updateMany({ where: { companyId: getCompanyId(), id: orderId, NOT: { toldDoubts: { has: reason } } },
       data: { toldDoubts: { push: reason } } });
