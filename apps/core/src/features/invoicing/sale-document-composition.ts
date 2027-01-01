@@ -29,6 +29,7 @@ import { warnIfTaxSubmissionChecksUnconfigured as warnUnconfigured } from "@core
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { clock, createSendTaxSubmissionDeps, limits, provider, taxSubmissionCadence, seconds, sha256Hex, storeXmlDeps } from "@core/src/features/invoicing/tax-submission-composition";
 import { claimNextDueTaxSubmission, claimTaxSubmission, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/tax-submission-checks-repository";
+import { issueTransactionOf } from "@core/src/features/invoicing/issue-transaction";
 import { salesNoteRepository } from "@core/src/features/invoicing/infrastructure/sales-note-repository";
 import { saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
 import { findDocumentSeries, takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
@@ -37,16 +38,6 @@ import { findTaxSubmissionXml } from "@core/src/features/invoicing/infrastructur
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });
 
-/** The issue transaction of every kind of document: lock 2000 ms, statement 3000 ms. */
-async function issueTransactionOf<T, E extends AppError>(companyId: string, work: () => Promise<Result<T, E>>): Promise<Result<T, E | PersistenceUnavailable>> {
-  try {
-    return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 }));
-  } catch (cause) {
-    if (!isPersistenceFailure(cause)) throw cause;
-    log.error({ event: "sale_document_store_failed", operation: "transaction_issue", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "sale_document_store_failed");
-    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to issue the sale document" });
-  }
-}
 const issueTransaction: IssueSaleDocumentDeps["transaction"] = issueTransactionOf;
 
 const orderCapabilities = {
