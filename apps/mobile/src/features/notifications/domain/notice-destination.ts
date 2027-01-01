@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { teamNoticeDataSchema } from "@shared/contracts/seller-notices";
 
 /** The `data` of a seller notice push, as the app reads it. */
 const sellerNoticeSchema = z.strictObject({
@@ -8,8 +7,9 @@ const sellerNoticeSchema = z.strictObject({
   messageId: z.uuid(),
   target: z.enum(["message", "order"]),
 });
-/** A team notice belongs to no message and its push names no target: core is asked when it is tapped. */
-const noticeDestinationSchema = z.union([sellerNoticeSchema, teamNoticeDataSchema.transform((data) => ({ ...data, target: "team" as const }))]);
+/** The `data` of a team notice push. It belongs to no message and names no target: core is asked when it is tapped. */
+const teamNoticeSchema = z.strictObject({ v: z.literal(1), companyId: z.uuid(), teamNoticeId: z.uuid() });
+const noticeDestinationSchema = z.union([sellerNoticeSchema, teamNoticeSchema.transform((data) => ({ ...data, target: "team" as const }))]);
 export type NoticeDestination = z.infer<typeof noticeDestinationSchema>;
 export type NoticeSession = Readonly<{ companyId: string }> | null;
 
