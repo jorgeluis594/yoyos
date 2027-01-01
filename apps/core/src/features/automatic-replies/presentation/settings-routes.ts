@@ -6,8 +6,7 @@ import { requireApiFeature } from "@core/src/features/business-features/http-com
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { replySettings, type ReplySettingsOperations } from "@core/src/features/automatic-replies/composition";
 import type { ChangeReplySettingsError, ReplySettingsView } from "@core/src/features/automatic-replies/application/reply-settings";
-import { messagingConnection } from "@core/src/features/messaging-connection/composition";
-import { freeMessagesPerMonth } from "@core/src/features/messaging-connection/domain/message-count";
+import { freeMessagesPerMonth, messagingConnection } from "@core/src/features/messaging-connection/composition";
 import { toReplySettingsResponse } from "@core/src/features/automatic-replies/presentation/settings-response";
 
 const accessOf = (response: Response<unknown, PrivateLocals>) =>

@@ -53,6 +53,8 @@ const signup = metaEnv.appId === null || metaEnv.signupConfigurationId === null 
   ? null
   : { appId: metaEnv.appId, configurationId: metaEnv.signupConfigurationId, apiVersion: metaEnv.apiVersion };
 
+export { freeMessagesPerMonth } from "@core/src/features/messaging-connection/domain/message-count";
+
 /** The business's official messaging connection: the administrator connects, reads and disconnects it. */
 export const messagingConnection = {
   signup,
