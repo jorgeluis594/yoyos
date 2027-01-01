@@ -16,14 +16,16 @@ type Read = Readonly<{ orderId: string; found: OrderTaxDocumentJson }>;
  */
 export function useOrderTaxDocument(orderId: string, enabled: boolean, revision: string) {
   const [read, setRead] = useState<Read | null>(null);
-  const [handedOver, setHandedOver] = useState(false);
+  const [handedOverOrder, setHandedOver] = useState<string | null>(null);
   const [sendFailed, setSendFailed] = useState(false);
   const generation = useRef(0);
+  const inFlight = useRef(0);
 
   const reload = useCallback(async () => {
     if (!enabled) return;
     const current = ++generation.current;
-    const result = await orderTaxDocuments.read(orderId);
+    inFlight.current += 1;
+    const result = await orderTaxDocuments.read(orderId).finally(() => { inFlight.current -= 1; });
     if (current === generation.current && result.success) setRead({ orderId, found: result.data });
   }, [orderId, enabled]);
   useEffect(() => { void reload(); }, [reload, revision]);
@@ -34,7 +36,8 @@ export function useOrderTaxDocument(orderId: string, enabled: boolean, revision:
   useEffect(() => {
     if (!preparing) return;
     let reads = 0;
-    const timer = setInterval(() => { void reload(); if (++reads >= preparingReads) clearInterval(timer); }, preparingPauseMs);
+    // A tick that finds a read on its way waits for it: a newer read would discard its answer.
+    const timer = setInterval(() => { if (inFlight.current === 0) void reload(); if (++reads >= preparingReads) clearInterval(timer); }, preparingPauseMs);
     return () => clearInterval(timer);
   }, [preparing, reload]);
 
@@ -42,13 +45,13 @@ export function useOrderTaxDocument(orderId: string, enabled: boolean, revision:
   const send = useCallback(async (sendUrl: string) => {
     setSendFailed(false);
     try { await Linking.openURL(sendUrl); } catch { setSendFailed(true); return; }
-    setHandedOver(true);
+    setHandedOver(orderId);
     // If it cannot be recorded the line comes back, which is the truth.
     const marked = await orderTaxDocuments.markHandedOver(orderId);
-    if (!marked.success) setHandedOver(false);
+    if (!marked.success) setHandedOver(null);
     else await reload();
   }, [orderId, reload]);
 
-  return { found, handedOver, sendFailed, send };
+  return { found, handedOver: handedOverOrder === orderId, sendFailed, send };
 }
 export type OrderTaxDocumentState = ReturnType<typeof useOrderTaxDocument>;
