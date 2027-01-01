@@ -10,7 +10,7 @@ jest.mock('@mobile/composition/whatsapp-runtime', () => ({ getWhatsAppRuntime: j
 jest.mock('@mobile/composition/notifications', () => ({
   loadCatalogReadiness: jest.fn(async () => ({ success: true, data: 'ready' })),
   noticeInbox: {},
-  resolveNoticeOrder: jest.fn(),
+  resolveNoticeTarget: jest.fn(),
   notices: {
     setSession: jest.fn(), flushPending: jest.fn(async () => false), sync: jest.fn(async () => 'skipped'), permission: jest.fn(async () => 'granted'),
     onTokenChange: jest.fn(() => () => undefined), enable: jest.fn(), promptOnConnected: jest.fn(),

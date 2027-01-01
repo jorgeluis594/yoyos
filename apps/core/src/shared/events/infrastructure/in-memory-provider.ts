@@ -14,7 +14,7 @@ export type ScheduledRegistration = Readonly<{ name: string; cron: string; handl
 
 /**
  * Application-test adapter. Delivery is awaited and each handler runs independently; schedules are only recorded.
- * Ordering, groups, expiry and retention are ignored. A handler with a dead-letter handler is attempted without delay
+ * Ordering, groups, delays, expiry and retention are ignored. A handler with a dead-letter handler is attempted without delay
  * up to its retries, and a retryable failure of its last attempt (or a permanent one) calls the dead-letter handler.
  */
 export function createInMemoryEventBus<Events extends object>(): EventBusProvider<Events> & JobScheduler & BlockedKeysReader

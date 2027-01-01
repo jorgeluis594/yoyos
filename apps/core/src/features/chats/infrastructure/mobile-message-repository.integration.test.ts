@@ -15,7 +15,7 @@ function message(companyId: string, protocolId: string, content: object, directi
     direction, timestamp: 1791417600123, content } });
   expect(parsed).not.toBeNull();
   return { ...parsed!, sentAt: parsed!.sentAt as Date, companyId: companyId as NewMobileMessage["companyId"], uploadedByUserId: uploader, registeredBySessionId: "test-session",
-    id: randomUUID() as NewMobileMessage["id"], receivedAt: new Date("2026-10-08T12:00:00.456Z") };
+    id: randomUUID() as NewMobileMessage["id"] };
 }
 async function fixture() {
   const companyId = randomUUID();
@@ -44,9 +44,9 @@ test("stores and reads both directions and content variants without media side e
     for (const direction of ["incoming", "outgoing"] as const) for (const [index, content] of cases.entries()) {
       const input = message(f.companyId, `p-${direction}-${index}`, content, direction);
       const result = await storeOnce(input);
-      expect(result).toMatchObject({ success: true, data: { created: true, message: { id: input.id, externalId: input.externalId,
-        companyId: f.companyId, direction, sentAt: input.sentAt, receivedAt: input.receivedAt, uploadedByUserId: "test-user" } } });
-      if (result.success) expect(result.data.message.content).toEqual({ type: content.type,
+      expect(result).toMatchObject({ success: true, data: { created: true, message: { id: input.id, companyId: f.companyId, direction, sentAt: input.sentAt, receivedAt: expect.any(Date) } } });
+      const row = await withTenantIsolation(f.companyId, async () => await prisma.chatMessage.findFirstOrThrow({ where: { id: input.id } }));
+      expect(row).toMatchObject({ externalId: input.externalId, uploadedByUserId: "test-user", type: content.type,
         ...(content.type === "text" ? { text: "Hola 👋" } : { caption: "caption" in content ? content.caption : null, imageId: f.imageId }) });
     }
     await withTenantIsolation(f.companyId, async () => {
@@ -65,9 +65,9 @@ test("stores an image message with its imageId", async () => {
   const f = await fixture();
   try {
     const input = message(f.companyId, "ready", { type: "image", imageId: f.imageId, caption: "Etiqueta" });
-    expect(await storeOnce(input)).toMatchObject({ success: true, data: { created: true, message: { content: { type: "image", caption: "Etiqueta", imageId: f.imageId } } } });
+    expect(await storeOnce(input)).toMatchObject({ success: true, data: { created: true } });
     const row = await withTenantIsolation(f.companyId, async () => await prisma.chatMessage.findFirstOrThrow({ where: { companyId: f.companyId } }));
-    expect(row).toMatchObject({ type: "image", imageId: f.imageId });
+    expect(row).toMatchObject({ type: "image", caption: "Etiqueta", imageId: f.imageId });
   } finally { await f.cleanup(); }
 });
 
@@ -96,7 +96,8 @@ test("a repeated registration with another imageId keeps the first image", async
     const first = await storeOnce(message(f.companyId, "same-image", { type: "image", imageId: f.imageId }));
     const repeat = await storeOnce(message(f.companyId, "same-image", { type: "image", imageId: otherImageId }));
     expect(first).toMatchObject({ success: true, data: { created: true } });
-    expect(repeat).toMatchObject({ success: true, data: { created: false, message: { content: { imageId: f.imageId } } } });
+    expect(repeat).toMatchObject({ success: true, data: { created: false } });
+    expect(await withTenantIsolation(f.companyId, async () => await prisma.chatMessage.findFirstOrThrow({ where: { companyId: f.companyId } }))).toMatchObject({ imageId: f.imageId });
   } finally { await f.cleanup(); }
 });
 
@@ -124,7 +125,6 @@ test("rejects incompatible stored identity, content, dates and image size", asyn
     }));
     const { mapMobileMessage } = await import("@core/src/features/chats/infrastructure/mobile-message-repository");
     for (const corrupt of [
-      { ...row, externalId: nativeId("999@lid", remoteChatId, "mapper") },
       { ...row, id: "12345678-1234-1234-1234-123456789abc" },
       { ...row, companyId: "12345678-1234-1234-1234-123456789abc" },
       { ...row, chatId: "12345678-1234-1234-1234-123456789abc" },
@@ -189,7 +189,7 @@ test("an unrelated message UUID collision fails and rolls back a new conversatio
       timestamp: 1791417600123, content: { type: "text", text: "other" } } });
     expect(parsed).not.toBeNull();
     const failed = await storeOnce({ ...parsed!, id: first.id, companyId: first.companyId,
-      uploadedByUserId: "other-uploader", registeredBySessionId: "other-session", receivedAt: new Date("2026-10-08T12:00:01.456Z") });
+      uploadedByUserId: "other-uploader", registeredBySessionId: "other-session" });
     expect(failed).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.contact.count({ where: { companyId: f.companyId } })).toBe(1);
@@ -208,12 +208,12 @@ test("sequential repeats preserve the first committed message", async () => {
     const stored = await storeOnce(first);
     expect(stored).toMatchObject({ success: true, data: { created: true } });
     const repeat = { ...message(f.companyId, "repeat", { type: "text", text: "changed" }, "outgoing", "other-uploader"),
-      sentAt: new Date(first.sentAt.getTime() + 1), receivedAt: new Date(first.receivedAt.getTime() + 1) };
-    expect(await storeOnce(repeat)).toEqual({ success: true, data: { created: false, becameNew: false, message: stored.success ? stored.data.message : undefined } });
+      sentAt: new Date(first.sentAt.getTime() + 1) };
+    expect(await storeOnce(repeat)).toEqual({ success: true, data: { created: false, becameNew: false, filledPhoto: false, message: stored.success ? stored.data.message : undefined } });
     const escaped = `wa-message:v1:${Buffer.from('["123\\u0040lid","456@lid","repeat"]').toString("base64url")}`;
     const escapedRepeat = message(f.companyId, "repeat", { type: "text", text: "escaped" }, "incoming", "third", escaped);
-    expect(await storeOnce({ ...escapedRepeat, receivedAt: new Date(first.receivedAt.getTime() + 2) }))
-      .toEqual({ success: true, data: { created: false, becameNew: false, message: stored.success ? stored.data.message : undefined } });
+    expect(await storeOnce(escapedRepeat))
+      .toEqual({ success: true, data: { created: false, becameNew: false, filledPhoto: false, message: stored.success ? stored.data.message : undefined } });
 
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.contact.count({ where: { companyId: f.companyId } })).toBe(1);
@@ -228,8 +228,7 @@ test("12 simultaneous first registrations create one contact, chat and message w
   try {
     const race = await Promise.all(Array.from({ length: 12 }, (_, index) => {
       const input = message(f.companyId, "race", { type: "text", text: `value ${index}` }, "incoming", `uploader ${index}`);
-      return storeOnce({ ...input, sentAt: new Date(input.sentAt.getTime() + index),
-        receivedAt: new Date(input.receivedAt.getTime() + index) });
+      return storeOnce({ ...input, sentAt: new Date(input.sentAt.getTime() + index) });
     }));
     expect(race.every((result) => result.success)).toBe(true);
     expect(race.filter((result) => result.success && result.data.created)).toHaveLength(1);
@@ -254,7 +253,7 @@ test("account, chat, protocol and company identify independent messages; uploade
         content: { type: "text", text: "identity" } } });
       expect(parsed).not.toBeNull();
       return { ...parsed!, id: randomUUID() as NewMobileMessage["id"], companyId: companyId as NewMobileMessage["companyId"],
-        uploadedByUserId: "original", registeredBySessionId: "test-session", receivedAt: new Date("2026-10-08T12:00:00.456Z") };
+        uploadedByUserId: "original", registeredBySessionId: "test-session" };
     };
     const inputs = [make(a.companyId, "123@lid", "456@lid", "same"), make(a.companyId, "789@lid", "456@lid", "same"),
       make(a.companyId, "123@lid", "999@lid", "same"), make(a.companyId, "123@lid", "456@lid", "different"),
@@ -278,7 +277,7 @@ function undated(companyId: string, protocolId: string): NewMobileMessage {
     whatsappMessageId: protocolId, direction: "incoming", content: { type: "text", text: "no date" } } });
   expect(parsed).not.toBeNull();
   return { ...parsed!, companyId: companyId as NewMobileMessage["companyId"], uploadedByUserId: "test-user", registeredBySessionId: "test-session",
-    id: randomUUID() as NewMobileMessage["id"], receivedAt: new Date("2026-10-08T12:00:00.456Z") };
+    id: randomUUID() as NewMobileMessage["id"] };
 }
 
 test("stores a mobile message without sentAt", async () => {

@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import { internationalPhonePattern } from "@shared/phone";
 import type { Result } from "@shared/result";
 import type { InboxEntry, ReceivedMessage, SendOutcome, WhatsAppClient, WhatsAppError, WhatsAppErrorCode, WhatsAppEvents, WhatsAppOptions } from "@mobile/modules/whatsapp/types";
 
@@ -103,7 +104,7 @@ export function parseCompletedMessages(json: string, count: number): (ReceivedMe
 
 const eventSchemas = {
   qr: z.object({ value: z.string().min(1), expiresAt: z.number().int().positive() }).strict(),
-  connectionChanged: z.object({ state: states, accountId: z.string().regex(/^[0-9]+@lid$/).optional() }).strict(),
+  connectionChanged: z.object({ state: states, accountId: z.string().regex(/^[0-9]+@lid$/).optional(), phoneNumber: z.string().regex(internationalPhonePattern).optional() }).strict(),
   // Native may announce with an empty map or with no body at all; both mean "no payload".
   inboxChanged: z.object({}).strict().nullish().transform((): Record<string, never> => ({})),
   error: z.object({ code: codeSchema, message: z.string() }).strict(),

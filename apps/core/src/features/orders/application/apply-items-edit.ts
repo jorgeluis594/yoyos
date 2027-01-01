@@ -132,7 +132,7 @@ export type SettleEditStockDependencies = Readonly<{
  * undeducted order), the rollback of a deducted order whose adjustment failed, `product_stock_increased` for the returned variants, and the order's `stockDue`.
  */
 export async function settleEditStock(before: OrderAggregate, after: OrderAggregate, parts: Readonly<{ items: boolean; delivery: boolean }>,
-  returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[], actor: UserId, deps: SettleEditStockDependencies):
+  returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[], actor: UserId | null, deps: SettleEditStockDependencies):
   Promise<Result<StockEventResult, TransactionEndingError | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   if (parts.items || (parts.delivery && !before.stockDeducted)) {
     const outcome = await deps.publishStockEvent({ companyId: before.companyId, orderId: before.id, userId: actor, ...(returns.length > 0 ? { returns } : {}) });

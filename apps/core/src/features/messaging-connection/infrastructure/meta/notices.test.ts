@@ -8,8 +8,9 @@ const cutAt = new Date(time * 1000);
 const partner = { waba_id: "555", owner_business_id: "777" };
 const delivery = (value: unknown, field = "account_update") => ({ id: "900", time, changes: [{ field, value }] });
 const read = (...entry: unknown[]) => noticesOf(Buffer.from(JSON.stringify({ object: "whatsapp_business_account", entry })), appId);
-const cutOfAccount = (externalAccountId: string) => ({ cuts: [{ externalAccountId, cutAt }], ignored: 0, invalid: 0 });
-const nothing = { cuts: [], ignored: 1, invalid: 0 };
+const noMessages = { delivery: { groups: [], answeredSyncs: [], unsupported: 0 }, invalidFields: [] as string[] };
+const cutOfAccount = (externalAccountId: string) => ({ ...noMessages, cuts: [{ externalAccountId, cutAt }], ignored: 0, invalid: 0 });
+const nothing = { ...noMessages, cuts: [], ignored: 1, invalid: 0 };
 
 test.each([
   [{ event: "PARTNER_REMOVED", waba_info: partner }, cutOfAccount("555")],
@@ -29,13 +30,13 @@ test.each([
   expect(read(delivery(value))).toEqual(expected);
 });
 
-test.each(["messages", "history", "smb_app_state_sync", "smb_message_echoes"])("ignores a %s notice without reading its content", (field) => {
+test.each(["message_template_status_update", "phone_number_quality_update"])("ignores a %s notice without reading its content", (field) => {
   expect(read(delivery({ event: "PARTNER_REMOVED", anything: true }, field))).toEqual(nothing);
 });
 
 test("takes the account of a removed partner from its own field and not from the entry", () => {
   expect(read(delivery({ event: "PARTNER_REMOVED", waba_info: partner })).cuts).toEqual([{ externalAccountId: "555", cutAt }]);
-  expect(read(delivery({ event: "PARTNER_REMOVED" }))).toEqual({ cuts: [], ignored: 0, invalid: 1 });
+  expect(read(delivery({ event: "PARTNER_REMOVED" }))).toEqual({ ...noMessages, invalidFields: ["account_update"], cuts: [], ignored: 0, invalid: 1 });
 });
 
 test("ignores that our app was uninstalled when the notice names another app", () => {
@@ -44,11 +45,11 @@ test("ignores that our app was uninstalled when the notice names another app", (
 
 test("a readable cut is kept when another notice of the same delivery is not readable", () => {
   const removed = delivery({ event: "ACCOUNT_DELETED" });
-  expect(read({ id: "901" }, removed, delivery({}), { ...removed, time: "yesterday" })).toEqual({ cuts: [{ externalAccountId: "900", cutAt }], ignored: 0, invalid: 3 });
+  expect(read({ id: "901" }, removed, delivery({}), { ...removed, time: "yesterday" })).toEqual({ ...noMessages, invalidFields: ["account_update"], cuts: [{ externalAccountId: "900", cutAt }], ignored: 0, invalid: 3 });
 });
 
 test.each(["not json", "null", "{}", '{"entry":1}'])("a body that is not a delivery is one unreadable notice: %s", (body) => {
-  expect(noticesOf(Buffer.from(body), appId)).toEqual({ cuts: [], ignored: 0, invalid: 1 });
+  expect(noticesOf(Buffer.from(body), appId)).toEqual({ ...noMessages, cuts: [], ignored: 0, invalid: 1 });
 });
 
 test("proves only the exact bytes signed with the app secret", () => {

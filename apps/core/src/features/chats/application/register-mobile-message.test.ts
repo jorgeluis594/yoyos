@@ -13,20 +13,18 @@ const chatId = randomUUID();
 const input = { externalId: "native" as MobileMessageInput["externalId"], accountId: "account" as MobileMessageInput["accountId"],
   remoteChatId: "chat" as MobileMessageInput["remoteChatId"], whatsappMessageId: "protocol" as MobileMessageInput["whatsappMessageId"],
   direction: "incoming" as const, sentAt: new Date(0), contact: {}, history: false, content: { type: "text" as const, text: "original" } };
-const message: MobileMessage = { ...input, ...context, id: messageId, chatId, receivedAt, eventDispatchedAt: null, fromHistory: false };
+const message: MobileMessage = { companyId, id: messageId, chatId, direction: "incoming", sentAt: new Date(0), receivedAt, eventDispatchedAt: null, fromHistory: false };
 const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unavailable" };
 
-function dependencies(created = true, saved = message, becameNew = false) {
+function dependencies(created = true, saved = message, becameNew = false, filledPhoto = false) {
   return {
     findImage: vi.fn<RegisterMobileMessageDependencies["findImage"]>(async () => ok(true)),
     isCompanyUser: vi.fn<RegisterMobileMessageDependencies["isCompanyUser"]>(async () => ok(true)),
     reportUnknownSender: vi.fn<RegisterMobileMessageDependencies["reportUnknownSender"]>(),
     reportBecameNew: vi.fn<RegisterMobileMessageDependencies["reportBecameNew"]>(),
-    storeOnce: vi.fn<RegisterMobileMessageDependencies["storeOnce"]>(async () => ok({ created, becameNew, message: saved })),
-    dispatchMessageRecorded: vi.fn<RegisterMobileMessageDependencies["dispatchMessageRecorded"]>(async () => ok(undefined)),
-    markEventDispatched: vi.fn<RegisterMobileMessageDependencies["markEventDispatched"]>(async () => ok(undefined)),
+    storeOnce: vi.fn<RegisterMobileMessageDependencies["storeOnce"]>(async () => ok({ created, becameNew, filledPhoto, message: saved })),
+    releaseChatMessages: vi.fn<RegisterMobileMessageDependencies["releaseChatMessages"]>(async () => ok(undefined)),
     newMessageId: () => randomUUID() as ChatMessageId,
-    now: () => receivedAt,
   };
 }
 
@@ -34,7 +32,7 @@ const imageId = randomUUID() as ImageId;
 const imageInput = { ...input, content: { type: "image" as const, imageId, caption: null } };
 
 test("registers an image message after confirming its imageId exists", async () => {
-  const deps = dependencies(true, { ...message, content: { type: "image", imageId, caption: null } });
+  const deps = dependencies();
   expect(await registerMobileMessage(imageInput, context, deps)).toEqual(ok({ status: "stored", messageId, eventId: messageId, receivedAt }));
   expect(deps.findImage).toHaveBeenCalledWith(imageId);
   expect(deps.storeOnce).toHaveBeenCalledWith(expect.objectContaining({ content: imageInput.content }));
@@ -45,7 +43,7 @@ test("returns IMAGE_NOT_FOUND without storing or publishing when the image does 
   deps.findImage.mockResolvedValue(ok(false));
   expect(await registerMobileMessage(imageInput, context, deps)).toMatchObject({ success: false, error: { code: "IMAGE_NOT_FOUND" } });
   expect(deps.storeOnce).not.toHaveBeenCalled();
-  expect(deps.dispatchMessageRecorded).not.toHaveBeenCalled();
+  expect(deps.releaseChatMessages).not.toHaveBeenCalled();
   deps.findImage.mockResolvedValue(err(failure));
   expect(await registerMobileMessage(imageInput, context, deps)).toEqual(err(failure));
   expect(deps.storeOnce).not.toHaveBeenCalled();
@@ -57,56 +55,41 @@ test("does not look up images for text messages", async () => {
   expect(deps.findImage).not.toHaveBeenCalled();
 });
 
-test("publishes message_created with the chat id and the message id as eventId", async () => {
-  const deps = dependencies();
-  await registerMobileMessage(input, context, deps);
-  expect(deps.dispatchMessageRecorded).toHaveBeenCalledWith({ companyId, chatId, messageId }, expect.objectContaining({ eventId: messageId }));
-});
-
-test("publishes only after the store returns its committed row and then marks it", async () => {
+test("releases the chat of the stored message after the store returns its committed row", async () => {
   let committed = false;
   const deps = dependencies();
-  deps.storeOnce.mockImplementation(async () => { committed = true; return ok({ created: true, becameNew: false, message }); });
-  deps.dispatchMessageRecorded.mockImplementation(async () => { expect(committed).toBe(true); return ok(undefined); });
+  deps.storeOnce.mockImplementation(async () => { committed = true; return ok({ created: true, becameNew: false, filledPhoto: false, message }); });
+  deps.releaseChatMessages.mockImplementation(async () => { expect(committed).toBe(true); return ok(undefined); });
   expect(await registerMobileMessage(input, context, deps)).toEqual(ok({ status: "stored", messageId, eventId: messageId, receivedAt }));
-  expect(deps.dispatchMessageRecorded).toHaveBeenCalledWith({ companyId, chatId, messageId }, { eventId: messageId, occurredAt: receivedAt.toISOString() });
-  expect(deps.markEventDispatched).toHaveBeenCalledWith(companyId, messageId, receivedAt);
+  expect(deps.releaseChatMessages).toHaveBeenCalledExactlyOnceWith({ chatId, messageId });
   deps.storeOnce.mockResolvedValue(err(failure));
-  deps.dispatchMessageRecorded.mockClear();
+  deps.releaseChatMessages.mockClear();
   expect(await registerMobileMessage(input, context, deps)).toEqual(err(failure));
-  expect(deps.dispatchMessageRecorded).not.toHaveBeenCalled();
+  expect(deps.releaseChatMessages).not.toHaveBeenCalled();
 });
 
-test("confirmed duplicate skips dispatch; pending duplicate uses the original row", async () => {
+test("confirmed duplicate releases nothing; pending duplicate releases with the original row", async () => {
   const confirmed = dependencies(false, { ...message, eventDispatchedAt: new Date() });
   expect(await registerMobileMessage({ ...input, content: { type: "text", text: "changed" } }, context, confirmed))
     .toEqual(ok({ status: "duplicate", messageId, eventId: messageId, receivedAt }));
-  expect(confirmed.dispatchMessageRecorded).not.toHaveBeenCalled();
+  expect(confirmed.releaseChatMessages).not.toHaveBeenCalled();
   const pending = dependencies(false);
   expect(await registerMobileMessage({ ...input, direction: "outgoing", content: { type: "text", text: "changed" } }, context, pending))
     .toEqual(ok({ status: "duplicate", messageId, eventId: messageId, receivedAt }));
-  expect(pending.dispatchMessageRecorded).toHaveBeenCalledWith({ companyId, chatId, messageId }, { eventId: messageId, occurredAt: receivedAt.toISOString() });
+  expect(pending.releaseChatMessages).toHaveBeenCalledWith({ chatId, messageId });
 });
 
-test("dispatch and marker failures leave registration unsuccessful and allow identical retry", async () => {
+test("a failed release leaves registration unsuccessful and allows an identical retry", async () => {
   const deps = dependencies(false);
-  deps.now = () => new Date("2026-10-09T12:00:00.456Z");
-  deps.dispatchMessageRecorded.mockResolvedValueOnce(err({ code: "EVENT_BUS_UNAVAILABLE", message: "Unavailable" }));
+  deps.releaseChatMessages.mockResolvedValueOnce(err({ code: "EVENT_BUS_UNAVAILABLE", message: "Unavailable" }));
   expect(await registerMobileMessage(input, context, deps)).toMatchObject({ success: false, error: { code: "EVENT_BUS_UNAVAILABLE" } });
-  expect(deps.markEventDispatched).not.toHaveBeenCalled();
-  deps.markEventDispatched.mockResolvedValueOnce(err(failure));
-  expect(await registerMobileMessage(input, context, deps)).toEqual(err(failure));
   expect(await registerMobileMessage(input, context, deps)).toMatchObject({ success: true, data: { eventId: messageId } });
-  expect(deps.dispatchMessageRecorded.mock.calls).toHaveLength(3);
-  for (const call of deps.dispatchMessageRecorded.mock.calls) expect(call).toEqual([
-    { companyId, chatId, messageId }, { eventId: messageId, occurredAt: receivedAt.toISOString() },
-  ]);
 });
 
 test("rejects a stored row from another tenant and propagates unexpected exceptions", async () => {
   const deps = dependencies(true, { ...message, companyId: randomUUID() as RegistrationContext["companyId"] });
   expect(await registerMobileMessage(input, context, deps)).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
-  expect(deps.dispatchMessageRecorded).not.toHaveBeenCalled();
+  expect(deps.releaseChatMessages).not.toHaveBeenCalled();
   deps.storeOnce.mockRejectedValue(new Error("unexpected"));
   await expect(registerMobileMessage(input, context, deps)).rejects.toThrow("unexpected");
 });
@@ -147,24 +130,28 @@ test("history is stored without publishing", async () => {
   const deps = dependencies(true, { ...message, fromHistory: true });
   expect(await registerMobileMessage({ ...input, history: true }, context, deps)).toEqual(ok({ status: "stored", messageId, eventId: messageId, receivedAt }));
   expect(deps.storeOnce).toHaveBeenCalledWith(expect.objectContaining({ history: true }));
-  expect(deps.dispatchMessageRecorded).not.toHaveBeenCalled();
-  expect(deps.markEventDispatched).not.toHaveBeenCalled();
+  expect(deps.releaseChatMessages).not.toHaveBeenCalled();
   expect(deps.reportBecameNew).not.toHaveBeenCalled();
 });
 
-test("new over history publishes once", async () => {
+test("new over history releases once", async () => {
   const deps = dependencies(false, message, true);
   expect(await registerMobileMessage(input, context, deps)).toEqual(ok({ status: "duplicate", messageId, eventId: messageId, receivedAt }));
-  expect(deps.dispatchMessageRecorded).toHaveBeenCalledExactlyOnceWith({ companyId, chatId, messageId }, { eventId: messageId, occurredAt: receivedAt.toISOString() });
+  expect(deps.releaseChatMessages).toHaveBeenCalledExactlyOnceWith({ chatId, messageId });
   expect(deps.reportBecameNew).toHaveBeenCalledExactlyOnceWith(companyId, messageId);
   const repeated = dependencies(false, { ...message, eventDispatchedAt: receivedAt });
   await registerMobileMessage(input, context, repeated);
-  expect(repeated.dispatchMessageRecorded).not.toHaveBeenCalled();
+  expect(repeated.releaseChatMessages).not.toHaveBeenCalled();
 });
 
-test("history over a new message whose event is pending does not publish", async () => {
+test("history over a new message whose event is pending releases nothing", async () => {
   const deps = dependencies(false);
   expect(await registerMobileMessage({ ...input, history: true }, context, deps)).toMatchObject({ success: true, data: { status: "duplicate" } });
-  expect(deps.dispatchMessageRecorded).not.toHaveBeenCalled();
-  expect(deps.markEventDispatched).not.toHaveBeenCalled();
+  expect(deps.releaseChatMessages).not.toHaveBeenCalled();
+});
+
+test("a history copy that gives a new row its photo releases the chat", async () => {
+  const deps = dependencies(false, message, false, true);
+  expect(await registerMobileMessage({ ...input, history: true }, context, deps)).toMatchObject({ success: true });
+  expect(deps.releaseChatMessages).toHaveBeenCalledExactlyOnceWith({ chatId, messageId });
 });

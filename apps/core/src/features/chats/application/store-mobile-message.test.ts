@@ -14,7 +14,9 @@ function dependencies(created: boolean) {
     ensureContact: vi.fn<StoreMobileMessageDependencies["ensureContact"]>(async () => ok({ id: "contact-1" } as WhatsAppContact)),
     recordContactDetails: vi.fn<StoreMobileMessageDependencies["recordContactDetails"]>(async () => ok({ changed: true })),
     ensureChat: vi.fn<StoreMobileMessageDependencies["ensureChat"]>(async () => ok({ id: "chat-1", contactId: "contact-1", createdAt: receivedAt })),
-    insertAndRead: vi.fn<StoreMobileMessageDependencies["insertAndRead"]>(async () => ok({ created, becameNew: false, message: stored })),
+    lockContact: vi.fn<StoreMobileMessageDependencies["lockContact"]>(async () => ok(null)),
+    storeCopy: vi.fn<StoreMobileMessageDependencies["storeCopy"]>(async () => ok({ created, becameNew: false, filledPhoto: false, message: stored })),
+    now: () => receivedAt,
     recordIncomingTime: vi.fn<StoreMobileMessageDependencies["recordIncomingTime"]>(async () => ok(null)),
     transaction: (async (operation: () => Promise<unknown>) => operation()) as StoreMobileMessageDependencies["transaction"],
   };
@@ -32,7 +34,7 @@ test("records the incoming time only for a newly stored incoming message", async
 test("does not record an incoming time for an outgoing message", async () => {
   const deps = dependencies(true);
   const outgoing = { ...input, direction: "outgoing" } as unknown as NewMobileMessage;
-  deps.insertAndRead.mockResolvedValue(ok({ created: true, becameNew: false, message: { ...stored, direction: "outgoing" } as unknown as MobileMessage }));
+  deps.storeCopy.mockResolvedValue(ok({ created: true, becameNew: false, filledPhoto: false, message: { ...stored, direction: "outgoing" } as unknown as MobileMessage }));
   expect(await storeMobileMessage(outgoing, deps)).toMatchObject({ success: true });
   expect(deps.recordIncomingTime).not.toHaveBeenCalled();
 });
@@ -68,5 +70,5 @@ test("storeMobileMessage rolls the message back when the contact details cannot 
   deps.recordContactDetails.mockResolvedValue(err(failure));
   expect(await storeMobileMessage({ ...input, contact: report }, deps)).toEqual(err(failure));
   expect(deps.ensureChat).not.toHaveBeenCalled();
-  expect(deps.insertAndRead).not.toHaveBeenCalled();
+  expect(deps.storeCopy).not.toHaveBeenCalled();
 });

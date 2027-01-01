@@ -5,6 +5,7 @@ import pg from "pg";
 import { expect, test, vi } from "vitest";
 import { createEventBusRuntime } from "@core/src/composition/event-bus";
 import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
+import { messagingNumber } from "@core/src/features/messaging-connection/composition";
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
@@ -21,8 +22,8 @@ test("POST /api/messages stores the registering session and publishes message_cr
   const publish = vi.spyOn(runtime.provider, "publish");
   let sessionId = "session-1";
   const app = express();
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, sessionId }; next(); });
-  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, features: [], sessionId }; next(); });
+  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const post = () => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/messages`, { method: "POST", headers: { "content-type": "application/json" },
@@ -62,8 +63,8 @@ test("storing an incoming message sets the chat's first incoming time in the sam
   events.__yoyosEvents = runtime;
   await runtime.provider.start();
   const app = express();
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, sessionId: "session-1" }; next(); });
-  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, features: [], sessionId: "session-1" }; next(); });
+  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const post = (protocol: string, direction: "incoming" | "outgoing") => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/messages`, { method: "POST", headers: { "content-type": "application/json" },
@@ -102,8 +103,8 @@ test("a message sent from the app stores who sent it, only for a person of the c
   events.__yoyosEvents = runtime;
   await runtime.provider.start();
   const app = express();
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("seller"), company: { id: companyId }, user: { id: registering }, sessionId: "session-1" }; next(); });
-  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("seller"), company: { id: companyId }, user: { id: registering }, features: [], sessionId: "session-1" }; next(); });
+  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const post = (protocol: string, sentFromApp?: { userId: string }) => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/messages`, { method: "POST", headers: { "content-type": "application/json" },

@@ -202,6 +202,8 @@ model Company {
   socialPublications         SocialPublication[]
   socialAccountConnections   SocialAccountConnection[]
   messagingConnection        MessagingConnection?
+  linkedStoreNumbers         LinkedStoreNumber[]
+  messagingNumberMarks       MessagingNumberMark[]
   socialPublicationProducts  SocialPublicationProduct[]
   orders                     Order[]
   cashRegisters              CashRegister[]
@@ -545,6 +547,8 @@ model Image {
   companyId           String                      @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company             Company                     @relation(fields: [companyId], references: [id])
   storageKey          String
+  /// SHA-256 of the stored bytes in hexadecimal; null on images stored before it was recorded, which equal no other.
+  contentHash         String?                     @db.VarChar(64)
   // The https link the image was imported from, when an assistant brought it in from a link.
   sourceUrl           String?
   createdAt           DateTime                    @default(now())
@@ -904,8 +908,12 @@ model Contact {
   id                String       @id @default(uuid()) @db.Uuid
   companyId         String       @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company           Company      @relation(fields: [companyId], references: [id])
-  whatsappAccountId String       @db.VarChar(128)
-  whatsappLid       String       @db.VarChar(128)
+  /// Set together with `whatsappLid`; both null on a contact only the provider knows. CHECK: a contact has this identity, the external one or both.
+  whatsappAccountId String?      @db.VarChar(128)
+  whatsappLid       String?      @db.VarChar(128)
+  /// The person as the provider knows them, scoped to the store number they wrote to; set together, never logged.
+  externalStorePhone String?     @db.VarChar(16)
+  externalUserId    String?      @db.VarChar(200)
   /// Current number in international format, reported by the linked phone; never identity, never logged.
   phone             String?      @db.VarChar(16)
   /// Current WhatsApp username without «@», reported by the linked phone; never identity, never logged.
@@ -919,7 +927,9 @@ model Contact {
 
   @@unique([companyId, id])
   @@unique([companyId, whatsappAccountId, whatsappLid])
+  @@unique([companyId, externalStorePhone, externalUserId])
   @@index([companyId, customerId])
+  @@index([companyId, phone])
 }
 
 model Customer {
@@ -991,7 +1001,12 @@ model ChatMessage {
   receivedAt            DateTime
   imageId               String?             @db.Uuid
   image                 Image?              @relation(fields: [companyId, imageId], references: [companyId, id])
-  uploadedByUserId      String
+  /// Null when the provider brought the message.
+  uploadedByUserId      String?
+  /// The other way's identifier of the same message. Unique per chat where set (partial index in SQL, migration add_chat_message_paired_index).
+  pairedMessageId       String?
+  /// "pending" or "unavailable" on a photo without its image; null otherwise (CHECK ChatMessage_content_check).
+  photoState            String?             @db.VarChar(20)
   /// The person who sent the message from the app; null when it was not sent from it.
   sentFromAppByUserId   String?
   /// Delivered by WhatsApp as history and not yet as new: stored, and never published.
@@ -1871,6 +1886,35 @@ model MessagingConnection {
   connectedAt       DateTime  @db.Timestamptz(3)
   disconnectedAt    DateTime? @db.Timestamptz(3)
   updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  contactsRequestedAt DateTime? @db.Timestamptz(3)
+  historyRequestedAt  DateTime? @db.Timestamptz(3)
+  /// When contacts and history are asked next; null when nothing is left to ask. Partial index in SQL (migration add_messaging_connection_history_due_index).
+  historyRequestDueAt DateTime? @db.Timestamptz(3)
+
+  @@index([externalNumberId])
+}
+
+/// The number of a linked phone, reported by the app. Owned by contacts.
+model LinkedStoreNumber {
+  companyId         String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company           Company  @relation(fields: [companyId], references: [id])
+  whatsappAccountId String   @db.VarChar(128)
+  phoneNumber       String   @db.VarChar(16)
+  reportedAt        DateTime @db.Timestamptz(3)
+
+  @@id([companyId, whatsappAccountId])
+}
+
+/// When each business stopped holding a provider number (`ended`), or is connecting one (`connecting`, one per company: partial unique index in SQL). Holds no phone number or access.
+model MessagingNumberMark {
+  id               String   @id @db.Uuid
+  companyId        String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company          Company  @relation(fields: [companyId], references: [id])
+  externalNumberId String   @db.VarChar(64)
+  kind             String   @db.VarChar(20)
+  at               DateTime @db.Timestamptz(3)
+
+  @@index([externalNumberId, at])
 }
 
 model SocialPublicationProduct {

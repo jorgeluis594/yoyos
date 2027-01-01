@@ -14,7 +14,7 @@ function isPersistenceFailure(cause: unknown) {
 export const imageRepository: ImageRepository = {
   async create(storageKey, options) {
     try {
-      return ok(await prisma.image.create({ data: options ? { storageKey, sourceUrl: options.sourceUrl } : { storageKey }, select: { id: true } }));
+      return ok(await prisma.image.create({ data: { storageKey, contentHash: options.contentHash, ...(options.sourceUrl === undefined ? {} : { sourceUrl: options.sourceUrl }) }, select: { id: true } }));
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_create_image_record", err: cause }, "unable_to_create_image_record");
@@ -45,3 +45,16 @@ export const imageRepository: ImageRepository = {
     }
   },
 };
+
+/** Removes the record of an image nothing points to and answers where its file is; null when there was none. */
+export async function deleteImageRecord(id: string) {
+  try {
+    const found = await prisma.image.findFirst({ where: { id }, select: { storageKey: true } });
+    if (found) await prisma.image.deleteMany({ where: { id } });
+    return ok(found?.storageKey ?? null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_delete_image_record", err: cause }, "unable_to_delete_image_record");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to delete image record" });
+  }
+}

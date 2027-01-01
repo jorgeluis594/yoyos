@@ -9,9 +9,10 @@ export type ChatSourceMessage = Readonly<{
   chatId: ChatId;
   contactId: ContactId;
   direction: "incoming" | "outgoing";
-  /** The seller of the orders this message creates. */
-  uploadedByUserId: UserId;
-  imageId: ImageId | null; // null for text messages
+  /** The seller of the orders this message creates; null when the provider brought it. */
+  uploadedByUserId: UserId | null;
+  type: "text" | "image";
+  imageId: ImageId | null; // null for text messages and for a photo that could not be brought
   text: string | null;
   caption: string | null;
   /** The times that anchor the context window and the trace's expiry. */

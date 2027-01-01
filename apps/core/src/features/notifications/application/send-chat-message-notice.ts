@@ -1,9 +1,10 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { NoticeLocale, PushDevice, PushDeviceId } from "@core/src/features/notifications/domain/push-device";
+import type { NoticeRecipients } from "@core/src/features/orders/domain/seller-notice";
 
 /** What orders hands over when it claims a notice. Notifications never looks inside `notice`, except for its kind in logs. */
-export type NoticeClaim = Readonly<{ messageId: string; chatId: string; sessionId: string; notice: Readonly<{ kind: string }> }>;
+export type NoticeClaim = Readonly<{ messageId: string; chatId: string; recipients: NoticeRecipients; notice: Readonly<{ kind: string }> }>;
 export type RenderedNotice = Readonly<{ title: string; body: string; data: Readonly<Record<string, unknown>>; groupKey: string }>;
 
 export type NoticeError = Readonly<{ code: string; message: string; retryable?: boolean }>;
@@ -16,9 +17,11 @@ export type SendChatMessageNoticeDependencies<Claim extends NoticeClaim = Notice
   releaseNotice: (messageId: string) => Promise<Result<null, NoticeError>>;
   /** Joins the session (unexpired) to its user's company; `null` when there is no device for that company. */
   findDeviceForSession: (sessionId: string, companyId: string) => Promise<Result<PushDevice | null, NoticeError>>;
+  /** Every device with an unexpired session whose user attends chats of the company now. */
+  findAttendingDevices: (companyId: string) => Promise<Result<readonly PushDevice[], NoticeError>>;
   sendPush: (device: PushDevice, notice: RenderedNotice, signal: AbortSignal) => Promise<Result<null, PushSendError>>;
   removeDevice: (deviceId: PushDeviceId) => Promise<Result<null, NoticeError>>;
-  onSent?: (event: Readonly<{ noticeKind: string; durationMs: number }>) => void;
+  onSent?: (event: Readonly<{ noticeKind: string; durationMs: number; devices: number; failedDevices: number }>) => void;
 }>;
 
 export type SendChatMessageNoticeOutcome =
@@ -47,27 +50,57 @@ export async function sendChatMessageNotice<Claim extends NoticeClaim>(
     const released = await deps.releaseNotice(input.messageId);
     return err(retryable(released.success ? error : released.error));
   };
-  const found = await deps.findDeviceForSession(claim.sessionId, input.companyId);
+  const found = await findDevices(claim.recipients, input.companyId, deps);
   if (!found.success) return release(found.error);
-  const device = found.data;
-  if (!device) return ok({ status: "dropped", reason: "no_device" });
+  if (found.data.length === 0) return ok({ status: "dropped", reason: "no_device" });
 
-  const rendered = await deps.describeNotice(claim, device.locale);
+  const rendered = await renderByLocale(claim, found.data, deps);
   if (!rendered.success) return release(rendered.error);
 
   const startedAt = Date.now();
-  const sent = await deps.sendPush(device, rendered.data, AbortSignal.timeout(noticeSendTimeoutMs));
-  if (sent.success) {
-    deps.onSent?.({ noticeKind: claim.notice.kind, durationMs: Date.now() - startedAt });
-    return ok({ status: "sent" });
-  }
-  if (sent.error.code === "DEVICE_NOT_REGISTERED") {
+  const send = (device: PushDevice) => deps.sendPush(device, rendered.data.get(device.locale)!, AbortSignal.timeout(noticeSendTimeoutMs));
+  const deliveries = await Promise.all(found.data.map(async (device) => {
+    const first = await send(device);
+    // With several phones the claim is not released once one received it, so a failing one gets its second chance here.
+    const sent = !first.success && first.error.retryable && claim.recipients.kind === "attending" ? await send(device) : first;
+    return { device, sent };
+  }));
+  const failures = deliveries.flatMap(({ device, sent }) => (sent.success ? [] : [{ device, error: sent.error }]));
+  const delivered = deliveries.length - failures.length;
+  if (delivered > 0) deps.onSent?.({ noticeKind: claim.notice.kind, durationMs: Date.now() - startedAt, devices: deliveries.length, failedDevices: failures.length });
+
+  let removal: NoticeError | null = null;
+  for (const { device, error } of failures) {
+    if (error.code !== "DEVICE_NOT_REGISTERED") continue;
     const removed = await deps.removeDevice(device.id);
-    if (!removed.success) return err(retryable(removed.error));
-    return ok({ status: "dropped", reason: "device_not_registered" });
+    if (!removed.success) removal = removed.error;
   }
   // No provider answer is an unknown outcome: the notice may have been delivered, so the claim stays and nothing is retried.
-  if (sent.error.code === "SEND_TIMEOUT") return ok({ status: "dropped", reason: "timeout" });
-  if (sent.error.retryable) return release(sent.error);
-  return ok({ status: "dropped", reason: "provider_rejected" });
+  const mayHaveArrived = delivered > 0 || failures.some(({ error }) => error.code === "SEND_TIMEOUT");
+  const retried = failures.find(({ error }) => error.retryable && error.code !== "DEVICE_NOT_REGISTERED" && error.code !== "SEND_TIMEOUT");
+  if (!mayHaveArrived && retried) return release(retried.error);
+  if (removal) return err(retryable(removal));
+  if (delivered > 0) return ok({ status: "sent" });
+  const reason = failures.some(({ error }) => error.code === "SEND_TIMEOUT") ? "timeout"
+    : failures.some(({ error }) => error.code !== "DEVICE_NOT_REGISTERED") ? "provider_rejected" : "device_not_registered";
+  return ok({ status: "dropped", reason });
+}
+
+async function findDevices(recipients: NoticeRecipients, companyId: string,
+  deps: Pick<SendChatMessageNoticeDependencies, "findDeviceForSession" | "findAttendingDevices">): Promise<Result<readonly PushDevice[], NoticeError>> {
+  if (recipients.kind === "attending") return deps.findAttendingDevices(companyId);
+  const found = await deps.findDeviceForSession(recipients.sessionId, companyId);
+  return found.success ? ok(found.data ? [found.data] : []) : found;
+}
+
+/** The notice is written once for each language among the devices. */
+async function renderByLocale<Claim extends NoticeClaim>(claim: Claim, devices: readonly PushDevice[],
+  deps: SendChatMessageNoticeDependencies<Claim>): Promise<Result<ReadonlyMap<NoticeLocale, RenderedNotice>, NoticeError>> {
+  const notices = new Map<NoticeLocale, RenderedNotice>();
+  for (const locale of new Set(devices.map((device) => device.locale))) {
+    const rendered = await deps.describeNotice(claim, locale);
+    if (!rendered.success) return rendered;
+    notices.set(locale, rendered.data);
+  }
+  return ok(notices);
 }
