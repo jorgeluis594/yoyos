@@ -85,7 +85,8 @@ test("a team notice reaches administrators and sellers and not the warehouse kee
   expect(await run(company.id, id)).toEqual(ok(undefined));
   expect(sent.map(([name]) => name).sort()).toEqual(["admin", "seller"]);
   expect(sent[0]![1]).toEqual({ title: "No se emitió la boleta del pedido #1042", body: "Algo falló. Emítela en la web.",
-    data: { v: 1, companyId: company.id, teamNoticeId: id }, groupKey: orderId });
+    data: { v: 1, companyId: company.id, teamNoticeId: id }, groupKey: id });
+  expect(JSON.stringify(sent)).not.toContain(orderId);
   expect(await sentAt(company, id)).not.toBeNull();
 });
 
