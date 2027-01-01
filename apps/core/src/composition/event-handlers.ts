@@ -25,7 +25,7 @@ import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/
 import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
-import { invoicingEventHandlers } from "@core/src/composition/invoicing-event-handlers";
+import { createInvoicingEventHandlers } from "@core/src/composition/invoicing-event-handlers";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
@@ -46,7 +46,6 @@ async function restoreCancelledLines(warehouseId: Parameters<typeof restoreStock
 }
 
 export { defineEventHandler };
-export { sendTaxSubmission } from "@core/src/composition/invoicing-event-handlers";
 
 /** Feature exports are added here when their first event is introduced. */
 export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancelled">("order_cancelled",
@@ -99,6 +98,7 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
+export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders);
 /**
  * What `automatic-replies` is given of `orders` and of the event bus, composed here so neither feature imports the other's composition.
  * The capabilities are read on each use, as the handlers above, because of the cycle of `orders` with this module.
