@@ -26,11 +26,12 @@ export const peruCaptureRules: CaptureRules = {
     // Bank apps often show their name only as a logo.
     /\btransferencia (?:exitosa|realizada|enviada)\b/,
   ],
-  // «¡Yapeaste!», «Operación exitosa», «Constancia de transferencia».
+  // «¡Yapeaste!», «Operación exitosa», «Constancia de transferencia». Not a seller asking for one («Envía tu constancia de pago») or talking of a payment
+  // still to be made («si ya yapeaste», «la foto del pago realizado»).
   finished: [
-    /\b(?:yapeaste|plineaste|te yapearon)\b/,
-    /\b(?:operacion|transferencia|transaccion|pago|envio|yapeo|plineo) (?:exitos[ao]|realizad[ao]|enviad[ao])\b/,
-    /\bconstancia de (?:transferencia|operacion|pago)\b/,
+    /(?<!\b(?:si|cuando|si ya|cuando ya) )\b(?:yapeaste|plineaste|te yapearon)\b/,
+    /(?<!\b(?:el|del|su|un|tu) )\b(?:operacion|transferencia|transaccion|pago|envio|yapeo|plineo) (?:exitos[ao]|realizad[ao]|enviad[ao])\b/,
+    /(?<!\b(?:tu|su|la|una|envia|envie|enviame|manda|mande|mandame) )\bconstancia de (?:transferencia|operacion|pago)\b/,
   ],
   // «S/ 43», «S/43.00», «S/. 1,200.50». The engine often reads the slash as «I», which only counts before an amount with cents («SI 35.00»).
   amount: /\bs(?: ?[/|] ?\.? ?|[i1l] (?=[\d,]+\.\d{2}))(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)/g,

@@ -28,14 +28,21 @@ import { republishDueReplies, type RepublishDueRepliesDependencies } from "@core
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { composeReplyText, type WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
 import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastructure/catalog-terms";
-import { findChatTurns, findLastBuyerLanguage, findOpenTurnRefs, findReplyById, findReplyOfMessage, findReplyOfStatus, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
+import { findChatTurns, findLastBuyerLanguage, findListOptions, findOpenTurnRefs, findReplyById, findReplyOfMessage, findReplyOfStatus, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
   failReply, listCompaniesWithDueTurns, markReceipt, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrastructure/writer/create-writer";
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
 import { formatAmount } from "@core/src/shared/presentation/format-amount";
-import { findSentReplies } from "@core/src/features/automatic-replies/infrastructure/sent-reply-repository";
+import { findOwnExternalIds, findSentReplies } from "@core/src/features/automatic-replies/infrastructure/sent-reply-repository";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
-import type { ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
+import { advanceOrderTaking, type AdvanceOrderTakingDependencies } from "@core/src/features/automatic-replies/application/taking/advance-order-taking";
+import { attachOrder } from "@core/src/features/automatic-replies/application/taking/attach-order";
+import { readSellerMessage } from "@core/src/features/automatic-replies/application/taking/read-seller-message";
+import { recordTaking } from "@core/src/features/automatic-replies/application/taking/record-taking";
+import type { OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
+import { cancelUnstartedMessages, findOwnMessages, findSavedTakingReply, findTakingOfOrder, findTakingsOfChat, findUnfinishedTakings, hasSentSince,
+  insertTaking, updateTaking } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
+import type { AttachOrder, ReplyCapabilities, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
 import type { CompanyId as OrderCompanyId } from "@core/src/features/orders/domain/order";
 
 /** Each task of the feature adds its own exports here. */
@@ -46,16 +53,47 @@ export { fixedReplyText };
 export { composeReplyText };
 export { replyWriterFromEnv };
 
-/** What `orders` is given to read a message with automatic replies and leave its turn. */
-export const replyReadingCapabilities: ReplyCapabilities = {
-  openReplyReading: (message) => openReplyReading({ ...message, companyId: getCompanyId() as OrderCompanyId }, {
-    findSettings: findReplySettings,
-    findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
-    findSentReplies,
-    hasMessageBetween,
-  }),
-  recordTurn,
-};
+const takingClock = () => new Date();
+
+/** Gives a new order to the taking of the chat that has none; inside the caller's transaction, with the chat's contact locked. */
+export const attachTakingOrder: AttachOrder = (chatId, orderId) => attachOrder(chatId, orderId, { findUnfinishedTakings, findTakingOfOrder, updateTaking, clock: takingClock });
+
+/** What `orders` is given to read a message with automatic replies, and what it gives back for the handover. */
+export function createReplyReadingCapabilities(orderPorts: SellerOrderPorts): ReplyCapabilities {
+  return {
+    openReplyReading: (message) => openReplyReading({ ...message, companyId: getCompanyId() as OrderCompanyId }, {
+      findSettings: findReplySettings,
+      findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
+      findSentReplies,
+      hasMessageBetween,
+      findUnfinishedTakings,
+      findListOptions,
+    }),
+    recordTurn,
+    onSellerMessage: (message, signal) => readSellerMessage(message, {
+      ...orderPorts,
+      findSettings: findReplySettings,
+      findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
+      findUnfinishedTakings, findTakingOfOrder, findTakingsOfChat, findOwnMessages,
+      findRecentChat: findRecentChatMessages,
+      findLastBuyerMessage, insertTaking, updateTaking, cancelUnstartedMessages, hasSentSince,
+      recordTeamNotice,
+      transaction: (work) => withinTransaction(work),
+      lockContact: async (contactId) => {
+        const locked = await lockContact(contactId);
+        return locked.success ? locked : err({ code: "PERSISTENCE_UNAVAILABLE", message: locked.error.message });
+      },
+      clock: takingClock,
+      log,
+    }, signal),
+    recordTaking: (input) => recordTaking(input, { findUnfinishedTakings, updateTaking, recordTurn, clock: takingClock }),
+    attachOrder: attachTakingOrder,
+    markCaptureWithoutOrder: async (takingId, at) => {
+      const marked = await updateTaking(takingId as OrderTakingId, { captureWithoutOrderAt: at });
+      return marked.success ? ok(null) : marked;
+    },
+  };
+}
 
 async function findStoreSubdomain(companyId: CompanyId) {
   const storefront = await catalogStorefront.describe(companyId as string as CatalogCompanyId);
@@ -118,6 +156,7 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
     findSettings: findReplySettings,
     findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
     findSentReplies,
+    findOwnExternalIds,
     findLastSellerMessageTime,
     findLastBuyerMessage,
     findRecentChat: async (chatId, before) => {
@@ -137,7 +176,9 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
     signalAfter,
     log,
   };
+  const takingDependencies: AdvanceOrderTakingDependencies = { ...dependencies, findUnfinishedTakings, findSavedTakingReply, updateTaking };
   return {
+    advanceTaking: (input: AdvanceChat) => withTenantIsolation(input.companyId, () => advanceOrderTaking(input, takingDependencies)),
     advance: (input: AdvanceChat, context: AdvanceContext) => withTenantIsolation(input.companyId, () => advanceChatReplies(input, dependencies, context)),
     giveUp: (input: AdvanceChat, errorCode: string) => withTenantIsolation(input.companyId, () => giveUpOnChat(input, dependencies, errorCode)),
     /** For the official connection: a reply in doubt did leave. */

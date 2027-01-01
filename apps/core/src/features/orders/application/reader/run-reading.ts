@@ -11,7 +11,7 @@ import type { ReaderStages, StageError, StageResult } from "@core/src/features/o
 import { maxReaderActions } from "@core/src/features/orders/domain/chat-reading";
 import { assembleCandidates, productsOfTarget, type MentionSearch } from "@core/src/features/orders/domain/reader/candidates";
 import { listPickOf, pickedMentions, pickedResolutions, retargetPick, type ListPick } from "@core/src/features/orders/domain/reader/list-pick";
-import { maskStageOutput, type StoredStageOutput } from "@core/src/features/orders/domain/reader/masking";
+import { maskStageOutput, takingMaskOf, type StoredStageOutput, type TakingMask } from "@core/src/features/orders/domain/reader/masking";
 import { droppedFields, dedupeRequests, verifyIntentQuotes, verifyQuotes, type QuoteDrop, type VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
 import type { AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
@@ -218,7 +218,8 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
 
   const intentResult = await stages.readIntent(input, "primary", signal);
   const addresses = intentResult.success ? intentResult.data.value.addresses : [];
-  record("intent", intentResult, inputSummary(base), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses) : null);
+  const taking = takingMaskOf(intentResult.success ? intentResult.data.value : null, context);
+  record("intent", intentResult, inputSummary(base), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses, taking) : null);
   if (!intentResult.success) return fail(intentResult.error);
   const empty: ReadingCatalog = { products: [], searchMs: null, matchCount: null, timedOut: false };
   const said = intentResult.data.value;
@@ -237,7 +238,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
     const searched = await searchMentions(deps, askedMentions(photo), input, photoProductIds, [], photoIds());
     if (!searched.success) return fail(searched.error);
     const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
-    if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
+    if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses, taking) : null);
     if (resolved && !resolved.success) return fail(resolved.error);
     return ok({ primary: { intent: { kind: "requests", language: intentRead.language, addresses: intentRead.addresses, requests: [] }, said, intents: [], ...kept,
       chain: { requests: [], resolutions: resolved?.success ? resolved.data.value : [] }, catalog: { products: searched.data.products, ...searched.data.catalog } }, confirming: null, records });
@@ -274,7 +275,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
 
   const extracted = await primaryExtraction;
   const extractionSummary = inputSummary(input);
-  record("extraction", extracted, extractionSummary, extracted.success ? maskStageOutput("extraction", extracted.data.value, addresses) : null);
+  record("extraction", extracted, extractionSummary, extracted.success ? maskStageOutput("extraction", extracted.data.value, addresses, taking) : null);
   if (!extracted.success) { abort.abort(); return unread(extracted.error); }
 
   const verified = verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input);
@@ -291,7 +292,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const searched = mentions.length ? await searchMentions(deps, mentions, input, photoProductIds, sameModelIds(), photoIds()) : await noSearch();
   if (!searched.success) { abort.abort(); return unread(searched.error); }
   const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
-  if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
+  if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses, taking) : null);
   if (resolved && !resolved.success) { abort.abort(); return unread(resolved.error); }
   const resolutions = pickedResolutions(resolved?.success ? resolved.data.value : [], requests, pick);
   const chain: ChainResult = { requests, resolutions, absorbed };
@@ -299,7 +300,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
 
   const confirming: ConfirmingChain | null = confirmingExtraction ? {
     abort: () => abort.abort(),
-    result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, photo, confirmSignal, addresses, record, pick),
+    result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, photo, confirmSignal, addresses, taking, record, pick),
   } : null;
   return ok({ primary, confirming, records });
 }
@@ -314,10 +315,10 @@ function resolutionSummary(input: ReadingInput, searched: Searched): StageInputS
  * primary did not search, one more search and resolution. A mention the primary already resolved the same way reuses the primary resolution.
  */
 async function confirmChain(deps: RunReadingDependencies, stages: ReaderStages, input: ReadingInput, extraction: Promise<Result<StageResult<readonly ExtractedRequest[]>, StageError>>,
-  primary: ChainResult, primarySearch: Searched, photoProductIds: readonly ProductId[], photo: MessagePhoto | null, signal: AbortSignal, addresses: readonly AddressSpan[], record: Recorder, pick: ListPick | null): Promise<ChainResult | null> {
+  primary: ChainResult, primarySearch: Searched, photoProductIds: readonly ProductId[], photo: MessagePhoto | null, signal: AbortSignal, addresses: readonly AddressSpan[], taking: TakingMask, record: Recorder, pick: ListPick | null): Promise<ChainResult | null> {
   try {
     const extracted = await extraction;
-    if (extracted.success && extracted.data.call.reading === "confirming") record("extraction", extracted, inputSummary(input), maskStageOutput("extraction", extracted.data.value, addresses));
+    if (extracted.success && extracted.data.call.reading === "confirming") record("extraction", extracted, inputSummary(input), maskStageOutput("extraction", extracted.data.value, addresses, taking));
     else if (!extracted.success) { record("extraction", extracted, inputSummary(input), null); return null; }
     const { kept: unique, absorbed } = dedupeRequests(verifyQuotes(extracted.data.value as readonly ExtractedRequest[], input), input);
     const requests = retargetPick(unique, pick);
@@ -328,7 +329,7 @@ async function confirmChain(deps: RunReadingDependencies, stages: ReaderStages, 
     const searched = await searchMentions(deps, fresh, input, photoProductIds, sameModelChoices(photo).map(({ product }) => product.productId));
     if (!searched.success || signal.aborted) return null;
     const resolved = await stages.chooseProducts(searched.data.mentions, [...searched.data.products, ...primarySearch.products], "confirming", signal, hasPhotoResult(input));
-    record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
+    record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses, taking) : null);
     return resolved.success ? { requests, resolutions: pickedResolutions([...reused, ...resolved.data.value], requests, pick), absorbed } : null;
   } catch (cause) {
     log.warn({ event: "reader_confirming_chain_failed", err: cause }, "reader_confirming_chain_failed");

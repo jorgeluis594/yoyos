@@ -18,4 +18,9 @@ export type ChatSourceMessage = Readonly<{
   /** The times that anchor the context window and the trace's expiry. */
   sentAt: Date | null;
   receivedAt: Date;
+  /** The provider's id of the message, which a message Yoyos sent also carries. */
+  externalId: string | null;
+  /** The row of a list the buyer picked. */
+  chosenOption: string | null;
+  fromHistory: boolean;
 }>;

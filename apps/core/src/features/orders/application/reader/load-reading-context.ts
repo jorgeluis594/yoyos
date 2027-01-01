@@ -56,6 +56,8 @@ export type ReadingContextData = Readonly<{
   contextMessageIds: ReadonlyMap<ContextMessageRef, ChatMessageId>;
   /** The stored masks of the kept context messages. */
   masks: ReadonlyMap<ChatMessageId, string>;
+  /** Kept messages received during an order taking that have no stored mask: the data words they hold are unknown, so none of their text is stored. */
+  unread?: ReadonlySet<ChatMessageId>;
   /** The outcome of the latest incoming photo of the window, kept or cut from the input; a null outcome is a history photo nobody read. */
   photoOutcome: Readonly<{ ref: ContextMessageRef; messageId: ChatMessageId; outcome: StoredChatMessageOutcome | null; search: PhotoSearch | null }> | null;
   cut: BudgetCut;
@@ -143,7 +145,7 @@ function sentRepliesOf(reply: ReplyReadingContext | null, anchor: Date, budgets:
   const inWindow = (reply?.sentReplies ?? []).filter(({ at }) => at.getTime() >= since && at.getTime() < anchor.getTime());
   return new Map(inWindow.map(({ at, text }, index) => {
     const id = `sent-reply-${index}` as ChatMessageId;
-    return [id, { id, direction: "outgoing", type: "text", text, caption: null, sentAt: at, imageId: null, fromHistory: false }];
+    return [id, { id, direction: "outgoing", type: "text", text, caption: null, sentAt: at, receivedAt: at, imageId: null, fromHistory: false }];
   }));
 }
 
@@ -194,11 +196,14 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
   const current = { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" };
   const endedPendings = endedPendingsOf(life, pendings.pendings, productsById, life.alive.length + 1, new Date(anchor.getTime() - budgets.contextHours * 3_600_000));
   const fitted = fitReadingInput({ current, context, items: itemsOf(target, budgets.maxItems), pendings: pendingsOf(life.alive, productsById), ...(endedPendings.length ? { endedPendings } : {}), photoMemory, photo: null, ...(currency.data ? { currency: currency.data } : {}),
-    ...(reply ? { reply: { list: reply.lastList?.products.map(({ name }) => name) ?? null } } : {}) }, budgets.stageInputMaxChars);
+    ...(reply ? { reply: { list: reply.lastList?.products.map(({ name }) => name) ?? null } } : {}), ...(reply?.taking ? { taking: { asked: reply.taking.asked } } : {}) }, budgets.stageInputMaxChars);
   const idOf = new Map(context.map(({ ref }, index) => [ref, recent[index]!.id] as const));
   const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const).filter(([, id]) => !sent.has(id));
+  const handedOverAt = reply?.taking?.handedOverAt;
+  const receivedAt = new Map(recent.map(({ id, receivedAt: at }) => [id, at]));
+  const unread = handedOverAt ? new Set(kept.flatMap(([, id]) => (!masks.data.has(id) && receivedAt.get(id)! > handedOverAt ? [id] : []))) : null;
   const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data,
     search: searches.data.get(latestPhoto.id) ?? null } : null;
   return ok({ target, life, input: fitted.input, contextMessageIds: new Map(kept), masks: new Map(kept.flatMap(([, id]) => (masks.data.has(id) ? [[id, masks.data.get(id)!] as const] : []))),
-    photoOutcome, cut: fitted.cut, ...(reply ? { replyList: reply.lastList } : {}) });
+    ...(unread?.size ? { unread } : {}), photoOutcome, cut: fitted.cut, ...(reply ? { replyList: reply.lastList } : {}) });
 }

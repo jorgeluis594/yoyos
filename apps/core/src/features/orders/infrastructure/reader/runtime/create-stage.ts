@@ -2,7 +2,7 @@ import type { ReaderStage, Reading } from "@core/src/features/orders/domain/read
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import type { PromptRegistry, StageIO } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { createStageAdapter, type StageRunner } from "@core/src/features/orders/infrastructure/reader/runtime/stage-adapter";
-import { readStageConfig, type ReaderStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";
+import { readStageConfig, type PromptVersion, type ReaderStageConfig } from "@core/src/features/orders/infrastructure/reader/runtime/stage-config-env";
 import type { Provider, StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -10,6 +10,9 @@ type Env = Readonly<Record<string, string | undefined>>;
 export type ClientsByProvider = Readonly<Record<Provider, StructuredModel | null>>;
 
 const stages: readonly ReaderStage[] = ["intent", "extraction", "resolution"];
+
+/** The handover has no configuration of its own: it reads with the provider, model and timeout of the intent stage. */
+const handoverPromptVersion = "handover-v1" as PromptVersion;
 
 /** The runner of one stage and reading, or null when its provider has no client. The version was validated by `readStageConfig`. */
 export function createStage<S extends ReaderStage>(config: ReaderStageConfig & Readonly<{ stage: S }>, registry: PromptRegistry, clients: ClientsByProvider): StageRunner<StageIO[S]["input"], StageIO[S]["output"]> | null {
@@ -34,6 +37,11 @@ export function createReaderStages(env: Env, registry: PromptRegistry, clients: 
     const [primary, confirming] = built;
     runners[stage] = { primary: primary && (createStage(primary, registry, clients) as StageRunner<never, unknown> | null), confirming: confirming && (createStage(confirming, registry, clients) as StageRunner<never, unknown> | null) };
     confirms[stage] = confirming !== null;
+    if (stage === "intent" && primary) {
+      const handover = createStage({ ...primary, stage: "handover", promptVersion: handoverPromptVersion }, registry, clients);
+      runners.handover = { primary: handover as StageRunner<never, unknown> | null, confirming: null };
+      confirms.handover = false;
+    }
     if (!runners[stage].primary || (confirming && !runners[stage].confirming)) {
       return null;
     }
@@ -43,6 +51,7 @@ export function createReaderStages(env: Env, registry: PromptRegistry, clients: 
     readIntent: (input, reading, signal) => run("intent", reading)(input, signal),
     extractRequests: (input, intents, reading, signal) => run("extraction", reading)({ input, intents }, signal),
     chooseProducts: (mentions, candidates, reading, signal, photoResult) => run("resolution", reading)({ mentions, candidates, photoResult }, signal),
+    readHandover: (input, signal) => run("handover", "primary")(input, signal),
     confirms,
   };
 }

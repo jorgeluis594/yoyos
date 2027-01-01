@@ -34,6 +34,8 @@ export type IdentifyInput = Readonly<{
   recentMessages: readonly RecentText[];
   /** Also ask whether the photo is a payment screenshot; only for a message read with automatic replies on. */
   asksPayment?: true;
+  /** Ask it even when there is nothing to search against: no indexed product, or only QR codes of something else. */
+  paymentAlways?: true;
 }>;
 
 export type PaymentScreenshot = "yes" | "no" | "unsure";
@@ -48,9 +50,9 @@ type IdentificationAnswer =
   | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence; candidates: number; usage?: ChooserUsage; reading?: ScreenshotReading } & VisualDistances>
   // The screenshot pipeline's doubt: two to four products the final choice could not tell apart.
   | Readonly<{ kind: "between"; productIds: readonly [ProductId, ProductId, ...ProductId[]]; reading?: ScreenshotReading }>
-  | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>
+  | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage; paymentCall?: ModelCallSummary; reading?: ScreenshotReading | null } & Partial<VisualDistances>>
   // QR codes of another matter only, or a photo that does not show a product: no purchase intent.
-  | Readonly<{ kind: "not_product"; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>;
+  | Readonly<{ kind: "not_product"; usage?: ChooserUsage; paymentCall?: ModelCallSummary; reading?: ScreenshotReading | null } & Partial<VisualDistances>>;
 
 // Cosine distances only for logs: measure hits vs non-product images before choosing a threshold.
 export type VisualDistances = Readonly<{ topDistance: number; chosenDistance?: number; chosenPhotoPosition?: number }>;
@@ -134,7 +136,10 @@ export async function identifyProductsInImage(input: IdentifyInput, deps: Identi
   // Una imagen ilegible se omite: reintentar no cambia el resultado.
   if (!decoded.success) return decoded.error.code === "QR_READER_UNAVAILABLE" ? err({ code: decoded.error.code, message: decoded.error.message }) : notFound("unreadable_image");
   // Wallet QR codes, URLs: the visual search is not attempted.
-  if (showsOnlyOtherQrCodes(decoded.data)) return ok({ kind: "not_product", search: emptyPhotoSearch("not_product") });
+  if (showsOnlyOtherQrCodes(decoded.data)) {
+    const skipped = ok({ kind: "not_product" as const, search: emptyPhotoSearch("not_product") });
+    return input.paymentAlways && deps.visual ? askPayment(input, deps.visual, skipped, signal) : skipped;
+  }
   return deps.visual ? readScreenshot(input, deps.visual, signal) : notFound("visual_search_disabled");
 }
 
@@ -142,6 +147,19 @@ const sumUsage = (calls: readonly ModelCallSummary[]): ChooserUsage | undefined 
   const used = calls.flatMap(({ usage }) => usage ? [usage] : []);
   return used.length ? { inputTokens: used.reduce((sum, { inputTokens }) => sum + inputTokens, 0), outputTokens: used.reduce((sum, { outputTokens }) => sum + outputTokens, 0) } : undefined;
 };
+
+/** The payment question alone, for a photo that is not searched: `otherwise` unless the locator takes it for a payment. */
+async function askPayment(input: IdentifyInput, visual: VisualSearch, otherwise: Identified, signal?: AbortSignal): Promise<Identified> {
+  const recentMessages = input.recentMessages.slice(-visual.contextMessages).map(({ from, text }) => ({ from, text: text.slice(0, visual.contextChars) }));
+  const located = await visual.locateProduct({ image: input.image, caption: input.caption, vocabulary: input.vocabulary.entries, recentMessages, asksPayment: true }, signal);
+  if (!located.success && located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
+  const call = located.success ? located.data.call : located.error.call;
+  // The question is paid whatever it answers, so its call goes with the result for the trace to count it.
+  const asked = call ? { paymentCall: call } : {};
+  if (located.success && located.data.location.kind === "not_product" && located.data.notes.paymentScreenshot === "yes")
+    return ok({ kind: "not_product", search: emptyPhotoSearch("not_product"), paymentScreenshot: "yes", ...asked });
+  return otherwise.success && (otherwise.data.kind === "not_product" || otherwise.data.kind === "not_found") ? ok({ ...otherwise.data, ...asked }) : otherwise;
+}
 
 /** Locate the product, cut it out, gather candidates from the image, the tags and name, and the recent photos, then let the chooser decide. */
 async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal?: AbortSignal): Promise<Identified> {
@@ -173,7 +191,7 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   // Cheap check first: without indexed products, every model call would be wasted.
   const indexed = await visual.hasIndexedProducts(visual.model);
   if (!indexed.success) return indexed;
-  if (!indexed.data) return notFound("no_indexed_products");
+  if (!indexed.data) return input.paymentAlways ? askPayment(input, visual, notFound("no_indexed_products"), signal) : notFound("no_indexed_products");
   run.gated = true;
   const { calls } = run;
   const reading = (location: ProductLocation | null, candidates: readonly ScreenshotCandidate[] = [], choice: ScreenshotChoice | null = null): ScreenshotReading =>
@@ -198,7 +216,7 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
     ({ result, seen: parsePhotoDescription(notes.seen), askedValues, products, otherMatter: result === "not_product" && notes.otherMatter });
   if (location.kind === "not_product") {
     const { paymentScreenshot } = notes;
-    return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls), search: searched("not_product"), ...(notes.otherMatter && paymentScreenshot ? { paymentScreenshot } : {}) });
+    return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls), search: searched("not_product"), ...((notes.otherMatter || input.paymentAlways) && paymentScreenshot ? { paymentScreenshot } : {}) });
   }
   if (location.kind !== "located") return notFound("several_products", { reading: reading(location), ...usageOf(calls) }, searched("several"));
   const miss = (reason: IdentificationMissReason, extra: Parameters<typeof notFound>[1], products: readonly PhotoSearchProduct[] = []) => notFound(reason, extra, searched("not_found", products));

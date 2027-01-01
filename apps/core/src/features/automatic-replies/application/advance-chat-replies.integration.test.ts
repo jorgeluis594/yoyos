@@ -4,7 +4,8 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { advanceChatReplies as advanceHandler } from "@core/src/composition/event-handlers";
-import { automaticReplies, createChatReplies, replyReadingCapabilities, replySettings, republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
+import { replyReadingCapabilities } from "@core/src/composition/event-handlers";
+import { automaticReplies, createChatReplies, replySettings, republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
 import type { WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
@@ -180,6 +181,18 @@ test("nothing leaves in a pause, and one reply leaves when it ends", () => scena
   expect(await f.states()).toEqual([["sent", null]]);
   expect(await f.openTurns()).toEqual([]);
   expect(await f.notice(message)).toEqual({ kind: "none" });
+}));
+
+test("the echo of a reply that was reported as failed later is not taken as written by the seller", () => scenario(async (f) => {
+  await f.addsPolo();
+  await f.advance();
+  const [reply] = await f.stored();
+  await f.inTenant(() => prisma.buyerReply.updateMany({ data: { state: "not_sent", reason: "other", sentAt: null } }));
+  const echo = await f.message("outgoing", { text: reply!.text });
+  await f.inTenant(() => prisma.chatMessage.update({ where: { id: echo }, data: { externalId: reply!.externalMessageId! } }));
+  await f.addsCap();
+  await f.advance();
+  expect(f.sent).toHaveLength(2);
 }));
 
 test("two messages of a pause get one reply with both products", () => scenario(async (f) => {
@@ -414,7 +427,7 @@ test("in the production composition a buyer message leaves no turn, so no writer
   await f.inTenant(() => prisma.automaticReplySettings.deleteMany());
   const access = { companyId: f.companyId, userId: f.sellerId, permissions: ["settings.manage"] } as unknown as Parameters<typeof replySettings.change>[1];
   expect(await f.inTenant(() => replySettings.change({ kind: "mode", mode: "attends" }, access))).toMatchObject({ success: false, error: { code: "REPLY_CONNECTION_REQUIRED" } });
-  expect(await f.inTenant(() => replyReadingCapabilities.openReplyReading({ chatId: f.chatId, receivedAt: new Date() }))).toEqual({ success: true, data: null });
+  expect(await f.inTenant(() => replyReadingCapabilities().openReplyReading({ chatId: f.chatId, receivedAt: new Date(), chosenOption: null }))).toEqual({ success: true, data: null });
 }));
 
 test("the handler of buyer_reply_due takes the chat with the production composition", () => scenario(async (f) => {

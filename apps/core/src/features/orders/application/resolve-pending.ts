@@ -18,6 +18,7 @@ import type { ChatMemory } from "@core/src/features/orders/application/apply-cha
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import { alivePending, findChoiceMessage, lockPendings, type ChoiceMessage, type LockedPendings, type LockedPendingsDependencies, type PendingChoiceError } from "@core/src/features/orders/application/pending-choice";
 import { saveChatOrder, writeChatOrder, type WriteChatOrderDependencies, type WriteChatOrderError } from "@core/src/features/orders/application/write-chat-order";
+import type { AttachOrder } from "@core/src/features/orders/application/reply-capabilities";
 import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
 import { settleEditStock, type SettleEditStockDependencies } from "@core/src/features/orders/application/apply-items-edit";
 
@@ -45,6 +46,8 @@ export type ResolvedPending = Readonly<{
     discountsRemoved: Readonly<{ orderDiscount: boolean; lineCount: number }> | null;
     /** The order open before the choice only took additions. */
     additionsOnly: boolean;
+    /** The choice gave the order to a taking, so the chat is due. */
+    attached?: true;
   }>;
 }>;
 
@@ -68,6 +71,8 @@ export type ResolvePendingDependencies = LockedPendingsDependencies & WriteChatO
   findNextChangePosition: (orderId: OrderId, messageId: ChatMessageId) => Promise<Result<number, PersistenceError>>;
   saveResolutionChanges: (resolutionId: PendingResolutionId, changes: readonly OrderItemChange[]) => Promise<Result<null, PersistenceError>>;
   recordCaseResolution: (pendingId: ChatPendingId, productId: ProductId) => Promise<Result<null, PersistenceError>>;
+  /** Gives the order to the taking of the chat that has none. */
+  attachOrder: AttachOrder;
   newOrderId: () => OrderId;
   newPendingId: () => ChatPendingId;
   newChangeId: () => OrderItemChangeId;
@@ -164,6 +169,8 @@ async function add(choice: Choice, chosen: Extract<ResolvePendingInput["choice"]
   const customerId = seed.data.customerId;
   const saved = await saveChatOrder({ createdOrder: customerId ? createdOrder : null, link: customerId ? { chatId: message.chatId, customerId } : null, changedOrder, changes }, deps);
   if (!saved.success) return saved;
+  const attached = await deps.attachOrder(message.chatId, order.id);
+  if (!attached.success) return attached;
   const kept = await deps.saveChatPendings(message.chatId, { ...pendings, pendings: keepHeld(pendings.pendings, locked.life.held).pendings }, locked.memory);
   if (!kept.success) return kept;
   const removed = written.data.removed;
@@ -181,7 +188,7 @@ async function add(choice: Choice, chosen: Extract<ResolvePendingInput["choice"]
     if (!settled.success) return settled;
   }
   return ok({ resolutionId: input.resolutionId, written: { chatId: message.chatId, messageId: pending.sourceMessageId, subject: pending.subject.kind, orderId: order.id, createdOrder: createdOrder !== null,
-    discountsRemoved: discountsCount(removed), additionsOnly } });
+    discountsRemoved: discountsCount(removed), additionsOnly, ...(attached.data.attached ? { attached: true as const } : {}) } });
 }
 
 const isCommitted = (order: OrderAggregate | null): boolean => order !== null && acceptsOnlyAdditions(order);

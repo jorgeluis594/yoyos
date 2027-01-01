@@ -20,6 +20,9 @@ export type OrderSourceMessage = Readonly<{
   /** The reading context is anchored at `sentAt`, or at `receivedAt` when the message has none. */
   sentAt: Date | null;
   receivedAt: Date;
+  externalId: string | null;
+  chosenOption: string | null;
+  fromHistory: boolean;
 }>;
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -29,14 +32,14 @@ export async function findOrderSourceMessage(messageId: string): Promise<Result<
   try {
     const message = await prisma.chatMessage.findFirst({
       where: { id: messageId },
-      select: { id: true, companyId: true, chatId: true, direction: true, type: true, uploadedByUserId: true, imageId: true, text: true, caption: true, sentAt: true, receivedAt: true, chat: { select: { contactId: true } } },
+      select: { id: true, companyId: true, chatId: true, direction: true, type: true, uploadedByUserId: true, imageId: true, text: true, caption: true, sentAt: true, receivedAt: true, externalId: true, chosenOption: true, fromHistory: true, chat: { select: { contactId: true } } },
     });
     if (!message) return ok(null);
     return ok({
       id: message.id as ChatMessageId, companyId: message.companyId as CompanyId, chatId: message.chatId, contactId: message.chat.contactId,
       direction: message.direction === "incoming" ? "incoming" : "outgoing",
       uploadedByUserId: message.uploadedByUserId as UserId | null, type: message.type, imageId: message.imageId, text: message.text, caption: message.caption,
-      sentAt: message.sentAt, receivedAt: message.receivedAt,
+      sentAt: message.sentAt, receivedAt: message.receivedAt, externalId: message.externalId, chosenOption: message.chosenOption, fromHistory: message.fromHistory,
     });
   } catch (cause) {
     if (!(cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError

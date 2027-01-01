@@ -1,3 +1,9 @@
+import { createHash } from "node:crypto";
+import type { RegisteredTakenCapture, RegisterTakenCaptureError, RegisterTakenCaptureInput } from "@core/src/features/orders/application/register-taken-capture";
+import type { CaptureReading } from "@core/src/features/orders/domain/payment-capture";
+import type { ReportedCapture } from "@core/src/features/orders/domain/payment";
+import { paymentStandingOf } from "@core/src/features/orders/domain/payment-standing";
+import { takenDataOf, type ReadTakenData } from "@core/src/features/orders/domain/taken-words";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
@@ -61,7 +67,7 @@ import type { IdentifyProductsError } from "@core/src/features/products/applicat
 import type { VariantPricing } from "@shared/volume-prices";
 import type { SaveScreenshotCaseInput } from "@core/src/features/orders/application/save-screenshot-case";
 import { log } from "@core/src/shared/infrastructure/logger";
-import type { ReplyCapabilities, ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
+import type { ReplyCapabilities, ReplyReadingContext, TakingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { buildReplyReading, type ReadEvidence } from "@core/src/features/orders/application/build-reply-reading";
 import type { ReplyReading } from "@core/src/features/orders/domain/reply-facts";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
@@ -123,7 +129,8 @@ export type ApplyChatMessageOutcome =
     /** What a screenshot reading decided, for the case storage after commit; null for text and for photos with no screenshot reading. */ photoCase: PhotoCase | null;
     replyTurn: boolean; replyDue: boolean }>
   | Readonly<{ kind: "already_processed"; noticeDue: boolean; replyDue: boolean }>
-  | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>;
+  | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>
+  | Readonly<{ kind: "seller_message"; result: "returned" | "handed_over" | "not_handed_over"; replyDue: true; noticeDue: false }>;
 
 export type PermanentChatMessageErrorCode = Exclude<ChatMessageFailureCode, "RETRIES_EXHAUSTED">;
 export type RetryableChatMessageErrorCode = "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE" | "QR_READER_UNAVAILABLE" | "EMBEDDER_UNAVAILABLE"
@@ -242,6 +249,10 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
   /** After commit, best effort: a failure logs `reader_trace_save_failed` and never fails the job. */
   saveMessageTrace: (trace: MessageTrace, masks: readonly MaskedText[]) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   /** In the reader transaction, one set-based statement: the product that completed a screenshot doubt's pending, for the case that holds it. A message without such a pending sends no query. */
+  /** What the text of the photo says when it is a payment; null for any other photo and when it cannot be read. */
+  readCapture: (bytes: Uint8Array, signal: AbortSignal) => Promise<CaptureReading | null>;
+  /** Registers a capture as a reported payment; it joins the transaction of the caller. */
+  registerTakenCapture: (input: RegisterTakenCaptureInput, access: Readonly<{ companyId: CompanyId }>) => Promise<Result<RegisteredTakenCapture, RegisterTakenCaptureError>>;
   recordCaseResolution: (pendingId: ChatPendingId, productId: ProductId) => Promise<Result<null, PersistenceError>>;
   /** After commit, best effort: keeps the screenshot read as a case. A failure logs `screenshot_case_save_failed` and never fails the job. */
   savePhotoSearch: (messageId: ChatMessageId, search: PhotoSearch) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
@@ -252,7 +263,7 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
 }>;
 
 type Input = Readonly<{ companyId: CompanyId; messageId: ChatMessageId }>;
-type RunError = ActiveDiscountsError | PersistenceError | InvalidStoredData | ContactNotFound | SellerUnavailable | MessageAlreadyProcessed | OrderDomainError;
+type RunError = ActiveDiscountsError | PersistenceError | InvalidStoredData | ContactNotFound | SellerUnavailable | MessageAlreadyProcessed | OrderDomainError | RegisterTakenCaptureError;
 
 /** Placeholder of `NewChatOrderSeed.number` when `needsNewChatOrder` says no order is created. */
 const unusedNumber = 0 as OrderNumber;
@@ -289,6 +300,10 @@ type Plan = Readonly<{
   evidence?: ReadEvidence;
   /** Whether the photo may be a payment screenshot; only of a message read with automatic replies on. */
   payment?: ReplyReading["payment"];
+  /** The photo is a payment capture of the order being taken. */
+  capture?: PlannedCapture;
+  /** A photo looked at for a capture during a taking: who took it for a payment (null: nobody) and what reading its text took. */
+  captureLook?: Readonly<{ by: "text" | "ai" | null; ocrMs: number }>;
 }>;
 
 /** What the after-commit steps need of the reading. */
@@ -309,6 +324,8 @@ type TraceData = Readonly<{
 type Staged = Readonly<{ plan: Plan; data: TraceData; photoCase?: Readonly<{ reading: ScreenshotReading; identification: ImageIdentification }>; /** The unlocked checks already hold a text miss, so the catalog readiness decides their silence. */ hasTextMiss: boolean }>;
 type Applied = Readonly<{ applied: AppliedChatMessage; decided: DecidedChanges | null; commitAt: Date }>;
 
+type PlannedCapture = ReportedCapture;
+
 const emptyData = (startedAt: Date, answer: ReadingTrace["answer"] = "no_intent"): TraceData =>
   ({ intent: null, context: null, photo: null, started: null, records: [], confirmingRun: false, startedAt, answer, actionKinds: [] });
 
@@ -323,7 +340,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   if (!found.success) return err(toApplyError(found.error));
   const message = found.data;
   if (!message || message.companyId !== input.companyId) return err({ code: "MESSAGE_NOT_FOUND", message: "Message is not available" });
-  if (message.direction === "outgoing") return ok({ kind: "skipped", reason: "outgoing_message" });
+  if (message.direction === "outgoing") return applySellerMessage(message, deps, signal);
   // A photo that could not be brought has nothing to read, and the seller has to know.
   if (message.type === "image" && !message.imageId) return err({ code: "PHOTO_UNAVAILABLE", message: "The photo of the message is not available" });
   if (!message.imageId && !hasReadableText(message.text)) return ok({ kind: "skipped", reason: "empty_text" });
@@ -334,10 +351,13 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   const shadowEnd = new AbortController();
   const shadow = deps.shadowReader ? deps.shadowReader(message, AbortSignal.any([signal, AbortSignal.timeout(deps.limits.readingBudgetMs), shadowEnd.signal])) : null;
   try {
-    const reply = await openReply(message, deps);
     const state = await loadChatState(message.chatId, deps);
     if (!state.success) return err(toApplyError(state.error));
-    const staged = message.imageId ? await applyPhoto(message, message.imageId, state.data, deps, reading, startedAt, reply) : await applyText(message, state.data, deps, reading, startedAt, reply);
+    const reply = await openReply(message, state.data.target.kind === "open" ? state.data.target.order.id : null, deps);
+    // A row picked in a list of Yoyos says by itself what it means: no AI reads it.
+    const picked = Boolean(reply?.taking && message.chosenOption);
+    const staged: Result<Staged, RunFailure> = picked ? ok({ plan: reportPlan({ kind: "no_intent" }), data: emptyData(startedAt), hasTextMiss: false })
+      : message.imageId ? await applyPhoto(message, message.imageId, state.data, deps, reading, startedAt, reply) : await applyText(message, state.data, deps, reading, startedAt, reply);
     if (!staged.success) {
       if (staged.error.trace) await afterCommit(message, staged.error.trace, null, null, shadow, deps);
       return staged.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(staged.error));
@@ -350,7 +370,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
       if (!readiness.success) return err(toApplyError(readiness.error));
       if (readiness.data === "no_active_products" || readiness.data === "all_products_hidden") plan = withSilentTextMisses(plan);
     }
-    const turn = reply ? { said: staged.data.data.said ?? staged.data.data.intent } : null;
+    const turn = reply ? { said: staged.data.data.said ?? staged.data.data.intent, taking: reply.taking } : null;
     const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, deps));
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
     const { applied, decided, commitAt } = committed.data;
@@ -359,13 +379,14 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     if (applied.lateAnswer) log.info({ event: "chat_late_answer_ignored", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, ...applied.lateAnswer }, "chat_late_answer_ignored");
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
     if (turn) reportMissingFacts(message, turn.said, staged.data.data.records);
+    if (plan.captureLook) reportCaptureRead(message, plan, applied);
     const sameModelProducts = plan.photoSearch?.products.filter(({ role }) => role === "same_model").length ?? 0;
     for (const { checked } of decided?.decided ?? []) {
       if (checked.photoChoice) log.info({ event: "reader_photo_product_chosen", companyId: input.companyId, messageId: input.messageId, ...checked.photoChoice, sameModelProducts }, "reader_photo_product_chosen");
     }
     const photoCase = photoCaseOf(staged.data.photoCase, applied);
     if (photoCase) await keepScreenshotCase(message, photoCase, deps);
-    return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: !applied.replyTurn && chooseSellerNotice(applied.outcomes) !== null,
+    return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: !waitsForReply(applied) && chooseSellerNotice(applied.outcomes) !== null,
       replyTurn: applied.replyTurn, replyDue: applied.replyTurn,
       pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, closing: applied.closing, additionsOnly: applied.additionsOnly, trace, photoCase });
   } finally {
@@ -373,10 +394,32 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   }
 }
 
+/** What a photo of a taking turned out to be; of a capture only whether its amount and its operation number were read. */
+function reportCaptureRead(message: ChatSourceMessage, plan: Plan, applied: AppliedChatMessage) {
+  log.info({ event: "payment_capture_read", companyId: message.companyId, messageId: message.id, by: plan.captureLook!.by,
+    result: applied.outcomes.find(({ kind }) => captureOutcomes.has(kind))?.kind ?? "not_payment",
+    hasAmount: Boolean(plan.capture?.amount), hasOperationNumber: Boolean(plan.capture?.operationNumber), ocrMs: plan.captureLook!.ocrMs }, "payment_capture_read");
+}
+
+/** What the seller wrote: nothing to the order, but it may hand the chat to Yoyos or take it back. */
+async function applySellerMessage(message: ChatSourceMessage, deps: ApplyChatMessageDependencies, signal: AbortSignal): Promise<Result<ApplyChatMessageOutcome, ApplyChatMessageError>> {
+  const ignored = ok({ kind: "skipped" as const, reason: "outgoing_message" as const });
+  if (!deps.replies) return ignored;
+  const read = await deps.replies.onSellerMessage({ messageId: message.id, companyId: message.companyId, chatId: message.chatId, contactId: message.contactId,
+    externalId: message.externalId, text: message.text ?? message.caption, sentAt: message.sentAt ?? message.receivedAt, receivedAt: message.receivedAt,
+    fromHistory: message.fromHistory }, signal);
+  if (!read.success) return err(toApplyError(read.error));
+  return read.data.kind === "ignored" ? ignored : ok({ kind: "seller_message", result: read.data.kind, replyDue: true, noticeDue: false });
+}
+
+/** A turn holds the notice of its message until the reply is decided; a capture is told at once. */
+const captureOutcomes: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["payment_captured", "payment_repeated", "capture_without_order", "photo_unknown"]);
+const waitsForReply = ({ replyTurn, outcomes }: AppliedChatMessage) => replyTurn && !outcomes.some(({ kind }) => captureOutcomes.has(kind));
+
 /** A failed read of the reply context reads the message as with the setting off: it never stops or delays an order. */
-async function openReply(message: ChatSourceMessage, deps: ApplyChatMessageDependencies): Promise<ReplyReadingContext | null> {
+async function openReply(message: ChatSourceMessage, openOrderId: OrderId | null, deps: ApplyChatMessageDependencies): Promise<ReplyReadingContext | null> {
   if (!deps.replies) return null;
-  const opened = await deps.replies.openReplyReading({ chatId: message.chatId, receivedAt: message.receivedAt });
+  const opened = await deps.replies.openReplyReading({ chatId: message.chatId, receivedAt: message.receivedAt, chosenOption: message.chosenOption, openOrderId });
   if (opened.success) return opened.data;
   log.warn({ event: "reply_reading_unavailable", companyId: message.companyId, messageId: message.id, errorCode: opened.error.code }, "reply_reading_unavailable");
   return null;
@@ -571,7 +614,7 @@ function productsOf(identified: ImageIdentification): readonly IdentifiedProduct
 
 /** The tokens and dollars of the cascade's model calls; cost stays null when no call reported one. */
 function photoCost(identified: ImageIdentification): Pick<TracePhoto, "usage" | "costUsd"> {
-  const calls = "reading" in identified && identified.reading ? identified.reading.calls : [];
+  const calls = [...("reading" in identified && identified.reading ? identified.reading.calls : []), ...("paymentCall" in identified && identified.paymentCall ? [identified.paymentCall] : [])];
   if (calls.length === 0) return { usage: null, costUsd: null };
   const usage = calls.reduce((sum, { usage: call }) => ({ ...sum, inputTokens: sum.inputTokens + (call?.inputTokens ?? 0), outputTokens: sum.outputTokens + (call?.outputTokens ?? 0) }),
     { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 });
@@ -624,8 +667,25 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   ]);
   if (!context.success) return context;
   if (!image.success) return image;
+  // A capture can come until the order is fully paid.
+  const taking = reply?.taking && !isFullyPaid(state.target) ? reply.taking : null;
+  const ocrStarted = performance.now();
+  const captureRead = taking ? await deps.readCapture(image.data.bytes, signal) : null;
+  const ocrMs = Math.round(performance.now() - ocrStarted);
+  if (captureRead) {
+    // The text says it is a payment: no AI reads the photo, and its caption only goes through the intent stage.
+    const plan: Plan = { ...reportPlan({ kind: "no_intent" }, "photo"), capture: captureOf(image.data.bytes, captureRead), captureLook: { by: "text", ocrMs } };
+    const silent: Staged = { plan, data: emptyData(startedAt), hasTextMiss: false };
+    if (!readable) return ok(silent);
+    const started = await runReading(runDependenciesOf(deps), context.data, [], signal, { vocabulary, intentOnly: true });
+    // The capture does not depend on its caption: a caption that cannot be read is left unread, so the payment is never lost to it.
+    if (!started.success) return ok({ ...silent, data: { ...silent.data, context: context.data, records: started.error.records } });
+    const { intent } = started.data.primary;
+    return ok({ ...silent, data: { ...silent.data, intent, context: context.data, started: started.data, records: started.data.records } });
+  }
   const recentMessages = context.data.input.context.flatMap(({ direction, text }) => text ? [{ from: direction === "incoming" ? "buyer" as const : "seller" as const, text }] : []);
-  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages, ...(reply ? { asksPayment: true as const } : {}) }, signal);
+  const identified = await deps.identifyProductsInImage({ image: image.data, caption: readable ? caption : null, recentProductIds, vocabulary, recentMessages,
+    ...(reply ? { asksPayment: true as const } : {}), ...(taking ? { paymentAlways: true as const } : {}) }, signal);
   if (!identified.success) return identified;
   if (signal.aborted) return err({ code: "DEADLINE_EXCEEDED", message: "The attempt deadline passed" });
   const products = productsOf(identified.data);
@@ -649,7 +709,9 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
       return readable && deps.stages && !(await catalogRecognizesPhotos(deps)) ? readIntentAlone({ ...read, kind: "photo_product" }, missed, { kind: "not_identified", source: "photo", identification: null, silent: false }) : ok(missed);
     }
     if (products === "not_product") {
-      const silent: Staged = { plan: reportPlan({ kind: "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false };
+      // During a taking, a photo that is neither a product nor a payment may be the capture nobody could read.
+      const unknown = taking && identified.data.paymentScreenshot !== "yes";
+      const silent: Staged = { plan: reportPlan({ kind: unknown ? "photo_unknown" : "no_intent" }, "photo"), data: { ...emptyData(startedAt), photo }, hasTextMiss: false };
       if (!caption || !deps.stages) return ok(silent);
       if (readable) return readIntentAlone({ ...read, kind: "photo_not_product" }, silent, { kind: "image_with_request" });
     }
@@ -661,7 +723,17 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   const result = await staged();
   if (!result.success) return result;
   const { paymentScreenshot } = identified.data;
-  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search, ...(paymentScreenshot ? { payment: paymentScreenshot } : {}) }, ...(photoCase ? { photoCase } : {}) });
+  const capture = taking && paymentScreenshot === "yes" ? captureOf(image.data.bytes, { amount: null, operationNumber: null, paidAt: null }) : null;
+  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search, ...(paymentScreenshot ? { payment: paymentScreenshot } : {}), ...(capture ? { capture } : {}), ...(taking ? { captureLook: { by: capture ? "ai" as const : null, ocrMs } } : {}) }, ...(photoCase ? { photoCase } : {}) });
+}
+
+const captureOf = (bytes: Uint8Array, reading: CaptureReading): PlannedCapture =>
+  ({ contentHash: createHash("sha256").update(bytes).digest("hex"), ...reading });
+
+function isFullyPaid(target: ChatOrderTarget): boolean {
+  if (target.kind !== "open") return false;
+  const standing = paymentStandingOf(target.order);
+  return standing.success && standing.data.kind === "confirmed" && standing.data.balance.amount === 0;
 }
 
 /** A photo of a product the shop does not show still has an answer when the values it contradicts are those of exactly one certain same model. */
@@ -852,7 +924,7 @@ async function findLateAnswer(message: ChatSourceMessage, target: ChatOrderTarge
 const lateActions = (answer: Exclude<LateAnswer, { kind: "none" }>): Decision =>
   ({ actions: [{ kind: "report", outcome: { kind: answer.kind === "value_only" && !answer.satisfied ? "variant_only" : "no_intent" } }], decided: null });
 
-async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Set when the message leaves a turn. */ turn: Readonly<{ said: IntentReading | null }> | null,
+async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Set when the message leaves a turn. */ turn: Turn | null,
   deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
   const locked = await deps.lockContact(message.contactId);
   if (!locked.success) return locked;
@@ -948,12 +1020,23 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   if (decided && decided.questions.length > 0) outcomes.push({ kind: "questions", questions: decided.questions });
   const [first, ...rest] = outcomes;
   if (!first) return err({ code: "INVALID_ORDER", message: "A message needs at least one outcome" });
-  const finalOutcomes: ChatMessageOutcomes = [first, ...rest];
+  let finalOutcomes: ChatMessageOutcomes = [first, ...rest];
   // With a turn the link cycle closes when the notice is decided, not here.
   const linkNotice = !turn && closesLinkCycle(chooseSellerNotice(finalOutcomes));
   const saved = await saveChatOrder({ createdOrder: customer?.success ? createdOrder : null, changedOrder, changes,
     link: customer?.success ? { chatId: message.chatId, customerId: customer.data.customerId } : null }, deps);
   if (!saved.success) return saved;
+  // Also for a stopped taking, which reads nothing of the message: whenever the message leaves an order.
+  if (openOrderId && deps.replies) {
+    const attached = await deps.replies.attachOrder(message.chatId, openOrderId);
+    if (!attached.success) return attached;
+    if (createdOrder && attached.data.captureWithoutOrder) finalOutcomes = [...finalOutcomes, { kind: "order_after_capture", orderId: openOrderId }];
+  }
+  if (plan.capture && turn?.taking) {
+    const captured = await recordCapture(message, plan.capture, turn.taking, { openOrder, pendings: recognizedAfter }, deps);
+    if (!captured.success) return captured;
+    finalOutcomes = replacingNoIntent(finalOutcomes, captured.data);
+  }
   // Marked before the pendings are saved, which deletes the unresolved rows that are no longer in the set.
   if (applied.answered) {
     const marked = await deps.markUnrecognizedAnswered(message.chatId, applied.answered, message.id);
@@ -986,7 +1069,8 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
     const resolved = await deps.recordCaseResolution(pendingId, productId);
     if (!resolved.success) return resolved;
   }
-  const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now, ...(turn ? { noticeDecision: { kind: "undecided" as const } } : {}) });
+  const undecided = turn !== null && !finalOutcomes.some(({ kind }) => captureOutcomes.has(kind));
+  const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now, ...(undecided ? { noticeDecision: { kind: "undecided" as const } } : {}) });
   if (!recordedOutcome.success) return recordedOutcome;
   if (turn && deps.replies) {
     const built = await buildReplyReading<RunError>({ said: turn.said, photoAlone: Boolean(message.imageId) && !hasReadableText(message.caption), payment: plan.payment ?? null,
@@ -994,7 +1078,10 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
       decided: late.data.kind === "none" ? decided?.decided ?? [] : [], outcomes: finalOutcomes, lines: openOrder?.items ?? [],
       productIds: applied.target.kind === "open" ? applied.target.productIds : new Map(), pendings: aliveRecognized, pendingsAfter: recognizedAfter }, deps);
     if (!built.success) return built;
-    const recordedTurn = await deps.replies.recordTurn({ messageId: message.id, chatId: message.chatId, reading: built.data });
+    const recordedTurn = turn.taking
+      ? await deps.replies.recordTaking({ takingId: turn.taking.id, messageId: message.id, chatId: message.chatId, ...takenBy(message, turn), reading: built.data,
+        due: openOrderId === null && pendingsAfter.pendings.length === 0 ? "keep" : "now" })
+      : await deps.replies.recordTurn({ messageId: message.id, chatId: message.chatId, reading: built.data });
     if (!recordedTurn.success) return recordedTurn;
   }
   // After the outcome: its key already turned a second run of this message into `MESSAGE_ALREADY_PROCESSED`.
@@ -1006,6 +1093,39 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved, unrecognizedId: applied.unrecognizedId, replyTurn: turn !== null, closing: closing.data, additionsOnly: committedOrder !== null,
     lateAnswer: late.data.kind === "none" ? null : { resolutionId: late.data.resolutionId, kind: late.data.kind, noticed: late.data.kind === "value_only" && !late.data.satisfied } },
     decided, commitAt: deps.clock() });
+}
+
+type Turn = Readonly<{ said: IntentReading | null; taking: TakingContext | null }>;
+
+/** What the message gave for the order: the words the buyer wrote in it and the row picked in a list. */
+function takenBy(message: ChatSourceMessage, { said, taking }: Turn): Readonly<{ data: ReadTakenData | null; chosen: TakingContext["chosen"] }> {
+  const words = said?.taking;
+  const text = message.text ?? message.caption;
+  return { data: words && words !== "unavailable" && text ? takenDataOf(words, [text]) : null, chosen: taking?.chosen ?? null };
+}
+
+/** The outcome of a capture takes the place of «nothing asked», which the reading of a capture answers. */
+function replacingNoIntent(outcomes: ChatMessageOutcomes, capture: ChatMessageOutcome): ChatMessageOutcomes {
+  return [capture, ...outcomes.filter(({ kind }) => kind !== "no_intent")];
+}
+
+/** Registers the capture in the order of the taking, with that order locked; without one, keeps that it arrived. */
+async function recordCapture(message: ChatSourceMessage, capture: PlannedCapture, taking: TakingContext,
+  state: Readonly<{ openOrder: OrderAggregate | null; pendings: readonly StoredChatPending[] }>, deps: ApplyChatMessageDependencies): Promise<Result<ChatMessageOutcome, RunError>> {
+  const orderId = taking.orderId ?? state.openOrder?.id ?? null;
+  const without = async (cancelled: OrderId | null): Promise<Result<ChatMessageOutcome, RunError>> => {
+    if (cancelled === null) {
+      const marked = await deps.replies!.markCaptureWithoutOrder(taking.id, deps.clock());
+      if (!marked.success) return marked;
+    }
+    return ok({ kind: "capture_without_order", orderId: cancelled });
+  };
+  if (orderId === null) return without(null);
+  const registered = await deps.registerTakenCapture({ orderId, messageId: message.id, receiptImageId: message.imageId!, capture }, { companyId: message.companyId });
+  if (!registered.success) return registered.error.code === "ORDER_CANCELLED" ? without(orderId) : registered;
+  if (registered.data.kind === "repeated") return ok({ kind: "payment_repeated", orderId });
+  const leftOut = [...new Set(state.pendings.flatMap(({ subject }) => (subject.kind === "variant" ? [subject.productId] : [])))];
+  return ok({ kind: "payment_captured", orderId, leftOut, withoutDelivery: !registered.data.order.delivery });
 }
 
 function variantsTouch(action: ResolvedChatAction, variantId: OrderItem["variantId"]): boolean {

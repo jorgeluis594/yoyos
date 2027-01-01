@@ -33,7 +33,7 @@ export type ChangeVariantResolution =
   | Readonly<{ kind: "missing" | "not_available"; productId: ProductId }>;
 
 export type ReportOutcome =
-  | Readonly<{ kind: "no_intent" | "not_sales" | "variant_only" | "unnamed_add" | "image_with_request" }>
+  | Readonly<{ kind: "no_intent" | "not_sales" | "variant_only" | "unnamed_add" | "image_with_request" | "photo_unknown" }>
   | Extract<ChatMessageOutcome, { kind: "not_identified" | "not_clear" | "unclear_item" | "reader_doubt" | "request_not_allowed" | "invalid_action" | "product_not_available" | "variant_for_several_pendings" | "payment_requested" }>
   | Readonly<{ kind: "variant_missing"; productId: ProductId; identification: ProductIdentification | null }>
   | Extract<ChatMessageOutcome, { kind: "variant_not_available" }>;

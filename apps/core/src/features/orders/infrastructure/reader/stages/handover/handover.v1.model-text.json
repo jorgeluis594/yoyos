@@ -1,0 +1,121 @@
+{
+  "instructions": "You read a message a seller of a shop wrote to a buyer in a chat. The shop has an assistant that can take over the chat to collect the order's data and the payment.\n- handsOver is yes only when the seller passes the chat to the assistant now: announces that the assistant goes on, or asks the buyer to give it their data or payment.\n- Naming or asking about the assistant without passing the chat, such as whether it already attended the buyer, is no.\n- Use unsure when you cannot tell.\nAlso give the data of the order the buyer wrote in the recent messages about this purchase.\n- Copy each value exactly as the buyer wrote it. Never complete, correct or guess. Take it only from lines marked buyer: lines of the store only help to understand.\n- Use null for everything the buyer did not write.",
+  "schemaName": "handover_answer",
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "handsOver": {
+        "type": "string",
+        "enum": [
+          "yes",
+          "no",
+          "unsure"
+        ],
+        "description": "Whether the seller passes the chat to the assistant now, so that it takes the buyer's data and payment."
+      },
+      "buyerName": {
+        "description": "The buyer's own name, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "recipientName": {
+        "description": "The name of another person who will receive or pick up the order, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "recipientPhone": {
+        "description": "The phone of that other person, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "phone": {
+        "description": "The buyer's own phone, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "document": {
+        "description": "The identity document number of who receives or picks up, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "address": {
+        "description": "The street address for a delivery, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "district": {
+        "description": "The district, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "province": {
+        "description": "The province or city, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "agency": {
+        "description": "The agency of a courier where the buyer wants to pick up, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "method": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "home",
+              "agency",
+              "store"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "How the buyer wants to receive: home delivery, a courier agency or the shop itself. Null when not said."
+      },
+      "methodWords": {
+        "description": "The words that say how the buyer wants to receive, copied exactly from the buyer's words. Null when the buyer did not write it.",
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "handsOver",
+      "buyerName",
+      "recipientName",
+      "recipientPhone",
+      "phone",
+      "document",
+      "address",
+      "district",
+      "province",
+      "agency",
+      "method",
+      "methodWords"
+    ]
+  },
+  "reasoningEffort": "none",
+  "maxOutputTokens": 1500
+}

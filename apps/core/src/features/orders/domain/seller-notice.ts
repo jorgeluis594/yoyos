@@ -15,6 +15,8 @@ export const sellerNoticeKinds = [
   "not_applied", "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "payment_request", "order_changed_after_link",
   // Only of a message with a turn of the automatic replies.
   "reply_not_sent", "lower_price", "payment_reported", "needs_answer", "short_stock", "without_stock",
+  // Only while Yoyos takes the order of a chat.
+  "capture_to_review", "capture_without_order", "photo_unknown", "order_after_capture",
 ] as const;
 export type SellerNoticeKind = (typeof sellerNoticeKinds)[number];
 
@@ -49,7 +51,15 @@ type NoticeOfKind =
   | Readonly<{ kind: "order_changed_after_link"; orderId: OrderId; afterCommitment?: true }>
   | Readonly<{ kind: "only_item_kept" | "ready"; orderId: OrderId }>
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }> & NoticeSuffixes
-  | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>;
+  | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>
+  | TakingNotice;
+
+/** A capture that left a product out or came before the delivery is one notice; `capture_without_order` with an order is of a cancelled one. */
+type TakingNotice =
+  | Readonly<{ kind: "capture_to_review"; orderId: OrderId; productIds: readonly ProductId[]; withoutDelivery: boolean }>
+  | Readonly<{ kind: "capture_without_order"; orderId: OrderId | null }>
+  | Readonly<{ kind: "photo_unknown" }>
+  | Readonly<{ kind: "order_after_capture"; orderId: OrderId }>;
 
 /** Who gets a notice: the session that registered the message, or everyone who attends chats when the provider brought it. */
 export type NoticeRecipients = Readonly<{ kind: "session"; sessionId: string }> | Readonly<{ kind: "attending" }>;
@@ -110,11 +120,25 @@ function withSuffixes<N extends SellerNotice>(notice: N, outcomes: ChatMessageOu
   return { ...notice, ...change, ...(question ? { question } : {}) };
 }
 
+/** A capture, a photo nobody knows and the order that follows a capture are about money: they go before anything else the message asked. */
+function takingNoticeOf(outcomes: ChatMessageOutcomes): TakingNotice | null {
+  for (const outcome of outcomes) {
+    if (outcome.kind === "payment_captured") return outcome.leftOut.length > 0 || outcome.withoutDelivery
+      ? { kind: "capture_to_review", orderId: outcome.orderId, productIds: outcome.leftOut, withoutDelivery: outcome.withoutDelivery } : null;
+    if (outcome.kind === "capture_without_order") return { kind: outcome.kind, orderId: outcome.orderId };
+    if (outcome.kind === "photo_unknown") return { kind: outcome.kind };
+    if (outcome.kind === "order_after_capture") return { kind: outcome.kind, orderId: outcome.orderId };
+  }
+  return null;
+}
+
 /**
  * Chooses the single notice of a message, or null when the seller needs none. Precedence: problems (including «listo» with pendings and a
  * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `not_sales`, `pending_*` and silent misses never notify.
  */
 export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice | null {
+  const taking = takingNoticeOf(outcomes);
+  if (taking) return taking;
   // A message that repeats the same refusal (an instruction and the action it asks for) is one problem.
   const repeated = (outcome: ChatMessageOutcome, index: number) => outcome.kind === "request_not_allowed"
     && outcomes.findIndex((other) => other.kind === "request_not_allowed" && other.orderId === outcome.orderId) !== index;
@@ -157,7 +181,7 @@ export function noticeOfDecision(outcomes: ChatMessageOutcomes, decision: Notice
 export const closesLinkCycle = (notice: SellerNotice | null): boolean =>
   notice !== null && (notice.kind === "order_changed_after_link" || notice.alsoChangedOrderId !== undefined || ("changedAfterLink" in notice && notice.changedAfterLink === true));
 
-const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["changed_after_link", "only_item_kept", "ready", "new_order_after_closed"]);
+const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["changed_after_link", "only_item_kept", "ready", "new_order_after_closed", "payment_captured", "order_after_capture"]);
 
 /** The order an order notice of these outcomes opens, whatever else they hold; null when they can give none. */
 export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTarget | null {
@@ -168,7 +192,8 @@ export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTa
 
 /** Order notices open the order; every other notice opens the chat on the message. */
 export function sellerNoticeTarget(notice: SellerNotice): SellerNoticeTarget {
-  return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order" ? { kind: "order", orderId: notice.orderId } : { kind: "message" };
+  return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order"
+    || notice.kind === "capture_to_review" || notice.kind === "order_after_capture" ? { kind: "order", orderId: notice.orderId } : { kind: "message" };
 }
 
 /** A notice is due while the outcomes call for one and nobody claimed it yet. */

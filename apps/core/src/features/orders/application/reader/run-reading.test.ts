@@ -30,7 +30,8 @@ function fakes(over: { intent?: IntentReading; confirms?: boolean; extraction?: 
     readIntent: async (_input, reading) => { log.calls.push(`intent:${reading}`); return ok({ value: intents, call: call("intent", reading) }); },
     extractRequests: async (_input, _intents, reading, signal) => { log.calls.push(`extraction:${reading}`); log.signals.push(signal); return ok({ value: over.extraction ?? [request("R1", "change_quantity")], call: call("extraction", reading) }); },
     chooseProducts: async (_mentions, _candidates, reading) => { log.calls.push(`resolution:${reading}`); return ok({ value: [chosen("R1")], call: call("resolution", reading) }); },
-    confirms: { intent: false, extraction: over.confirms ?? true, resolution: false },
+    readHandover: async () => { throw new Error("Unexpected handover"); },
+    confirms: { intent: false, extraction: over.confirms ?? true, resolution: false, handover: false },
   };
   const deps: RunReadingDependencies = { stages, candidatesPerMention: 5, withAbort,
     findMentionCandidates: async (mentions) => { log.searches += 1; return ok({ mentions: mentions.map(() => ({ productIds: [productId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 5, timedOut: false }); },

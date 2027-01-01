@@ -1467,3 +1467,16 @@ export async function readShiftSales(shiftId: RegisterShiftId, companyId: Compan
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the shift's sales" });
   }
 }
+
+/** When the first message that built the order was sent; null when no message did. */
+export async function findOrderFirstMessageAt(orderId: OrderId) {
+  try {
+    const row = await prisma.orderMessage.findFirst({ where: { companyId: getCompanyId(), orderId }, orderBy: { message: { sentAt: "asc" } },
+      select: { message: { select: { sentAt: true, receivedAt: true } } } });
+    return ok(row ? row.message.sentAt ?? row.message.receivedAt : null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_order_first_message", companyId: getCompanyId(), orderId, err: cause }, "unable_to_find_order_first_message");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to find the messages of the order" });
+  }
+}

@@ -26,7 +26,7 @@ function dependencies(over: Partial<AdvanceChatRepliesDependencies>) {
     saveReply: async () => ok(true), rewriteReply: async () => ok(true), findSavedReplyMark: async () => ok(null),
     findOpenTurnRefs: async () => ok([]), findLastBuyerLanguage: async () => ok(null), markSendStarted: spies.markSendStarted, settleReply: spies.settleReply, moveTurns: spies.moveTurns, findUnclaimedNotices: async () => ok([]),
     findSettings: async () => ok({ mode: "attends" as const, keyword: null, switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }), findFeatureSwitchedOnAt: async () => ok(minutesAgo(1000)),
-    findSentReplies: async () => ok([]), findLastSellerMessageTime: async () => ok(null), findLastBuyerMessage: async () => ok({ at: minutesAgo(1), sentAt: minutesAgo(1) }),
+    findSentReplies: async () => ok([]), findOwnExternalIds: async () => ok([]), findLastSellerMessageTime: async () => ok(null), findLastBuyerMessage: async () => ok({ at: minutesAgo(1), sentAt: minutesAgo(1) }),
     findRecentChat: async () => ok([]),
     readReplyState: async () => ok({ outcomes: new Map([["message" as never, [{ kind: "no_intent" }] as never]]), order: null, pendings: [], unrecognized: 0, products: new Map(), variants: new Map(),
       link: null, countryLanguage: "es" }),
@@ -41,7 +41,7 @@ test("the pause counts from the seller's last message and ignores Yoyos' own and
   const sent: SentReply = { at: minutesAgo(20), text: "Listo", purpose: null, content, externalMessageId: "wa-yoyos" };
   // The history is left out by the read of the last seller message; Yoyos' own are left out by their ids.
   const findLastSellerMessageTime = vi.fn(async () => ok(minutesAgo(10)));
-  const { deps, moveTurns, send } = dependencies({ findChatTurns: async () => ok([turn("open", minutesAgo(5))]), findSentReplies: async () => ok([sent]), findLastSellerMessageTime });
+  const { deps, moveTurns, send } = dependencies({ findChatTurns: async () => ok([turn("open", minutesAgo(5))]), findSentReplies: async () => ok([sent]), findOwnExternalIds: async () => ok(["wa-yoyos"]), findLastSellerMessageTime });
   expect(await advanceChatReplies(input, deps, context)).toEqual(ok(null));
   expect(findLastSellerMessageTime).toHaveBeenCalledWith(input.chatId, ["wa-yoyos"]);
   expect(moveTurns).toHaveBeenCalledWith(["message"], { state: "waiting", dueAt: new Date(minutesAgo(10).getTime() + 30 * 60_000) });
