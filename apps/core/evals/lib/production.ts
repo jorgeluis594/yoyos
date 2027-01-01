@@ -1,4 +1,5 @@
 import { lockInvoiceRequestOrders, saveInvoiceRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
 import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
 import { emptyPhotoSearch, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
@@ -208,6 +209,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     findAutomaticIssueSince: async () => ok(automaticIssue ? clock() : null),
     saveInvoiceRequest,
     lockInvoiceRequestOrders,
+    mentionsInvoice,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
@@ -480,13 +482,13 @@ async function photoIdentification(photo: NonNullable<MessageInput["photo"]>, wi
 
 const maxAttempts = 3;
 
+/** Applies the message `messageId` as the queue would: retryable failures are retried, each attempt repeating every paid stage. */
 async function chatInvoiceRequested(chatId: string, company: EvalCompany): Promise<boolean> {
   const order = await inTenant(company, () => prisma.order.findFirst({ where: { chatId }, select: { invoiceRequestedAt: true }, orderBy: { number: "desc" } }));
   const chat = await inTenant(company, () => prisma.chat.findFirst({ where: { id: chatId }, select: { invoiceRequestedAt: true } }));
   return Boolean(order?.invoiceRequestedAt ?? chat?.invoiceRequestedAt);
 }
 
-/** Applies the message `messageId` as the queue would: retryable failures are retried, each attempt repeating every paid stage. */
 async function applyStored(messageId: ChatMessageId, chatId: string, identify: ApplyChatMessageDependencies["identifyProductsInImage"], wiring: Wiring,
   company: EvalCompany, clock: () => Date, automaticIssue = false): Promise<AppliedMessage> {
   let attempts = 0;

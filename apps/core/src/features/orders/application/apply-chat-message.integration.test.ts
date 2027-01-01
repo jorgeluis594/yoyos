@@ -44,6 +44,7 @@ import { applicationEventBus } from "@core/src/composition/event-bus";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
 import { lockInvoiceRequestOrders, saveInvoiceRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
 import { createIssueDueDocumentHandler } from "@core/src/features/invoicing/due-document-composition";
 import { seedConnectedProfile, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
@@ -197,6 +198,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findAutomaticIssueSince: orders.automaticIssue.findSince,
     saveInvoiceRequest,
     lockInvoiceRequestOrders,
+    mentionsInvoice,
     ...over,
   };
 }
@@ -3221,4 +3223,16 @@ test("a request for a factura waits for the issue that holds the order, without 
     publish.mockRestore();
     await inTenant(f, () => prisma.orderDocumentRequest.deleteMany());
   }
+}));
+
+test("a factura asked in the caption of a doubtful photo stays with the order", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await switchIssuingOn(f);
+  const photoId = await message(f, { codes: [] });
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: photoId }, data: { caption: "quiero este, con factura a mi empresa" } }));
+
+  const done = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], search: emptyPhotoSearch("between") }) });
+
+  expect(done.success).toBe(true);
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
 }));

@@ -177,6 +177,8 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
   saveInvoiceRequest: (chatId: ChatId, alsoOrderId: OrderId | null, at: Date) => Promise<Result<null, PersistenceError>>;
   /** Locks the orders that would take the request, before any other order or the company row is locked. */
   lockInvoiceRequestOrders: (chatId: ChatId) => Promise<Result<null, PersistenceError>>;
+  /** Whether a text that no stage read asks for a business document. */
+  mentionsInvoice: (text: string) => boolean;
   /** What the buyer's words about having their order need; see `applyReception`. */
   reception: ReceptionDependencies;
   /** The company's order closing rule: read once for the reading, and again inside the transaction after the contact lock. */
@@ -372,7 +374,9 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     const reception = staged.data.data.started?.reception ?? null;
     // Any doubt counts as asked: a personal document issued in place of a business one cannot be undone.
     const requested = staged.data.data.started?.invoiceRequested;
-    const invoiceAsked = requested !== undefined && requested !== "no";
+    // A text the intent did not answer about is still looked at for the words.
+    const invoiceAsked = requested !== undefined ? requested !== "no"
+      : state.data.asksInvoice && deps.mentionsInvoice((message.imageId ? message.caption : message.text) ?? "");
     const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, { reception, invoiceAsked }, deps));
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
     const { applied, decided, commitAt, reception: received } = committed.data;
