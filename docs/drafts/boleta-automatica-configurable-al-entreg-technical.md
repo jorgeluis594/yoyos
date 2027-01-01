@@ -195,7 +195,7 @@ As M6 describes them, with the same names and files.
 | `reception` | `received`, `received_with_problem`, `unsure`, `none` |
 
 - Only `received` starts `confirmReception`, a separate stage with its own instructions and the same last messages. A result other than `received`, or a failure of that stage after its attempt, is `unsure`.
-- An invalid block is `unsure` and never fails the reading of the order. It applies also to the caption of a photo.
+- An invalid block is `unsure` and never fails the reading of the order. It applies also to the caption of a photo. Limit: the caption of a photo that matches no product, several products or several candidates is not read for a reception; nothing is marked and that photo already notifies the seller.
 - The block does not change what the rest of the stage answers, so «ya me llegó, y quiero una gorra» keeps its request.
 
 **Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days (`CHAT_RECEPTION_RECENT_DAYS`), in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
