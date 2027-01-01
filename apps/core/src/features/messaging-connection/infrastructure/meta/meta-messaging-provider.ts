@@ -1,7 +1,9 @@
 import { imageUploadLimits } from "@shared/contracts/images";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { MessagingMedia, MessagingProvider, MessagingProviderError, MessagingSync } from "@core/src/features/messaging-connection/application/messaging-provider";
+import type { MessagingDelivery, MessagingMedia, MessagingProvider, MessagingProviderError, MessagingSync } from "@core/src/features/messaging-connection/application/messaging-provider";
+import { bodyOf, postedMessageOf } from "@core/src/features/messaging-connection/infrastructure/meta/send-message";
+import { timeZoneOf } from "@core/src/features/messaging-connection/infrastructure/meta/time-zones";
 import type { MetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
 import { failureOf, grantedAccessOf, invalidAnswer, isAlreadyRequested, mediaOf, numberPageOf, providerNumberOf, subscriptionOf, syncRequestedOf } from "@core/src/features/messaging-connection/infrastructure/meta/meta-mapping";
 
@@ -11,7 +13,7 @@ const maxPages = 10;
 type ApiConfig = Pick<MetaEnv, "apiUrl" | "apiVersion" | "timeoutMs">;
 export type MetaConfig = ApiConfig & Readonly<{ appId: string; appSecret: string }>;
 
-type Call = Readonly<{ method: "GET" | "POST"; path: string; query?: Record<string, string>; body?: Record<string, string>; accessToken?: string; signal: AbortSignal }>;
+type Call = Readonly<{ method: "GET" | "POST"; path: string; query?: Record<string, string>; body?: Readonly<Record<string, unknown>>; accessToken?: string; signal: AbortSignal }>;
 
 const bearer = (accessToken: string | undefined): Record<string, string> => accessToken === undefined ? {} : { authorization: `Bearer ${accessToken}` };
 const unavailable = () => err({ code: "PROVIDER_UNAVAILABLE", message: "The provider is not available." } as const);
@@ -21,7 +23,7 @@ const tooLarge = () => err({ code: "IMAGE_TOO_LARGE", message: "The photo is ove
 /** One request to the Graph API. `status` is that of a refusal, or `null` when there was no answer. */
 function graphCaller(config: ApiConfig) {
   return async function call({ method, path, query, body, accessToken, signal }: Call):
-  Promise<Result<unknown, MessagingProviderError & Readonly<{ status: number | null }>>> {
+  Promise<Result<unknown, MessagingProviderError & Readonly<{ status: number | null; answer?: unknown }>>> {
     const url = new URL(`${config.apiUrl}/${config.apiVersion}/${path}`);
     for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value);
     try {
@@ -30,7 +32,7 @@ function graphCaller(config: ApiConfig) {
       const text = await response.text();
       let answer: unknown = null;
       try { answer = JSON.parse(text); } catch { answer = null; }
-      return response.ok ? ok(answer) : err({ ...failureOf(response.status, answer), status: response.status });
+      return response.ok ? ok(answer) : err({ ...failureOf(response.status, answer), status: response.status, answer });
     } catch {
       return err({ code: "PROVIDER_UNAVAILABLE", message: "The provider is not available.", status: null });
     }
@@ -96,7 +98,7 @@ export function createMetaMessagingProvider(config: MetaConfig, now: () => Date 
 }
 
 /** What needs only a business's access, so the worker runs it without the app's credentials. */
-export function createMetaAccessOperations(config: ApiConfig): MessagingSync & MessagingMedia {
+export function createMetaAccessOperations(config: ApiConfig): MessagingSync & MessagingMedia & MessagingDelivery {
   const call = graphCaller(config);
 
   async function requestSync(externalNumberId: string, accessToken: string, syncType: "smb_app_state_sync" | "history") {
@@ -123,6 +125,16 @@ export function createMetaAccessOperations(config: ApiConfig): MessagingSync & M
   }
 
   return {
+    async postMessage({ externalNumberId, accessToken, recipient, message, reference, signal }) {
+      const answer = await call({ method: "POST", path: `${encodeURIComponent(externalNumberId)}/messages`, accessToken,
+        body: bodyOf(recipient, message, reference), signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]) });
+      return postedMessageOf(answer.success ? { status: 200, body: answer.data } : { status: answer.error.status, body: answer.error.answer });
+    },
+    async readAccountTimeZone({ externalAccountId, accessToken }) {
+      const answer = await call({ method: "GET", path: encodeURIComponent(externalAccountId), query: { fields: "timezone_id" }, accessToken,
+        signal: AbortSignal.timeout(config.timeoutMs) });
+      return answer.success ? timeZoneOf(answer.data) : err(withoutStatus(answer.error));
+    },
     requestContacts: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "smb_app_state_sync"),
     requestHistory: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "history"),
     async fetchPhoto({ mediaId, accessToken, signal }) {

@@ -69,10 +69,10 @@ test("a later history photo enters when the person sent it, and not when the bus
 
 test("a declined history is read as answered", () => {
   const read = notice("history", { history: [{ errors: [{ code: 2593109, title: "History sync is turned off by the business from the WhatsApp Business App" }] }] });
-  expect(read).toMatchObject({ invalid: 0, delivery: { groups: [], answeredSyncs: [{ externalNumberId: "700800900", kind: "history", declined: true }] } });
+  expect(read).toMatchObject({ invalid: 0, delivery: { groups: [], statuses: [], answeredSyncs: [{ externalNumberId: "700800900", kind: "history", declined: true }] } });
 });
 
 test("a contacts notice only says the request was answered", () => {
   const read = notice("smb_app_state_sync", { state_sync: [{ type: "contact", contact: { full_name: "Carla", phone_number: "51988111222" } }] });
-  expect(read.delivery).toEqual({ groups: [], answeredSyncs: [{ externalNumberId: "700800900", kind: "contacts", declined: false }], unsupported: 0 });
+  expect(read.delivery).toEqual({ groups: [], statuses: [], answeredSyncs: [{ externalNumberId: "700800900", kind: "contacts", declined: false }], unsupported: 0 });
 });

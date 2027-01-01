@@ -220,3 +220,34 @@ export const takeDueChats = (now: Date, later: Date, limit: number): Promise<Res
     RETURNING turn."chatId"`;
   return ok([...new Set(rows.map((row) => row.chatId as ChatId))]);
 });
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The message a status of the provider is about: by the reference sent with it, or else by the provider's identifier. */
+export const findReplyOfStatus = (reference: string | null, externalMessageId: string):
+Promise<Result<Readonly<{ reply: ReplyRecord; delivered: boolean }> | null, Failure>> => guarded("unable_to_find_reply_of_status", async () => {
+  const select = { ...replySelect, deliveredAt: true, readAt: true } as const;
+  const find = (where: Prisma.BuyerReplyWhereInput) => prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), ...where }, select });
+  const row = (reference !== null && uuidPattern.test(reference) ? await find({ id: reference }) : null) ?? await find({ externalMessageId });
+  if (!row) return ok(null);
+  const record = recordOf(row);
+  return record.success ? ok({ reply: record.data, delivered: row.deliveredAt !== null || row.readAt !== null }) : record;
+});
+
+/** The first time the provider says it reached the phone, or was read. */
+export const markReceipt = (replyId: BuyerReplyId, receipt: "delivered" | "read", at: Date): Promise<Result<null, Failure>> => guarded("unable_to_mark_receipt", async () => {
+  const column = receipt === "delivered" ? "deliveredAt" : "readAt";
+  await prisma.buyerReply.updateMany({ where: { companyId: getCompanyId(), id: replyId, state: "sent", [column]: null }, data: { [column]: at } });
+  return ok(null);
+});
+
+/** A message the provider reported as never delivered: it was not sent after all. `externalMessageId` stays. */
+export const failReply = (replyId: BuyerReplyId, from: "sent" | "in_doubt", reason: "window_closed" | "monthly_limit" | "refused", at: Date):
+Promise<Result<Readonly<{ orderId: OrderId | null; messageId: ChatMessageId | null; closing: boolean }> | null, Failure>> => guarded("unable_to_fail_reply", async () => {
+  const [row] = await prisma.buyerReply.updateManyAndReturn({ where: { companyId: getCompanyId(), id: replyId, state: from },
+    data: { state: "not_sent", reason, sentAt: null, settledAt: at }, select: { orderId: true, messageId: true, purpose: true, takingId: true } });
+  if (!row) return ok(null);
+  const taking = row.orderId === null && row.takingId
+    ? await prisma.orderTaking.findFirst({ where: { companyId: getCompanyId(), id: row.takingId }, select: { orderId: true } }) : null;
+  return ok({ orderId: (row.orderId ?? taking?.orderId ?? null) as OrderId | null, messageId: row.messageId as ChatMessageId | null, closing: row.purpose === "closing" });
+});

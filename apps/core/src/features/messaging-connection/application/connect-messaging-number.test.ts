@@ -21,6 +21,7 @@ function setup(overrides: Partial<ConnectMessagingNumberDependencies> = {}) {
     readNumber: vi.fn<ConnectMessagingNumberDependencies["readNumber"]>(async () => ok({ phoneNumber, usedInBusinessApp: true })),
     sealAccess: vi.fn<ConnectMessagingNumberDependencies["sealAccess"]>(() => ok(sealed)),
     subscribeToNotices: vi.fn<ConnectMessagingNumberDependencies["subscribeToNotices"]>(async () => ok(null)),
+    readAccountTimeZone: vi.fn<ConnectMessagingNumberDependencies["readAccountTimeZone"]>(async () => ok("America/Lima")),
     transaction: ((_company, work) => work()) as ConnectMessagingNumberDependencies["transaction"],
     saveConnection: vi.fn<ConnectMessagingNumberDependencies["saveConnection"]>(async () => ok(null)),
     markConnecting: vi.fn<ConnectMessagingNumberDependencies["markConnecting"]>(async () => ok(markId)),
@@ -35,7 +36,7 @@ test("connects the number and saves its access sealed", async () => {
   expect(await connectMessagingNumber(input, access, deps)).toEqual(ok({ connectionId, phoneNumber, connectedAt: now }));
   expect(deps.exchangeCode).toHaveBeenCalledWith("signup-code-secret");
   expect(deps.subscribeToNotices).toHaveBeenCalledWith({ externalAccountId: "900100200", accessToken: "access-token-secret" });
-  expect(deps.saveConnection).toHaveBeenCalledWith({ id: connectionId, phoneNumber, externalAccountId: "900100200", externalNumberId: "700800900", access: sealed, connectedAt: now }, expect.any(String));
+  expect(deps.saveConnection).toHaveBeenCalledWith({ id: connectionId, phoneNumber, externalAccountId: "900100200", externalNumberId: "700800900", access: sealed, connectedAt: now, timeZone: "America/Lima" }, expect.any(String));
   expect(deps.log).toHaveBeenCalledWith("info", "messaging_connection_connected", { ...access, connectionId, accessExpires: false, durationMs: 0 });
 });
 
@@ -49,6 +50,12 @@ test.each([
   expect((await connectMessagingNumber(input, access, deps)).success).toBe(false);
   expect(deps.saveConnection).not.toHaveBeenCalled();
   expect(deps.log).toHaveBeenCalledWith("error", "messaging_connection_connect_failed", expect.objectContaining({ ...access, stage }));
+});
+
+test("connects without the account's time zone when the provider does not tell it", async () => {
+  const deps = setup({ readAccountTimeZone: async () => err(unavailable) });
+  expect((await connectMessagingNumber(input, access, deps)).success).toBe(true);
+  expect(deps.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ timeZone: null }), expect.any(String));
 });
 
 test("reports a save that fails at the persist stage", async () => {

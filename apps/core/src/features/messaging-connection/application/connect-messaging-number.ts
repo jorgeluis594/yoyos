@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { GrantedAccess, MessagingConnectionId, PhoneNumber, SealedAccess } from "@core/src/features/messaging-connection/domain/messaging-connection";
 import type { CompanyTransaction, ConnectionAccess, ConnectionLog } from "@core/src/features/messaging-connection/application/connection-access";
 import type { NumberTaken, PersistenceError, TokenSealUnavailable } from "@core/src/features/messaging-connection/application/errors";
-import type { MessagingProvider, MessagingProviderError } from "@core/src/features/messaging-connection/application/messaging-provider";
+import type { MessagingDelivery, MessagingProvider, MessagingProviderError } from "@core/src/features/messaging-connection/application/messaging-provider";
 
 export type ConnectMessagingNumberInput = Readonly<{ code: string; externalAccountId: string; externalNumberId: string }>;
 export type ConnectMessagingNumberError =
@@ -14,10 +14,12 @@ export type ConnectMessagingNumberError =
   | PersistenceError;
 export type NewMessagingConnection = Readonly<{
   id: MessagingConnectionId; phoneNumber: PhoneNumber; externalAccountId: string; externalNumberId: string; access: SealedAccess; connectedAt: Date;
+  /** The account's, for the monthly count; `null` when the provider did not tell it. */
+  timeZone: string | null;
 }>;
 export type ConnectedMessagingNumber = Readonly<{ connectionId: MessagingConnectionId; phoneNumber: PhoneNumber; connectedAt: Date }>;
 
-export type ConnectMessagingNumberDependencies = Readonly<MessagingProvider & {
+export type ConnectMessagingNumberDependencies = Readonly<MessagingProvider & Pick<MessagingDelivery, "readAccountTimeZone"> & {
   clock: () => Date;
   newId: () => MessagingConnectionId;
   sealAccess: (access: GrantedAccess) => Result<SealedAccess, TokenSealUnavailable>;
@@ -88,9 +90,12 @@ export async function connectMessagingNumber(
     const subscribed = await deps.subscribeToNotices({ externalAccountId, accessToken: granted.accessToken });
     if (!subscribed.success) return failed("subscribe", subscribed.error);
 
+    // Only for the monthly count, which has its own fallback and asks again before the first send: it never stops a connection.
+    const zone = await deps.readAccountTimeZone({ externalAccountId, accessToken: granted.accessToken });
+
     const connectionId = deps.newId();
     const saved = await deps.transaction(access.companyId, () => deps.saveConnection(
-      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt }, markId,
+      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt, timeZone: zone.success ? zone.data : null }, markId,
     ));
     if (!saved.success) {
       if (saved.error.code !== "NUMBER_TAKEN") return failed("persist", saved.error);

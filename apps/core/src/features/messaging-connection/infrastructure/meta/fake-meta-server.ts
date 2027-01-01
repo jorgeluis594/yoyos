@@ -21,6 +21,8 @@ export type FakeMeta = Readonly<{
     displayPhoneNumber: string;
     /** `null` leaves the field out of the answer. */
     isOnBizApp: boolean | null;
+    /** The account's numeric time zone; 103 is Lima. `null` leaves the field out. */
+    timeZoneId: string | null;
     /** Other numbers of the account listed before this one. */
     numbersBefore: string[];
     pageSize: number;
@@ -36,7 +38,7 @@ export type FakeMeta = Readonly<{
 
 const initialScript = (): FakeMeta["script"] => ({
   accountId: "900100200", numberId: "700800900", displayPhoneNumber: "51900000100", isOnBizApp: true,
-  numbersBefore: ["700800001"], pageSize: 1, override: () => null, media: {},
+  numbersBefore: ["700800001"], timeZoneId: "103", pageSize: 1, override: () => null, media: {},
 });
 
 const send = (response: ServerResponse, status: number, body: unknown) => {
@@ -76,6 +78,15 @@ export async function startFakeMetaServer(options: Readonly<{ port?: number }> =
     if (!accessTokens.some((token) => recorded.authorization === `Bearer ${token}`)) return send(response, 401, graphError(190, "Invalid access token"));
     if (path === script.numberId) {
       return send(response, 200, { display_phone_number: script.displayPhoneNumber, ...script.isOnBizApp === null ? {} : { is_on_biz_app: script.isOnBizApp }, id: script.numberId });
+    }
+    if (path === script.accountId && recorded.method === "GET") {
+      return send(response, 200, { ...script.timeZoneId === null ? {} : { timezone_id: script.timeZoneId }, id: script.accountId });
+    }
+    if (path === `${script.numberId}/messages` && recorded.method === "POST") {
+      counter += 1;
+      const { to, recipient } = recorded.body as { to?: string; recipient?: string };
+      return send(response, 200, { messaging_product: "whatsapp", contacts: [to === undefined ? { input: recipient, user_id: recipient } : { input: to, wa_id: to.replace("+", "") }],
+        messages: [{ id: `wamid.fake-${counter}` }] });
     }
     if (path === `${script.accountId}/phone_numbers`) {
       const ids = [...script.numbersBefore, script.numberId];

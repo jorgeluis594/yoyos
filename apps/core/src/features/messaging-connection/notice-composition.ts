@@ -1,3 +1,4 @@
+import { recordProviderStatus } from "@core/src/composition/provider-statuses";
 import { registerProviderMessages } from "@core/src/features/chats";
 import { findFeatureSwitchedOnAt, isFeatureOn, messagingConnectionFeature, whatsappHistoryFeature } from "@core/src/features/business-features/composition";
 import { receiveProviderNotice } from "@core/src/features/messaging-connection/application/receive-provider-notice";
@@ -29,6 +30,7 @@ export const receiveNotice = (delivery: ProviderDelivery) => receiveProviderNoti
   findHistoryAcceptedAt: (companyId) => findFeatureSwitchedOnAt(companyId, whatsappHistoryFeature),
   registerProviderMessages,
   markSyncAnswered,
+  recordMessageStatus: recordProviderStatus,
   withTenant: withTenantIsolation,
   log: (level, event, fields) => log[level]({ event, ...fields }, event),
   now: () => new Date(),

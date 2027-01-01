@@ -434,7 +434,7 @@ async function lastLook(input: AdvanceChat, seen: AnswerReply, deps: AdvanceChat
 }
 
 /** The exit towards the buyer, with no transaction open. Whatever cannot be told apart from a message that left is in doubt. */
-async function send(input: AdvanceChat, reply: AnswerReply, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Promise<SendOutcome> {
+async function send(input: AdvanceChat, { reply, mark }: Exclude<Look, string>, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Promise<SendOutcome> {
   const deadline = AbortSignal.any([signal, deps.signalAfter(replySendDeadlineMs)]);
   // The job was stopped before the call: certainly nothing left.
   if (deadline.aborted) return { kind: "not_sent", reason: "other", retryable: true };
@@ -444,7 +444,7 @@ async function send(input: AdvanceChat, reply: AnswerReply, deps: AdvanceChatRep
     deadline.addEventListener("abort", abort, { once: true });
   });
   try {
-    return await Promise.race([deps.sender.send({ companyId: input.companyId, replyId: reply.id, chatId: reply.chatId, message: { kind: "text", text: reply.text } }, deadline), expired]);
+    return await Promise.race([deps.sender.send({ companyId: input.companyId, replyId: reply.id, chatId: reply.chatId, message: { kind: "text", text: reply.text }, startedAt: mark }, deadline), expired]);
   } catch (cause) {
     deps.log.error({ event: "buyer_reply_send_failed", companyId: input.companyId, replyId: reply.id, err: cause }, "buyer_reply_send_failed");
     return { kind: "in_doubt" };
@@ -490,7 +490,7 @@ async function finish(input: AdvanceChat, saved: AnswerReply, deps: AdvanceChatR
   const looked = await deps.transaction(() => lastLook(input, saved, deps, context.attempt));
   if (!looked.success) return looked;
   if (typeof looked.data === "string") return ok(looked.data);
-  const outcome = await send(input, looked.data.reply, deps, context.signal);
+  const outcome = await send(input, looked.data, deps, context.signal);
   if (outcome.kind === "not_sent" && outcome.retryable && !context.lastAttempt) {
     const released = await release(looked.data, deps);
     if (!released.success) return released;

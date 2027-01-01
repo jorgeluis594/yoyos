@@ -5,6 +5,7 @@ import type { RegisterProviderMessages, RegisterProviderMessagesInput } from "@c
 import type { ProviderMessage } from "@core/src/features/chats/domain/provider-message";
 import type { ConnectionLog } from "@core/src/features/messaging-connection/application/connection-access";
 import type { MarkSyncAnswered } from "@core/src/features/messaging-connection/application/mark-sync-answered";
+import type { MessageStatus } from "@core/src/features/messaging-connection/domain/message-status";
 import { historyWindowStart } from "@core/src/features/messaging-connection/domain/history-window";
 import { holderAt, type NumberHolder, type NumberHolding } from "@core/src/features/messaging-connection/domain/number-holder";
 import type { ProviderDelivery, ProviderMessageGroup } from "@core/src/features/messaging-connection/domain/provider-delivery";
@@ -19,6 +20,8 @@ export type ReceiveProviderNoticeDependencies = Readonly<{
   findHistoryAcceptedAt: (companyId: CompanyId) => Promise<Result<Date | null, Failure>>;
   registerProviderMessages: RegisterProviderMessages;
   markSyncAnswered: MarkSyncAnswered;
+  /** In the company's context. */
+  recordMessageStatus: (companyId: CompanyId, status: MessageStatus) => Promise<Result<unknown, Failure>>;
   withTenant: <T>(companyId: CompanyId, work: () => Promise<T>) => Promise<T>;
   log: ConnectionLog;
   now: () => Date;
@@ -113,6 +116,21 @@ export async function receiveProviderNotice(delivery: ProviderDelivery, deps: Re
     const holding = await holdingOf(group.externalNumberId);
     if (!holding.success) { storeFailed(holding.error.code, group.history); continue; }
     for (const { holder, messages } of byHolder(group, holding.data).values()) await storeFor(group, holder, messages);
+  }
+
+  // The number gives the business, as for a message.
+  for (const status of delivery.statuses) {
+    const holding = await holdingOf(status.externalNumberId);
+    if (!holding.success) { storeFailed(holding.error.code, false); continue; }
+    const decision = holderAt(holding.data.rows, holding.data.marks, { sentAt: status.at, history: false }, deps.now());
+    if (decision.kind === "retry") retried += 1;
+    if (decision.kind !== "store") continue;
+    const { companyId } = decision.holder;
+    const on = await featureOn(companyId);
+    if (!on.success) { storeFailed(on.error.code, false, companyId); continue; }
+    if (!on.data) continue;
+    const recorded = await deps.withTenant(companyId, () => deps.recordMessageStatus(companyId, status));
+    if (!recorded.success) storeFailed(recorded.error.code, false, companyId);
   }
 
   // A request is answered for the connection of the number today.
