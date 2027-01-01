@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -24,6 +24,13 @@ import type { ChatMessageOutcomes, ChatPendingId } from "@core/src/features/orde
 import type { ReplyFacts, ReplyReading } from "@core/src/features/orders/domain/reply-facts";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+
+import { sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
+import { messagingConnectionEnv } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-env";
+import { startFakeMetaServer } from "@core/src/features/messaging-connection/infrastructure/meta/fake-meta-server";
+
+// No AI in tests: without a key the writer of the production composition answers that it is unavailable.
+vi.hoisted(() => { delete process.env.OPENAI_API_KEY; });
 
 const minute = 60_000;
 const facts: ReplyFacts = { language: "es", otherLanguage: false, alsoForSeller: false, complaint: false, waitsForSeller: false };
@@ -417,6 +424,36 @@ test("the handler of buyer_reply_due takes the chat with the production composit
     { signal: new AbortController().signal, attempt: 1 });
   expect(handled).toEqual({ success: true, data: undefined });
   expect([await f.openTurns(), await f.states()]).toEqual([[], []]);
+}));
+
+test("a reply of «Atiende solo» leaves through the provider and is counted", () => scenario(async (f) => {
+  const fake = await startFakeMetaServer();
+  vi.stubEnv("META_API_URL", fake.url);
+  try {
+    fake.accessTokens.push("test-access");
+    const access = sealAccess({ accessToken: "test-access", accessExpiresAt: null }, messagingConnectionEnv.tokenKey);
+    if (!access.success) throw new Error(access.error.message);
+    await f.inTenant(async () => {
+      await prisma.messagingConnection.create({ data: { id: randomUUID(), phoneNumber: "+51900000100", externalAccountId: fake.script.accountId,
+        externalNumberId: fake.script.numberId, status: "connected", access: new Uint8Array(access.data), connectedAt: new Date(), timeZone: "America/Lima" } });
+      await prisma.contact.updateMany({ data: { phone: "+51988111222" } });
+    });
+    await f.addsPolo();
+    const handled = await advanceHandler.handler({ companyId: f.companyId, chatId: f.chatId }, { eventId: randomUUID(), occurredAt: new Date().toISOString() },
+      { signal: new AbortController().signal, attempt: 1 });
+    expect(handled).toEqual({ success: true, data: undefined });
+    expect(await f.states()).toEqual([["sent", null]]);
+    expect(fake.requests.filter((request) => request.path.endsWith("/messages")).map((request) => request.body))
+      .toMatchObject([{ to: "+51988111222", type: "text", text: { body: expect.stringContaining("Polo básico") } }]);
+    expect(await f.inTenant(() => prisma.providerMessageCount.findMany())).toMatchObject([{ sent: 1 }]);
+  } finally {
+    vi.unstubAllEnvs();
+    await fake.close();
+    await f.inTenant(async () => {
+      await prisma.messagingConnection.deleteMany();
+      await prisma.providerMessageCount.deleteMany();
+    });
+  }
 }));
 
 test("the catalog terms are the company's names and values that the text says, without regard to case or accents", () => scenario(async (f) => {
