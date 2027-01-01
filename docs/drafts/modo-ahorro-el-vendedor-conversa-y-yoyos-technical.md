@@ -202,7 +202,7 @@ An agency delivery cannot be stored without the document of who collects (`Agenc
 
 `moveDispatchDay(orderId, from, to)` writes the day only if it is still `from`, the one the taking saved. A day of the seller is another value, so it is respected.
 
-`saveTakenDetails` respects it too: if the order already has a dispatch day that the chosen option still offers, it stays and the taking saves no day of its own (`savedDay` null), so `moveDispatchDay` never moves it. Without one, or if the option does not offer it, the first day of the option is saved.
+`saveTakenDetails` respects it too: if the order already has a dispatch day that the chosen option still offers, it stays and the taking saves no day of its own (`savedDay` null), so `moveDispatchDay` never moves it. Without one, or if the option does not offer it, the first day of the option is saved. A `savedDay` null in the answer does not erase the one the taking already had: on a second save, the taking keeps the day it chose before while the order still has it, so that day can still be moved.
 
 ### 5.6 `registerTakenCapture` (orders, new)
 
