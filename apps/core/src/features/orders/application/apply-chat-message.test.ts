@@ -100,7 +100,8 @@ function stagesOf(script: Script, log: string[], signals: AbortSignal[]): Reader
     },
     extractRequests: async (_input, _intents, reading, signal) => { log.push(`extraction:${reading}`); signals.push(signal); return ok({ value: (reading === "confirming" ? script.confirmingExtraction : undefined) ?? script.extraction ?? [], call: call("extraction", reading) }); },
     chooseProducts: async (_mentions, _candidates, reading) => { log.push(`resolution:${reading}`); return ok({ value: script.resolutions ?? [], call: call("resolution", reading) }); },
-    confirms: { intent: false, extraction: script.confirms ?? true, resolution: false },
+    confirmReception: async () => ok({ value: "unsure" as const, call: call("reception", "confirming") }),
+    confirms: { intent: false, extraction: script.confirms ?? true, resolution: false, reception: false },
   };
 }
 
@@ -167,6 +168,8 @@ function harness(options: Options = {}) {
   const deps: ApplyChatMessageDependencies = {
     mainBranchId: async () => ok(testBranchId),
     replies: null,
+    // No order of these chats waits for delivery.
+    reception: { findOrdersAwaitingDelivery: async () => ok([]) } as unknown as ApplyChatMessageDependencies["reception"],
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
@@ -233,7 +236,7 @@ function harness(options: Options = {}) {
     saveMessageTrace: async () => called("saveMessageTrace", ok(null)),
     shadowReader: options.shadow ? () => options.shadow! : null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, ...options.limits },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, receptionRecentDays: 7, ...options.limits },
     ...options.overrides,
   };
   const controller = new AbortController();

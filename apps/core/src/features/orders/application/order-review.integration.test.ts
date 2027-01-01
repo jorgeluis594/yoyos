@@ -42,7 +42,7 @@ import type { ImageId } from "@core/src/features/products/domain/product";
 import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import { findVariantStock } from "@core/src/features/products";
-import { publishStockEvent } from "@core/src/features/orders/composition";
+import { publishStockEvent, receptionDependencies } from "@core/src/features/orders/composition";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -161,7 +161,8 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7 },
+    reception: receptionDependencies(),
     ...over,
   };
 }
