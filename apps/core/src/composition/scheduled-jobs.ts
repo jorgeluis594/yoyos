@@ -8,7 +8,7 @@ import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/in
 import { checkTaxSubmissionsJob } from "@core/src/features/invoicing/sale-document-composition";
 import { sendTaxSubmissionAlertsJob } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
-import { republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
+import { publishTeamNoticeDue, republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
 import { requestDueMessageHistory } from "@core/src/features/messaging-connection/composition";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
@@ -116,8 +116,7 @@ export const dueRepliesPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSec
 
 /** Chats whose pause ended, whose event was lost or whose settings changed are published again. */
 export const republishDueRepliesJob: ScheduledJobHandler = async ({ signal }) => {
-  const republished = await republishConfiguredDueReplies(signal, (payload) => applicationEventBus().publishEvent("buyer_reply_due", payload),
-    (payload) => applicationEventBus().publishEvent("team_notice_due", payload));
+  const republished = await republishConfiguredDueReplies(signal, (payload) => applicationEventBus().publishEvent("buyer_reply_due", payload), publishTeamNoticeDue);
   return republished.success ? ok(undefined) : err({ ...republished.error, retryable: true });
 };
 
