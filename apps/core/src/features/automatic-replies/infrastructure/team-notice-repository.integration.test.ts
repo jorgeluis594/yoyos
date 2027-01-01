@@ -8,7 +8,7 @@ import type { SaleDocumentId, TeamNotice } from "@core/src/features/orders/domai
 
 async function fixture() {
   const companyId = randomUUID() as CompanyId;
-  await withTenantIsolation(companyId, () => prisma.company.create({ data: { id: companyId, name: "Notices", country: "PE" } }));
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Notices", country: "PE" } }); });
   return { companyId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.teamNotice.deleteMany();
@@ -54,7 +54,7 @@ test("with company A's context, notices of B are not visible", async () => {
   const one = await fixture();
   const other = await fixture();
   try {
-    await withTenantIsolation(other.companyId, () => recordTeamNotice(notice("send:1")));
+    await withTenantIsolation(other.companyId, async () => { await recordTeamNotice(notice("send:1")); });
     await withTenantIsolation(one.companyId, async () => {
       expect(await prisma.teamNotice.count()).toBe(0);
       expect((await prisma.teamNotice.updateMany({ data: { sentAt: new Date() } })).count).toBe(0);
