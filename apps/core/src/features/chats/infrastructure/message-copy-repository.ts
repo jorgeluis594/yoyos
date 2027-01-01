@@ -16,7 +16,7 @@ type Row = ChatMessage & { image: { contentHash: string | null } | null };
 
 const photoState = z.enum(["pending", "unavailable"]).nullable();
 const content = z.union([
-  z.object({ type: z.literal("text"), text: z.string(), caption: z.null(), imageId: z.null(), photoState: z.null() }),
+  z.object({ type: z.literal("text"), text: z.string(), caption: z.null(), imageId: z.null(), photoState: z.null(), chosenOption: z.string().nullish() }),
   // A photo has its file or the reason it has none, never both.
   z.object({ type: z.literal("image"), text: z.null(), caption: z.string().nullable(), imageId: z.uuid().nullable(), photoState })
     .refine((row) => (row.imageId === null) !== (row.photoState === null)),
@@ -30,7 +30,7 @@ export function mapCopyRow(row: Row): CopyRow | null {
     sentAt: row.sentAt, receivedAt: row.receivedAt, fromHistory: row.fromHistory, uploadedByUserId: row.uploadedByUserId,
     registeredBySessionId: row.registeredBySessionId, sentFromAppByUserId: row.sentFromAppByUserId,
     content: parsed.data.type === "text"
-      ? { type: "text", text: parsed.data.text }
+      ? { type: "text", text: parsed.data.text, ...parsed.data.chosenOption ? { chosenOption: parsed.data.chosenOption } : {} }
       : { type: "image", caption: parsed.data.caption, imageId: parsed.data.imageId, photoState: parsed.data.photoState, contentHash: row.image?.contentHash ?? null },
   };
 }
@@ -41,6 +41,7 @@ const columns = (row: CopyRow) => ({
   pairedMessageId: row.pairedMessageId, fromHistory: row.fromHistory, receivedAt: row.receivedAt, uploadedByUserId: row.uploadedByUserId,
   registeredBySessionId: row.registeredBySessionId, sentFromAppByUserId: row.sentFromAppByUserId,
   imageId: row.content.type === "image" ? row.content.imageId : null, photoState: row.content.type === "image" ? row.content.photoState : null,
+  chosenOption: row.content.type === "text" ? row.content.chosenOption ?? null : null,
 });
 
 /** The hashes of the files the phone's copies bring, which the comparison of photos needs. */
@@ -87,7 +88,6 @@ export async function storeMessageCopies(chatId: string, brought: readonly Incom
       id: row.id, companyId, chatId, externalId: row.externalId, whatsappMessageId: row.whatsappMessageId, direction: row.direction,
       source: row.direction === "incoming" ? "contact" as const : "seller" as const, type: row.content.type,
       text: row.content.type === "text" ? row.content.text : null, caption: row.content.type === "image" ? row.content.caption : null,
-      chosenOption: row.content.type === "text" ? row.content.chosenOption ?? null : null,
       sentAt: row.sentAt, ...columns(row),
     })) });
     for (const row of plan.changed) await prisma.chatMessage.updateMany({ where: { companyId, id: row.id }, data: columns(row) });
