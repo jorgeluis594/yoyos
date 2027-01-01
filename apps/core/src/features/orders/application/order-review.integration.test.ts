@@ -164,7 +164,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
       readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7 },
     reception: receptionDependencies(),
     findAutomaticIssueSince: async () => ok(null),
-    saveInvoiceRequest: async () => ok(null),
+    saveInvoiceRequest: async () => ok(null), lockInvoiceRequestOrders: async () => ok(null),
     ...over,
   };
 }

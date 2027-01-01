@@ -175,6 +175,8 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
    * completed; without any, in the chat, for its next order.
    */
   saveInvoiceRequest: (chatId: ChatId, alsoOrderId: OrderId | null, at: Date) => Promise<Result<null, PersistenceError>>;
+  /** Locks the orders that would take the request, before any other order or the company row is locked. */
+  lockInvoiceRequestOrders: (chatId: ChatId) => Promise<Result<null, PersistenceError>>;
   /** What the buyer's words about having their order need; see `applyReception`. */
   reception: ReceptionDependencies;
   /** The company's order closing rule: read once for the reading, and again inside the transaction after the contact lock. */
@@ -894,6 +896,10 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const again = await deps.findOutcome(message.id);
   if (!again.success) return again;
   if (again.data) return err({ code: "MESSAGE_ALREADY_PROCESSED", message: "Message already processed" });
+  if (invoiceAsked) {
+    const held = await deps.lockInvoiceRequestOrders(message.chatId);
+    if (!held.success) return held;
+  }
   const closing = await deps.findOrderClosing();
   if (!closing.success) return closing;
   // Before the target is chosen: an order the buyer has just confirmed is no longer open for what else the message asks.
