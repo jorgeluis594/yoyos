@@ -19,6 +19,8 @@ import { readNumberConnection } from "@core/src/features/messaging-connection/ap
 import { holdsPhoneMessage } from "@core/src/features/messaging-connection/application/holds-phone-message";
 import type { MarkSyncAnswered } from "@core/src/features/messaging-connection/application/mark-sync-answered";
 import { saveLinkedStoreNumber } from "@core/src/features/contacts";
+import { readMessageCount } from "@core/src/features/messaging-connection/application/read-message-count";
+import { findCountedNumber, findMessageCount } from "@core/src/features/messaging-connection/infrastructure/message-count-repository";
 import * as repository from "@core/src/features/messaging-connection/infrastructure/messaging-connection-repository";
 import { messagingConnectionEnv } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-env";
 import { openAccess, sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
@@ -49,11 +51,15 @@ const signup = metaEnv.appId === null || metaEnv.signupConfigurationId === null 
   ? null
   : { appId: metaEnv.appId, configurationId: metaEnv.signupConfigurationId, apiVersion: metaEnv.apiVersion };
 
+export { freeMessagesPerMonth } from "@core/src/features/messaging-connection/domain/message-count";
+
 /** The business's official messaging connection: the administrator connects, reads and disconnects it. */
 export const messagingConnection = {
   signup,
   read: (access: ConnectionAccess) =>
     withTenantIsolation(access.companyId, () => readMessagingConnection(access, { findConnectionView: repository.findConnectionView, log: connectionLog })),
+  messageCount: (companyId: CompanyId) =>
+    withTenantIsolation(companyId, () => readMessageCount(companyId, { findCountedNumber, findMessageCount, clock: () => new Date(), log: connectionLog })),
   connect: (input: ConnectMessagingNumberInput, access: ConnectionAccess) => {
     requireNoActiveTransaction();
     return withTenantIsolation(access.companyId, () => connectMessagingNumber(input, access, {

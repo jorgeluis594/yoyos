@@ -1,11 +1,12 @@
 import express, { type Response } from "express";
-import { changeReplySettingsRequestSchema, replySettingsResponseSchema } from "@shared/contracts/automatic-replies";
+import { changeReplySettingsRequestSchema, replyMessageCountResponseSchema, replySettingsResponseSchema } from "@shared/contracts/automatic-replies";
 import type { CompanyId, UserId } from "@shared/identity";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { requireApiFeature } from "@core/src/features/business-features/http-composition";
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { replySettings, type ReplySettingsOperations } from "@core/src/features/automatic-replies/composition";
 import type { ChangeReplySettingsError, ReplySettingsView } from "@core/src/features/automatic-replies/application/reply-settings";
+import { freeMessagesPerMonth, messagingConnection } from "@core/src/features/messaging-connection/composition";
 import { toReplySettingsResponse } from "@core/src/features/automatic-replies/presentation/settings-response";
 
 const accessOf = (response: Response<unknown, PrivateLocals>) =>
@@ -19,6 +20,7 @@ function send(response: Response, view: ReplySettingsView) {
 function refuse(response: Response, error: ChangeReplySettingsError) {
   switch (error.code) {
     case "INVALID_PAUSE": return apiError(response, 400, "INVALID_INPUT", "Invalid pause");
+    case "INVALID_KEYWORD": return apiError(response, 400, "INVALID_KEYWORD", "Invalid keyword");
     case "REPLY_CONNECTION_REQUIRED": return apiError(response, 409, "REPLY_CONNECTION_REQUIRED", "No connection to send replies");
     case "SUBDOMAIN_REQUIRED": return apiError(response, 409, "SUBDOMAIN_REQUIRED", "Choose the store link first");
     case "PERSISTENCE_UNAVAILABLE": return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
@@ -48,3 +50,21 @@ export function createReplySettingsRoutes(settings: ReplySettingsOperations) {
 }
 
 export const replySettingsRoutes = createReplySettingsRoutes(replySettings);
+
+export function createMessageCountRoutes(read: typeof messagingConnection.messageCount) {
+  const routes = express.Router();
+  routes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+  routes.use(requireApiFeature(automaticRepliesFeature));
+
+  routes.get("/", requireApiPermission("settings.manage"), async (_request, response: Response<unknown, PrivateLocals>) => {
+    const result = await read(accessOf(response).companyId);
+    if (!result.success) return result.error.code === "PERSISTENCE_UNAVAILABLE"
+      ? apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable") : apiError(response, 500, "INTERNAL_ERROR", "Internal error");
+    const body = replyMessageCountResponseSchema.safeParse({ version: 1, count: result.data && { ...result.data, free: freeMessagesPerMonth } });
+    return body.success ? response.json(body.data) : apiError(response, 500, "INTERNAL_ERROR", "Internal error");
+  });
+
+  return routes;
+}
+
+export const messageCountRoutes = createMessageCountRoutes(messagingConnection.messageCount);

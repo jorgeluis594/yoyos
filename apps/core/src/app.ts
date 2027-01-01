@@ -1,7 +1,7 @@
 import express from "express";
 import { toNodeHandler } from "better-auth/node";
 import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessDtoSchema } from "@shared/contracts/registration";
-import { replySettingsRoutes } from "@core/src/features/automatic-replies/presentation/settings-routes";
+import { messageCountRoutes, replySettingsRoutes } from "@core/src/features/automatic-replies/presentation/settings-routes";
 import { orderClosingRoutes } from "@core/src/features/orders/presentation/order-closing-routes";
 import { registerCompany } from "@core/src/features/companies/registration-composition";
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
@@ -174,6 +174,7 @@ app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
 app.use("/api/company/payment-methods", paymentMethodRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
 app.use("/api/automatic-replies/settings", replySettingsRoutes);
+app.use("/api/automatic-replies/message-count", messageCountRoutes);
 app.use("/api/order-closing", orderClosingRoutes);
 app.use("/api/dispatch-labels", dispatchLabelRoutes);
 app.use("/api/label-printer", labelPrinterRoutes);

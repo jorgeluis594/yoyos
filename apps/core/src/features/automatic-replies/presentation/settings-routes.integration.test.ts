@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
@@ -9,6 +9,7 @@ import { action, loader as page } from "@core/app/routes/automatic-replies";
 import { automaticRepliesFeature } from "@core/src/features/business-features/domain/feature";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { createReplySettings } from "@core/src/features/automatic-replies/composition";
+import { messageMonth } from "@core/src/features/messaging-connection/domain/message-count";
 import { permissionsOf } from "@core/src/features/users";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
@@ -28,6 +29,9 @@ const call = (path: string, cookie: string, body?: unknown, method = body === un
   fetch(`${base}${path}`, { method, headers: { origin, cookie, ...body === undefined ? {} : { "content-type": "application/json" } },
     ...body === undefined ? {} : { body: JSON.stringify(body) } });
 const settings = "/api/automatic-replies/settings";
+const count = "/api/automatic-replies/message-count";
+const unconnected = (pauseMinutes: number) =>
+  ({ version: 1, mode: "off", modes: { takes_order: "not_connected", attends: "not_connected" }, keyword: null, pauseMinutes });
 const change = (cookie: string, value: unknown) => call(settings, cookie, { version: 1, change: value }, "PUT");
 
 async function person(companyId: CompanyId, companyRole: "admin" | "seller") {
@@ -64,6 +68,7 @@ afterAll(async () => {
   for (const id of companies) await inTenant(id, async () => {
     await prisma.replyTurn.deleteMany(); await prisma.automaticReplySettings.deleteMany(); await prisma.chatMessage.deleteMany();
     await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
+    await prisma.providerMessageCount.deleteMany(); await prisma.messagingConnection.deleteMany();
   });
   await systemPrisma.user.deleteMany({ where: { id: { in: people } } });
   for (const id of companies) {
@@ -75,11 +80,11 @@ afterAll(async () => {
 
 test("without the connection the switch is refused, the pause is saved and nothing is sent", async () => {
   const kira = await store();
-  const refused = await change(kira.admin.cookie, { kind: "switch", on: true });
+  const refused = await change(kira.admin.cookie, { kind: "mode", mode: "attends" });
   expect([refused.status, (await refused.json()).code]).toEqual([409, "REPLY_CONNECTION_REQUIRED"]);
   const saved = await change(kira.admin.cookie, { kind: "pause", minutes: 45 });
-  expect([saved.status, await saved.json()]).toEqual([200, { version: 1, on: false, availability: "not_connected", pauseMinutes: 45 }]);
-  expect(await (await call(settings, kira.admin.cookie)).json()).toEqual({ version: 1, on: false, availability: "not_connected", pauseMinutes: 45 });
+  expect([saved.status, await saved.json()]).toEqual([200, unconnected(45)]);
+  expect(await (await call(settings, kira.admin.cookie)).json()).toEqual(unconnected(45));
   expect((await change(kira.admin.cookie, { kind: "pause", minutes: 1441 })).status).toBe(400);
   await inTenant(kira.id, async () => expect([await prisma.replyTurn.count(), await prisma.buyerReply.count()]).toEqual([0, 0]));
 });
@@ -90,8 +95,10 @@ test("a business without the feature has no entry, page or endpoint", async () =
     expect([response.status, (await response.json()).code]).toEqual([403, "FEATURE_OFF"]);
 
   const seller = await person((await store()).id, "seller");
-  const forbidden = await call(settings, seller.cookie);
-  expect([forbidden.status, (await forbidden.json()).code]).toEqual([403, "PERMISSION_DENIED"]);
+  for (const path of [settings, count]) {
+    const forbidden = await call(path, seller.cookie);
+    expect([forbidden.status, (await forbidden.json()).code]).toEqual([403, "PERMISSION_DENIED"]);
+  }
 
   const context = (role: "admin" | "seller", features: readonly string[]) => ({ get: (key: unknown) => key === privateUserContext
     ? { permissions: permissionsOf(role), features, company: { id: plain.id, name: "Kira Store", country: "PE" }, user: { id: plain.admin.userId, name: "Rosa" } }
@@ -104,17 +111,44 @@ test("a business without the feature has no entry, page or endpoint", async () =
     await expect(run({ context: context("admin", []), request, params: {} } as never)).rejects.toMatchObject({ data: { reason: "feature_off" } });
 });
 
-test("with a connection the store link is asked, and then the switch turns on and off", async () => {
+test("with a connection «Solo toma el pedido» needs no link and keeps its keyword, and «Atiende solo» asks for one", async () => {
   const kira = await store();
   const connected = createReplySettings({ connectionState: async () => ok("connected") });
   const access = { companyId: kira.id, userId: kira.admin.userId };
   await withTenantIsolation(kira.id, async () => {
-    expect(await connected.get(access)).toEqual(ok({ on: false, availability: "store_link_required", pauseMinutes: 30 }));
-    expect(await connected.change({ kind: "switch", on: true }, access)).toMatchObject({ success: false, error: { code: "SUBDOMAIN_REQUIRED" } });
+    const modes = { takes_order: "available", attends: "store_link_required" };
+    expect(await connected.get(access)).toEqual(ok({ mode: "off", modes, keyword: null, pauseMinutes: 30 }));
+    expect(await connected.change({ kind: "mode", mode: "attends" }, access)).toMatchObject({ success: false, error: { code: "SUBDOMAIN_REQUIRED" } });
+    expect(await connected.change({ kind: "mode", mode: "takes_order", keyword: "asistente" }, access))
+      .toEqual(ok({ mode: "takes_order", modes, keyword: "asistente", pauseMinutes: 30 }));
     await prisma.company.update({ where: { id: kira.id }, data: { catalogSubdomain: `s${kira.id.replaceAll("-", "").slice(0, 20)}` } });
-    expect(await connected.change({ kind: "switch", on: true }, access)).toEqual(ok({ on: true, availability: "available", pauseMinutes: 30 }));
-    expect(await connected.change({ kind: "switch", on: false }, access)).toEqual(ok({ on: false, availability: "available", pauseMinutes: 30 }));
+    expect(await connected.change({ kind: "mode", mode: "attends" }, access)).toMatchObject({ success: true, data: { mode: "attends", keyword: "asistente" } });
+    expect(await connected.change({ kind: "mode", mode: "off" }, access)).toMatchObject({ success: true, data: { mode: "off", keyword: "asistente" } });
   });
+});
+
+test("an invalid keyword is refused with its own code", async () => {
+  const kira = await store();
+  const refused = await change(kira.admin.cookie, { kind: "keyword", keyword: "mi asistente" });
+  expect([refused.status, (await refused.json()).code]).toEqual([400, "INVALID_KEYWORD"]);
+  expect((await change(kira.admin.cookie, { kind: "keyword", keyword: "bot" })).status).toBe(200);
+  expect((await (await call(settings, kira.admin.cookie)).json()).keyword).toBe("bot");
+});
+
+test("the count is this month's of the connected number, and none without one", async () => {
+  const kira = await store();
+  const other = await store();
+  const read = async (cookie: string) => (await (await call(count, cookie)).json()).count;
+  expect(await read(kira.admin.cookie)).toBeNull();
+  const month = messageMonth(new Date(), "America/Lima");
+  for (const [companyId, sent] of [[kira.id, 312], [other.id, 5]] as const) await inTenant(companyId, async () => {
+    const externalNumberId = randomUUID();
+    await prisma.messagingConnection.create({ data: { id: randomUUID(), phoneNumber: `+51${randomInt(900_000_000, 999_999_999)}`, externalAccountId: randomUUID(),
+      externalNumberId, status: "connected", access: Buffer.from("sealed"), connectedAt: new Date() } });
+    await prisma.providerMessageCount.create({ data: { externalNumberId, month, sent } });
+  });
+  expect(await read(kira.admin.cookie)).toEqual({ sent: 312, free: 1000, stopped: false });
+  expect(await read(other.admin.cookie)).toEqual({ sent: 5, free: 1000, stopped: false });
 });
 
 test("a shorter pause wakes the chats already waiting", async () => {

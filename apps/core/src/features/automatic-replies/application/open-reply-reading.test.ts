@@ -11,7 +11,7 @@ const reply: SentReply = { at: at("11:00:00"), text: "¿Cuál?", externalMessage
 
 function dependencies(over: Partial<OpenReplyReadingDependencies> = {}) {
   return {
-    findSettings: vi.fn(async () => ok({ switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })),
+    findSettings: vi.fn(async () => ok({ mode: "attends" as const, keyword: null, switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })),
     findFeatureSwitchedOnAt: vi.fn(async () => ok(at("09:00:00"))),
     findSentReplies: vi.fn(async () => ok([reply] as readonly SentReply[])),
     hasMessageBetween: vi.fn(async () => ok(false)),
@@ -21,9 +21,15 @@ function dependencies(over: Partial<OpenReplyReadingDependencies> = {}) {
 
 describe("openReplyReading", () => {
   test("with the setting off reads only the setting", async () => {
-    const deps = dependencies({ findSettings: vi.fn(async () => ok({ switchedOnAt: null, pauseMinutes: 30 as never })) });
+    const deps = dependencies({ findSettings: vi.fn(async () => ok({ mode: "off" as const, keyword: null, switchedOnAt: null, pauseMinutes: 30 as never })) });
     expect(await openReplyReading(message, deps)).toEqual(ok(null));
     expect(deps.findFeatureSwitchedOnAt).not.toHaveBeenCalled();
+    expect(deps.findSentReplies).not.toHaveBeenCalled();
+  });
+
+  test("with «Solo toma el pedido» a message is read as with «Apagado»", async () => {
+    const deps = dependencies({ findSettings: vi.fn(async () => ok({ mode: "takes_order" as const, keyword: null, switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })) });
+    expect(await openReplyReading(message, deps)).toEqual(ok(null));
     expect(deps.findSentReplies).not.toHaveBeenCalled();
   });
 

@@ -6,17 +6,24 @@ import { prisma, systemPrisma, withTenantIsolation } from "../../src/shared/infr
 
 const switches = () => createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "");
 
-test("an administrator saves the pause while the switch is not available yet", async ({ page }) => {
+test("an administrator keeps «Atiende solo» without a connected number, saves its pause and switches it off", async ({ page }) => {
   const email = `replies-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
   try {
     companyId = await prepareVerifiedCompany(page, { email, name: "Rosa", companyName: "Kira Store", country: "PE" });
     await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, true);
 
+    // Nothing connects a number here: the option in use is seeded.
+    await withTenantIsolation(companyId, async () => { await prisma.automaticReplySettings.create({ data: { mode: "attends", switchedOnAt: new Date() } }); });
+
     await page.goto("/es-PE/dashboard");
     await page.getByRole("complementary").getByRole("link", { name: "Respuestas automáticas" }).click();
+    await browserExpect(page.getByText("WhatsApp desconectado")).toBeVisible();
     await browserExpect(page.getByText("Aún no disponible")).toBeVisible();
-    await browserExpect(page.getByRole("switch", { name: "Respuestas automáticas" })).toBeDisabled();
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeChecked();
+    await browserExpect(page.getByRole("radio", { name: "Solo toma el pedido" })).toBeDisabled();
+    // Without a connected number there is no counter.
+    await browserExpect(page.getByText("Mensajes de Yoyos este mes")).toHaveCount(0);
 
     const pause = page.getByLabel("Pausa si escribes en el chat");
     await browserExpect(pause).toHaveValue("30");
@@ -69,8 +76,45 @@ test("an administrator saves the pause while the switch is not available yet", a
     await page.getByRole("button", { name: "Seguir editando" }).click();
     await browserExpect(pause).toHaveValue("50");
 
-    expect(await withTenantIsolation(companyId, async () => await prisma.automaticReplySettings.findFirst({ select: { pauseMinutes: true, switchedOnAt: true } })))
-      .toEqual({ pauseMinutes: 45, switchedOnAt: null });
+    await pause.fill("45");
+
+    expect(await withTenantIsolation(companyId, async () => await prisma.automaticReplySettings.findFirst({ select: { pauseMinutes: true, mode: true } })))
+      .toEqual({ pauseMinutes: 45, mode: "attends" });
+
+    // With the keyboard the arrows only move; Space chooses, and the focus stays after the save.
+    await page.getByRole("radio", { name: "Atiende solo" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeFocused();
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeChecked();
+    await page.keyboard.press("Space");
+    await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeChecked();
+    await browserExpect(pause).toHaveCount(0);
+    await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeFocused();
+    await browserExpect(pause).toHaveCount(0);
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeDisabled();
+
+    // A keyword that is not one word says why and keeps what was typed. The option is seeded as above.
+    await withTenantIsolation(companyId, async () => { await prisma.automaticReplySettings.updateMany({ data: { mode: "takes_order", switchedOnAt: new Date() } }); });
+    await page.reload();
+    const keyword = page.getByLabel("Palabra clave");
+    await browserExpect(keyword).toHaveValue("asistente");
+    await keyword.fill("mi asistente");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(page.getByText("Usa una sola palabra, de 3 a 30 letras o números.")).toBeVisible();
+    await browserExpect(keyword).toHaveValue("mi asistente");
+    await keyword.fill("bot");
+    await page.getByRole("button", { name: "Guardar" }).click();
+    await browserExpect(page.getByText("Cambios guardados.").first()).toBeVisible();
+    await page.reload();
+    await browserExpect(keyword).toHaveValue("bot");
+
+    // A count that cannot be read offers to try again and leaves the setting usable.
+    await page.route("**/api/automatic-replies/message-count", (route) => route.fulfill({ status: 503, body: "{}" }), { times: 1 });
+    await page.reload();
+    await browserExpect(page.getByText("No se pudo cargar.")).toBeVisible();
+    await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeEnabled();
+    await page.getByRole("button", { name: "Reintentar" }).click();
+    await browserExpect(page.getByText("No se pudo cargar.")).toHaveCount(0);
   } finally {
     if (companyId) {
       await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, false);

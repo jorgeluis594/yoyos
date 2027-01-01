@@ -126,7 +126,7 @@ const plannedTurn = (turn: ChatTurn, state: ReplyOrdersState, waitedForPause: bo
 /** What the business, the seller and the replies already sent say about the chat right now. */
 type Situation = Readonly<{
   now: Date;
-  /** Null while the feature or the setting is off; a message that reached core before is never answered. */
+  /** Null while the feature or «Atiende solo» is off; a message that reached core before is never answered. */
   allowedSince: Date | null;
   sellerLast: Date | null;
   /** Null while no pause can be in force. */
@@ -147,7 +147,8 @@ async function readSituation({ companyId, chatId }: AdvanceChat, deps: AdvanceCh
   if (!sellerLast.success) return sellerLast;
   const language = await deps.findLastBuyerLanguage(chatId);
   if (!language.success) return language;
-  const switchedOnAt = settings.data?.switchedOnAt;
+  // Only «Atiende solo» answers: with «Solo toma el pedido» a waiting turn is closed like with «Apagado».
+  const switchedOnAt = settings.data?.mode === "attends" ? settings.data.switchedOnAt : null;
   const allowedSince = switchedOnAt && feature.data ? new Date(Math.max(switchedOnAt.getTime(), feature.data.getTime())) : null;
   const pauseMs = (settings.data?.pauseMinutes ?? defaultPauseMinutes) * 60_000;
   return ok({ now, allowedSince, sellerLast: sellerLast.data, pauseEnd: sellerLast.data && new Date(sellerLast.data.getTime() + pauseMs), sent: sent.data,

@@ -6,7 +6,7 @@ import {
 } from "@core/src/features/automatic-replies/application/reply-settings";
 import type { ReplySender } from "@core/src/features/automatic-replies/application/reply-sender";
 import { notConnectedReplySender } from "@core/src/features/automatic-replies/infrastructure/not-connected-reply-sender";
-import { findReplySettings, saveReplyPause, saveReplySwitch, wakeReplyTurns } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
+import { findReplySettings, saveReplyKeyword, saveReplyMode, saveReplyPause, wakeReplyTurns } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
 import { catalogStorefront } from "@core/src/features/catalog";
 import type { CompanyId as CatalogCompanyId } from "@core/src/features/catalog/application/catalog-settings";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -62,7 +62,8 @@ async function findStoreSubdomain(companyId: CompanyId) {
 
 const dependencies = (companyId: CompanyId, connectionState: ReplySender["connectionState"]): ReplySettingsDependencies => ({
   findSettings: () => findReplySettings(companyId),
-  saveSwitch: (switchedOnAt) => saveReplySwitch(companyId, switchedOnAt),
+  saveMode: (mode, switchedOnAt, keyword) => saveReplyMode(companyId, mode, switchedOnAt, keyword),
+  saveKeyword: (keyword) => saveReplyKeyword(companyId, keyword),
   savePause: (minutes) => saveReplyPause(companyId, minutes),
   connectionState,
   findStoreSubdomain: () => findStoreSubdomain(companyId),
@@ -77,7 +78,7 @@ export function createReplySettings(sender: Pick<ReplySender, "connectionState">
     change: async (input: ChangeReplySettingsInput, access: ReplySettingsAccess) => {
       const result = await withinTransaction(() => changeReplySettings(input, access, dependencies(access.companyId, sender.connectionState)));
       if (result.success) log.info({ event: "automatic_replies_setting_changed", companyId: access.companyId, userId: access.userId,
-        change: input.kind, on: result.data.on, pauseMinutes: result.data.pauseMinutes }, "automatic_replies_setting_changed");
+        change: input.kind, mode: result.data.mode, pauseMinutes: result.data.pauseMinutes }, "automatic_replies_setting_changed");
       else log.debug({ event: "automatic_replies_setting_refused", companyId: access.companyId, userId: access.userId,
         errorCode: result.error.code }, "automatic_replies_setting_refused");
       return result;

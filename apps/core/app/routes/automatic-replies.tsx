@@ -6,9 +6,11 @@ import {
   type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs,
 } from "react-router";
 import {
-  changeReplySettingsRequestSchema, replySettingsResponseSchema, type ChangeReplySettingsRequest, type ReplySettingsResponse,
+  changeReplySettingsRequestSchema, replyMessageCountResponseSchema, replySettingsResponseSchema, type ChangeReplySettingsRequest,
+  type ReplyMode, type ReplySettingsResponse,
 } from "@shared/contracts/automatic-replies";
 import type { CompanyId, UserId } from "@shared/identity";
+import { parseKeyword, type KeywordError } from "@shared/reply-keyword";
 import { pauseInputOf, pauseMinutesOf, type PauseInput, type PauseUnit } from "@shared/reply-pause";
 import { useClientReady } from "@core/app/use-client-ready";
 import { localizedPath } from "@core/app/locale";
@@ -24,12 +26,13 @@ import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent } from "@core/app/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { ErrorState } from "@core/app/components/ui/error-state";
-import { FieldDescription, FieldError } from "@core/app/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
+import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
-import { Switch } from "@core/app/components/ui/switch";
+import { Skeleton } from "@core/app/components/ui/skeleton";
 import { SuccessToast } from "@core/app/components/ui/toast";
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { replySettings } from "@core/src/features/automatic-replies/composition";
@@ -83,7 +86,8 @@ type Change = ChangeReplySettingsRequest["change"];
 type Phase = "idle" | "saving" | "in_doubt";
 
 const applied = (change: Change, settings: ReplySettingsResponse) =>
-  change.kind === "switch" ? settings.on === change.on : settings.pauseMinutes === change.minutes;
+  change.kind === "mode" ? settings.mode === change.mode
+    : change.kind === "keyword" ? settings.keyword === change.keyword : settings.pauseMinutes === change.minutes;
 
 /** What core holds, and the one save under way: an unanswered one blocks the controls until the state is read. */
 function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Change, settings: ReplySettingsResponse) => void) {
@@ -139,29 +143,103 @@ function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Chang
     refusal: phase === "in_doubt" ? refusalOf(reread.error) : null, verifyAgain: () => void reread.refetch() };
 }
 
-const switchText = ({ on, availability }: ReplySettingsResponse) =>
-  availability === "not_connected" ? (on ? "onNotConnected" : "notConnected")
-    : on ? "on" : availability === "store_link_required" ? "linkRequired" : "off";
+const modes = [{ mode: "off", label: "off" }, { mode: "takes_order", label: "takesOrder" }, { mode: "attends", label: "attends" }] as const;
+
+/** Why an option cannot be chosen, or, for the one in force, that its number is gone. «Apagado» never has a reason. */
+function reasonOf(mode: ReplyMode, settings: ReplySettingsResponse) {
+  if (mode === "off") return null;
+  const availability = settings.modes[mode];
+  if (availability === "available") return null;
+  if (availability === "not_connected") return mode === settings.mode ? "disconnected" : "notConnected";
+  return mode === settings.mode ? null : "linkRequired";
+}
+
+/**
+ * The three options, each with its reason under its name. It applies when chosen with click, touch, Space or Enter:
+ * the arrows only move the focus. While it saves the options stay focusable, so the focus is not lost.
+ */
+function ModeCard({ settings, checked, ready, saving, onChoose }: Readonly<{
+  settings: ReplySettingsResponse; checked: ReplyMode; ready: boolean; saving: boolean; onChoose: (mode: ReplyMode) => void }>) {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  return <Card><CardContent className="py-4">
+    <RadioGroup aria-label={t("automaticReplies.title")} value={checked} disabled={!ready} aria-disabled={saving || undefined}
+      onValueChange={(value) => { if (!saving) onChoose(value as ReplyMode); }}>
+      {modes.map(({ mode, label }) => {
+        const reason = reasonOf(mode, settings);
+        const locked = !ready || (mode !== "off" && mode !== settings.mode && settings.modes[mode] !== "available");
+        return <Field key={mode} orientation="horizontal" className="items-start">
+          <RadioGroupItem id={`replies-${mode}`} value={mode} className="mt-0.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            disabled={locked} aria-disabled={saving || undefined}
+            // A prevented focus keeps Radix from choosing the option an arrow lands on; Enter it ignores by itself.
+            onFocus={(event) => event.preventDefault()}
+            onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.click(); } }}
+            aria-describedby={reason ? `replies-${mode}-reason` : undefined} />
+          <FieldContent>
+            <FieldLabel htmlFor={`replies-${mode}`}>{t(`automaticReplies.${label}`)}</FieldLabel>
+            {reason && <FieldDescription id={`replies-${mode}-reason`}>{t(`automaticReplies.${reason}`)}</FieldDescription>}
+            {reason === "linkRequired" && <Button asChild variant="outline" className="self-start max-md:min-h-touch">
+              <Link to={`${localizedPath(pathname, "/settings/store-appearance")}#${catalogPublicationAnchor}`}>{t("automaticReplies.goToAppearance")}</Link>
+            </Button>}
+          </FieldContent>
+        </Field>;
+      })}
+    </RadioGroup>
+  </CardContent></Card>;
+}
+
+/** This month's messages of the connected number. Read apart, so that its failure does not hide the setting. */
+function MessageCountCard() {
+  const { t, i18n } = useTranslation();
+  const count = useQuery({
+    queryKey: ["reply-message-count"],
+    queryFn: ({ signal }) => requestJson("/api/automatic-replies/message-count", replyMessageCountResponseSchema, { signal }),
+    retry: false,
+  });
+  const read = count.data?.count;
+  if (read === null) return null;
+  const format = (value: number) => new Intl.NumberFormat(i18n.language.startsWith("pt") ? "pt-BR" : "es-PE").format(value);
+  return <Card><CardContent className="flex flex-col gap-1 py-4">
+    <h2 className="font-semibold">{t("automaticReplies.countTitle")}</h2>
+    {read ? <>
+      <p>{read.sent < read.free
+        ? t("automaticReplies.countUsed", { sent: format(read.sent), free: format(read.free) })
+        : t("automaticReplies.countOver", { sent: format(read.sent) })}</p>
+      <p className="text-sm text-muted-foreground">{read.sent < read.free
+        ? t("automaticReplies.countLeft", { left: format(read.free - read.sent) })
+        : t("automaticReplies.countFreeUsed", { free: format(read.free) })}</p>
+      {read.stopped && <p className="text-sm text-destructive">{t("automaticReplies.countStopped")}</p>}
+    </> : count.isError && !count.isFetching ? <>
+      <p role="alert" className="text-sm text-destructive">{t("automaticReplies.loadFailed")}</p>
+      <Button variant="outline" className="self-start max-md:min-h-touch" onClick={() => void count.refetch()}>{t("automaticReplies.retry")}</Button>
+    </> : <div role="status" aria-label={t("automaticReplies.countLoading")}><Skeleton className="h-5 w-40" /></div>}
+  </CardContent></Card>;
+}
 
 function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   const { t } = useTranslation();
-  const { pathname } = useLocation();
   const ready = useClientReady();
-  // Without a typed value the field shows the stored one, which another person may change.
+  // Without a typed value each field shows the stored one, which another person may change.
   const [typed, setTyped] = useState<PauseInput | null>(null);
+  const [typedKeyword, setTypedKeyword] = useState<string | null>(null);
   const [outOfRange, setOutOfRange] = useState(false);
+  const [keywordError, setKeywordError] = useState<KeywordError["code"] | null>(null);
   const [toast, setToast] = useState<number | null>(null);
   const { settings, phase, failed, sending, change, refusal, verifyAgain } = useReplySettings(loaded, (saved) => {
-    if (saved.kind === "pause") setTyped(null);
+    // Another option hides the field, so what was typed there goes with it.
+    if (saved.kind !== "keyword") { setTyped(null); setOutOfRange(false); }
+    if (saved.kind !== "pause") { setTypedKeyword(null); setKeywordError(null); }
     setToast((current) => (current ?? 0) + 1);
   });
 
   const stored = pauseInputOf(settings.pauseMinutes);
   const pause = typed ?? stored;
-  const dirty = pause.value !== stored.value || pause.unit !== stored.unit;
+  const pauseDirty = pause.value !== stored.value || pause.unit !== stored.unit;
+  const storedKeyword = settings.keyword ?? t("automaticReplies.defaultKeyword");
+  const keyword = typedKeyword ?? storedKeyword;
+  const keywordDirty = keyword !== storedKeyword;
+  const dirty = settings.mode === "attends" ? pauseDirty : settings.mode === "takes_order" && keywordDirty;
   const busy = !ready || phase !== "idle";
-  // A switch that is on can always be turned off.
-  const switchLocked = busy || (!settings.on && settings.availability !== "available");
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname);
   useEffect(() => {
     if (!dirty) return;
@@ -172,22 +250,32 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
 
   const units = [{ value: "minutes", label: t("automaticReplies.minutes") }, { value: "hours", label: t("automaticReplies.hours") }];
   const edit = (next: PauseInput) => { setTyped(next); setOutOfRange(false); };
+  const choose = (mode: ReplyMode) => change(mode === "takes_order" ? { kind: "mode", mode, keyword: storedKeyword } : { kind: "mode", mode });
 
   return <>
-    <Card><CardContent className="flex flex-col gap-4 py-4">
-      <div className="flex items-center gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <label htmlFor="replies-switch" className="font-semibold">{t("automaticReplies.title")}</label>
-          <p id="replies-switch-state" className="text-sm text-muted-foreground">{t(`automaticReplies.${switchText(settings)}`)}</p>
+    <ModeCard settings={settings} checked={sending?.kind === "mode" ? sending.mode : settings.mode}
+      ready={ready} saving={phase !== "idle"} onChoose={choose} />
+    {settings.mode === "takes_order" && <Card><CardContent className="py-4">
+      <form noValidate className="flex flex-col gap-4" onSubmit={(event) => {
+        event.preventDefault();
+        const parsed = parseKeyword(keyword);
+        if (!parsed.success) { setKeywordError(parsed.error.code); return; }
+        setTypedKeyword(parsed.data);
+        change({ kind: "keyword", keyword: parsed.data });
+      }}>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="replies-keyword" className="text-sm font-medium">{t("automaticReplies.keyword")}</label>
+          <Input id="replies-keyword" autoCapitalize="none" disabled={busy} value={keyword} aria-invalid={keywordError !== null}
+            aria-describedby={keywordError ? "replies-keyword-error" : undefined}
+            onChange={(event) => { setTypedKeyword(event.target.value); setKeywordError(null); }} />
+          {keywordError && <FieldError id="replies-keyword-error">
+            {t(keywordError === "empty" ? "automaticReplies.keywordEmpty" : "automaticReplies.keywordFormat")}
+          </FieldError>}
         </div>
-        <Switch id="replies-switch" aria-describedby="replies-switch-state" disabled={switchLocked}
-          checked={sending?.kind === "switch" ? sending.on : settings.on} onCheckedChange={(on) => change({ kind: "switch", on })} />
-      </div>
-      {!settings.on && settings.availability === "store_link_required" && <Button asChild variant="outline" className="self-start max-md:min-h-touch">
-        <Link to={`${localizedPath(pathname, "/settings/store-appearance")}#${catalogPublicationAnchor}`}>{t("automaticReplies.goToAppearance")}</Link>
-      </Button>}
-    </CardContent></Card>
-    <Card><CardContent className="py-4">
+        <Button type="submit" className="self-start max-md:min-h-touch" disabled={busy || !keywordDirty}>{t("automaticReplies.save")}</Button>
+      </form>
+    </CardContent></Card>}
+    {settings.mode === "attends" && <Card><CardContent className="py-4">
       <form noValidate className="flex flex-col gap-4" onSubmit={(event) => {
         event.preventDefault();
         const minutes = pauseMinutesOf(pause);
@@ -207,9 +295,10 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
           </div>
           {outOfRange && <FieldError id="replies-pause-error">{t("automaticReplies.outOfRange")}</FieldError>}
         </div>
-        <Button type="submit" className="self-start max-md:min-h-touch" disabled={busy || !dirty}>{t("automaticReplies.save")}</Button>
+        <Button type="submit" className="self-start max-md:min-h-touch" disabled={busy || !pauseDirty}>{t("automaticReplies.save")}</Button>
       </form>
-    </CardContent></Card>
+    </CardContent></Card>}
+    <MessageCountCard />
     {phase === "in_doubt" && !refusal && <FieldDescription role="status">{t("automaticReplies.inDoubt")}</FieldDescription>}
     {refusal && <Alert variant="destructive"><AlertDescription>{t(accessRefusalKeys[refusal])}</AlertDescription></Alert>}
     {refusal === "signed_out" && <Button variant="outline" className="self-start max-md:min-h-touch" onClick={verifyAgain}>{t("automaticReplies.retry")}</Button>}

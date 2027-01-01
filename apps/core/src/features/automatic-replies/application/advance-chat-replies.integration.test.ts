@@ -406,7 +406,7 @@ test("a lost event is recovered by the minute job", () => scenario(async (f) => 
 test("in the production composition a buyer message leaves no turn, so no writer or sender is called", () => scenario(async (f) => {
   await f.inTenant(() => prisma.automaticReplySettings.deleteMany());
   const access = { companyId: f.companyId, userId: f.sellerId, permissions: ["settings.manage"] } as unknown as Parameters<typeof replySettings.change>[1];
-  expect(await f.inTenant(() => replySettings.change({ kind: "switch", on: true }, access))).toMatchObject({ success: false, error: { code: "REPLY_CONNECTION_REQUIRED" } });
+  expect(await f.inTenant(() => replySettings.change({ kind: "mode", mode: "attends" }, access))).toMatchObject({ success: false, error: { code: "REPLY_CONNECTION_REQUIRED" } });
   expect(await f.inTenant(() => replyReadingCapabilities.openReplyReading({ chatId: f.chatId, receivedAt: new Date() }))).toEqual({ success: true, data: null });
 }));
 
