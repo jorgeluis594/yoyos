@@ -154,18 +154,26 @@ function reasonOf(mode: ReplyMode, settings: ReplySettingsResponse) {
   return mode === settings.mode ? null : "linkRequired";
 }
 
-/** The three options, each with its reason under its name. It applies when touched. */
-function ModeCard({ settings, checked, busy, onChoose }: Readonly<{
-  settings: ReplySettingsResponse; checked: ReplyMode; busy: boolean; onChoose: (mode: ReplyMode) => void }>) {
+/**
+ * The three options, each with its reason under its name. It applies when chosen with click, touch, Space or Enter:
+ * the arrows only move the focus. While it saves the options stay focusable, so the focus is not lost.
+ */
+function ModeCard({ settings, checked, ready, saving, onChoose }: Readonly<{
+  settings: ReplySettingsResponse; checked: ReplyMode; ready: boolean; saving: boolean; onChoose: (mode: ReplyMode) => void }>) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   return <Card><CardContent className="py-4">
-    <RadioGroup aria-label={t("automaticReplies.title")} value={checked} disabled={busy} onValueChange={(value) => onChoose(value as ReplyMode)}>
+    <RadioGroup aria-label={t("automaticReplies.title")} value={checked} disabled={!ready} aria-disabled={saving || undefined}
+      onValueChange={(value) => { if (!saving) onChoose(value as ReplyMode); }}>
       {modes.map(({ mode, label }) => {
         const reason = reasonOf(mode, settings);
-        const locked = busy || (mode !== "off" && mode !== settings.mode && settings.modes[mode] !== "available");
+        const locked = !ready || (mode !== "off" && mode !== settings.mode && settings.modes[mode] !== "available");
         return <Field key={mode} orientation="horizontal" className="items-start">
-          <RadioGroupItem id={`replies-${mode}`} value={mode} className="mt-0.5" disabled={locked}
+          <RadioGroupItem id={`replies-${mode}`} value={mode} className="mt-0.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            disabled={locked} aria-disabled={saving || undefined}
+            // A prevented focus keeps Radix from choosing the option an arrow lands on; Enter it ignores by itself.
+            onFocus={(event) => event.preventDefault()}
+            onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.click(); } }}
             aria-describedby={reason ? `replies-${mode}-reason` : undefined} />
           <FieldContent>
             <FieldLabel htmlFor={`replies-${mode}`}>{t(`automaticReplies.${label}`)}</FieldLabel>
@@ -245,7 +253,8 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   const choose = (mode: ReplyMode) => change(mode === "takes_order" ? { kind: "mode", mode, keyword: storedKeyword } : { kind: "mode", mode });
 
   return <>
-    <ModeCard settings={settings} checked={sending?.kind === "mode" ? sending.mode : settings.mode} busy={busy} onChoose={choose} />
+    <ModeCard settings={settings} checked={sending?.kind === "mode" ? sending.mode : settings.mode}
+      ready={ready} saving={phase !== "idle"} onChoose={choose} />
     {settings.mode === "takes_order" && <Card><CardContent className="py-4">
       <form noValidate className="flex flex-col gap-4" onSubmit={(event) => {
         event.preventDefault();

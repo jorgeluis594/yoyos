@@ -81,8 +81,15 @@ test("an administrator keeps «Atiende solo» without a connected number, saves 
     expect(await withTenantIsolation(companyId, async () => await prisma.automaticReplySettings.findFirst({ select: { pauseMinutes: true, mode: true } })))
       .toEqual({ pauseMinutes: 45, mode: "attends" });
 
-    await page.getByRole("radio", { name: "Apagado" }).click();
+    // With the keyboard the arrows only move; Space chooses, and the focus stays after the save.
+    await page.getByRole("radio", { name: "Atiende solo" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeFocused();
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeChecked();
+    await page.keyboard.press("Space");
     await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeChecked();
+    await browserExpect(pause).toHaveCount(0);
+    await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeFocused();
     await browserExpect(pause).toHaveCount(0);
     await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeDisabled();
 

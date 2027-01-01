@@ -4,16 +4,18 @@ import { err, ok } from "@shared/functional";
 import { replySettings } from "@mobile/features/automatic-replies/composition";
 import ReplySettingsScreen from "@mobile/features/automatic-replies/presentation/reply-settings-screen";
 import { rereadPauseMs } from "@mobile/features/automatic-replies/presentation/use-reply-settings";
-import "@mobile/i18n";
+import i18n from "@mobile/i18n";
 
 const mockPush = jest.fn();
 const mockToast = jest.fn();
 const mockRefresh = jest.fn(async () => undefined);
 let mockFeature = true;
+/** The effect of the screen in focus, to focus it again. */
+let mockFocus: () => void = () => undefined;
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useNavigation: () => ({ dispatch: jest.fn() }),
-  useFocusEffect: (effect: () => void) => { jest.requireActual("react").useEffect(effect, [effect]); },
+  useFocusEffect: (effect: () => void) => { mockFocus = effect; jest.requireActual("react").useEffect(effect, [effect]); },
 }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("@mobile/features/automatic-replies/composition", () => ({ replySettings: { get: jest.fn(), change: jest.fn(), getCount: jest.fn() } }));
@@ -187,4 +189,37 @@ test("a save with an expired session checks the access and, still on the screen,
   expect(mockRefresh).toHaveBeenCalledTimes(1);
   // Still on the screen, because the check did not sign the person out: the save is told as not made.
   expect(screen.getByText("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.")).toBeTruthy();
+});
+
+test("a refresh of the count that fails keeps it, and an older answer never replaces a newer one", async () => {
+  get.mockResolvedValue(ok(off));
+  getCount.mockResolvedValueOnce(ok({ sent: 3, free: 1000, stopped: false }));
+  const screen = render(<ReplySettingsScreen />);
+  await screen.findByText("3 de 1,000 gratis", {}, find);
+  getCount.mockResolvedValueOnce(err({ code: "NETWORK_ERROR", message: "offline" }));
+  await act(async () => { mockFocus(); });
+  expect(screen.getByText("3 de 1,000 gratis")).toBeTruthy();
+
+  let answerOld: () => void = () => undefined;
+  getCount.mockReturnValueOnce(new Promise((resolve) => { answerOld = () => resolve(ok({ sent: 4, free: 1000, stopped: false })); }))
+    .mockResolvedValueOnce(ok({ sent: 5, free: 1000, stopped: false }));
+  await act(async () => { mockFocus(); });
+  await act(async () => { mockFocus(); });
+  await act(async () => { answerOld(); });
+  expect(screen.getByText("5 de 1,000 gratis")).toBeTruthy();
+});
+
+test("with the interface in Portuguese the option saves «assistente»", async () => {
+  const language = i18n.language;
+  await i18n.changeLanguage("pt-BR");
+  try {
+    get.mockResolvedValueOnce(ok(connected));
+    change.mockResolvedValueOnce({ success: true, data: { ...connected, mode: "takes_order", keyword: "assistente" } });
+    const screen = render(<ReplySettingsScreen />);
+    await screen.findByText("Desligado", {}, find);
+    await act(async () => { fireEvent.press(screen.getAllByRole("radio")[1]); });
+    expect(change).toHaveBeenCalledWith({ kind: "mode", mode: "takes_order", keyword: "assistente" });
+  } finally {
+    await act(async () => { await i18n.changeLanguage(language); });
+  }
 });

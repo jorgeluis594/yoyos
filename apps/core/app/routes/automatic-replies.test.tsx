@@ -195,3 +195,51 @@ test("a pause changed elsewhere replaces the stored one on screen and saving can
   await vi.waitFor(() => expect(field().value).toBe("2"));
   expect(save().disabled).toBe(true);
 });
+
+const press = async (key: string) => {
+  await act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    // Radix moves the focus on the next tick, with the key still down.
+    await new Promise((resolve) => setTimeout(resolve));
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keyup", { key, bubbles: true }));
+  });
+};
+
+test("with the keyboard the arrows only move, Enter saves and the focus stays while it saves", async () => {
+  const both: ReplySettingsResponse = { ...attends, modes: { takes_order: "available", attends: "available" } };
+  const saved = vi.fn(() => new Promise<never>(() => undefined));
+  await mount(both, saved);
+  act(() => option("attends").focus());
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(option("off"));
+  await press("ArrowDown");
+  expect(document.activeElement).toBe(option("takes_order"));
+  expect(saved).not.toHaveBeenCalled();
+  expect(option("attends").getAttribute("aria-checked")).toBe("true");
+
+  await press("Enter");
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(option("takes_order").getAttribute("aria-checked")).toBe("true");
+  expect(document.activeElement).toBe(option("takes_order"));
+  expect([option("takes_order").disabled, option("takes_order").getAttribute("aria-disabled")]).toEqual([false, "true"]);
+  await act(async () => option("off").click());
+  expect(saved).toHaveBeenCalledTimes(1);
+});
+
+test("with the interface in Portuguese the option saves «assistente»", async () => {
+  await i18n.changeLanguage("pt");
+  try {
+    let sent: unknown;
+    const Stub = createRoutesStub([{ path: "*", Component: AutomaticReplies, loader: () => connected,
+      action: async ({ request }) => { sent = await request.json(); return null; } }]);
+    vi.stubGlobal("fetch", counted(null));
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    await act(async () => root!.render(<QueryClientProvider client={new QueryClient()}><I18nextProvider i18n={i18n}>
+      <Stub initialEntries={["/pt-BR/settings/automatic-replies"]} /></I18nextProvider></QueryClientProvider>));
+    await act(async () => option("takes_order").click());
+    await vi.waitFor(() => expect(sent).toEqual({ version: 1, change: { kind: "mode", mode: "takes_order", keyword: "assistente" } }));
+  } finally {
+    await i18n.changeLanguage("es");
+  }
+});

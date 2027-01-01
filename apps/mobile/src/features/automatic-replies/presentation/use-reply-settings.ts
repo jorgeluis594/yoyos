@@ -21,11 +21,16 @@ export type MessageCountState =
 /** This month's messages, read apart so that its failure does not hide the setting. */
 export function useMessageCount() {
   const [state, setState] = useState<MessageCountState>({ status: "loading" });
+  const latest = useRef(0);
   const load = useCallback(async () => {
-    // A count already on screen stays while it is read again.
+    const turn = ++latest.current;
+    // A count already on screen stays while it is read again, also when that read fails.
     setState((current) => current.status === "read" ? current : { status: "loading" });
     const result = await replySettings.getCount();
-    setState(result.success ? { status: "read", count: result.data } : { status: "failed" });
+    // A newer read is under way or already answered.
+    if (turn !== latest.current) return;
+    setState((current) => result.success ? { status: "read", count: result.data }
+      : current.status === "read" ? current : { status: "failed" });
   }, []);
   return { state, load };
 }
