@@ -300,7 +300,7 @@ A notice says «el pedido» without a number while there is no order. They go to
 | — the seller wrote before Yoyos's first message | «Yoyos no tomó el pedido»: «Escribiste después de pasar el chat. Pásalo otra vez si quieres que siga.» |
 | It started without a product | «Revisa el pedido #1042»: «Yoyos lo está tomando sin un producto que no reconoció. Agrégalo si corresponde.» |
 | Data still missing | «Faltan datos del pedido #1042»: «Falta: distrito. Escríbele tú al cliente.» |
-| A capture with a product still to complete | «Revisa el pedido #1042»: «El cliente mandó su captura y quedó fuera Polo básico, sin talla. Agrégalo si corresponde.» |
+| A capture with a product still to complete | «Revisa el pedido #1042»: «El cliente mandó su captura y quedó fuera Polo básico, sin completar. Agrégalo si corresponde.» |
 | A capture without an order | «Un cliente mandó una captura»: «Aún no hay un pedido donde registrarla. Cuando lo haya, registra tú el pago.» With a cancelled one: «El pedido #1042 está cancelado. Revisa el chat.» |
 | The buyer completes the product and the order of that capture is created. If the seller completes it in the app there is no notice: they already have the one above | «Pedido nuevo #1042»: «El cliente ya mandó su captura. Registra el pago.» It opens the order |
 | A capture without the delivery | «Pago por revisar en el pedido #1042»: «Aún falta la entrega y el total puede cambiar. Espera a que esté antes de aprobarlo.» If a product was left out too, both go in one notice |
