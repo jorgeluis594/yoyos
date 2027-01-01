@@ -170,7 +170,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
 }
 
 /** The state a chat starts in (cases/schema.ts `startState`): applied before the first message or step. */
-export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" | "sent" }>;
+export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" | "sent" | "pickup"; earlierOrder?: readonly OrderLine[] }>;
 const noStart: ChatStart = { order: [], pendings: [] };
 
 type ConversationStepInput = Parameters<typeof runConversationSteps>[0][number];
@@ -352,7 +352,7 @@ async function addOrderLines(chat: Chat, lines: readonly OrderLine[], wiring: Se
       const messageId = await newMessage(chat, { image: true }, company, new Date());
       const applied = await inTenant(company, () => applyChatMessage({ companyId: company.companyId as CompanyId, messageId },
         dependencies(wiring, identify, company, () => new Date(), onlyVariant), AbortSignal.timeout(chatMessageDeadlineMs)));
-      if (!applied.success || applied.data.kind !== "applied" || applied.data.outcomes[0].kind !== "added") throw new Error(`Seeding ${line.product} failed: ${JSON.stringify(applied)}`);
+      if (!applied.success || applied.data.kind !== "applied" || !applied.data.outcomes.some(({ kind }) => kind === "added")) throw new Error(`Seeding ${line.product} failed: ${JSON.stringify(applied)}`);
     }
   }
 }
@@ -395,17 +395,32 @@ async function seedEarlier(chat: Chat, earlier: readonly EarlierMessage[], compa
 }
 
 /**
- * Seeds the chat's start: its earlier messages, the order lines, then the pendings, then the closing. `closed` is the order paid in full by hand, the same
- * path as the `confirm_payment` event without a report, so the chat's target is a closed order. Returns the payment it made.
+ * Seeds the chat's start: its earlier messages, the earlier order (paid and sent), the order lines, then the pendings, then the closing. `closed` is the order
+ * paid in full by hand, the same path as the `confirm_payment` event without a report, so the chat's target is a closed order. Returns the payment it made.
  */
 async function seedStart(chat: Chat, start: ChatStart, wiring: SeedWiring, company: EvalCompany, clock: () => Date = () => new Date()): Promise<PaymentState> {
   await seedEarlier(chat, start.earlier ?? [], company, clock());
+  if (start.earlierOrder) {
+    await seedOrder(chat, start.earlierOrder, wiring, company);
+    await applyEvent({ event: "confirm_payment" }, chat, company, clock, null);
+    await sendOrder(chat, company, clock);
+  }
   await seedOrder(chat, start.order, wiring, company);
   await seedPendings(chat, start.pendings, company);
   if (start.orderState === undefined) return null;
+  if (start.orderState === "pickup") await choosePickup(chat, company);
   const payment = await applyEvent({ event: "confirm_payment" }, chat, company, clock, null);
   if (start.orderState === "sent") await sendOrder(chat, company, clock);
   return payment;
+}
+
+/** The buyer of the chat's order picks it up at the store: the delivery as the checkout records it, with no cost. */
+async function choosePickup(chat: Chat, company: EvalCompany): Promise<void> {
+  const order = await orderOfChat(chat.chatId, company);
+  if (!order) throw new Error("There is no order to pick up");
+  const delivery = { method: "store", recipient: { name: "Comprador", phone: "+51999999999", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
+    pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } };
+  await inTenant(company, () => prisma.order.update({ where: { id: order.id }, data: { delivery } }));
 }
 
 /** The seller marks the chat's order as sent, through the delivery dependencies the reception uses. */
