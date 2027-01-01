@@ -34,6 +34,7 @@ import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrast
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
 import { formatAmount } from "@core/src/shared/presentation/format-amount";
 import { findSentReplies } from "@core/src/features/automatic-replies/infrastructure/sent-reply-repository";
+import { findUnsentTeamNotices } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
 import type { ReplyCapabilities } from "@core/src/features/orders/application/reply-capabilities";
 import type { CompanyId as OrderCompanyId } from "@core/src/features/orders/domain/order";
@@ -148,9 +149,11 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
 
 export type ChatReplies = ReturnType<typeof createChatReplies>;
 
-export function republishConfiguredDueReplies(signal: AbortSignal, publishReplyDue: RepublishDueRepliesDependencies["publishReplyDue"], clock: () => Date = () => new Date()) {
+/** The publishers are given by the caller: importing the event bus here would close a cycle. */
+export function republishConfiguredDueReplies(signal: AbortSignal, publishReplyDue: RepublishDueRepliesDependencies["publishReplyDue"],
+  publishTeamNoticeDue: RepublishDueRepliesDependencies["publishTeamNoticeDue"], clock: () => Date = () => new Date()) {
   return republishDueReplies(signal, { listCompaniesWithDueTurns, withTenant: (companyId, work) => withTenantIsolation(companyId, work),
-    takeDueChats, publishReplyDue, clock, log });
+    takeDueChats, publishReplyDue, findUnsentTeamNotices, publishTeamNoticeDue, clock, log });
 }
 
 /** What the provider told later about a message of Yoyos, applied to it. Runs inside the caller's transaction and company context. */

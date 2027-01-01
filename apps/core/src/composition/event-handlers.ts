@@ -15,7 +15,8 @@ import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-r
 import { advanceChatRepliesPolicy, advanceChatRepliesQueueId, giveUpOnChatPolicy, giveUpOnChatQueueId } from "@core/src/features/automatic-replies/application/policy";
 import { parseBuyerReplyDue } from "@core/src/features/automatic-replies/infrastructure/event-payloads";
 import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core/src/features/notifications/application/send-chat-message-notice-policy";
-import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
+import { createSendChatMessageNoticeHandler, createSendTeamNoticeHandler, pushNoticeDependencies, teamNoticeDependencies } from "@core/src/features/notifications";
+import { teamNoticeText } from "@core/src/features/orders/presentation/team-notice-texts";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
 import { createMainPlacesHandler } from "@core/src/features/branches/composition";
 import { indexProductPhotosHandler } from "@core/src/features/products/composition";
@@ -23,7 +24,7 @@ import { tagProductPolicy } from "@core/src/features/products/application/tag-pr
 import { tagProductHandler } from "@core/src/features/products/tagging-composition";
 import { parseCompanyCreated } from "@core/src/features/companies/infrastructure/event-payloads";
 import { parseProductAppearanceChanged, parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
-import { parseChatMessageProcessed, parseOrderCancelled, parsePaymentReported } from "@core/src/features/orders/infrastructure/event-payloads";
+import { parseChatMessageProcessed, parseOrderCancelled, parsePaymentReported, parseTeamNoticeDue } from "@core/src/features/orders/infrastructure/event-payloads";
 import { parseWalletPaymentReceived } from "@core/src/features/wallet-payments/infrastructure/event-payloads";
 import { findOrderForUpdate, saveStockRestoration } from "@core/src/features/orders/infrastructure/order-repository";
 import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/features/social-publications/application/social-import-policy";
@@ -79,6 +80,12 @@ let sendChatMessageNoticeHandler: ReturnType<typeof createSendChatMessageNoticeH
 export const sendChatMessageNotice = defineEventHandler<AppEvents, "chat_message_processed">("chat_message_processed",
   (payload, metadata, context) => (sendChatMessageNoticeHandler ??= createSendChatMessageNoticeHandler(pushNoticeDependencies(), orders))(payload, metadata, context),
   { id: sendChatMessageNoticeQueueId, parsePayload: parseChatMessageProcessed, policy: sendChatMessageNoticePolicy });
+let sendTeamNoticeHandler: ReturnType<typeof createSendTeamNoticeHandler> | undefined;
+// Secondary as the notice of a message, and with its policy.
+export const sendTeamNotice = defineEventHandler<AppEvents, "team_notice_due">("team_notice_due",
+  (payload, metadata, context) => (sendTeamNoticeHandler ??= createSendTeamNoticeHandler(teamNoticeDependencies(),
+    { findOrderNumbers: orders.findOrderNumbers, teamNoticeText }))(payload, metadata, context),
+  { id: "send-team-notice", parsePayload: parseTeamNoticeDue, policy: sendChatMessageNoticePolicy });
 export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_added">("product_photos_added",
   (payload, metadata, context) => indexProductPhotosHandler(payload, metadata, context),
   { id: "index-product-photos", parsePayload: parseProductPhotosAdded, policy: indexProductPhotosPolicy });
@@ -128,7 +135,7 @@ export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due
       const given = await configuredChatReplies().giveUp(payload, "RETRIES_EXHAUSTED");
       return given.success ? ok(undefined) : err({ code: given.error.code, message: given.error.message, retryable: true });
     } } } });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, ...invoicingEventHandlers, createMainPlaces, advanceChatReplies];
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, sendTeamNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, ...invoicingEventHandlers, createMainPlaces, advanceChatReplies];
 
 /** Every handler, with the ones of chats that publish again: they are given the publisher because this file cannot import the event bus. */
 export function eventHandlersWith(publisher: EventPublisher<AppEvents>): AnyEventSubscription<AppEvents>[] {
