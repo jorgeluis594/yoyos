@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { ReplySender } from "@core/src/features/automatic-replies/application/reply-sender";
-import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
+import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/published-team-notice";
 import { messagingConnectedState, providerMessageSender } from "@core/src/features/messaging-connection/sending-composition";
 
 const sendProviderMessage = providerMessageSender(recordTeamNotice);

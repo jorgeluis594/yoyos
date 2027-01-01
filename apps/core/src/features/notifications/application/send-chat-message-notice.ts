@@ -34,6 +34,12 @@ export const noticeSendTimeoutMs = 10_000;
 
 const retryable = (error: NoticeError): SendChatMessageNoticeError => ({ code: error.code, message: error.message, retryable: error.retryable ?? true });
 
+/** A phone that fails in a way that may pass gets one more attempt in the same run. A send with no answer is not repeated: it may have arrived. */
+export async function sendWithSecondAttempt(send: () => Promise<Result<null, PushSendError>>): Promise<Result<null, PushSendError>> {
+  const first = await send();
+  return !first.success && first.error.retryable ? send() : first;
+}
+
 export async function sendChatMessageNotice<Claim extends NoticeClaim>(
   input: Readonly<{ companyId: string; messageId: string }>,
   _context: Readonly<{ attempt: number }>,
@@ -60,9 +66,8 @@ export async function sendChatMessageNotice<Claim extends NoticeClaim>(
   const startedAt = Date.now();
   const send = (device: PushDevice) => deps.sendPush(device, rendered.data.get(device.locale)!, AbortSignal.timeout(noticeSendTimeoutMs));
   const deliveries = await Promise.all(found.data.map(async (device) => {
-    const first = await send(device);
     // With several phones the claim is not released once one received it, so a failing one gets its second chance here.
-    const sent = !first.success && first.error.retryable && claim.recipients.kind === "attending" ? await send(device) : first;
+    const sent = claim.recipients.kind === "attending" ? await sendWithSecondAttempt(() => send(device)) : await send(device);
     return { device, sent };
   }));
   const failures = deliveries.flatMap(({ device, sent }) => (sent.success ? [] : [{ device, error: sent.error }]));

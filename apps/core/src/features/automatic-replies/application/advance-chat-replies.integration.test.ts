@@ -412,7 +412,7 @@ test("a lost event is recovered by the minute job", () => scenario(async (f) => 
   await f.addsPolo();
   const published: unknown[] = [];
   const run = (minutes: number) => republishConfiguredDueReplies(new AbortController().signal,
-    async (payload) => { published.push(payload); return ok(undefined); }, () => new Date(Date.now() + minutes * minute));
+    async (payload) => { published.push(payload); return ok(undefined); }, async () => ok(undefined), () => new Date(Date.now() + minutes * minute));
   const own = () => published.filter((payload) => (payload as { companyId: string }).companyId === f.companyId);
   await run(0);
   expect(own()).toEqual([]);

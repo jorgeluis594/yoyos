@@ -103,6 +103,17 @@ test("a rolled-back savepoint discards its after-commit observers and restores t
   });
 });
 
+test("the transaction resolves after an asynchronous observer ends", async () => {
+  await withCompany(async () => {
+    const seen: string[] = [];
+    await withinTransaction(async () => {
+      void afterTransactionCommit(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); seen.push("observer"); });
+      return ok(null);
+    });
+    expect(seen).toEqual(["observer"]);
+  });
+});
+
 test("a released savepoint runs its after-commit observers only when the outer transaction commits", async () => {
   await withCompany(async () => {
     const seen: string[] = [];

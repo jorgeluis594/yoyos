@@ -109,13 +109,19 @@ async function store(options: Readonly<{ phone?: boolean }> = {}) {
     return row && { sent: row.sent, stopped: row.stoppedAt !== null };
   });
   const notices = () => inTenant(async () => (await prisma.teamNotice.findMany({ orderBy: { createdAt: "asc" } })).map((row) => row.kind));
+  /** The kinds of the notices published to be sent now, in the order they were. */
+  const publishedNotices = async () => {
+    const rows = await inTenant(() => prisma.teamNotice.findMany({ select: { id: true, kind: true } }));
+    return vi.mocked(bus.applicationEventBus().provider.publish).mock.calls.filter(([name]) => name === "team_notice_due")
+      .map(([, payload]) => rows.find((row) => row.id === (payload as { noticeId: string }).noticeId)?.kind);
+  };
   /** The reply whose send `send` stands for, as `advanceChatReplies` leaves it. */
   const saveReply = (replyId: string, state: "saved" | "sent" | "in_doubt", over: Partial<{ externalMessageId: string; sendStartedAt: Date }> = {}) =>
     inTenant(() => prisma.buyerReply.create({ data: { id: replyId, messageId: message.id, chatId, text: "Listo", writtenBy: "fixed", state,
       content: { language: "es", changes: [], unavailable: [], stillMissing: [], question: null, complete: null },
       sendStartedAt: over.sendStartedAt ?? new Date(), ...state === "sent" ? { sentAt: new Date(), externalMessageId: over.externalMessageId! } : {} } }));
   const reply = (id: string) => inTenant(() => prisma.buyerReply.findFirstOrThrow({ where: { id } }));
-  return { companyId, number, chatId, month, send, count, counted, notices, saveReply, reply, inTenant };
+  return { companyId, number, chatId, month, send, count, counted, notices, publishedNotices, saveReply, reply, inTenant };
 }
 
 const posted = () => fake.requests.filter((request) => request.path.endsWith("/messages"));
@@ -182,6 +188,7 @@ test("message 800 records one notice, and two sends at once each count", async (
   expect(await Promise.all([kira.send(), kira.send()])).toMatchObject([{ kind: "sent" }, { kind: "sent" }]);
   expect(await kira.counted()).toEqual({ sent: 801, stopped: false });
   expect(await kira.notices()).toEqual(["free_messages_ending"]);
+  expect(await kira.publishedNotices()).toEqual(["free_messages_ending"]);
 });
 
 test("at 1,000 without a payment method sending stops, and returns with a new handover or the new month", async () => {
@@ -238,6 +245,7 @@ test("the same refusal told later gives the message back once and stops the numb
   expect(await kira.reply(replyId)).toMatchObject({ state: "not_sent", reason: "monthly_limit", sentAt: null, externalMessageId: "wamid.f" });
   expect(await kira.counted()).toEqual({ sent: 1000, stopped: true });
   expect(await kira.notices()).toEqual(["sending_stopped", "message_not_sent"]);
+  expect(await kira.publishedNotices()).toEqual(["sending_stopped", "message_not_sent"]);
 });
 
 test("a failure goes back to the month its send started in", async () => {

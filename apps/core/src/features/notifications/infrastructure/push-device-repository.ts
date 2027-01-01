@@ -5,10 +5,10 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { permissionsOf, roles } from "@core/src/features/users";
 import type { ExpoPushToken, PushDevice, PushDeviceId } from "@core/src/features/notifications/domain/push-device";
 import type { RegisterPushDeviceDependencies } from "@core/src/features/notifications/application/register-push-device";
 import type { NoticeError } from "@core/src/features/notifications/application/send-chat-message-notice";
+import { permissionsOf, roles, type Permission } from "@core/src/features/users";
 
 type Unavailable = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -21,7 +21,6 @@ export const pushDeviceRowSchema = z.object({
   locale: z.enum(["es", "pt-BR"]),
 });
 
-const attendingRoles = roles.filter((role) => permissionsOf(role).includes("chats.attend"));
 const deviceColumns = { id: true, sessionId: true, userId: true, token: true, platform: true, locale: true } as const;
 const toPushDevice = (row: z.infer<typeof pushDeviceRowSchema>): PushDevice => ({ ...row, id: row.id as PushDeviceId, token: row.token as ExpoPushToken });
 
@@ -82,14 +81,21 @@ export const pushDeviceRepository = {
     }
   },
 
-  /** The devices of everyone who attends chats of the company now: unexpired session, active access and a role that may attend. */
-  async findAttending(companyId: string): Promise<Result<readonly PushDevice[], NoticeError>> {
+  /** The devices of everyone who attends chats of the company now. */
+  findAttending(companyId: string): Promise<Result<readonly PushDevice[], NoticeError>> {
+    return pushDeviceRepository.findForPermission(companyId, "chats.attend");
+  },
+
+  /** The phones with an unexpired session of the company's people who have access now and a role that grants `permission`. */
+  async findForPermission(companyId: string, permission: Permission): Promise<Result<readonly PushDevice[], NoticeError>> {
     try {
       const rows = await systemPrisma.pushDevice.findMany({
-        where: { session: { expiresAt: { gt: new Date() } }, user: { companyId, companyAccessActive: true, companyRole: { in: attendingRoles } } },
+        where: { session: { expiresAt: { gt: new Date() } },
+          user: { companyId, companyAccessActive: true, companyRole: { in: roles.filter((role) => permissionsOf(role).includes(permission)) } } },
         select: deviceColumns,
+        orderBy: { id: "asc" },
       });
-      // One broken row must not silence the other phones.
+      // A row that cannot be read does not leave the rest of the team without the notice.
       return ok(rows.flatMap((row) => {
         const parsed = pushDeviceRowSchema.safeParse(row);
         if (parsed.success) return [toPushDevice(parsed.data)];
@@ -98,7 +104,7 @@ export const pushDeviceRepository = {
       }));
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
-      log.error({ event: "unable_to_find_attending_push_devices", err: cause }, "unable_to_find_attending_push_devices");
+      log.error({ event: "unable_to_find_push_devices", err: cause }, "unable_to_find_push_devices");
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Push devices unavailable", retryable: true });
     }
   },
