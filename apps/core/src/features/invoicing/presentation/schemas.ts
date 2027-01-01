@@ -15,8 +15,10 @@ export type SaveFiscalProfileRequest = z.infer<typeof saveFiscalProfileRequestSc
 /** The sales note series card: its own request on the same route, because it does not depend on the business data. */
 export const saveSalesNoteSeriesRequestSchema = z.strictObject({ intent: z.literal("sales_note_series"), series: z.string(), nextNumber: z.string() });
 export type SaveSalesNoteSeriesRequest = z.infer<typeof saveSalesNoteSeriesRequestSchema>;
-/** The settings action takes either form, told apart by `intent`. */
-export const settingsActionRequestSchema = z.discriminatedUnion("intent", [saveFiscalProfileRequestSchema, saveSalesNoteSeriesRequestSchema]);
+/** The switch «issue on delivery», which applies when touched. */
+export const changeAutomaticIssueRequestSchema = z.strictObject({ intent: z.literal("automatic_issue"), on: z.boolean() });
+/** The settings action takes either form or the switch, told apart by `intent`. */
+export const settingsActionRequestSchema = z.discriminatedUnion("intent", [saveFiscalProfileRequestSchema, saveSalesNoteSeriesRequestSchema, changeAutomaticIssueRequestSchema]);
 
 const viewSchema = z.strictObject({
   issuer: z.strictObject({ taxId: z.string(), legalName: z.string(), tradeName: z.string().nullable(), address: z.string(), districtCode: z.string(), establishmentCode: z.string() }),
