@@ -9,7 +9,6 @@ import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistanc
 import { takenDataSchema } from "@core/src/features/automatic-replies/infrastructure/taken-data-row";
 import type { OwnMessage } from "@core/src/features/automatic-replies/domain/taking/own-message";
 import type { OrderTaking, OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
-import type { TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ContactId, OrderId } from "@core/src/features/orders/domain/order";

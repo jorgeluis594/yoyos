@@ -3161,7 +3161,7 @@ describe("an order taking", () => {
   test("a seller message that runs out of retries ends as failed, is told once and opens no taking", () => withTaking(async (f, catalog) => {
     await askPolo(f, catalog);
     const messageId = await sellerMessage(f, "yoyos te toma el pedido");
-    const handled = await chatMessageDeadLetterHandler({ companyId: f.companyId as CompanyId, messageId },
+    const handled = await chatMessageDeadLetterHandler({ companyId: f.companyId as CompanyId, chatId: f.chatId, messageId },
       { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 6 });
     expect(handled).toMatchObject({ success: true });
     expect(await outcomesOfMessage(f, messageId)).toEqual(["failed"]);
