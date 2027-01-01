@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChangeReplySettingsRequest, ReplySettingsResponse } from "@shared/contracts/automatic-replies";
+import type { ChangeReplySettingsRequest, ReplyMessageCountResponse, ReplySettingsResponse } from "@shared/contracts/automatic-replies";
 import { replySettings } from "@mobile/features/automatic-replies/composition";
 import { useAccess } from "@mobile/features/users/ui-composition";
 
@@ -10,7 +10,25 @@ export type ReplyChange = ChangeReplySettingsRequest["change"];
 type Phase = "idle" | "saving" | "in_doubt";
 
 const applied = (change: ReplyChange, settings: ReplySettingsResponse) =>
-  change.kind === "switch" ? settings.on === change.on : settings.pauseMinutes === change.minutes;
+  change.kind === "mode" ? settings.mode === change.mode
+    : change.kind === "keyword" ? settings.keyword === change.keyword : settings.pauseMinutes === change.minutes;
+
+/** `read` with null: there is no connected number, so no counter. */
+export type MessageCountState =
+  | Readonly<{ status: "loading" | "failed" }>
+  | Readonly<{ status: "read"; count: ReplyMessageCountResponse["count"] }>;
+
+/** This month's messages, read apart so that its failure does not hide the setting. */
+export function useMessageCount() {
+  const [state, setState] = useState<MessageCountState>({ status: "loading" });
+  const load = useCallback(async () => {
+    // A count already on screen stays while it is read again.
+    setState((current) => current.status === "read" ? current : { status: "loading" });
+    const result = await replySettings.getCount();
+    setState(result.success ? { status: "read", count: result.data } : { status: "failed" });
+  }, []);
+  return { state, load };
+}
 
 /** What core holds, and the one save under way: an unanswered one blocks the controls until the state is read. */
 export function useReplySettings(onSaved: (change: ReplyChange) => void) {

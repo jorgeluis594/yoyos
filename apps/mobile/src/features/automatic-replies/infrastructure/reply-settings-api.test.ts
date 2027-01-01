@@ -4,7 +4,7 @@ import { createReplySettingsApi } from "@mobile/features/automatic-replies/infra
 
 jest.mock("expo-network", () => ({ getNetworkStateAsync: jest.fn(async () => ({ isConnected: true })) }));
 
-const change = (error: TransportError) => createReplySettingsApi(async () => err(error)).change({ kind: "switch", on: true });
+const change = (error: TransportError) => createReplySettingsApi(async () => err(error)).change({ kind: "mode", mode: "attends" });
 
 test("tells a save that never left from a refused one and from one without an answer", async () => {
   expect(await change({ code: "UNAUTHENTICATED", message: "no session" })).toEqual({ success: false, error: "signed_out" });

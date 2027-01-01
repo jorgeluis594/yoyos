@@ -1,5 +1,7 @@
 import * as Network from "expo-network";
-import { replySettingsResponseSchema, type ChangeReplySettingsRequest, type ReplySettingsResponse } from "@shared/contracts/automatic-replies";
+import {
+  replyMessageCountResponseSchema, replySettingsResponseSchema, type ChangeReplySettingsRequest, type ReplyMessageCountResponse, type ReplySettingsResponse,
+} from "@shared/contracts/automatic-replies";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
@@ -28,6 +30,12 @@ async function notConnected(): Promise<boolean> {
 export function createReplySettingsApi(request: Request) {
   return {
     get: async () => response(await request(path)),
+    getCount: async (): Promise<Result<ReplyMessageCountResponse["count"], TransportError>> => {
+      const raw = await request("/api/automatic-replies/message-count");
+      if (!raw.success) return raw;
+      const parsed = replyMessageCountResponseSchema.safeParse(raw.data);
+      return parsed.success ? ok(parsed.data.count) : err({ code: "INVALID_RESPONSE", message: "Invalid message count response" });
+    },
     change: async (change: ChangeReplySettingsRequest["change"]): Promise<ReplySaveResult> => {
       if (await notConnected()) return { success: false, error: "not_sent" };
       const result = response(await request(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: 1, change }) }));
