@@ -20,3 +20,17 @@ test("fails when core cannot answer, does not know the notice or answers a messa
   request.mockResolvedValueOnce(ok({ version: 2 }));
   expect(await api.resolveOrder(messageId)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
+
+test("resolves a team notice to its order, and any other target to none", async () => {
+  const request = jest.fn();
+  const api = createSellerNoticeApi(request);
+  request.mockResolvedValueOnce(ok({ version: 1, target: { kind: "order", orderId } }));
+  expect(await api.resolveTeamOrder(messageId)).toEqual(ok(orderId));
+  expect(request).toHaveBeenCalledWith(`/api/team-notices/${messageId}/target`);
+  for (const kind of ["automatic_replies", "a_target_of_later"]) {
+    request.mockResolvedValueOnce(ok({ version: 1, target: { kind } }));
+    expect(await api.resolveTeamOrder(messageId)).toEqual(ok(null));
+  }
+  request.mockResolvedValueOnce(ok({ version: 1, target: { kind: "order" } }));
+  expect(await api.resolveTeamOrder(messageId)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+});
