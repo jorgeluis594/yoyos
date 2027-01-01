@@ -7,7 +7,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction, systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { documentRequestStates, type DocumentRequest, type DocumentRequestSettlement } from "@core/src/features/orders/domain/document-request";
-import { notIssuedReasons, type SaleDocumentId } from "@core/src/features/orders/domain/team-notice";
+import { noticeDocumentKinds, notIssuedReasons, type SaleDocumentId } from "@core/src/features/orders/domain/team-notice";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -15,10 +15,10 @@ type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string
 
 const storedRequest = z.object({
   id: z.uuid(), orderId: z.uuid(), state: z.enum(documentRequestStates), attended: z.boolean(),
-  reason: z.enum(notIssuedReasons).nullable(), firstFailedAt: z.date().nullable(),
+  reason: z.enum(notIssuedReasons).nullable(), kind: z.enum(noticeDocumentKinds).nullable(), firstFailedAt: z.date().nullable(),
 }).transform((row) => ({ ...row, id: row.id as SaleDocumentId, orderId: row.orderId as OrderId }));
 
-const selected = { id: true, orderId: true, state: true, attended: true, reason: true, firstFailedAt: true } as const;
+const selected = { id: true, orderId: true, state: true, attended: true, reason: true, kind: true, firstFailedAt: true } as const;
 
 function unavailable(event: string, cause: unknown, message: string, orderId?: string) {
   if (!isPersistenceFailure(cause)) throw cause;
@@ -46,7 +46,7 @@ export async function findDocumentRequest(orderId: OrderId): Promise<Result<Docu
 export async function lockDocumentRequest(orderId: OrderId): Promise<Result<DocumentRequest | null, PersistenceError | InvalidStoredData>> {
   requireActiveTransaction(getCompanyId());
   try {
-    const rows = await prisma.$queryRaw<unknown[]>`SELECT id, "orderId", state, attended, reason, "firstFailedAt" FROM "OrderDocumentRequest"
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT id, "orderId", state, attended, reason, kind, "firstFailedAt" FROM "OrderDocumentRequest"
       WHERE "companyId" = ${getCompanyId()}::uuid AND "orderId" = ${orderId}::uuid FOR UPDATE`;
     return parsed(rows[0], orderId);
   } catch (cause) {

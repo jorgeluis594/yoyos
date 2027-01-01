@@ -35,6 +35,12 @@ import { saleDocumentRepository } from "@core/src/features/invoicing/infrastruct
 import { findDocumentSeries, takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
 import { createNoteVerdict, type PublishTeamNoticeDue } from "@core/src/features/invoicing/verdict-composition";
 import { changeAutomaticIssue, readAutomaticIssue, type ReadAutomaticIssueDeps } from "@core/src/features/invoicing/application/change-automatic-issue";
+import { readOrderTaxDocument, type ReadOrderTaxDocumentDeps } from "@core/src/features/invoicing/application/read-order-tax-document";
+import { markDocumentHandedOver } from "@core/src/features/invoicing/application/mark-document-handed-over";
+import { openSharedDocument } from "@core/src/features/invoicing/application/open-shared-document";
+import { findDocumentOfShare, findDocumentShare, markDocumentShareHandedOver } from "@core/src/features/invoicing/infrastructure/document-share-repository";
+import { findCompanyCountry } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
+import { findDocumentRecipient } from "@core/src/features/orders/tax-document-recipient-composition";
 import { findTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
@@ -186,4 +192,23 @@ const readAutomaticIssueDeps = (access: SellerAccess): ReadAutomaticIssueDeps =>
 export const automaticIssue = {
   read: (access: SellerAccess) => readAutomaticIssue(access, readAutomaticIssueDeps(access)),
   change: (access: SellerAccess, input: Readonly<{ on: boolean }>) => changeAutomaticIssue(input, access, { ...readAutomaticIssueDeps(access), saveAutomaticIssueSince: orders.automaticIssue.saveSince, log, clock }),
+};
+
+/** What Yoyos did by itself about an order's document, as its screens show it. Both run inside the request's company context. */
+export const orderTaxDocuments = {
+  read: (access: SellerAccess, orderId: OrderId, sendUrlOf: ReadOrderTaxDocumentDeps["sendUrlOf"]) => readOrderTaxDocument({ orderId }, access, {
+    countryOf: invoicingCountryOf, findDocumentRecipient, findDocumentRequest: orders.documentRequests.findDocumentRequest,
+    findOrderTaxDocumentId: saleDocumentRepository.findOrderTaxDocumentId, findTaxSubmission: saleDocumentRepository.findTaxSubmission, findDocumentShare, sendUrlOf,
+  }),
+  markHandedOver: (orderId: OrderId) => markDocumentHandedOver({ orderId }, { findDocumentRequest: orders.documentRequests.findDocumentRequest,
+    findDocumentShare, markDocumentShareHandedOver, clock }),
+};
+
+/** The public link of a document: no session, the company comes from the link. */
+export const sharedDocuments = {
+  openingsPerMinute: invoicingEnv.limits.sharedDocumentOpeningsPerMinute,
+  open: (shareId: string) => openSharedDocument({ shareId }, {
+    findDocumentOfShare, withTenant: async (companyId, work) => await withTenantIsolation(companyId, work), findCompanyCountry,
+    findTaxSubmission: saleDocumentRepository.findTaxSubmission, drawerOf: saleDocumentPdfDrawerOf, log, clock,
+  }),
 };

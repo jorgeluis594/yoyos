@@ -18,6 +18,7 @@ export default [
   route("forgot-password", "routes/forgot-password.tsx"),
   route("reset-password", "routes/reset-password.tsx"),
   route("assistants/authorize", "routes/assistant-authorize.tsx", { id: "public-assistant-authorize" }),
+  route("documents/:shareId", "routes/shared-document.ts"),
   route("checkout/:orderId", "routes/checkout.tsx"),
   route("checkout/*", "routes/checkout.tsx", { id: "unavailable-checkout" }),
   route("catalogo/:companyId", "routes/legacy-catalog-redirect.ts"),

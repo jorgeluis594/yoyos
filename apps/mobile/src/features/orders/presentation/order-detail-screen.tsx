@@ -68,6 +68,8 @@ import { OrderLinkActions, type CheckoutLinkState } from "@mobile/features/order
 import { OrderDetailPaymentCard } from "@mobile/features/orders/presentation/order-detail-payment-card";
 import { OrderDetailProductsCard } from "@mobile/features/orders/presentation/order-detail-products-card";
 import { OrderDetailSummary } from "@mobile/features/orders/presentation/order-detail-summary";
+import { OrderDetailTaxDocument } from "@mobile/features/orders/presentation/order-detail-tax-document";
+import { useOrderTaxDocument } from "@mobile/features/orders/presentation/use-order-tax-document";
 import { useTheme } from "@mobile/hooks/use-theme";
 import translations from "@mobile/i18n";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
@@ -137,6 +139,10 @@ function OrderDetail() {
   const [meanwhile, setMeanwhile] = useState<string | null>(null);
   const [undoNotice, setUndoNotice] = useState<Readonly<{ text: string; tone: "alert" | "polite" }> | null>(null);
   const [undoing, setUndoing] = useState(false);
+  const canSeeDocuments = useCan("sale_documents.issue");
+  // Before the screen's own focus effects. Only a delivered order can have a document of its own.
+  const taxDocument = useOrderTaxDocument(id, canSeeDocuments && order?.id === id && order.deliveryStatus === "delivered" && !order.cancelled,
+    order ? `${order.status}:${order.balanceDue.amount}` : "");
   const [loadingRows, setLoadingRows] = useState(false);
   const allRows = useRef(false);
   const [loading, setLoading] = useState(true);
@@ -734,6 +740,7 @@ function OrderDetail() {
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <OrderDetailSummary order={order} locale={locale} format={format} confirmation={confirmation}
           actions={order.inStore ? <TicketAction orderId={order.id}>{linkActions}</TicketAction> : linkActions(null)} />
+        <OrderDetailTaxDocument {...taxDocument} />
         {order.cancelled ? <ThemedText accessibilityRole="alert">{t("orderCancellation.cancelled")}</ThemedText> : null}
         {cancellationBusy ? <ThemedText accessibilityRole="alert">{t(cancellation.kind === "verifying" ? "orderCancellation.verifying" : "orderCancellation.submitting")}</ThemedText> : null}
         {cancellation.kind === "failed" ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(`orderCancellation.${cancellation.error.code}`, { defaultValue: t("orderCancellation.failed") })}</ThemedText> : null}

@@ -10,6 +10,7 @@ import { labelPrinterRoutes } from "@core/src/features/label-printer/presentatio
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
 import { cashRegisterRoutes } from "@core/src/features/cash-register/presentation/api-routes";
 import { inStoreSaleRoutes } from "@core/src/features/in-store-sales/presentation/api-routes";
+import { orderTaxDocumentRoutes } from "@core/src/features/invoicing/presentation/order-tax-document-routes";
 import { orderTicketRoutes } from "@core/src/features/in-store-sales/presentation/ticket-api-route";
 import { paymentMethodRoutes } from "@core/src/features/companies/presentation/payment-method-routes";
 import { auth } from "@core/src/shared/infrastructure/auth";
@@ -187,6 +188,7 @@ app.use("/api/orders", messageUndoRoutes);
 app.use("/api/orders", orderItemsRoutes);
 app.use("/api/orders", orderDeliveryRoutes);
 app.use("/api/orders", orderReviewRoutes);
+app.use("/api/orders", orderTaxDocumentRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/delivery-settings", deliveryOptionsRoutes);

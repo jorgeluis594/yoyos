@@ -229,6 +229,43 @@ test("a refusal because the business cannot issue shows its reason alone, and th
   expect(container.textContent).not.toContain("No se pudo guardar.");
 });
 
+test("a switch refused, with the business able to issue by the time it is read, says it was not saved", async () => {
+  await mountSwitch(async () => ({ error: "unavailable", current: automaticIssue }), () => automaticIssue);
+  await touch();
+  await expect.poll(() => container.textContent).toContain("No se pudo guardar.");
+  expect(issueSwitch().getAttribute("aria-checked")).toBe("false");
+});
+
+test.each([["matched", "Datos guardados."], ["did not match", "No se pudieron guardar los datos."]])("a later save of the switch changes nothing once the re-read of a doubtful profile save %s", async (outcome, notice) => {
+  const doubtful = { ...stored, issuer: { ...stored.issuer, legalName: "Kira Perú SAC" } };
+  const on: AutomaticIssue = { on: true, availability: "available" };
+  // The first re-read finds what was sent, or not; the reads after the switch find the opposite.
+  const other = { ...stored, issuer: { ...stored.issuer, legalName: "Otra SAC" } };
+  const first = outcome === "matched" ? doubtful : other;
+  const later = outcome === "matched" ? other : doubtful;
+  let reads = 0;
+  const router = createMemoryRouter([{ path: "/", children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
+    loader: async () => { const read = reads++; return { profile: structuredClone(read === 0 ? stored : read === 1 ? first : later), salesNoteSeries, country: "PE", automaticIssue }; },
+    action: async ({ request }) => (await request.json() as { intent?: string }).intent === "automatic_issue" ? { saved: on } : { error: "in_doubt" } }] }], { initialEntries: ["/settings/invoicing"] });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await expect.poll(() => button("Guardar")).toBeTruthy();
+  await type("issuer.legalName", "Kira Perú SAC");
+  await act(async () => { button("Guardar")?.click(); });
+  await expect.poll(() => container.textContent).toContain(notice);
+  // Typing after a match would be lost by a second reset. After a mismatch nothing is typed: a second verdict would flip the notice.
+  if (outcome === "matched") await type("issuer.address", "Jr. Nuevo 456");
+  const readsBefore = reads;
+  await touch();
+  await expect.poll(() => document.body.textContent).toContain("Emisión automática activada.");
+  await expect.poll(() => reads).toBeGreaterThan(readsBefore + 1);
+  await expect.poll(() => router.state.fetchers.size === 0 || [...router.state.fetchers.values()].every((fetcher) => fetcher.state === "idle")).toBe(true);
+  await act(async () => {});
+  expect(container.textContent).toContain(notice);
+  expect((container.querySelector("[id='issuer.address']") as HTMLInputElement).value).toBe(outcome === "matched" ? "Jr. Nuevo 456" : stored.issuer.address);
+});
+
 test("the notice of the previous change goes away when the next one fails", async () => {
   const on: AutomaticIssue = { on: true, availability: "available" };
   let changes = 0;

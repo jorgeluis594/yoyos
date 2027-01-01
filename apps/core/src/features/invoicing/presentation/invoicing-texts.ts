@@ -94,6 +94,13 @@ export const taxSubmissionLockTextsPt = {
 
 /** The seller texts of the order's «Boleta o factura» card and its issue dialog. `{{type}}` is «boleta» or «factura». */
 export const saleDocumentTextsEs = {
+  send: { button: "Enviar {{type}}", to_send: "Envíale la {{type}} a tu cliente.", no_phone: "El pedido no tiene el celular del cliente." },
+  notIssued: {
+    buyer_document_missing: "No se emitió la {{type}}: el pedido pasa de S/ 700 y falta el documento del cliente.",
+    business_data_missing: "No se emitió la {{type}}: falta el RUC o la razón social.",
+    invoicing_unavailable: "No se emitió la {{type}}: revisa tu facturación electrónica.",
+    failed: "No se pudo emitir la {{type}}.",
+  },
   lineDiscount: "Descuento −{{amount}}", orderDiscount: "Descuento",
   title: "Boleta o factura", type: { consumer: "boleta", business: "factura" }, typeTitle: { consumer: "Boleta", business: "Factura", sales_note: "Nota de venta" },
   noProfile: "Para emitir boletas y facturas, completa tus datos de facturación.", configure: "Configurar facturación",
@@ -148,6 +155,13 @@ export const saleDocumentTextsEs = {
 } as const;
 
 export const saleDocumentTextsPt = {
+  send: { button: "Enviar {{type}}", to_send: "Envie a {{type}} ao seu cliente.", no_phone: "O pedido não tem o celular do cliente." },
+  notIssued: {
+    buyer_document_missing: "A {{type}} não foi emitida: o pedido passa de S/ 700 e falta o documento do cliente.",
+    business_data_missing: "A {{type}} não foi emitida: falta o RUC ou a razão social.",
+    invoicing_unavailable: "A {{type}} não foi emitida: revise seu faturamento eletrônico.",
+    failed: "Não foi possível emitir a {{type}}.",
+  },
   lineDiscount: "Desconto −{{amount}}", orderDiscount: "Desconto",
   title: "Boleta ou fatura", type: { consumer: "boleta", business: "fatura" }, typeTitle: { consumer: "Boleta", business: "Fatura", sales_note: "Nota de venda" },
   noProfile: "Para emitir boletas e faturas, complete seus dados de faturamento.", configure: "Configurar faturamento",
@@ -277,5 +291,31 @@ export const taxDocumentProblemTextsPt = {
       INVOICING_UNAVAILABLE: "O faturamento eletrônico não está disponível para esta empresa.", INVOICING_MISCONFIGURED: "O faturamento eletrônico não está configurado neste servidor.",
       INVALID_STORED_DATA: "Há dados salvos que não podem ser lidos. Revise os registros.", PERSISTENCE_UNAVAILABLE: "Não foi possível verificar. Tente de novo.",
     },
+  },
+} as const;
+
+type SendValues = Readonly<{ kind: "consumer" | "business"; number: string; orderNumber: number; store: string; link: string }>;
+const documentNames = { es: { consumer: "boleta", business: "factura" }, pt: { consumer: "boleta", business: "fatura" } } as const;
+
+/** The message the seller sends with a document's link, in the buyer's language (the business's country). */
+export const documentSendMessage = (language: "es" | "pt", { kind, number, orderNumber, store, link }: SendValues): string => language === "pt"
+  ? `Olá! Aqui está a ${documentNames.pt[kind]} ${number} do seu pedido #${orderNumber} da ${store}: ${link}`
+  : `¡Hola! Aquí está la ${documentNames.es[kind]} ${number} de tu pedido #${orderNumber} de ${store}: ${link}`;
+
+/** What the buyer reads when the link of a document does not give its file. */
+export const sharedDocumentPageTexts = {
+  es: {
+    withdrawn: { consumer: "Esta boleta ya no es válida. Escríbele a la tienda.", business: "Esta factura ya no es válida. Escríbele a la tienda." },
+    failed: { consumer: "No pudimos abrir tu boleta. Inténtalo de nuevo.", business: "No pudimos abrir tu factura. Inténtalo de nuevo." },
+    notFound: "No encontramos este documento. Revisa el enlace o escríbele a la tienda.",
+    unavailable: "No pudimos abrir tu documento. Inténtalo de nuevo.",
+    tooMany: "Abriste el enlace muchas veces. Espera un minuto e inténtalo de nuevo.",
+  },
+  pt: {
+    withdrawn: { consumer: "Esta boleta não é mais válida. Escreva para a loja.", business: "Esta fatura não é mais válida. Escreva para a loja." },
+    failed: { consumer: "Não foi possível abrir sua boleta. Tente de novo.", business: "Não foi possível abrir sua fatura. Tente de novo." },
+    notFound: "Não encontramos este documento. Revise o link ou escreva para a loja.",
+    unavailable: "Não foi possível abrir seu documento. Tente de novo.",
+    tooMany: "Você abriu o link muitas vezes. Espere um minuto e tente de novo.",
   },
 } as const;

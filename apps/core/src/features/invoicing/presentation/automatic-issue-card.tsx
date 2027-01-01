@@ -48,6 +48,8 @@ function useAutomaticIssue(loaded: AutomaticIssue, onSaved: (on: boolean) => voi
     setHandled(answer);
     if ("saved" in answer) conclude(sent, answer.saved);
     else if (answer.error === "in_doubt") { setVerifying(true); setReadBefore(reread.data); }
+    // Refused, and able to issue by the time it was read: no reason of the switch would say why it went back.
+    else if (answer.error === "unavailable" && answer.current.availability === "available") conclude(sent, answer.current);
     else {
       if (answer.current) setSettings(answer.current);
       setSent(null);
