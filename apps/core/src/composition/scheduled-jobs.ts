@@ -8,6 +8,8 @@ import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/in
 import { checkTaxSubmissionsJob } from "@core/src/features/invoicing/sale-document-composition";
 import { sendTaxSubmissionAlertsJob } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
+import { createRecoverDueDocumentsJob } from "@core/src/features/invoicing/due-document-composition";
+import { orders } from "@core/src/features/orders/composition";
 import { republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
@@ -119,6 +121,10 @@ export const republishDueRepliesJob: ScheduledJobHandler = async ({ signal }) =>
   return republished.success ? ok(undefined) : err({ ...republished.error, retryable: true });
 };
 
+/** Due document requests whose event was lost, or whose last attempt failed, are published again. */
+export const recoverDueDocumentsJob: ScheduledJobHandler = (context) =>
+  createRecoverDueDocumentsJob(orders, (payload) => applicationEventBus().publishEvent("order_document_due", payload))(context);
+
 /** Ids of the handlers whose queue holds a chat key while a job is failed (those with an `orderingKey`). */
 export function orderedHandlerIds(handlers: readonly AnyEventSubscription<AppEvents>[]): readonly string[] {
   return handlers.filter(handler => handler.policy.orderingKey !== undefined).map(handler => handler.id);
@@ -171,6 +177,7 @@ export function scheduledJobs(
   deleteScreenshotCases: ScheduledJobHandler = deleteExpiredScreenshotCasesJob(),
   sendTaxSubmissionAlerts: ScheduledJobHandler = sendTaxSubmissionAlertsJob,
   republishDueReplies: ScheduledJobHandler = republishDueRepliesJob,
+  recoverDueDocuments: ScheduledJobHandler = recoverDueDocumentsJob,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: salesTimeZone,
@@ -183,6 +190,8 @@ export function scheduledJobs(
     { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: salesTimeZone, handler: deleteScreenshotCases },
     { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: salesTimeZone, handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
     { name: "republish-due-buyer-replies", cron: "* * * * *", tz: salesTimeZone, handler: republishDueReplies, policy: dueRepliesPolicy },
+    // Registered also with invoicing off: a due request then ends with its reason.
+    { name: "recover-due-documents", cron: "* * * * *", tz: salesTimeZone, handler: recoverDueDocuments, policy: dueRepliesPolicy },
   ];
   // The daily TikTok import run is requested by the worker only, at the configured time of the sales time zone.
   const withImports: readonly ScheduledJob[] = [...jobs, { name: "request-social-account-imports", cron: socialImportCron, tz: salesTimeZone, handler: requestSocialImports }];

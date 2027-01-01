@@ -127,6 +127,8 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "TaxSubmission" ("saleDocumentId", "companyId", status, "nextCheckAt") VALUES (${u("queued-document")}, ${c}, 'queued', now() - interval '1 hour')`,
     `INSERT INTO "TaxSubmissionAlert" ("companyId", "saleDocumentId", problem, reason, "startedAt", status) VALUES (${c}, ${u("queued-document")}, 'send_stopped', 'not_recorded', now(), 'pending')`,
     `INSERT INTO "TaxSubmissionXml" ("companyId", "saleDocumentId", content, sha256, "byteSize", "fetchedAt") VALUES (${c}, ${u("document")}, '<xml/>', 'hash', 6, now())`,
+    `INSERT INTO "OrderDocumentRequest" (id, "companyId", "orderId", state, attended, "dueAt") VALUES (${u("document-request")}, ${c}, ${u("order")}, 'due', true, now())`,
+    `INSERT INTO "SaleDocumentShare" (id, "companyId", "saleDocumentId") VALUES (${u("share")}, ${c}, ${u("document")})`,
 
     `INSERT INTO "SocialAccountConnection" (id, "companyId", channel, "accountId", "displayName", status, access, "connectedByUserId", "connectedAt", "updatedAt") VALUES (${u("social")}, ${c}, 'tiktok', '${id("social")}', 'Store', 'connected', '\\x00', ${owner}, now(), now())`,
     // A connected number is unique across businesses, so each seed makes its own.

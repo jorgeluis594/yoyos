@@ -4,7 +4,7 @@ import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
-  findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
+  findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice, publishApplicationEvent } from "@core/src/features/orders/composition";
 import { createChatReplies, notConnectedReplySender, replyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
 import { advanceChatRepliesPolicy, advanceChatRepliesQueueId, giveUpOnChatPolicy, giveUpOnChatQueueId } from "@core/src/features/automatic-replies/application/policy";
@@ -98,7 +98,7 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
-export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders);
+export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders, (name, payload) => publishApplicationEvent(name, payload));
 /**
  * What `automatic-replies` is given of `orders` and of the event bus, composed here so neither feature imports the other's composition.
  * The capabilities are read on each use, as the handlers above, because of the cycle of `orders` with this module.

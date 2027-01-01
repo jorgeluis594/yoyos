@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
+import { billingBuyerOf } from "@core/src/features/invoicing/domain/billing-buyer";
 import { IssueSaleDocumentDialog } from "@core/src/features/invoicing/presentation/issue-sale-document-dialog";
 import { IssueSalesNoteDialog } from "@core/src/features/invoicing/presentation/issue-sales-note-dialog";
 import { documentNumberOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
@@ -28,13 +29,6 @@ export const saleDocumentButtonId = "order-sale-document-button";
 
 const isUnresolved = (card: SaleDocumentCardJson | null): boolean => card?.kind === "tax_document"
   && (card.taxDocument.status === "queued" || card.taxDocument.status === "unconfirmed" || (card.taxDocument.status === "issued" && card.taxDocument.taxAuthority?.kind === "pending"));
-
-/** The order's billing data as the issue dialog's buyer: a boleta takes a DNI, carné or passport; a factura takes a RUC. The other kind leaves the dialog empty. */
-export function billingBuyerOf(billing: OrderBilling | null | undefined, type: TaxDocumentKind): TaxBuyerJson | null {
-  if (!billing) return null;
-  if (type === "business") return billing.documentType === "tax_id" ? { kind: "business", taxId: billing.number, legalName: billing.name, address: billing.address } : null;
-  return billing.documentType === "tax_id" ? null : { kind: "person", document: { type: billing.documentType, number: billing.number }, name: billing.name };
-}
 
 export type OrderSaleDocumentActionsProps = Readonly<{
   /** What the order-detail loader read; `null` when only the tax document could not be read. */
