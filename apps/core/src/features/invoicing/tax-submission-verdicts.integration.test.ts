@@ -155,6 +155,48 @@ test("a document issued by an automatic payment asks the seller to send it and o
   expect(noticesPublished(company)).toHaveLength(1);
 });
 
+/** Runs `work` while another connection holds an uncommitted notice with the same key, so writing it runs out of time. */
+async function whileTheNoticeIsHeld(company: Company, saleDocumentId: string, work: () => Promise<unknown>): Promise<void> {
+  const holder = new pg.Client({ connectionString: adminUrl });
+  await holder.connect();
+  try {
+    await holder.query("BEGIN");
+    // No order on it: it must not hold the order row the verdict locks.
+    await holder.query(`INSERT INTO "TeamNotice" ("companyId", id, kind, data, "dedupeKey") VALUES ($1, $2, 'document_rejected', '{}', $3)`,
+      [company.id, randomUUID(), `document_rejected:${saleDocumentId}`]);
+    await work();
+  } finally {
+    await holder.query("ROLLBACK");
+    await holder.end();
+  }
+}
+
+test("a notice that cannot be written does not undo the verdict", async () => {
+  const company = await newCompany();
+  await switchTo(company, true);
+  const verdictOf = async (orderId: string, saleDocumentId: string) => (await admin.query(
+    `SELECT s.status, s."rejectionReason", o."taxSubmissionLock" FROM "TaxSubmission" s, "Order" o WHERE s."saleDocumentId" = $1 AND o.id = $2`, [saleDocumentId, orderId])).rows[0];
+  const rejected = { status: "rejected", taxSubmissionLock: null };
+
+  // A first send answered as a duplicate has no second chance: a later lookup would find the other document.
+  const duplicate = await issueByHand(company);
+  fake.script.documentos = () => ({ kind: "failure", mensaje: "El documento ya existe" });
+  await whileTheNoticeIsHeld(company, duplicate.saleDocumentId, () => send(company, duplicate.saleDocumentId));
+  expect(await verdictOf(duplicate.orderId, duplicate.saleDocumentId)).toMatchObject({ ...rejected, rejectionReason: "duplicate_number" });
+
+  fake.script.documentos = () => ({ kind: "success" });
+  const later = await issueByHand(company);
+  await send(company, later.saleDocumentId);
+  fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO" });
+  await whileTheNoticeIsHeld(company, later.saleDocumentId, async () => {
+    expect(await checkNow(company, later.orderId, later.saleDocumentId)).toMatchObject({ success: true });
+  });
+  expect(await verdictOf(later.orderId, later.saleDocumentId)).toMatchObject(rejected);
+
+  expect(await noticesOf(company)).toEqual([]);
+  expect(noticesPublished(company)).toEqual([]);
+});
+
 test("the check command learns that an accepted document was voided, and the scheduled checks do not look it up", async () => {
   const company = await newCompany();
   await switchTo(company, true);

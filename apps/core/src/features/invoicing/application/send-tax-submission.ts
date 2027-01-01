@@ -93,8 +93,7 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
       const set = await deps.setTaxSubmissionLock(submission.document.orderId, lockOf(next));
       if (!set.success) return set;
     }
-    const noted = await deps.noteVerdict(sending, next);
-    if (!noted.success) return noted as Result<never, PersistenceUnavailable>;
+    await deps.noteVerdict(sending, next);
     return ok("saved");
   });
   if (!written.success) {

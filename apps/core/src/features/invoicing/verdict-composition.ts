@@ -1,5 +1,5 @@
 import { log } from "@core/src/shared/infrastructure/logger";
-import { afterTransactionCommit } from "@core/src/shared/infrastructure/persistance";
+import { afterTransactionCommit, withinSavepoint } from "@core/src/shared/infrastructure/persistance";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
@@ -20,6 +20,8 @@ export const createNoteVerdict = (orders: VerdictOrders, publish: PublishTeamNot
   const deps: NoteVerdictDeps = {
     findAutomaticIssueSince: orders.automaticIssue.findSince, findDocumentRequest: orders.documentRequests.findDocumentRequest, findDocumentShare, recordTeamNotice,
     publishTeamNoticeDue: ({ companyId, noticeId }) => publish("team_notice_due", { companyId: companyId as CompanyId, noticeId }),
+    // The verdict's transaction allows 1000 ms per statement and 3000 ms in all: the notice's three statements leave it time to commit.
+    contain: (work) => withinSavepoint(work, { limitMs: (elapsedMs, timeoutMs) => Math.min(1000, (timeoutMs - 500 - elapsedMs) / 3) }),
     afterCommit: afterTransactionCommit, log,
   };
   return (before, after) => noteVerdict(before, after, deps);

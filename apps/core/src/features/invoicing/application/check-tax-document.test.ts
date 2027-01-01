@@ -31,7 +31,7 @@ function world(submission: TaxSubmission, lookup: LookupOutcome, minutesAfterSen
     lockOrderTaxSubmissionLock: async () => ok(null),
     setTaxSubmissionLock: async () => ok(null),
     saveCheckResult: async (change) => { calls.push(`save:${change.submission.status}`); state.submission = change.submission as TaxSubmission; return ok(true); },
-    noteVerdict: async () => ok(null),
+    noteVerdict: async () => undefined,
     deferCheck: async () => { calls.push("defer"); return ok(null); },
     releaseClaim: async () => { calls.push("release"); return ok(null); },
     lookupTaxSubmission: async () => { calls.push("lookup"); return lookup; },

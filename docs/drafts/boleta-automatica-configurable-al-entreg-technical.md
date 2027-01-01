@@ -157,6 +157,8 @@ Called inside the transaction of every path that saves a delivery or a completio
 
 `document_to_send` waits for `issued`, not for the issue: a seller is never asked to send a document that is refused seconds later.
 
+The notice never undoes the verdict: its reads and its insert run in a savepoint with a time limit of their own, and if they fail the verdict is saved without a notice and `team_notice_not_recorded` is logged. That notice is not retried; a rejected document still reaches the alerts, the problems list and the order's card, and 5.2 writes the notice if the order is delivered later. Only a failure that ends the whole transaction (its timer or the connection) loses both, and then the verdict follows its existing recovery.
+
 **A document voided by hand.** `pnpm tax-documents:check` also accepts an `issued` document that SUNAT accepted. Its command passes `recheckAccepted` to `checkTaxSubmission`, which then looks it up once; the scheduled checks and the web do not. If the provider says voided, `taxAuthorityStatus` becomes `voided` and the command prints it. The state of the submission does not change, so there is no notice. Whoever voids a document for a business runs it.
 
 ### 5.5 `sendTeamNotice`, `openTeamNotice` (notifications, new; worker and route)
@@ -453,6 +455,7 @@ Finished files are brought with `git checkout <commit> -- <path>`, from `origin/
 | `automatic_issue_failed` | warn; error when it gives up | 5.2 | `["companyId","orderId","stage","errorCode","firstFailedAt","gaveUp"]` |
 | `automatic_issue_changed` | info | 5.3 | `["companyId","userId","on"]` |
 | `due_documents_run` | info | minute job | `["companies","published","failedCompanies","durationMs"]` |
+| `team_notice_not_recorded` | error | 5.4, inside the verdict's transaction | `["companyId","saleDocumentId","status","errorCode"]` |
 | `team_notice_sent` | info | 5.5 | `["companyId","noticeId","kind","devices","durationMs"]` |
 | `shared_document_opened` | info | 5.7 | `["companyId","saleDocumentId","result","durationMs"]` |
 | `chat_reception_decided` | info | 5.8 | `["companyId","chatId","messageId","orderId","reading","confirmed","result","reason"]` |

@@ -212,8 +212,7 @@ async function write(before: TaxSubmission, after: TaxSubmission, trigger: Check
       const set = await deps.setTaxSubmissionLock(before.document.orderId, lockOf(after));
       if (!set.success) return set;
     }
-    const noted = await deps.noteVerdict(before, after);
-    if (!noted.success) return noted as Result<never, PersistenceUnavailable>;
+    await deps.noteVerdict(before, after);
     return ok("saved");
   });
   if (!written.success) {
@@ -246,6 +245,10 @@ function logTransition(before: TaxSubmission, after: TaxSubmission, trigger: Che
   }
   if (after.status === "rejected") {
     deps.log.warn({ event: "tax_submission_rejected", ...identity, stage: "lookup", reason: after.reason, providerStatusCode: null, trigger }, "tax_submission_rejected");
+  }
+  if (before.status === "issued" && before.taxAuthority.kind === "accepted" && after.status === "issued" && after.taxAuthority.kind === "voided") {
+    // Without the order id: it is the checkout credential.
+    deps.log.info({ event: "tax_submission_voided", companyId: base.companyId, saleDocumentId: base.saleDocumentId, kind: after.document.kind, series: after.document.series, number: after.document.number, trigger }, "tax_submission_voided");
   }
   if (after.status === "queued" && before.status === "unconfirmed") {
     deps.log.info({ event: "tax_submission_requeued", ...identity, trigger, sinceLastSendMs: before.lastSentAt ? deps.clock().getTime() - before.lastSentAt.getTime() : null }, "tax_submission_requeued");
