@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -137,5 +139,38 @@ export async function findInvoiceRequestedAt(orderId: OrderId): Promise<Result<D
     return ok(row?.invoiceRequestedAt ?? null);
   } catch (cause) {
     return unavailable("unable_to_read_invoice_request", cause, "Unable to read the order", orderId);
+  }
+}
+
+/** The orders of a chat that a request for a factura is still in time for: the open ones and those whose document is still due. */
+const takingInvoiceRequest = { cancelled: false, OR: [{ completedAt: null }, { documentRequest: { state: "due" } }] };
+
+/**
+ * Locks them in `id` order, before the message may take an order number: an issue holds its order while it waits for the row of the company.
+ * `saveInvoiceRequest` reads their state again, after whoever held them.
+ */
+export async function lockInvoiceRequestOrders(chatId: ChatId): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    const orders = await prisma.order.findMany({ where: { companyId, chatId, ...takingInvoiceRequest }, select: { id: true } });
+    if (orders.length) await prisma.$queryRaw`SELECT id FROM "Order" WHERE "companyId" = ${companyId}::uuid
+      AND id IN (${Prisma.join(orders.map(({ id }) => Prisma.sql`${id}::uuid`))}) ORDER BY id FOR UPDATE`;
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_lock_invoice_request_orders", cause, "Unable to lock the orders of the chat");
+  }
+}
+
+/** Keeps the first date: a request asked twice is one request. The caller holds the contact lock of the chat. */
+export async function saveInvoiceRequest(chatId: ChatId, alsoOrderId: OrderId | null, at: Date): Promise<Result<null, PersistenceError>> {
+  try {
+    const companyId = getCompanyId();
+    const orders = await prisma.order.findMany({ where: { companyId, chatId, OR: [takingInvoiceRequest, ...(alsoOrderId ? [{ id: alsoOrderId }] : [])] }, select: { id: true } });
+    if (orders.length) await prisma.order.updateMany({ where: { companyId, id: { in: orders.map(({ id }) => id) }, invoiceRequestedAt: null }, data: { invoiceRequestedAt: at } });
+    else await prisma.chat.updateMany({ where: { companyId, id: chatId, invoiceRequestedAt: null }, data: { invoiceRequestedAt: at } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_invoice_request", cause, "Unable to save the request of the buyer", alsoOrderId ?? undefined);
   }
 }

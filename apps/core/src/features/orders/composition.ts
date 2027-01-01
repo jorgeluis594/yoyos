@@ -188,7 +188,8 @@ import { addToldDoubt, findOrdersAwaitingDelivery, findReceptionCandidates, save
 import type { ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
 import { noteFulfillment, type NoteFulfillmentDependencies } from "@core/src/features/orders/application/note-fulfillment";
 import { findAutomaticIssueSince, lockAutomaticIssueSetting, saveAutomaticIssueSince } from "@core/src/features/orders/infrastructure/automatic-issue-setting-repository";
-import { deferDocumentRequest, findDocumentRequest, findInvoiceRequestedAt, insertDocumentRequest, isInStoreOrder, listCompaniesWithDueDocuments, listDueDocumentOrderIds, lockDocumentRequest, markDocumentRequestDue, settleDocumentRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
+import { saveInvoiceRequest, lockInvoiceRequestOrders, deferDocumentRequest, findDocumentRequest, findInvoiceRequestedAt, insertDocumentRequest, isInStoreOrder, listCompaniesWithDueDocuments, listDueDocumentOrderIds, lockDocumentRequest, markDocumentRequestDue, settleDocumentRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
 import { changeOrderClosing, getOrderClosing, type OrderClosingAccess } from "@core/src/features/orders/application/order-closing";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 
@@ -1510,6 +1511,10 @@ export function receptionDependencies(): ReceptionDependencies {
 const chatMessageDependencies: ApplyChatMessageDependencies = {
   ...orderDiscountDependencies,
   reception: receptionDependencies(),
+  findAutomaticIssueSince,
+  saveInvoiceRequest,
+  lockInvoiceRequestOrders,
+  mentionsInvoice,
   replies: null,
   findOutcome,
   findSourceMessage: async (id) => {

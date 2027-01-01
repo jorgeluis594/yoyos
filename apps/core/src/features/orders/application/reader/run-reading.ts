@@ -15,7 +15,7 @@ import { listPickOf, pickedMentions, pickedResolutions, retargetPick, type ListP
 import { maskStageOutput, type StoredStageOutput } from "@core/src/features/orders/domain/reader/masking";
 import { droppedFields, dedupeRequests, verifyIntentQuotes, verifyQuotes, type QuoteDrop, type VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
-import type { AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
+import type { InvoiceRequestReading, AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
 import type { StageInputSummary, TraceCandidateReason, TraceStage } from "@core/src/features/orders/domain/reader/trace";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }> | Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -81,6 +81,8 @@ export type StartedReading = Readonly<{
   records: StageRecord[];
   /** What the message says about having the order; absent unless the intent stage was asked. */
   reception?: ReceptionReading;
+  /** Whether a business document is asked for; absent unless the intent stage was asked. */
+  invoiceRequested?: InvoiceRequestReading;
 }>;
 
 const highRiskKinds: ReadonlySet<RequestIntent["kind"]> = new Set(["remove", "change_quantity", "change_variant"]);
@@ -235,7 +237,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   read = said;
   /* Only a chat with an order that waits was asked; anything else in the answer is not a reception. */
   const reception = input.awaitsDelivery && said.reception ? await readReception(said.reception) : undefined;
-  const heard = reception ? { reception } : {};
+  const heard = { ...(reception ? { reception } : {}), ...(input.asksInvoice && said.invoiceRequested ? { invoiceRequested: said.invoiceRequested } : {}) };
   // A caption of a product photo that the intent reads as a question may still carry values the shown product does not sell («¿la tienen en negro?»): the photo's
   // add is read for them. A reading the model returned unusable leaves that add unread (the shown product added with a doubt, as for any caption that cannot
   // be read); a transient failure is still an error the handler retries.

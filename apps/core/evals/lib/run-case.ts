@@ -26,6 +26,10 @@ export function noticeProductsOf(notice: object | null): readonly string[] {
 }
 
 export function messageActualOf(applied: AppliedMessage): Readonly<MessageActual & { error: string | null }> {
+  return { ...outcomeActualOf(applied), ...(applied.invoiceRequested ? { invoiceRequested: true } : {}) };
+}
+
+function outcomeActualOf(applied: AppliedMessage): Readonly<MessageActual & { error: string | null }> {
   const order = applied.order ?? [];
   if (!applied.result.success) return { outcomes: ["failed"], notice: "failed", noticeProducts: [], order, error: applied.result.error.code };
   const outcome = applied.result.data;
@@ -70,8 +74,10 @@ function describeInput(testCase: EvalCase): string {
   if (testCase.pass === "image") return `photo ${testCase.input.file}`;
   if (testCase.pass === "conversation") return `conversation of ${testCase.steps.filter(isMessageStep).length} messages`;
   const { input } = testCase;
-  const order = input.order.length ? ` | order: ${input.order.map((line) => `${line.product}[${Object.values(line.variant).join(" ")}]x${line.quantity}`).join(", ")}` : "";
-  return `${describeMessage(input)}${order}`;
+  const lines = (label: string, order: readonly OrderLine[]) => order.length ? ` | ${label}: ${order.map((line) => `${line.product}[${Object.values(line.variant).join(" ")}]x${line.quantity}`).join(", ")}` : "";
+  const state = input.orderState ? ` | order state: ${input.orderState}` : "";
+  const issuing = input.automaticIssue ? " | automatic issue on" : "";
+  return `${describeMessage(input)}${lines("order", input.order)}${state}${issuing}${lines("earlier order waiting for delivery", input.earlierOrder ?? [])}`;
 }
 
 type Evaluated = Readonly<{

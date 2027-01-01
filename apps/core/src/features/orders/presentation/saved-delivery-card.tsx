@@ -106,8 +106,9 @@ function FulfillmentFoot({ order, unsaved, busy, onFulfill }: Readonly<{ order: 
   if (order.deliveryStatus === "delivered") {
     const name = order.delivery?.recipient.name;
     if (!order.deliveredAt) return null;
-    return <p className="border-t pt-3.5 text-sm">{name ? <Trans i18nKey="orderStatus.deliveredTo" values={{ name, date: full(order.deliveredAt) }} components={{ b: <span /> }} />
-      : t("orderStatus.delivered", { date: full(order.deliveredAt) })}</p>;
+    const byMessage = order.deliveredBy === "buyer_message";
+    return <p className="border-t pt-3.5 text-sm">{name ? <Trans i18nKey={byMessage ? "orderSaved.delivery.deliveredToByMessage" : "orderStatus.deliveredTo"} values={{ name, date: full(order.deliveredAt) }} components={{ b: <span /> }} />
+      : t(byMessage ? "orderSaved.delivery.deliveredByMessage" : "orderStatus.delivered", { date: full(order.deliveredAt) })}</p>;
   }
   const primary = primaryOperation(order);
   if (!primary) return null;

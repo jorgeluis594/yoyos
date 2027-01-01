@@ -197,7 +197,7 @@ As M6 describes them, with the same names and files.
 | `reception` | `received`, `received_with_problem`, `unsure`, `none` |
 
 - Only `received` starts `confirmReception`, a separate stage with its own instructions and the same last messages. A result other than `received`, or a failure of that stage after its attempt, is `unsure`.
-- An invalid block is `unsure` and never fails the reading of the order. It applies also to the caption of a photo. Limit: the caption of a photo that matches no product, several products or several candidates is not read for a reception; nothing is marked and that photo already notifies the seller.
+- An invalid block is `unsure` and never fails the reading of the order. It applies also to the caption of a photo. Limit: the caption of a photo that matches no product, several products or several candidates is not read for a reception; nothing is marked and that photo already notifies the seller. Exception, in a store whose catalog cannot recognize photos yet: an unmatched photo is silent and its readable caption is read by the intent alone, and a photo of several products is neither read nor notified.
 - The block does not change what the rest of the stage answers, so «ya me llegó, y quiero una gorra» keeps its request.
 
 **Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days (`CHAT_RECEPTION_RECENT_DAYS`), in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
@@ -208,7 +208,13 @@ As M6 describes them, with the same names and files.
 
 With the setting on, the intent stage also uses `invoice-request-v1`: `invoiceRequested: yes | unsure | no`. `yes`, `unsure` and an invalid block count as asked: a boleta in place of a factura cannot be undone, and a seller who gets the notice can issue it.
 
-It writes `invoiceRequestedAt`, in the transaction of the message, in every order of the chat that is not cancelled nor completed, including the one the message creates. Without any, in the `Chat`; the order the chat creates next takes it and clears it. Nothing is notified: the notice comes when the document does not go out.
+It writes `invoiceRequestedAt`, in the transaction of the message, in every order of the chat that is not cancelled and that is either not completed or has a document request `due` (its document is still to be issued), including the one the message creates or delivers. Without any, in the `Chat`; the order the chat creates next takes it and clears it. Nothing is notified: the notice comes when the document does not go out.
+
+A request made while an order is open is for the open orders, and an order created later needs its own; if there was no order, the next one takes it.
+
+**Text the intent does not read.** When the intent gives no answer (a photo between several products, of several products or not found, a text or caption too long), a word match over the text or caption decides, with no AI call. It never overrides a `no` of the intent. It counts, without accents or case: a word that starts with `factur` or `fatur`; the words `ruc` and `cnpj`, also dotted («R.U.C.») or with digits stuck to them; «razón social», «razão social», «nota fiscal», «mi empresa», «minha empresa», «nombre de la empresa» and «nome da empresa». «empresa» alone, «comprobante» and bare numbers do not count. «sin factura» in an unread text counts as asked, by the rule of doubt. The words live next to the intent stage and reach the use case as `mentionsInvoice(text)`.
+
+Limits that remain: a request with none of those words in a text nobody reads; plain texts when the readers are disabled; and a message whose reading fails for good, about which the seller is told to look at the chat.
 
 ### 5.10 `readShipmentVoucher` (orders, new; called by `applyChatMessage`)
 
@@ -408,6 +414,7 @@ Existing components of `components/ui/`; texts in `es` and `pt-BR`. No SQLite mi
 1. Lock order, always: contact, orders by `id`, request, setting, series. The setting is locked last but one because every new order updates the same `Company` row. Payments and deliveries take order and request; issuing takes order, request, setting and series. No path takes a contact after an order.
 2. The reader is the only one that locks several orders, and sorts them.
 3. No lock is held while the AI, the OCR, the provider or the push is called.
+4. A message that asks for a factura locks the orders that take the request, in order of `id`, right after the contact lock and before the reception and the target of the message, so before it may take the number (the `Company` row, which an issue reads `FOR SHARE` while holding its order). The request is read again when it is written. If the message wins, the issue sees the request; if the issue wins, the boleta already exists and the request stays in the chat.
 
 | Two at once | Result |
 | --- | --- |
@@ -473,6 +480,11 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `documentFor gives the document or the reason of each row of its table` (table)
 - `S/ 700.00 without buyer data is anonymous and S/ 700.10 is not issued`
 - `a request for a factura without its data never becomes a boleta`
+- `mentionsInvoice` over texts that ask and texts that do not (table)
+- `a factura asked in a text the intent never reads is kept` (table)
+- `with automatic issue off the words of an unread text are not looked at`
+- `a no of the intent rules over the words`
+- `the orders are locked before the number is taken, and only when a factura is asked`
 - `a request is due when the order is delivered and paid, whichever comes last`
 - `an in-store sale leaves no request`
 - `an operational value that is not a positive number stops the start`
@@ -525,6 +537,10 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `a chat without an order that waits calls the same stages with the same versions as before`
 - `a factura asked before the order exists stays with the order the chat creates`
 - `a doubtful request for a factura counts as asked`
+- `a factura asked in the caption of a doubtful photo stays with the order`
+- `a completed order whose document is still due keeps the request, and the next order does not inherit it`
+- `a factura asked while the boleta is being retried ends without a boleta`
+- `a request for a factura waits for the issue that holds the order, without a deadlock`
 - `the seller's voucher ships its order and the buyer's does nothing`
 - `the same voucher ships one order`
 - `a photo whose reading times out is tried once, without a notice, and the buyer's next message is read`
@@ -718,7 +734,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 **Acceptance criteria:**
 1. «¿me das factura?» with an open order marks it; before any order, the one the chat creates next has it; with the setting off nothing is asked or written.
 2. That order, delivered without RUC, ends `business_data_missing` with its notice, and no boleta.
-3. The order says «Entregado el 14 dic, 10:05 a. m. · por un mensaje del cliente» on web and app. Delivered on a screen, the date without an origin.
+3. The order says «Entregado el 14 dic, 10:05 · por un mensaje del cliente» on web; the app writes the date as the other lines of its «Entrega» card («Entregado el 14 de diciembre de 2026 a las 10:05 a. m. · por un mensaje del cliente»). Delivered on a screen, the date without an origin.
 4. The lists of orders do not change.
 **Tests:** `a factura asked before the order exists stays with the order the chat creates`; `a doubtful request for a factura counts as asked`; `the order says that a message of the buyer delivered it` (web, mobile).
 **Files:** modifies `shared/contracts/orders.ts`, `orders/presentation/{order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `orders/composition.ts`, `orders/application/apply-chat-message.ts`, `orders/application/reader/{stages,run-reading,load-reading-context,build-message-trace}.ts`, `orders/domain/reader/{readings,trace}.ts`, `reader/stages/intent/versions.ts`, `reader/runtime/stage-config-env.ts`, `apps/core/evals/cases/`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, and the orders of the tests that parse the contract, among them the app's `order-detail-screen.test.tsx`, shared with T5; creates `reader/stages/intent/invoice-request.v1.ts`. Pattern: T4's `reception.v1.ts`.

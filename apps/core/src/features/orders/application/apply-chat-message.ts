@@ -168,6 +168,17 @@ export type UnverdictedChanges = Readonly<{ open: readonly OrderItemChange[]; la
 export type ChatMemory = Readonly<{ lastIncomingPhoto: LastIncomingPhoto | null; lastRequestAt: Date | null }>;
 
 export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonly<{
+  /** Since when the business issues its documents by itself, or null while off: only then is a message read for a request of a business one. */
+  findAutomaticIssueSince: () => Promise<Result<Date | null, PersistenceError | InvalidStoredData>>;
+  /**
+   * Keeps the request in the chat's orders that are neither cancelled nor completed, and in `alsoOrderId`, which the same message may have just
+   * completed; without any, in the chat, for its next order.
+   */
+  saveInvoiceRequest: (chatId: ChatId, alsoOrderId: OrderId | null, at: Date) => Promise<Result<null, PersistenceError>>;
+  /** Locks the orders that would take the request, before any other order or the company row is locked. */
+  lockInvoiceRequestOrders: (chatId: ChatId) => Promise<Result<null, PersistenceError>>;
+  /** Whether a text that no stage read asks for a business document. */
+  mentionsInvoice: (text: string) => boolean;
   /** What the buyer's words about having their order need; see `applyReception`. */
   reception: ReceptionDependencies;
   /** The company's order closing rule: read once for the reading, and again inside the transaction after the contact lock. */
@@ -278,7 +289,9 @@ export const hasReadableText = (text: string | null): text is string => text !==
 /** The chat's order and its alive pendings as the reader sees them: unlocked, and the transaction decides again under lock. */
 type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings; memory: ChatMemory; closing: OrderClosing;
   /** The chat has an order that waits for delivery, so the message is also read for what it says of having it. */
-  awaitsDelivery: boolean }>;
+  awaitsDelivery: boolean;
+  /** Automatic issue is on, so the message is also read for a request of a business document. */
+  asksInvoice: boolean }>;
 /** The locked state the checks and the decision read. */
 type Locked = Readonly<{ target: ChatOrderTarget; alive: readonly StoredChatPending[]; memory: ChatMemory }>;
 type Decision = Readonly<{ actions: readonly [ResolvedChatAction, ...ResolvedChatAction[]]; decided: DecidedChanges | null; /** The products the decision used for the message's photo, when they may differ from the shown ones. */ photoProductIds?: readonly ProductId[] }>;
@@ -359,7 +372,12 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     }
     const turn = reply ? { said: staged.data.data.said ?? staged.data.data.intent } : null;
     const reception = staged.data.data.started?.reception ?? null;
-    const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, reception, deps));
+    // Any doubt counts as asked: a personal document issued in place of a business one cannot be undone.
+    const requested = staged.data.data.started?.invoiceRequested;
+    // A text the intent did not answer about is still looked at for the words.
+    const invoiceAsked = requested !== undefined ? requested !== "no"
+      : state.data.asksInvoice && deps.mentionsInvoice((message.imageId ? message.caption : message.text) ?? "");
+    const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, turn, { reception, invoiceAsked }, deps));
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
     const { applied, decided, commitAt, reception: received } = committed.data;
     if (received) log.info({ event: "chat_reception_decided", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, orderNumber: received.orderNumber,
@@ -458,12 +476,17 @@ async function loadChatState(chatId: ChatId, deps: ApplyChatMessageDependencies)
   const life = pendingLife(stored.data, facts.data, deps.clock(), deps.limits.pendingTtlMs);
   const awaiting = await deps.reception.findOrdersAwaitingDelivery(chatId);
   if (!awaiting.success) return awaiting;
-  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive }, memory: memory.data, closing: closing.data, awaitsDelivery: awaiting.data.length > 0 });
+  const issuing = await deps.findAutomaticIssueSince();
+  if (!issuing.success) return issuing;
+  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive }, memory: memory.data, closing: closing.data, awaitsDelivery: awaiting.data.length > 0,
+    asksInvoice: issuing.data !== null });
 }
 
-/** The context of a chat with an order that waits says so to the intent stage; without one it is exactly as it was. */
+/** Tells the intent stage what else to read; with nothing to add, the context is exactly as it was. */
 const readingContextFor = (context: ReadingContextData, state: ChatState): ReadingContextData =>
-  state.awaitsDelivery ? { ...context, input: { ...context.input, awaitsDelivery: true } } : context;
+  state.awaitsDelivery || state.asksInvoice
+    ? { ...context, input: { ...context.input, ...(state.awaitsDelivery ? { awaitsDelivery: true as const } : {}), ...(state.asksInvoice ? { asksInvoice: true as const } : {}) } }
+    : context;
 
 const readingMessageOf = (message: ChatSourceMessage): ReadingMessage => message;
 
@@ -870,12 +893,17 @@ const lateActions = (answer: Exclude<LateAnswer, { kind: "none" }>): Decision =>
   ({ actions: [{ kind: "report", outcome: { kind: answer.kind === "value_only" && !answer.satisfied ? "variant_only" : "no_intent" } }], decided: null });
 
 async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Set when the message leaves a turn. */ turn: Readonly<{ said: IntentReading | null }> | null,
-  /** What the reading says of the buyer having their order; null when it was not asked. */ reception: ReceptionReading | null, deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
+  /** What the reading heard besides the order: whether the buyer has theirs (null when not asked) and whether they ask for a business document. */
+  { reception, invoiceAsked }: Readonly<{ reception: ReceptionReading | null; invoiceAsked: boolean }>, deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
   const locked = await deps.lockContact(message.contactId);
   if (!locked.success) return locked;
   const again = await deps.findOutcome(message.id);
   if (!again.success) return again;
   if (again.data) return err({ code: "MESSAGE_ALREADY_PROCESSED", message: "Message already processed" });
+  if (invoiceAsked) {
+    const held = await deps.lockInvoiceRequestOrders(message.chatId);
+    if (!held.success) return held;
+  }
   const closing = await deps.findOrderClosing();
   if (!closing.success) return closing;
   // Before the target is chosen: an order the buyer has just confirmed is no longer open for what else the message asks.
@@ -976,6 +1004,12 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const saved = await saveChatOrder({ createdOrder: customer?.success ? createdOrder : null, changedOrder, changes,
     link: customer?.success ? { chatId: message.chatId, customerId: customer.data.customerId } : null }, deps);
   if (!saved.success) return saved;
+  // After the order of the message is saved, so that it is among the open ones.
+  if (invoiceAsked) {
+    const delivered = received?.data.outcome?.kind === "order_delivered" ? received.data.outcome.orderId : null;
+    const noted = await deps.saveInvoiceRequest(message.chatId, delivered, now);
+    if (!noted.success) return noted;
+  }
   // Marked before the pendings are saved, which deletes the unresolved rows that are no longer in the set.
   if (applied.answered) {
     const marked = await deps.markUnrecognizedAnswered(message.chatId, applied.answered, message.id);

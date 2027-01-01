@@ -37,11 +37,14 @@ import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { createReadingContextLoader, orders, publishApplicationEvent, receptionDependencies, reportConfiguredScreenshotCases, saveChatItemChanges } from "@core/src/features/orders/composition";
+import type { InvoiceRequestReading } from "@core/src/features/orders/domain/reader/readings";
 import type { Reception } from "@core/src/features/orders/domain/reception";
 import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
+import { lockInvoiceRequestOrders, saveInvoiceRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
 import { createIssueDueDocumentHandler } from "@core/src/features/invoicing/due-document-composition";
 import { seedConnectedProfile, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
@@ -192,6 +195,10 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
       readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7 },
     reception: receptionDependencies(),
+    findAutomaticIssueSince: orders.automaticIssue.findSince,
+    saveInvoiceRequest,
+    lockInvoiceRequestOrders,
+    mentionsInvoice,
     ...over,
   };
 }
@@ -3042,4 +3049,190 @@ test("no log of a reception carries the buyer's words or the order's identifier"
     expect(logged).not.toContain(orderId);
     expect(JSON.stringify(spies.flatMap((spy) => spy.mock.calls))).not.toContain("palabra-privada");
   } finally { for (const spy of spies) spy.mockRestore(); }
+}));
+
+const asking = (invoiceRequested: InvoiceRequestReading, base: Reader = noIntent): Reader => (text, input) => {
+  const script = base(text, input);
+  return { ...script, intent: { ...script.intent, invoiceRequested } };
+};
+const switchIssuingOn = (f: Fixture) => inTenant(f, () => orders.automaticIssue.saveSince(new Date(Date.now() - 60_000)));
+const requestedInChat = async (f: Fixture) => (await inTenant(f, () => prisma.chat.findFirstOrThrow({ where: { id: f.chatId } }))).invoiceRequestedAt;
+
+test("a factura asked before the order exists stays with the order the chat creates", () => withFixture(async (f) => {
+  await switchIssuingOn(f);
+  const { gorra } = await seedCatalog(f);
+
+  await say(f, "¿me das factura?", asking("yes"));
+  const asked = await requestedInChat(f);
+  await say(f, "quiero una gorra", asking("no", addProduct(gorra.productId)), mentionsOf(gorra.productId));
+
+  expect(asked).not.toBeNull();
+  const [order] = await chatOrders(f);
+  expect(order!.invoiceRequestedAt).toEqual(asked);
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+test("a factura asked in the message that creates the order stays with it and not with the chat", () => withFixture(async (f) => {
+  await switchIssuingOn(f);
+  const { gorra } = await seedCatalog(f);
+
+  await say(f, "una gorra con factura", asking("yes", addProduct(gorra.productId)), mentionsOf(gorra.productId));
+
+  const [order] = await chatOrders(f);
+  expect(order!.invoiceRequestedAt).not.toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+test("a doubtful request for a factura counts as asked", () => withFixture(async (f) => {
+  const { orderId } = await committedOrder(f);
+  await switchIssuingOn(f);
+
+  await say(f, "necesito sustentar el gasto", asking("unsure"));
+
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+test("a cancelled or completed order takes no request, which waits in the chat", () => withFixture(async (f) => {
+  const { orderId } = await committedOrder(f);
+  await switchIssuingOn(f);
+
+  for (const closed of [{ cancelled: true, cancelledAt: new Date() }, { cancelled: false, cancelledAt: null, completedAt: new Date() }]) {
+    await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: closed }));
+    await inTenant(f, () => prisma.chat.update({ where: { id: f.chatId }, data: { invoiceRequestedAt: null } }));
+
+    await say(f, "¿me das factura?", asking("yes"));
+
+    expect((await storedOrder(f, orderId)).invoiceRequestedAt).toBeNull();
+    expect(await requestedInChat(f)).not.toBeNull();
+  }
+}));
+
+test("the order a reception completes in the same message keeps the request of that message", () => withFixture(async (f) => {
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async () => ok(undefined));
+  try {
+    const { orderId } = await sentOrder(f);
+    await switchIssuingOn(f);
+
+    await say(f, "ya lo recogí, y necesito factura", asking("yes", saying("received")));
+
+    const order = await storedOrder(f, orderId);
+    expect(order).toMatchObject({ deliveryStatus: "delivered" });
+    expect(order.completedAt).not.toBeNull();
+    expect(order.invoiceRequestedAt).not.toBeNull();
+  } finally {
+    publish.mockRestore();
+    await inTenant(f, () => prisma.orderDocumentRequest.deleteMany());
+  }
+}));
+
+test("with automatic issue off nothing about a factura is asked or written", () => withFixture(async (f) => {
+  const { orderId } = await committedOrder(f);
+  const inputs: ReadingInput[] = [];
+
+  await say(f, "¿me das factura?", asking("yes"), { stages: stagesFromReader((text, input) => { inputs.push(input); return asking("yes")(text, input); }) });
+
+  expect(inputs.length).toBeGreaterThan(0);
+  expect(inputs.every((input) => input.asksInvoice === undefined)).toBe(true);
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+}));
+
+/** Runs `work` on a sent and paid order that a message has just completed, so its document is due and no one has issued it yet. */
+async function withDueDocument(f: Fixture, work: (due: Awaited<ReturnType<typeof sentOrder>> & Readonly<{ issue: () => Promise<void> }>) => Promise<void>) {
+  const queue: Record<string, unknown>[] = [];
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async (name, payload) => {
+    if (name === "order_document_due") queue.push(payload as Record<string, unknown>);
+    return ok(undefined);
+  });
+  try {
+    await seedConnectedProfile({ id: f.companyId, sellerId: f.sellerId } as Company);
+    const seeded = await sentOrder(f);
+    await switchIssuingOn(f);
+    await say(f, "ya lo recogí, gracias", saying("received"));
+    const handle = createIssueDueDocumentHandler(orders, { publish: publishApplicationEvent, recordTeamNotice });
+    await work({ ...seeded, issue: async () => {
+      for (const payload of queue) await handle(payload as never, { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+    } });
+  } finally {
+    publish.mockRestore();
+    await inTenant(f, async () => {
+      await prisma.saleDocumentShare.deleteMany(); await prisma.orderDocumentRequest.deleteMany(); await prisma.taxSubmissionXml.deleteMany(); await prisma.taxSubmissionAlert.deleteMany();
+      await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany(); await prisma.teamNotice.deleteMany(); await prisma.documentSeries.deleteMany(); await prisma.fiscalProfile.deleteMany();
+    });
+  }
+}
+
+test("a completed order whose document is still due keeps the request, and the next order does not inherit it", () => withFixture((f) => withDueDocument(f, async ({ orderId, catalog }) => {
+  expect((await storedOrder(f, orderId)).completedAt).not.toBeNull();
+
+  await say(f, "necesito factura", asking("yes"));
+  await say(f, "quiero una gorra", asking("no", addProduct(catalog.gorra.productId)), mentionsOf(catalog.gorra.productId));
+
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
+  expect(await requestedInChat(f)).toBeNull();
+  const [, next] = await chatOrders(f);
+  expect(next!.invoiceRequestedAt).toBeNull();
+})));
+
+test("a factura asked while the boleta is being retried ends without a boleta", () => withFixture((f) => withDueDocument(f, async ({ orderId, issue }) => {
+  await say(f, "necesito factura", asking("yes"));
+
+  await issue();
+
+  expect(await inTenant(f, () => prisma.saleDocument.count({ where: { orderId } }))).toBe(0);
+  expect(await inTenant(f, () => prisma.orderDocumentRequest.findFirstOrThrow({ where: { orderId } }))).toMatchObject({ reason: "business_data_missing" });
+})));
+
+test("a request for a factura waits for the issue that holds the order, without a deadlock", () => withFixture(async (f) => {
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async () => ok(undefined));
+  try {
+    const { orderId, catalog } = await sentOrder(f);
+    await switchIssuingOn(f);
+    let locked!: () => void;
+    const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    // The locks of an issue: the order first, the setting at the end.
+    const issue = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
+      await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId}::uuid`, () => ok(null));
+      locked();
+      await released;
+      return orders.automaticIssue.lockSetting();
+    }));
+    await hasLock;
+
+    const run = say(f, "quiero una gorra con factura", asking("yes", addProduct(catalog.gorra.productId)), mentionsOf(catalog.gorra.productId));
+    let blocked = false;
+    for (let attempt = 0; attempt < 100 && !blocked; attempt++) { // wait until the message waits for the held order
+      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%"Order"%'`);
+      blocked = waiting!.n > 0;
+      if (!blocked) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(blocked).toBe(true);
+    release();
+    const [setting, done] = await Promise.all([issue, run]);
+
+    expect(setting.success).toBe(true);
+    expect(outcomeKindsOf(done)).toContain("added");
+    const [first, second] = await chatOrders(f);
+    expect(first!.invoiceRequestedAt).not.toBeNull();
+    expect(second!.invoiceRequestedAt).not.toBeNull();
+  } finally {
+    publish.mockRestore();
+    await inTenant(f, () => prisma.orderDocumentRequest.deleteMany());
+  }
+}));
+
+test("a factura asked in the caption of a doubtful photo stays with the order", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await switchIssuingOn(f);
+  const photoId = await message(f, { codes: [] });
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: photoId }, data: { caption: "quiero este, con factura a mi empresa" } }));
+
+  const done = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], search: emptyPhotoSearch("between") }) });
+
+  expect(done.success).toBe(true);
+  expect((await storedOrder(f, orderId)).invoiceRequestedAt).not.toBeNull();
 }));

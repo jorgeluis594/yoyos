@@ -5,6 +5,7 @@ import { toLegacyOrderJson, toOrderAggregateJson } from "@core/src/features/orde
 import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import type { Payment } from "@core/src/features/orders/domain/payment";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { testBranchId } from "@core/tests/support/test-branch";
@@ -148,4 +149,16 @@ test("the in-store mark goes only to a client that asks for it", () => {
   expect(asked).toEqual({ ...installed, inStore: true });
   expect(orderAggregateSchema.safeParse(asked).success).toBe(true);
   expect(toOrderAggregateJson(orderWith([]), null, { discounts: true, dispatch: true, inStore: true })).not.toHaveProperty("inStore");
+});
+
+test("the order says that a message delivered it without showing which", () => {
+  const at = new Date("2026-10-05T11:00:00Z");
+  const delivered: OrderAggregate = { ...orderWith([]), deliveryStatus: "delivered", deliveredAt: at, stockDeducted: true, stockDeductedAt: at };
+  const client = { discounts: false, dispatch: false, inStore: false };
+
+  const byMessage = toOrderAggregateJson({ ...delivered, deliveredMessageId: id(5) as ChatMessageId }, null, client);
+
+  expect(byMessage.deliveredBy).toBe("buyer_message");
+  expect(byMessage).not.toHaveProperty("deliveredMessageId");
+  expect(toOrderAggregateJson(delivered, null, client).deliveredBy).toBeNull();
 });
