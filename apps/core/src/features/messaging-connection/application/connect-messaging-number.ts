@@ -1,3 +1,4 @@
+import { salesTimeZone } from "@shared/orders-date";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { GrantedAccess, MessagingConnectionId, PhoneNumber, SealedAccess } from "@core/src/features/messaging-connection/domain/messaging-connection";
@@ -95,7 +96,7 @@ export async function connectMessagingNumber(
 
     const connectionId = deps.newId();
     const saved = await deps.transaction(access.companyId, () => deps.saveConnection(
-      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt, timeZone: zone.success ? zone.data : null }, markId,
+      { id: connectionId, phoneNumber, externalAccountId, externalNumberId, access: sealed.data, connectedAt, timeZone: zone.success ? zone.data ?? salesTimeZone : null }, markId,
     ));
     if (!saved.success) {
       if (saved.error.code !== "NUMBER_TAKEN") return failed("persist", saved.error);

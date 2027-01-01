@@ -130,9 +130,10 @@ export function createMetaAccessOperations(config: ApiConfig): MessagingSync & M
         body: bodyOf(recipient, message, reference), signal: AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]) });
       return postedMessageOf(answer.success ? { status: 200, body: answer.data } : { status: answer.error.status, body: answer.error.answer });
     },
-    async readAccountTimeZone({ externalAccountId, accessToken }) {
+    async readAccountTimeZone({ externalAccountId, accessToken, signal }) {
+      const deadline = AbortSignal.timeout(config.timeoutMs);
       const answer = await call({ method: "GET", path: encodeURIComponent(externalAccountId), query: { fields: "timezone_id" }, accessToken,
-        signal: AbortSignal.timeout(config.timeoutMs) });
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
       return answer.success ? timeZoneOf(answer.data) : err(withoutStatus(answer.error));
     },
     requestContacts: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "smb_app_state_sync"),

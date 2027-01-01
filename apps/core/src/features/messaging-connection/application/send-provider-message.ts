@@ -40,13 +40,17 @@ export type SendProviderMessageDependencies = GiveBackDependencies & MessagingDe
 type NotSent = Extract<SendOutcome, { kind: "not_sent" }>;
 const notSent = (reason: NotSent["reason"], retryable = false): NotSent => ({ kind: "not_sent", reason, retryable });
 
-/** The zone of the account; asked once when the connection could not, and never a reason to hold a message. */
-async function timeZoneOf(connection: OpenConnection, accessToken: string, deps: SendProviderMessageDependencies): Promise<string> {
+/**
+ * The zone of the account; asked once when the connection could not, and never a reason to hold a message. An answer without a zone Yoyos
+ * knows keeps the country's one, so it is not asked again and the month of a message does not change later.
+ */
+async function timeZoneOf(connection: OpenConnection, accessToken: string, signal: AbortSignal, deps: SendProviderMessageDependencies): Promise<string> {
   if (connection.timeZone !== null) return connection.timeZone;
-  const read = await deps.readAccountTimeZone({ externalAccountId: connection.externalAccountId, accessToken });
-  if (!read.success || read.data === null) return salesTimeZone;
-  const saved = await deps.saveTimeZone(connection.externalNumberId, read.data);
-  return saved.success ? read.data : salesTimeZone;
+  const read = await deps.readAccountTimeZone({ externalAccountId: connection.externalAccountId, accessToken, signal });
+  if (!read.success) return salesTimeZone;
+  const zone = read.data ?? salesTimeZone;
+  const saved = await deps.saveTimeZone(connection.externalNumberId, zone);
+  return saved.success ? zone : salesTimeZone;
 }
 
 /**
@@ -96,7 +100,7 @@ Promise<Readonly<{ outcome: SendOutcome; providerErrorCode?: string }>> {
   if (!recipient.success) return unavailable;
   if (recipient.data === null) return { outcome: notSent("other") };
   const { externalNumberId } = connection.data;
-  const counted = { externalNumberId, month: messageMonth(input.startedAt, await timeZoneOf(connection.data, accessToken, deps)) };
+  const counted = { externalNumberId, month: messageMonth(input.startedAt, await timeZoneOf(connection.data, accessToken, signal, deps)) };
   // Stopped before counting: certainly nothing left.
   if (signal.aborted) return unavailable;
   const reserved = await reserve(input, counted, deps);
@@ -121,7 +125,7 @@ Promise<Readonly<{ outcome: SendOutcome; providerErrorCode?: string }>> {
 export async function sendProviderMessage(input: SendProviderMessageInput, signal: AbortSignal, deps: SendProviderMessageDependencies): Promise<SendOutcome> {
   const startedMs = deps.clock().getTime();
   const { outcome, providerErrorCode } = await send(input, signal, deps);
-  deps.log(outcome.kind === "sent" ? "info" : "warn", "provider_message_sent", { companyId: input.companyId, reference: input.reference, kind: input.message.kind,
+  deps.log("info", "provider_message_sent", { companyId: input.companyId, reference: input.reference, kind: input.message.kind,
     outcome: outcome.kind, reason: outcome.kind === "not_sent" ? outcome.reason : undefined, providerErrorCode, durationMs: deps.clock().getTime() - startedMs });
   return outcome;
 }

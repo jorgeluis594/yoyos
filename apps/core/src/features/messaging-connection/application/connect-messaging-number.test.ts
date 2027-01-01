@@ -58,6 +58,12 @@ test("connects without the account's time zone when the provider does not tell i
   expect(deps.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ timeZone: null }), expect.any(String));
 });
 
+test("keeps the country's time zone when the provider names none Yoyos knows, so it is not asked again", async () => {
+  const deps = setup({ readAccountTimeZone: async () => ok(null) });
+  expect((await connectMessagingNumber(input, access, deps)).success).toBe(true);
+  expect(deps.saveConnection).toHaveBeenCalledWith(expect.objectContaining({ timeZone: "America/Lima" }), expect.any(String));
+});
+
 test("reports a save that fails at the persist stage", async () => {
   const deps = setup({ saveConnection: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
   expect(await connectMessagingNumber(input, access, deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });

@@ -52,5 +52,5 @@ export type MessagingDelivery = Readonly<{
   postMessage: (query: Readonly<{ externalNumberId: string; accessToken: string; recipient: Recipient; message: OutgoingMessage; reference: string; signal: AbortSignal }>) =>
     Promise<PostedMessage>;
   /** The account's time zone as an IANA name, or `null` when the provider names one Yoyos does not know. */
-  readAccountTimeZone: (query: Readonly<{ externalAccountId: string; accessToken: string }>) => Promise<Result<string | null, MessagingProviderError>>;
+  readAccountTimeZone: (query: Readonly<{ externalAccountId: string; accessToken: string; signal?: AbortSignal }>) => Promise<Result<string | null, MessagingProviderError>>;
 }>;

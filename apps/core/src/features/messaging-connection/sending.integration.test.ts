@@ -129,6 +129,18 @@ test("the account's time zone is kept when connecting", async () => {
   expect(await inTenant(() => prisma.messagingConnection.findFirstOrThrow())).toMatchObject({ timeZone: "America/Lima" });
 });
 
+test.each([["none", null], ["one Yoyos does not know", "999"]])("a zone not read when connecting is asked once when Meta gives %s", async (_, timeZoneId) => {
+  const kira = await store();
+  await kira.inTenant(() => prisma.messagingConnection.updateMany({ data: { timeZone: null } }));
+  fake.script.timeZoneId = timeZoneId;
+  const asked = () => fake.requests.filter((request) => request.query.fields === "timezone_id").length;
+  const before = asked();
+  expect([await kira.send(), await kira.send()]).toMatchObject([{ kind: "sent" }, { kind: "sent" }]);
+  expect(asked() - before).toBe(1);
+  expect(await kira.inTenant(() => prisma.messagingConnection.findFirstOrThrow())).toMatchObject({ timeZone: "America/Lima" });
+  expect(await kira.counted()).toEqual({ sent: 2, stopped: false });
+});
+
 test("a text and a list leave with the provider's shape, to a phone and to a person without one", async () => {
   const kira = await store();
   expect(await kira.send({ replyId: "11111111-1111-4111-8111-111111111111" })).toMatchObject({ kind: "sent" });

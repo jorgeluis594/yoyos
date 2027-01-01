@@ -80,11 +80,11 @@ const zones: Readonly<Record<number, string>> = {
   479:"America/Buenos_Aires",
 };
 
-const accountSchema = z.object({ timezone_id: z.coerce.number().int() });
+const accountSchema = z.object({ timezone_id: z.coerce.number().int().optional() });
 
 export function timeZoneOf(body: unknown): Result<string | null, MessagingProviderError> {
   const account = accountSchema.safeParse(body);
   return account.success
-    ? ok(zones[account.data.timezone_id] ?? null)
+    ? ok(account.data.timezone_id === undefined ? null : zones[account.data.timezone_id] ?? null)
     : err({ code: "PROVIDER_INVALID_RESPONSE", message: "The provider's answer cannot be read." });
 }
