@@ -24,7 +24,7 @@ import { reportPayment } from "@core/src/features/orders/application/report-paym
 import { registerPayment } from "@core/src/features/orders/application/register-payment";
 import { voidPayment } from "@core/src/features/orders/application/void-payment";
 import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain/payment";
-import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { createReaderStagePorts, loadReadingContext, receptionDependencies, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -61,6 +61,7 @@ import { catalogOf, describeVariantId, findVariant, productById, productIdOf, va
 import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
 import { readRegisteredImage, registerImageFile, scopeOfCompany, companyIdOfScope, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
+import { registerShipment } from "@core/src/features/orders/application/fulfill-order";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 
@@ -169,7 +170,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
 }
 
 /** The state a chat starts in (cases/schema.ts `startState`): applied before the first message or step. */
-export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" }>;
+export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" | "sent" }>;
 const noStart: ChatStart = { order: [], pendings: [] };
 
 type ConversationStepInput = Parameters<typeof runConversationSteps>[0][number];
@@ -201,6 +202,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
   return {
     ...orderDiscountDependencies,
     replies: null,
+    reception: receptionDependencies(),
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
@@ -400,7 +402,19 @@ async function seedStart(chat: Chat, start: ChatStart, wiring: SeedWiring, compa
   await seedEarlier(chat, start.earlier ?? [], company, clock());
   await seedOrder(chat, start.order, wiring, company);
   await seedPendings(chat, start.pendings, company);
-  return start.orderState === "closed" ? applyEvent({ event: "confirm_payment" }, chat, company, clock, null) : null;
+  if (start.orderState === undefined) return null;
+  const payment = await applyEvent({ event: "confirm_payment" }, chat, company, clock, null);
+  if (start.orderState === "sent") await sendOrder(chat, company, clock);
+  return payment;
+}
+
+/** The seller marks the chat's order as sent, through the delivery dependencies the reception uses. */
+async function sendOrder(chat: Chat, company: EvalCompany, clock: () => Date): Promise<void> {
+  const order = await orderOfChat(chat.chatId, company);
+  if (!order) throw new Error("There is no order to send");
+  const access = { companyId: company.companyId as CompanyId, userId: company.sellerId as UserId };
+  const sent = await inTenant(company, () => registerShipment(order.id as OrderId, access, { ...receptionDependencies().delivery, clock }));
+  if (!sent.success) throw new Error(`Sending the order failed: ${sent.error.code} ${sent.error.message}`);
 }
 
 export type AppliedLine = Readonly<{ product: ProductKey | null; variant: Readonly<Record<string, string>>; quantity: number; unitPrice: number;

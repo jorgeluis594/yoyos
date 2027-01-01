@@ -21,7 +21,7 @@ export const outcomeKinds = ["added", "removed", "quantity_lowered", "quantity_c
   "order_closed", "no_intent", "not_sales", "variant_only", "unnamed_add", "image_with_request", "no_open_order", "not_identified", "not_clear",
   "variant_missing", "variant_not_available", "asked_variant_not_found", "quantity_above_limit", "unclear_item", "new_order_after_closed", "failed",
   "pending_created", "pending_updated", "pending_completed", "pending_split", "pending_ended", "reader_doubt", "request_not_allowed", "invalid_action",
-  "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "caption_not_applied", "payment_requested", "changed_after_link", "questions"] as const;
+  "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "caption_not_applied", "payment_requested", "changed_after_link", "questions", "order_delivered", "delivery_doubt"] as const;
 export type OutcomeKind = (typeof outcomeKinds)[number];
 /**
  * Compile-time check: every outcome kind of the domain can be expected. Kinds named «ambiguous_…» are the one the domain union still
@@ -71,13 +71,13 @@ export const pendingSeed = z.union([
 export type PendingSeed = z.output<typeof pendingSeed>;
 const pendingSeeds = z.array(pendingSeed).max(maxChatPendings).default([]);
 
-/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings and whether the order is already closed (paid in full, as `confirm_payment`). */
-const orderState = z.literal("closed");
+/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings and whether the order is already closed (paid in full, as `confirm_payment`) or, besides, sent to the buyer. */
+const orderState = z.enum(["closed", "sent"]);
 /** A message the chat already had, from either side: only context for the reader, never applied. */
 const earlierMessage = z.strictObject({ from: z.enum(["buyer", "seller"]), text: z.string().min(1) });
 export type EarlierMessage = z.output<typeof earlierMessage>;
 const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional() };
-const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: "closed" }>) => start.orderState === undefined || start.order.length > 0;
+const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: "closed" | "sent" }>) => start.orderState === undefined || start.order.length > 0;
 const mentionedPrice = z.strictObject({ amount: z.number().positive(), units: z.number().int().min(1) });
 export const finalLine = orderLine.extend({ mentionedPrice: mentionedPrice.nullable().default(null) });
 export type FinalLine = z.output<typeof finalLine>;
