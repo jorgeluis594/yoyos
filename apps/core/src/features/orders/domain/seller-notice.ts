@@ -15,6 +15,8 @@ export const sellerNoticeKinds = [
   "not_applied", "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "payment_request", "order_changed_after_link",
   // Only of a message with a turn of the automatic replies.
   "reply_not_sent", "lower_price", "payment_reported", "needs_answer", "short_stock", "without_stock",
+  // Only of a buyer's words about having their order.
+  "delivery_unclear", "delivery_short_stock",
 ] as const;
 export type SellerNoticeKind = (typeof sellerNoticeKinds)[number];
 
@@ -49,7 +51,9 @@ type NoticeOfKind =
   | Readonly<{ kind: "order_changed_after_link"; orderId: OrderId; afterCommitment?: true }>
   | Readonly<{ kind: "only_item_kept" | "ready"; orderId: OrderId }>
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }> & NoticeSuffixes
-  | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>;
+  | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>
+  | (Readonly<{ kind: "delivery_unclear" }> & NoticeSuffixes)
+  | (Readonly<{ kind: "delivery_short_stock"; orderId: OrderId; productId: ProductId | null }> & NoticeSuffixes);
 
 /** A claimed notice: who registered the message, the chat that groups it and the notice the outcomes call for. */
 export type ClaimedNotice = Readonly<{ messageId: ChatMessageId; chatId: string; sessionId: string; notice: SellerNotice }>;
@@ -96,6 +100,8 @@ function firstQuestion(outcomes: ChatMessageOutcomes): SuggestedQuestion | null 
   return null;
 }
 
+const isToldDoubt = (outcome: ChatMessageOutcome): outcome is Extract<ChatMessageOutcome, { kind: "delivery_doubt" }> => outcome.kind === "delivery_doubt" && outcome.told;
+
 const changeOf = (outcomes: ChatMessageOutcomes) =>
   outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "changed_after_link" }> => outcome.kind === "changed_after_link");
 
@@ -109,7 +115,7 @@ function withSuffixes<N extends SellerNotice>(notice: N, outcomes: ChatMessageOu
 
 /**
  * Chooses the single notice of a message, or null when the seller needs none. Precedence: problems (including «listo» with pendings and a
- * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `not_sales`, `pending_*` and silent misses never notify.
+ * payment request) → a delivery in doubt → the order changed after the link → only item kept → ready → new order. `no_intent`, `not_sales`, `pending_*` and silent misses never notify.
  */
 export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice | null {
   // A message that repeats the same refusal (an instruction and the action it asks for) is one problem.
@@ -124,6 +130,9 @@ export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice 
   if (problems.length === 1) return withSuffixes({ ...problems[0]!, newOrderId: created?.orderId ?? null }, outcomes);
   const pendingReady = outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "ready_with_pendings" }> => outcome.kind === "ready_with_pendings");
   if (pendingReady) return withSuffixes({ kind: "ready_with_pendings", orderId: pendingReady.orderId, productIds: [...new Set(pendingReady.productIds)], unnamed: pendingReady.unnamed }, outcomes);
+  const delivery = outcomes.find(isToldDoubt);
+  if (delivery) return withSuffixes(delivery.reason === "delivery_short_stock"
+    ? { kind: "delivery_short_stock", orderId: delivery.orderId, productId: delivery.productId ?? null } : { kind: "delivery_unclear" }, outcomes);
   const changed = changeOf(outcomes);
   if (changed) return { kind: "order_changed_after_link", orderId: changed.orderId, ...(changed.afterCommitment ? { afterCommitment: true as const } : {}) };
   const kept = orderOutcome(outcomes, "only_item_kept");
@@ -158,14 +167,15 @@ const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["chan
 
 /** The order an order notice of these outcomes opens, whatever else they hold; null when they can give none. */
 export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTarget | null {
-  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind));
+  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind) || (isToldDoubt(outcome) && outcome.reason === "delivery_short_stock"));
   const notice = first ? chooseSellerNotice([first, ...rest]) : null;
   return notice ? sellerNoticeTarget(notice) : null;
 }
 
 /** Order notices open the order; every other notice opens the chat on the message. */
 export function sellerNoticeTarget(notice: SellerNotice): SellerNoticeTarget {
-  return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order" ? { kind: "order", orderId: notice.orderId } : { kind: "message" };
+  return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order" || notice.kind === "delivery_short_stock"
+    ? { kind: "order", orderId: notice.orderId } : { kind: "message" };
 }
 
 /** A notice is due while the outcomes call for one and nobody claimed it yet. */
