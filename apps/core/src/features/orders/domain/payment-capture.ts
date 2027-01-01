@@ -8,6 +8,8 @@ export type CaptureRules = Readonly<{
   currency: Currency;
   /** Any of these says the text comes from a wallet or a bank. */
   marks: readonly RegExp[];
+  /** Any of these says the operation was done, for a capture without a number. */
+  finished: readonly RegExp[];
   /** Global; its first group is the number of an amount of the country's currency, thousands separated by commas. */
   amount: RegExp;
   /** Its first group is the operation number. */
@@ -26,12 +28,15 @@ const amountOf = (text: string, rules: CaptureRules): Money | null => {
   return null;
 };
 
-/** A payment when the text has a mark of a wallet or bank and an amount or an operation number; `null` otherwise. */
+/**
+ * A payment when the text has a mark of a wallet or bank and a sign that the operation was done: an operation number, or an amount together with words
+ * of a finished operation. `null` otherwise: a store flyer has a mark and a price.
+ */
 export function paymentCaptureOf(text: string, rules: CaptureRules): CaptureReading | null {
   const plain = comparable(text);
   if (!rules.marks.some((mark) => mark.test(plain))) return null;
   const amount = amountOf(plain, rules);
   const operationNumber = rules.operationNumber.exec(plain)?.[1]?.toUpperCase() ?? null;
-  if (amount === null && operationNumber === null) return null;
+  if (operationNumber === null && (amount === null || !rules.finished.some((words) => words.test(plain)))) return null;
   return { amount, operationNumber, paidAt: rules.paidAt(plain) };
 }

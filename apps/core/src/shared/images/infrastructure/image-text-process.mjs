@@ -19,9 +19,16 @@ async function start() {
 }
 
 process.on("message", async ({ id, image }) => {
+  let worker;
   try {
     engine ??= start();
-    const { data } = await (await engine).recognize(Buffer.from(image));
+    worker = await engine;
+  } catch {
+    // An engine that did not start would fail every later photo: the next one gets a new process.
+    process.exit(1);
+  }
+  try {
+    const { data } = await worker.recognize(Buffer.from(image));
     process.send({ id, text: data.text });
   } catch {
     process.send({ id, failed: true });

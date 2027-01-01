@@ -1,6 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { compare, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { orderStateMachine, type OrderAggregate, type RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { maxCustomerNameLength, parseBuyer, type CheckoutAccess, type ConfirmedBuyer } from "@core/src/features/orders/domain/checkout";
 import { buyerDispatch } from "@core/src/features/orders/domain/delivery-dispatch";
@@ -12,8 +13,8 @@ export type SaveTakenDetailsInput = Readonly<{
   buyer: Readonly<{ name: string; phone: string }> | null;
   delivery: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null }> | null;
 }>;
-/** `totalRaisedAfterPayment`: the delivery raised the total of an order that already had a confirmed payment. */
-export type SavedTakenDetails = Readonly<{ order: OrderAggregate; total: Money; totalRaisedAfterPayment: boolean }>;
+/** `savedDay`: the dispatch day this taking chose; `null` when it saved none. `totalRaisedAfterPayment`: the delivery raised the total of an order that already had a confirmed payment. */
+export type SavedTakenDetails = Readonly<{ order: OrderAggregate; total: Money; savedDay: DispatchDate | null; totalRaisedAfterPayment: boolean }>;
 export type SaveTakenDetailsError = ConfirmCheckoutDeliveryError;
 export type SaveTakenDetailsDependencies = Pick<ConfirmCheckoutDeliveryDependencies, "transaction" | "findOrderContact" | "lockContact" | "findOrderForUpdate" |
   "saveBuyer" | "saveDelivery" | "publishStockEvent" | "findVariantStock" | "activeFreeDeliveries" | "getStoreSettings" | "resolveSelectedDeliveryRate">;
@@ -26,8 +27,8 @@ function parseTakenBuyer(value: NonNullable<SaveTakenDetailsInput["buyer"]>) {
 }
 
 /**
- * Saves the name and the delivery the buyer gave in the chat, with the checkout's rules and the first day the delivery offers. It does not confirm the
- * checkout and writes neither the customer record, its last delivery nor its billing.
+ * Saves the name and the delivery the buyer gave in the chat, with the checkout's rules. A dispatch day of the order that the delivery
+ * still offers stays; otherwise the first it offers is saved. It does not confirm the checkout and writes neither the customer record, its last delivery nor its billing.
  */
 export async function saveTakenDetails(input: SaveTakenDetailsInput, access: CheckoutAccess,
   deps: SaveTakenDetailsDependencies): Promise<Result<SavedTakenDetails, SaveTakenDetailsError>> {
@@ -43,6 +44,7 @@ export async function saveTakenDetails(input: SaveTakenDetailsInput, access: Che
     const allowed = orderStateMachine.canSetDelivery(order);
     if (!allowed.success) return allowed;
     let next: typeof order = order;
+    let savedDay: DispatchDate | null = null;
     if (input.delivery) {
       const resolved = await resolveShippingCost(input.delivery.selection, { companyId: access.companyId, author: { kind: "buyer" } },
         order.total.currency, input.delivery.expectedPrice, deps);
@@ -53,8 +55,11 @@ export async function saveTakenDetails(input: SaveTakenDetailsInput, access: Che
       if (!changed.success) return changed;
       const settled = orderStateMachine.settleFreeDelivery(changed.data, offers.data);
       if (!settled.success) return settled;
-      const dispatch = buyerDispatch(order, resolved.data.dispatch, resolved.data.dispatch?.days[0] ?? null);
+      const days = resolved.data.dispatch?.days ?? [];
+      const kept = days.find((day) => day === order.scheduledDispatchDate);
+      const dispatch = buyerDispatch(order, resolved.data.dispatch, kept ?? days[0] ?? null);
       if (!dispatch.success) return dispatch;
+      savedDay = kept ? null : days[0] ?? null;
       next = { ...order, ...settled.data, ...dispatch.data };
     }
     const persisted = await persistDeliveryChange(order, next, deps);
@@ -67,7 +72,7 @@ export async function saveTakenDetails(input: SaveTakenDetailsInput, access: Che
       saved = { ...saved, buyer: snapshot };
     }
     const raised = compare(saved.total)(order.total);
-    return ok({ order: saved, total: saved.total,
+    return ok({ order: saved, total: saved.total, savedDay,
       totalRaisedAfterPayment: raised.success && raised.data > 0 && order.payments.some((payment) => payment.status === "confirmed") });
   });
 }

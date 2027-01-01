@@ -17,6 +17,7 @@ const config: KnipConfig = {
     // Run as child processes by path: the OCR engine and its test stand-in.
     "src/shared/images/infrastructure/image-text-process.mjs",
     "src/shared/images/infrastructure/image-text-fixtures/fake-process.mjs",
+    "src/shared/images/infrastructure/image-text-fixtures/failing-engine-process.mjs",
     // The sales read types are first imported by the sales summary and product reads (MCP 3/4, T1 and T2); drop this entry then.
     "src/features/orders/application/sales-types.ts",
     // Contracts of receiving messages through the provider, first imported by the tasks that build it; drop each entry then.

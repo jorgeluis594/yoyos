@@ -169,6 +169,27 @@ test("name and delivery are saved without confirming or changing the customer", 
   expect(await takenOrders.completeTakenOrder(access)).toEqual(ok({ confirmed: false, reportsPublished: 0 }));
 });
 
+test("a dispatch day of the seller stays while the option offers it", async () => {
+  const shop = await store();
+  const access = await shop.chatOrder();
+  const schedule = (day: string) => shop.run(() => prisma.order.update({ where: { id: access.orderId }, data: { scheduledDispatchDate: new Date(day) } }));
+  const take = async () => {
+    const saved = await takenOrders.saveTakenDetails({ buyer: carla, delivery: await shop.agencyDelivery() }, access);
+    if (!saved.success) throw new Error(saved.error.message);
+    return saved.data;
+  };
+  const first = (await take()).savedDay!;
+  expect(first).not.toBeNull();
+  const later = new Date(Date.parse(first) + 2 * 86_400_000).toISOString().slice(0, 10);
+  await schedule(later);
+  expect(await take()).toMatchObject({ savedDay: null, order: { scheduledDispatchDate: later } });
+  expect((await shop.state(access.orderId)).day).toEqual(new Date(later));
+  // A day the option does not offer: one that already passed.
+  await schedule("2020-01-01");
+  expect(await take()).toMatchObject({ savedDay: first, order: { scheduledDispatchDate: first } });
+  expect((await shop.state(access.orderId)).day).toEqual(new Date(first));
+});
+
 test("a changed price saves nothing", async () => {
   const shop = await store();
   const access = await shop.chatOrder();

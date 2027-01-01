@@ -37,3 +37,25 @@ test("an amount without a wallet, or a wallet without amount and number, is not 
   expect(read("Plin")).toBeNull();
   expect(read("Te yapeo si 2 polos están")).toBeNull();
 });
+
+test("a mark and an amount need a finished operation or a number", () => {
+  expect(read("Aceptamos Yape y Plin, Polo S/ 35.00")).toBeNull();
+  expect(read("Operación exitosa\nBBVA\nS/ 35.00")).toEqual({ amount: pen(35), operationNumber: null, paidAt: null });
+  expect(read("Constancia de transferencia\nInterbank\nS/ 35.00")).toEqual({ amount: pen(35), operationNumber: null, paidAt: null });
+  expect(read("Te yapearon S/ 35.00")).toEqual({ amount: pen(35), operationNumber: null, paidAt: null });
+});
+
+test("a number that may continue is not read, so two payments are not taken as one", () => {
+  for (const number of ["0034 5678", "0034 9999", "1234-5678", "0034 5678 05 ene. 2027"]) {
+    expect(read(`¡Yapeaste!\nS/ 43\nNúmero de operación ${number}`)).toMatchObject({ amount: pen(43), operationNumber: null });
+  }
+  for (const after of ["05 ene. 2027", "5 de enero de 2027", "30/12/2026", "10:32"]) {
+    expect(read(`Yape\nNúmero de operación 00345678\n${after}`)).toMatchObject({ operationNumber: "00345678" });
+  }
+});
+
+test("reads the other labels of an operation number", () => {
+  expect(read("Yape\nN.° de operación 555555")).toMatchObject({ operationNumber: "555555" });
+  expect(read("Plin\nOperación N° 123456")).toMatchObject({ operationNumber: "123456" });
+  expect(read("Plin\nOperación Nro. 123456")).toMatchObject({ operationNumber: "123456" });
+});

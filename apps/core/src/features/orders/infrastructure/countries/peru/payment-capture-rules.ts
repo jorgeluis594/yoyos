@@ -26,9 +26,16 @@ export const peruCaptureRules: CaptureRules = {
     // Bank apps often show their name only as a logo.
     /\btransferencia (?:exitosa|realizada|enviada)\b/,
   ],
+  // «¡Yapeaste!», «Operación exitosa», «Constancia de transferencia».
+  finished: [
+    /\b(?:yapeaste|plineaste|te yapearon)\b/,
+    /\b(?:operacion|transferencia|transaccion|pago|envio|yapeo|plineo) (?:exitos[ao]|realizad[ao]|enviad[ao])\b/,
+    /\bconstancia de (?:transferencia|operacion|pago)\b/,
+  ],
   // «S/ 43», «S/43.00», «S/. 1,200.50». The engine often reads the slash as «I», which only counts before an amount with cents («SI 35.00»).
   amount: /\bs(?: ?[/|] ?\.? ?|[i1l] (?=[\d,]+\.\d{2}))(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?!\d)/g,
-  // «Nro. de operación 123456», «Código de operación: 00123456», «Operación: YP-000318».
-  operationNumber: /(?:(?:n(?:ro|um(?:ero)?|o)? ?[.°º]? ?(?:de )?|codigo (?:de )?)operacion|operacion(?= ?[:#]))[^0-9]{0,30}?((?:[a-z]{1,3}-)?\d{4,14})(?!\d)/,
+  // «Nro. de operación 123456», «N.° de operación 123456», «Código de operación: 00123456», «Operación N° 123456», «Operación: YP-000318».
+  // A number that may go on («0034 5678») is not read: a wrong one would take two payments as one. A date or a time may follow it.
+  operationNumber: /(?:(?:n(?:ro|um(?:ero)?|o)? ?[.°º]{0,2} ?(?:de )?|codigo (?:de )?)operacion|operacion(?= ?(?:[:#]|n(?:ro|um(?:ero)?)?(?![a-z])|no ?[.°º])))[^0-9]{0,30}?((?:[a-z]{1,3}-)?\d{4,14})(?![a-z0-9]|[^a-z0-9]{1,3}(?!\d{1,2}(?:\/\d|:\d{2}| ?(?:de )?(?:ene|feb|mar|abr|may|jun|jul|ago|set|sep|oct|nov|dic)))\d)/,
   paidAt,
 };

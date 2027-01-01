@@ -5,6 +5,7 @@ import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { createImageTextReader } from "@core/src/shared/images/infrastructure/image-text-reader";
 
 const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), "image-text-fixtures/fake-process.mjs");
+const failingEngine = path.join(path.dirname(fake), "failing-engine-process.mjs");
 const photo = (width: number) => sharp({ create: { width, height: 10, channels: 3, background: "#fff" } }).png().toBuffer();
 const reader = createImageTextReader({ processPath: fake, timeoutMs: 4_000 });
 afterEach(() => vi.unstubAllEnvs());
@@ -38,4 +39,10 @@ test("the OCR process receives no variable of the worker", async () => {
   if (!read.success) throw new Error(read.error.code);
   // Node adds the variables of the channel it talks through.
   expect((JSON.parse(read.data) as string[]).filter((name) => !name.startsWith("NODE_CHANNEL"))).toEqual([]);
+});
+
+test("an OCR engine that cannot start ends its process, so the next photo starts another", async () => {
+  const broken = createImageTextReader({ processPath: failingEngine, timeoutMs: 4_000 });
+  for (const width of [10, 10]) expect(await broken.read(await photo(width))).toMatchObject({ error: { code: "IMAGE_TEXT_UNAVAILABLE" } });
+  broken.close();
 });
