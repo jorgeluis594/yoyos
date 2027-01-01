@@ -124,13 +124,17 @@ export async function receiveProviderNotice(delivery: ProviderDelivery, deps: Re
     if (!holding.success) { storeFailed(holding.error.code, false); continue; }
     const decision = holderAt(holding.data.rows, holding.data.marks, { sentAt: status.at, history: false }, deps.now());
     if (decision.kind === "retry") retried += 1;
+    else if (decision.kind === "drop") deps.log("info", "provider_status_dropped", { reason: decision.reason, status: status.kind, reference: status.reference });
     if (decision.kind !== "store") continue;
     const { companyId } = decision.holder;
     const on = await featureOn(companyId);
     if (!on.success) { storeFailed(on.error.code, false, companyId); continue; }
     if (!on.data) continue;
     const recorded = await deps.withTenant(companyId, () => deps.recordMessageStatus(companyId, status));
-    if (!recorded.success) storeFailed(recorded.error.code, false, companyId);
+    if (recorded.success) continue;
+    // Expected: the status overtook the end of the send, so it is asked again without reporting a failure.
+    if (recorded.error.code === "MESSAGE_NOT_SETTLED") retried += 1;
+    else storeFailed(recorded.error.code, false, companyId);
   }
 
   // A request is answered for the connection of the number today.
