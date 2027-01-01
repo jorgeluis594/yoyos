@@ -59,3 +59,8 @@ test("reads the other labels of an operation number", () => {
   expect(read("Plin\nOperación N° 123456")).toMatchObject({ operationNumber: "123456" });
   expect(read("Plin\nOperación Nro. 123456")).toMatchObject({ operationNumber: "123456" });
 });
+
+test("a seller asking for the capture, with the price, is not a payment", () => {
+  for (const text of ["Yape al 987 654 321\nEnvía tu constancia de pago\nS/ 35.00", "Plin S/ 35.00. Mándame la constancia de transferencia",
+    "Yape S/ 35.00, cuando yapeaste me avisas", "Yape S/ 35.00. Envía la foto del pago realizado"]) expect(read(text)).toBeNull();
+});
