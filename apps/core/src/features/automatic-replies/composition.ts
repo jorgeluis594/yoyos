@@ -5,7 +5,10 @@ import {
   changeReplySettings, getReplySettings, type ChangeReplySettingsInput, type ReplySettingsAccess, type ReplySettingsDependencies,
 } from "@core/src/features/automatic-replies/application/reply-settings";
 import type { ReplySender } from "@core/src/features/automatic-replies/application/reply-sender";
-import { notConnectedReplySender } from "@core/src/features/automatic-replies/infrastructure/not-connected-reply-sender";
+import { providerReplySender } from "@core/src/features/automatic-replies/infrastructure/provider-reply-sender";
+import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
+import { applyMessageStatus } from "@core/src/features/automatic-replies/application/apply-message-status";
+import type { ApplyMessageStatus } from "@core/src/features/messaging-connection/application/record-message-status";
 import { findReplySettings, saveReplyKeyword, saveReplyMode, saveReplyPause, wakeReplyTurns } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
 import { catalogStorefront } from "@core/src/features/catalog";
 import type { CompanyId as CatalogCompanyId } from "@core/src/features/catalog/application/catalog-settings";
@@ -25,8 +28,8 @@ import { republishDueReplies, type RepublishDueRepliesDependencies } from "@core
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { composeReplyText, type WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
 import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastructure/catalog-terms";
-import { findChatTurns, findLastBuyerLanguage, findListOptions, findOpenTurnRefs, findReplyById, findReplyOfMessage, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
-  listCompaniesWithDueTurns, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
+import { findChatTurns, findLastBuyerLanguage, findListOptions, findOpenTurnRefs, findReplyById, findReplyOfMessage, findReplyOfStatus, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
+  failReply, listCompaniesWithDueTurns, markReceipt, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrastructure/writer/create-writer";
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
 import { formatAmount } from "@core/src/shared/presentation/format-amount";
@@ -39,12 +42,11 @@ import { recordTaking } from "@core/src/features/automatic-replies/application/t
 import type { OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { cancelUnstartedMessages, findOwnMessages, findSavedTakingReply, findTakingOfOrder, findTakingsOfChat, findUnfinishedTakings, hasSentSince,
   insertTaking, updateTaking } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
-import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/team-notice-repository";
 import type { AttachOrder, ReplyCapabilities, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
 import type { CompanyId as OrderCompanyId } from "@core/src/features/orders/domain/order";
 
 /** Each task of the feature adds its own exports here. */
-export { notConnectedReplySender } from "@core/src/features/automatic-replies/infrastructure/not-connected-reply-sender";
+export { providerReplySender } from "@core/src/features/automatic-replies/infrastructure/provider-reply-sender";
 export { findReplySettings } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
 export { planReply, noticeWithoutReply } from "@core/src/features/automatic-replies/domain/plan-reply";
 export { fixedReplyText };
@@ -127,7 +129,7 @@ export function createReplySettings(sender: Pick<ReplySender, "connectionState">
 
 export type ReplySettingsOperations = ReturnType<typeof createReplySettings>;
 
-export const replySettings: ReplySettingsOperations = createReplySettings(notConnectedReplySender);
+export const replySettings: ReplySettingsOperations = createReplySettings(providerReplySender);
 
 export { findAskedByYoyos } from "@core/src/features/automatic-replies/infrastructure/reply-reads";
 export const automaticReplies = {
@@ -191,3 +193,8 @@ export function republishConfiguredDueReplies(signal: AbortSignal, publishReplyD
   return republishDueReplies(signal, { listCompaniesWithDueTurns, withTenant: (companyId, work) => withTenantIsolation(companyId, work),
     takeDueChats, publishReplyDue, clock, log });
 }
+
+/** What the provider told later about a message of Yoyos, applied to it. Runs inside the caller's transaction and company context. */
+export const applyConfiguredMessageStatus: ApplyMessageStatus = (status, failed) => applyMessageStatus(status, failed,
+  { lockContact, settleReply, clock: () => new Date(), findReplyOfStatus, markReceipt, failReply, recordTeamNotice });
+export { recordTeamNotice };

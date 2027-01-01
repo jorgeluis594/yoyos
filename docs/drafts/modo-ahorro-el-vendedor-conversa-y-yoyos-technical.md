@@ -242,8 +242,8 @@ The only exit to Meta. The replies' port is a thin adapter over it, and the web 
 2. `reserveMessage`: the row of the month of `startedAt` (`sendStartedAt` of the message), `sent + 1`, in one statement. If the number is stopped and `afterLimit` is `stop`, it adds nothing and answers `not_sent: monthly_limit`.
 3. Crossing 800 or 1,000 records its notice once.
 4. `postMessage`, once. Meta's answer with an id is `sent`; a refusal is `not_sent`; a time-out, a broken connection or an unreadable answer is `in_doubt`.
-5. A certain refusal gives the message back to the same row: the month is always computed from `startedAt`, so it needs no column. Refusal for payment with 1,000 or more counted: `stopNumber`, notice `sending_stopped`, `not_sent: monthly_limit`. Below 1,000 it is an ordinary refusal.
-6. An accepted message on a stopped number clears the stop.
+5. A certain refusal gives the message back to the same row: the month is always computed from `startedAt`, so it needs no column. Refusal for payment with 1,000 or more counted after giving it back: `stopNumber`, notice `sending_stopped`, `not_sent: monthly_limit`. Below 1,000 it is an ordinary refusal.
+6. An accepted message clears the stop only if it was tried on a number already stopped (`afterLimit: "try"`). One reserved before the stop and accepted after it changes nothing.
 
 `afterLimit: "try"` is used by the first message of a handover, which is how «each new handover checks again» is met without a field in Meta.
 
@@ -251,9 +251,10 @@ The only exit to Meta. The replies' port is a thin adapter over it, and the web 
 | --- | --- | --- |
 | Payment | 131042 | See 5 |
 | 24 hours | 131047 | `window_closed` |
-| Throughput | 130429, 131056 | Retryable |
+| Throughput | 4, 80007, 130429, 131056, HTTP 429, or an error marked `is_transient` with an HTTP 4xx status | Retryable |
 | Access | 190, 10, 200 to 299 | `disconnected` |
-| Unavailable, before accepting | 131016, HTTP 5xx with a readable error | Retryable |
+| Unavailable, before accepting | 131016 | Retryable |
+| Server failure | Any other HTTP 5xx, readable or not | `in_doubt`: Meta does not say that nothing was sent, and a message is never sent twice |
 | Any other readable error | — | `refused` |
 
 ### 5.10 `recordMessageStatus` (messaging-connection reads it, automatic-replies applies it; new)

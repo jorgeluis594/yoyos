@@ -13,7 +13,7 @@ export type ProviderMessage = Readonly<{
   externalMessageId: ProtocolMessageId;
   direction: "incoming" | "outgoing";
   sentAt: Date;
-  content: Readonly<{ type: "text"; text: string }> | Readonly<{ type: "image"; mediaId: string; caption: string | null }>;
+  content: Readonly<{ type: "text"; text: string; chosenOption?: string }> | Readonly<{ type: "image"; mediaId: string; caption: string | null }>;
 }>;
 
 /** null: text, or a photo whose image is stored. */

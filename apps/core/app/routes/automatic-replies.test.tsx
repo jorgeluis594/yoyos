@@ -86,6 +86,13 @@ test("the count shows what is left, what was used up and that sending stopped", 
   await vi.waitFor(() => expect(container.textContent).toContain("1,040 este mes"));
   expect(container.textContent).toContain("Ya usaste los 1,000 gratis");
   expect(container.textContent).toContain("Yoyos dejó de enviar: agrega una tarjeta en Meta");
+  act(() => root!.unmount()); container.remove();
+
+  // Stopped and later failures gave messages back: nothing says there are some left.
+  vi.stubGlobal("fetch", counted({ sent: 999, free: 1000, stopped: true }));
+  await mount(off);
+  await vi.waitFor(() => expect(container.textContent).toContain("999 de 1,000 gratis"));
+  expect(container.textContent).not.toContain("Te quedan");
 });
 
 test("a count that cannot be read shows «No se pudo cargar.» and never zero", async () => {

@@ -94,6 +94,7 @@ export const exceptions = [
     file: "apps/core/src/features/invoicing/application/sale-document-test-support.ts",
     reason: "The in-memory stand-in for the country rules: a company in that country selects it, the way composition does.",
   },
+  { file: "apps/core/src/features/messaging-connection/infrastructure/meta/time-zones.ts", reason: "Meta's list of every time zone, not a rule of one country." },
 ];
 
 function filesUnder(root, folder) {

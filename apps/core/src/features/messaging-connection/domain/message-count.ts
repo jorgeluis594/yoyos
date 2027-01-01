@@ -1,6 +1,9 @@
 /** Messages Meta does not charge for, by number and month. */
 export const freeMessagesPerMonth = 1000;
 
+/** The count at which the team is told the free ones are ending. */
+export const endingMessagesPerMonth = 800;
+
 /** What Yoyos sent from the number this month; `stopped` once Meta refused one for lack of a payment method. */
 export type MessageCount = Readonly<{ sent: number; stopped: boolean }>;
 

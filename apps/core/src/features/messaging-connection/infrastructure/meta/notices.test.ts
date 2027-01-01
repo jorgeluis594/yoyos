@@ -8,7 +8,7 @@ const cutAt = new Date(time * 1000);
 const partner = { waba_id: "555", owner_business_id: "777" };
 const delivery = (value: unknown, field = "account_update") => ({ id: "900", time, changes: [{ field, value }] });
 const read = (...entry: unknown[]) => noticesOf(Buffer.from(JSON.stringify({ object: "whatsapp_business_account", entry })), appId);
-const noMessages = { delivery: { groups: [], answeredSyncs: [], unsupported: 0 }, invalidFields: [] as string[] };
+const noMessages = { delivery: { groups: [], statuses: [], answeredSyncs: [], unsupported: 0 }, invalidFields: [] as string[] };
 const cutOfAccount = (externalAccountId: string) => ({ ...noMessages, cuts: [{ externalAccountId, cutAt }], ignored: 0, invalid: 0 });
 const nothing = { ...noMessages, cuts: [], ignored: 1, invalid: 0 };
 

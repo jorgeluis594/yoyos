@@ -205,9 +205,10 @@ function MessageCountCard() {
       <p>{read.sent < read.free
         ? t("automaticReplies.countUsed", { sent: format(read.sent), free: format(read.free) })
         : t("automaticReplies.countOver", { sent: format(read.sent) })}</p>
-      <p className="text-sm text-muted-foreground">{read.sent < read.free
+      {/* Stopped with free ones counted as left (some failed afterwards): «te quedan» would contradict the notice. */}
+      {!(read.stopped && read.sent < read.free) && <p className="text-sm text-muted-foreground">{read.sent < read.free
         ? t("automaticReplies.countLeft", { left: format(read.free - read.sent) })
-        : t("automaticReplies.countFreeUsed", { free: format(read.free) })}</p>
+        : t("automaticReplies.countFreeUsed", { free: format(read.free) })}</p>}
       {read.stopped && <p className="text-sm text-destructive">{t("automaticReplies.countStopped")}</p>}
     </> : count.isError && !count.isFetching ? <>
       <p role="alert" className="text-sm text-destructive">{t("automaticReplies.loadFailed")}</p>
