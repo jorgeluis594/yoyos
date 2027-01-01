@@ -2,7 +2,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import type { BuildMessageTrace, BuildMessageTraceInput } from "@core/src/features/orders/application/reader/trace-ports";
 import type { DecidedAction } from "@core/src/features/orders/domain/reader/decide-changes";
-import { maskPersonalData } from "@core/src/features/orders/domain/reader/masking";
+import { dataPlaceholder, maskPersonalData, takingMaskOf, type TakingMask } from "@core/src/features/orders/domain/reader/masking";
 import type { AddressSpan, IntentReading, ItemRef, PendingRef, Quote } from "@core/src/features/orders/domain/reader/readings";
 import { maxTraceQuoteChars, type MaskedText, type TraceDecision, type TraceQuote, type TraceStage } from "@core/src/features/orders/domain/reader/trace";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -19,14 +19,15 @@ function clip(text: string): string {
   return cut.length < text.length && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
-function maskedQuote(quote: Quote, intent: IntentReading): string {
-  return clip(maskPersonalData(quote.text, spansOf(intent, quote.source === "current" ? "current" : quote.ref)));
+function maskedQuote(quote: Quote, intent: IntentReading, taking: TakingMask): string {
+  if (taking.withheld || (quote.source === "context" && taking.hiddenRefs.has(quote.ref))) return "";
+  return clip(maskPersonalData(quote.text, spansOf(intent, quote.source === "current" ? "current" : quote.ref), taking.words));
 }
 
-function quotesOf(input: BuildMessageTraceInput): readonly TraceQuote[] {
+function quotesOf(input: BuildMessageTraceInput, taking: TakingMask): readonly TraceQuote[] {
   return input.requests.map(({ request }, index): TraceQuote => {
     const quote = input.intents.find((intent) => intent.id === request.request)?.quote;
-    return { id: index as TraceQuote["id"], text: quote && input.intent ? maskedQuote(quote, input.intent) : "" };
+    return { id: index as TraceQuote["id"], text: quote && input.intent ? maskedQuote(quote, input.intent, taking) : "" };
   });
 }
 
@@ -61,18 +62,21 @@ function decisionOf(decided: DecidedAction, input: BuildMessageTraceInput): Trac
 }
 
 /** Texts with no stored mask: the current message and the context messages the intent stage saw unmasked. Nothing without the intent's address spans. */
-function masksOf(input: BuildMessageTraceInput, expiresAt: Date): readonly MaskedText[] {
+function masksOf(input: BuildMessageTraceInput, taking: TakingMask, expiresAt: Date): readonly MaskedText[] {
   const { intent, context, message } = input;
   if (intent === null) return [];
   const masks: MaskedText[] = [];
   const current = message.text ?? message.caption;
-  if (current !== null) masks.push({ messageId: message.id, text: maskPersonalData(current, spansOf(intent, "current")), expiresAt });
+  // With unknown data words the message is stored as hidden, which also keeps it from being masked when it returns as context.
+  if (current !== null) masks.push({ messageId: message.id, text: taking.withheld ? dataPlaceholder : maskPersonalData(current, spansOf(intent, "current"), taking.words), expiresAt });
+  if (taking.withheld) return masks;
   for (const kept of context?.input.context ?? []) {
     const messageId: ChatMessageId | undefined = context?.contextMessageIds.get(kept.ref);
     if (kept.masked || kept.text === null || messageId === undefined || context?.masks.has(messageId)) continue;
     // A masked text expires after its own message, not after the current one.
     const ownExpiry = new Date((kept.sentAt ?? message.receivedAt).getTime() + input.retentionDays * dayMs);
-    masks.push({ messageId, text: maskPersonalData(kept.text, spansOf(intent, kept.ref)), expiresAt: ownExpiry });
+    const text = context?.unread?.has(messageId) ? dataPlaceholder : maskPersonalData(kept.text, spansOf(intent, kept.ref), taking.words);
+    masks.push({ messageId, text, expiresAt: ownExpiry });
   }
   return masks;
 }
@@ -91,15 +95,16 @@ const stagesOf = (input: BuildMessageTraceInput): readonly TraceStage[] =>
 
 export const buildMessageTrace: BuildMessageTrace = (input) => {
   const expiresAt = new Date(input.message.receivedAt.getTime() + input.retentionDays * dayMs);
+  const taking = takingMaskOf(input.intent, input.context ?? null);
   return {
     trace: {
       companyId: input.message.companyId, messageId: input.message.id, messageReceivedAt: input.message.receivedAt, expiresAt,
       startedAt: input.startedAt, decidedAt: input.decidedAt, queuedMs: input.queuedMs, shadowWaitMs: input.shadowWaitMs,
-      textState: input.intent === null ? "withheld" : "masked",
+      textState: input.intent === null || taking.withheld ? "withheld" : "masked",
       contextMessageIds: input.context ? [...input.context.contextMessageIds.values()] : [],
-      photo: input.photo, stages: stagesOf(input), quotes: quotesOf(input), decisions: input.decisions.map((decided) => decisionOf(decided, input)),
+      photo: input.photo, stages: stagesOf(input), quotes: quotesOf(input, taking), decisions: input.decisions.map((decided) => decisionOf(decided, input)),
       shadow: input.shadow, costUsd: totalCost(input),
     },
-    masks: masksOf(input, expiresAt),
+    masks: masksOf(input, taking, expiresAt),
   };
 };

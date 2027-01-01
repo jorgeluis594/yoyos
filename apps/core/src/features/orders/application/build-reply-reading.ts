@@ -3,6 +3,7 @@ import type { AppError, Result } from "@shared/result";
 import type { Promotion } from "@shared/discounts";
 import type { VariantPricing } from "@shared/volume-prices";
 import { asksLowerPrice, cheapestUnitPrice } from "@core/src/features/orders/domain/lower-price";
+import { takingMaskOf } from "@core/src/features/orders/domain/reader/masking";
 import { replyFactsOf, replyIntentOf, unavailableChoices, type AskedChoice } from "@core/src/features/orders/domain/reply-reading";
 import type { ReplyReading } from "@core/src/features/orders/domain/reply-facts";
 import { conflictsWithKnown, type KnownValues } from "@core/src/features/orders/domain/pending-transitions";
@@ -149,12 +150,14 @@ async function lowerPriceOf<E extends AppError>(input: BuildReplyReadingInput, d
 export async function buildReplyReading<E extends AppError>(input: BuildReplyReadingInput, deps: BuildReplyReadingDependencies<E>): Promise<Result<ReplyReading, E>> {
   const lowerPrice = await lowerPriceOf(input, deps);
   if (!lowerPrice.success) return lowerPrice;
+  const taking = takingMaskOf(input.said, null);
   return ok({
     facts: replyFactsOf(input.said, input.photoAlone),
     intent: replyIntentOf(input.said),
     payment: input.payment,
     lowerPrice: lowerPrice.data,
-    unavailable: unavailableChoices({ outcomes: input.outcomes, asked: askedOf(input), products: input.evidence?.products ?? [], photoAsked: input.photoAsked,
-      addresses: input.said?.addresses.map(({ text }) => text) ?? [] }),
+    // What a taking read as data is never kept among the choices; with an invalid data block those words are unknown, so nothing is.
+    unavailable: taking.withheld ? [] : unavailableChoices({ outcomes: input.outcomes, asked: askedOf(input), products: input.evidence?.products ?? [], photoAsked: input.photoAsked,
+      addresses: [...input.said?.addresses.map(({ text }) => text) ?? [], ...taking.words] }),
   });
 }

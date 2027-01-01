@@ -16,3 +16,25 @@ export type TakenData = Readonly<{
   agencyWords: string | null;
   chosen: Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null }> | null;
 }>;
+
+export const emptyTakenData: TakenData = { buyerName: null, phone: null, recipient: null, document: null, method: null, place: null, address: null, agencyWords: null, chosen: null };
+
+export const isEmptyTakenData = (data: TakenData): boolean => Object.values(data).every((value) => value === null);
+
+/** The newest value wins; what the new reading lacks stays. */
+export function mergeTakenData(known: TakenData, newer: Partial<TakenData>): TakenData {
+  const recipient = newer.recipient
+    ? { name: newer.recipient.name ?? known.recipient?.name ?? null, phone: newer.recipient.phone ?? known.recipient?.phone ?? null }
+    : known.recipient;
+  return {
+    buyerName: newer.buyerName ?? known.buyerName,
+    phone: newer.phone ?? known.phone,
+    recipient,
+    document: newer.document ?? known.document,
+    method: newer.method ?? known.method,
+    place: newer.place ?? known.place,
+    address: newer.address ?? known.address,
+    agencyWords: newer.agencyWords ?? known.agencyWords,
+    chosen: newer.chosen ?? known.chosen,
+  };
+}

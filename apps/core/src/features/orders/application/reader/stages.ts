@@ -1,5 +1,5 @@
 import type { Result } from "@shared/result";
-import type { ExtractedRequest, IntentReading, ModelUsage, ProductMention, ProductResolution, ReaderStage, Reading, ReadingInput, RequestIntent, StageCall } from "@core/src/features/orders/domain/reader/readings";
+import type { ExtractedRequest, HandoverInput, HandoverReading, IntentReading, ModelUsage, ProductMention, ProductResolution, ReaderStage, Reading, ReadingInput, RequestIntent, StageCall } from "@core/src/features/orders/domain/reader/readings";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 
 export type { ModelUsage, ReaderStage, Reading, StageCall };
@@ -12,6 +12,8 @@ export type ReaderStages = Readonly<{
   chooseProducts: (mentions: readonly ProductMention[], candidates: readonly ProductForReading[], reading: Reading, signal: AbortSignal,
     /** The message or its context had what a photo search answered. */ photoResult: boolean)
     => Promise<Result<StageResult<readonly ProductResolution[]>, StageError>>;
+  /** One call for a seller's message with the keyword, with the model of the intent stage. */
+  readHandover: (input: HandoverInput, signal: AbortSignal) => Promise<Result<StageResult<HandoverReading>, StageError>>;
   /** Which stages have a confirming configuration. */
   confirms: Readonly<Record<ReaderStage, boolean>>;
 }>;

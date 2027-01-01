@@ -22,7 +22,7 @@ import { toSaleCatalogJson } from "@core/src/features/orders/presentation/order-
 import { undoRefusalJson } from "@core/src/features/orders/presentation/order-review-json";
 import { suggestedQuestionText } from "@core/src/features/orders/presentation/suggested-question-texts";
 import { readsAutomaticReplies } from "@core/src/shared/presentation/reads-automatic-replies";
-import { findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
+import { attachTakingOrder, findAskedByYoyos } from "@core/src/composition/asked-by-yoyos";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 
 type OfferedProduct = Parameters<typeof toSaleCatalogJson>[0][number] & Readonly<{ id: string }>;
@@ -135,4 +135,4 @@ export function createMessagePendingRoutes(deps: MessagePendingRoutesDependencie
   return router;
 }
 
-export const messagePendingRoutes = createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: orders.resolvePending, ask: orders.askAboutPending, undo: orders.undoResolution, findAskedByYoyos });
+export const messagePendingRoutes = createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: (input, access) => orders.resolvePending(input, access, { attachOrder: attachTakingOrder }), ask: orders.askAboutPending, undo: orders.undoResolution, findAskedByYoyos });

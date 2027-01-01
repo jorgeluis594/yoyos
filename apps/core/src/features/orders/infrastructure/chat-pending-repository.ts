@@ -157,7 +157,7 @@ export async function saveLastIncomingPhotoOfMessageChat(messageId: ChatMessageI
   try {
     await prisma.$executeRaw`INSERT INTO "ChatPendings" ("companyId", "chatId", "pendings", "readyRemembered", "lastIncomingPhoto", "updatedAt")
       SELECT "companyId", "chatId", '[]'::jsonb, false, ${stored}::jsonb, now() FROM "ChatMessage"
-      WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid
+      WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid AND "direction" = 'incoming'
       ON CONFLICT ("companyId", "chatId") DO UPDATE SET "lastIncomingPhoto" = EXCLUDED."lastIncomingPhoto", "updatedAt" = EXCLUDED."updatedAt"`;
     return ok(null);
   } catch (cause) {

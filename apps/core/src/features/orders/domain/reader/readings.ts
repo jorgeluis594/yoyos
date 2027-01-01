@@ -6,12 +6,15 @@ import type { OrderItemId, PositiveInteger } from "@core/src/features/orders/dom
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
 
+import type { TakenWords } from "@core/src/features/orders/domain/taken-words";
+import type { TakingDatum } from "@core/src/features/orders/domain/team-notice";
 import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, ProductRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
 import type { PhotoSearch, PhotoSearchProduct } from "@core/src/features/products/domain/photo-search";
 
 export type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, ProductRef, QuoteId, RequestRef };
 
-export type ReaderStage = "intent" | "extraction" | "resolution";
+/** `handover` is the extra call that reads a seller's message with the keyword. */
+export type ReaderStage = "intent" | "extraction" | "resolution" | "handover";
 export type Reading = "primary" | "confirming";
 export type ModelUsage = Readonly<{ inputTokens: number; cachedInputTokens: number; outputTokens: number; reasoningTokens: number }>;
 /** What the trace stores for each stage call. It never carries prompt text. */
@@ -26,7 +29,9 @@ export type IntentReading = Readonly<{
   /** Whether the words could be about buying, price questions included; any doubt is true. Only a version that says so gives it: absent is false. */
   possiblePurchase?: boolean;
   /** Only the version with the reply facts gives it. */
-  reply?: IntentReplyAnswer }> & (
+  reply?: IntentReplyAnswer;
+  /** Only the version that reads the data of an order taking gives it; `unavailable` is an invalid block, whose words are unknown. */
+  taking?: TakenWords | "unavailable" }> & (
   | Readonly<{ kind: "requests"; requests: readonly RequestIntent[]; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   /** The message belongs to a conversation that is not about buying from the shop: it is silent, and stored apart from `no_intent`. */
@@ -131,7 +136,17 @@ export type ReadingInput = Readonly<{
   tagVocabulary?: readonly TagVocabularyEntry[];
   /** Present only when the message is read with automatic replies on; `list` is the numbered list of products Yoyos last sent. */
   reply?: Readonly<{ list: readonly string[] | null }>;
+  /** Present only while Yoyos takes the order of the chat; `asked` is the data its last message asked for. */
+  taking?: Readonly<{ asked: readonly TakingDatum[] }>;
 }>;
+
+/** What the handover stage reads: the seller's message, the purchase and the messages around it. Only the buyer's ones give data. */
+export type HandoverInput = Readonly<{
+  sellerText: string;
+  purchase: Readonly<{ products: readonly string[]; lacking: readonly string[] }>;
+  context: readonly Readonly<{ from: "buyer" | "store"; text: string }>[];
+}>;
+export type HandoverReading = Readonly<{ handsOver: "yes" | "no" | "unsure"; words: TakenWords | "unavailable" }>;
 
 /** Whether the message or one of its context has what a photo search answered: only then do the prompt versions that read it apply. */
 export const hasPhotoResult = (input: ReadingInput): boolean => input.photo !== null || input.context.some((message) => message.photo !== undefined);

@@ -60,7 +60,7 @@ const polo = forReading(productPolo, "Polo básico", [poloM, poloL]);
 const gorra = forReading(productCap, "Gorra", [cap]);
 
 const photoMessage = (over: Partial<ChatSourceMessage> = {}): ChatSourceMessage => ({ id: messageId, companyId, chatId, contactId, direction: "incoming", uploadedByUserId: sellerId,
-  type: "image", imageId: id(5) as ImageId, text: null, caption: null, sentAt: hourBefore, receivedAt: at, ...over });
+  type: "image", imageId: id(5) as ImageId, text: null, caption: null, sentAt: hourBefore, receivedAt: at, externalId: null, chosenOption: null, fromHistory: false, ...over });
 const textMessage = (text: string | null, over: Partial<ChatSourceMessage> = {}): ChatSourceMessage => photoMessage({ type: "text", imageId: null, text, ...over });
 
 const visual = (productId: ProductId, confidence = 0.92): ImageIdentification =>
@@ -101,7 +101,8 @@ function stagesOf(script: Script, log: string[], signals: AbortSignal[]): Reader
     },
     extractRequests: async (_input, _intents, reading, signal) => { log.push(`extraction:${reading}`); signals.push(signal); return ok({ value: (reading === "confirming" ? script.confirmingExtraction : undefined) ?? script.extraction ?? [], call: call("extraction", reading) }); },
     chooseProducts: async (_mentions, _candidates, reading) => { log.push(`resolution:${reading}`); return ok({ value: script.resolutions ?? [], call: call("resolution", reading) }); },
-    confirms: { intent: false, extraction: script.confirms ?? true, resolution: false },
+    readHandover: async () => { throw new Error("Unexpected handover"); },
+    confirms: { intent: false, extraction: script.confirms ?? true, resolution: false, handover: false },
   };
 }
 
@@ -166,6 +167,8 @@ function harness(options: Options = {}) {
   const catalog = options.catalog ?? [polo, gorra];
   const message = options.message === undefined ? photoMessage() : options.message;
   const deps: ApplyChatMessageDependencies = {
+    readCapture: async () => null,
+    registerTakenCapture: async () => { throw new Error("Unexpected capture"); },
     mainBranchId: async () => ok(testBranchId),
     replies: null,
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),

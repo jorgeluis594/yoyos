@@ -47,6 +47,10 @@ type Texts = Readonly<{
   needsAnswer: Text;
   shortStock: (orderNumber: number | null, products: ProductList) => Text;
   withoutStock: (name: string | null) => Text;
+  captureToReview: (orderNumber: number | null, leftOut: ProductList, withoutDelivery: boolean) => Text;
+  captureWithoutOrder: (cancelled: number | null) => Text;
+  photoUnknown: Text;
+  orderAfterCapture: (orderNumber: number | null) => Text;
   alsoWrote: string;
 }>;
 
@@ -101,6 +105,17 @@ const es: Texts = {
   needsAnswer: { title: "Revisa el chat", body: "Un cliente escribió algo que necesita tu respuesta." },
   shortStock: (number, { names, more }) => ({ title: "Revisa el chat", body: `El pedido${ref(number)} no tiene stock suficiente de ${names.length ? listWithMore(names, more, " y ", (n) => `${n} más`) : more === 1 ? "un producto" : `${more} productos`}.` }),
   withoutStock: (name) => ({ title: "Revisa el chat", body: `Un cliente pidió ${name ?? "un producto"}, que no tiene stock.` }),
+  captureToReview: (number, { names, more }, withoutDelivery) => {
+    const delivery = "Aún falta la entrega y el total puede cambiar. Espera a que esté antes de aprobarlo.";
+    if (names.length + more === 0) return { title: `Pago por revisar en el pedido${ref(number)}`, body: delivery };
+    const products = names.length ? listWithMore(names, more, " y ", (n) => `${n} más`) : more === 1 ? "un producto" : `${more} productos`;
+    return { title: `Revisa el pedido${ref(number)}`, body: `El cliente mandó su captura y quedó fuera ${products}, sin completar. Agrégalo si corresponde.${withoutDelivery ? ` ${delivery}` : ""}` };
+  },
+  captureWithoutOrder: (cancelled) => ({ title: "Un cliente mandó una captura", body: cancelled === null
+    ? "Aún no hay un pedido donde registrarla. Cuando lo haya, registra tú el pago."
+    : `El pedido #${cancelled} está cancelado. Revisa el chat.` }),
+  photoUnknown: { title: "Revisa el chat", body: "Un cliente mandó una foto que no pudimos reconocer." },
+  orderAfterCapture: (number) => ({ title: `Pedido nuevo${ref(number)}`, body: "El cliente ya mandó su captura. Registra el pago." }),
   alsoWrote: "También escribió algo más.",
 };
 
@@ -153,6 +168,17 @@ const pt: Texts = {
   needsAnswer: { title: "Veja o chat", body: "Um cliente escreveu algo que precisa da sua resposta." },
   shortStock: (number, { names, more }) => ({ title: "Veja o chat", body: `O pedido${ref(number)} não tem estoque suficiente de ${names.length ? listWithMore(names, more, " e ", (n) => `mais ${n}`) : more === 1 ? "um produto" : `${more} produtos`}.` }),
   withoutStock: (name) => ({ title: "Veja o chat", body: `Um cliente pediu ${name ?? "um produto"}, que não tem estoque.` }),
+  captureToReview: (number, { names, more }, withoutDelivery) => {
+    const delivery = "Ainda falta a entrega e o total pode mudar. Espere por ela antes de aprovar.";
+    if (names.length + more === 0) return { title: `Pagamento para revisar no pedido${ref(number)}`, body: delivery };
+    const products = names.length ? listWithMore(names, more, " e ", (n) => `mais ${n}`) : more === 1 ? "um produto" : `${more} produtos`;
+    return { title: `Revise o pedido${ref(number)}`, body: `O cliente enviou o comprovante e ficou de fora ${products}, sem completar. Adicione se for o caso.${withoutDelivery ? ` ${delivery}` : ""}` };
+  },
+  captureWithoutOrder: (cancelled) => ({ title: "Um cliente enviou um comprovante", body: cancelled === null
+    ? "Ainda não há um pedido onde registrá-lo. Quando houver, registre você o pagamento."
+    : `O pedido #${cancelled} está cancelado. Veja o chat.` }),
+  photoUnknown: { title: "Veja o chat", body: "Um cliente enviou uma foto que não conseguimos reconhecer." },
+  orderAfterCapture: (number) => ({ title: `Novo pedido${ref(number)}`, body: "O cliente já enviou o comprovante. Registre o pagamento." }),
   alsoWrote: "Também escreveu outra coisa.",
 };
 
@@ -228,6 +254,11 @@ function textOf(notice: SellerNotice, texts: Texts, { names }: NoticeContext): T
       return texts.shortStock(orderNumber(notice.orderId), { names: named, more: more + notice.more });
     }
     case "without_stock": return texts.withoutStock(productName(notice.productId));
+    case "capture_to_review": return texts.captureToReview(orderNumber(notice.orderId), listOf(notice.productIds, 0), notice.withoutDelivery);
+    // A cancelled order whose number is gone still reads as one without an order.
+    case "capture_without_order": return texts.captureWithoutOrder(orderNumber(notice.orderId));
+    case "photo_unknown": return texts.photoUnknown;
+    case "order_after_capture": return texts.orderAfterCapture(orderNumber(notice.orderId));
   }
 }
 
