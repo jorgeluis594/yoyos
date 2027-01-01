@@ -12,7 +12,7 @@ export type SendTeamNoticeDependencies<Claim extends TeamNoticeClaim = TeamNotic
   describeNotice: (claim: Claim, locale: NoticeLocale) => Promise<Result<RenderedNotice, NoticeError>>;
   releaseNotice: (noticeId: string) => Promise<Result<unknown, NoticeError>>;
   /** The phones of the people of the company who may receive it. */
-  findDevices: (companyId: string) => Promise<Result<readonly PushDevice[], NoticeError>>;
+  findDevices: (companyId: string, claim: TeamNoticeClaim) => Promise<Result<readonly PushDevice[], NoticeError>>;
   sendPush: (device: PushDevice, notice: RenderedNotice, signal: AbortSignal) => Promise<Result<null, PushSendError>>;
   removeDevice: (deviceId: PushDeviceId) => Promise<Result<null, NoticeError>>;
   onSent?: (event: Readonly<{ noticeKind: string; devices: number; durationMs: number }>) => void;
@@ -41,7 +41,7 @@ export async function sendTeamNotice<Claim extends TeamNoticeClaim>(
     return err(retryable(released.success ? error : released.error));
   };
 
-  const found = await deps.findDevices(input.companyId);
+  const found = await deps.findDevices(input.companyId, claim);
   if (!found.success) return release(found.error);
   if (found.data.length === 0) return ok({ status: "dropped", reason: "no_device" });
 

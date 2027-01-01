@@ -20,6 +20,7 @@ import { claimTeamNotice, findTeamNotice, releaseTeamNotice, type StoredTeamNoti
 import { findDocumentNumber } from "@core/src/features/invoicing/document-number-composition";
 import type { SaleDocumentId } from "@core/src/features/invoicing/domain/sale-document";
 import type { OrderId } from "@core/src/features/orders/domain/order";
+import type { ProductId } from "@core/src/features/products/domain/product";
 import type { TeamNoticeContent, TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
 
 export const pushDevices = {
@@ -83,18 +84,31 @@ export function createSendChatMessageNoticeHandler(
 /** What a team notice needs from orders, given by `src/composition` as `NoticeOrders` is. */
 export type TeamNoticeOrders = Readonly<{
   findOrderNumbers: (ids: readonly OrderId[]) => Promise<Result<ReadonlyMap<OrderId, number>, NoticeError>>;
-  /** Null for a kind without a text. */
-  teamNoticeText: (content: TeamNoticeContent, locale: NoticeLocale,
-    names: Readonly<{ orderNumber: number; document: Readonly<{ kind: "consumer" | "business"; number: string }> | null }>) => Readonly<{ title: string; body: string }> | null;
+  findProductNames: (ids: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, Readonly<{ name: string }>>, NoticeError>>;
+  /** Null when the notice names something that cannot be read. */
+  teamNoticeText: (content: TeamNoticeContent, locale: NoticeLocale, names: Readonly<{ orderNumber: number | null;
+    document: Readonly<{ kind: "consumer" | "business"; number: string }> | null; productNames: ReadonlyMap<ProductId, string> }>) => Readonly<{ title: string; body: string }> | null;
 }>;
 
 const notSupported: NoticeError = { code: "NOTICE_NOT_SUPPORTED", message: "This notice has no text", retryable: false };
 
+/** The products a notice names by id. */
+function productsNamedBy(content: TeamNoticeContent): readonly ProductId[] {
+  switch (content.kind) {
+    case "handover_refused": return content.data.productId ? [content.data.productId] : [];
+    case "data_missing": return content.data.products.map((product) => product.productId);
+    case "out_of_stock":
+    case "paid_waiting_stock": return content.data.productIds;
+    default: return [];
+  }
+}
+
 async function describeTeamNotice(orders: TeamNoticeOrders, notice: StoredTeamNotice, locale: NoticeLocale): Promise<Result<RenderedNotice, NoticeError>> {
   const { orderId, content } = notice;
-  if (!orderId) return err(notSupported);
-  const numbers = await orders.findOrderNumbers([orderId]);
+  const numbers = orderId ? await orders.findOrderNumbers([orderId]) : ok<ReadonlyMap<OrderId, number>>(new Map());
   if (!numbers.success) return numbers;
+  const named = await orders.findProductNames(productsNamedBy(content));
+  if (!named.success) return named;
   let document = null;
   if (content.kind === "document_rejected" || content.kind === "document_to_send") {
     const found = await findDocumentNumber(content.data.saleDocumentId as string as SaleDocumentId);
@@ -102,15 +116,16 @@ async function describeTeamNotice(orders: TeamNoticeOrders, notice: StoredTeamNo
     if (!found.success) return found.error.code === "INVALID_STORED_DATA" ? err({ ...found.error, retryable: false }) : found;
     document = found.data;
   }
-  const orderNumber = numbers.data.get(orderId);
-  const text = orderNumber === undefined ? null : orders.teamNoticeText(content, locale, { orderNumber, document });
+  const orderNumber = (orderId && numbers.data.get(orderId)) ?? null;
+  const productNames = new Map([...named.data].map(([id, product]) => [id, product.name]));
+  const text = orders.teamNoticeText(content, locale, { orderNumber, document, productNames });
   if (!text) return err(notSupported);
   const data = teamNoticeDataSchema.safeParse({ v: 1, companyId: getCompanyId(), teamNoticeId: notice.id });
   if (!data.success) return err({ code: "INVALID_NOTICE_DATA", message: "Invalid team notice data", retryable: false });
   return ok({ ...text, data: data.data, groupKey: notice.id });
 }
 
-/** Handler of `team_notice_due`: sends the notice to the phones of the people who issue documents. */
+/** Handler of `team_notice_due`: sends the notice to the phones of the team. */
 export function createSendTeamNoticeHandler(
   infrastructure: Pick<SendTeamNoticeDependencies, "findDevices" | "sendPush" | "removeDevice">,
   orders: TeamNoticeOrders,
@@ -132,7 +147,8 @@ export function createSendTeamNoticeHandler(
 
 export function teamNoticeDependencies(env: NotificationsEnv = readNotificationsEnv()): Pick<SendTeamNoticeDependencies, "findDevices" | "sendPush" | "removeDevice"> {
   return {
-    findDevices: (companyId) => pushDeviceRepository.findForPermission(companyId, "sale_documents.issue"),
+    // A notice about a tax document goes to who issues them; any other to who attends the chats.
+    findDevices: (companyId, notice) => pushDeviceRepository.findForPermission(companyId, notice.content.kind.startsWith("document_") ? "sale_documents.issue" : "chats.attend"),
     sendPush: createPushSender(env),
     removeDevice: pushDeviceRepository.remove,
   };

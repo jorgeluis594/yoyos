@@ -12,12 +12,16 @@ import { saleDocumentRepository } from "@core/src/features/invoicing/infrastruct
 import type { DocumentNumber, SaleDocumentId, Series, TaxSnapshot } from "@core/src/features/invoicing/domain/sale-document";
 import { startTaxSubmission, type QueuedTaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
 import { orders } from "@core/src/features/orders/composition";
+import { findProductNoticeNames } from "@core/src/features/products";
 import { teamNoticeText } from "@core/src/features/orders/presentation/team-notice-texts";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { SaleDocumentId as NoticeDocumentId, TeamNotice, TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
 
 const users: string[] = [];
+const companies: Company[] = [];
 afterAll(async () => {
+  // A notice without an order does not leave with the orders, and it holds its company.
+  for (const company of companies) await asSeller(company, async () => { await prisma.teamNotice.deleteMany(); });
   await systemPrisma.user.deleteMany({ where: { id: { in: users } } });
   await cleanupCompanies();
 });
@@ -61,7 +65,7 @@ function handler(send: (token: string) => ReturnType<SendTeamNoticeDependencies[
       if (result.success) sent.push([name, notice]);
       return result;
     },
-  }, { findOrderNumbers: orders.findOrderNumbers, teamNoticeText });
+  }, { findOrderNumbers: orders.findOrderNumbers, findProductNames: findProductNoticeNames, teamNoticeText });
   return { sent, run: (companyId: string, noticeId: TeamNoticeId) => run({ companyId: companyId as CompanyId, noticeId },
     { eventId: randomUUID(), occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 }) };
 }
@@ -88,6 +92,18 @@ test("a team notice reaches administrators and sellers and not the warehouse kee
     data: { v: 1, companyId: company.id, teamNoticeId: id }, groupKey: id });
   expect(JSON.stringify(sent)).not.toContain(orderId);
   expect(await sentAt(company, id)).not.toBeNull();
+});
+
+test("a notice without an order is sent with its products, and repeats no push", async () => {
+  const company = await newCompany();
+  companies.push(company);
+  await phone(company.id, "admin", "admin", { userId: company.sellerId });
+  const id = await record(company, { kind: "data_missing", data: { missing: ["district"], products: [] }, orderId: null, messageId: null, dedupeKey: "data_missing" });
+  const count = await record(company, { kind: "free_messages_ending", data: {}, orderId: null, messageId: null, dedupeKey: "ending" });
+
+  const { run, sent } = handler();
+  for (const noticeId of [id, count, id]) expect(await run(company.id, noticeId)).toEqual(ok(undefined));
+  expect(sent.map(([, notice]) => [notice.title, notice.groupKey])).toEqual([["Faltan datos del pedido", id], ["Te quedan 200 mensajes gratis", count]]);
 });
 
 test("a notice about a document names it in the language of each phone", async () => {
@@ -128,10 +144,11 @@ test("a provider that fails and returns gives one push, and a partial failure re
   expect(partial.sent.map(([name]) => name)).toEqual(["seller"]);
 });
 
-test("a kind without text sends nothing", async () => {
+test("a notice about a document that no longer exists sends nothing", async () => {
   const company = await newCompany();
   await phone(company.id, "admin", "admin", { userId: company.sellerId });
-  const id = await record(company, { kind: "total_changed", data: {}, orderId: await orderWithNumber(company, 1002), messageId: null, dedupeKey: "total_changed" });
+  const id = await record(company, { kind: "document_to_send", data: { saleDocumentId: randomUUID() as string as NoticeDocumentId },
+    orderId: await orderWithNumber(company, 1002), messageId: null, dedupeKey: "document_to_send" });
   const { run, sent } = handler();
   expect(await run(company.id, id)).toMatchObject({ success: false, error: { code: "NOTICE_NOT_SUPPORTED", retryable: false } });
   expect(sent).toEqual([]);

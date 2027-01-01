@@ -1,6 +1,6 @@
 import { err } from "@shared/functional";
 import { defineEventHandler } from "@core/src/composition/define-event-handler";
-import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
+import { findProductNoticeNames, restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
 import { parseHeldMessagesDue, parseMessageCreated, parseMessagePhotoDue } from "@core/src/features/chats/infrastructure/event-payloads";
 // Never through chats/index: it reaches the event bus, which imports this file.
 import { createMessagePhotoHandlers, createReleaseHeldMessagesHandler } from "@core/src/features/chats/chat-events";
@@ -84,7 +84,7 @@ let sendTeamNoticeHandler: ReturnType<typeof createSendTeamNoticeHandler> | unde
 // Secondary as the notice of a message, and with its policy.
 export const sendTeamNotice = defineEventHandler<AppEvents, "team_notice_due">("team_notice_due",
   (payload, metadata, context) => (sendTeamNoticeHandler ??= createSendTeamNoticeHandler(teamNoticeDependencies(),
-    { findOrderNumbers: orders.findOrderNumbers, teamNoticeText }))(payload, metadata, context),
+    { findOrderNumbers: orders.findOrderNumbers, findProductNames: findProductNoticeNames, teamNoticeText }))(payload, metadata, context),
   { id: "send-team-notice", parsePayload: parseTeamNoticeDue, policy: sendChatMessageNoticePolicy });
 export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_added">("product_photos_added",
   (payload, metadata, context) => indexProductPhotosHandler(payload, metadata, context),

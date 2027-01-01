@@ -16,7 +16,7 @@ test("a notice about an unreadable stored document keeps its claim and is not re
   vi.mocked(findDocumentNumber).mockResolvedValue(err({ code: "INVALID_STORED_DATA", message: "Invalid stored tax submission" }));
   const handle = createSendTeamNoticeHandler(
     { findDevices: async () => ok([{ id: "device", locale: "es" }] as never), sendPush: vi.fn(), removeDevice: vi.fn() },
-    { findOrderNumbers: async () => ok(new Map([[orderId, 1042]])), teamNoticeText: vi.fn() },
+    { findOrderNumbers: async () => ok(new Map([[orderId, 1042]])), findProductNames: async () => ok(new Map()), teamNoticeText: vi.fn() },
   );
 
   const result = await handle({ companyId: "company", noticeId: "notice" } as never, {} as never, { attempt: 1 } as never);
