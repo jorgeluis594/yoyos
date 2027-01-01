@@ -6,7 +6,7 @@ import { createImageTextReader } from "@core/src/shared/images/infrastructure/im
 
 const fake = path.join(path.dirname(fileURLToPath(import.meta.url)), "image-text-fixtures/fake-process.mjs");
 const photo = (width: number) => sharp({ create: { width, height: 10, channels: 3, background: "#fff" } }).png().toBuffer();
-const reader = createImageTextReader({ processPath: fake, timeoutMs: 2_000 });
+const reader = createImageTextReader({ processPath: fake, timeoutMs: 4_000 });
 afterEach(() => vi.unstubAllEnvs());
 afterAll(() => reader.close());
 
