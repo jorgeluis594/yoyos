@@ -114,11 +114,12 @@ test("immediate result shows the amount difference; history detail shows only th
 });
 
 test("the order says that a message of the buyer delivered it", async () => {
-  mockOrder = { ...initialOrder, deliveredBy: "buyer_message" };
+  const pickedUp: OrderAggregateResponse = { ...initialOrder, delivery: { method: "store", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, pickupPoint: { name: "Store", address: "Address", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" } } };
+  mockOrder = { ...pickedUp, deliveredBy: "buyer_message" };
   const byMessage = render(<OrderDetailScreen />);
   await byMessage.findByText(/^Entregado el .+ · por un mensaje del cliente$/);
   byMessage.unmount();
-  mockOrder = initialOrder;
+  mockOrder = pickedUp;
   const onScreen = render(<OrderDetailScreen />);
   await onScreen.findByText(/^Entregado el /);
   expect(onScreen.queryByText(/por un mensaje/)).toBeNull();
