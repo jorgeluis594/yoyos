@@ -22,8 +22,8 @@ export type PublishChatMessageProcessed = (payload: ChatMessageProcessed) => Pro
 /** In-transaction events (see docs/event-bus.md): the handler runs inside the producer's transaction and its outcome comes back to the producer. */
 export type PaymentConfirmed = Readonly<{ companyId: CompanyId; orderId: OrderId; paymentId: PaymentId }>;
 export type OrderDeliveryChanged = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
-/** `userId` is the seller who edited the order: the units the edit takes or returns record it. */
-export type OrderEdited = Readonly<{ companyId: CompanyId; orderId: OrderId; userId: UserId }>;
+/** `userId` is who edited the order: the units the edit takes or returns record it. null when a buyer's message that no user uploaded made the edit. */
+export type OrderEdited = Readonly<{ companyId: CompanyId; orderId: OrderId; userId: UserId | null }>;
 export type OrderStockDeductionOverdue = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
 declare module "@core/src/shared/events/application/in-transaction-events" {
   interface InTransactionEvents {

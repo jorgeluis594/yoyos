@@ -54,11 +54,14 @@ export type AnyEventSubscription<Events extends object> = {
   [Name in EventName<Events>]: EventSubscription<Events, Name>;
 }[EventName<Events>];
 export type Unsubscribe = () => Promise<Result<void, EventBusError>>;
+/** `delaySeconds` keeps the job from being run before that time passes. */
+export type PublishOptions = Readonly<{ delaySeconds?: number }>;
 export interface EventPublisher<Events extends object> {
   publish<Name extends EventName<Events>>(
     name: Name,
     payload: EventPayload<Events, Name>,
     metadata: EventMetadata,
+    options?: PublishOptions,
   ): Promise<Result<void, EventBusError>>;
 }
 export interface EventSubscriber<Events extends object> {

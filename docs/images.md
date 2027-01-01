@@ -8,6 +8,7 @@ Code: `apps/core/src/shared/images/` (application, R2 adapter, record repository
 
 | Decision | Reason |
 | --- | --- |
+| Core stores a SHA-256 of the bytes of every new image; earlier images have none and are never equal to another | It tells that a photo received by [two ways](whatsapp.md#same-message-by-two-ways) is the same file. Rejected: Meta's own hash, whose encoding is not documented; hashing only chat photos, a second path to store images. |
 | Entities store the internal `imageId`, never a provider URL | Image delivery can change without updating every entity. Clients must not treat the URL as permanent. |
 | Cloudflare R2 behind a provider-agnostic `ImageStorage` port | Only the adapter knows the R2 S3 API; use cases receive storage and the record repository as explicit dependencies. |
 | The module lives in `apps/core/src/shared/`, not the root `shared/` | It is core code used by several core features; the root `shared/` is for code shared between applications. |

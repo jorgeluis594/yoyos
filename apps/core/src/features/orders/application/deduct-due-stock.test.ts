@@ -27,8 +27,8 @@ function fixture(orders: StockOrder[], stock: Record<number, unknown>, options: 
   const limits: number[] = [];
   const events: StockEvent[] = [];
   const deducted = new Set<string>();
-  const deductions: { lines: readonly StockLine[]; editor?: string }[] = [];
-  const restorations: { lines: readonly StockLine[]; editor: string }[] = [];
+  const deductions: { lines: readonly StockLine[]; editor?: string | null }[] = [];
+  const restorations: { lines: readonly StockLine[]; editor: string | null }[] = [];
   let now = 0;
   const tick = (ms: number) => { now += ms; };
   const deps: DeductDueStockDependencies = {
@@ -196,6 +196,14 @@ test("an edited deducted order takes the added units, returns the removed ones a
   expect(f.deductions).toEqual([{ lines: [{ variantId: v(1), quantity: 2, orderId: id(1) }], editor }]);
   expect(f.restorations).toEqual([{ lines: [{ variantId: v(2), quantity: 2, orderId: id(1) }, { variantId: v(3), quantity: 2, orderId: id(1) }], editor }]);
   expect(f.events).toContainEqual(expect.objectContaining({ kind: "adjusted", returnedUnits: 4, deductedUnits: 2, pendingLines: 0 }));
+});
+
+test("an edit without a user still settles the stock as an order edit, never as a sale", async () => {
+  const f = fixture([deductedOrder(1, [[1, 3, 1], [2, 1, 3]])], { 1: 5, 2: 0 });
+  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId, userId: null });
+  expect(result).toMatchObject({ success: true, data: { kind: "adjusted", returnedUnits: 2, deductedUnits: 2 } });
+  expect(f.deductions.map((deduction) => deduction.editor)).toEqual([null]);
+  expect(f.restorations.map((restoration) => restoration.editor)).toEqual([null]);
 });
 
 test("a short increase is saved: it takes what fits, leaves the rest pending and reports it as waiting", async () => {

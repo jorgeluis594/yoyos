@@ -2,7 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ConnectionState, WhatsAppError, WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
 import { parseAccountId, type WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
-import type { Clock, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
+import type { Clock, ConnectedIdentity, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
 
@@ -37,6 +38,10 @@ export type ReceptionDeps = Readonly<{
   /** Same port as sync: the JavaScript thread yields between batches. */
   schedule: (ms: number, run: () => void) => () => void;
   sync: Readonly<{ wake(): void; stop(): void }>;
+  /** Discards what the inbox kept of a number that was never accepted (`emptyInbox`). */
+  emptyInbox?: () => Promise<Result<void, WhatsAppError>>;
+  /** Checks the number of a connected phone against core (`createLinkedNumberCheck`). */
+  checkNumber?: (identity: ConnectedIdentity) => void;
   /** Development diagnostics: event names and codes only, never message content, ids or LIDs. */
   debug?: (event: string, detail?: Readonly<Record<string, string | number | boolean | null>>) => void;
 }>;
@@ -81,6 +86,20 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     const isStale = () => startedGeneration !== generation;
     let more = false;
     try {
+      // Nothing is read from a link whose number is not checked yet: it may be one that must not be linked.
+      const active = await deps.links.active();
+      if (!active.success) reportFailure("link", active.error);
+      else if (active.data?.numberCheckedAt === null) debug("inbox_drain_held", {});
+      else await drainOnce();
+    } finally {
+      draining = false;
+    }
+    // An `again` set by a newer generation while a stale run finished still needs its run.
+    if ((more && !isStale()) || again) {
+      cancelNext = deps.schedule(0, () => { cancelNext = null; void runDrain(); });
+    }
+
+    async function drainOnce(): Promise<void> {
       if (resolveAll) {
         resolveAll = false;
         const begun = deps.now().getTime();
@@ -110,12 +129,6 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
           more = result.data.more;
         }
       }
-    } finally {
-      draining = false;
-    }
-    // An `again` set by a newer generation while a stale run finished still needs its run.
-    if ((more && !isStale()) || again) {
-      cancelNext = deps.schedule(0, () => { cancelNext = null; void runDrain(); });
     }
   }
 
@@ -141,22 +154,68 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     publish({ connection: "disconnected", accountId: null, qr: null, notice: null, lastError: null });
   };
 
-  const listen = () => [
-    deps.whatsapp.addListener("inboxChanged", () => { requestDrain(); }),
-    deps.whatsapp.addListener("qr", (qr) => { debug("qr", { expiresAt: qr.expiresAt }); publish({ qr }); }),
-    deps.whatsapp.addListener("connectionChanged", ({ state, accountId }) => {
-      debug("connection_changed", { state });
-      const parsed = state === "connected" && accountId !== undefined ? parseAccountId(accountId) : null;
-      const connected = parsed?.success ? parsed.data : null;
-      publish(state === "connected" ? { connection: state, accountId: connected, qr: null, lastError: null } : { connection: state, accountId: null });
-      if (state === "connected") deps.sync.wake(); // the photos waiting for the connection
-    }),
-    deps.whatsapp.addListener("error", (error) => {
-      debug("library_error", { code: error.code });
-      if (libraryNoticeCodes.includes(error.code)) publish({ notice: error.code });
-      else publish({ lastError: { code: error.code, message: error.message } });
-    }),
-  ];
+  /**
+   * The QR of a link whose number was never accepted waits until the inbox is emptied: what a rejected number left
+   * there, when emptying it was interrupted, must not be stored under the number scanned next.
+   */
+  function createQrGate(link: WhatsAppLink) {
+    let open = link.numberCheckedAt !== null || deps.emptyInbox === undefined;
+    let held: ReceptionStatus["qr"] = null;
+    let opening = false;
+
+    async function openGate(): Promise<void> {
+      opening = true;
+      const startedGeneration = generation;
+      try {
+        // The number may have been checked since reception started: then the inbox holds accepted messages.
+        const active = await deps.links.active();
+        if (startedGeneration !== generation) return;
+        if (!active.success) return reportFailure("link", active.error);
+        if (active.data?.numberCheckedAt === null) {
+          const emptied = await deps.emptyInbox?.();
+          if (startedGeneration !== generation) return;
+          if (emptied && !emptied.success) return reportFailure("empty", emptied.error);
+        }
+        open = true;
+        if (held !== null) publish({ qr: held });
+      } finally {
+        opening = false;
+      }
+    }
+
+    return {
+      show(qr: NonNullable<ReceptionStatus["qr"]>) {
+        if (open) return publish({ qr });
+        held = qr;
+        if (!opening) void openGate();
+      },
+      drop() { held = null; },
+    } as const;
+  }
+
+  const listen = (link: WhatsAppLink) => {
+    const qrGate = createQrGate(link);
+    return [
+      deps.whatsapp.addListener("inboxChanged", () => { requestDrain(); }),
+      deps.whatsapp.addListener("qr", (qr) => { debug("qr", { expiresAt: qr.expiresAt }); qrGate.show(qr); }),
+      deps.whatsapp.addListener("connectionChanged", ({ state, accountId, phoneNumber }) => {
+        debug("connection_changed", { state });
+        if (state === "connected") qrGate.drop();
+        const parsed = state === "connected" && accountId !== undefined ? parseAccountId(accountId) : null;
+        const connected = parsed?.success ? parsed.data : null;
+        publish(state === "connected" ? { connection: state, accountId: connected, qr: null, lastError: null } : { connection: state, accountId: null });
+        if (state === "connected") {
+          deps.sync.wake(); // the photos waiting for the connection
+          deps.checkNumber?.({ linkId: link.id, accountId: connected, phoneNumber: phoneNumber ?? null });
+        }
+      }),
+      deps.whatsapp.addListener("error", (error) => {
+        debug("library_error", { code: error.code });
+        if (libraryNoticeCodes.includes(error.code)) publish({ notice: error.code });
+        else publish({ lastError: { code: error.code, message: error.message } });
+      }),
+    ];
+  };
 
   const cancelled = (): Result<never, StartError> => err({ code: "CANCELLED", message: "Reception was stopped while starting" });
 
@@ -174,7 +233,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     if (active.data.companyId !== session.companyId) return err({ code: "LINK_OF_OTHER_COMPANY", message: "WhatsApp is linked to another company" });
 
     // The inbox listener goes first so entries inserted while starting are not missed.
-    const mine = listen();
+    const mine = listen(active.data);
     subscriptions = mine;
     // A stop() that ran meanwhile already removed its subscriptions; only this attempt's own are dropped.
     const abandon = () => {
@@ -207,9 +266,13 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
   return {
     start,
     stop,
-    /** Asks the library for a fresh QR (or a new connection attempt) while reception is running. */
-    connect: () => deps.whatsapp.connect(),
+    /** Asks the library for a fresh QR (or a new connection attempt); starts reception again when it is stopped. */
+    connect: () => subscriptions.length > 0 ? deps.whatsapp.connect() : start(),
+    /** Says why reception was left stopped, so the seller can reconnect. */
+    halted(error: Readonly<{ code: string; message: string }>) { publish({ lastError: { code: error.code, message: error.message } }); },
     status: () => status,
+    /** Reads the inbox again, after something that held it back ended. */
+    requestDrain: () => { if (subscriptions.length > 0) requestDrain(); },
     subscribe(listener: (status: ReceptionStatus) => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

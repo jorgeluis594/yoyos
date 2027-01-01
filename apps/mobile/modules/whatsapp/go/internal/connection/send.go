@@ -143,6 +143,15 @@ func (t *whatsmeowTransport) Account() string {
 	return t.client.Store.LID.ToNonAD().String()
 }
 
+// PhoneNumber is the own number of the linked device, from the identity WhatsApp gave it on linking.
+func (t *whatsmeowTransport) PhoneNumber() string {
+	id := t.client.Store.ID
+	if id == nil || id.Server != types.DefaultUserServer || id.User == "" {
+		return ""
+	}
+	return "+" + id.User
+}
+
 // SendText sends one Conversation with the given id. The patched client runs the hook just before
 // it hands the message's frame to the socket; that mark alone tells «did not leave» from a doubt.
 func (t *whatsmeowTransport) SendText(ctx context.Context, message TextMessage) (outcome SendOutcome) {

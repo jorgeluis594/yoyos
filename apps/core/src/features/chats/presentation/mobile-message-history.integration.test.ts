@@ -7,6 +7,7 @@ import { createEventBusRuntime } from "@core/src/composition/event-bus";
 import { whatsappHistoryFeature } from "@core/src/features/business-features/composition";
 import { hasOutgoingMessageBetween } from "@core/src/features/chats/composition";
 import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
+import { messagingNumber } from "@core/src/features/messaging-connection/composition";
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -34,7 +35,7 @@ async function fixture() {
     response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, ...access };
     next();
   });
-  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
+  app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const post = async (protocol: string, { text: body = text, ...over }: Sent = {}) => {

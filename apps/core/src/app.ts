@@ -23,6 +23,8 @@ import { imageRepository } from "@core/src/shared/images/infrastructure/image-re
 import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastructure/r2-image-storage";
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { registerMobileMessage } from "@core/src/features/chats";
+import { messagingNumber } from "@core/src/features/messaging-connection/composition";
+import { messagingNumberRoutes } from "@core/src/features/messaging-connection/presentation/number-routes";
 import { createProductRoutes } from "@core/src/features/products/presentation/api-routes";
 import { stockRoutes } from "@core/src/features/products/presentation/stock-api-routes";
 import { variantRoutes } from "@core/src/features/products/presentation/variant-api-routes";
@@ -98,6 +100,7 @@ app.use("/api/push-devices", (_request, response, next) => { response.set("Cache
 app.use("/api/wallet-payments", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/contacts", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/seller-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/messaging-connection", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/whatsapp-link", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _response, body) => {
   if (hasDuplicateJsonKeys(body.toString("utf8"))) throw new Error("Duplicate JSON key");
@@ -157,7 +160,8 @@ app.use("/api", requireApiCompany);
 app.use("/api/team", teamRoutes);
 app.use("/api/workplaces", workplacesRoutes);
 app.use("/api/places", branchesRoutes);
-app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
+app.use("/api/messages", mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
+app.use("/api/messaging-connection", messagingNumberRoutes);
 app.use("/api/messages", messageQuestionRoutes);
 app.use("/api/messages", messageOrderRoutes);
 app.use("/api/messages", messagePendingRoutes);

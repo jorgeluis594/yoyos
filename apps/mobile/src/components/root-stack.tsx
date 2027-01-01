@@ -8,5 +8,6 @@ export default function RootStack() {
     <Stack.Screen name="in-store-sale" />
     <Stack.Screen name="cash-register" />
     <Stack.Screen name="account/index" />
+    <Stack.Screen name="customer-message/[messageId]" />
   </Stack>;
 }

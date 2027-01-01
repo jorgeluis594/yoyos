@@ -5,6 +5,7 @@ import { initialWhatsAppStatus, type WhatsAppStatus } from "@mobile/features/wha
 import { NoticesProvider } from "@mobile/features/notifications/presentation/notices-provider";
 import type { NoticesController } from "@mobile/features/notifications/application/notices-controller";
 import i18n from "@mobile/i18n";
+import type { ConnectionView } from "@mobile/features/whatsapp/domain/screen-state";
 
 let mockStatus: WhatsAppStatus = initialWhatsAppStatus;
 const mockRefresh = jest.fn(async () => undefined);
@@ -13,9 +14,11 @@ const mockRuntime = {
   unlinkAccount: jest.fn(),
   reception: { connect: jest.fn() },
 };
+let mockConnection: ConnectionView = { status: "off" };
+const mockReload = jest.fn(async () => undefined);
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", permissions: jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions, company: { id: "company", country: "PE" } } }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({
-  useWhatsApp: () => ({ runtime: mockRuntime, status: mockStatus, refresh: mockRefresh }),
+  useWhatsApp: () => ({ runtime: mockRuntime, status: mockStatus, refresh: mockRefresh, connection: mockConnection, reloadConnection: mockReload }),
 }));
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
@@ -29,6 +32,7 @@ const linked = (overrides: Partial<WhatsAppStatus> = {}): WhatsAppStatus => ({ .
 beforeEach(async () => {
   jest.clearAllMocks();
   mockStatus = initialWhatsAppStatus;
+  mockConnection = { status: "off" };
   mockRuntime.linkAccount.mockResolvedValue(ok({}));
   mockRuntime.unlinkAccount.mockResolvedValue(ok({ remoteLogoutConfirmed: true }));
   mockRuntime.reception.connect.mockResolvedValue(ok(undefined));
@@ -216,4 +220,119 @@ test("the WhatsApp hint shows the all hidden text with Ir a Productos", async ()
   await waitFor(() => expect(hidden.getByText("Tus productos a la venta están ocultos. Muestra alguno en Productos para que Yoyos arme pedidos con los mensajes de tus clientes")).toBeTruthy());
   fireEvent.press(hidden.getByRole("button", { name: "Ir a Productos" }));
   expect(mockPush).toHaveBeenCalledWith("/products");
+});
+
+const meta = "+51987654321";
+const official = (status: "connected" | "cut"): ConnectionView => ({ status: "ready", connection: { status, phoneNumber: meta } });
+const expired = (linkNumber: string | null) => linked({ connection: "sessionExpired", linkNumber });
+const receives = "Yoyos recibe los mensajes de +51 987 654 321 aunque la app esté cerrada. Contesta desde WhatsApp Business.";
+const cut = "WhatsApp cortó la conexión de +51 987 654 321. Yoyos no recibe sus mensajes. Un administrador puede volver a conectarlo en la web, en WhatsApp.";
+const sessionExpired = "La sesión de WhatsApp venció. Vuelve a vincular la cuenta.";
+
+describe("each row of the WhatsApp screen table shows its text and action", () => {
+  test("without a connection through Meta, the screen is as today", () => {
+    mockConnection = { status: "ready", connection: { status: "none" } };
+    const screen = render(<WhatsAppLinkScreen />);
+    expect(screen.getByRole("button", { name: "Vincular WhatsApp" })).toBeTruthy();
+    expect(screen.queryByText("Conectado con Meta")).toBeNull();
+  });
+
+  test("a live link of another number is as today, also while Meta loads or cannot be read", () => {
+    for (const connection of [official("connected"), { status: "loading" }, { status: "error" }] as const) {
+      mockConnection = connection;
+      mockStatus = linked({ connection: "connected", linkNumber: "+51911111111" });
+      const screen = render(<WhatsAppLinkScreen />);
+      expect(screen.getByText("WhatsApp conectado")).toBeTruthy();
+      expect(screen.queryByText("Conectado con Meta")).toBeNull();
+      expect(screen.queryByText("No pudimos ver tu conexión con WhatsApp.")).toBeNull();
+      screen.unmount();
+    }
+  });
+
+  test("an ended link of another number offers linking it again", () => {
+    mockConnection = official("connected");
+    mockStatus = expired("+51911111111");
+    const screen = render(<WhatsAppLinkScreen />);
+    expect(screen.getByText(sessionExpired)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Volver a vincular" })).toBeTruthy();
+    expect(screen.queryByText("Conectado con Meta")).toBeNull();
+  });
+
+  test.each([
+    ["connected", "Si es el +51 987 654 321, no lo vincules: ya recibe por Meta."],
+    ["cut", "WhatsApp cortó la conexión de +51 987 654 321. Un administrador puede volver a conectarlo en la web, en WhatsApp."],
+  ] as const)("an ended link of an unknown number warns which one, %s", (status, hint) => {
+    mockConnection = official(status);
+    mockStatus = expired(null);
+    const screen = render(<WhatsAppLinkScreen />);
+    expect(screen.getByText(sessionExpired)).toBeTruthy();
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Volver a vincular" })).toBeTruthy();
+  });
+
+  test("the connected number says Yoyos receives it and offers linking another one", async () => {
+    mockConnection = official("connected");
+    mockStatus = expired(meta);
+    const screen = render(<WhatsAppLinkScreen />);
+    expect(screen.getByText("Conectado con Meta")).toBeTruthy();
+    expect(screen.getByText(receives)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Volver a vincular" })).toBeNull();
+    expect(screen.queryByText(sessionExpired)).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Vincular otro número" }));
+    await waitFor(() => expect(mockRuntime.linkAccount).toHaveBeenCalledTimes(1));
+    expect(mockRuntime.unlinkAccount).toHaveBeenCalledTimes(1);
+    expect(mockReload).toHaveBeenCalled();
+  });
+
+  test("without a link it shows the connection, keeping the chats and what is left to upload", async () => {
+    mockConnection = official("connected");
+    mockStatus = { ...initialWhatsAppStatus, hasChats: true, unsynced: 2 };
+    const screen = render(<WhatsAppLinkScreen />);
+    expect(screen.getByText(receives)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ver conversaciones" })).toBeTruthy();
+    expect(screen.getByText("2 mensajes sin sincronizar")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Vincular otro número" }));
+    await waitFor(() => expect(mockRuntime.linkAccount).toHaveBeenCalledTimes(1));
+    expect(mockRuntime.unlinkAccount).not.toHaveBeenCalled();
+  });
+
+  test("a cut connection says so and offers the QR", () => {
+    mockConnection = official("cut");
+    const screen = render(<WhatsAppLinkScreen />);
+    expect(screen.getByText("WhatsApp desconectado")).toBeTruthy();
+    expect(screen.getByText(cut)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Vincular por QR" })).toBeTruthy();
+  });
+
+  test("without a live link, loading and an unreadable connection offer no QR", () => {
+    mockConnection = { status: "loading" };
+    const loading = render(<WhatsAppLinkScreen />);
+    expect(loading.getByRole("progressbar")).toBeTruthy();
+    expect(loading.queryByRole("button", { name: "Vincular WhatsApp" })).toBeNull();
+    loading.unmount();
+    mockConnection = { status: "error" };
+    const failed = render(<WhatsAppLinkScreen />);
+    expect(failed.getByText("No pudimos ver tu conexión con WhatsApp.")).toBeTruthy();
+    expect(failed.queryByRole("button", { name: "Vincular WhatsApp" })).toBeNull();
+    mockReload.mockClear();
+    fireEvent.press(failed.getByRole("button", { name: "Reintentar" }));
+    expect(mockReload).toHaveBeenCalledTimes(1);
+  });
+});
+
+test.each([
+  ["connected_here", "Este número ya recibe por Meta. No hace falta vincularlo."],
+  ["connected_elsewhere", "Este número ya está conectado en otro negocio de Yoyos."],
+  ["not_checked", "No pudimos comprobar el número. Inténtalo otra vez."],
+] as const)("says why the app ended the link: %s", (numberNotice, text) => {
+  mockStatus = { ...initialWhatsAppStatus, numberNotice };
+  expect(render(<WhatsAppLinkScreen />).getByText(text)).toBeTruthy();
+});
+
+test("a phone that never linked is asked for notices when the business is connected through Meta", async () => {
+  const { controller, state } = fakeController("undetermined");
+  mockConnection = official("connected");
+  const screen = renderWithNotices(controller);
+  await waitFor(() => expect(state.prompts).toBe(1));
+  expect(screen.getByRole("button", { name: "Activar avisos" })).toBeTruthy();
 });

@@ -100,6 +100,7 @@ test("an administrator connects WhatsApp, sees the number connected and disconne
     if (companyId) await switches().setFeature(companyId, messagingConnectionFeature, false);
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.messagingConnection.deleteMany();
+      await prisma.messagingNumberMark.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
       await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });

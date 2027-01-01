@@ -87,7 +87,9 @@ export function chatOrderBuyerCopy(customer: Readonly<{ name: string | null; pho
 }
 
 /** Everything a new chat order needs besides its items. The use case allocates `number` only when `needsNewChatOrder` says so. */
-export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: CompanyId; branchId: BranchId; sellerId: UserId; chatId: ChatId; contactId: ContactId;
+export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: CompanyId; branchId: BranchId;
+  /** Null when the provider brought the message: nobody typed it. */
+  sellerId: UserId | null; chatId: ChatId; contactId: ContactId;
   /** The contact customer's name and phone the new order starts with. */
   buyer: ChatOrderBuyerCopy;
   /** The message being applied: the source of the pendings it creates. */

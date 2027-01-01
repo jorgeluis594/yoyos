@@ -5,6 +5,7 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import { permissionsOf, roles } from "@core/src/features/users";
 import type { ExpoPushToken, PushDevice, PushDeviceId } from "@core/src/features/notifications/domain/push-device";
 import type { RegisterPushDeviceDependencies } from "@core/src/features/notifications/application/register-push-device";
 import type { NoticeError } from "@core/src/features/notifications/application/send-chat-message-notice";
@@ -20,10 +21,14 @@ export const pushDeviceRowSchema = z.object({
   locale: z.enum(["es", "pt-BR"]),
 });
 
+const attendingRoles = roles.filter((role) => permissionsOf(role).includes("chats.attend"));
+const deviceColumns = { id: true, sessionId: true, userId: true, token: true, platform: true, locale: true } as const;
+const toPushDevice = (row: z.infer<typeof pushDeviceRowSchema>): PushDevice => ({ ...row, id: row.id as PushDeviceId, token: row.token as ExpoPushToken });
+
 const unavailable: Unavailable = { code: "PERSISTENCE_UNAVAILABLE", message: "Push devices unavailable" };
 const isTokenRace = (cause: unknown) => cause instanceof Prisma.PrismaClientKnownRequestError && cause.code === "P2002";
 
-/** Global table, no RLS: only these functions read it, always by session (joined to the user's company) or by token. */
+/** Global table, no RLS: only these functions read it, always by session or user (joined to the user's company) or by token. */
 export const pushDeviceRepository = {
   async save(device: Parameters<RegisterPushDeviceDependencies["save"]>[0]): ReturnType<RegisterPushDeviceDependencies["save"]> {
     const write = () => systemPrisma.$transaction(async (tx) => {
@@ -61,7 +66,7 @@ export const pushDeviceRepository = {
     try {
       const row = await systemPrisma.pushDevice.findFirst({
         where: { sessionId, session: { expiresAt: { gt: new Date() } }, user: { companyId, companyAccessActive: true } },
-        select: { id: true, sessionId: true, userId: true, token: true, platform: true, locale: true },
+        select: deviceColumns,
       });
       if (!row) return ok(null);
       const parsed = pushDeviceRowSchema.safeParse(row);
@@ -69,10 +74,31 @@ export const pushDeviceRepository = {
         log.error({ event: "notifications_push_device_invalid", errorCode: "INVALID_STORED_DATA" }, "Invalid stored push device");
         return err({ code: "INVALID_STORED_DATA", message: "Invalid stored push device", retryable: false });
       }
-      return ok({ ...parsed.data, id: parsed.data.id as PushDeviceId, token: parsed.data.token as ExpoPushToken });
+      return ok(toPushDevice(parsed.data));
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_find_push_device", err: cause }, "unable_to_find_push_device");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Push devices unavailable", retryable: true });
+    }
+  },
+
+  /** The devices of everyone who attends chats of the company now: unexpired session, active access and a role that may attend. */
+  async findAttending(companyId: string): Promise<Result<readonly PushDevice[], NoticeError>> {
+    try {
+      const rows = await systemPrisma.pushDevice.findMany({
+        where: { session: { expiresAt: { gt: new Date() } }, user: { companyId, companyAccessActive: true, companyRole: { in: attendingRoles } } },
+        select: deviceColumns,
+      });
+      // One broken row must not silence the other phones.
+      return ok(rows.flatMap((row) => {
+        const parsed = pushDeviceRowSchema.safeParse(row);
+        if (parsed.success) return [toPushDevice(parsed.data)];
+        log.error({ event: "notifications_push_device_invalid", errorCode: "INVALID_STORED_DATA" }, "Invalid stored push device");
+        return [];
+      }));
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_find_attending_push_devices", err: cause }, "unable_to_find_attending_push_devices");
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Push devices unavailable", retryable: true });
     }
   },
