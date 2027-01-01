@@ -518,6 +518,7 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 - `a pickup without stock is not delivered and the notice names the product`
 - `the same doubt about an order notifies once`
 - `another doubt about the same order notifies again`
+- `only a recent delivery of the chat or its customer holds a reception back` (table)
 - `a chat without an order that waits calls the same stages with the same versions as before`
 - `a factura asked before the order exists stays with the order the chat creates`
 - `a doubtful request for a factura counts as asked`

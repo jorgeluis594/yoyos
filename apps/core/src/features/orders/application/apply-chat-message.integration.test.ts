@@ -50,6 +50,7 @@ import { seedProduct, createTestCompany } from "@core/src/features/products/infr
 import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { identifyProductsInImage, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import { findReceptionCandidates } from "@core/src/features/orders/infrastructure/buyer-orders-repository";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -2967,6 +2968,54 @@ test("another doubt about the same order notifies again", () => withFixture(asyn
   expect(broken.applied.kind === "applied" && chooseSellerNotice(broken.applied.outcomes)).toMatchObject({ kind: "delivery_unclear" });
   expect(outcomesOfApplied(again)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "problem", told: false });
   expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "shipped", toldDoubts: ["delivery_not_sent", "delivery_not_clear", "delivery_problem"] });
+}));
+
+test("only a recent delivery of the chat or its customer holds a reception back", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId } = await committedOrder(f);
+  const otherChatId = randomUUID();
+  const shiftId = randomUUID();
+  const registerId = randomUUID();
+  await inTenant(f, async () => {
+    const contactId = randomUUID();
+    await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "333@lid" } });
+    await prisma.chat.create({ data: { id: otherChatId, contactId } });
+    const branch = await prisma.branch.findFirstOrThrow();
+    await prisma.cashRegister.create({ data: { id: registerId, branchId: branch.id, createdAt: new Date() } });
+    await prisma.registerShift.create({ data: { id: shiftId, registerId, currency: "PEN", openingAmount: 0, openedAt: new Date(), openedByUserId: f.sellerId } });
+  });
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const delivered = (days: number) => ({ deliveryStatus: "delivered", deliveredAt: daysAgo(days), stockDeducted: true });
+  const original = await storedOrder(f, orderId);
+  const rows = [
+    ["an order that waits", {}, true],
+    ["delivered yesterday in this chat", delivered(1), true],
+    ["delivered yesterday in another chat of the customer", { ...delivered(1), chatId: otherChatId }, true],
+    ["delivered 8 days ago", delivered(8), false],
+    ["a counter sale", { ...delivered(1), registerShiftId: shiftId, cashierId: f.sellerId, chatId: null }, false],
+    ["a cancelled order", { cancelled: true }, false],
+  ] as const;
+  const found = async (companyId: string) => {
+    const result = await withTenantIsolation(companyId, async () => await findReceptionCandidates(f.chatId as ChatId, f.contactId as ContactId, daysAgo(7)));
+    if (!result.success) throw new Error(result.error.code);
+    return result.data.map(({ id }) => id);
+  };
+  const other = await fixture();
+  try {
+    for (const [name, data, included] of rows) {
+      await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data }));
+      expect(await found(f.companyId), name).toEqual(included ? [orderId] : []);
+      await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { chatId: original.chatId, cancelled: false, deliveryStatus: original.deliveryStatus,
+        deliveredAt: null, stockDeducted: original.stockDeducted, registerShiftId: null, cashierId: null } }));
+    }
+    expect(await found(other.companyId), "another company").toEqual([]);
+  } finally {
+    await other.cleanup();
+    await inTenant(f, async () => {
+      await prisma.order.update({ where: { id: orderId }, data: { registerShiftId: null, cashierId: null } });
+      await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany();
+    });
+  }
 }));
 
 test("a chat without an order that waits calls the same stages with the same versions as before", () => withFixture(async (f) => {
