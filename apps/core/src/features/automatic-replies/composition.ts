@@ -51,7 +51,7 @@ export { providerReplySender } from "@core/src/features/automatic-replies/infras
 export { findReplySettings } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
 export { planReply, noticeWithoutReply } from "@core/src/features/automatic-replies/domain/plan-reply";
 export { fixedReplyText };
-export { publishTeamNoticeDue } from "@core/src/features/automatic-replies/infrastructure/published-team-notice";
+export { publishTeamNoticeDue, publishTeamNoticesThrough } from "@core/src/features/automatic-replies/infrastructure/published-team-notice";
 export { composeReplyText };
 export { replyWriterFromEnv };
 
