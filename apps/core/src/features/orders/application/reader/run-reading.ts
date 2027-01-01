@@ -233,7 +233,8 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const empty: ReadingCatalog = { products: [], searchMs: null, matchCount: null, timedOut: false };
   const said = intentResult.data.value;
   read = said;
-  const reception = said.reception ? await readReception(said.reception) : undefined;
+  /* Only a chat with an order that waits was asked; anything else in the answer is not a reception. */
+  const reception = input.awaitsDelivery && said.reception ? await readReception(said.reception) : undefined;
   const heard = reception ? { reception } : {};
   // A caption of a product photo that the intent reads as a question may still carry values the shown product does not sell («¿la tienen en negro?»): the photo's
   // add is read for them. A reading the model returned unusable leaves that add unread (the shown product added with a doubt, as for any caption that cannot

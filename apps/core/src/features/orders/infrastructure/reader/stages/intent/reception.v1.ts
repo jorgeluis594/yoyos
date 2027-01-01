@@ -18,7 +18,7 @@ export const receptionInstructions = `Whether the buyer has their order
 The buyer has an order of the shop that is not delivered yet. Besides your answer above, say what the buyer's current message says about having it. It never changes the outcome or the requests.
 - received: the buyer says without doubt that they, or someone for them, already have it, such as «ya lo recogí, gracias», «me llegó todo bien» or «já recebi», or answers yes to the shop's question whether they already have it or picked it up.
 - received_with_problem: they have it or part of it and something is wrong: another size or color, something broken or missing.
-- unsure: it could be saying that they have it, but it is not clear, such as «ya está» or «mi hermana fue ayer».
+- unsure: it could be saying that they have it, but it is not clear, such as «mi hermana fue ayer».
 - none: anything else. Saying that it reached the agency or the courier, that they will pick it up later, asking whether it arrived, or only thanking, does not say that they have it.
 - When the same message also asks for products, still answer reception for what it says of the earlier package.`;
 

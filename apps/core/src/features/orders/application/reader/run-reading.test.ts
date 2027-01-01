@@ -61,7 +61,7 @@ describe("runReading", () => {
       ["received_with_problem", "received", null, ["intent:primary"]],
     ] as const) {
       const { deps, log } = fakes({ intent: heard(said), second });
-      const run = await runReading(deps, context, [], signal());
+      const run = await runReading(deps, { ...context, input: { ...context.input, awaitsDelivery: true } }, [], signal());
 
       expect(run.success && run.data.reception).toEqual({ said, confirmed });
       expect(log.calls).toEqual(calls);
