@@ -5,7 +5,8 @@ import type { PhotoState } from "@core/src/features/chats/domain/provider-messag
 export type MessageWay = "phone" | "provider";
 
 export type CopyContent =
-  | Readonly<{ type: "text"; text: string }>
+  /** `chosenOption`: the row of a list the buyer touched; only in an incoming text. */
+  | Readonly<{ type: "text"; text: string; chosenOption?: string }>
   | Readonly<{ type: "image"; caption: string | null; imageId: string | null; photoState: PhotoState; contentHash: string | null }>;
 
 /** A message of a chat as the comparison between ways sees it. */

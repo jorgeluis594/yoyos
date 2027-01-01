@@ -87,6 +87,7 @@ export async function storeMessageCopies(chatId: string, brought: readonly Incom
       id: row.id, companyId, chatId, externalId: row.externalId, whatsappMessageId: row.whatsappMessageId, direction: row.direction,
       source: row.direction === "incoming" ? "contact" as const : "seller" as const, type: row.content.type,
       text: row.content.type === "text" ? row.content.text : null, caption: row.content.type === "image" ? row.content.caption : null,
+      chosenOption: row.content.type === "text" ? row.content.chosenOption ?? null : null,
       sentAt: row.sentAt, ...columns(row),
     })) });
     for (const row of plan.changed) await prisma.chatMessage.updateMany({ where: { companyId, id: row.id }, data: columns(row) });
