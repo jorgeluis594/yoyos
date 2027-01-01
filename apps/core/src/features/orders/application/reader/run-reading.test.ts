@@ -12,6 +12,8 @@ import type { TaxonomyId } from "@core/src/features/products/domain/product-tags
 import { emptyTagVocabulary } from "@core/src/features/products/domain/product-tags";
 
 const productId = "00000000-0000-4000-8000-000000000021" as ProductId;
+import type { Reception } from "@core/src/features/orders/domain/reception";
+
 const text = "dame la polera gris en M";
 const current = (quote: string) => ({ source: "current" as const, text: quote });
 const intent = (id: string, kind: RequestIntent["kind"], quote = "la polera gris"): RequestIntent => ({ id: id as RequestRef, kind, quote: current(quote) });
@@ -23,14 +25,19 @@ const chosen = (id: string): ProductResolution => ({ request: id as RequestRef, 
 const product = { productId, name: "Polera gris", sellable: true, attributes: [], variants: [] } as unknown as ProductForReading;
 
 type Log = { calls: string[]; signals: AbortSignal[]; searches: number };
-function fakes(over: { intent?: IntentReading; confirms?: boolean; extraction?: ExtractedRequest[] } = {}) {
+function fakes(over: { intent?: IntentReading; confirms?: boolean; extraction?: ExtractedRequest[]; second?: Reception | "failure" } = {}) {
   const log: Log = { calls: [], signals: [], searches: 0 };
   const intents = over.intent ?? { kind: "requests", requests: [intent("R1", "change_quantity")], language: "es", addresses: [] };
   const stages: ReaderStages = {
     readIntent: async (_input, reading) => { log.calls.push(`intent:${reading}`); return ok({ value: intents, call: call("intent", reading) }); },
     extractRequests: async (_input, _intents, reading, signal) => { log.calls.push(`extraction:${reading}`); log.signals.push(signal); return ok({ value: over.extraction ?? [request("R1", "change_quantity")], call: call("extraction", reading) }); },
     chooseProducts: async (_mentions, _candidates, reading) => { log.calls.push(`resolution:${reading}`); return ok({ value: [chosen("R1")], call: call("resolution", reading) }); },
-    confirms: { intent: false, extraction: over.confirms ?? true, resolution: false },
+    confirmReception: async () => {
+      log.calls.push("reception:confirming");
+      return over.second === "failure" ? err({ code: "AI_PROVIDER_UNAVAILABLE" as const, stage: "reception" as const, call: null, message: "down" })
+        : ok({ value: over.second ?? "received", call: call("reception", "confirming") });
+    },
+    confirms: { intent: false, extraction: over.confirms ?? true, resolution: false, reception: false },
   };
   const deps: RunReadingDependencies = { stages, candidatesPerMention: 5, withAbort,
     findMentionCandidates: async (mentions) => { log.searches += 1; return ok({ mentions: mentions.map(() => ({ productIds: [productId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 5, timedOut: false }); },
@@ -44,6 +51,23 @@ const addIntent: IntentReading = { kind: "requests", requests: [intent("R1", "ad
 const tagged = (tags: readonly TaxonomyId[]): ExtractedRequest => ({ ...request("R1", "add"), tags });
 
 describe("runReading", () => {
+  const heard = (reception: Reception): IntentReading => ({ kind: "no_intent", reason: "other", language: "es", addresses: [], reception });
+
+  test("reads a reception twice only when the first reading says the buyer has the order", async () => {
+    for (const [said, second, confirmed, calls] of [
+      ["received", "received", true, ["intent:primary", "reception:confirming"]],
+      ["received", "unsure", false, ["intent:primary", "reception:confirming"]],
+      ["received", "failure", false, ["intent:primary", "reception:confirming"]],
+      ["received_with_problem", "received", null, ["intent:primary"]],
+    ] as const) {
+      const { deps, log } = fakes({ intent: heard(said), second });
+      const run = await runReading(deps, { ...context, input: { ...context.input, awaitsDelivery: true } }, [], signal());
+
+      expect(run.success && run.data.reception).toEqual({ said, confirmed });
+      expect(log.calls).toEqual(calls);
+    }
+  });
+
   test("skips extraction and resolution when the intent is no intent", async () => {
     const { deps, log } = fakes({ intent: { kind: "no_intent", reason: "greeting", language: "es", addresses: [] } });
     const run = await runReading(deps, context, [], signal());

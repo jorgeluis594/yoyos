@@ -184,6 +184,8 @@ import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 import { findDocumentClosedOrderIds, findOrderClosing, saveOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { addToldDoubt, findOrdersAwaitingDelivery, findReceptionCandidates, saveDeliveredMessage } from "@core/src/features/orders/infrastructure/buyer-orders-repository";
+import type { ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
 import { noteFulfillment, type NoteFulfillmentDependencies } from "@core/src/features/orders/application/note-fulfillment";
 import { findAutomaticIssueSince, lockAutomaticIssueSetting, saveAutomaticIssueSince } from "@core/src/features/orders/infrastructure/automatic-issue-setting-repository";
 import { deferDocumentRequest, findDocumentRequest, findInvoiceRequestedAt, insertDocumentRequest, isInStoreOrder, listCompaniesWithDueDocuments, listDueDocumentOrderIds, lockDocumentRequest, markDocumentRequestDue, settleDocumentRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
@@ -1499,8 +1501,15 @@ function legacyShadowReader(): ApplyChatMessageDependencies["shadowReader"] {
   return shadowReaderCache;
 }
 
+/** What a buyer's words about having their order need. Nobody delivers on a screen, so the seller is asked to send the document it issues. */
+export function receptionDependencies(): ReceptionDependencies {
+  return { findOrdersAwaitingDelivery, findReceptionCandidates, findProductIdsOfVariants, saveDeliveredMessage, addToldDoubt,
+    delivery: { ...fulfillmentDependenciesFor("deliver_order"), saveFulfillment: saveFulfillmentNoting(false) } };
+}
+
 const chatMessageDependencies: ApplyChatMessageDependencies = {
   ...orderDiscountDependencies,
+  reception: receptionDependencies(),
   replies: null,
   findOutcome,
   findSourceMessage: async (id) => {

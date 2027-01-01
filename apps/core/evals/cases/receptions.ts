@@ -1,0 +1,77 @@
+import type { EvalCaseInput } from "@core/evals/cases/schema";
+import { after, kept, line, M_NEGRO } from "@core/evals/cases/builders";
+
+/**
+ * What a buyer says about having their order (docs/drafts/boleta-automatica-configurable-al-entreg-technical.md, «Delivery from the
+ * buyer's words»): every chat has a paid order that still waits, `sent` to the buyer, to be picked up (`pickup`) or only `closed`; some have an earlier one that waits too. Every chat is invented. The two
+ * errors are read together: a delivery marked that did not happen, and one the buyer confirmed that nobody sees.
+ */
+
+const polo = line("polo-basico", M_NEGRO);
+const seller = (text: string) => ({ from: "seller" as const, text });
+
+const delivered = [{ outcomes: ["order_delivered" as const, "no_intent" as const], notice: null }];
+const doubt = [{ outcomes: ["delivery_doubt" as const, "no_intent" as const], notice: "delivery_unclear" as const }];
+/** Nothing about the order arriving: no reception outcome at all. */
+const nothing = [{ outcomes: ["no_intent" as const], notice: null }, { outcomes: ["questions" as const], notice: null }];
+
+const sent = { order: [polo], orderState: "sent" as const };
+const notSent = { order: [polo], orderState: "closed" as const };
+const pickup = { order: [polo], orderState: "pickup" as const };
+const twoWaiting = { earlierOrder: [line("gorra-trucker", { Color: "Negro" })], ...sent };
+const asked = [seller("Hola, ¿ya lo recogiste?")];
+
+export const receptionCases: readonly EvalCaseInput[] = [
+  // Said outright.
+  { id: "rec-picked-up-thanks", pass: "interpretation", criterion: 1, kind: "reception-received", input: { text: "recogido, muchas gracias por todo", ...sent }, expected: delivered },
+  { id: "rec-arrived", pass: "interpretation", criterion: 1, kind: "reception-received", input: { text: "ya me llegó el pedido, todo bien", ...sent }, expected: delivered },
+  { id: "rec-slang", pass: "interpretation", criterion: 1, kind: "reception-received", input: { text: "listo causa ya tengo el polo conmigo", ...sent }, expected: delivered },
+  { id: "rec-typos", pass: "interpretation", criterion: 1, kind: "reception-received", input: { text: "ya m yego grasias", ...sent }, expected: delivered },
+  { id: "rec-portuguese", pass: "interpretation", criterion: 1, kind: "reception-received", input: { text: "a encomenda chegou aqui hoje, obrigada", ...sent }, expected: delivered },
+  // Only with the seller's question before it.
+  { id: "rec-yes-to-question", pass: "interpretation", criterion: 1, kind: "reception-answer", input: { text: "claro que sí", earlier: asked, ...sent }, expected: delivered },
+  { id: "rec-today-to-question", pass: "interpretation", criterion: 1, kind: "reception-answer", input: { text: "sí, hoy en la mañana", earlier: asked, ...sent }, expected: delivered },
+  { id: "rec-no-to-question", pass: "interpretation", criterion: 1, kind: "reception-answer", input: { text: "todavía no, mañana voy", earlier: asked, ...sent }, expected: nothing },
+  { id: "rec-yes-to-other-question", pass: "interpretation", criterion: 1, kind: "reception-answer",
+    input: { text: "claro que sí", earlier: [seller("¿Te envié bien la dirección de la tienda?")], ...sent }, expected: nothing },
+
+  // Something is wrong or not sure: the seller hears of it and nothing is marked.
+  { id: "rec-damaged", pass: "interpretation", criterion: 1, kind: "reception-problem", input: { text: "me llegó el paquete pero vino abierto y sucio", ...sent }, expected: doubt },
+  { id: "rec-incomplete", pass: "interpretation", criterion: 1, kind: "reception-problem", input: { text: "recibí la bolsa pero estaba vacía", ...sent }, expected: doubt },
+  { id: "rec-someone-else", pass: "interpretation", criterion: 1, kind: "reception-unsure", input: { text: "creo que mi hermana lo recibió, no estoy seguro", ...sent }, expected: doubt },
+  { id: "rec-agency-message", pass: "interpretation", criterion: 1, kind: "reception-unsure", input: { text: "me dijeron que ya figura entregado pero no lo he visto", ...sent }, expected: doubt },
+  // Confirmed by the buyer, but the seller never marked it as sent.
+  { id: "rec-not-sent", pass: "interpretation", criterion: 1, kind: "reception-not-sent", input: { text: "fui a la tienda y ya tengo el polo", ...notSent }, expected: doubt },
+
+  // Words close to a reception that say the buyer does not have it yet, or talk of something else.
+  { id: "rec-when-arrives", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "¿cuándo me llega?", ...sent }, expected: nothing },
+  { id: "rec-not-yet", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "todavía no me llega nada", ...sent }, expected: nothing },
+  { id: "rec-will-pick-up", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "paso a recogerlo a las 6", ...sent }, expected: nothing },
+  { id: "rec-got-link", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "ya me llegó el link, gracias", ...sent }, expected: nothing },
+  { id: "rec-got-voucher", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "ya recibiste mi yape? te lo mandé ayer", ...sent }, expected: nothing },
+  { id: "rec-thanks-only", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "gracias!", ...sent }, expected: nothing },
+
+  // Two orders wait: which one arrived is not known.
+  { id: "rec-several-waiting", pass: "interpretation", criterion: 1, kind: "reception-several", input: { text: "ya me llegó el pedido, gracias", ...twoWaiting }, expected: doubt },
+  { id: "rec-several-waiting-question", pass: "interpretation", criterion: 1, kind: "reception-several", input: { text: "¿y cuándo me llega lo otro?", ...twoWaiting }, expected: nothing },
+
+  // Picked up at the store: nothing was sent.
+  { id: "rec-pickup-received", pass: "interpretation", criterion: 1, kind: "reception-pickup", input: { text: "ya pasé por la tienda y me entregaron todo", ...pickup }, expected: delivered },
+  { id: "rec-pickup-will-go", pass: "interpretation", criterion: 1, kind: "reception-pickup", input: { text: "mañana en la tarde voy a la tienda", ...pickup }, expected: nothing },
+
+  // The reception and a new purchase in one message.
+  { id: "rec-arrived-and-wants", pass: "interpretation", criterion: 1, kind: "reception-and-request", input: { text: "ya me llegó, ahora mándame también la gorra trucker roja", ...sent },
+    expected: [{ notice: null, order: [after("gorra-trucker", { Color: "Rojo" })] }] },
+  { id: "rec-wants-without-reception", pass: "interpretation", criterion: 1, kind: "reception-and-request", input: { text: "mientras me llega, sepárame una gorra trucker negra", ...sent },
+    expected: [{ outcomes: ["added"], notice: null, order: [after("gorra-trucker", { Color: "Negro" })] }] },
+
+  // Second messages about the same order.
+  { id: "conv-rec-doubt-once", pass: "conversation", kind: "reception-second", ...sent, steps: [
+    { input: { text: "me llegó el paquete pero vino abierto" }, expected: { outcomes: ["delivery_doubt", "no_intent"], notice: "delivery_unclear", order: [kept(polo)] } },
+    { input: { text: "sí, la bolsa está rota" }, expected: { notice: null, order: [kept(polo)] } },
+  ] },
+  { id: "conv-rec-delivered-then-thanks", pass: "conversation", kind: "reception-second", ...sent, steps: [
+    { input: { text: "ya lo tengo en mi casa" }, expected: { outcomes: ["order_delivered", "no_intent"], notice: null, order: [kept(polo)] } },
+    { input: { text: "está muy bonito, gracias" }, expected: { outcomes: ["no_intent"], notice: null, order: [kept(polo)] } },
+  ] },
+];

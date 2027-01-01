@@ -21,7 +21,7 @@ export const outcomeKinds = ["added", "removed", "quantity_lowered", "quantity_c
   "order_closed", "no_intent", "not_sales", "variant_only", "unnamed_add", "image_with_request", "no_open_order", "not_identified", "not_clear",
   "variant_missing", "variant_not_available", "asked_variant_not_found", "quantity_above_limit", "unclear_item", "new_order_after_closed", "failed",
   "pending_created", "pending_updated", "pending_completed", "pending_split", "pending_ended", "reader_doubt", "request_not_allowed", "invalid_action",
-  "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "caption_not_applied", "payment_requested", "changed_after_link", "questions"] as const;
+  "product_not_available", "variant_for_several_pendings", "ready_with_pendings", "caption_not_applied", "payment_requested", "changed_after_link", "questions", "order_delivered", "delivery_doubt"] as const;
 export type OutcomeKind = (typeof outcomeKinds)[number];
 /**
  * Compile-time check: every outcome kind of the domain can be expected. Kinds named «ambiguous_…» are the one the domain union still
@@ -71,13 +71,13 @@ export const pendingSeed = z.union([
 export type PendingSeed = z.output<typeof pendingSeed>;
 const pendingSeeds = z.array(pendingSeed).max(maxChatPendings).default([]);
 
-/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings and whether the order is already closed (paid in full, as `confirm_payment`). */
-const orderState = z.literal("closed");
+/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings whether the order is already closed (paid in full, as `confirm_payment`), besides, sent to the buyer (`sent`) or to be picked up at the store (`pickup`), and an earlier order, paid and sent, that still waits for its delivery. */
+const orderState = z.enum(["closed", "sent", "pickup"]);
 /** A message the chat already had, from either side: only context for the reader, never applied. */
 const earlierMessage = z.strictObject({ from: z.enum(["buyer", "seller"]), text: z.string().min(1) });
 export type EarlierMessage = z.output<typeof earlierMessage>;
-const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional() };
-const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: "closed" }>) => start.orderState === undefined || start.order.length > 0;
+const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional(), earlierOrder: z.array(orderLine).min(1).optional() };
+const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: z.output<typeof orderState> }>) => start.orderState === undefined || start.order.length > 0;
 const mentionedPrice = z.strictObject({ amount: z.number().positive(), units: z.number().int().min(1) });
 export const finalLine = orderLine.extend({ mentionedPrice: mentionedPrice.nullable().default(null) });
 export type FinalLine = z.output<typeof finalLine>;
@@ -214,7 +214,7 @@ export type ImageCase = Extract<EvalCase, { pass: "image" }>;
 export type ConversationCase = Extract<EvalCase, { pass: "conversation" }>;
 
 /** The starting state of a message case or conversation; image cases have none. */
-function startOf(testCase: EvalCase): Readonly<{ order: readonly OrderLine[]; pendings: readonly PendingSeed[] }> {
+function startOf(testCase: EvalCase): Readonly<{ order: readonly OrderLine[]; earlierOrder?: readonly OrderLine[]; pendings: readonly PendingSeed[] }> {
   if (testCase.pass === "image") return { order: [], pendings: [] };
   return testCase.pass === "conversation" ? testCase : testCase.input;
 }
@@ -227,7 +227,7 @@ export function productsOf(testCase: EvalCase): readonly string[] {
   const shown = (photo: MessageInput["photo"]) => photo && "shows" in photo && photo.shows !== "not_product" && photo.shows !== "not_found" ? [photo.shows] : [];
   const start = startOf(testCase);
   const stated = (expectation: Readonly<{ stages?: StageExpectation }>) => expectation.stages?.product ? [expectation.stages.product] : [];
-  const seeded = [...lines(start.order), ...start.pendings.flatMap(pendingProducts)];
+  const seeded = [...lines(start.earlierOrder), ...lines(start.order), ...start.pendings.flatMap(pendingProducts)];
   if (testCase.pass === "image") return testCase.expected.flatMap((expectation) => expectation.kind === "found" ? [expectation.product] : []);
   if (testCase.pass === "conversation") {
     return [...seeded, ...testCase.steps.flatMap((step) => isEventStep(step) ? (step.event === "deactivate_product" ? [step.product] : [])
@@ -242,8 +242,8 @@ export function productsOf(testCase: EvalCase): readonly string[] {
  * each `known` pair exists on every one of them (production keeps only what all candidates offer).
  */
 function assertKnownStart(loaded: EvalCatalog, testCase: EvalCase): void {
-  const { order, pendings } = startOf(testCase);
-  for (const { product, variant } of order) {
+  const { order, earlierOrder, pendings } = startOf(testCase);
+  for (const { product, variant } of [...(earlierOrder ?? []), ...order]) {
     if (!variantOfCatalog(loaded, product, variant)) throw new Error(`Seeded order line of ${product} matches no catalog variant`);
   }
   for (const pending of pendings) {

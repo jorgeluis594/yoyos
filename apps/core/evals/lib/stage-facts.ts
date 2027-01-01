@@ -15,11 +15,11 @@ import type { StageFacts } from "@core/evals/lib/case-record";
  */
 const urgentNotices: ReadonlySet<string> = new Set(["not_identified", "not_clear", "variant_missing", "variant_not_available", "quantity_above_limit", "unclear_item", "unnamed_add",
   "variant_only", "image_with_request", "no_open_order", "failed", "order_closed", "several_problems", "not_applied", "caption_not_applied", "product_not_available",
-  "variant_for_several_pendings", "payment_request"]);
+  "variant_for_several_pendings", "payment_request", "delivery_unclear", "delivery_short_stock"]);
 /** Outcomes that are problems for the seller: a case that states one of them with no notice still expects an interruption, never a silent change. */
 const urgentOutcomes: ReadonlySet<string> = new Set(["unnamed_add", "variant_only", "image_with_request", "no_open_order", "not_identified", "not_clear", "variant_missing",
   "variant_not_available", "quantity_above_limit", "unclear_item", "failed", "order_closed", "product_not_available", "variant_for_several_pendings", "payment_requested",
-  "invalid_action", "reader_doubt", "request_not_allowed"]);
+  "invalid_action", "reader_doubt", "request_not_allowed", "delivery_doubt"]);
 /** The problems a pending carries as its own «Por resolver» point (the question the seller asks to finish it). A case that states no notice reads them beside a pending as the pending. */
 const pendingPoints: ReadonlySet<string> = new Set(["variant_missing", "variant_not_available", "not_clear"]);
 const pendingOutcomes: ReadonlySet<string> = new Set(["pending_created", "pending_updated", "pending_split"]);

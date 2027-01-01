@@ -10,6 +10,7 @@ const registry = {
   intent: { "intent-v1": testVersion("intent", "intent-v1"), "intent-v2": testVersion("intent", "intent-v2"), "intent-v3": testVersion("intent", "intent-v3") },
   extraction: { "extraction-v1": testVersion("extraction", "extraction-v1"), "extraction-v2": testVersion("extraction", "extraction-v2"), "extraction-v3": testVersion("extraction", "extraction-v3") },
   resolution: { "resolution-v1": testVersion("resolution", "resolution-v1"), "resolution-v2": testVersion("resolution", "resolution-v2"), "resolution-v3": testVersion("resolution", "resolution-v3") },
+  reception: { "reception-v1": testVersion("reception", "reception-v1") },
 } as unknown as PromptRegistry;
 const signal = new AbortController().signal;
 const spyClient = (): StructuredModel & { calls: string[] } => {
@@ -37,7 +38,7 @@ describe("createReaderStages", () => {
     const openai = spyClient();
     const stages = createReaderStages({ READER_EXTRACTION_CONFIRM_MODEL: "gpt-6-luna" }, registry, { openai, fake: null })!;
 
-    expect(stages.confirms).toEqual({ intent: false, extraction: true, resolution: false });
+    expect(stages.confirms).toEqual({ intent: false, extraction: true, resolution: false, reception: false });
     expect(await stages.readIntent(input, "confirming", signal)).toMatchObject({ success: true, data: { call: { reading: "primary" } } });
     expect(await stages.extractRequests(input, [], "confirming", signal)).toMatchObject({ success: true, data: { call: { reading: "confirming" } } });
   });

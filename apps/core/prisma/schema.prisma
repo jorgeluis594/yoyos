@@ -1090,6 +1090,10 @@ model Order {
   billing               Json?
   /// When the chat asked for a factura; the automatic issue then never gives a boleta in its place.
   invoiceRequestedAt    DateTime?         @db.Timestamptz(3)
+  /// The buyer's message that marked the order delivered; no foreign key, it only says who marked it.
+  deliveredMessageId    String?           @db.Uuid
+  /// What the seller was already told the chat left in doubt about the order; each is told once.
+  toldDoubts            String[]          @default([])
   saleDocuments         SaleDocument[]
 
   unrecognizedPendings UnrecognizedPending[]
