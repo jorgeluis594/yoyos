@@ -1,4 +1,5 @@
 import { err } from "@shared/functional";
+import { defineEventHandler } from "@core/src/composition/define-event-handler";
 import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
@@ -24,35 +25,15 @@ import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/
 import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
-import { sendTaxSubmissionPolicy, sendTaxSubmissionQueueId } from "@core/src/features/invoicing/application/events";
-import { createSendTaxSubmissionHandler } from "@core/src/features/invoicing/tax-submission-composition";
-import { parseTaxSubmissionQueued } from "@core/src/features/invoicing/infrastructure/event-payloads";
+import { createInvoicingEventHandlers } from "@core/src/composition/invoicing-event-handlers";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type {
-  AnyEventSubscription, EventBusError, EventHandler, EventName, EventPayload, EventSubscriber,
-  EventSubscription, HandlerPolicy, RetryPolicy, Unsubscribe,
+  AnyEventSubscription, EventBusError, EventName, EventSubscriber, EventSubscription, Unsubscribe,
 } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
-
-const defaultPolicy: RetryPolicy = {
-  retries: 4, retryDelaySeconds: 5, exponentialBackoff: true, concurrency: 1,
-};
-
-export function defineEventHandler<Events extends object, Name extends EventName<Events>>(
-  name: Name,
-  handler: EventHandler<Events, Name>,
-  options: {
-    id: string;
-    parsePayload: (input: unknown) => ReturnType<EventSubscription<Events, Name>["parsePayload"]>;
-    policy?: Partial<HandlerPolicy<EventPayload<Events, Name>>>;
-  },
-): EventSubscription<Events, Name> {
-  return { id: options.id, name, handler, parsePayload: options.parsePayload,
-    policy: { ...defaultPolicy, ...options.policy } };
-}
 
 /** The restoration also serves the waiting orders it covers, inside its own transaction; its limits keep that bounded (initial values, adjustable). */
 const restorationTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 } as const;
@@ -63,6 +44,8 @@ async function restoreCancelledLines(warehouseId: Parameters<typeof restoreStock
   if (restored.success && restored.data === lines.length) return ok(null);
   return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
 }
+
+export { defineEventHandler };
 
 /** Feature exports are added here when their first event is introduced. */
 export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancelled">("order_cancelled",
@@ -115,11 +98,7 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
-// The cron (check-tax-submissions) is the retrier: the queued row stays due, so this job never retries.
-let sendTaxSubmissionHandler: ReturnType<typeof createSendTaxSubmissionHandler> | undefined;
-export const sendTaxSubmission = defineEventHandler<AppEvents, "tax_submission_queued">("tax_submission_queued",
-  (payload, metadata, context) => (sendTaxSubmissionHandler ??= createSendTaxSubmissionHandler(orders))(payload, metadata, context),
-  { id: sendTaxSubmissionQueueId, parsePayload: parseTaxSubmissionQueued, policy: sendTaxSubmissionPolicy });
+export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders);
 /**
  * What `automatic-replies` is given of `orders` and of the event bus, composed here so neither feature imports the other's composition.
  * The capabilities are read on each use, as the handlers above, because of the cycle of `orders` with this module.
@@ -145,7 +124,7 @@ export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due
       const given = await configuredChatReplies().giveUp(payload, "RETRIES_EXHAUSTED");
       return given.success ? ok(undefined) : err({ code: given.error.code, message: given.error.message, retryable: true });
     } } } });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainPlaces, advanceChatReplies];
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, ...invoicingEventHandlers, createMainPlaces, advanceChatReplies];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

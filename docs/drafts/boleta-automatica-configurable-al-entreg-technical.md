@@ -424,7 +424,7 @@ Existing components of `components/ui/`; texts in `es` and `pt-BR`. No SQLite mi
 - **orders:** `domain/{document-request,reception,shipment-voucher}.ts`; `application/{note-fulfillment,read-shipment-voucher}.ts`; `infrastructure/{document-request-repository,automatic-issue-setting-repository,buyer-orders-repository}.ts`; `infrastructure/reader/stages/intent/{reception.v1,invoice-request.v1}.ts`, `infrastructure/reader/stages/reception/`; `infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`; `presentation/team-notice-texts.ts`; `tax-document-recipient-composition.ts`, the phone of an order for 5.6, apart from `composition.ts` as `reply-facts-composition.ts` is.
 - **invoicing:** `domain/{automatic-document,billing-buyer,document-share}.ts`; `application/{issue-due-document,change-automatic-issue,note-verdict,read-order-tax-document,open-shared-document}.ts`; `infrastructure/document-share-repository.ts`; `presentation/{automatic-issue-card,order-document-line}.tsx`, `presentation/order-tax-document-routes.ts`; T8: `application/send-issued-document.ts`.
 - **notifications:** `application/{send-team-notice,open-team-notice}.ts`.
-- **app of core:** `app/routes/shared-document.ts`; `src/composition/{define-event-handler,invoicing-event-handlers}.ts`, moved out of `event-handlers.ts` by T0 so that T1 and T2 do not edit the same file. `invoicing-event-handlers.ts` exports the list `invoicingEventHandlers`, which `eventHandlers` includes: T1 and T8 add their handler to that list. `event-handlers.ts` keeps exporting `defineEventHandler` and `sendTaxSubmission`, which its tests and `tests/e2e/matching-worker.ts` import.
+- **app of core:** `app/routes/shared-document.ts`; `src/composition/{define-event-handler,invoicing-event-handlers}.ts`, moved out of `event-handlers.ts` by T0 so that T1 and T2 do not edit the same file. `invoicing-event-handlers.ts` exports a factory that receives `orders` and creates the list `invoicingEventHandlers`, which `eventHandlers` includes: T1 and T8 add their handler inside it. `event-handlers.ts` keeps exporting `defineEventHandler` and `sendTaxSubmission`, which its tests and `tests/e2e/matching-worker.ts` import.
 
 ### What is shared with Modo ahorro
 
@@ -602,7 +602,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 
 ### T0. Store of team notices
 
-**Scope:** the migration `20261231182142_add_team_notice`; the pieces of M0 of section 12; the three new kinds and their data; `companyTables`; the event `team_notice_due` with its parser. In a commit of its own, `defineEventHandler` and the handler of invoicing move to their files, with the list `invoicingEventHandlers` included in `eventHandlers` and today's exports kept (section 12), without a change of behavior.
+**Scope:** the migration `20261231182142_add_team_notice`; the pieces of M0 of section 12; the three new kinds and their data; `companyTables`; the event `team_notice_due` with its parser. In a commit of its own, `defineEventHandler` and the handler of invoicing move to their files, with the list `invoicingEventHandlers`, created by a factory that receives `orders` (T1 and T8 add their handler inside it), included in `eventHandlers` and today's exports kept (section 12), without a change of behavior.
 **Out of scope:** sending (T2); deciding (T1, T3).
 **Acceptance criteria:**
 1. The same `dedupeKey` twice leaves one row and answers null the second time.
