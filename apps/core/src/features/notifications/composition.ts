@@ -106,7 +106,7 @@ async function describeTeamNotice(orders: TeamNoticeOrders, notice: StoredTeamNo
   if (!text) return err(notSupported);
   const data = teamNoticeDataSchema.safeParse({ v: 1, companyId: getCompanyId(), teamNoticeId: notice.id });
   if (!data.success) return err({ code: "INVALID_NOTICE_DATA", message: "Invalid team notice data", retryable: false });
-  return ok({ ...text, data: data.data, groupKey: orderId });
+  return ok({ ...text, data: data.data, groupKey: notice.id });
 }
 
 /** Handler of `team_notice_due`: sends the notice to the phones of the people who issue documents. */
