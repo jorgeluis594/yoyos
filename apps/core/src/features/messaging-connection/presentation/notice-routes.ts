@@ -1,5 +1,6 @@
 import express, { Router, type Request, type Response } from "express";
-import { cutMessagingConnection, messagingNotices } from "@core/src/features/messaging-connection/composition";
+import { cutMessagingConnection } from "@core/src/features/messaging-connection/composition";
+import { messagingNotices, receiveNotice as storeMessages } from "@core/src/features/messaging-connection/notice-composition";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 const path = "/messaging-channel/notices";
@@ -23,9 +24,14 @@ async function receiveNotice(request: Request, response: Response) {
     return void response.sendStatus(403);
   }
   const notices = messagingNotices.read(body);
-  if (notices.invalid > 0) log.error({ event: "messaging_notice_invalid", invalidCount: notices.invalid }, "messaging_notice_invalid");
+  if (notices.invalid > 0) {
+    const field = notices.invalidFields.join(",") || undefined;
+    log.error({ event: "messaging_notice_invalid", invalidCount: notices.invalid, field }, "messaging_notice_invalid");
+  }
   let failed = false;
   for (const cut of notices.cuts) failed = !(await cutMessagingConnection(cut)).success || failed;
+  // The cuts first: what was sent before one still enters.
+  failed = !(await storeMessages(notices.delivery)).success || failed;
   response.sendStatus(failed ? 503 : 200);
 }
 

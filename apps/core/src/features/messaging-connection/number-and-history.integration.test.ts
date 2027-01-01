@@ -105,6 +105,8 @@ const syncs = () => fake.requests.filter((request) => request.path.endsWith(`/${
 const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
 const runJob = (at = later(0)) => composition.requestDueMessageHistory(new AbortController().signal, () => at);
 const isSync = (request: FakeMetaRequest) => request.path.endsWith("/smb_app_data");
+/** The job covers every business of the shared database: only the entries of this one are counted. */
+const ownEntries = (of: Company, containing: string) => logged.filter((entry) => [of.companyId, containing].every((part) => JSON.stringify(entry).includes(part)));
 
 test("after connecting, contacts and history are asked once each without anyone asking", async () => {
   const demo = await company();
@@ -132,7 +134,7 @@ test("a refused history request is asked again, and stops after 24 hours with on
   logged.length = 0;
   await runJob(later(25 * 60));
   await runJob(later(26 * 60));
-  expect(logged.filter((entry) => JSON.stringify(entry).includes("REQUEST_EXPIRED"))).toHaveLength(1);
+  expect(ownEntries(demo, "REQUEST_EXPIRED")).toHaveLength(1);
   expect(await row(demo)).toMatchObject({ status: "connected", historyRequestDueAt: null, historyRequestedAt: null });
 });
 
@@ -145,7 +147,7 @@ test("a history request Meta says was already made counts as done", async () => 
   await runJob(later(30));
   expect(syncs()).toEqual(["smb_app_state_sync", "history"]);
   expect(await row(demo)).toMatchObject({ historyRequestDueAt: null, contactsRequestedAt: expect.any(Date), historyRequestedAt: expect.any(Date) });
-  expect(logged.filter((entry) => JSON.stringify(entry).includes("message_history_request_failed"))).toEqual([]);
+  expect(ownEntries(demo, "message_history_request_failed")).toEqual([]);
 });
 
 test("saving a connection leaves the mark of a later attempt", async () => {
@@ -273,7 +275,8 @@ test("a photo is brought with the business's access, which no log has, also when
   const demo = await company();
   await connect(demo);
   fake.script.media.media1 = { bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" };
-  const fetchPhoto = () => withTenantIsolation(demo.companyId, () => composition.fetchPhoto("media1", new AbortController().signal));
+  const photos = await import("@core/src/features/messaging-connection/photo-composition");
+  const fetchPhoto = () => withTenantIsolation(demo.companyId, () => photos.fetchPhoto("media1", new AbortController().signal));
   expect(await fetchPhoto()).toEqual(ok({ bytes: new Uint8Array([1, 2, 3]), filename: "photo", declaredContentType: "image/jpeg" }));
   fake.script.override = (request) => request.path.startsWith("/media-download/") ? { kind: "status", status: 500 } : null;
   const failed = await fetchPhoto();

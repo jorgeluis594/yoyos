@@ -1,6 +1,11 @@
 import { err } from "@shared/functional";
 import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
-import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
+import { parseHeldMessagesDue, parseMessageCreated, parseMessagePhotoDue } from "@core/src/features/chats/infrastructure/event-payloads";
+// Never through chats/index: it reaches the event bus, which imports this file.
+import { createMessagePhotoHandlers, createReleaseHeldMessagesHandler } from "@core/src/features/chats/chat-events";
+import { bringMessagePhotoPolicy, bringMessagePhotoQueueId, messagePhotoDeadLetterId, messagePhotoDeadLetterPolicy, releaseHeldMessagesPolicy,
+  releaseHeldMessagesQueueId } from "@core/src/features/chats/application/message-photo-policy";
+import { fetchPhoto } from "@core/src/features/messaging-connection/photo-composition";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
   findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
@@ -33,7 +38,7 @@ import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type {
   AnyEventSubscription, EventBusError, EventHandler, EventName, EventPayload, EventSubscriber,
-  EventSubscription, HandlerPolicy, RetryPolicy, Unsubscribe,
+  EventPublisher, EventSubscription, HandlerPolicy, RetryPolicy, Unsubscribe,
 } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 
@@ -146,6 +151,18 @@ export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due
       return given.success ? ok(undefined) : err({ code: given.error.code, message: given.error.message, retryable: true });
     } } } });
 export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainPlaces, advanceChatReplies];
+
+/** Every handler, with the ones of chats that publish again: they are given the publisher because this file cannot import the event bus. */
+export function eventHandlersWith(publisher: EventPublisher<AppEvents>): AnyEventSubscription<AppEvents>[] {
+  const photos = createMessagePhotoHandlers(fetchPhoto, publisher);
+  return [
+    ...eventHandlers,
+    defineEventHandler<AppEvents, "message_photo_due">("message_photo_due", photos.handler, { id: bringMessagePhotoQueueId, parsePayload: parseMessagePhotoDue,
+      policy: { ...bringMessagePhotoPolicy, deadLetter: { id: messagePhotoDeadLetterId, handler: photos.deadLetterHandler, policy: messagePhotoDeadLetterPolicy } } }),
+    defineEventHandler<AppEvents, "held_messages_due">("held_messages_due", createReleaseHeldMessagesHandler(publisher),
+      { id: releaseHeldMessagesQueueId, parsePayload: parseHeldMessagesDue, policy: releaseHeldMessagesPolicy }),
+  ];
+}
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

@@ -1,7 +1,7 @@
 export { storeOnce } from "@core/src/features/chats/store-mobile-message";
 export { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
 export type { ExternalUserId, PhotoState, ProviderMessage, ProviderPerson } from "@core/src/features/chats/domain/provider-message";
-export { parseExternalUserId } from "@core/src/features/chats/domain/provider-message";
+export { isStorableText, parseExternalUserId } from "@core/src/features/chats/domain/provider-message";
 export type { FetchPhoto, FetchPhotoError } from "@core/src/features/chats/application/fetch-photo";
 export type { RegisterProviderMessages, RegisterProviderMessagesError, RegisterProviderMessagesInput } from "@core/src/features/chats/application/register-provider-messages";
 export { registerProviderMessages } from "@core/src/features/chats/register-provider-messages";

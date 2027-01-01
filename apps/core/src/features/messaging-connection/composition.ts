@@ -17,7 +17,6 @@ import { requestMessageHistory } from "@core/src/features/messaging-connection/a
 import { reportLinkedNumber, type ReportLinkedNumberInput } from "@core/src/features/messaging-connection/application/report-linked-number";
 import { readNumberConnection } from "@core/src/features/messaging-connection/application/read-number-connection";
 import { holdsPhoneMessage } from "@core/src/features/messaging-connection/application/holds-phone-message";
-import { fetchProviderPhoto } from "@core/src/features/messaging-connection/application/fetch-provider-photo";
 import type { MarkSyncAnswered } from "@core/src/features/messaging-connection/application/mark-sync-answered";
 import { saveLinkedStoreNumber } from "@core/src/features/contacts";
 import * as repository from "@core/src/features/messaging-connection/infrastructure/messaging-connection-repository";
@@ -25,7 +24,6 @@ import { messagingConnectionEnv } from "@core/src/features/messaging-connection/
 import { openAccess, sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
 import { readMetaEnv } from "@core/src/features/messaging-connection/infrastructure/meta/meta-env";
 import { configuredMessagingProvider, createMetaAccessOperations } from "@core/src/features/messaging-connection/infrastructure/meta/meta-messaging-provider";
-import { addressChallengeOf, noticesOf, signatureRefusalOf } from "@core/src/features/messaging-connection/infrastructure/meta/notices";
 
 // Read once at startup.
 const metaEnv = readMetaEnv(process.env);
@@ -76,13 +74,6 @@ export const messagingConnection = {
   },
 };
 
-/** The provider's notices: proves who sent one and reads its cuts. */
-export const messagingNotices = {
-  addressChallenge: (query: Readonly<Record<string, unknown>>) => addressChallengeOf(query, metaEnv.noticeVerifyToken),
-  signatureRefusal: (body: Buffer, signature: string | undefined) => signatureRefusalOf(body, signature, metaEnv.appSecret),
-  read: (body: Buffer) => noticesOf(body, metaEnv.appId),
-};
-
 /** Applies a proven cut to every company connected with the account, each under its own isolation. */
 export const cutMessagingConnection = (cut: ConnectionCut) => cutConnection(cut, {
   findHolders: repository.findHolders,
@@ -108,13 +99,6 @@ export const messagingNumber = {
 
 /** In the company's context. */
 export const markSyncAnswered: MarkSyncAnswered = (connectionId, kind) => repository.markSyncAnswered(connectionId, kind);
-
-/** In the company's context. */
-export const fetchPhoto = fetchProviderPhoto({
-  fetchPhoto: accessOperations.fetchPhoto,
-  findConnectedAccess: repository.findConnectedAccess,
-  openAccess: (sealed) => openAccess(sealed, tokenKey),
-});
 
 /** The minute job that asks for contacts and history. */
 export const requestDueMessageHistory = (signal: AbortSignal, clock: () => Date = () => new Date()) => requestMessageHistory(signal, {
