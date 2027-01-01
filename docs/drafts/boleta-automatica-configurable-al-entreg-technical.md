@@ -623,7 +623,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 1. Setting off, Pedido #1042 paid and delivered: no request, document or notice.
 2. Setting on, S/ 43.00 with DNI, delivered from the app: one boleta with that DNI, a share, and the request `attended`.
 3. Without billing: S/ 700.00 goes to «Clientes Varios»; S/ 700.10 ends `buyer_document_missing` with one notice; with DNI it goes out.
-4. S/ 20.00 of S/ 43.00 paid and delivered on a screen: `waiting`, `attended`. S/ 23.00 confirmed by the automatic match: one boleta, no longer `attended`. Confirmed with «Es este pago»: `attended`.
+4. S/ 20.00 of S/ 43.00 paid and delivered on a screen: `waiting`, `attended`. The seller records the remaining S/ 23.00 by hand: one boleta, `attended`. The automatic match only confirms a payment equal to the total on an order with no confirmed payment: on such a delivered order, one boleta, no longer `attended`; confirmed there with «Es este pago»: `attended`.
 5. RUC and razón social: factura. `invoiceRequestedAt` without RUC: `business_data_missing`, and no boleta.
 6. Delivered yesterday with the setting off, paid today with it on: nothing.
 7. Payment and delivery at once, the event repeated, and a manual issue at once: one document and one number.

@@ -101,6 +101,13 @@ test("a charge records order, payments, stock and shift together", async () => {
   expect((await read(store, randomUUID())).status).toBe(404);
 });
 
+test("an in-store sale with «Sin comprobante» leaves no document request, document or notice", async () => {
+  const store = await createStore();
+  await withTenantIsolation(store.companyId, () => orders.automaticIssue.saveSince(new Date()));
+  expect((await send(store, saleOf(store))).status).toBe(201);
+  expect(await withTenantIsolation(store.companyId, async () => [await prisma.orderDocumentRequest.count(), await prisma.saleDocument.count(), await prisma.teamNotice.count()])).toEqual([0, 0, 0]);
+});
+
 test("the change is not recorded", async () => {
   const store = await createStore();
   // The request has no field for the amount received: an extra one is refused, and the payment is the amount charged.

@@ -171,7 +171,7 @@ async function afterFailure(input: IssueDueDocumentInput, stage: string, errorCo
       const deferred = await deps.deferDocumentRequest(orderId, { firstFailedAt, dueAt: new Date(now.getTime() + deps.limits.retrySeconds * 1000) });
       return deferred.success ? ok({ output: { outcome: "will_retry" }, firstFailedAt }) : deferred;
     }
-    // An order that cannot even be read still ends with its notice.
+    // An order whose stored data cannot be read still ends with its notice. After a database error nothing is recorded here: the minute job tries again.
     const kind = found.success && found.data ? requestedKind(found.data) : "consumer";
     const gaveUp = await notIssued(orderId, kind, "failed", deps);
     return gaveUp.success ? ok({ ...gaveUp.data, firstFailedAt }) : gaveUp;

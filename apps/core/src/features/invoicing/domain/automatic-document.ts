@@ -18,7 +18,7 @@ export const requestedKind = ({ billing, invoiceRequested }: Pick<AutomaticDocum
 
 const none = (code: NoAutomaticDocument["code"]) => err<NoAutomaticDocument>({ code, message: "No document goes out by itself" });
 
-/** Which document goes out without anyone choosing, or why none does. A factura asked for never becomes a boleta. */
+/** Which document goes out without anyone choosing, or why none does. A business document asked for never becomes a consumer one. */
 export function documentFor(facts: AutomaticDocumentFacts, rules: Pick<InvoicingCountryRules, "parseTaxBuyer" | "buyerRequiredAbove">): Result<AutomaticDocument, NoAutomaticDocument> {
   const { billing, total } = facts;
   if (requestedKind(facts) === "business") {

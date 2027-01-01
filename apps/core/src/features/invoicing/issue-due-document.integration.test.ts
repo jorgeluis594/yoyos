@@ -16,6 +16,7 @@ import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, type Compa
 
 /** Automatic issue of the boleta or factura of a delivered and paid order, from the delivery to the document, without the provider. */
 const { action: saleDocumentAction } = await import("@core/app/routes/order-sale-documents");
+const { action: salesNoteAction } = await import("@core/app/routes/order-sales-note");
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Automatic issue tests require administrative test credentials");
@@ -311,6 +312,19 @@ test("an issued manual document gets neither notice nor share", async () => {
   expect(await requestOf(orderId)).toMatchObject({ state: "skipped" });
   expect(await noticesOf(company)).toEqual([]);
   expect(await sharesOf(company)).toEqual([]);
+});
+
+test("an order with a nota de venta still gets its boleta", async () => {
+  const company = await enabled();
+  const orderId = await newOrder(company, { total: 43 });
+  const note = async (body: unknown) => await asSeller(company, () => salesNoteAction({ context: contextOf(company), params: { orderId },
+    request: new Request(`http://localhost/orders/${orderId}/sales-note`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) } as unknown as ActionFunctionArgs)) as Response;
+  const { digest } = await (await note({ intent: "preview" })).json() as { digest: string };
+  expect((await note({ intent: "issue", documentId: randomUUID(), customerName: "", expectedDigest: digest })).status).toBe(200);
+  await deliver(company, orderId);
+  await pump();
+  expect(await requestOf(orderId)).toMatchObject({ state: "issued" });
+  expect((await documentsOf(orderId)).map((document) => document.kind).sort()).toEqual(["consumer", "sales_note"]);
 });
 
 test("with company A's context, requests and shares of B are not visible, and B's share still names its document", async () => {

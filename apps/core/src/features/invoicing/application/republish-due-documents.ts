@@ -17,7 +17,7 @@ export type RepublishDueDocumentsDependencies = Readonly<{
   log: InvoicingLog;
 }>;
 
-/** The minute job: a lost event, a dead process and a retry all reach the issue here. A company that fails does not stop the others. */
+/** The minute job: a lost event, a dead process and a retry all reach the issue here. A company that answers with a failure does not stop the others; an exception ends the run. */
 export async function republishDueDocuments(signal: AbortSignal, deps: RepublishDueDocumentsDependencies): Promise<Result<null, Failure>> {
   const started = deps.clock().getTime();
   const listed = await deps.listCompaniesWithDueDocuments(deps.clock());
