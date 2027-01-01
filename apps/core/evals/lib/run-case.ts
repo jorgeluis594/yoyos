@@ -29,7 +29,7 @@ export function messageActualOf(applied: AppliedMessage): Readonly<MessageActual
   const order = applied.order ?? [];
   if (!applied.result.success) return { outcomes: ["failed"], notice: "failed", noticeProducts: [], order, error: applied.result.error.code };
   const outcome = applied.result.data;
-  if (outcome.kind === "skipped") return { outcomes: [], notice: null, noticeProducts: [], order, error: null };
+  if (outcome.kind === "skipped" || outcome.kind === "seller_message") return { outcomes: [], notice: null, noticeProducts: [], order, error: null };
   if (outcome.kind === "already_processed") return { outcomes: ["failed"], notice: "failed", noticeProducts: [], order, error: "ALREADY_PROCESSED" };
   const notice = chooseSellerNotice(outcome.outcomes);
   return { outcomes: outcome.outcomes.map(({ kind }) => kind as OutcomeKind), notice: notice?.kind ?? null, noticeProducts: noticeProductsOf(notice), order, error: null };

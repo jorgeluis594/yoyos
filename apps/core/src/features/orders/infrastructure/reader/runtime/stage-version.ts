@@ -1,6 +1,6 @@
 /** The types of the prompt registry. They live apart from it so that the `versions.ts` files, which the registry imports, can use them without a cycle. */
 import type { Result } from "@shared/result";
-import type { ExtractedRequest, IntentReading, ProductMention, ProductResolution, ReaderStage, ReadingInput, RequestIntent } from "@core/src/features/orders/domain/reader/readings";
+import type { ExtractedRequest, HandoverInput, HandoverReading, IntentReading, ProductMention, ProductResolution, ReaderStage, ReadingInput, RequestIntent } from "@core/src/features/orders/domain/reader/readings";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { ReasoningEffort } from "@core/src/shared/infrastructure/structured-model/structured-model";
 
@@ -12,6 +12,7 @@ export type StageIO = Readonly<{
   intent: Readonly<{ input: ReadingInput; output: IntentReading }>;
   extraction: Readonly<{ input: ExtractionInput; output: readonly ExtractedRequest[] }>;
   resolution: Readonly<{ input: ResolutionInput; output: readonly ProductResolution[] }>;
+  handover: Readonly<{ input: HandoverInput; output: HandoverReading }>;
 }>;
 
 /**

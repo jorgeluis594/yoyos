@@ -194,7 +194,7 @@ export async function loadReadingContext(deps: LoadReadingContextDependencies, m
   const current = { messageId: message.id, kind: message.imageId ? "image" : "text", text: message.text ?? message.caption ?? "" };
   const endedPendings = endedPendingsOf(life, pendings.pendings, productsById, life.alive.length + 1, new Date(anchor.getTime() - budgets.contextHours * 3_600_000));
   const fitted = fitReadingInput({ current, context, items: itemsOf(target, budgets.maxItems), pendings: pendingsOf(life.alive, productsById), ...(endedPendings.length ? { endedPendings } : {}), photoMemory, photo: null, ...(currency.data ? { currency: currency.data } : {}),
-    ...(reply ? { reply: { list: reply.lastList?.products.map(({ name }) => name) ?? null } } : {}) }, budgets.stageInputMaxChars);
+    ...(reply ? { reply: { list: reply.lastList?.products.map(({ name }) => name) ?? null } } : {}), ...(reply?.taking ? { taking: { asked: reply.taking.asked } } : {}) }, budgets.stageInputMaxChars);
   const idOf = new Map(context.map(({ ref }, index) => [ref, recent[index]!.id] as const));
   const kept = fitted.input.context.map(({ ref }) => [ref, idOf.get(ref)!] as const).filter(([, id]) => !sent.has(id));
   const photoOutcome = latestPhoto && (photo.data || latestPhoto.fromHistory) ? { ref: context[recent.indexOf(latestPhoto)]!.ref, messageId: latestPhoto.id, outcome: photo.data,

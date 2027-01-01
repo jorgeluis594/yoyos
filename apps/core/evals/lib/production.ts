@@ -24,7 +24,7 @@ import { reportPayment } from "@core/src/features/orders/application/report-paym
 import { registerPayment } from "@core/src/features/orders/application/register-payment";
 import { voidPayment } from "@core/src/features/orders/application/void-payment";
 import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain/payment";
-import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges, takenOrders } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -201,6 +201,9 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
   return {
     ...orderDiscountDependencies,
     replies: null,
+    // Evals have no order taking, so no capture is ever read or registered.
+    readCapture: async () => null,
+    registerTakenCapture: takenOrders.registerTakenCapture,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {

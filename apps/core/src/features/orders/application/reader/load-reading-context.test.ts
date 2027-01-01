@@ -22,7 +22,7 @@ const ago = (hours: number) => new Date(now.getTime() - hours * hour);
 const chatId = id(3) as ChatId;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const message = (over: Partial<ReadingMessage> = {}): ReadingMessage => ({ id: id(900) as ChatMessageId, companyId: id(1) as CompanyId, chatId, contactId: id(4) as ContactId,
-  direction: "incoming", uploadedByUserId: "uploader" as UserId, type: "text", imageId: null, text: "quiero dos", caption: null, sentAt: ago(1), receivedAt: ago(0.9), ...over });
+  direction: "incoming", uploadedByUserId: "uploader" as UserId, type: "text", imageId: null, text: "quiero dos", caption: null, sentAt: ago(1), receivedAt: ago(0.9), externalId: null, chosenOption: null, fromHistory: false, ...over });
 const recent = (n: number, over: Partial<RecentChatMessage> = {}): RecentChatMessage => ({ id: id(100 + n) as ChatMessageId, direction: n % 2 ? "incoming" : "outgoing", type: "text",
   text: `mensaje ${n}`, caption: null, sentAt: ago(40 - n), imageId: null, fromHistory: false, ...over });
 const noTarget: ChatOrderTarget = { kind: "none" };

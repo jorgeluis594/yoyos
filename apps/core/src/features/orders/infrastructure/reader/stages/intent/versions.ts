@@ -7,6 +7,7 @@ import { intentInstructions, intentJsonSchema } from "@core/src/features/orders/
 import { intentInstructionsV2, intentJsonSchemaV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
 import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
 import { withReplyFacts } from "@core/src/features/orders/infrastructure/reader/stages/intent/reply-facts.v1";
+import { withTakingData } from "@core/src/features/orders/infrastructure/reader/stages/intent/taking-data.v1";
 import { renderIntentInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/render-intent-input";
 
 /** `intent-v1` rendering under the stage input budget (technical design 6.8). */
@@ -44,11 +45,12 @@ const intentV3 = (maxChars: number): StageVersion<ReadingInput, IntentReading> =
   };
 };
 
-/** With a reply context, the version that would read the input gives way to its variant with the facts. */
+/** With a reply context, the version that would read the input gives way to its variant with the facts, and during a taking to the one with its data too. */
 const forReply = (version: StageVersion<ReadingInput, IntentReading>): StageVersion<ReadingInput, IntentReading> => ({
   ...version,
   insteadFor: (input) => {
     const other = version.insteadFor?.(input) ?? null;
+    if (input.taking) return withTakingData(input.reply ? withReplyFacts(other ?? version) : other ?? version);
     return input.reply ? withReplyFacts(other ?? version) : other;
   },
 });

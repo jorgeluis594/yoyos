@@ -1,11 +1,14 @@
 import { z } from "zod";
+import { takenFieldNames, takenFieldsOf, takenWordsOf, type TakenField } from "@core/src/features/orders/domain/taken-words";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type {
-  AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
+  AddressSpan, ContextMessageRef, ExtractedRequest, HandoverReading, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductRef, ProductResolution, Quote, ResolvedValue, RequestIntent, RequestKind, RequestRef,
 } from "@core/src/features/orders/domain/reader/readings";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 
 export const addressPlaceholder = "[dirección]";
+/** Stands for any word a model returned as data of an order taking. */
+export const dataPlaceholder = "[dato]";
 const minPhoneDigits = 7;
 const keptLeadingDigits = 3;
 const keptTrailingDigits = 2;
@@ -27,27 +30,68 @@ function maskDigitRun(run: string): string {
 
 /** The stage inputs render line breaks as «⏎», so a reported span may hold one where the message has the real break. */
 const lineBreak = "(?:\\r\\n|[\\n\\r\\u0085\\u2028\\u2029])";
-const spanPattern = (span: string): RegExp => new RegExp(span.split("⏎").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(lineBreak), "g");
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const spanPattern = (span: string): RegExp => new RegExp(span.split("⏎").map(escaped).join(lineBreak), "g");
+
+const accented: Readonly<Record<string, string>> = { a: "aáàâãä", e: "eéèêë", i: "iíìîï", o: "oóòôõö", u: "uúùûü", n: "nñ", c: "cç" };
+const letterPattern = (char: string) => {
+  const variants = accented[char.normalize("NFD")[0]!.toLowerCase()];
+  return variants ? `[${variants}]` : escaped(char);
+};
+const wordEdge = "[\\p{L}\\p{N}]";
+
+/** A data word as a model copied it: whatever the case, accents or spacing of the text, and never inside another word. */
+function wordPattern(word: string): RegExp {
+  const body = word.replace(/⏎/g, " ").trim().split(/\s+/).map((part) => [...part].map(letterPattern).join("")).join("[\\s⏎]+");
+  const before = new RegExp(`^${wordEdge}`, "u").test(word.trim()) ? `(?<!${wordEdge})` : "";
+  const after = new RegExp(`${wordEdge}$`, "u").test(word.trim()) ? `(?!${wordEdge})` : "";
+  return new RegExp(`${before}${body}${after}`, "giu");
+}
 
 /**
- * Addresses first (the longest span wins when two overlap), then phone-like digit runs.
+ * Addresses and data words first (the longest span wins when two overlap), then phone-like digit runs.
  * A span that is not a substring of the text is ignored. A text masked once is never masked again by the callers.
  */
-export function maskPersonalData(text: string, addressSpans: readonly string[]): string {
-  const spans = [...new Set(addressSpans)].filter((span) => span.length > 0).map(spanPattern).filter((pattern) => pattern.test(text)).sort((a, b) => b.source.length - a.source.length);
-  const withoutAddresses = spans.reduce((masked, pattern) => masked.replace(pattern, addressPlaceholder), text);
-  return withoutAddresses.replace(digitRun, (run) => run.replace(/\d/g, "0").length >= minPhoneDigits ? maskDigitRun(run) : run);
+export function maskPersonalData(text: string, addressSpans: readonly string[], dataWords: readonly string[] = []): string {
+  const spans = [
+    ...[...new Set(addressSpans)].filter((span) => span.length > 0).map((span) => ({ length: span.length, pattern: spanPattern(span), placeholder: addressPlaceholder })),
+    ...[...new Set(dataWords)].filter((word) => word.trim().length > 0).map((word) => ({ length: word.trim().length, pattern: wordPattern(word), placeholder: dataPlaceholder })),
+  ].sort((a, b) => b.length - a.length);
+  const withoutSpans = spans.reduce((masked, { pattern, placeholder }) => masked.replace(pattern, placeholder), text);
+  return withoutSpans.replace(digitRun, (run) => run.replace(/\d/g, "0").length >= minPhoneDigits ? maskDigitRun(run) : run);
 }
+
+/** What a reading during an order taking hides from its trace. */
+export type TakingMask = Readonly<{
+  words: readonly string[];
+  /** The data block was invalid: the words are unknown, so no text of the message is stored. */
+  withheld: boolean;
+  /** Context messages whose stored mask already hides data: no quote of theirs is stored. */
+  hiddenRefs: ReadonlySet<ContextMessageRef>;
+}>;
+export const noTakingMask: TakingMask = { words: [], withheld: false, hiddenRefs: new Set() };
+
+export function takingMaskOf(reading: IntentReading | null,
+  context: Readonly<{ contextMessageIds: ReadonlyMap<ContextMessageRef, string>; masks: ReadonlyMap<string, string> }> | null): TakingMask {
+  const hiddenRefs = new Set([...context?.contextMessageIds ?? []].filter(([, id]) => context!.masks.get(id)?.includes(dataPlaceholder)).map(([ref]) => ref));
+  const taking = reading?.taking;
+  if (taking === "unavailable") return { words: [], withheld: true, hiddenRefs };
+  return { words: taking ? takenWordsOf(taking) : [], withheld: false, hiddenRefs };
+}
+
+type Hidden = TakingMask & Readonly<{ addresses: readonly AddressSpan[] }>;
 
 type StoredQuote = Quote;
 type StoredRequestIntent = Readonly<{ id: RequestRef; kind: RequestKind; quote: StoredQuote }>;
 type AddressCount = Readonly<{ message: "current" | ContextMessageRef; count: number }>;
+type StoredTaken = Readonly<{ takenFields?: readonly TakenField[] }>;
 
 /** What the trace keeps of a stage answer. The intent addresses are only counted: no span text is stored. */
 export type StoredStageOutput =
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }> & StoredTaken
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }> & StoredTaken
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }> & StoredTaken
+  | Readonly<{ stage: "handover"; handsOver: HandoverReading["handsOver"]; takenFields: readonly TakenField[] }>
   | Readonly<{ stage: "extraction"; requests: readonly ExtractedRequest[] }>
   | Readonly<{ stage: "resolution"; resolutions: readonly ProductResolution[] }>;
 
@@ -55,11 +99,12 @@ const messageKey = (message: "current" | ContextMessageRef): string => message;
 const spansOf = (spans: readonly AddressSpan[], message: "current" | ContextMessageRef) => spans.filter((span) => messageKey(span.message) === messageKey(message)).map((span) => span.text);
 const quoteMessage = (quote: Quote): "current" | ContextMessageRef => quote.source === "current" ? "current" : quote.ref;
 
-function maskQuote(quote: Quote, addresses: readonly AddressSpan[]): Quote {
-  const text = maskPersonalData(quote.text, spansOf(addresses, quoteMessage(quote)));
+function maskQuote(quote: Quote, hidden: Hidden): Quote {
+  const emptied = hidden.withheld || (quote.source === "context" && hidden.hiddenRefs.has(quote.ref));
+  const text = emptied ? "" : maskPersonalData(quote.text, spansOf(hidden.addresses, quoteMessage(quote)), hidden.words);
   return quote.source === "current" ? { source: "current", text } : { source: "context", ref: quote.ref, text };
 }
-const maskOptional = (quote: Quote | null, addresses: readonly AddressSpan[]) => quote === null ? null : maskQuote(quote, addresses);
+const maskOptional = (quote: Quote | null, hidden: Hidden) => quote === null ? null : maskQuote(quote, hidden);
 
 function countByMessage(addresses: readonly AddressSpan[]): readonly AddressCount[] {
   const counts = new Map<string, AddressCount>();
@@ -67,37 +112,38 @@ function countByMessage(addresses: readonly AddressSpan[]): readonly AddressCoun
   return [...counts.values()];
 }
 
-function maskTarget(target: ExtractedRequest["target"], addresses: readonly AddressSpan[]): ExtractedRequest["target"] {
+function maskTarget(target: ExtractedRequest["target"], hidden: Hidden): ExtractedRequest["target"] {
   switch (target.kind) {
-    case "named": return { kind: "named", words: maskQuote(target.words, addresses) };
-    case "item": return { kind: "item", ref: target.ref, named: maskOptional(target.named, addresses) };
-    case "pending": return { kind: "pending", ref: target.ref, named: maskOptional(target.named, addresses) };
+    case "named": return { kind: "named", words: maskQuote(target.words, hidden) };
+    case "item": return { kind: "item", ref: target.ref, named: maskOptional(target.named, hidden) };
+    case "pending": return { kind: "pending", ref: target.ref, named: maskOptional(target.named, hidden) };
     default: return target;
   }
 }
 
-function maskExtracted(request: ExtractedRequest, addresses: readonly AddressSpan[]): ExtractedRequest {
-  return { ...request, target: maskTarget(request.target, addresses),
-    values: request.values.map((value) => ({ attributeWords: maskOptional(value.attributeWords, addresses), valueWords: maskQuote(value.valueWords, addresses) })),
-    quantity: request.quantity && { ...request.quantity, quote: maskQuote(request.quantity.quote, addresses) },
-    price: request.price && { ...request.price, quote: maskQuote(request.price.quote, addresses) },
-    changeVerb: maskOptional(request.changeVerb, addresses) };
+function maskExtracted(request: ExtractedRequest, hidden: Hidden): ExtractedRequest {
+  return { ...request, target: maskTarget(request.target, hidden),
+    values: request.values.map((value) => ({ attributeWords: maskOptional(value.attributeWords, hidden), valueWords: maskQuote(value.valueWords, hidden) })),
+    quantity: request.quantity && { ...request.quantity, quote: maskQuote(request.quantity.quote, hidden) },
+    price: request.price && { ...request.price, quote: maskQuote(request.price.quote, hidden) },
+    changeVerb: maskOptional(request.changeVerb, hidden) };
 }
 
-function maskResolution(resolution: ProductResolution, addresses: readonly AddressSpan[]): ProductResolution {
+function maskResolution(resolution: ProductResolution, hidden: Hidden): ProductResolution {
   if (resolution.kind === "none") return resolution;
-  const maskValues = (values: readonly ResolvedValue[]) => values.map((value) => ({ attribute: value.attribute, value: value.value, quote: maskQuote(value.quote, addresses) }));
+  const maskValues = (values: readonly ResolvedValue[]) => values.map((value) => ({ attribute: value.attribute, value: value.value, quote: maskQuote(value.quote, hidden) }));
   if (resolution.kind === "between") return resolution.values ? { ...resolution, values: maskValues(resolution.values) } : resolution;
-  const unmatched = resolution.unmatched ? { unmatched: resolution.unmatched.map((quote) => (quote.attribute === undefined ? maskQuote(quote, addresses) : { ...maskQuote(quote, addresses), attribute: quote.attribute })) } : {};
+  const unmatched = resolution.unmatched ? { unmatched: resolution.unmatched.map((quote) => (quote.attribute === undefined ? maskQuote(quote, hidden) : { ...maskQuote(quote, hidden), attribute: quote.attribute })) } : {};
   return { ...resolution, values: maskValues(resolution.values), ...unmatched };
 }
 
-function maskIntent(reading: IntentReading, addresses: readonly AddressSpan[]): StoredStageOutput {
+function maskIntent(reading: IntentReading, hidden: Hidden): StoredStageOutput {
   const addressSpans = countByMessage(reading.addresses);
-  const purchase = reading.possiblePurchase ? { possiblePurchase: true } : {};
+  const purchase = { ...(reading.possiblePurchase ? { possiblePurchase: true } : {}),
+    ...(reading.taking && reading.taking !== "unavailable" ? { takenFields: takenFieldsOf(reading.taking) } : {}) };
   switch (reading.kind) {
     case "requests": return { stage: "intent", kind: "requests", language: reading.language, addressSpans, ...purchase,
-      requests: reading.requests.map((request: RequestIntent) => ({ id: request.id, kind: request.kind, quote: maskQuote(request.quote, addresses) })) };
+      requests: reading.requests.map((request: RequestIntent) => ({ id: request.id, kind: request.kind, quote: maskQuote(request.quote, hidden) })) };
     case "no_intent": return { stage: "intent", kind: "no_intent", reason: reading.reason, language: reading.language, addressSpans, ...purchase };
     case "not_sales":
     case "unsure": return { stage: "intent", kind: reading.kind, language: reading.language, addressSpans, ...purchase };
@@ -106,16 +152,22 @@ function maskIntent(reading: IntentReading, addresses: readonly AddressSpan[]): 
 
 /**
  * The whole stage answer in its stored form: every string passes through `maskPersonalData` with the address spans the intent stage reported
- * for that message, and the intent's own `addresses` become a count per message.
+ * for that message and the data words of a taking, and the intent's own `addresses` become a count per message.
  */
-export function maskStageOutput(stage: "intent", output: IntentReading, addresses: readonly AddressSpan[]): StoredStageOutput;
-export function maskStageOutput(stage: "extraction", output: readonly ExtractedRequest[], addresses: readonly AddressSpan[]): StoredStageOutput;
-export function maskStageOutput(stage: "resolution", output: readonly ProductResolution[], addresses: readonly AddressSpan[]): StoredStageOutput;
-export function maskStageOutput(stage: ReaderStage, output: IntentReading | readonly ExtractedRequest[] | readonly ProductResolution[], addresses: readonly AddressSpan[]): StoredStageOutput {
-  if (stage === "intent") return maskIntent(output as IntentReading, addresses);
-  if (stage === "extraction") return { stage, requests: (output as readonly ExtractedRequest[]).map((request) => maskExtracted(request, addresses)) };
-  return { stage, resolutions: (output as readonly ProductResolution[]).map((resolution) => maskResolution(resolution, addresses)) };
+export function maskStageOutput(stage: "intent", output: IntentReading, addresses: readonly AddressSpan[], taking?: TakingMask): StoredStageOutput;
+export function maskStageOutput(stage: "extraction", output: readonly ExtractedRequest[], addresses: readonly AddressSpan[], taking?: TakingMask): StoredStageOutput;
+export function maskStageOutput(stage: "resolution", output: readonly ProductResolution[], addresses: readonly AddressSpan[], taking?: TakingMask): StoredStageOutput;
+export function maskStageOutput(stage: "intent" | "extraction" | "resolution", output: IntentReading | readonly ExtractedRequest[] | readonly ProductResolution[],
+  addresses: readonly AddressSpan[], taking: TakingMask = noTakingMask): StoredStageOutput {
+  const hidden: Hidden = { ...taking, addresses };
+  if (stage === "intent") return maskIntent(output as IntentReading, hidden);
+  if (stage === "extraction") return { stage, requests: (output as readonly ExtractedRequest[]).map((request) => maskExtracted(request, hidden)) };
+  return { stage, resolutions: (output as readonly ProductResolution[]).map((resolution) => maskResolution(resolution, hidden)) };
 }
+
+/** The handover keeps whether it was passed and which data it found, never a word. */
+export const storedHandover = ({ handsOver, words }: HandoverReading): StoredStageOutput =>
+  ({ stage: "handover", handsOver, takenFields: words === "unavailable" ? [] : takenFieldsOf(words) });
 
 const ref = <T extends string>() => z.string().min(1).max(20).transform((value) => value as T);
 const messageRef = z.union([z.literal("current"), ref<ContextMessageRef>()]);
@@ -162,12 +214,14 @@ const productResolution: z.ZodType<ProductResolution> = z.discriminatedUnion("ki
 ]) as unknown as z.ZodType<ProductResolution>;
 
 const possiblePurchase = z.boolean().optional();
+const takenFields = z.array(z.enum(takenFieldNames));
 const intentRequest = z.strictObject({ id: ref<RequestRef>(), kind: requestKind, quote: storedQuote });
 
 export const storedStageOutputSchema: z.ZodType<StoredStageOutput> = z.union([
-  z.strictObject({ stage: z.literal("intent"), kind: z.literal("requests"), requests: z.array(intentRequest), language, addressSpans, possiblePurchase }),
-  z.strictObject({ stage: z.literal("intent"), kind: z.literal("no_intent"), reason: z.enum(["greeting", "thanks", "question", "payment_report", "other"]), language, addressSpans, possiblePurchase }),
-  z.strictObject({ stage: z.literal("intent"), kind: z.enum(["not_sales", "unsure"]), language, addressSpans, possiblePurchase }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.literal("requests"), requests: z.array(intentRequest), language, addressSpans, possiblePurchase, takenFields: takenFields.optional() }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.literal("no_intent"), reason: z.enum(["greeting", "thanks", "question", "payment_report", "other"]), language, addressSpans, possiblePurchase, takenFields: takenFields.optional() }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.enum(["not_sales", "unsure"]), language, addressSpans, possiblePurchase, takenFields: takenFields.optional() }),
+  z.strictObject({ stage: z.literal("handover"), handsOver: z.enum(["yes", "no", "unsure"]), takenFields }),
   z.strictObject({ stage: z.literal("extraction"), requests: z.array(extractedRequest) }),
   z.strictObject({ stage: z.literal("resolution"), resolutions: z.array(productResolution) }),
 ]) as unknown as z.ZodType<StoredStageOutput>;
