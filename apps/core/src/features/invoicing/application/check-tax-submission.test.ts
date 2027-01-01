@@ -57,6 +57,7 @@ function createWorld(setup: Setup) {
       if (!expected.includes(state.submission.status)) return ok(false);
       state.submission = submission; state.claimed = options?.keepClaim === true; state.nextCheckAt = submission.nextCheckAt; return ok(true);
     },
+    noteVerdict: async () => ok(null),
     deferCheck: async (_id, next) => { calls.push("defer"); state.claimed = false; state.nextCheckAt = next; return ok(null); },
     releaseClaim: async () => { calls.push("release"); state.claimed = false; return ok(null); },
     lookupTaxSubmission: async () => { calls.push("lookup"); script.lookupHook?.(); return script.lookup; },

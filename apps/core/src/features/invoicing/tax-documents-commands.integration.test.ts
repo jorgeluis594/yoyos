@@ -19,9 +19,9 @@ const { hashToken, parseTraceReaders } = await import("@core/src/shared/infrastr
 const { runTaxSubmissionChecks } = await import("@core/src/features/invoicing/sale-document-composition");
 const { listConfiguredTaxDocumentProblems, checkConfiguredTaxDocument } = await import("@core/src/features/invoicing/tax-document-problems-composition");
 const { runTaxDocumentCheck, runTaxDocumentsReport } = await import("@core/src/features/invoicing/presentation/tax-documents-command");
-const { orders } = await import("@core/src/features/orders/composition");
+const { orders, publishApplicationEvent } = await import("@core/src/features/orders/composition");
 const { createSendTaxSubmissionHandler } = await import("@core/src/features/invoicing/tax-submission-composition");
-const sendHandler = createSendTaxSubmissionHandler(orders);
+const sendHandler = createSendTaxSubmissionHandler(orders, publishApplicationEvent);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Command tests require administrative test credentials");

@@ -53,6 +53,7 @@ function createWorld(setup: Setup = {}) {
       if (!expected.includes(state.submission.status) || (sentAt !== undefined && state.submission.lastSentAt?.getTime() !== sentAt?.getTime())) return ok(false);
       state.submission = next; state.claimed = options?.keepClaim === true; state.nextCheckAt = next.nextCheckAt; return ok(true);
     },
+    noteVerdict: async () => ok(null),
     deferCheck: async (_id, next) => { calls.push("defer"); state.claimed = false; state.nextCheckAt = next; return ok(null); },
     releaseClaim: async () => { calls.push("release"); state.claimed = false; return ok(null); },
     storeTaxSubmissionXml: async (issued) => {
