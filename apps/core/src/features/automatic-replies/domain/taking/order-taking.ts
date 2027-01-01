@@ -18,10 +18,14 @@ export type OrderTaking = Readonly<{
   orderId: OrderId | null;
   handoverMessageId: ChatMessageId;
   handedOverAt: Date;
+  /** The first handover: a later one moves `handedOverAt` only. */
+  startedAt: Date;
   data: TakenData;
   savedDay: DispatchDate | null;
   returnedAt: Date | null;
   finishedAt: Date | null;
   captureWithoutOrderAt: Date | null;
   missingNotifiedAt: Date | null;
+  /** When it has to be looked at again, or when it ends while it has no order. */
+  dueAt: Date | null;
 }>;

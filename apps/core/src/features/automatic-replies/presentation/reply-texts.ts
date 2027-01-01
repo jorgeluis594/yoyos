@@ -7,7 +7,7 @@ type Unavailable = ReplyContent["unavailable"][number];
 const maxListedLines = 5;
 
 /** «A», «A y B», «A, B y C». */
-const listOf = (items: readonly string[], conjunction: string) =>
+export const listOf = (items: readonly string[], conjunction: string) =>
   items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${conjunction} ${items.at(-1)}`;
 
 const named = (line: ReplyLine) => [line.product, ...line.values].join(" · ");
@@ -88,6 +88,18 @@ function questionText(question: ReplyQuestion, text: Texts, language: BuyerLangu
   return [asked, ...offers].join(" ");
 }
 
+const missingText = (entry: ReplyContent["stillMissing"][number], language: BuyerLanguage) => "candidates" in entry
+  ? `${listOf(entry.candidates, texts[language].or(entry.candidates.at(-1) ?? ""))} (${texts[language].which})`
+  : `${entry.product} (${listOf(entry.options.map((name) => name.toLocaleLowerCase(language)), texts[language].and)})`;
+
+/** The question about a product, and what is still missing of the others, as every message of Yoyos says them. */
+export const pendingSentences = (question: ReplyQuestion | null, stillMissing: ReplyContent["stillMissing"], language: BuyerLanguage): readonly string[] => [
+  ...(stillMissing.length > 0 ? [texts[language].stillMissing(stillMissing.map((entry) => missingText(entry, language)).join("; "))] : []),
+  ...(question ? [questionText(question, texts[language], language)] : []),
+];
+
+export const countedLine = (line: ReplyLine) => counted(line);
+
 function unavailableText(choice: Unavailable, text: Texts): string {
   if (choice.kind === "photo_model") return text.noPhotoModel(choice.value);
   const product = choice.product ?? "";
@@ -111,13 +123,9 @@ export function fixedReplyText(content: ReplyContent, language: BuyerLanguage = 
     const lines = content.changes.filter((line) => line.kind === kind);
     return lines.length === 0 ? null : text[kind](lines.map(kind === "removed" ? named : counted).join(", "));
   });
-  const missing = content.stillMissing.map((entry) => "candidates" in entry
-    ? `${listOf(entry.candidates, text.or(entry.candidates.at(-1) ?? ""))} (${text.which})`
-    : `${entry.product} (${listOf(entry.options.map((name) => name.toLocaleLowerCase(language)), text.and)})`);
   return [
     ...changes,
     ...content.unavailable.map((choice) => unavailableText(choice, text)),
-    missing.length === 0 ? null : text.stillMissing(missing.join("; ")),
-    content.question ? questionText(content.question, text, language) : null,
+    ...pendingSentences(content.question, content.stillMissing, language),
   ].flatMap((sentence) => sentence ?? []).join(" ");
 }

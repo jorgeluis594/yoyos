@@ -1,0 +1,113 @@
+import { describe, expect, test } from "vitest";
+import { contentFor, planTaking, type TakingMessage, type TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
+import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
+import type { OrderTakingId, TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
+import type { VariantId, ProductId } from "@core/src/features/products/domain/product";
+
+const now = new Date("2027-01-04T15:00:00Z");
+const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+const money = (amount: number) => ({ amount, currency: "PEN" as const });
+
+const draft: TakingContent = {
+  language: "es", products: [{ variantId: "variant" as VariantId, product: "Polo básico", values: ["Negro", "M"], quantity: 1 }],
+  stillMissing: [], question: null, missing: [], methods: [], subtotal: money(35), discount: null,
+  delivery: { method: "home", cost: money(8), paidAtDestination: false, extraFee: null }, total: money(43), paymentMethods: [], list: null,
+  destination: { method: "home", address: "Av. Lima 1", district: "Cayma" }, dispatch: null,
+};
+const missingName: TakingContent = { ...draft, missing: ["name"] };
+
+const state = (changes: Partial<TakingState> = {}): TakingState => ({
+  takingId: "taking" as OrderTakingId, now, finished: false, stopped: false, returned: false, handedOverAt: minutesAgo(60),
+  order: { cancelled: false, paid: "none" }, productsAlive: false, held: false, withoutStock: [], windowOpen: true, captured: false,
+  buyerLastAt: minutesAgo(50), messages: [], missingNotified: false, districtNotCovered: false, computable: true, chosenChanged: false,
+  draft, missingProducts: [], ...changes,
+});
+const message = (purpose: TakingPurpose, sentMinutesAgo: number, content: TakingContent = draft, changes: Partial<TakingMessage> = {}): TakingMessage =>
+  ({ purpose, state: "sent", sendStartedAt: minutesAgo(sentMinutesAgo), settledAt: minutesAgo(sentMinutesAgo), content: contentFor(content, purpose, false), options: null, ...changes });
+const stepOf = (changes: Partial<TakingState>) => planTaking(state(changes)).step;
+
+describe("planning an order taking", () => {
+  test("everything known at the handover gives the total as first message", () => {
+    expect(stepOf({})).toMatchObject({ kind: "write", purpose: "total", content: { total: money(43) } });
+  });
+
+  test("only the name missing gives one message that asks for it and says the total", () => {
+    expect(stepOf({ draft: missingName })).toMatchObject({ kind: "write", purpose: "total", content: { missing: ["name"], total: money(43) } });
+    expect(stepOf({ draft: missingName, messages: [message("total", 40, missingName)] })).toEqual({ kind: "rest" });
+  });
+
+  test("it waits two minutes of silence before asking again", () => {
+    const asked = { draft: missingName, computable: false, messages: [message("data", 40, missingName)] };
+    expect(stepOf({ ...asked, buyerLastAt: minutesAgo(1) })).toEqual({ kind: "wait", until: new Date(minutesAgo(1).getTime() + 120_000) });
+    expect(stepOf({ ...asked, buyerLastAt: minutesAgo(3) })).toMatchObject({ kind: "write", purpose: "still_missing", content: { total: null, subtotal: null } });
+  });
+
+  test("a third request is never made and the seller is notified once", () => {
+    const messages = [message("data", 45, missingName), message("still_missing", 40, missingName)];
+    const planned = planTaking(state({ draft: missingName, computable: false, messages, buyerLastAt: minutesAgo(3) }));
+    expect(planned.step).toEqual({ kind: "rest" });
+    expect(planned.notices).toEqual([{ kind: "data_missing", data: { missing: ["name"], products: [] }, dedupeKey: "data_missing:taking" }]);
+    expect(planTaking(state({ draft: missingName, computable: false, messages, buyerLastAt: minutesAgo(3), missingNotified: true })).notices).toEqual([]);
+  });
+
+  test("a buyer who never answered gets no second message and the seller no notice", () => {
+    const planned = planTaking(state({ draft: missingName, computable: false, buyerLastAt: minutesAgo(50), messages: [message("data", 40, missingName)] }));
+    expect(planned).toEqual({ step: { kind: "rest" }, notices: [] });
+  });
+
+  test("after a capture with only the DNI missing it asks for the DNI", () => {
+    expect(stepOf({ captured: true, draft: { ...draft, missing: ["document"] } }))
+      .toMatchObject({ kind: "write", purpose: "still_missing", content: { missing: ["document"] } });
+  });
+
+  test("after a capture no message says a total or asks to pay", () => {
+    const pay = [{ kind: "wallet" as const, provider: "Yape", holder: "Kira", phone: "999111222" }];
+    const step = stepOf({ captured: true, draft: { ...draft, missing: ["address"], paymentMethods: pay } });
+    expect(step).toMatchObject({ kind: "write", content: { total: null, subtotal: null, discount: null, paymentMethods: [] } });
+  });
+
+  test("after a capture the agency is asked once, after two minutes, and no later message or edit asks again", () => {
+    const agency = { ...draft, missing: ["agency" as const], total: null };
+    const first = message("total", 40, draft);
+    const captured = { captured: true, computable: false, draft: agency };
+    expect(stepOf({ ...captured, messages: [first], buyerLastAt: minutesAgo(1) })).toMatchObject({ kind: "wait" });
+    expect(stepOf({ ...captured, messages: [first], buyerLastAt: minutesAgo(3) })).toMatchObject({ kind: "write", purpose: "still_missing" });
+    const asked = [first, message("still_missing", 2, agency)];
+    expect(stepOf({ ...captured, messages: asked, buyerLastAt: minutesAgo(1), missingNotified: true })).toEqual({ kind: "rest" });
+  });
+
+  test("a returned taking writes nothing", () => {
+    expect(stepOf({ returned: true })).toEqual({ kind: "rest" });
+    expect(stepOf({ stopped: true })).toEqual({ kind: "rest" });
+  });
+
+  test("a taking continued by a new handover repeats nothing", () => {
+    const messages = [message("total", 100)];
+    expect(stepOf({ messages, handedOverAt: minutesAgo(5), buyerLastAt: minutesAgo(5) })).toEqual({ kind: "rest" });
+  });
+
+  test("a product without stock or a closed window writes nothing and tells the seller", () => {
+    const short = planTaking(state({ withoutStock: ["product" as ProductId] }));
+    expect(short.step).toEqual({ kind: "rest" });
+    expect(short.notices.map(({ kind }) => kind)).toEqual(["out_of_stock"]);
+    const closed = planTaking(state({ windowOpen: false }));
+    expect(closed.step).toEqual({ kind: "rest" });
+    expect(closed.notices.map(({ kind }) => kind)).toEqual(["message_not_sent"]);
+  });
+
+  test("a message that did not leave is not tried again until the buyer writes", () => {
+    const failed = message("total", 10, draft, { state: "not_sent" });
+    expect(stepOf({ messages: [failed] })).toEqual({ kind: "rest" });
+    expect(stepOf({ messages: [failed], buyerLastAt: minutesAgo(1) })).toMatchObject({ kind: "write", purpose: "total" });
+  });
+
+  test("another total than the one said is written again", () => {
+    expect(stepOf({ messages: [message("total", 40)], draft: { ...draft, total: money(50), subtotal: money(42) } }))
+      .toMatchObject({ kind: "write", purpose: "total" });
+  });
+
+  test("a fully paid order ends the taking and a partly paid one rests", () => {
+    expect(stepOf({ order: { cancelled: false, paid: "full" } })).toEqual({ kind: "end" });
+    expect(stepOf({ order: { cancelled: false, paid: "partly" } })).toEqual({ kind: "rest" });
+  });
+});

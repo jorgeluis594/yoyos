@@ -54,6 +54,8 @@ export type TakingContent = Readonly<{
   question: ReplyQuestion | null;
   /** Data asked of the buyer. */
   missing: readonly TakingDatum[];
+  /** The ways of receiving the store offers, said when the buyer is asked which. */
+  methods: readonly TakingDelivery["method"][];
   subtotal: Money | null;
   discount: Money | null;
   delivery: TakingDelivery | null;

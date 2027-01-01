@@ -43,6 +43,7 @@ export const takingContentSchema: z.ZodType<TakingContent> = z.strictObject({
   stillMissing: stillMissingSchema,
   question: replyQuestionSchema.nullable(),
   missing: z.array(z.enum(takingData)),
+  methods: z.array(method),
   subtotal: moneySchema.nullable(),
   discount: moneySchema.nullable(),
   delivery: delivery.nullable(),

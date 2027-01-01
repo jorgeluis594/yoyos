@@ -1,0 +1,215 @@
+import { filterAgencies } from "@shared/agency-search";
+import type { Money } from "@shared/money";
+import { titleCase, type DistrictCode, type Locations } from "@shared/locations";
+import { billingDocumentNumberValid } from "@shared/orders-billing";
+import { foldedPlaceName } from "@shared/place-name";
+import type { TakenData, TakenMethod } from "@core/src/features/automatic-replies/domain/taking/taken-data";
+import type { TakingDelivery, TakingDestination, TakingList, TakingOffer } from "@core/src/features/automatic-replies/domain/taking/taking-content";
+import type { DistrictResolution } from "@core/src/features/automatic-replies/domain/taking/delivery";
+import type { ChatQuote } from "@core/src/features/delivery-settings/application/quote-for-chat";
+import type { DeliveryRateId } from "@core/src/features/delivery-settings/domain/quotation";
+import type { PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
+import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import type { AgencyRecipient, OrderAggregate, RatedDeliverySelection, Recipient } from "@core/src/features/orders/domain/order-state-machine";
+import type { TakingDatum } from "@core/src/features/orders/domain/team-notice";
+
+export type DeliveryFacts = Readonly<{
+  data: TakenData;
+  order: OrderAggregate | null;
+  /** The ways of receiving the store offers. */
+  methods: readonly TakenMethod[];
+  locations: Locations | null;
+  /** What the district words of the data name; null when the data names no district. */
+  district: DistrictResolution | null;
+  /** The quote of the district for the order; null when none was needed or possible. */
+  quote: ChatQuote | null;
+  pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;
+}>;
+
+export type DeliveryChoice = Readonly<{
+  /** Data of the buyer and of the delivery still to be given. */
+  missing: readonly TakingDatum[];
+  method: TakenMethod | null;
+  districtNotCovered: boolean;
+  /** The one way of delivering the order and what it totals. */
+  single: Readonly<{ delivery: TakingDelivery; total: Money; destination: TakingDestination }> | null;
+  list: TakingList | null;
+  /** What to save in the order; null when the delivery is not complete or the data brings nothing of it. */
+  save: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null }> | null;
+}>;
+
+/** Whether the data says something about the delivery that the order does not hold yet. */
+export const bringsDelivery = ({ method, place, address, agencyWords, chosen, document, recipient }: TakenData): boolean =>
+  [method, place, address, agencyWords, chosen, document, recipient].some((value) => value !== null);
+
+export function buyerOf(data: TakenData, order: OrderAggregate | null) {
+  return {
+    name: data.buyerName ?? order?.buyer?.name ?? null,
+    phone: data.phone ?? order?.buyer?.phone ?? order?.buyerContact?.phone ?? null,
+  };
+}
+
+/** The district of the delivery: the words of the data, else what the order already has. */
+export function districtOf({ district, order }: Pick<DeliveryFacts, "district" | "order">): DistrictCode | null {
+  if (district) return district.kind === "covered" ? district.code : null;
+  const saved = order?.delivery;
+  return saved && saved.method !== "store" ? saved.destination.districtCode as DistrictCode : null;
+}
+
+export function methodOf({ data, order, methods }: Pick<DeliveryFacts, "data" | "order" | "methods">): TakenMethod | null {
+  if (data.method) return data.method;
+  if (data.chosen) return data.chosen.agencyId ? "agency" : "home";
+  return order?.delivery?.method ?? (methods.length === 1 ? methods[0]! : null);
+}
+
+const documentType = (document: string) =>
+  (["national_id", "foreign_id"] as const).find((type) => billingDocumentNumberValid(type, document)) ?? "passport";
+
+type Priced = Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; orderTotal: Money; deliveryCharge?: Money }>;
+
+function deliveryOf(method: "home" | "agency", rate: Priced): TakingDelivery {
+  const paidAtDestination = rate.deliveryPayment === "at_destination";
+  return { method, cost: paidAtDestination ? rate.price : rate.deliveryCharge ?? rate.price, paidAtDestination,
+    extraFee: rate.extraFee && { name: rate.extraFee.name, amount: rate.extraFee.amount, paidAtDestination: rate.extraFee.payment === "at_destination" } };
+}
+
+/** What is paid on receiving: what of the delivery and the extra fee has a price, and whether the delivery has none. */
+export function atDestinationOf(delivery: TakingDelivery): TakingOffer["atDestination"] {
+  const amounts = [delivery.paidAtDestination ? delivery.cost : null, delivery.extraFee?.paidAtDestination ? delivery.extraFee.amount : null]
+    .filter((amount) => amount !== null);
+  return { amount: amounts.length === 0 ? null : { amount: Math.round(amounts.reduce((sum, { amount }) => sum + amount, 0) * 100) / 100, currency: amounts[0]!.currency },
+    unpricedDelivery: delivery.paidAtDestination && delivery.cost === null };
+}
+
+/** The delivery the order already has, with the order's own amounts. */
+function savedChoice(order: OrderAggregate): DeliveryChoice["single"] {
+  const saved = order.delivery!;
+  const zero = { amount: 0, currency: order.total.currency };
+  if (saved.method === "store") {
+    return { delivery: { method: "store", cost: zero, paidAtDestination: false, extraFee: null }, total: order.total,
+      destination: { method: "store", ...saved.pickupPoint } };
+  }
+  const { deliveryPayment, extraFee } = saved.pricing;
+  const paidAtDestination = deliveryPayment === "at_destination";
+  return {
+    delivery: { method: saved.method, cost: paidAtDestination ? order.deliveryCost : order.deliveryCharge, paidAtDestination,
+      extraFee: extraFee && { name: extraFee.name, amount: extraFee.amount, paidAtDestination: extraFee.payment === "at_destination" } },
+    total: order.total,
+    destination: saved.method === "home" ? { method: "home", address: saved.destination.address, district: titleCase(saved.destination.district) }
+      : { method: "agency", name: saved.agency.name, address: saved.agency.address },
+  };
+}
+
+type Recipients = Readonly<{ recipient: Recipient | null; document: string | null; missing: readonly TakingDatum[] }>;
+
+/** Who receives: the buyer unless they named another person. */
+function recipientOf({ data, order }: DeliveryFacts): Recipients {
+  const saved = order?.delivery?.recipient ?? null;
+  const buyer = buyerOf(data, order);
+  const other = data.recipient;
+  const name = other ? other.name : saved?.name ?? buyer.name;
+  const phone = other ? other.phone : saved?.phone ?? buyer.phone;
+  const document = data.document ?? (saved?.identity.kind === "document" ? saved.identity.document : null);
+  return {
+    recipient: name && phone ? { name, phone, identity: { kind: "absent" } } : null, document,
+    missing: other ? [...(other.name ? [] : ["recipient_name" as const]), ...(other.phone ? [] : ["recipient_phone" as const])] : [],
+  };
+}
+
+const none: DeliveryChoice = { missing: [], method: null, districtNotCovered: false, single: null, list: null, save: null };
+
+/** The home options of a quote: the chosen or only one, else the list of them. */
+function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: DistrictCode, who: Recipients): Partial<DeliveryChoice> {
+  const { data, order } = facts;
+  const saved = order?.delivery?.method === "home" ? order.delivery : null;
+  const address = data.address ?? saved?.destination.address ?? null;
+  const optionId = data.chosen?.optionId ?? saved?.pricing.optionId;
+  const rate = quote.home.find((candidate) => candidate.optionId === optionId) ?? (quote.home.length === 1 ? quote.home[0] : undefined);
+  if (!rate) {
+    const offers = quote.home.map((offered): TakingOffer => ({ optionId: offered.optionId as DeliveryOptionId, agencyId: null, name: offered.name, courier: null, address: null,
+      total: offered.orderTotal, atDestination: atDestinationOf(deliveryOf("home", offered)) }));
+    return { list: offers.length > 0 ? { offers, widened: null } : null, districtNotCovered: offers.length === 0 };
+  }
+  if (!address) return {};
+  const district = titleCase(quote.locations.deliveryDistrict(districtCode)!.district);
+  return {
+    single: { delivery: deliveryOf("home", rate), total: rate.orderTotal, destination: { method: "home", address, district } },
+    save: who.recipient && { selection: { method: "home", recipient: who.recipient, rateId: rate.id as DeliveryRateId,
+      destination: { districtCode, address, instructions: saved?.destination.instructions ?? null } }, expectedPrice: rate.price },
+  };
+}
+
+/** The agencies of a quote: the chosen, named or only one, else the list of them. */
+function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: DistrictCode, who: Recipients): Partial<DeliveryChoice> {
+  const { data, order } = facts;
+  const { agencies, locations } = quote;
+  if (agencies.level === "none") return { districtNotCovered: true };
+  const saved = order?.delivery?.method === "agency" ? order.delivery : null;
+  const agencyId = data.chosen?.agencyId ?? (data.agencyWords ? undefined : saved?.agency.id);
+  const byWords = () => {
+    const words = data.agencyWords;
+    if (!words) return [];
+    const exact = agencies.choices.filter(({ agency }) => foldedPlaceName(agency.name) === foldedPlaceName(words));
+    if (exact.length > 0) return exact;
+    const searched = filterAgencies(agencies.choices.map((choice) => ({ name: choice.agency.name, address: choice.agency.address,
+      location: choice.agency.location!, choice })), words);
+    return searched.map(({ choice }) => choice);
+  };
+  const named = byWords();
+  const choice = agencies.choices.find(({ agency }) => agency.id === agencyId) ?? (named.length === 1 ? named[0] : undefined)
+    ?? (agencies.choices.length === 1 ? agencies.choices[0] : undefined);
+  const documentMissing = who.document ? [] : ["document" as const];
+  const district = locations.deliveryDistrict(districtCode)!;
+  const widened = agencies.level === "district" ? null
+    : { district: titleCase(district.district), to: agencies.level, name: titleCase(agencies.level === "province" ? district.province : district.department) };
+  if (!choice) {
+    const offers = agencies.choices.map((offered): TakingOffer => ({ optionId: quote.optionOfRate.get(offered.rateId)!, agencyId: offered.agency.id as DeliveryAgencyId,
+      name: offered.agency.name, courier: offered.agency.courier.name, address: offered.agency.address, total: offered.orderTotal,
+      atDestination: atDestinationOf(deliveryOf("agency", offered)) }));
+    return { list: { offers, widened }, missing: ["agency", ...documentMissing] };
+  }
+  const recipient: AgencyRecipient | null = who.recipient && who.document
+    ? { ...who.recipient, identity: { kind: "document", documentType: documentType(who.document), document: who.document } } : null;
+  return {
+    missing: documentMissing,
+    single: { delivery: deliveryOf("agency", choice), total: choice.orderTotal, destination: { method: "agency", name: choice.agency.name, address: choice.agency.address } },
+    save: recipient && { selection: { method: "agency", recipient, rateId: choice.rateId as DeliveryRateId, districtCode,
+      agencyId: choice.agency.id as DeliveryAgencyId }, expectedPrice: choice.price },
+  };
+}
+
+/** What of the delivery is still to be given, what it totals and what of it can be saved. */
+export function deliveryChoice(facts: DeliveryFacts): DeliveryChoice {
+  const { data, order, methods, district, quote, pickup } = facts;
+  const buyer = buyerOf(data, order);
+  const method = methodOf(facts);
+  const isNew = bringsDelivery(data);
+  const who = recipientOf(facts);
+  const buyerMissing: TakingDatum[] = [...(buyer.name ? [] : ["name" as const]), ...(order && !buyer.phone ? ["phone" as const] : [])];
+  const base: DeliveryChoice = { ...none, method };
+  const districtCode = districtOf(facts);
+  const savedWhole = order?.delivery && !isNew ? savedChoice(order) : null;
+  const needsDistrict = method === "home" || method === "agency" || (method === null && methods.some((offered) => offered !== "store"));
+  const districtMissing: TakingDatum[] = !needsDistrict || savedWhole || districtCode ? []
+    : district?.kind === "several" ? ["province"] : district?.kind === "not_covered" ? [] : ["district"];
+  const found: Partial<DeliveryChoice> = savedWhole ? { single: savedWhole }
+    : method === "store" && pickup
+      ? { single: { delivery: { method: "store", cost: { amount: 0, currency: pickup.total.currency }, paidAtDestination: false, extraFee: null },
+          total: pickup.total, destination: { method: "store", ...pickup.pickupPoint } },
+        save: who.recipient && { selection: { method: "store", recipient: who.recipient }, expectedPrice: { amount: 0, currency: pickup.total.currency } } }
+      : quote && districtCode && method === "home" ? homeChoice(facts, quote, districtCode, who)
+        : quote && districtCode && method === "agency" ? agencyChoice(facts, quote, districtCode, who) : {};
+  const savedAgency = order?.delivery?.method === "agency" ? order.delivery.agency.id : null;
+  const methodMissing: TakingDatum[] = method ? [] : ["method"];
+  const addressMissing: TakingDatum[] = method === "home" && !savedWhole && !data.address && order?.delivery?.method !== "home" ? ["address"] : [];
+  // Without a quote the agency and the document are asked from what is known.
+  const agencyMissing: TakingDatum[] = method === "agency" && !quote && !savedWhole
+    ? [...(data.agencyWords || data.chosen || savedAgency ? [] : ["agency" as const]), ...(who.document ? [] : ["document" as const])] : [];
+  return {
+    ...base, ...found,
+    districtNotCovered: district?.kind === "not_covered" || Boolean(found.districtNotCovered),
+    missing: [...buyerMissing, ...methodMissing, ...districtMissing, ...addressMissing, ...agencyMissing, ...(found.missing ?? []), ...who.missing],
+    save: isNew ? found.save ?? null : null,
+  };
+}

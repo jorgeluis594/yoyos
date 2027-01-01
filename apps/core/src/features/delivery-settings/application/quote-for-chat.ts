@@ -5,7 +5,7 @@ import type { Money } from "@shared/money";
 import type { Locations } from "@shared/locations";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { CreatedQuotation, CreateQuotationError, CreateQuotationInput } from "@core/src/features/delivery-settings/application/create-quotation";
-import type { DeliveryExtraFee, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { DeliverySettings, PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { QuotationId, QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
 import { agencyChoices, type AgencyChoices, type TotaledRate } from "@core/src/features/delivery-settings/domain/agency-choices";
@@ -47,6 +47,8 @@ export type ChatQuote = Readonly<{
   home: readonly Extract<TotaledRate, { method: "home" }>[];
   /** Agencies in the checkout's order, each once at its lowest price. */
   agencies: AgencyChoices;
+  /** The option of each quoted rate, which an agency choice does not carry. */
+  optionOfRate: ReadonlyMap<string, DeliveryOptionId>;
   pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;
 }>;
 export type QuoteForChatError = CreateQuotationError | Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_QUOTED_TOTAL"; message: string }>;
@@ -84,5 +86,6 @@ export async function quoteForChat(input: QuoteForChatInput, deps: QuoteForChatD
     if (!preview.success) return { success: false, error: { code: "INVALID_QUOTED_TOTAL", message: preview.error.message } };
     pickup = { pickupPoint: store.pickupPoint, total: preview.data.total };
   }
-  return ok({ quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates), pickup });
+  return ok({ quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates),
+    optionOfRate: new Map(quoted.data.rates.map(({ rate }) => [rate.id, rate.optionId])), pickup });
 }
