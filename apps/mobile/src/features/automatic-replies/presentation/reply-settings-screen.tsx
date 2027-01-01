@@ -43,8 +43,9 @@ function MessageCountCard({ state, onRetry }: Readonly<{ state: MessageCountStat
     {count ? <View style={styles.heading}>
       <ThemedText>{count.sent < count.free ? t("repliesCountUsed", { sent: format(count.sent), free: format(count.free) })
         : t("repliesCountOver", { sent: format(count.sent) })}</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">{count.sent < count.free
-        ? t("repliesCountLeft", { left: format(count.free - count.sent) }) : t("repliesCountFreeUsed", { free: format(count.free) })}</ThemedText>
+      {/* Stopped with free ones counted as left (some failed afterwards): «te quedan» would contradict the notice. */}
+      {count.stopped && count.sent < count.free ? null : <ThemedText type="small" themeColor="textSecondary">{count.sent < count.free
+        ? t("repliesCountLeft", { left: format(count.free - count.sent) }) : t("repliesCountFreeUsed", { free: format(count.free) })}</ThemedText>}
       {count.stopped ? <ThemedText type="small" style={{ color: theme.error }}>{t("repliesCountStopped")}</ThemedText> : null}
     </View> : state.status === "failed" ? <>
       <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("repliesLoadError")}</ThemedText>
