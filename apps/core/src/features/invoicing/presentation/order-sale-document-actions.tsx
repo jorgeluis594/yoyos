@@ -7,9 +7,11 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
+import type { OrderTaxDocumentJson } from "@shared/contracts/order-tax-document";
 import { billingBuyerOf } from "@core/src/features/invoicing/domain/billing-buyer";
 import { IssueSaleDocumentDialog } from "@core/src/features/invoicing/presentation/issue-sale-document-dialog";
 import { IssueSalesNoteDialog } from "@core/src/features/invoicing/presentation/issue-sales-note-dialog";
+import { useOrderDocumentLine } from "@core/src/features/invoicing/presentation/order-document-line";
 import { documentNumberOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
 import type { TaxBuyerJson, SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { checkSaleDocumentMutation, saleDocumentCardRead, saleDocumentFileMutation, saleDocumentRefusal, type SaleDocumentFile } from "@core/src/features/invoicing/presentation/sale-document-client";
@@ -52,6 +54,10 @@ export type OrderSaleDocumentActionsProps = Readonly<{
   /** The tax document changed (issued, checked or refreshed): the order view reads the order again, because its lock changed. */
   onChange?: (card: SaleDocumentCardJson) => void;
   refreshMs?: number;
+  /** What Yoyos did by itself about the document, when the person can see documents. */
+  taxDocument?: OrderTaxDocumentJson | null;
+  /** The document is being issued: the page reads the order again. */
+  onRead?: () => void;
 }>;
 
 export type OrderSaleDocumentActions = Readonly<{
@@ -61,6 +67,8 @@ export type OrderSaleDocumentActions = Readonly<{
   menuItems: readonly ReactNode[];
   /** «Boleta B001-124 · enviando a SUNAT» for the line under the title: the number with the state when it is not plain «Emitida». */
   number: string | null;
+  /** **Enviar boleta**, next to the number; `null` when there is nothing to send. */
+  send: ReactNode;
   /** The failures of a check or a download, under the header. A rejected or overdue tax document shows no notice: it is in the logs. */
   notices: ReactNode;
   /** Dialogs and announcements: rendered once anywhere in the page. */
@@ -69,7 +77,7 @@ export type OrderSaleDocumentActions = Readonly<{
 
 /** The sale documents of «Pedido #N» in the header: the button, the items in **Más acciones**, the info line, the notices and the dialogs that issue them. */
 export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps): OrderSaleDocumentActions {
-  const { orderId, saleDocumentsPath, salesNotePath, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs } = props;
+  const { orderId, saleDocumentsPath, salesNotePath, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs, taxDocument: automatic = null, onRead } = props;
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<Issuing | null>(null);
   const [confirming, setConfirming] = useState<Issuing | null>(null);
@@ -123,6 +131,7 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     void show(next);
   }
   const refresh = (silent = false) => { quiet.current = silent; void refetch(); };
+  const documentLine = useOrderDocumentLine({ taxDocument: automatic, orderId, hasDocument: card?.kind === "tax_document", onRead: () => onRead?.() });
 
   const checkDocument = (taxDocument: Attempt) => check.mutate(taxDocument.id, { onSuccess: (next) => take(next),
     onError: (error) => { if (saleDocumentRefusal(error).code === "NOTHING_TO_CHECK") refresh(); } });
@@ -195,11 +204,12 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   </>;
 
   const failures = <>
+    {documentLine.line}
     {downloadFailed && <Alert variant="destructive"><AlertDescription role="alert">{t("saleDocument.downloadFailed", { file: downloadFailed.toUpperCase() })}</AlertDescription></Alert>}
     {checkFailed && <Alert variant="destructive"><AlertDescription role="alert">{t("saleDocument.checkFailed")}</AlertDescription></Alert>}
   </>;
 
-  if (card?.kind === "unavailable") return { button: null, menuItems: [], number: null, notices: null, overlays: null };
+  if (card?.kind === "unavailable") return { button: null, menuItems: [], number: null, send: null, notices: null, overlays: null };
 
   const label = (long: ButtonKey, short: ButtonKey) => <><span className="max-sm:hidden">{t(long)}</span><span className="sm:hidden">{t(short)}</span></>;
   const menuButton = (text: ReactNode, items: ReactNode) => <DropdownMenu>
@@ -210,7 +220,7 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   </DropdownMenu>;
   const issueLabel = label("saleDocument.header.issue", "saleDocument.header.short");
 
-  if (card === null) return { number: null, menuItems: [], notices: failures, overlays,
+  if (card === null) return { send: documentLine.send, number: null, menuItems: [], notices: failures, overlays,
     button: menuButton(issueLabel, <>
       <DropdownMenuLabel>{t("saleDocument.loadError")}</DropdownMenuLabel>
       <DropdownMenuItem onSelect={() => refresh()}>{t("saleDocument.retry")}</DropdownMenuItem>
@@ -226,10 +236,10 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     const cancelled = card.blocking === "cancelled" || orderCancelled;
     const blocked = card.blocking === "nothing_to_invoice" || cancelled;
     // A cancelled order gets no new document: with a nota de venta the button just prints it.
-    if (cancelled && salesNote) return { number: joined(null), menuItems: [], notices: failures, overlays,
+    if (cancelled && salesNote) return { send: null, number: joined(null), menuItems: [], notices: failures, overlays,
       button: <Button id={saleDocumentButtonId} type="button" variant="outline" onClick={printSalesNote!}>
         <Printer data-icon="inline-start" aria-hidden="true" />{label("saleDocument.header.printSalesNote", "saleDocument.header.short")}</Button> };
-    return { number: joined(null), menuItems: [], notices: failures, overlays, button: menuButton(issueLabel, <>
+    return { send: null, number: joined(null), menuItems: [], notices: failures, overlays, button: menuButton(issueLabel, <>
       {blocked && <DropdownMenuLabel>{t(cancelled ? "saleDocument.orderCancelled" : "saleDocument.nothingToInvoice")}</DropdownMenuLabel>}
       {!blocked && !card.profileComplete && <DropdownMenuLabel>{t("saleDocument.header.noProfile")}</DropdownMenuLabel>}
       {!blocked && !card.profileComplete && (settingsHref === null ? <DropdownMenuLabel>{t("sectionRefused.askAdministrator")}</DropdownMenuLabel>
@@ -252,16 +262,17 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     <Printer data-icon="inline-start" aria-hidden="true" />{label("saleDocument.header.print", "saleDocument.header.short")}</Button>;
 
   // An order has one tax document: after a rejection nothing is issued again from here, and the document still prints as the record. No notice: the failure is in the logs.
-  if (taxDocument.status === "rejected") return { button: printButton, menuItems: noteItems, number: joined(t("saleDocument.header.rejected", { number })), notices: failures, overlays };
+  if (taxDocument.status === "rejected") return { send: null, button: printButton, menuItems: noteItems, number: joined(t("saleDocument.header.rejected", { number })), notices: failures, overlays };
 
   // A tax document still waiting for the provider (queued or unconfirmed) looks and prints like an issued one: the seller never waits on it.
   if (taxDocument.status === "queued" || taxDocument.status === "unconfirmed") {
-    return { number: joined(t(taxDocument.status === "queued" ? "saleDocument.header.sending" : "saleDocument.header.unconfirmed", { number })), notices: failures, overlays,
+    return { send: documentLine.send, number: joined(t(taxDocument.status === "queued" ? "saleDocument.header.sending" : "saleDocument.header.unconfirmed", { number })), notices: failures, overlays,
       menuItems: [...taxDocument.status === "unconfirmed" ? [checkItem("saleDocument.header.checkNow")] : [], ...noteItems], button: printButton };
   }
 
   const tax = taxDocument.taxAuthority?.kind;
   return {
+    send: tax === "voided" ? null : documentLine.send,
     number: joined(tax === "voided" ? t("saleDocument.header.voidedNumber", { number }) : number),
     notices: failures, overlays,
     menuItems: [

@@ -25,6 +25,10 @@ import { parseRatedDeliverySelection, type OrderAggregate } from "@core/src/feat
 import type { Country } from "@shared/country";
 import { orders } from "@core/src/features/orders/composition";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
+import { orderTaxDocuments } from "@core/src/features/invoicing/sale-document-composition";
+import { documentSendUrlOf } from "@core/src/features/invoicing/presentation/document-send-url";
+import { toOrderTaxDocumentJson } from "@core/src/features/invoicing/presentation/order-tax-document-json";
+import type { OrderTaxDocumentJson } from "@shared/contracts/order-tax-document";
 import { toSaleDocumentCardJson, type SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { useOrderSaleDocumentActions } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
 import { saveConfirmLabelOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
@@ -101,6 +105,19 @@ async function saleDocumentCardOf(order: OrderAggregate, context: LoaderFunction
   return null;
 }
 
+/** What Yoyos did by itself about the order's document. A read that fails shows the order without it. */
+async function taxDocumentOf(orderId: OrderId, context: LoaderFunctionArgs["context"]): Promise<OrderTaxDocumentJson | null> {
+  const { company } = context.get(privateUserContext);
+  try {
+    const found = await orderTaxDocuments.read(sellerOf(context), orderId, documentSendUrlOf({ name: company.name, language: orders.buyerLanguageOf(company.country) }));
+    if (found.success) return toOrderTaxDocumentJson(found.data);
+    log.warn({ event: "order_tax_document_unavailable", orderId, errorCode: found.error.code }, "order_tax_document_unavailable");
+  } catch (cause) {
+    log.warn({ event: "order_tax_document_unavailable", orderId, errorCode: "INTERNAL_ERROR", err: cause }, "order_tax_document_unavailable");
+  }
+  return null;
+}
+
 async function receiptUrlsOf(order: OrderAggregate) {
   const saleDocumentIds = new Map<string, string>();
   for (const payment of order.payments) {
@@ -157,10 +174,11 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const appearancePath = appearance === null ? null : `${appearance}#${catalogPublicationAnchor}`;
   // The aggregate comes first: the line catalog needs its variants. The rest reads in parallel.
   const seller = { companyId: access.company.id, userId: access.user.id };
-  const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer, inStore] = await Promise.all([
+  const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer, inStore, taxDocument] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
     orderLink(order, access.company, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller, findAskedByYoyos), paymentNamesOf(order.id, seller),
     saleDocumentCardOf(order, context), orders.readCustomer(order.id, seller), inStoreOf(order),
+    can("sale_documents.issue") ? taxDocumentOf(order.id, context) : null,
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });
   // The review loads with the detail and fails with it, like the message rows it shows.
@@ -177,7 +195,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
     userName: access.user.name, country: access.company.country,
     discountLimit: await discountLimitOf(access),
-    saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
+    saleDocumentCard, taxDocument, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
     inStore, canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
 }
@@ -610,6 +628,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const taxSubmissionLock = saveConfirmLabelOf(order.taxSubmissionLock, saleDocumentCard);
   const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, orderId: order.id, saleDocumentsPath, salesNotePath, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
     money: (amount) => formatCurrency(amount, order.total.currency, i18n.language), onChange: () => void revalidator.revalidate(),
+    taxDocument: loaded.taxDocument, onRead: () => void revalidator.revalidate(),
     payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null && !loaded.inStore, billing: order.billing ?? null });
 
   const underHeader = <div className="flex flex-col gap-4 empty:hidden">
