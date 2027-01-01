@@ -254,13 +254,16 @@ test.each([["matched", "Datos guardados."], ["did not match", "No se pudieron gu
   await type("issuer.legalName", "Kira Perú SAC");
   await act(async () => { button("Guardar")?.click(); });
   await expect.poll(() => container.textContent).toContain(notice);
-  await type("issuer.address", "Jr. Nuevo 456");
+  // Typing after a match would be lost by a second reset. After a mismatch nothing is typed: a second verdict would flip the notice.
+  if (outcome === "matched") await type("issuer.address", "Jr. Nuevo 456");
   const readsBefore = reads;
   await touch();
   await expect.poll(() => document.body.textContent).toContain("Emisión automática activada.");
   await expect.poll(() => reads).toBeGreaterThan(readsBefore + 1);
+  await expect.poll(() => router.state.fetchers.size === 0 || [...router.state.fetchers.values()].every((fetcher) => fetcher.state === "idle")).toBe(true);
+  await act(async () => {});
   expect(container.textContent).toContain(notice);
-  expect((container.querySelector("[id='issuer.address']") as HTMLInputElement).value).toBe("Jr. Nuevo 456");
+  expect((container.querySelector("[id='issuer.address']") as HTMLInputElement).value).toBe(outcome === "matched" ? "Jr. Nuevo 456" : stored.issuer.address);
 });
 
 test("the notice of the previous change goes away when the next one fails", async () => {
