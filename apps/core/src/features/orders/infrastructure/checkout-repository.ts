@@ -74,6 +74,15 @@ export async function saveCheckoutBuyer(access: CheckoutAccess, buyer: Confirmed
   } catch (cause) { return failure(cause, "unable_to_save_order_buyer"); }
 }
 
+/** The link of an order confirmed in the chat, when it had none. */
+export async function saveCheckoutEnabled(access: CheckoutAccess, at: Date): Promise<Result<null, CheckoutError>> {
+  requireActiveTransaction(access.companyId);
+  try {
+    await prisma.order.update({ where: { companyId_id: { companyId: access.companyId, id: access.orderId } }, data: { checkoutEnabledAt: at } });
+    return ok(null);
+  } catch (cause) { return failure(cause, "unable_to_save_checkout_enabled"); }
+}
+
 export async function saveCheckoutConfirmed(access: CheckoutAccess, at: Date): Promise<Result<null, CheckoutError>> {
   requireActiveTransaction(access.companyId);
   try {

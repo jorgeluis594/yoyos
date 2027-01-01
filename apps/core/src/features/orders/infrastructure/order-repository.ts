@@ -1370,15 +1370,18 @@ export async function listCompaniesWithOverdueStockDeductions() {
 }
 
 const reportMatchRow = z.strictObject({ paymentId: z.uuid(), orderId: z.uuid(), createdAt: z.date(), total: z.string().regex(/^\d+(?:\.\d{1,2})?$/), currency: z.string(),
-  buyerName: z.string().nullable(), noticed: z.boolean() });
+  buyerName: z.string().nullable(), noticed: z.boolean(), waitingForDetails: z.boolean() });
 const reportLookupRow = reportMatchRow.extend({ status: z.string(), cancelled: z.boolean(), hasConfirmed: z.boolean() });
 type MatchReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 function toNamedReport(row: z.infer<typeof reportMatchRow>): NamedReport | null {
   if (!isCurrency(row.currency)) return null;
   return { orderId: row.orderId as OrderId, paymentId: row.paymentId as PaymentId, orderCreatedAt: row.createdAt, total: { amount: Number(row.total), currency: row.currency },
-    buyerName: row.buyerName, noticed: row.noticed };
+    buyerName: row.buyerName, noticed: row.noticed, waitingForDetails: row.waitingForDetails };
 }
+
+/** A report taken in a chat whose order lacks the delivery or the buyer name (the same rule as `reportForMatch`). */
+const waitingForDetails = Prisma.sql`(p.data ? 'capture' AND (o.delivery IS NULL OR btrim(coalesce(b.name, '')) = ''))`;
 
 function matchReadFailure(cause: unknown, event: string): Result<never, MatchReadFailure> {
   if (!knownFailure(cause)) throw cause;
@@ -1399,7 +1402,7 @@ const invalidMatchRow = (event: string): Result<never, MatchReadFailure> => {
 export async function findEligibleReportsBefore(before: Date, currency: Currency): Promise<Result<readonly NamedReport[], MatchReadFailure>> {
   try {
     const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, b.name AS "buyerName",
-        (p.data ? 'amountMismatch') AS noticed
+        (p.data ? 'amountMismatch') AS noticed, ${waitingForDetails} AS "waitingForDetails"
       FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" AND o."companyId" = p."companyId"
       LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
       WHERE p."companyId" = ${getCompanyId()}::uuid AND p.status = 'reported' AND o.cancelled = false AND ${visibleOrder}
@@ -1422,7 +1425,7 @@ export async function findEligibleReportsBefore(before: Date, currency: Currency
 /** One report with its buyer name and notice flag, and whether it can still be confirmed; `null` when the order or the payment is not the company's. */
 export async function findReportForMatch(orderId: OrderId, paymentId: PaymentId): Promise<Result<NamedReportForMatch | null, MatchReadFailure>> {
   try {
-    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, p.status, o.cancelled, b.name AS "buyerName", (p.data ? 'amountMismatch') AS noticed,
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT p.id AS "paymentId", p."orderId", o."createdAt", o.total::text AS total, o.currency, p.status, o.cancelled, b.name AS "buyerName", (p.data ? 'amountMismatch') AS noticed, ${waitingForDetails} AS "waitingForDetails",
         EXISTS (SELECT 1 FROM "Payment" c WHERE c."companyId" = p."companyId" AND c."orderId" = o.id AND c.status = 'confirmed') AS "hasConfirmed"
       FROM "Payment" p JOIN "Order" o ON o.id = p."orderId" AND o."companyId" = p."companyId"
       LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"

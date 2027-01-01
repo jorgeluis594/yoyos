@@ -18,7 +18,10 @@ export type PaymentMethodSnapshot = Readonly<{ id: PaymentMethodId; name: string
   | Readonly<{ kind: "card" }>);
 /** Only digital wallet payments have a provider; payments saved before providers existed have none. */
 export type { WalletProvider };
-export type ReportData = Readonly<{ receiptImageId: ImageId; reportedAt: Date }>;
+/** What was read from a capture taken in a chat. Kept with the report to compare it later; no screen or answer shows it. */
+export type ReportedCapture = Readonly<{ contentHash: string; operationNumber: string | null; amount: Money | null; paidAt: Date | null }>;
+/** `capture` only in a report taken in a chat. */
+export type ReportData = Readonly<{ receiptImageId: ImageId; reportedAt: Date; capture?: ReportedCapture }>;
 export type PaymentEvidence = Readonly<{ kind: "manual" }> | Readonly<{ kind: "buyer_report"; report: ReportData }>;
 /** `system` is a confirmation without a person (automatic); `legacy` means "before actors were recorded". */
 export type ConfirmationActor = Readonly<{ kind: "seller"; userId: UserId }> | Readonly<{ kind: "system" }> | Readonly<{ kind: "legacy" }>;
@@ -48,7 +51,8 @@ const uuid = z.uuid();
 const date = z.date().refine((value) => Number.isFinite(value.getTime()));
 const money = z.strictObject({ amount: z.number().finite().positive().refine((value) => /^\d+(?:\.\d{1,2})?$/.test(value.toString()) &&
   BigInt(value.toFixed(2).replace(".", "")) <= 999999999999999n), currency: z.enum(currencies) });
-const report = z.strictObject({ receiptImageId: uuid, reportedAt: date });
+const capture = z.strictObject({ contentHash: z.string().min(1), operationNumber: z.string().min(1).max(32).nullable(), amount: money.nullable(), paidAt: date.nullable() });
+const report = z.strictObject({ receiptImageId: uuid, reportedAt: date, capture: capture.optional() });
 const amountMismatch = z.strictObject({ provider: walletProviderSchema, amount: money, code: z.string().regex(/^[A-Za-z0-9]{1,12}$/).nullable(), occurredAt: date });
 const actor = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]);
 const evidence = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report })]);
@@ -85,7 +89,15 @@ export function parsePayment(value: unknown): Result<Payment, PaymentError> {
 }
 
 /** The report a decision keeps: the notice belongs to the pending report and is dropped when it is decided. */
-const reportOf = (data: ReportData): ReportData => ({ receiptImageId: data.receiptImageId, reportedAt: data.reportedAt });
+const reportOf = (data: ReportData): ReportData => ({ receiptImageId: data.receiptImageId, reportedAt: data.reportedAt,
+  ...(data.capture ? { capture: data.capture } : {}) });
+
+/** The buyer's report behind a payment, in any state; `null` for one registered by hand. */
+export function reportOfPayment(payment: Payment): ReportData | null {
+  if (payment.status === "reported") return payment.data;
+  if (payment.status === "rejected") return payment.data.report;
+  return payment.data.evidence.kind === "buyer_report" ? payment.data.evidence.report : null;
+}
 
 /** The pending report with the notice. Refuses a payment that is not reported, already has a notice, or a notice in another currency. */
 export function noticeAmountMismatch(payment: Payment, notice: AmountMismatch): Result<ReportedPayment, PaymentError> {
@@ -97,7 +109,7 @@ export function noticeAmountMismatch(payment: Payment, notice: AmountMismatch): 
     ? err({ code: "INVALID_PAYMENT", message: "Invalid notice" }) : parsed;
 }
 
-export function reportPayment(input: { id: PaymentId; orderId: OrderId; currency: Currency; receiptImageId: ImageId; reportedAt: Date },
+export function reportPayment(input: { id: PaymentId; orderId: OrderId; currency: Currency; receiptImageId: ImageId; reportedAt: Date; capture?: ReportedCapture },
   existing: Payment | null): Result<Payment, PaymentError> {
   if (existing) {
     const receipt = existing.status === "reported" ? existing.data.receiptImageId :
@@ -109,7 +121,7 @@ export function reportPayment(input: { id: PaymentId; orderId: OrderId; currency
     return err({ code: "PAYMENT_CONFLICT", message: "Payment ID has different evidence" });
   }
   return parsePayment({ id: input.id, orderId: input.orderId, status: "reported", currency: input.currency,
-    amount: null, method: null, data: { receiptImageId: input.receiptImageId, reportedAt: input.reportedAt } });
+    amount: null, method: null, data: { receiptImageId: input.receiptImageId, reportedAt: input.reportedAt, ...(input.capture ? { capture: input.capture } : {}) } });
 }
 
 /**

@@ -114,7 +114,7 @@ function prepareCustomer(input: ConfirmOrderCheckoutInput): Result<PreparedCusto
 }
 
 /** Locks the buyer's WhatsApp contact before the order, as chat messages do. An order without a contact takes no contact lock. */
-async function lockOrderContact(access: CheckoutAccess, deps: CheckoutCustomerDependencies): Promise<Result<ContactId | null, CheckoutError>> {
+export async function lockOrderContact(access: CheckoutAccess, deps: Pick<CheckoutCustomerDependencies, "findOrderContact" | "lockContact">): Promise<Result<ContactId | null, CheckoutError>> {
   const contactId = await deps.findOrderContact(access);
   if (!contactId.success || contactId.data === null) return contactId;
   const locked = await deps.lockContact(contactId.data);

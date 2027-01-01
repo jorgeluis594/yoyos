@@ -18,8 +18,11 @@ export type NamedWalletPayment = WalletPaymentCandidate & Readonly<{ code: strin
 export type EligibleReport = Readonly<{ orderId: OrderId; paymentId: PaymentId; orderCreatedAt: Date; total: Money }>;
 /** What a lookup of one report answers: the report as matching sees it and whether it can still be confirmed (pending, order not cancelled, nothing confirmed on the order). */
 export type ReportForMatch = Readonly<{ report: EligibleReport; eligible: boolean }>;
-/** A pending report with the order's buyer name and whether it already carries the amount mismatch notice. */
-export type NamedReport = EligibleReport & Readonly<{ buyerName: string | null; noticed: boolean }>;
+/**
+ * A pending report with the order's buyer name and whether it already carries the amount mismatch notice. `waitingForDetails`: it was taken in a chat
+ * and its order still lacks the delivery or the buyer name, so its total is not the final one.
+ */
+export type NamedReport = EligibleReport & Readonly<{ buyerName: string | null; noticed: boolean; waitingForDetails: boolean }>;
 export type NamedReportForMatch = Readonly<{ report: NamedReport; eligible: boolean }>;
 export type MatchSeed = Readonly<{ kind: "report"; orderId: OrderId; paymentId: PaymentId }> | Readonly<{ kind: "wallet_payment"; walletPaymentId: WalletPaymentId }>;
 
@@ -41,14 +44,17 @@ export function reportForMatch(order: OrderAggregate, paymentId: PaymentId): Nam
   const payment = order.payments.find((item) => item.id === paymentId);
   if (!payment) return null;
   const report: NamedReport = { orderId: order.id, paymentId, orderCreatedAt: order.createdAt, total: order.total, buyerName: order.buyer?.name ?? null,
-    noticed: payment.status === "reported" && payment.data.amountMismatch !== undefined };
+    noticed: payment.status === "reported" && payment.data.amountMismatch !== undefined,
+    waitingForDetails: payment.status === "reported" && payment.data.capture !== undefined && (!order.delivery || !order.buyer?.name?.trim()) };
   return { report, eligible: payment.status === "reported" && !order.cancelled && !order.payments.some((item) => item.status === "confirmed") };
 }
 
-export type ReportClass = "matchable" | "noticed" | "no_buyer_name" | "single_word_name";
-/** What the report alone says, before any payment is read: the notice, a missing buyer name or a name that cannot match by design. */
+export type ReportClass = "matchable" | "noticed" | "waiting_for_details" | "no_buyer_name" | "single_word_name";
+/** What the report alone says, before any payment is read: the notice, missing order details, a missing buyer name or a name that cannot match by design. */
 export function classifyReport(report: NamedReport, rules: NameMatchRules): ReportClass {
   if (report.noticed) return "noticed";
+  // It gets neither a confirmation nor the notice, and it still competes with other reports, which can only avoid a confirmation.
+  if (report.waitingForDetails) return "waiting_for_details";
   if (report.buyerName === null || report.buyerName.trim() === "") return "no_buyer_name";
   return nameWords(report.buyerName, rules).length < 2 ? "single_word_name" : "matchable";
 }

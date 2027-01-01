@@ -3,8 +3,12 @@ import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order"
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
-import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
+import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutEnabled, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
+import { saveTakenDetails, type SaveTakenDetailsDependencies, type SaveTakenDetailsInput } from "@core/src/features/orders/application/save-taken-details";
+import { completeTakenOrder } from "@core/src/features/orders/application/complete-taken-order";
+import { registerTakenCapture, type RegisterTakenCaptureInput } from "@core/src/features/orders/application/register-taken-capture";
+import { readTakenOrder } from "@core/src/features/orders/application/read-taken-order";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
 import type { WorkplaceAccess } from "@core/src/features/branches/composition";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
@@ -617,6 +621,41 @@ export const checkoutCustomerDependencies: CheckoutCustomerDependencies = {
 const checkoutDependencies: CheckoutDependencies = { ...orderDiscountDependencies, transaction: producerTransaction,
   findOrder: findCheckoutOrder, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
   saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed, ...checkoutCustomerDependencies,
+};
+
+// Built on use: loading the module reads no repository.
+const saveTakenDetailsDependencies = (): SaveTakenDetailsDependencies => ({ ...orderDiscountDependencies, transaction: producerTransaction,
+  findOrderContact: findCheckoutContact, lockContact: checkoutCustomerDependencies.lockContact, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
+  saveBuyer: saveCheckoutBuyer, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock: readOrderStock,
+  getStoreSettings: (companyId) => deliverySettings.getForCompany(companyId), resolveSelectedDeliveryRate: (input) => deliverySettings.resolveSelectedDeliveryRate(input) });
+
+/**
+ * What the order taking of a chat does with its order. Each runs for the company of its access; `registerTakenCapture` joins the transaction of the
+ * caller, the rest open their own.
+ */
+export const takenOrders = {
+  saveTakenDetails: async (input: SaveTakenDetailsInput, access: CheckoutAccess) => {
+    const result = await withTenantIsolation(access.companyId, () => saveTakenDetails(input, access, saveTakenDetailsDependencies()));
+    const ids = { companyId: access.companyId, orderId: access.orderId };
+    if (result.success) log.info({ event: "order_taking_details_saved", ...ids, hasBuyer: input.buyer !== null,
+      deliveryMethod: input.delivery?.selection.method ?? null, confirmed: false, reportsPublished: 0 }, "order_taking_details_saved");
+    else log.warn({ event: "order_taking_details_refused", ...ids, errorCode: result.error.code }, "order_taking_details_refused");
+    return result;
+  },
+  completeTakenOrder: async (access: CheckoutAccess) => {
+    // Its events are published after its own commit.
+    requireNoActiveTransaction();
+    const result = await withTenantIsolation(access.companyId, () => completeTakenOrder(access, { transaction: producerTransaction,
+      findOrderForUpdate: findAnyCheckoutOrderForUpdate, saveEnabled: saveCheckoutEnabled, saveConfirmed: saveCheckoutConfirmed,
+      publishPaymentReported: (payload) => applicationEventBus().publishEvent("payment_reported", payload), clock: () => new Date() }));
+    if (result.success && (result.data.confirmed || result.data.reportsPublished > 0)) log.info({ event: "order_taking_details_saved",
+      companyId: access.companyId, orderId: access.orderId, hasBuyer: false, deliveryMethod: null, ...result.data }, "order_taking_details_saved");
+    return result;
+  },
+  registerTakenCapture: (input: RegisterTakenCaptureInput, access: Readonly<{ companyId: CompanyId }>) =>
+    registerTakenCapture(input, access, { findOrderForUpdate, savePayment, clock: () => new Date() }),
+  readTakenOrder: (orderId: OrderId, access: Readonly<{ companyId: CompanyId }>) =>
+    withTenantIsolation(access.companyId, () => readTakenOrder(orderId, access, { findOrder: findOrderAggregate })),
 };
 
 /** The customer events of a confirmation, logged once it committed. They carry `orderNumber`, never `orderId`: the id is the checkout's access credential. */
