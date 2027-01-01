@@ -8,6 +8,7 @@ import { afterEach, expect, test } from "vitest";
 import resources from "@core/app/locales";
 import InvoicingSettings, { clientAction, clientLoader, ErrorBoundary, shouldRevalidate } from "@core/app/routes/invoicing-settings";
 import type { FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
+import type { AutomaticIssue } from "@core/src/features/invoicing/application/change-automatic-issue";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -17,6 +18,7 @@ const stored: NonNullable<FiscalProfileResponse["profile"]> = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
   series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true };
 const salesNoteSeries = { series: "NV01", nextNumber: 1 };
+const automaticIssue: AutomaticIssue = { on: false, availability: "available" };
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
@@ -31,7 +33,7 @@ const lose = (how: Lost): never => { if (how === "offline") throw new TypeError(
 async function mount(workingReads: number, how: Lost = "offline", reread?: () => FiscalProfileResponse) {
   let reads = 0;
   let layoutReads = 0;
-  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return reread && reads > 1 ? reread() : { profile: structuredClone(stored), salesNoteSeries }; };
+  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return { automaticIssue, ...reread && reads > 1 ? reread() : { profile: structuredClone(stored), salesNoteSeries } }; };
   const router = createMemoryRouter([{ path: "/", ErrorBoundary: () => <p>ROOT_BOUNDARY</p>, children: [{ id: "layout", Component: Outlet,
     loader: () => { layoutReads++; if (layoutReads > 1 && reads > workingReads) return lose(how); return null; },
     children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
@@ -125,4 +127,65 @@ test("leaving with neither card typed asks nothing", async () => {
   await leave(router);
   await expect.poll(() => container.textContent).toContain("OTHER_PAGE");
   expect(document.body.textContent).not.toContain("¿Descartar los cambios?");
+});
+
+const issueSwitch = () => container.querySelector("[id='automatic-issue']") as HTMLElement;
+
+/** The page with a switch whose save answers `action`; each read after it says what core holds. */
+async function mountSwitch(action: () => Promise<unknown>, held: () => AutomaticIssue | Promise<AutomaticIssue>) {
+  let reads = 0;
+  const router = createMemoryRouter([{ path: "/", children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
+    loader: async () => ({ profile: structuredClone(stored), salesNoteSeries, country: "PE", automaticIssue: reads++ === 0 ? automaticIssue : await held() }),
+    action: (args) => clientAction({ ...args, serverAction: action } as never) }] }], { initialEntries: ["/settings/invoicing"] });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await expect.poll(() => issueSwitch()).toBeTruthy();
+}
+const touch = async () => act(async () => { issueSwitch().click(); });
+
+test("the switch returns to the saved value when it was not saved", async () => {
+  await mountSwitch(async () => ({ error: "save_failed", current: automaticIssue }), () => automaticIssue);
+  await touch();
+  await expect.poll(() => container.textContent).toContain("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
+  expect(issueSwitch().getAttribute("aria-checked")).toBe("false");
+});
+
+test("a saved switch stays as set, with its notice", async () => {
+  const saved: AutomaticIssue = { on: true, availability: "available" };
+  await mountSwitch(async () => ({ saved }), () => saved);
+  await touch();
+  await expect.poll(() => document.body.textContent).toContain("Emisión automática activada.");
+  expect(issueSwitch().getAttribute("aria-checked")).toBe("true");
+});
+
+test("a lost answer leaves the switch blocked until the real value is read", async () => {
+  let answer: (value: AutomaticIssue) => void = () => undefined;
+  const held = new Promise<AutomaticIssue>((resolve) => { answer = resolve; });
+  await mountSwitch(async () => { throw new TypeError("Failed to fetch"); }, () => held);
+  await touch();
+  await expect.poll(() => container.textContent).toContain("No sabemos si se guardó. Verificando…");
+  expect(issueSwitch().hasAttribute("data-disabled")).toBe(true);
+  await act(async () => { answer({ on: true, availability: "available" }); });
+  await expect.poll(() => document.body.textContent).toContain("Emisión automática activada.");
+  expect(issueSwitch().getAttribute("aria-checked")).toBe("true");
+  expect(issueSwitch().hasAttribute("data-disabled")).toBe(false);
+});
+
+test("a switch that cannot be used says why, and one already on can be switched off", async () => {
+  for (const [state, text, disabled] of [
+    [{ on: false, availability: "profile_incomplete" }, "Completa y guarda tus datos para activarla.", true],
+    [{ on: false, availability: "not_active" }, "Se podrá activar cuando tu facturación electrónica esté activa.", true],
+    [{ on: true, availability: "not_active" }, "Emitir al entregar", false],
+  ] as const) {
+    const router = createMemoryRouter([{ path: "/", Component: InvoicingSettings, loader: () => ({ profile: null, salesNoteSeries, country: "PE", automaticIssue: state }) }]);
+    container = document.body.appendChild(document.createElement("div"));
+    root = createRoot(container);
+    await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+    await expect.poll(() => container.textContent).toContain(text);
+    expect(issueSwitch().hasAttribute("data-disabled")).toBe(disabled);
+    act(() => root?.unmount());
+    root = undefined;
+    container.remove();
+  }
 });
