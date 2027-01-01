@@ -4,6 +4,7 @@ import { createRateLimiter } from "@core/src/features/catalog/presentation/rate-
 import { sharedDocumentPageTexts } from "@core/src/features/invoicing/presentation/invoicing-texts";
 import { sharedDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { orders } from "@core/src/features/orders/composition";
+import { log } from "@core/src/shared/infrastructure/logger";
 
 // Public: no session. The id of the link is the only credential, so nothing here logs it, its URL or what the document says.
 
@@ -24,8 +25,18 @@ function page(status: number, language: Language, text: string): Response {
   { status, headers: { "Content-Type": "text/html; charset=utf-8", ...privacy } });
 }
 
-export async function loader({ params, request, context }: LoaderFunctionArgs): Promise<Response> {
-  const language = browserLanguage(request);
+export async function loader(args: LoaderFunctionArgs): Promise<Response> {
+  const language = browserLanguage(args.request);
+  try {
+    return await answer(args, language);
+  } catch (cause) {
+    // The generic error answer would leave without the privacy headers. Only the error's name: its message may carry the link's id.
+    log.error({ event: "shared_document_failed", errorName: cause instanceof Error ? cause.name : typeof cause }, "shared_document_failed");
+    return page(500, language, sharedDocumentPageTexts[language].unavailable);
+  }
+}
+
+async function answer({ params, context }: LoaderFunctionArgs, language: Language): Promise<Response> {
   const texts = sharedDocumentPageTexts[language];
   if (!allowOpening(context.get(clientIpContext) ?? "unknown")) return page(429, language, texts.tooMany);
   const shareId = params.shareId ?? "";
