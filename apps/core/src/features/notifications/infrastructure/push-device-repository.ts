@@ -8,6 +8,7 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import type { ExpoPushToken, PushDevice, PushDeviceId } from "@core/src/features/notifications/domain/push-device";
 import type { RegisterPushDeviceDependencies } from "@core/src/features/notifications/application/register-push-device";
 import type { NoticeError } from "@core/src/features/notifications/application/send-chat-message-notice";
+import { permissionsOf, roles, type Permission } from "@core/src/features/users";
 
 type Unavailable = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -73,6 +74,29 @@ export const pushDeviceRepository = {
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
       log.error({ event: "unable_to_find_push_device", err: cause }, "unable_to_find_push_device");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Push devices unavailable", retryable: true });
+    }
+  },
+
+  /** The phones with an unexpired session of the company's people who have access now and a role that grants `permission`. */
+  async findForPermission(companyId: string, permission: Permission): Promise<Result<readonly PushDevice[], NoticeError>> {
+    try {
+      const rows = await systemPrisma.pushDevice.findMany({
+        where: { session: { expiresAt: { gt: new Date() } },
+          user: { companyId, companyAccessActive: true, companyRole: { in: roles.filter((role) => permissionsOf(role).includes(permission)) } } },
+        select: { id: true, sessionId: true, userId: true, token: true, platform: true, locale: true },
+        orderBy: { id: "asc" },
+      });
+      // A row that cannot be read does not leave the rest of the team without the notice.
+      return ok(rows.flatMap((row) => {
+        const parsed = pushDeviceRowSchema.safeParse(row);
+        if (parsed.success) return [{ ...parsed.data, id: parsed.data.id as PushDeviceId, token: parsed.data.token as ExpoPushToken }];
+        log.error({ event: "notifications_push_device_invalid", errorCode: "INVALID_STORED_DATA" }, "Invalid stored push device");
+        return [];
+      }));
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_find_push_devices", err: cause }, "unable_to_find_push_devices");
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Push devices unavailable", retryable: true });
     }
   },

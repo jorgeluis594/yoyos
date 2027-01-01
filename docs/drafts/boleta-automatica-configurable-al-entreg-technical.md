@@ -166,7 +166,7 @@ As M6 describes them, with the same names and files.
 - `sendTeamNotice({ companyId, noticeId })`: claims the row (`sentAt`), describes it once per language and sends it to `findForPermission(companyId, "sale_documents.issue")`, new in `push-device-repository.ts`: the phones with an open session of the users with access and a role that has that permission, today administrators and sellers. It releases the claim only if no phone may have received it: a push without an answer keeps it, the rule of `sendChatMessageNotice`.
 - The kind and number of the document («boleta B001-124») are read with `findDocumentNumber(saleDocumentId)`, which `invoicing` exports from `document-number-composition.ts` over its `findTaxSubmission`; `notifications/composition.ts` joins it. The notice stores only the id.
 - `openTeamNotice(noticeId)`: where it opens. The notices of this feature open the order. A kind without text or target answers `NOTICE_NOT_SUPPORTED`, and M6 adds its own.
-- The unsent ones older than a minute are published again by `republishDueReplies`, where M6 puts them.
+- The unsent ones older than a minute are published again by `republishDueReplies`, where M6 puts them. An unsent notice has no maximum age on purpose: a document that did not go out is never silent, so a late notice is better than a lost one, and the claim prevents duplicates.
 
 ### 5.6 `readOrderTaxDocument` (invoicing, new)
 

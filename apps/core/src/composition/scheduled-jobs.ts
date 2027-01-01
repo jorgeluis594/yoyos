@@ -117,7 +117,8 @@ export const dueRepliesPolicy: ScheduledJobPolicy = { retryLimit: 0, expireInSec
 
 /** Chats whose pause ended, whose event was lost or whose settings changed are published again. */
 export const republishDueRepliesJob: ScheduledJobHandler = async ({ signal }) => {
-  const republished = await republishConfiguredDueReplies(signal, (payload) => applicationEventBus().publishEvent("buyer_reply_due", payload));
+  const republished = await republishConfiguredDueReplies(signal, (payload) => applicationEventBus().publishEvent("buyer_reply_due", payload),
+    (payload) => applicationEventBus().publishEvent("team_notice_due", payload));
   return republished.success ? ok(undefined) : err({ ...republished.error, retryable: true });
 };
 

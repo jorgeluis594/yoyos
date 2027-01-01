@@ -6,6 +6,8 @@ export type OpenNoticePorts = Readonly<{
   findChatOfMessage: (messageId: string) => Promise<Result<string | null, { message: string }>>;
   /** Asks core (`GET /api/seller-notices/:messageId`) for the order of an order notice. */
   resolveOrder: (messageId: string) => Promise<Result<string, { message: string }>>;
+  /** Asks core where a team notice opens; `null` for a target this app does not know. */
+  resolveTeamOrder: (noticeId: string) => Promise<Result<string | null, { message: string }>>;
   /** `true` when there is no unsaved sale or the seller agreed to discard it. */
   confirmDiscard: () => Promise<boolean>;
   go: Readonly<{
@@ -23,6 +25,14 @@ export type OpenOutcome = "opened" | "chat_missing" | "cancelled" | "failed";
  * seller never loses an unsaved sale for a notice that cannot be opened.
  */
 export async function openNotice(destination: NoticeDestination, ports: OpenNoticePorts): Promise<OpenOutcome> {
+  if (destination.target === "team") {
+    const order = await ports.resolveTeamOrder(destination.teamNoticeId);
+    if (!order.success) return "failed";
+    if (!(await ports.confirmDiscard())) return "cancelled";
+    if (order.data === null) ports.go.home();
+    else ports.go.order(order.data);
+    return "opened";
+  }
   if (destination.target === "order") {
     const order = await ports.resolveOrder(destination.messageId);
     if (!order.success) return "failed";
