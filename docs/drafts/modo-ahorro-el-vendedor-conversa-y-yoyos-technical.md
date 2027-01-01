@@ -202,6 +202,8 @@ An agency delivery cannot be stored without the document of who collects (`Agenc
 
 `moveDispatchDay(orderId, from, to)` writes the day only if it is still `from`, the one the taking saved. A day of the seller is another value, so it is respected.
 
+`saveTakenDetails` respects it too: if the order already has a dispatch day that the chosen option still offers, it stays and the taking saves no day of its own (`savedDay` null), so `moveDispatchDay` never moves it. Without one, or if the option does not offer it, the first day of the option is saved.
+
 ### 5.6 `registerTakenCapture` (orders, new)
 
 - **Input:** `{ orderId, messageId, receiptImageId, capture }`, inside the transaction of 5.3 with the order locked.
@@ -327,7 +329,7 @@ export type PlannedTaking = Readonly<{ step: TakingStep; notices: readonly TeamN
 | `missingOf(taking, purchase, offers)` | Ordered list of what is missing. After a capture: the name and everything the order needs to hold its delivery, that is, method, district, address, agency, the document of who collects, and name and phone of another recipient; without an order, also the options of the product |
 | `TakingContent` | Everything a message says: products, subtotal, missing data, the doubtful product with the `question` of `ReplyContent`, delivery parts, total, payment methods, list. The text is written from it and checked against it |
 | `optionList(offers, language)` | Titles of 24, descriptions of 72, cut from the address and never from the total; adds the courier or a number when two rows would read the same; the tenth is «Otra agencia» |
-| `paymentCaptureOf(text, rules)` | Payment when the text has a mark of a wallet or bank of the country and an amount or an operation number. Rules per country in `infrastructure/countries/<country>/payment-capture-rules.ts` |
+| `paymentCaptureOf(text, rules)` | Payment when the text has a mark of a wallet or bank of the country and a sign that the operation was done: an operation number, or an amount together with words of a finished operation («¡Yapeaste!», «Operación exitosa», «Constancia de transferencia»). A mark with only an amount, such as a store flyer that says «Aceptamos Yape», is not a payment: the photo goes on to the AI like any other. Rules per country in `infrastructure/countries/<country>/payment-capture-rules.ts` |
 | `messageMonth(at, timeZone)` | `YYYY-MM` of the counter |
 
 The id of a row is `<replyId>:<position>`: opaque, up to 200 characters, and useless in another business because the reply is read under its isolation. What each row meant (option, agency, total) is kept with the message.
