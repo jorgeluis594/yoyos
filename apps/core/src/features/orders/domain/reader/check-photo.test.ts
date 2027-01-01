@@ -15,7 +15,7 @@ const unmatched = (ref: string, key: "gorra" | "snapback", text: string, attribu
   ({ request: ref as RequestRef, kind: "chosen", productId: productId(key), values: [], unmatched: [{ ...say(text), attribute }] });
 
 /** The photo shows the red and black cap; the blue one is its same model. */
-const snapshot = (photo: Partial<CheckPhoto> = {}, shown = true): CheckSnapshot => ({ messageKind: "photo_product", language: "es", items: [], pendings: [], order: "open",
+const snapshot = (photo: Partial<CheckPhoto> = {}, shown = true): CheckSnapshot => ({ additionsOnly: false, messageKind: "photo_product", language: "es", items: [], pendings: [], order: "open",
   photoJustSent: null, lastPhoto: { kind: "none" }, contextProducts: new Map(),
   products: Object.values(catalog).map((product) => ({ ...product, shown: shown && product.productId === productId("gorra"), shownVariantId: null,
     identification: shown && product.productId === productId("gorra") ? { method: "visual" as const, productId: product.productId, confidence: 0.9 as never } : null })),

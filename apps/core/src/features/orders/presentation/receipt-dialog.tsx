@@ -68,6 +68,7 @@ export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, for
   const noticeShown = reviewable && !order.cancelled ? visibleAmountMismatch(payment, order.total) : null;
   const received = reviewable ? amountMismatchOf(payment)?.amount : undefined;
   const prefill = received ? approvalPrefill(order.balanceDue, received) : undefined;
+  const amountUnknown = !received && payment?.status === "reported" && payment.data.productsAddedAfterReport === true;
   // After core refuses an amount above the balance the order reloads with that same balance, and the amount field already says «Supera el saldo pendiente de X»: one message, not two.
   const explainedInline = failure === "PAYMENT_EXCEEDS_BALANCE" && failureBalance?.amount === order.balanceDue.amount && deciding && kind !== "reject" && step !== "reject";
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
@@ -82,7 +83,7 @@ export function PaymentDialog({ kind, paymentId, payment, order, receiptUrl, for
           {kind === "receipt" && step === "choose" && reviewable && walletCandidates}
           {kind === "receipt" && step === "choose" && walletNotice}
           {deciding ? <PaymentDecisionForm kind={kind === "receipt" ? step as DecisionKind : kind} paymentId={paymentId} order={order}
-              heading={kind === "receipt"} prefill={prefill} fetcher={fetcher} methods={methods} initialChoice={initialChoice} noticeProvider={amountMismatchOf(payment)?.provider ?? null} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
+              heading={kind === "receipt"} prefill={prefill} amountUnknown={amountUnknown} fetcher={fetcher} methods={methods} initialChoice={initialChoice} noticeProvider={amountMismatchOf(payment)?.provider ?? null} onSubmit={() => { clearFailure(); onSubmitted(paymentId); }} onCancel={back} />
             : reviewable ? <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-medium tabular-nums">{t("orders.orderPendingBalance", { amount: format.amount(order.balanceDue) })}</p>
               <div className="flex gap-2">

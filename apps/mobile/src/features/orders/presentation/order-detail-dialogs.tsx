@@ -47,13 +47,15 @@ export function ReceiptViewer({ url, closeLabel, onClose, onError }: { url: stri
   </Modal>;
 }
 
-export function PaymentEditor({ order, busy, format, received, noticeProvider, choices, onConfirm }: { order: OrderAggregateResponse; busy: boolean; received: Money | null; noticeProvider: WalletProvider | null;
+export function PaymentEditor({ order, busy, format, received, noticeProvider, amountUnknown = false, choices, onConfirm }: { /** Products came in from the chat after the receipt. */ amountUnknown?: boolean; order: OrderAggregateResponse; busy: boolean; received: Money | null; noticeProvider: WalletProvider | null;
   choices: PaymentMethodChoices; format: (value: { amount: number; currency: string }) => string;
   onConfirm: (amount: string, method: PaymentSelection, deductStockIfPartial: boolean) => void }) {
   const { t } = useTranslation();
   const balance = order.balanceDue.amount;
   const prefill = received ? approvalPrefill(order.balanceDue, received).amount : balance;
-  const [typed, setTyped] = useState<Pick<PaymentFieldsValue, "amount" | "deductStockIfPartial" | "selection">>({ amount: balance > 0 ? prefill.toFixed(2) : "", deductStockIfPartial: false, selection: null });
+  // What the payment reader received is suggested; without it, a receipt older than an addition opens without an amount.
+  const unknown = amountUnknown && !received;
+  const [typed, setTyped] = useState<Pick<PaymentFieldsValue, "amount" | "deductStockIfPartial" | "selection">>({ amount: balance > 0 && !unknown ? prefill.toFixed(2) : "", deductStockIfPartial: false, selection: null });
   // The preset follows the list: it may arrive after the form opens; once the seller chooses, her choice stays.
   const selection = selectionInList(choices.state, typed.selection) ?? presetSelection(choices.state, { kind: "approve", noticeProvider });
   const value: PaymentFieldsValue = { ...typed, selection };
@@ -61,11 +63,12 @@ export function PaymentEditor({ order, busy, format, received, noticeProvider, c
   const showStock = offersPartialStockDeduction(order, value.amount.trim() && Number.isFinite(amountNumber) ? { amount: amountNumber, currency: order.total.currency } : null);
   const paid = balance <= 0;
   const problem = paid ? null : paymentAmountProblem(value.amount, balance, order.total.currency);
-  const amountError = paymentAmountMessage(t, problem, format(order.balanceDue));
+  // An amount left empty on purpose is not an error until something is typed.
+  const amountError = unknown && value.amount === "" ? "" : paymentAmountMessage(t, problem, format(order.balanceDue));
   const needsChoice = paymentChoiceReady(choices.state) && selection === null;
   return <View style={styles.section}>
     {paid ? <ThemedText accessibilityRole="alert">{t('paymentZeroBalance')}</ThemedText>
-      : <PaymentFields value={value} onChange={setTyped} currency={order.total.currency} busy={busy} choices={choices} showStockOption={showStock} amountError={amountError}
+      : <PaymentFields value={value} onChange={setTyped} currency={order.total.currency} busy={busy} choices={choices} showStockOption={showStock} amountError={amountError} amountNote={unknown ? t('amountAfterChatAdditions') : ""}
         selectionError={needsChoice ? t('choosePaymentMethod') : ""} />}
     <Button disabled={busy || paid || problem !== null || selection === null} loading={busy} accessibilityHint={amountError || undefined}
       onPress={() => { if (selection) onConfirm(value.amount, selection, showStock && value.deductStockIfPartial); }}>{t('confirmPayment')}</Button>

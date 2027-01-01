@@ -3,6 +3,7 @@ import type { Result } from "@shared/result";
 import { sellerNoticeDataSchema } from "@shared/contracts/seller-notices";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { formatAmount } from "@core/src/shared/presentation/format-amount";
 import { sellerNoticeTarget, type SellerNotice } from "@core/src/features/orders/domain/seller-notice";
 import { suggestedQuestionText } from "@core/src/features/orders/presentation/suggested-question-texts";
 import type { NoticeContext, NoticeLocale, RenderedSellerNotice } from "@core/src/features/orders/application/describe-chat-message-notice";
@@ -32,6 +33,9 @@ type Texts = Readonly<{
   paymentRequest: (order: "open" | "closed" | "none", orderNumber: number | null, missing: ProductList) => Text;
   orderChangedAfterLink: (orderNumber: number | null) => Text;
   changedAfterLink: string;
+  grewWithPayment: (orderNumber: number | null, balance: string | null) => Text;
+  grewWithReceipt: (orderNumber: number | null, total: string) => Text;
+  alsoChanged: (orderNumber: number | null) => string;
   productNotAvailable: (name: string | null) => Text;
   productHidden: (name: string | null) => Text;
   readyWithPendings: (orderNumber: number | null, missing: ProductList) => Text;
@@ -83,6 +87,9 @@ const es: Texts = {
   },
   orderChangedAfterLink: (number) => ({ title: `Pedido${ref(number)} cambió`, body: `Un cliente cambió el pedido${ref(number)} después de recibir el enlace. Revísalo antes de cobrar.` }),
   changedAfterLink: "El pedido cambió después de enviar el enlace.",
+  grewWithPayment: (number, balance) => ({ title: `Pedido${ref(number)} cambió`, body: `Un cliente agregó productos al pedido${ref(number)}, que ya tiene un pago. ${balance === null ? "No falta cobrar nada." : `Falta cobrar ${balance}.`}` }),
+  grewWithReceipt: (number, total) => ({ title: `Pedido${ref(number)} cambió`, body: `Un cliente agregó productos al pedido${ref(number)}, que tiene un pago por revisar. El total ahora es ${total}.` }),
+  alsoChanged: (number) => `El pedido${ref(number)} también cambió.`,
   productNotAvailable: (name) => ({ title: "Producto no disponible", body: `Un cliente pidió ${name === null ? "un producto" : name}${name === null ? "" : ","} que ya no está a la venta. Revisa el chat.` }),
   productHidden: (name) => ({ title: "Producto no disponible", body: `Un cliente pidió ${name === null ? "un producto" : name}${name === null ? "" : ","} que es un producto oculto. Revisa el chat: puedes agregarlo tú al pedido o mostrarlo de nuevo en Productos.` }),
   readyWithPendings: (number, { names, more }) => ({ title: "Revisa el chat", body: `Un cliente dice que terminó ${number === null ? "su pedido" : `el pedido #${number}`}, pero falta completar ${names.length ? listWithMore(names, more, " y ", (n) => `${n} más`) : more === 1 ? "un producto" : `${more} productos`}.` }),
@@ -132,6 +139,9 @@ const pt: Texts = {
   },
   orderChangedAfterLink: (number) => ({ title: `Pedido${ref(number)} mudou`, body: `Um cliente mudou o pedido${ref(number)} depois de receber o link. Revise antes de cobrar.` }),
   changedAfterLink: "O pedido mudou depois de enviar o link.",
+  grewWithPayment: (number, balance) => ({ title: `Pedido${ref(number)} mudou`, body: `Um cliente adicionou produtos ao pedido${ref(number)}, que já tem um pagamento. ${balance === null ? "Não falta cobrar nada." : `Falta cobrar ${balance}.`}` }),
+  grewWithReceipt: (number, total) => ({ title: `Pedido${ref(number)} mudou`, body: `Um cliente adicionou produtos ao pedido${ref(number)}, que tem um pagamento para revisar. O total agora é ${total}.` }),
+  alsoChanged: (number) => `O pedido${ref(number)} também mudou.`,
   productNotAvailable: (name) => ({ title: "Produto indisponível", body: `Um cliente pediu ${name ?? "um produto"}${name === null ? "" : ","} que não está mais à venda. Veja o chat.` }),
   productHidden: (name) => ({ title: "Produto indisponível", body: `Um cliente pediu ${name ?? "um produto"}${name === null ? "" : ","} que é um produto oculto. Veja o chat: você pode adicioná-lo ao pedido ou mostrá-lo de novo em Produtos.` }),
   readyWithPendings: (number, { names, more }) => ({ title: "Veja o chat", body: `Um cliente diz que terminou o pedido${number === null ? "" : ` #${number}`}, mas falta completar ${names.length ? listWithMore(names, more, " e ", (n) => `mais ${n}`) : more === 1 ? "um produto" : `${more} produtos`}.` }),
@@ -195,7 +205,14 @@ function textOf(notice: SellerNotice, texts: Texts, { names }: NoticeContext): T
     case "failed": return texts.failed;
     case "not_applied": return texts.notApplied(orderNumber(notice.orderId));
     case "payment_request": return texts.paymentRequest(notice.order.kind, notice.order.kind === "none" ? null : orderNumber(notice.order.orderId), listOf(notice.productIds, notice.unnamed));
-    case "order_changed_after_link": return texts.orderChangedAfterLink(orderNumber(notice.orderId));
+    case "order_changed_after_link": {
+      const number = orderNumber(notice.orderId);
+      const found = names.standings.get(notice.orderId);
+      if (found?.standing.kind === "to_review") return texts.grewWithReceipt(number, formatAmount(found.total));
+      if (found?.standing.kind === "confirmed") return texts.grewWithPayment(number, found.standing.balance.amount > 0 ? formatAmount(found.standing.balance) : null);
+      // Confirmed without a payment.
+      return texts.orderChangedAfterLink(number);
+    }
     case "product_not_available": return (notice.reason === "hidden" ? texts.productHidden : texts.productNotAvailable)(notice.productId === null ? null : productName(notice.productId));
     case "ready_with_pendings": return texts.readyWithPendings(orderNumber(notice.orderId), listOf(notice.productIds, notice.unnamed));
     case "variant_for_several_pendings": return texts.variantForSeveralPendings(listOf(notice.productIds, notice.unnamed));
@@ -223,8 +240,10 @@ export function renderSellerNotice(notice: SellerNotice, locale: NoticeLocale, c
     ? [notice.changedAfterLink ? texts.changedAfterLink : null, notice.question ? suggestedQuestionText(notice.question) : null].flatMap((text) => text ?? [])
     : [];
   const created = "newOrderId" in notice && notice.newOrderId ? context.names.orderNumbers.get(notice.newOrderId) : undefined;
+  // One ending at most: telling that the order changed takes the place of «También escribió algo más».
+  const ending = notice.alsoChangedOrderId ? texts.alsoChanged(context.names.orderNumbers.get(notice.alsoChangedOrderId) ?? null) : notice.alsoWrote ? texts.alsoWrote : null;
   // The new-order sentence belongs to the device's own text, so the question still closes the body.
-  const body = [ownBody, created === undefined ? null : texts.newOrderNote(created), ...suffixes, notice.alsoWrote ? texts.alsoWrote : null].flatMap((text) => text ?? []).join(" ");
+  const body = [ownBody, created === undefined ? null : texts.newOrderNote(created), ...suffixes, ending].flatMap((text) => text ?? []).join(" ");
   // The data is the contract the phone parses on tap: a payload that does not match is never sent.
   const data = sellerNoticeDataSchema.safeParse({ v: 1, companyId: context.companyId, messageId: context.messageId, target: sellerNoticeTarget(notice).kind });
   if (!data.success) return err({ code: "INVALID_NOTICE_DATA", message: "Invalid seller notice data", retryable: false });

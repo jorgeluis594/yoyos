@@ -48,7 +48,7 @@ function dependencies(world: World, overrides: Partial<UndoMessageChangesDepende
   const saveSellerActedAt = vi.fn<UndoMessageChangesDependencies["saveSellerActedAt"]>(async () => { writes.push("acted"); return ok(null); });
   const deps: UndoMessageChangesDependencies = { transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(world.order),
     findChatPendingsForUpdate: async () => ok(world.pendings), findMessageChanges: async () => ok(world.stored), findLaterChanges: async () => ok([]),
-    findSellableVariants: async () => ok(world.sellable), findAnsweredUnrecognized: async () => ok([]), clearUnrecognizedAnswered: async () => ok(null), markResolutionUndone: async () => ok(null), saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt,
+    findSellableVariants: async () => ok(world.sellable), findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()), publishStockEvent: async () => ok({ kind: "not_due" } as never), publishStockIncreased: async () => ok(null), findVariantStock: async () => ok(new Map()), findAnsweredUnrecognized: async () => ok([]), clearUnrecognizedAnswered: async () => ok(null), markResolutionUndone: async () => ok(null), saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt,
     clock: () => at, newItemId: () => id(990) as OrderItemId, pendingTtlMs: 7 * 86_400_000, ...overrides };
   return { deps, writes, saveItemChanges, saveChatPendings, markMessageUndone, setUndoneVerdicts, releaseSupersededChanges, saveSellerActedAt };
 }
@@ -145,4 +145,16 @@ test("a choice ends the remembered ready without a notice and undo restores it",
   expect(await undoMessageChanges({ orderId: input.orderId, sourceId: resolutionId }, access, deps)).toMatchObject({ success: true, data: { resolutionId } });
   expect(saveChatPendings).toHaveBeenCalledWith(chatId, expect.objectContaining({ readyRemembered: true }));
   expect(markMessageUndone).not.toHaveBeenCalled();
+});
+
+test("undo passes the deducted units of the lines it deletes", async () => {
+  const polo = item(3, "Polo básico", 1, 35);
+  const cap = { ...item(4, "Gorra", 1, 25), stockDeductedQuantity: 1 };
+  const order = { ...orderOf([polo, cap]), stockDeducted: true };
+  const world: World = { order, stored: stored([change({ kind: "added", before: null, after: snapshotOf(cap, 1) })]), pendings: { pendings: [], readyRemembered: false }, sellable: [] };
+  const publishStockEvent = vi.fn(async () => ok({ kind: "not_due" } as never));
+  const { deps } = dependencies(world, { publishStockEvent, findOrderClosing: async () => ok("dispatch" as const) });
+  const result = await undoMessageChanges(input, access, deps);
+  expect(result).toMatchObject({ success: true, data: { undone: true } });
+  expect(publishStockEvent).toHaveBeenCalledWith({ companyId: access.companyId, orderId: order.id, userId: access.userId, returns: [{ variantId: cap.variantId, quantity: 1 }] });
 });

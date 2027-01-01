@@ -310,10 +310,11 @@ When in doubt whether a text could be a purchase, price questions included, the 
 | Naming it in full | «polo básico negro M» while that polo is pending adds one item, not two, and ends the pending. | |
 | Replacing | A new message naming the same product without its variant, or a second photo of it, replaces that pending, keeping what the new message says and the rest of the old one, and never notifies. A message adding a product with several pendings replaces the one whose known values do not conflict, the most recently changed when none fits; when several fit and the values do not say which, it reports `variant_for_several_pendings`. A message identifying one of a doubtful pending's candidates resolves that pending: by the candidate the resolution chose, or by values exactly one candidate sells. A choice made by the resolution is the buyer naming the product; values alone infer it, so that completion is «Con duda». | Replacing refines a known request. |
 | Declining | The buyer declines it → it ends, no notice. | |
-| Life with an order | A pending joins the first chat order that is open for messages at or after its last change, and ends when that order stops being open for messages. Ended pendings never come back, even if the order reopens. A late «en M» for a pending that ended reports `variant_only` and never adds the item to a new order; the reader sees the pendings that ended in this message as ended refs, so the detail is read as an answer to the gone pending. | A pending lives until its order stops being open. |
+| Life with an order | A pending joins the first chat order that is open for messages at or after its last change, and ends when that order stops being open for messages, unless only its tax document closes it (next row). Ended pendings never come back, even if the order reopens. A late «en M» for a pending that ended reports `variant_only` and never adds the item to a new order; the reader sees the pendings that ended in this message as ended refs, so the detail is read as an answer to the gone pending. | A pending lives until its order stops being open. |
+| Held by a document | Under «Al despachar», while only a live boleta or factura closes its order, a pending is held: not shown, answered or offered to the reader, and it is «Por resolver» again if the document is rejected. It ends when the order is sent, delivered or cancelled. If the buyer already has a newer order when the document is rejected, it ends like the pendings of any order that is not the most recent. Reason: items go to the most recent open order. |
 | Life without an order | Lasts 7 days from its last change (`CHAT_PENDING_TTL_DAYS`), then ends silently. As soon as the chat has an open order, the pending belongs to that order and the 7 days stop. Completing it with no open order creates the chat order. | Bounds stale completions while keeping next-day answers. |
 | Derived, not swept | Whether a pending is alive is derived under the message's lock from stored times (`messageOpenIntervals`, `pendingLife`); order use cases never call into pendings. | The flags that revert cannot say when an order was open. |
-| Limit | At most 10 pendings per chat (`maxChatPendings`); an 11th ends the least recently changed other one, silently. | Bounds the context. |
+| Limit | At most 10 pendings per chat (`maxChatPendings`); an 11th ends the least recently changed other one, silently. Held pendings count, and the oldest held ones end first, each recorded as ended by the limit. | Bounds the context. |
 | Product or variant no longer sellable | Checked when a message completes it. Product deactivated, archived, hidden or deleted → the pending ends and the message gets «Producto no disponible» (with the hidden body for a hidden product). A pending of a product that becomes hidden stays a point until a message tries to complete it; it does not come back when the product is shown again. Only the chosen variant → «Variante no disponible» and the pending stays. | — |
 
 ### Unrecognized products
@@ -348,17 +349,22 @@ The remembered «listo» ends with the chat's pendings, or when dropped as above
 
 ### Open order
 
-Items go to the most recent order of the chat that is still open (`isOpenForMessageItems`). An order is open when all of these hold:
+Items go to the most recent order of the chat that is still open (`isOpenForMessageItems`), also when a newer one is already closed. Each business chooses when an order closes ([setting](#order-closing-setting)). An order is closed while anything that closes it under that choice is true today; it is read from the order's current state and the current setting, never copied into the order.
 
-| Condition | Reason |
-| --- | --- |
-| Its `chatId` is the message's chat. | Manual orders never receive automatic items. |
-| Not cancelled and not completed. | |
-| No confirmed or reported payment (only voided ones). | Changing items would change a total already covered or reported. |
-| Checkout not confirmed. | The buyer already confirmed another total. |
-| Delivery `pending` and stock not deducted. | The order was not prepared or dispatched. |
+| What happens to the order | «Al confirmar o pagar» (default) | «Al despachar» |
+| --- | --- | --- |
+| The buyer confirms in the checkout | Closes | Stays open |
+| Payment reported, confirmed or rejected, partial or full | Closes | Stays open |
+| Stock deducted | Closes | Stays open |
+| Boleta or factura issued, being sent or unconfirmed ([live](electronic-invoicing.md)) | Does not close it | Closes |
+| Marked as sent, or delivered directly (store pickup included) | Closes | Closes |
+| Cancelled or completed | Closes | Closes |
 
-An order with checkout enabled but not confirmed stays open. If its total changes, checkout confirmation detects it under lock and returns `TOTAL_CHANGED`.
+- Only an order of this chat takes messages: orders created by hand or from the catalog never do.
+- Only a voided payment stops counting. Under «Al confirmar o pagar» an order whose receipt was rejected stays closed, so it does not hide an older open one. Voiding the only payment of an order without checkout confirmation or deducted stock returns it to full editing; under «Al despachar», voiding has no effect on closing.
+- A rejected boleta or factura, and a nota de venta, close nothing. An order whose document ends up rejected is open again.
+- The seller adding a product from the chat targets the same open order as a message.
+- An order with checkout enabled but not confirmed stays open. If its total changes, checkout confirmation detects it under lock and returns `TOTAL_CHANGED`.
 
 When there is no open order, the reason decides what a message does:
 
@@ -366,9 +372,60 @@ When there is no open order, the reason decides what a message does:
 | --- | --- | --- |
 | None | Creates a chat order. | `no_open_order` |
 | Cancelled | Creates a chat order without notice. | `no_open_order` |
-| Closed (paid, checkout confirmed or dispatched) | Creates a chat order and reports `new_order_after_closed` («Pedido nuevo #1024»). | `order_closed` |
+| Closed (by the business's choice above) | Creates a chat order and reports `new_order_after_closed` («Pedido nuevo #1024»). | `order_closed` |
 
 Item requests resolve against the target as it was before the message: «agrega una gorra y quita el polo» after a closed order creates the new order with the gorra and reports `order_closed` for the removal. Reason: the removal refers to the order the buyer was looking at.
+
+#### Adding to a confirmed or paid order
+
+Under «Al despachar» an order stays open after it is confirmed in the checkout, has a payment that is not voided (a rejected one counts) or has its stock deducted. On such an order messages only add:
+
+| Request | Result |
+| --- | --- |
+| A new product, more units of a line, a higher quantity, completing a pending | Applied, with the usual doubts and limits |
+| Removing, lowering the quantity, changing the variant, a price for a line already there | The order does not change; `order_closed` («Revisa el chat») |
+
+«Agrégame una gorra y quita el polo» adds the cap and notifies about the polo. A price said together with an added product is kept as usual. Reason: removing something paid leaves money to return, which is agreed in the chat, and a misread message must not lower a paid order. The checkout confirmation is kept: the buyer is not asked to confirm again, and the same link shows the current products, total, amount paid and balance.
+
+Money:
+
+- What was paid never changes. The balance is the new total minus it, and it is charged as one more [payment](orders.md#payments) of the same order, never above the balance. The difference is reviewed by hand, as with any second payment.
+- A new product takes the current price; a line already there keeps its own, also when it grows, unless its variant has [volume prices](volume-prices.md#rules). The order can win free delivery.
+- The total can end at or below what was paid: the order is paid, with «Exceso recibido» when above the total.
+- A receipt still to be reviewed stays. Its approval opens without an amount ([Orders · Payments](orders.md#payments)).
+
+Stock, settled in the same transaction as the message, the choice or the undo, as in [an edit by the seller](orders.md#stock-after-an-edit); the movement names the seller whose session registered the message, or who chose or undid:
+
+| Order before adding | The added units |
+| --- | --- |
+| Stock not deducted | Nothing is deducted by adding; the order is deducted when it becomes [due](orders.md#stock-deduction). A paid order that was waiting for stock stops waiting until the difference is paid (web drops the notice; the app shows «Stock pendiente»), so an unpaid addition can delay the stock of what was already paid. The seller can charge the difference, remove the addition, or mark it as sent when there is stock, which deducts it. |
+| Stock deducted, they fit | Deducted at once, although their difference is unpaid |
+| Stock deducted, they do not fit | Added all the same; the order waits for stock and cannot be sent until they fit ([Orders](orders.md#stock-after-an-edit)) |
+
+#### Order closing setting
+
+**«Cierre de pedidos»** («Fechamento de pedidos») is an entry in the web side menu (`/settings/order-closing`) and a row in the app's **Configuración**, for whoever has `settings.manage` ([Access](access.md)). It offers one choice of two to the question «¿Cuándo se cierra un pedido?», with the saved one marked, under the line «Elige hasta cuándo tus clientes pueden sumar productos al mismo pedido por WhatsApp.»:
+
+| Option | Text under it |
+| --- | --- |
+| «Al confirmar o pagar» (default) | «Cada compra va por separado. Si tu cliente quiere algo más después de confirmar o pagar, se crea otro pedido.» |
+| «Al despachar» | «Deja que tus clientes acumulen compras y envíales todo junto. Pueden seguir sumando productos hasta que lo envíes y solo pagan la diferencia.» |
+
+- With «Al despachar» chosen, a note says «Cuando envíes un pedido, márcalo como enviado para que la próxima compra empiece en uno nuevo. También se cierra al emitir su boleta o factura.» On mobile the texts of both options are shown under the selector.
+- **Guardar** is disabled without changes; success says «Cierre de pedidos guardado.». The last save wins. A save that was not sent keeps the choice and says so; an unknown result shows «No sabemos si se guardó. Verificando…» and blocks the controls until the saved value is read; a load error shows «No se pudo cargar.» with **Reintentar** and no option marked; leaving with an unsaved choice asks «¿Descartar los cambios?».
+- A change applies from the next message to every order of the business, also earlier ones. It alters no products, payments or stock and sends nothing. An order that opens again behaves as any open one: unreviewed changes and unresolved products show again and ask for the [review](order-review.md) before its link goes out.
+- A message uses the value in force when it is applied. If it cannot be read the message is retried like any failure of the reading; no default is assumed.
+- Storage: `Company.orderClosing`. Contract: [`shared/contracts/order-closing.ts`](../shared/contracts/order-closing.ts), `GET` and `PUT /api/order-closing`. Only the orders feature interprets the value; the SQL mirror of the rule is `infrastructure/open-order-sql.ts`.
+
+| Decision | Reason |
+| --- | --- |
+| Without choosing, a business closes on confirmation or payment | Nobody's sales change without asking for it |
+| No «Al entregar» option | It would differ from «Al despachar» only after the package left: the added product would be charged and marked as delivered without travelling, or its missing stock would block the delivery |
+| Under «Al despachar» a live boleta or factura closes the order | The document keeps matching its order and the new product can have its own. The seller can still edit by hand |
+| Cancelled always closes | A message does not revive a cancelled order |
+| No time limit | Buyers take different times; a date would split the orders of the slower ones |
+| One choice per business, not per order, customer or branch | One rule to learn and to explain |
+| Automatic replies follow the same choice | Two ideas of «closed» would answer about the wrong order |
 
 ### Conversations that are not about sales
 
@@ -538,6 +595,7 @@ The notice choice is pure (`chooseSellerNotice`). One message gets at most one n
 1. **Problems** (all urgent): non-silent `not_identified` and `not_clear`, `variant_missing`, `variant_not_available`, `asked_variant_not_found`, `quantity_above_limit`, `unclear_item`, `unnamed_add`, `variant_only`, `image_with_request`, `order_closed`, `no_open_order`, `reader_doubt`, `request_not_allowed`, `invalid_action`, `product_not_available`, `variant_for_several_pendings`, `payment_requested`, `failed`, and `ready_with_pendings`. Exactly one → its own notice. Two or more → «Revisa el chat» naming up to three identified products and counting the rest («Gorra y otra»), carrying the suggested question of the first problem in the message's order.
 2. **No problem:** «Pedido #N cambió» (after the link was taken, [order-review](order-review.md#after-the-link-was-taken)), then `only_item_kept` («Revisa el pedido #N»), then `ready` («Pedido #N listo»), then `new_order_after_closed` («Pedido nuevo #N»).
 3. When the chosen notice is a problem and the message also created a new order, its body ends with «Se creó el pedido nuevo #N.». When it is a problem and the order changed after the link was taken, its body ends with «El pedido cambió después de enviar el enlace.».
+4. On an order already confirmed, paid or deducted before the message, the change ending is «El pedido #1023 también cambió.» («O pedido #1023 também mudou.»), and it counts as the notice of the change. A notice carries one ending at most: this one takes the place of «También escribió algo más.» and of «El pedido cambió después de enviar el enlace.». Reason: the change is what the seller has to act on, and the notice opens the chat, where the rest is read.
 4. Otherwise no notice: successful changes, marks, `no_intent`, `not_sales` and every pending change are silent. With notices off, the mark, the point and the question still show the doubt.
 
 Reason for the order: a problem needs the chat before the seller charges, and the chat shows the whole message. The suggested question is appended to the body; the full question lives in the chat view, the order detail and the review, because the system truncates long bodies.
@@ -551,11 +609,14 @@ Reason for the order: a problem needs the chat before the seller charges, and th
 | Product no longer sellable | «Producto no disponible» («un producto» when it was deleted); for a hidden product the body is «Un cliente pidió Casaca jean, que es un producto oculto. Revisa el chat: puedes agregarlo tú al pedido o mostrarlo de nuevo en Productos.» (pt-BR: «Um cliente pediu Casaca jean, que é um produto oculto. Veja o chat: você pode adicioná-lo ao pedido ou mostrá-lo de novo em Produtos.»), where the other reason keeps «…que ya no está a la venta…» | Chat, on the message |
 | Quantity above 99, unclear or missing item, unnamed add, variant only, non-product image with a request, change after the order closed, several problems | «Revisa el chat» (the body names the case) | Chat, on the message |
 | Intent doubt, a request the chat never does, a quantity that is not whole, a text too long, more than 10 requests, a reference to a pending or item the reading cannot place, a caption naming a product with no pending | «Revisa el chat»: «Un cliente escribió algo sobre el pedido #N que no pudimos aplicar.» (without «sobre el pedido #N» when there is no order) | Chat, on the message |
-| Payment request | «Revisa el chat» / «Veja o chat»: open order «Un cliente quiere pagar el pedido #1023.»; no order «Un cliente quiere pagar.»; latest order not open for messages and not cancelled «Un cliente quiere pagar, pero el pedido #1023 ya tiene un pago o está cerrado. Revisa el chat.»; with pendings left, with or without «listo», «Un cliente quiere pagar el pedido #1023, pero falta completar Polo básico.» (up to three names, then «y N más»). It wins over «Pedido #N listo»; a «listo» in that message is still remembered. | Chat, on the message |
+| Payment request | «Revisa el chat» / «Veja o chat»: open order, also one that already has a payment, «Un cliente quiere pagar el pedido #1023.»; no order «Un cliente quiere pagar.»; latest order not open for messages and not cancelled «Un cliente quiere pagar, pero el pedido #1023 ya tiene un pago o está cerrado. Revisa el chat.»; with pendings left, with or without «listo», «Un cliente quiere pagar el pedido #1023, pero falta completar Polo básico.» (up to three names, then «y N más»). It wins over «Pedido #N listo»; a «listo» in that message is still remembered. | Chat, on the message |
 | «Listo» with pendings | «Revisa el chat»: «Un cliente dice que terminó el pedido #N, pero falta completar X.» | Chat, on the message |
 | A variant that fits two or more pendings | «Revisa el chat»: «…mencionó una variante sin decir de cuál producto: X y Y.» | Chat, on the message |
 | Retries exhausted or permanent error | «No pudimos revisar un mensaje» | Chat, on the message |
 | Order changed after the link was taken | «Pedido #1023 cambió»: «Un cliente cambió el pedido #1023 después de recibir el enlace. Revísalo antes de cobrar.» (non-urgent) | The order |
+| Order with a confirmed payment grew, with a balance | «Pedido #1023 cambió»: «Un cliente agregó productos al pedido #1023, que ya tiene un pago. Falta cobrar S/ 25.00.» (non-urgent) | The order |
+| The same, with nothing left to charge or an excess | «Un cliente agregó productos al pedido #1023, que ya tiene un pago. No falta cobrar nada.» | The order |
+| Order with a receipt to review grew (also with another payment confirmed) | «Un cliente agregó productos al pedido #1023, que tiene un pago por revisar. El total ahora es S/ 120.00.» | The order |
 | Removing the only item | «Revisa el pedido #N» | The order |
 | That's all | «Pedido #N listo» | The order |
 | New order after the previous one closed | «Pedido nuevo #N» | The new order |
@@ -604,11 +665,13 @@ In states 1 and 2 photo and text misses stay silent; in state 3 photo misses sta
 - Item references are re-checked against the locked order: a variant that left the order meanwhile reports `unclear_item`. A pending a request referenced that ended under the lock is checked as if there were none.
 - A message applies to the order as it is when it is applied. If the order closed meanwhile, the closed-order rules apply and its pendings have already ended.
 - The order, the pendings, the outcome, what the photo showed, the `OrderMessage` row and the item change rows change together or not at all. A message processed twice keeps one of each.
-- No unique index enforces "one open order per chat": the locks guarantee it. If an older order's payment is voided, the chat can have two open orders; the most recent one is used.
+- No unique index enforces "one open order per chat": the locks guarantee it. A chat can have several open orders (under «Al despachar», or after voiding the payment of an older one); the most recent one is used. Marking as sent and issuing a document are ordered with a message by the order lock: a message that finds the order closed under the lock creates a new one.
 - Publication of `message_created` is retried only by mobile resending `POST /api/messages` with the same identity. Rejected: a periodic republisher (needs cross-company access) and enqueueing the job inside the message transaction (the event bus port exposes no transactions).
 
 ## Known limitations
 
+- Under «Al despachar», an order nobody marks as sent accepts products without limit.
+- Yoyos does not know whether a package was already packed. Marking the order as sent includes a product added after packing; the seller sees the balance and the latest change first, and was notified.
 - Two items of the same product with close labels («Polo · M» and «Polo · L») can still be chosen wrongly with high confidence.
 - A message that reaches core out of chat order (a photo whose upload was retried after a later text) is applied in the order received: «quita la gorra» before the photo of the gorra reports «Revisa el chat», then the photo adds it; «en M» processed before the polo photo gets the variant-only notice, then the photo creates a pending with «Falta la variante».
 - After a pending ended (its order closed, 7 days passed or the limit pushed it out), a late «en M» gets the variant-only text although the buyer is answering about the ended pending.

@@ -25,6 +25,7 @@ import { translations as inStoreSaleTranslations } from '@mobile/features/in-sto
 import { translations as inStoreScanTranslations } from '@mobile/features/in-store-sales/presentation/scan-translations';
 import { translations as ticketTranslations } from '@mobile/features/tickets/presentation/translations';
 import { translations as automaticReplyTranslations } from '@mobile/features/automatic-replies/presentation/translations';
+import { translations as orderClosingTranslations } from '@mobile/features/order-closing/presentation/translations';
 
 const i18n = createInstance();
 export const languageForLocale = (locale: string) => locale.toLowerCase().startsWith('pt') ? 'pt-BR' : 'es';
@@ -55,6 +56,7 @@ const resources = {
     ...inStoreScanTranslations.es,
     ...ticketTranslations.es,
     ...automaticReplyTranslations.es,
+    ...orderClosingTranslations.es,
   } },
   'pt-BR': { translation: {
     ...commonTranslations['pt-BR'],
@@ -81,6 +83,7 @@ const resources = {
     ...inStoreScanTranslations['pt-BR'],
     ...ticketTranslations['pt-BR'],
     ...automaticReplyTranslations['pt-BR'],
+    ...orderClosingTranslations['pt-BR'],
   } },
 } as const;
 

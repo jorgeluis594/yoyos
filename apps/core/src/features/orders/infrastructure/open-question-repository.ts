@@ -5,9 +5,12 @@ import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistanc
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { chatMessageOutcomesSchema } from "@core/src/features/orders/domain/chat-message-outcome";
-import { chatPendingsSchema } from "@core/src/features/orders/domain/chat-pendings";
+import { chatPendingsSchema, ordersThatMayHold } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderQuestionFacts } from "@core/src/features/orders/domain/open-questions";
+import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+import { openForMessagesSql } from "@core/src/features/orders/infrastructure/open-order-sql";
+import { findDocumentClosedOrderIds } from "@core/src/features/orders/infrastructure/order-closing-repository";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ChatQuestionState, StoredOutcome } from "@core/src/features/orders/application/find-open-questions";
 
@@ -60,27 +63,31 @@ export function findMessageTimes(messageIds: readonly ChatMessageId[]): Promise<
   }) as Promise<Result<ReadonlyMap<ChatMessageId, Date>, PersistenceError>>;
 }
 
-export function findChatQuestionStates(chatIds: readonly ChatId[]): Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>> {
+/** The pendings a chat waits for, without the ones a document holds: their questions are not open. */
+export function findChatQuestionStates(chatIds: readonly ChatId[], closing: OrderClosing): Promise<Result<ReadonlyMap<ChatId, ChatQuestionState>, Failure>> {
   return read("unable_to_find_chat_question_states", async () => {
     const rows = await prisma.chatPendings.findMany({ where: { companyId: getCompanyId(), chatId: { in: [...chatIds] } }, select: { chatId: true, pendings: true, readyRemembered: true, lastRequestAt: true } });
-    const states = new Map<ChatId, ChatQuestionState>();
+    const parsedRows = [];
     for (const row of rows) {
       const parsed = chatPendingsSchema.safeParse({ pendings: row.pendings, readyRemembered: row.readyRemembered });
       if (!parsed.success) return invalid("invalid_stored_chat_pendings");
-      states.set(row.chatId as ChatId, { pendingIds: parsed.data.pendings.map((pending) => pending.id), lastRequestAt: row.lastRequestAt });
+      parsedRows.push({ chatId: row.chatId as ChatId, pendings: parsed.data.pendings, lastRequestAt: row.lastRequestAt });
     }
-    return ok(states);
+    // No chat order is named as open here: a locked order is never the open one.
+    const ids = ordersThatMayHold(parsedRows.flatMap(({ pendings }) => pendings), { kind: "none" }, [], closing);
+    const held = ids.length > 0 ? await findDocumentClosedOrderIds(ids) : ok<ReadonlySet<OrderId>>(new Set());
+    if (!held.success) return held;
+    return ok(new Map(parsedRows.map(({ chatId, pendings, lastRequestAt }): [ChatId, ChatQuestionState] =>
+      [chatId, { pendingIds: pendings.filter(({ order }) => !order || !held.data.has(order.orderId)).map(({ id }) => id), lastRequestAt }])));
   });
 }
 
 type OrderRow = Readonly<{ id: string; sellerActedAt: Date | null; open: boolean }>;
 
-/** `open` mirrors `isOpenForMessageItems` (without the chat, which the outcome already names). */
-export function findOrderQuestionFacts(orderIds: readonly OrderId[]): Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>> {
+/** `open` is the SQL rule of `isOpenForMessageItems` (without the chat, which the outcome already names). */
+export function findOrderQuestionFacts(orderIds: readonly OrderId[], closing: OrderClosing): Promise<Result<ReadonlyMap<OrderId, OrderQuestionFacts>, Failure>> {
   return read("unable_to_find_order_question_facts", async () => {
-    const rows = await prisma.$queryRaw<OrderRow[]>`SELECT o.id, o."sellerActedAt",
-        (o.cancelled = false AND o."completedAt" IS NULL AND o."checkoutConfirmedAt" IS NULL AND o."deliveryStatus" = 'pending' AND o."stockDeducted" = false
-          AND NOT EXISTS (SELECT 1 FROM "Payment" p WHERE p."orderId" = o.id AND p."companyId" = o."companyId" AND p.status <> 'voided')) AS open
+    const rows = await prisma.$queryRaw<OrderRow[]>`SELECT o.id, o."sellerActedAt", ${openForMessagesSql(closing)} AS open
       FROM "Order" o WHERE o."companyId" = ${getCompanyId()}::uuid AND o.id = ANY(${[...orderIds]}::uuid[])`;
     return ok(new Map(rows.map((row) => [row.id as OrderId, { open: row.open, sellerActedAt: row.sellerActedAt }])));
   });

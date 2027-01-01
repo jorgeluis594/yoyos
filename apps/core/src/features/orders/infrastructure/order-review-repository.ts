@@ -13,6 +13,7 @@ import type { MessageRowSource, OrderLinkActionId, PointKey } from "@core/src/fe
 import type { StoredReview } from "@core/src/features/orders/application/confirm-order-review";
 import type { LinkActionKind } from "@core/src/features/orders/application/record-link-action";
 import type { OrderChanges } from "@core/src/features/orders/application/load-order-review";
+import type { ChangeNoticeFacts } from "@core/src/features/orders/domain/change-notice";
 import { fromLiveSource, parseChangeRow, parseDiscountsBefore } from "@core/src/features/orders/infrastructure/message-change-repository";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -210,16 +211,18 @@ export async function saveLinkAction(action: Readonly<{ id: OrderLinkActionId; o
   }
 }
 
-/** Two single-row reads under the order lock: the order is armed when the latest link action is later than the latest message that already told the seller it changed. */
-export async function findLinkNoticeArming(orderId: OrderId): Promise<Result<boolean, PersistenceError>> {
+/** One statement over the `(companyId, orderId, …)` indexes: only the latest instant of each kind, never the rows. */
+export async function findChangeNoticeFacts(orderId: OrderId): Promise<Result<ChangeNoticeFacts, PersistenceError>> {
   const companyId = getCompanyId();
   try {
-    const action = await prisma.orderLinkAction.findFirst({ where: { companyId, orderId }, orderBy: { takenAt: "desc" }, select: { takenAt: true } });
-    if (!action) return ok(false);
-    const notice = await prisma.orderMessage.findFirst({ where: { companyId, orderId, linkChangeNotice: true }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
-    return ok(!notice || action.takenAt.getTime() > notice.createdAt.getTime());
+    const [facts] = await prisma.$queryRaw<ChangeNoticeFacts[]>`SELECT
+      (SELECT max("takenAt") FROM "OrderLinkAction" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND "userId" IS NOT NULL) AS "personLinkAt",
+      (SELECT max("takenAt") FROM "OrderLinkAction" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid) AS "linkAt",
+      (SELECT max("confirmedAt") FROM "OrderReview" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid) AS "reviewedAt",
+      (SELECT max("createdAt") FROM "OrderMessage" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid AND "linkChangeNotice") AS "noticedAt"`;
+    return ok(facts!);
   } catch (cause) {
-    return unavailable("unable_to_read_link_notice_arming", cause, "Unable to read the link actions");
+    return unavailable("unable_to_read_change_notice_facts", cause, "Unable to read the change notice facts");
   }
 }
 

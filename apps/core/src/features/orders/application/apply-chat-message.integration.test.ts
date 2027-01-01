@@ -11,12 +11,14 @@ import { Prisma } from "@prisma/client";
 import express from "express";
 import { chatPendingsResponseSchema } from "@shared/contracts/chat-pendings";
 import { createMessagePendingRoutes } from "@core/src/features/orders/presentation/message-pending-routes";
+import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
+import { orderChatAdditionsHeader } from "@shared/contracts/order-chat-additions";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
 import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
-import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges, saveDelivery } from "@core/src/features/orders/infrastructure/order-repository";
+import { setTaxSubmissionLock, findOpenChatOrderCandidate, allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges, saveDelivery } from "@core/src/features/orders/infrastructure/order-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { deleteUnrecognizedPendings, findAnsweredUnrecognizedForUpdate, markUnrecognizedAnswered } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
@@ -28,7 +30,7 @@ import type { ReaderStages } from "@core/src/features/orders/application/reader/
 import type { ExtractedRequest, IntentReading, ProductResolution, ReadingInput, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
-import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
+import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
@@ -43,7 +45,9 @@ import { identifyProductsInImage, type VisualSearch } from "@core/src/features/p
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
-import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import { isOpenForMessageItems } from "@core/src/features/orders/domain/message-order";
+import { setTestStock } from "@core/src/features/products/infrastructure/product-seed";
 import { saveScreenshotCase } from "@core/src/features/orders/application/save-screenshot-case";
 import { insertScreenshotCase, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -56,6 +60,10 @@ import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/
 import type { ReplyCapabilities, ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { orderStateMachine, type DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
+import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findVariantStock } from "@core/src/features/products";
+import { publishStockEvent } from "@core/src/features/orders/composition";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -94,7 +102,7 @@ async function fixture() {
 /** An incoming photo whose fake QR content is given by `codes`, a product photo that adds the variant it `shows`, or a text. */
 const photos = new Map<string, readonly string[]>();
 const shownVariants = new Map<string, VariantId>();
-async function message(f: Fixture, content: { codes: readonly string[] } | { shows: string } | { text: string }, over: { uploader?: string } = {}) {
+async function message(f: Fixture, content: { codes: readonly string[] } | { shows: string } | { text: string }, over: { uploader?: string | null } = {}) {
   const messageId = randomUUID() as ChatMessageId;
   const imageId = "text" in content ? null : randomUUID();
   if ("shows" in content) shownVariants.set(messageId, content.shows as VariantId);
@@ -102,7 +110,7 @@ async function message(f: Fixture, content: { codes: readonly string[] } | { sho
   await withTenantIsolation(f.companyId, async () => {
     if (imageId) await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } });
     await prisma.chatMessage.create({ data: { id: messageId, chatId: f.chatId, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
-      source: "contact", type: imageId ? "image" : "text", imageId, text: "text" in content ? content.text : null, uploadedByUserId: over.uploader ?? f.sellerId, sentAt: new Date(), receivedAt: new Date() } });
+      source: "contact", type: imageId ? "image" : "text", imageId, text: "text" in content ? content.text : null, uploadedByUserId: over.uploader === undefined ? f.sellerId : over.uploader, sentAt: new Date(), receivedAt: new Date() } });
   });
   return messageId;
 }
@@ -120,7 +128,12 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
         uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
     },
-    findChatOrderTarget: (chatId) => findChatOrderTarget(chatId, findProductIdsOfVariants),
+    findOrderClosing,
+    findDocumentClosedOrderIds,
+    findChatOrderTarget: (chatId, closing) => findChatOrderTarget(chatId, closing, findProductIdsOfVariants),
+    publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+    publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId, warehouseId, variantIds }),
+    findVariantStock: orderStockReader(findVariantStock),
     findVariantPricing,
     findChatOrdersOpenedSince,
     findChatPendings,
@@ -151,13 +164,13 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     transaction: (_company, work) => withinTransaction(work),
     lockContact,
     ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured; },
-    findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    findChatOrderTargetForUpdate: (chatId, closing) => findChatOrderTargetForUpdate(chatId, closing, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(companyId),
     saveNewOrder: savePendingOrder,
     saveItemChanges: saveChatItemChanges,
     recordOrderMessage: recordProcessedMessage,
     findUnverdictedChanges,
-    findLinkNoticeArming,
+    findChangeNoticeFacts,
     saveMessageChanges,
     newChangeId: () => randomUUID() as OrderItemChangeId,
     recordOutcome,
@@ -1555,34 +1568,44 @@ test("two sellers resolving the same pending leave one product", async () => {
   } finally { await f.cleanup(); }
 });
 
-/** Holds the order's row lock while the writers queue behind it in the given order: the first holds the contact lock, so the second waits for that one. */
-async function queuedBehindOrderLock<First, Second>(f: Fixture, orderId: string, first: () => Promise<First>, second: () => Promise<Second>): Promise<[First, Second]> {
-  let release!: () => void;
-  const released = new Promise<void>((resolve) => { release = resolve; });
-  let locked!: () => void;
-  const hasLock = new Promise<void>((resolve) => { locked = resolve; });
+/** Holds the order's row lock in a transaction of its own until released; `beforeCommit` writes in it, so whoever waits reads that once the lock is free. */
+async function holdOrderLock(f: Fixture, orderId: string) {
+  let release!: (beforeCommit?: () => Promise<unknown>) => void;
+  const released = new Promise<(() => Promise<unknown>) | undefined>((resolve) => { release = resolve; });
+  let locked!: (pid: number) => void;
+  const hasLock = new Promise<number>((resolve) => { locked = resolve; });
   const holder = withTenantIsolation(f.companyId, () => withinTransaction(async () => {
     await withLockedForUpdate(f.companyId, Prisma.sql`SELECT id FROM "Order" WHERE id = ${orderId}::uuid`, () => ok(null));
-    locked();
-    await released;
+    const [own] = await prisma.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+    locked(own!.pid);
+    const beforeCommit = await released;
+    await beforeCommit?.();
     return ok(null);
   }));
-  await hasLock;
+  const pid = await hasLock;
+  /** Waits until `count` backends are blocked by this holder, directly or behind one that is. */
   const waiters = async (count: number) => {
     for (let attempt = 0; attempt < 200; attempt++) {
-      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid() AND query LIKE '%FOR UPDATE%'`);
+      const [waiting] = await inTenant(f, () => prisma.$queryRaw<{ n: number }[]>`WITH RECURSIVE blocked(pid) AS (
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))
+          UNION SELECT activity.pid FROM pg_stat_activity activity JOIN blocked ON blocked.pid = ANY(pg_blocking_pids(activity.pid)))
+        SELECT count(*)::int AS n FROM blocked`);
       if (waiting!.n >= count) return;
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
-    throw new Error(`Fewer than ${count} writers waited for a row lock`);
+    throw new Error(`Fewer than ${count} writers waited for the held lock`);
   };
+  return { waiters, async release(beforeCommit?: () => Promise<unknown>) { release(beforeCommit); await holder; } };
+}
+
+/** Holds the order row while the two writes start, so the first one is queued before the second and both re-check under the lock. */
+async function queuedBehindOrderLock<First, Second>(f: Fixture, orderId: string, first: () => Promise<First>, second: () => Promise<Second>): Promise<[First, Second]> {
+  const lock = await holdOrderLock(f, orderId);
   const one = first();
-  await waiters(1);
+  await lock.waiters(1);
   const two = second();
-  await waiters(2);
-  release();
-  await holder;
+  await lock.waiters(2);
+  await lock.release();
   return [await one, await two];
 }
 
@@ -2491,3 +2514,358 @@ test("the reply capabilities read the context only with the feature and the sett
     await f.cleanup();
   }
 });
+
+const setClosing = (f: Fixture, orderClosing: "confirmation_or_payment" | "dispatch") => inTenant(f, () => prisma.company.update({ where: { id: f.companyId }, data: { orderClosing } }));
+const pay = (f: Fixture, orderId: string, amount: number) => inTenant(f, async () => {
+  const paid = await orders.registerPayment({ orderId: orderId as OrderId, paymentId: randomUUID() as PaymentId, amount: { amount, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, access(f));
+  if (!paid.success) throw new Error(paid.error.code);
+});
+const stockOf = (f: Fixture, variantId: string) => inTenant(f, async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity));
+const orderOfDb = async (f: Fixture, orderId: string) => inTenant(f, async () => {
+  const found = await findOrderAggregate(orderId as OrderId, f.companyId as CompanyId);
+  if (!found.success || !found.data) throw new Error("Expected the order");
+  return found.data;
+});
+const balanceOf = async (f: Fixture, orderId: string) => {
+  const summary = orderStateMachine.getPaymentSummary(await orderOfDb(f, orderId));
+  if (!summary.success) throw new Error(summary.error.code);
+  return summary.data.balanceDue.amount;
+};
+/** A shirt (10) and a cap (25) with stock, and the chat's order of one shirt; `paid` settles it and so deducts its stock. */
+async function committedOrder(f: Fixture, options: { paid?: boolean; shirtStock?: number; capStock?: number } = {}) {
+  await setClosing(f, "dispatch");
+  const catalog = await seedCatalog(f);
+  const shirt = f.variantIds[0]!;
+  const cap = catalog.gorra.variantIds[0]!;
+  await inTenant(f, async () => { await setTestStock(shirt, options.shirtStock ?? 5); await setTestStock(cap, options.capStock ?? 4); });
+  await apply(f, await message(f, { shows: shirt }));
+  const [order] = await chatOrders(f);
+  if (options.paid !== false) await pay(f, order!.id, 10);
+  return { orderId: order!.id, catalog, shirt, cap };
+}
+const addCapTo = (f: Fixture, catalog: Catalog) => say(f, "agrégame una gorra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
+async function saveHomeDelivery(f: Fixture, orderId: string, cost: number) {
+  const home = { method: "home", recipient: { name: "Carla", phone: "+51977909427", identity: { kind: "absent" } },
+    destination: { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", address: "Jr. 1", instructions: null },
+    pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null },
+    recordedBy: { kind: "seller", userId: f.sellerId } } as unknown as DeliverySnapshot;
+  const delivered = orderStateMachine.setDelivery(await orderOfDb(f, orderId), { resolved: { delivery: home, cost: { amount: cost, currency: "PEN" }, zoneId: randomUUID(), dispatch: null } });
+  if (!delivered.success) throw new Error("Expected the delivery");
+  await inTenant(f, () => withinTransaction(() => saveDelivery(orderId as OrderId, f.companyId as CompanyId, delivered.data)));
+}
+/** One committed test fixture at a time, cleaned up whatever happens. */
+async function withFixture(work: (f: Fixture) => Promise<void>) {
+  const f = await fixture();
+  try { await work(f); } finally { await f.cleanup(); }
+}
+
+test("the SQL rule and the domain rule agree for every order state and both closings", () => withFixture(async (f) => {
+  // A confirmed checkout is only valid with the buyer's name and phone.
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
+  const [order] = await chatOrders(f);
+  const warehouseId = (await inTenant(f, () => prisma.warehouse.findFirstOrThrow())).id;
+  await saveHomeDelivery(f, order!.id, 0);
+  const at = new Date();
+  const plain = { cancelled: false, cancelledAt: null, completedAt: null, shippedAt: null, deliveredAt: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, taxSubmissionLock: Prisma.DbNull };
+  const deducted = { stockDeducted: true, stockDeductedAt: at, stockWarehouseId: warehouseId };
+  const states: readonly [string, Record<string, unknown>][] = [
+    ["plain", {}], ["confirmed checkout", { checkoutEnabledAt: at, checkoutConfirmedAt: at }], ["deducted", deducted], ["shipped", { ...deducted, deliveryStatus: "shipped", shippedAt: at }],
+    ["delivered", { ...deducted, deliveryStatus: "delivered", shippedAt: at, deliveredAt: at }], ["cancelled", { cancelled: true, cancelledAt: at }], ["document lock", { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } }],
+  ];
+  const agree = async (name: string) => {
+    for (const closing of ["confirmation_or_payment", "dispatch"] as const) {
+      const sql = await inTenant(f, () => findOpenChatOrderCandidate(f.chatId as ChatId, closing));
+      expect([name, closing, sql.success && sql.data !== null]).toEqual([name, closing, isOpenForMessageItems(await orderOfDb(f, order!.id), f.chatId as ChatId, closing)]);
+    }
+  };
+  for (const [name, state] of states) {
+    await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { ...plain, ...state } as never }));
+    await agree(name);
+  }
+  await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: plain as never }));
+  const reported = await addPayment(f, order!.id, "reported", at.toISOString());
+  await agree("reported payment");
+  await voidPayment(f, reported, at.toISOString());
+  await agree("voided payment");
+  const rejected = randomUUID();
+  await inTenant(f, () => prisma.payment.create({ data: { id: rejected, orderId: order!.id, status: "rejected", amount: null, currency: "PEN", method: null,
+    data: { report: { receiptImageId: randomUUID(), reportedAt: at.toISOString() }, rejectedAt: at.toISOString(), rejectedBy: f.sellerId, reason: "unreadable" } } }));
+  await agree("rejected payment");
+  await inTenant(f, () => prisma.payment.delete({ where: { id: rejected } }));
+  await addPayment(f, order!.id, "confirmed", at.toISOString());
+  await agree("confirmed payment");
+  await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { ...plain, ...deducted, deliveryStatus: "delivered", shippedAt: at, deliveredAt: at, completedAt: at } as never }));
+  await agree("completed");
+}));
+
+test("a newer order with a rejected receipt does not hide an older open one", () => withFixture(async (f) => {
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
+  const [older] = await chatOrders(f);
+  const hold = await addPayment(f, older!.id, "reported", new Date().toISOString());
+  await apply(f, await message(f, { shows: f.variantIds[1]! }));
+  const [, newer] = await chatOrders(f);
+  await voidPayment(f, hold, new Date().toISOString());
+  await inTenant(f, async () => {
+    const reportedAt = new Date().toISOString();
+    await prisma.payment.create({ data: { id: randomUUID(), orderId: newer!.id, status: "rejected", amount: null, currency: "PEN", method: null,
+      data: { report: { receiptImageId: randomUUID(), reportedAt }, rejectedAt: reportedAt, rejectedBy: f.sellerId, reason: "unreadable" } } });
+  });
+  expect(await inTenant(f, () => findOpenChatOrderCandidate(f.chatId as ChatId, "confirmation_or_payment"))).toEqual(ok(older!.id));
+}));
+
+test("a company without a choice opens a new order after the payment", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f);
+  await setClosing(f, "confirmation_or_payment");
+  await addCapTo(f, catalog);
+  const all = await chatOrders(f);
+  expect(all).toHaveLength(2);
+  expect(all.find(({ id }) => id === orderId)!.items).toHaveLength(1);
+}));
+
+test("under dispatch a paid and deducted order grows, keeps its payment and deducts the added unit", () => withFixture(async (f) => {
+  const { orderId, catalog, shirt, cap } = await committedOrder(f);
+  const done = await addCapTo(f, catalog);
+  expect(done.applied).toMatchObject({ kind: "applied", createdOrder: false, closing: "dispatch", additionsOnly: true });
+  const order = await orderOfDb(f, orderId);
+  expect(order.total.amount).toBe(35);
+  expect(order.payments).toHaveLength(1);
+  expect(await balanceOf(f, orderId)).toBe(25);
+  expect(order.items.map((item) => item.stockDeductedQuantity)).toEqual([1, 1]);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 3]);
+}));
+
+const setNamedQuantity = (productId: string, quantity: number): Reader => (text) => ({ intent: { kind: "requests", requests: [{ id: "R1" as RequestRef, kind: "change_quantity", quote: quote(text) }], language: "es", addresses: [] },
+  extraction: [{ request: "R1" as RequestRef, kind: "change_quantity", target: { kind: "named", words: quote(text) }, values: [], quantity: { value: quantity, mode: "set", quote: quote(text) }, price: null, changeVerb: null }],
+  resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productId as ProductId, values: [] }] });
+/** A text of the buyer that the provider brought (no user uploaded it) or the seller's phone did. */
+async function sayThrough(f: Fixture, uploader: string | null, text: string, catalog: Catalog, reader: Reader) {
+  const messageId = await message(f, { text }, { uploader });
+  const over = { ...asReader(reader), ...mentionsOf(catalog.gorra.productId) };
+  const result = await apply(f, messageId, over);
+  if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+  // A redelivery of the same message changes nothing.
+  expect((await apply(f, messageId, over)).success).toBe(true);
+}
+const editMovementsOf = (f: Fixture, orderId: string) => inTenant(f, async () => (await prisma.stockMovement.findMany({ where: { orderId, kind: "order_edit" }, orderBy: { position: "asc" } }))
+  .map((movement) => ({ variantId: movement.variantId, quantity: Number(movement.quantity), userId: movement.userId })));
+
+test.each([["the provider", false], ["the phone", true]])("under dispatch a message from %s adds to and changes a deducted order, once, and records who", (_way, fromPhone) => withFixture(async (f) => {
+  const { orderId, catalog, shirt, cap } = await committedOrder(f);
+  const user = fromPhone ? f.sellerId : null;
+
+  await sayThrough(f, user, "agrégame una gorra", catalog, addProduct(catalog.gorra.productId));
+  expect((await orderOfDb(f, orderId)).items.map((item) => item.stockDeductedQuantity)).toEqual([1, 1]);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 3]);
+
+  await sayThrough(f, user, "mejor que sean 2 gorras", catalog, setNamedQuantity(catalog.gorra.productId, 2));
+  expect((await orderOfDb(f, orderId)).items.map((item) => [Number(item.quantity), item.stockDeductedQuantity])).toEqual([[1, 1], [2, 2]]);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 2]);
+
+  // The closing rules only let a message add to a deducted order: a removal moves nothing.
+  await sayThrough(f, user, "ya no quiero la gorra", catalog, removeProduct(catalog.gorra.productId));
+  expect((await orderOfDb(f, orderId)).items).toHaveLength(2);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 2]);
+
+  expect(await editMovementsOf(f, orderId)).toEqual([{ variantId: cap, quantity: -1, userId: user }, { variantId: cap, quantity: -1, userId: user }]);
+  expect(await chatOrders(f)).toHaveLength(1);
+}));
+
+test("an added product without stock leaves the order waiting and the rest deducted", () => withFixture(async (f) => {
+  const { orderId, catalog, shirt } = await committedOrder(f, { capStock: 0 });
+  await addCapTo(f, catalog);
+  const order = await orderOfDb(f, orderId);
+  expect(order.items).toHaveLength(2);
+  expect(order.items.map((item) => item.stockDeductedQuantity).sort()).toEqual([0, 1]);
+  expect(await stockOf(f, shirt)).toBe(4);
+  expect(await inTenant(f, () => orders.ship(orderId as OrderId, access(f)))).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK" } });
+}));
+
+test("a paid order waiting for stock that grows deducts nothing until the difference is paid", () => withFixture(async (f) => {
+  const { orderId, catalog, shirt, cap } = await committedOrder(f, { shirtStock: 0 });
+  await addCapTo(f, catalog);
+  expect((await orderOfDb(f, orderId)).stockDeducted).toBe(false);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([0, 4]);
+  await inTenant(f, () => setTestStock(shirt, 5));
+  expect((await orderOfDb(f, orderId)).stockDeducted).toBe(false);
+  await pay(f, orderId, 25);
+  expect((await orderOfDb(f, orderId)).stockDeducted).toBe(true);
+  expect([await stockOf(f, shirt), await stockOf(f, cap)]).toEqual([4, 3]);
+}));
+
+test("free delivery won by an addition after paying leaves the order paid with its excess", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await saveHomeDelivery(f, orderId, 30);
+  await pay(f, orderId, 40);
+  await inTenant(f, () => prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Desde 30", minimum: 30, currency: "PEN", allZones: true, startsOn: new Date("2020-01-01"), createdAt: new Date("2020-01-01") } }));
+  await addCapTo(f, catalog);
+  const order = await orderOfDb(f, orderId);
+  expect([order.total.amount, order.deliveryCharge.amount]).toEqual([35, 0]);
+  expect(orderStateMachine.getPaymentSummary(order)).toMatchObject({ success: true, data: { status: "paid", balanceDue: { amount: 0 } } });
+  expect(order.payments).toMatchObject([{ status: "confirmed", amount: { amount: 40 } }]);
+}));
+
+test("raising a line of a paid order reprices only that line, by its volume price", () => withFixture(async (f) => {
+  await setClosing(f, "dispatch");
+  const tiered = await seedTiered(f);
+  await inTenant(f, () => setTestStock(tiered.variantIds[0]!, 20));
+  await say(f, "3 polos M", addSized(tiered.productId, "M", 3), mentionsOf(tiered.productId));
+  const [order] = await chatOrders(f);
+  await pay(f, order!.id, 30);
+  await say(f, "mejor 10", setQuantity(10));
+  expect(await storedLines(f)).toEqual([[10, 8, 80]]);
+  expect(await balanceOf(f, order!.id)).toBe(50);
+  expect(await stockOf(f, tiered.variantIds[0]!)).toBe(10);
+}));
+
+test("the questions of a held pending are not open until its order opens again", () => withFixture(async (f) => {
+  await setClosing(f, "dispatch");
+  const catalog = await seedCatalog(f);
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
+  const [order] = await chatOrders(f);
+  const asked = await showProduct(f, catalog.polo.productId);
+  const [pending] = (await storedPendings(f))!.pendings as { id: string }[];
+  await suggest(f, asked.messageId, [{ kind: "pending_created", pendingId: pending!.id }]);
+  const questions = () => inTenant(f, () => orders.findOpenQuestions([asked.messageId]));
+  const openCount = async () => { const found = await questions(); if (!found.success) throw new Error(found.error.code); return found.data.length; };
+  expect(await openCount()).toBe(1);
+  await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } } }));
+  expect(await openCount()).toBe(0);
+  await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { taxSubmissionLock: Prisma.DbNull } }));
+  expect(await openCount()).toBe(1);
+}));
+
+test("a deducted order rolls the message back when its stock cannot be adjusted", () => withFixture(async (f) => {
+  const { orderId, catalog, cap } = await committedOrder(f);
+  const messageId = await message(f, { text: "agrégame una gorra" });
+  const result = await apply(f, messageId, { ...asReader(addProduct(catalog.gorra.productId)), ...mentionsOf(catalog.gorra.productId), publishStockEvent: async () => ok({ kind: "skipped_locked" } as never) });
+  expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  expect((await orderOfDb(f, orderId)).items).toHaveLength(1);
+  expect(await inTenant(f, () => prisma.chatMessageOutcome.count({ where: { messageId } }))).toBe(0);
+  expect(await stockOf(f, cap)).toBe(4);
+}));
+
+test("the same message applied twice adds and deducts once", () => withFixture(async (f) => {
+  const { orderId, catalog, cap } = await committedOrder(f);
+  const messageId = await message(f, { text: "agrégame una gorra" });
+  const over = { ...asReader(addProduct(catalog.gorra.productId)), ...mentionsOf(catalog.gorra.productId) };
+  await apply(f, messageId, over);
+  await apply(f, messageId, over);
+  expect((await orderOfDb(f, orderId)).items.map((item) => Number(item.quantity))).toEqual([1, 1]);
+  expect(await stockOf(f, cap)).toBe(3);
+}));
+
+test("a message that waits for the dispatch creates a new order", () => withOrderTableGate("shared", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f);
+  const messageId = await message(f, { text: "agrégame una gorra" });
+  const over = { ...asReader(addProduct(catalog.gorra.productId)), ...mentionsOf(catalog.gorra.productId) };
+  // The message finds the order open, waits for its lock, and reads it sent once the holder commits.
+  const lock = await holdOrderLock(f, orderId);
+  const waiting = apply(f, messageId, over);
+  await lock.waiters(1);
+  await lock.release(() => prisma.order.update({ where: { id: orderId }, data: { deliveryStatus: "shipped", shippedAt: new Date() } }));
+  expect(await waiting).toMatchObject({ success: true, data: { createdOrder: true } });
+  expect((await orderOfDb(f, orderId)).items).toHaveLength(1);
+  expect(await chatOrders(f)).toHaveLength(2);
+})));
+
+test("undoing the addition returns its unit and the order is paid again", () => withFixture(async (f) => {
+  const { orderId, catalog, cap } = await committedOrder(f);
+  const added = await addCapTo(f, catalog);
+  expect(await undo(f, orderId, added.messageId)).toMatchObject({ success: true, data: { undone: true } });
+  expect((await orderOfDb(f, orderId)).items).toHaveLength(1);
+  expect(await balanceOf(f, orderId)).toBe(0);
+  expect(await stockOf(f, cap)).toBe(4);
+}));
+
+test("resolving a pending on a paid order adds it and settles its stock", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f);
+  const variant = variantOf(catalog.polo, "L", "Blanco");
+  await inTenant(f, () => setTestStock(variant, 3));
+  await showProduct(f, catalog.polo.productId);
+  const loaded = await inTenant(f, () => prisma.chatPendings.findUniqueOrThrow({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } } }));
+  const [stored] = loaded.pendings as unknown as { id: string; sourceMessageId: string; lastChangedAt: string }[];
+  const resolved = await inTenant(f, () => orders.resolvePending({ resolutionId: randomUUID() as PendingResolutionId, messageId: stored!.sourceMessageId as ChatMessageId, pendingId: stored!.id as ChatPendingId,
+    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f)));
+  expect(resolved).toMatchObject({ success: true });
+  expect((await orderOfDb(f, orderId)).items.map((item) => item.stockDeductedQuantity)).toEqual([1, 1]);
+  expect(await stockOf(f, variant)).toBe(2);
+}));
+
+test("changing the closing rule applies to the next message of an earlier order", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f);
+  await setClosing(f, "confirmation_or_payment");
+  await addCapTo(f, catalog);
+  await setClosing(f, "dispatch");
+  await say(f, "otra gorra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
+  const all = await chatOrders(f);
+  expect(all).toHaveLength(2);
+  expect(all.find(({ id }) => id === orderId)!.items).toHaveLength(1);
+}));
+
+test("a product held by a boleta is asked again in the same order once the boleta is rejected", () => withFixture(async (f) => {
+  await setClosing(f, "dispatch");
+  const catalog = await seedCatalog(f);
+  await apply(f, await message(f, { shows: f.variantIds[0]! }));
+  const [order] = await chatOrders(f);
+  await showProduct(f, catalog.polo.productId);
+  const setLock = (lock: Parameters<typeof setTaxSubmissionLock>[2]) => inTenant(f, () => withinTransaction(() => setTaxSubmissionLock(order!.id as OrderId, f.companyId as CompanyId, lock)));
+  await setLock({ saleDocumentId: randomUUID() as never, status: "in_doubt" });
+  await say(f, "hola", noIntent);
+  expect(await pendingCount(f)).toBe(1);
+  await setLock(null);
+  await say(f, "en talla M negro", completeFirst({ Talla: "M", Color: "Negro" }));
+  expect(await chatOrders(f)).toHaveLength(1);
+  expect((await orderOfDb(f, order!.id)).items.map((item) => item.variantId).sort()).toEqual([f.variantIds[0]!, variantOf(catalog.polo, "M", "Negro")].sort());
+  expect(await pendingCount(f)).toBe(0);
+}));
+
+const marksOf = async (f: Fixture, orderId: string) => (await orderOfDb(f, orderId)).payments.map((payment) => payment.status === "reported" && payment.data.productsAddedAfterReport === true);
+const sendReceipt = (f: Fixture, orderId: string) => addPayment(f, orderId, "reported", new Date().toISOString());
+
+test("a reported payment is marked after an addition from a message or a choice, and not after its undo", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await sendReceipt(f, orderId);
+  expect(await marksOf(f, orderId)).toEqual([false]);
+  const added = await addCapTo(f, catalog);
+  expect(await marksOf(f, orderId)).toEqual([true]);
+  // A receipt sent after the addition already covers it.
+  await sendReceipt(f, orderId);
+  expect((await marksOf(f, orderId)).sort()).toEqual([false, true]);
+  const undone = await undo(f, orderId, added.messageId);
+  if (!undone.success) throw new Error(undone.error.code);
+  expect(undone.data.order.payments.map((payment) => payment.status === "reported" && payment.data.productsAddedAfterReport === true)).toEqual([false, false]);
+  expect(await marksOf(f, orderId)).toEqual([false, false]);
+
+  const variant = variantOf(catalog.polo, "L", "Blanco");
+  await inTenant(f, () => setTestStock(variant, 3));
+  await showProduct(f, catalog.polo.productId);
+  const loaded = await inTenant(f, () => prisma.chatPendings.findUniqueOrThrow({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } } }));
+  const [stored] = loaded.pendings as unknown as { id: string; sourceMessageId: string; lastChangedAt: string }[];
+  expect((await marksOf(f, orderId)).some(Boolean)).toBe(false);
+  expect(await inTenant(f, () => orders.resolvePending({ resolutionId: randomUUID() as PendingResolutionId, messageId: stored!.sourceMessageId as ChatMessageId, pendingId: stored!.id as ChatPendingId,
+    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f)))).toMatchObject({ success: true });
+  expect(await marksOf(f, orderId)).toEqual([true, true]);
+}));
+
+test("the mark is sent only to a client with the header", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  await sendReceipt(f, orderId);
+  await addCapTo(f, catalog);
+  const app = express();
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: f.companyId, country: "PE" }, user: { id: f.sellerId, name: "Seller" } };
+    void withTenantIsolation(f.companyId, async () => { next(); await new Promise<void>((resolve) => response.once("close", resolve)); }); });
+  app.use("/api/orders", orderRoutes);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as { port: number };
+    const read = async (headers: Record<string, string>) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/orders/${orderId}/aggregate`, { headers });
+      expect(response.status).toBe(200);
+      return (await response.json() as { payments: { data: Record<string, unknown> }[] }).payments[0]!.data;
+    };
+    expect(await read({ [orderChatAdditionsHeader]: "1" })).toMatchObject({ productsAddedAfterReport: true });
+    expect(Object.keys(await read({})).sort()).toEqual(["amountMismatch", "receiptImageId", "reportedAt"]);
+  } finally { server.close(); }
+}));

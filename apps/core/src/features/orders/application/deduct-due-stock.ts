@@ -42,12 +42,12 @@ export type DeductDueStockDependencies = Readonly<{
   lockOrdersSkipLocked: (ids: readonly OrderId[], companyId: CompanyId) => Promise<Result<readonly OrderId[], Failure>>;
   /** One statement in variantId order; "skip_locked" omits rows held by another transaction. */
   lockVariantStock: (warehouseId: WarehouseId, variantIds: readonly VariantId[], mode: "wait" | "skip_locked") => Promise<Result<ReadonlyMap<VariantId, unknown>, Failure>>;
-  /** Decrements every row or none (decided under the stock row lock) and records a `sale` per line (an `order_edit` of the editor when given); returns the number of lines applied. */
-  deductStockBulk: (warehouseId: WarehouseId, lines: readonly StockLine[], editor?: UserId) => Promise<Result<number, Failure>>;
+  /** Decrements every row or none (decided under the stock row lock) and records a `sale` per line (an `order_edit` when an editor is given, null without a user); returns the number of lines applied. */
+  deductStockBulk: (warehouseId: WarehouseId, lines: readonly StockLine[], editor?: UserId | null) => Promise<Result<number, Failure>>;
   /** One statement: puts every item of the orders at its full quantity, sets stockDeducted, and stockDeductedAt and the warehouse on the orders not yet deducted; returns the updated order count. */
   saveStockDeductions: (ids: readonly OrderId[], companyId: CompanyId, stockDeductedAt: Date, warehouseId: WarehouseId) => Promise<Result<number, Failure>>;
   /** Adds the units back to the stock rows (locked by the caller), recording an `order_edit` per line for the editor; returns the number of lines applied. */
-  restoreStock: (warehouseId: WarehouseId, units: readonly StockLine[], editor: UserId) => Promise<Result<number, Failure>>;
+  restoreStock: (warehouseId: WarehouseId, units: readonly StockLine[], editor: UserId | null) => Promise<Result<number, Failure>>;
   /** One statement: stores the deducted figure of each line (by variant) of the order; returns the updated row count. */
   saveLineDeductions: (orderId: OrderId, companyId: CompanyId, deducted: ReadonlyMap<VariantId, NonNegativeInteger>) => Promise<Result<number, Failure>>;
   /** The orders of one warehouse: full due rule and "every pending line fits" in SQL, driven by the partial index; createdAt, id order. */
@@ -86,8 +86,8 @@ const withOrder = (units: readonly StockUnits[], orderId: OrderId): StockLine[] 
 const variantsOf = (orders: readonly StockOrder[]): VariantId[] => [...new Set(orders.flatMap((order) => order.items.map((item) => item.variantId)))].sort();
 
 /** The payload of order_edited: `returns` are the deducted units of the lines the edit deleted (read before deleting them). */
-/** `userId` comes with `order_edited`, whose movements record the editing user. */
-export type DeductDueStockPayload = Readonly<{ companyId: CompanyId; orderId: OrderId; userId?: UserId; returns?: readonly StockUnits[] }>;
+/** `userId` comes with `order_edited`, whose movements record the editing user (null when there is none). */
+export type DeductDueStockPayload = Readonly<{ companyId: CompanyId; orderId: OrderId; userId?: UserId | null; returns?: readonly StockUnits[] }>;
 
 /**
  * Handles the three order events. Precondition: the publisher's transaction already holds the order's row lock.
@@ -137,7 +137,7 @@ export function deductDueOrderStock(trigger: OrderStockTrigger, deps: DeductDueS
  * Surplus units go back, what the stock reaches is taken, and the rest stays pending (the order stays deducted). Stock never fails the edit.
  */
 async function adjustDeductedOrder(order: StockOrder, payload: DeductDueStockPayload, started: number, deps: DeductDueStockDependencies): Promise<Result<DeductionOutcome, Failure>> {
-  if (!payload.userId) return err(fault("INVALID_STORED_DATA", "lock_stock"));
+  if (payload.userId === undefined) return err(fault("INVALID_STORED_DATA", "lock_stock"));
   const editor = payload.userId;
   const removed = new Map<VariantId, number>();
   for (const units of payload.returns ?? []) removed.set(units.variantId, (removed.get(units.variantId) ?? 0) + units.quantity);

@@ -41,7 +41,10 @@ export type ListStockMovementsDependencies = Readonly<{
 /** A manual or in-store sale was typed by the business; a catalog or WhatsApp one by its buyer. */
 const typedBySeller = (order: OrderReference) => order.source === "manual" || order.source === "in_store";
 
-/** Who is shown for a movement: a sale shows the order's seller when the seller typed it and «Cliente» when the buyer did; other kinds show the user who acted. */
+/**
+ * Who is shown for a movement: a sale shows the order's seller when the seller typed it and «Cliente» when the buyer did; an order edit without a user
+ * came from a buyer's message and shows «Cliente»; other kinds show the user who acted.
+ */
 export function describeMovementActor(row: Pick<StoredMovementRow, "kind" | "userId">, order: OrderReference | undefined, names: ReadonlyMap<UserId, string>): MovementActor {
   const user = (userId: UserId | null): MovementActor => {
     const name = userId ? names.get(userId) : undefined;
@@ -49,6 +52,7 @@ export function describeMovementActor(row: Pick<StoredMovementRow, "kind" | "use
     const person = personName(name);
     return person.kind === "known" ? { kind: "user", userId, name: person.name } : { kind: "deleted_account" };
   };
+  if (row.kind === "order_edit" && row.userId === null) return { kind: "customer" };
   if (row.kind !== "sale") return user(row.userId);
   if (!order) return { kind: "none" };
   return typedBySeller(order) ? user(order.sellerId) : { kind: "customer" };

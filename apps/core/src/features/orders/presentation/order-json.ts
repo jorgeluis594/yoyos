@@ -46,13 +46,13 @@ export function legacyPaymentKind(kind: PaymentKind): "digital_wallet" | "bank_t
 }
 
 /** Every status is built from named fields: nothing internal reaches a client through a spread. */
-function paymentJson(payment: Payment) {
+function paymentJson(payment: Payment, additions: boolean) {
   const identity = { id: payment.id, orderId: payment.orderId, status: payment.status };
   if (payment.status === "reported") {
     const notice = payment.data.amountMismatch;
     return { ...identity, currency: payment.currency, amount: payment.amount, method: payment.method,
       data: { ...reportJson(payment.data), amountMismatch: notice ? { provider: notice.provider, amount: notice.amount, code: notice.code,
-        occurredAt: notice.occurredAt.toISOString() } : null } };
+        occurredAt: notice.occurredAt.toISOString() } : null, ...additions && payment.data.productsAddedAfterReport ? { productsAddedAfterReport: true as const } : {} } };
   }
   if (payment.status === "rejected") return { ...identity, currency: payment.currency, amount: payment.amount, method: payment.method,
     data: { report: reportJson(payment.data.report), rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason } };
@@ -84,10 +84,10 @@ function productsCharged(order: OrderAggregate) {
   return charged.data;
 }
 
-/** `discounts`, `dispatch` and `inStore` say that the client reads them (`x-order-discounts`, `x-delivery-dispatch`, `x-order-in-store`); without them the shape is exactly the one installed apps parse.
+/** `discounts`, `dispatch`, `inStore` and `additions` say that the client reads them (`x-order-discounts`, `x-delivery-dispatch`, `x-order-in-store`, `x-order-chat-additions`); without them the shape is exactly the one installed apps parse.
  * `place` is sent when the caller read it for a client that knows branches.
  * `stockDue` is described by the caller: inside the producer's transaction or in a read snapshot. Summaries and lists pass null and never expose it. */
-export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean; dispatch: boolean; inStore: boolean; place?: OrderPlace }>) {
+export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean; dispatch: boolean; inStore: boolean; additions?: boolean; place?: OrderPlace }>) {
   const lifecycle = orderStateMachine.getLifecycle(order);
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
@@ -99,7 +99,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
     paymentStatus: payment.data.status, paidAmount: payment.data.paidAmount,
     balanceDue: payment.data.balanceDue, overpaidAmount: payment.data.overpaidAmount,
-    payments: order.payments.map(paymentJson) });
+    payments: order.payments.map((item) => paymentJson(item, client.additions ?? false)) });
 }
 
 /** `toReview` holds the orders of the page with something to review; a page without it marks none. */
