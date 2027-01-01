@@ -23,13 +23,18 @@ export type Quote = Readonly<{ source: "current" } | { source: "context"; ref: C
 export type RequestKind = "add" | "remove" | "change_quantity" | "change_variant" | "complete_pending" | "decline"
   | "mention_price" | "ready" | "payment_request" | "not_allowed";
 export type NoIntentReason = "greeting" | "thanks" | "question" | "payment_report" | "other";
+/** What a message says about wanting its purchase billed to a business; anything but `no` counts as asked. */
+export const invoiceRequestReadings = ["yes", "unsure", "no"] as const;
+export type InvoiceRequestReading = (typeof invoiceRequestReadings)[number];
 export type IntentReading = Readonly<{
   /** Whether the words could be about buying, price questions included; any doubt is true. Only a version that says so gives it: absent is false. */
   possiblePurchase?: boolean;
   /** Only the version with the reply facts gives it. */
   reply?: IntentReplyAnswer;
   /** Only the version with the reception block gives it: whether the buyer says they have the order. */
-  reception?: Reception }> & (
+  reception?: Reception;
+  /** Only the version with the invoice request block gives it. */
+  invoiceRequested?: InvoiceRequestReading }> & (
   | Readonly<{ kind: "requests"; requests: readonly RequestIntent[]; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   | Readonly<{ kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addresses: readonly AddressSpan[] }>
   /** The message belongs to a conversation that is not about buying from the shop: it is silent, and stored apart from `no_intent`. */
@@ -136,6 +141,8 @@ export type ReadingInput = Readonly<{
   reply?: Readonly<{ list: readonly string[] | null }>;
   /** Present only when the chat has an order that waits for delivery: the intent stage then says whether the buyer has it. */
   awaitsDelivery?: true;
+  /** Present only while the business issues its documents by itself: the intent stage then says whether a business one is asked. */
+  asksInvoice?: true;
 }>;
 
 /** Whether the message or one of its context has what a photo search answered: only then do the prompt versions that read it apply. */

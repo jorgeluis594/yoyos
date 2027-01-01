@@ -41,7 +41,6 @@ import { openForMessagesSql } from "@core/src/features/orders/infrastructure/ope
 import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
-import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { parseContactPhone, parseContactUsername, type ContactDetails } from "@core/src/features/contacts";
 
 const aggregateInclude = { buyer: { include: { contact: { select: { phone: true, username: true } } } }, items: { orderBy: [{ position: "asc" as const }, { id: "asc" as const }] }, payments: { orderBy: { id: "asc" as const } } };
@@ -236,7 +235,10 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
   const items = [...order.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
   let inserting: string | null = null;
   try {
+    // What the buyer asked in the chat before this order existed moves to it.
+    const chat = source ? await prisma.chat.findFirst({ where: { companyId: order.companyId, id: source.chatId }, select: { invoiceRequestedAt: true } }) : null;
     await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, branchId: order.branchId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
+      ...(chat?.invoiceRequestedAt ? { invoiceRequestedAt: chat.invoiceRequestedAt } : {}),
       ...(source ? { chatId: source.chatId, customerId: source.customerId } : order.customerId ? { customerId: order.customerId } : {}),
       ...(order.billing ? { billing: order.billing } : {}),
       ...(order.inStore ? { registerShiftId: order.inStore.shiftId, cashierId: order.inStore.cashierId } : {}),
@@ -262,6 +264,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
         unitPrice: new Prisma.Decimal(item.unitPrice.amount.toString()), subtotal: new Prisma.Decimal(item.subtotal.amount.toString()),
         ...mentionedPriceColumns(item.mentionedPrice), ...newLineDiscountColumns(item) } });
     }
+    if (source && chat?.invoiceRequestedAt) await prisma.chat.updateMany({ where: { companyId: order.companyId, id: source.chatId }, data: { invoiceRequestedAt: null } });
     return ok<null>(null);
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;

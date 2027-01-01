@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -137,5 +138,19 @@ export async function findInvoiceRequestedAt(orderId: OrderId): Promise<Result<D
     return ok(row?.invoiceRequestedAt ?? null);
   } catch (cause) {
     return unavailable("unable_to_read_invoice_request", cause, "Unable to read the order", orderId);
+  }
+}
+
+/** Keeps the first date: a request asked twice is one request. The caller holds the contact lock of the chat. */
+export async function saveInvoiceRequest(chatId: ChatId, alsoOrderId: OrderId | null, at: Date): Promise<Result<null, PersistenceError>> {
+  try {
+    const companyId = getCompanyId();
+    const open = { cancelled: false, completedAt: null };
+    const orders = await prisma.order.findMany({ where: { companyId, chatId, OR: [open, ...(alsoOrderId ? [{ id: alsoOrderId }] : [])] }, select: { id: true } });
+    if (orders.length) await prisma.order.updateMany({ where: { companyId, id: { in: orders.map(({ id }) => id) }, invoiceRequestedAt: null }, data: { invoiceRequestedAt: at } });
+    else await prisma.chat.updateMany({ where: { companyId, id: chatId, invoiceRequestedAt: null }, data: { invoiceRequestedAt: at } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_invoice_request", cause, "Unable to save the request of the buyer", alsoOrderId ?? undefined);
   }
 }

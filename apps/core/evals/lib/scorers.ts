@@ -31,6 +31,8 @@ export type MessageActual = Readonly<{
   /** The products the notice names, as catalog keys (or ids outside the catalog). */
   noticeProducts: readonly string[];
   order: readonly ActualLine[];
+  /** Whether the chat or its latest order keeps a request of a business document. */
+  invoiceRequested?: boolean;
 }>;
 
 const sorted = (values: readonly string[]) => [...values].sort();
@@ -57,6 +59,7 @@ export function scoreMessageFields(actual: MessageActual, expectation: MessageEx
     variant: sameMultiset(actual.order.map(variantOf), order.map(variantOf)),
     quantity: sameMultiset(actual.order.map((line) => `${variantOf(line)}x${line.quantity}`), order.map((line) => `${variantOf(line)}x${line.quantity}`)),
     mentionedPrice: sameMultiset(priced(actual.order), priced(order)),
+    ...(expectation.invoiceRequested === undefined ? {} : { invoiceRequested: (actual.invoiceRequested ?? false) === expectation.invoiceRequested }),
   };
 }
 

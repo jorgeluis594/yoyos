@@ -163,6 +163,8 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
       readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7 },
     reception: receptionDependencies(),
+    findAutomaticIssueSince: async () => ok(null),
+    saveInvoiceRequest: async () => ok(null),
     ...over,
   };
 }

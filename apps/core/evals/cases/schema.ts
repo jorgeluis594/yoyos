@@ -76,7 +76,9 @@ const orderState = z.enum(["closed", "sent", "pickup"]);
 /** A message the chat already had, from either side: only context for the reader, never applied. */
 const earlierMessage = z.strictObject({ from: z.enum(["buyer", "seller"]), text: z.string().min(1) });
 export type EarlierMessage = z.output<typeof earlierMessage>;
-const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional(), earlierOrder: z.array(orderLine).min(1).optional() };
+const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional(), earlierOrder: z.array(orderLine).min(1).optional(),
+  /** The business issues its documents by itself, so messages are also read for a request of a business one. */
+  automaticIssue: z.literal(true).optional() };
 const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: z.output<typeof orderState> }>) => start.orderState === undefined || start.order.length > 0;
 const earlierNeedsOrder = (start: Readonly<{ order: readonly unknown[]; earlierOrder?: readonly unknown[] }>) => start.earlierOrder === undefined || start.order.length > 0;
 const mentionedPrice = z.strictObject({ amount: z.number().positive(), units: z.number().int().min(1) });
@@ -126,6 +128,8 @@ export const stageExpectation = z.strictObject({
 export type StageExpectation = z.output<typeof stageExpectation>;
 
 const expectationFields = {
+  /** Whether the chat or its latest order keeps a request of a business document after the message; absent is not scored. */
+  invoiceRequested: z.boolean().optional(),
   /** The decision the policy must reach; absent means derived from the notice and outcomes (`decisionOf`). */
   decision: z.enum(decisionKinds).optional(),
   stages: stageExpectation.optional(),

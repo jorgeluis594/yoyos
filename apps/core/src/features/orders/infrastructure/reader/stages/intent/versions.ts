@@ -6,6 +6,7 @@ import { parseIntentAnswer, parseIntentAnswerV2, parseIntentAnswerV3 } from "@co
 import { intentInstructions, intentJsonSchema } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 import { intentInstructionsV2, intentJsonSchemaV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
 import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
+import { withInvoiceRequest } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request.v1";
 import { withReception } from "@core/src/features/orders/infrastructure/reader/stages/intent/reception.v1";
 import { withReplyFacts } from "@core/src/features/orders/infrastructure/reader/stages/intent/reply-facts.v1";
 import { renderIntentInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/render-intent-input";
@@ -45,14 +46,15 @@ const intentV3 = (maxChars: number): StageVersion<ReadingInput, IntentReading> =
   };
 };
 
-/** With a reply context or an order that waits for delivery, the version that would read the input gives way to its variant with those blocks. */
+/** With a reply context, an order that waits for delivery or automatic issue on, the version that would read the input gives way to its variant with those blocks. */
 const withBlocks = (version: StageVersion<ReadingInput, IntentReading>): StageVersion<ReadingInput, IntentReading> => ({
   ...version,
   insteadFor: (input) => {
     const other = version.insteadFor?.(input) ?? null;
-    if (!input.reply && !input.awaitsDelivery) return other;
+    if (!input.reply && !input.awaitsDelivery && !input.asksInvoice) return other;
     const replying = input.reply ? withReplyFacts(other ?? version) : other ?? version;
-    return input.awaitsDelivery ? withReception(replying) : replying;
+    const receiving = input.awaitsDelivery ? withReception(replying) : replying;
+    return input.asksInvoice ? withInvoiceRequest(receiving) : receiving;
   },
 });
 

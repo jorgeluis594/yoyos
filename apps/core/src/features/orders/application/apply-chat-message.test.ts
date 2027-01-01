@@ -168,6 +168,8 @@ function harness(options: Options = {}) {
   const deps: ApplyChatMessageDependencies = {
     mainBranchId: async () => ok(testBranchId),
     replies: null,
+    // Automatic issue is off: nothing asks for a business document.
+    findAutomaticIssueSince: async () => ok(null), saveInvoiceRequest: async () => ok(null),
     // No order of these chats waits for delivery.
     reception: { findOrdersAwaitingDelivery: async () => ok([]) } as unknown as ApplyChatMessageDependencies["reception"],
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
