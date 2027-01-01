@@ -72,7 +72,7 @@ test("order API reads mixed summaries and validates complete aggregate states", 
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const summary = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", toReview: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending",
+    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, completedAt: null, status: "active", paymentStatus: "pending",
     deliveryStatus: "pending", stockDeducted: false, total, balanceDue: total };
   const { toReview: _toReview, ...aggregateBase } = summary;
   const order = { ...aggregateBase, revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
@@ -103,7 +103,7 @@ test("the aggregate carries the tax submission lock status, and an invalid or mi
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
@@ -119,7 +119,7 @@ test("the aggregate parses the buyer contact and refuses a phone without plus si
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
@@ -155,7 +155,7 @@ test("delivery API validates the complete authored snapshot and updated aggregat
   const delivery = { method: "store" as const, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } },
     pickupPoint: { name: "Store", address: "Lima", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller" as const, userId: "current-editor" } };
   const input = { delivery: { method: "store" as const, recipient: delivery.recipient }, expectedPrice: zero };
-  const order = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: id(1), companyId: id(2), sellerId: "original-seller", number: 1001, buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, createdAt: "2026-10-05T12:00:00.000Z", completedAt: null, cancelledAt: null, stockDeductedAt: null,
+  const order = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: id(1), companyId: id(2), sellerId: "original-seller", number: 1001, buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, deliveredBy: null, createdAt: "2026-10-05T12:00:00.000Z", completedAt: null, cancelledAt: null, stockDeductedAt: null,
     status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery, payments: [], itemsTotal: total, deliveryCost: { amount: 3, currency: "PEN" }, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
@@ -285,7 +285,7 @@ function cancellationFixture() {
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   return { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: id(1), companyId: id(2), sellerId: "seller", number: 1001, buyerContact: null, buyer: null, source: "manual",
-    checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null,
+    checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, deliveredBy: null, completedAt: null, cancelledAt: null, stockDeductedAt: null,
     createdAt: "2026-10-05T12:00:00.000Z", status: "cancelled", paymentStatus: "pending",
     deliveryStatus: "pending", cancelled: true, stockDeducted: true, stockDue: null, delivery: null, payments: [],
     total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
@@ -390,7 +390,7 @@ test("an order response keeps variantAttributes in option order after parsing", 
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: id(1), companyId: id(2), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null,
-    sellerId: "seller", createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending",
+    sellerId: "seller", createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, completedAt: null, cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending",
     stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Polo", variantAttributes: { Talla: "L", Color: "Azul", Manga: "Larga" }, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const result = await createOrderApi(async () => ok(order)).getAggregate(id(1));
@@ -539,7 +539,7 @@ test("maps the notice of a reported payment from the order response", async () =
   const zero = { amount: 0, currency: "PEN" as const };
   const notice = { provider: "yape", amount: { amount: 20, currency: "PEN" }, code: null, occurredAt: "2026-12-07T15:42:00.000Z" };
   const order = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, deliveredBy: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     payments: [{ id: id(9), orderId: id(1), status: "reported", currency: "PEN", amount: null, method: null, data: { receiptImageId: id(8), reportedAt: "2026-12-07T15:43:00.000Z", amountMismatch: notice } }],
