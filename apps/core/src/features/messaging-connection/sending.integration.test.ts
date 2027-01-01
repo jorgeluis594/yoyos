@@ -197,6 +197,25 @@ test("at 1,000 without a payment method sending stops, and returns with a new ha
   expect(await kira.counted(messageMonth(next, "America/Lima"))).toEqual({ sent: 1, stopped: false });
 });
 
+test("a message reserved before the stop and accepted after it does not resume sending", async () => {
+  const kira = await store();
+  await kira.count(1000);
+  let release = () => {};
+  override({ kind: "hold", until: new Promise<void>((resolve) => { release = resolve; }) });
+  const held = kira.send();
+  await vi.waitFor(() => expect(posted()).toHaveLength(1));
+  override(refused(131042));
+  expect(await kira.send()).toEqual({ kind: "not_sent", reason: "monthly_limit", retryable: false });
+  expect(await kira.counted()).toEqual({ sent: 1001, stopped: true });
+  release();
+  expect(await held).toMatchObject({ kind: "sent" });
+  expect(await kira.counted()).toEqual({ sent: 1001, stopped: true });
+  const calls = posted().length;
+  expect(await kira.send()).toEqual({ kind: "not_sent", reason: "monthly_limit", retryable: false });
+  expect(posted()).toHaveLength(calls);
+  expect((await kira.notices()).filter((kind) => kind === "sending_stopped")).toHaveLength(1);
+});
+
 test("the same refusal told later gives the message back once and stops the number", async () => {
   const kira = await store();
   const replyId = randomUUID();

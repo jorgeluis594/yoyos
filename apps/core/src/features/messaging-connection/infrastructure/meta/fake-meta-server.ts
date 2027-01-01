@@ -7,7 +7,9 @@ import type { AddressInfo } from "node:net";
  */
 export type FakeMetaRequest = Readonly<{ method: string; path: string; query: Readonly<Record<string, string>>; authorization: string | null; body?: unknown }>;
 /** What an endpoint does instead of its normal answer. */
-export type FakeBehavior = Readonly<{ kind: "status"; status: number; body?: unknown }> | Readonly<{ kind: "hang" }>;
+export type FakeBehavior = Readonly<{ kind: "status"; status: number; body?: unknown }> | Readonly<{ kind: "hang" }>
+  /** Answers as normally, but only once `until` resolves. */
+  | Readonly<{ kind: "hold"; until: Promise<unknown> }>;
 
 export const fakeMetaCredentials = { appId: "100200300", appSecret: "fake-app-secret", configurationId: "400500600" } as const;
 
@@ -66,7 +68,8 @@ export async function startFakeMetaServer(options: Readonly<{ port?: number }> =
     const { script } = state;
     const behavior = script.override(recorded);
     if (behavior?.kind === "hang") return;
-    if (behavior) return send(response, behavior.status, behavior.body ?? graphError(1, "Scripted failure"));
+    if (behavior?.kind === "hold") await behavior.until;
+    else if (behavior) return send(response, behavior.status, behavior.body ?? graphError(1, "Scripted failure"));
 
     const path = url.pathname.replace(/^\/v\d+\.\d+\//, "");
     if (path === "oauth/access_token") {

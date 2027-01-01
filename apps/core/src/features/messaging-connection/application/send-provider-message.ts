@@ -49,12 +49,15 @@ async function timeZoneOf(connection: OpenConnection, accessToken: string, deps:
   return saved.success ? read.data : salesTimeZone;
 }
 
-/** Counts the message and records, in the same transaction, the notice of a threshold it reaches. */
+/**
+ * Counts the message and records, in the same transaction, the notice of a threshold it reaches. `null`: the number is stopped and nothing
+ * was counted; `stopped`: it was counted on a stopped number.
+ */
 const reserve = (input: SendProviderMessageInput, counted: CountedMonth, deps: SendProviderMessageDependencies) =>
-  deps.transaction(input.companyId, async (): Promise<Result<boolean, Readonly<{ code: string; message: string }>>> => {
+  deps.transaction(input.companyId, async (): Promise<Result<Readonly<{ stopped: boolean }> | null, Readonly<{ code: string; message: string }>>> => {
     const reserved = await deps.reserveMessage(counted, input.afterLimit === "try");
     if (!reserved.success) return reserved;
-    if (reserved.data === null) return ok(false);
+    if (reserved.data === null) return ok(null);
     for (const [threshold, kind] of [[endingMessagesPerMonth, "free_messages_ending"], [freeMessagesPerMonth, "free_messages_used"]] as const) {
       if (reserved.data.sent < threshold) continue;
       const first = await deps.markNoticed(counted, threshold as 800 | 1000, deps.clock());
@@ -63,7 +66,7 @@ const reserve = (input: SendProviderMessageInput, counted: CountedMonth, deps: S
       const told = await deps.recordTeamNotice(countNotice(kind, `${kind}:${counted.externalNumberId}:${counted.month}`));
       if (!told.success) return told;
     }
-    return ok(true);
+    return ok({ stopped: reserved.data.stopped });
   });
 
 const retryableCauses: ReadonlySet<string> = new Set(["throughput", "unavailable"]);
@@ -103,8 +106,11 @@ Promise<Readonly<{ outcome: SendOutcome; providerErrorCode?: string }>> {
   const posted = await deps.postMessage({ externalNumberId, accessToken, recipient: recipient.data, message: input.message, reference: input.reference, signal });
   if (posted.kind === "unknown") return { outcome: { kind: "in_doubt" }, providerErrorCode: posted.providerErrorCode };
   if (posted.kind === "refused") return { outcome: await refusal(input, counted, posted, deps), providerErrorCode: posted.providerErrorCode };
-  const resumed = await deps.resumeNumber(counted);
-  if (resumed.success && resumed.data) deps.log("info", "provider_sending_resumed", { companyId: input.companyId });
+  // A message counted before the stop says nothing about it: only one tried on a stopped number clears it.
+  if (reserved.data.stopped) {
+    const resumed = await deps.resumeNumber(counted);
+    if (resumed.success && resumed.data) deps.log("info", "provider_sending_resumed", { companyId: input.companyId });
+  }
   return { outcome: { kind: "sent", externalMessageId: posted.externalMessageId } };
 }
 
