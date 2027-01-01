@@ -4,7 +4,7 @@ import { receptionReadings, type Reception } from "@core/src/features/orders/dom
 import type {
   AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
 } from "@core/src/features/orders/domain/reader/readings";
-import { invoiceRequestReadings } from "@core/src/features/orders/domain/reader/readings";
+import { invoiceRequestReadings, type InvoiceRequestReading } from "@core/src/features/orders/domain/reader/readings";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 
 export const addressPlaceholder = "[dirección]";
@@ -47,9 +47,9 @@ type AddressCount = Readonly<{ message: "current" | ContextMessageRef; count: nu
 
 /** What the trace keeps of a stage answer. The intent addresses are only counted: no span text is stored. */
 export type StoredStageOutput =
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; reception?: Reception; invoiceRequested?: InvoiceRequestReading; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; reception?: Reception; invoiceRequested?: InvoiceRequestReading; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; reception?: Reception; invoiceRequested?: InvoiceRequestReading; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
   | Readonly<{ stage: "extraction"; requests: readonly ExtractedRequest[] }>
   | Readonly<{ stage: "resolution"; resolutions: readonly ProductResolution[] }>
   | Readonly<{ stage: "reception"; reception: Reception }>;
