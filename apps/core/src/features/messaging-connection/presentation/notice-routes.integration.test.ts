@@ -111,14 +111,15 @@ test("a signed cut disconnects the business and answers 200", async () => {
   for (const secret of [fake.script.displayPhoneNumber, fake.script.accountId, fakeMetaCredentials.appSecret]) expect(text).not.toContain(secret);
 });
 
-test("a message to the connected number stores nothing and answers 200", async () => {
+test("a message notice that cannot be read stores nothing and answers 200", async () => {
   const companyId = await connectedCompany();
   const before = await row(companyId);
   logged.length = 0;
   const body = notice({ messages: [{ from: "51999999999", text: { body: "Hola, ¿tienen talla M?" } }] }, inSeconds(60), "messages");
   expect((await send(body)).status).toBe(200);
   expect(await row(companyId)).toEqual(before);
-  expect(events()).toEqual([]);
+  expect(events()).toEqual(["messaging_notice_invalid"]);
+  expect(JSON.stringify(logged)).not.toContain("talla M");
 });
 
 test("an account that came back or a sending limit changes nothing", async () => {

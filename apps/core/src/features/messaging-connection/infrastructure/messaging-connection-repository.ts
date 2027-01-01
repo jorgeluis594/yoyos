@@ -11,7 +11,8 @@ import type { CompanyId } from "@shared/identity";
 import type { ClaimedHistoryRequest } from "@core/src/features/messaging-connection/application/request-message-history";
 import type { PhoneHold } from "@core/src/features/messaging-connection/application/holds-phone-message";
 import type { MessagingConnectionId, MessagingConnectionView, PhoneNumber, SealedAccess } from "@core/src/features/messaging-connection/domain/messaging-connection";
-import { parseClaimedHistoryRow, parseConnectionViewRow } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-rows";
+import type { NumberHolding } from "@core/src/features/messaging-connection/domain/number-holder";
+import { parseClaimedHistoryRow, parseConnectionViewRow, parseNumberHoldingRows } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-rows";
 
 function persistenceFailure(stage: string, cause: unknown): Result<never, PersistenceError> {
   if (!isPersistenceFailure(cause) && !isLostConnection(cause)) throw cause;
@@ -111,6 +112,22 @@ export async function markCut(connectionId: MessagingConnectionId, cutAt: Date):
     });
     return ok(count === 1);
   } catch (cause) { return persistenceFailure("mark_cut", cause); }
+}
+
+/**
+ * The rows and marks of a provider number across companies, in one statement so both come from the same snapshot:
+ * saving a connection replaces the mark with the row in one transaction, and a notice sees one of the two.
+ */
+export async function findNumberHolding(externalNumberId: string): Promise<Result<NumberHolding, PersistenceError | InvalidStoredConnection>> {
+  let rows: unknown[];
+  try {
+    rows = await systemPrisma.$queryRaw<unknown[]>(Prisma.sql`
+      SELECT 'holder' AS source, "companyId", "connectionId", status, "connectedAt", "disconnectedAt", "phoneNumber", NULL::text AS kind, NULL::timestamptz AS "at"
+      FROM public.find_messaging_number_holders(${externalNumberId})
+      UNION ALL
+      SELECT 'mark', "companyId", NULL, NULL, NULL, NULL, NULL, kind, "at" FROM public.find_messaging_number_marks(${externalNumberId})`);
+  } catch (cause) { return persistenceFailure("find_number_holding", cause); }
+  return parseNumberHoldingRows(rows);
 }
 
 /** Across companies, so without tenant context: only the ids of the connections that owe a request. */

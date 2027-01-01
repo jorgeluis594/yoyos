@@ -7,7 +7,7 @@ const { providerPublish, createProvider } = vi.hoisted(() => {
   return { providerPublish, createProvider: vi.fn((options: { consume: boolean }) => ({ publish: providerPublish, options })) };
 });
 vi.mock("@core/src/shared/events/infrastructure/pg-boss-provider", () => ({ createPgBossProvider: createProvider }));
-vi.mock("@core/src/composition/event-handlers", () => ({ eventHandlers: {} }));
+vi.mock("@core/src/composition/event-handlers", () => ({ eventHandlersWith: () => ({}) }));
 
 import { applicationEventBus, createEventBusRuntime, createPublishEvent, workerEventBus } from "@core/src/composition/event-bus";
 import type { EventPublisher } from "@core/src/shared/events/application/contracts";

@@ -19,7 +19,10 @@ export type ProviderMessage = Readonly<{
 /** null: text, or a photo whose image is stored. */
 export type PhotoState = "pending" | "unavailable" | null;
 
+/** Whether the database accepts the text: it refuses a null character, and half of a surrogate pair is not UTF-8. */
+export const isStorableText = (text: string): boolean => !/[\0\p{Cs}]/u.test(text);
+
 /** 1 to 200 characters without spaces. */
 export function parseExternalUserId(raw: string): ExternalUserId | null {
-  return raw.length >= 1 && raw.length <= 200 && !/\s/u.test(raw) ? (raw as ExternalUserId) : null;
+  return raw.length >= 1 && raw.length <= 200 && !/\s/u.test(raw) && isStorableText(raw) ? (raw as ExternalUserId) : null;
 }

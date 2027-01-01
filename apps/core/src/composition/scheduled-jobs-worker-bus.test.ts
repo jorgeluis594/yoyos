@@ -4,7 +4,7 @@ import type { BlockedKeysReader } from "@core/src/shared/events/application/cont
 
 const { providerPublish, created } = vi.hoisted(() => ({ providerPublish: vi.fn(), created: vi.fn() }));
 vi.mock("@core/src/shared/events/infrastructure/pg-boss-provider", () => ({ createPgBossProvider: (options: { consume: boolean }) => { created(options); return { publish: providerPublish }; } }));
-vi.mock("@core/src/composition/event-handlers", () => ({ eventHandlers: {} }));
+vi.mock("@core/src/composition/event-handlers", () => ({ eventHandlersWith: () => ({}) }));
 // The real job reads connected accounts from the database; this stand-in only calls the publisher it is given, as the real one does per account.
 vi.mock("@core/src/features/social-publications/import-composition", () => ({
   requestSocialAccountImportsJob: (publish: (name: "social_account_import_requested", payload: unknown) => Promise<unknown>) => async () => {
