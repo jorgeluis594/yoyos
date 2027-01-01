@@ -5,7 +5,6 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { permissionsOf, roles } from "@core/src/features/users";
 import type { ExpoPushToken, PushDevice, PushDeviceId } from "@core/src/features/notifications/domain/push-device";
 import type { RegisterPushDeviceDependencies } from "@core/src/features/notifications/application/register-push-device";
 import type { NoticeError } from "@core/src/features/notifications/application/send-chat-message-notice";
