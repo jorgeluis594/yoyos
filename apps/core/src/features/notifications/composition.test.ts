@@ -19,7 +19,7 @@ test("a notice about an unreadable stored document keeps its claim and is not re
     { findOrderNumbers: async () => ok(new Map([[orderId, 1042]])), teamNoticeText: vi.fn() },
   );
 
-  const result = await handle({ companyId: "company", noticeId: "notice" }, {} as never, { attempt: 1 } as never);
+  const result = await handle({ companyId: "company", noticeId: "notice" } as never, {} as never, { attempt: 1 } as never);
 
   expect(result).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA", retryable: false } });
   expect(releaseTeamNotice).not.toHaveBeenCalled();
