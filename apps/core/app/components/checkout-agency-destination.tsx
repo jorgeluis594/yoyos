@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
 import { AgencyList } from "@core/app/components/agency-list";
-import { chosenAgency, type AgencyChoice, type AgencyChoices } from "@core/app/checkout-agency-choices";
+import { chosenAgency, type AgencyChoice, type AgencyChoices } from "@core/src/features/delivery-settings/domain/agency-choices";
 import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
 import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";

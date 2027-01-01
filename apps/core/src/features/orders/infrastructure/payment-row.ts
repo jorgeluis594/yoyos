@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
-import { currencies, isCurrency } from "@shared/money";
+import { currencies, isCurrency, type Money } from "@shared/money";
 import { walletProviderSchema } from "@shared/wallet-providers";
-import { parsePayment, type Payment, type PaymentMethodSnapshot, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
+import { parsePayment, type Payment, type PaymentMethodSnapshot, type ReportData, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 
 export class InvalidStoredPaymentError extends Error {}
 
@@ -14,9 +14,11 @@ export type PaymentRow = Readonly<{
 }>;
 
 const dateText = z.iso.datetime();
-const reportData = z.strictObject({ receiptImageId: z.uuid(), reportedAt: dateText });
+const moneyData = z.strictObject({ amount: z.string().regex(/^\d{1,13}\.\d{2}$/), currency: z.enum(currencies) });
+const captureData = z.strictObject({ contentHash: z.string().min(1), operationNumber: z.string().nullable(), amount: moneyData.nullable(), paidAt: dateText.nullable() });
+const reportData = z.strictObject({ receiptImageId: z.uuid(), reportedAt: dateText, capture: captureData.optional() });
 const amountMismatchData = z.strictObject({ provider: walletProviderSchema,
-  amount: z.strictObject({ amount: z.string().regex(/^\d{1,13}\.\d{2}$/), currency: z.enum(currencies) }),
+  amount: moneyData,
   code: z.string().regex(/^[A-Za-z0-9]{1,12}$/).nullable(), occurredAt: dateText });
 const reportedData = reportData.extend({ amountMismatch: amountMismatchData.optional() });
 const walletPaymentData = z.strictObject({ id: z.uuid(), code: z.string().nullable(), occurredAt: dateText });
@@ -34,6 +36,23 @@ const confirmationData = z.strictObject({ confirmedAt: dateText, paymentMethod: 
   evidence: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("manual") }), z.strictObject({ kind: z.literal("buyer_report"), report: reportData })]) });
 const rejectedData = z.strictObject({ report: reportData, rejectedAt: dateText, rejectedBy: z.string().min(1), reason: z.string().min(1).max(200).nullable() });
 const voidedData = confirmationData.extend({ voidedAt: dateText, voidedBy: z.string().min(1) });
+
+const moneyJson = (money: Money) => ({ amount: money.amount.toFixed(2), currency: money.currency });
+const moneyFromData = (money: z.infer<typeof moneyData>) => ({ amount: Number(money.amount), currency: money.currency });
+
+function reportFromData(data: z.infer<typeof reportData>) {
+  const capture = data.capture;
+  return { receiptImageId: data.receiptImageId, reportedAt: new Date(data.reportedAt),
+    ...(capture ? { capture: { contentHash: capture.contentHash, operationNumber: capture.operationNumber, amount: capture.amount && moneyFromData(capture.amount),
+      paidAt: capture.paidAt === null ? null : new Date(capture.paidAt) } } : {}) };
+}
+
+function reportJson(report: ReportData): Prisma.InputJsonObject {
+  const capture = report.capture;
+  return { receiptImageId: report.receiptImageId, reportedAt: report.reportedAt.toISOString(),
+    ...(capture ? { capture: { contentHash: capture.contentHash, operationNumber: capture.operationNumber, amount: capture.amount && moneyJson(capture.amount),
+      paidAt: capture.paidAt?.toISOString() ?? null } } : {}) };
+}
 
 /** The text data a payment copies from its method, without id and name (those are columns). */
 function copiedMethodJson(method: PaymentMethodSnapshot): Prisma.InputJsonObject {
@@ -65,14 +84,14 @@ function mapPaymentUnsafe(row: PaymentRow): Payment {
     if (!parsed.success || row.amount !== null || row.method !== null) throw new InvalidStoredPaymentError("Invalid stored payment report");
     const notice = parsed.data.amountMismatch;
     candidate = { id: row.id, orderId: row.orderId, status: row.status, currency: row.currency,
-      amount: null, method: null, data: { receiptImageId: parsed.data.receiptImageId, reportedAt: new Date(parsed.data.reportedAt),
-        ...(notice ? { amountMismatch: { provider: notice.provider, amount: { amount: Number(notice.amount.amount), currency: notice.amount.currency },
+      amount: null, method: null, data: { ...reportFromData(parsed.data),
+        ...(notice ? { amountMismatch: { provider: notice.provider, amount: moneyFromData(notice.amount),
           code: notice.code, occurredAt: new Date(notice.occurredAt) } } : {}) } };
   } else if (row.status === "rejected") {
     const parsed = rejectedData.safeParse(row.data);
     if (!parsed.success || row.amount !== null || row.method !== null) throw new InvalidStoredPaymentError("Invalid stored payment rejection");
     candidate = { id: row.id, orderId: row.orderId, status: row.status, currency: row.currency, amount: null, method: null,
-      data: { report: { receiptImageId: parsed.data.report.receiptImageId, reportedAt: new Date(parsed.data.report.reportedAt) },
+      data: { report: reportFromData(parsed.data.report),
         rejectedAt: new Date(parsed.data.rejectedAt), rejectedBy: parsed.data.rejectedBy, reason: parsed.data.reason } };
   } else if (row.status === "confirmed" || row.status === "voided") {
     const parsed = (row.status === "confirmed" ? confirmationData : voidedData).safeParse(row.data);
@@ -83,8 +102,7 @@ function mapPaymentUnsafe(row: PaymentRow): Payment {
     if (copied.some(Boolean) && !copied.every(Boolean)) throw new InvalidStoredPaymentError("Invalid stored payment method copy");
     const voided = row.status === "voided" ? voidedData.safeParse(row.data) : null;
     if (voided && !voided.success) throw new InvalidStoredPaymentError("Invalid stored payment void");
-    const evidence = parsed.data.evidence.kind === "manual" ? parsed.data.evidence : { kind: "buyer_report",
-      report: { receiptImageId: parsed.data.evidence.report.receiptImageId, reportedAt: new Date(parsed.data.evidence.report.reportedAt) } };
+    const evidence = parsed.data.evidence.kind === "manual" ? parsed.data.evidence : { kind: "buyer_report", report: reportFromData(parsed.data.evidence.report) };
     candidate = { id: row.id, orderId: row.orderId, status: row.status,
       amount: { amount: row.amount.toNumber(), currency: row.currency }, method: row.method,
       ...(row.walletProvider === null ? {} : { walletProvider: row.walletProvider }),
@@ -106,15 +124,14 @@ function mapPaymentUnsafe(row: PaymentRow): Payment {
 export function paymentDataJson(payment: Payment): Prisma.InputJsonObject {
   if (payment.status === "reported") {
     const notice = payment.data.amountMismatch;
-    return { receiptImageId: payment.data.receiptImageId, reportedAt: payment.data.reportedAt.toISOString(),
-      ...(notice ? { amountMismatch: { provider: notice.provider, amount: { amount: notice.amount.amount.toFixed(2), currency: notice.amount.currency },
+    return { ...reportJson(payment.data),
+      ...(notice ? { amountMismatch: { provider: notice.provider, amount: moneyJson(notice.amount),
         code: notice.code, occurredAt: notice.occurredAt.toISOString() } } : {}) };
   }
-  if (payment.status === "rejected") return { report: { receiptImageId: payment.data.report.receiptImageId, reportedAt: payment.data.report.reportedAt.toISOString() },
+  if (payment.status === "rejected") return { report: reportJson(payment.data.report),
     rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason };
   const evidence: Prisma.InputJsonObject = payment.data.evidence.kind === "manual" ? { kind: "manual" } :
-    { kind: "buyer_report", report: { receiptImageId: payment.data.evidence.report.receiptImageId,
-      reportedAt: payment.data.evidence.report.reportedAt.toISOString() } };
+    { kind: "buyer_report", report: reportJson(payment.data.evidence.report) };
   return { confirmedAt: payment.data.confirmedAt.toISOString(), confirmedBy: payment.data.confirmedBy,
     ...(payment.paymentMethod ? { paymentMethod: copiedMethodJson(payment.paymentMethod) } : {}),
     ...(payment.data.walletPayment ? { walletPayment: { id: payment.data.walletPayment.id, code: payment.data.walletPayment.code,

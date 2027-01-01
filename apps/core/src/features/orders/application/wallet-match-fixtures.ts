@@ -72,7 +72,7 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
   const namedOf = (item: StoredWalletPayment): NamedWalletPayment => ({ id: item.id, provider: item.provider, amount: item.amount, code: item.code, occurredAt: item.occurredAt, senderName: item.senderName });
   const eligible = (item: OrderAggregate): boolean => !item.cancelled && !item.payments.some((p) => p.status === "confirmed");
   const reportOf = (item: OrderAggregate, p: Payment): NamedReport => ({ orderId: item.id, paymentId: p.id, orderCreatedAt: item.createdAt, total: item.total,
-    buyerName: item.buyer?.name ?? null, noticed: p.status === "reported" && p.data.amountMismatch !== undefined });
+    buyerName: item.buyer?.name ?? null, noticed: p.status === "reported" && p.data.amountMismatch !== undefined, waitingForDetails: false });
 
   const confirmDeps: ConfirmWalletPaymentDependencies = {
     findOrderForUpdate: async (orderId) => { locked.push(orderId); return ok(orders.get(orderId) ?? null); },

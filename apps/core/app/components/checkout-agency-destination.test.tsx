@@ -7,7 +7,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
 import { expect, test, vi } from "vitest";
 import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-destination";
-import type { AgencyChoice, AgencyChoices } from "@core/app/checkout-agency-choices";
+import type { AgencyChoice, AgencyChoices } from "@core/src/features/delivery-settings/domain/agency-choices";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const i18n = createInstance();

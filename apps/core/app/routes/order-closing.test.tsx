@@ -39,9 +39,9 @@ test("the closing page saves the choice, keeps it on a failure and verifies it a
   await mount(() => answer);
   expect([checked("confirmation_or_payment"), button("Guardar").disabled]).toEqual([true, true]);
   expect(container.querySelector('[role="radiogroup"]')!.getAttribute("aria-labelledby")).toBe("closing-question");
-  expect(container.textContent).not.toContain("Registra el pago y marca");
+  expect(container.textContent).not.toContain("márcalo como enviado");
   await chooseDispatch();
-  expect(container.textContent).toContain("Registra el pago y marca");
+  expect(container.textContent).toContain("márcalo como enviado");
 
   await save();
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."));

@@ -6,6 +6,7 @@ allowBuilds:
   onnxruntime-node: false
   prisma: true
   protobufjs: false
+  tesseract.js: false
 overrides:
   '@modelcontextprotocol/sdk': ^1.31.0
   deepmerge-ts: ^8.0.0

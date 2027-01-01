@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { BuyerDeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
-import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
+import { agencyChoices, chosenAgency } from "@core/src/features/delivery-settings/domain/agency-choices";
 
 const places = {
   cayma: { districtCode: "040103", district: "CAYMA", province: "AREQUIPA", department: "AREQUIPA" },
