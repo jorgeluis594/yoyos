@@ -1,4 +1,5 @@
 import { applicationEventBus } from "@core/src/composition/event-bus";
+import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
@@ -52,7 +53,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions, readShiftSales } from "@core/src/features/orders/infrastructure/order-repository";
+import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions, readShiftSales, findOrderFirstMessageAt } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -168,6 +169,14 @@ import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-noti
 import { describeChatMessageNotice as describeNotice, type NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
 import { findSellerNoticeTarget } from "@core/src/features/orders/application/find-seller-notice-target";
 import { findCustomerMessage } from "@core/src/features/orders/application/find-customer-message";
+import { readImageText } from "@core/src/shared/images";
+import { paymentCaptureOf } from "@core/src/features/orders/domain/payment-capture";
+import { peruCaptureRules } from "@core/src/features/orders/infrastructure/countries/peru/payment-capture-rules";
+import { takenDataOf } from "@core/src/features/orders/domain/taken-words";
+import { storedHandover } from "@core/src/features/orders/domain/reader/masking";
+import type { HandoverInput } from "@core/src/features/orders/domain/reader/readings";
+import type { TakingPurchase } from "@core/src/features/orders/domain/taking-purchase";
+import type { AttachOrder, HandoverAnswer, SellerMessage, SellerMessageError, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
 import { findOpenQuestions } from "@core/src/features/orders/application/find-open-questions";
 import { findChatQuestionStates, findMessageChats, findMessageTimes, findOrderQuestionFacts, findOutcomes } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { findChatOrders } from "@core/src/features/orders/application/find-chat-orders";
@@ -1181,16 +1190,18 @@ function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access
     clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs, findAskedByYoyos });
 }
 
-async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess) {
+async function resolveConfiguredPending(input: ResolvePendingInput, access: OrderAccess, takings: Readonly<{ attachOrder: AttachOrder }>) {
   const started = performance.now();
   const result = await resolvePending(input, access, { ...pendingChoiceDependencies(), transaction: producerTransaction, findOfferedVariants: findMainOfferedVariants, findResolution: findPendingResolution,
     findLaterMessageChanges, mainBranchId: (companyId) => mainBranchId(companyId, "resolve_pending"), allocateNumber: allocateOrderNumber, insertResolution: insertPendingResolution,
-    findNextChangePosition, saveResolutionChanges, recordCaseResolution: recordResolvedProduct });
+    findNextChangePosition, saveResolutionChanges, recordCaseResolution: recordResolvedProduct, attachOrder: takings.attachOrder });
   if (result.success && result.data.written) {
     const { chatId, messageId, subject, orderId, createdOrder, discountsRemoved } = result.data.written;
     log.info({ event: "chat_pending_resolved", companyId: access.companyId, userId: access.userId, chatId, messageId, pendingId: input.pendingId, resolutionId: input.resolutionId,
       kind: input.choice.kind === "add" ? "added" : "declined", subject, orderId, createdOrder, additionsOnly: result.data.written.additionsOnly, durationMs: Math.round(performance.now() - started) }, "chat_pending_resolved");
     if (discountsRemoved && orderId) orderDiscountDependencies.reportChatDiscountsRemoved({ companyId: access.companyId, orderId, messageId, ...discountsRemoved });
+    // After the commit: the minute job recovers a lost event.
+    if (result.data.written.attached) await publishBuyerReplyDue({ companyId: access.companyId, chatId });
   }
   return result;
 }
@@ -1523,6 +1534,12 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: getCompanyId() as CompanyId, warehouseId, variantIds }),
   findVariantStock: readOrderStock,
   findVariantPricing,
+  readCapture: async (bytes, signal) => {
+    const text = await readImageText(bytes, signal);
+    // Wallet captures are read by the rules of the one country that has them.
+    return text.success ? paymentCaptureOf(text.data, peruCaptureRules) : null;
+  },
+  registerTakenCapture: (input, access) => takenOrders.registerTakenCapture(input, access),
   findChatOrdersOpenedSince,
   findChatPendings,
   findChatPendingsForUpdate,
@@ -1762,3 +1779,108 @@ export async function findConfiguredUndecidedNotices(messageIds: readonly ChatMe
 /** The link a reply carried, recorded for the order with no person behind it. */
 export const recordConfiguredReplyLink = (input: Readonly<{ id: OrderLinkActionId; orderId: OrderId }>) =>
   recordReplyLink(input, { saveLinkAction, clock: () => new Date() });
+
+const sellerError = (error: Readonly<{ code: string; message: string }>): SellerMessageError =>
+  ({ code: error.code === "INVALID_STORED_DATA" ? "INVALID_STORED_DATA" : "PERSISTENCE_UNAVAILABLE", message: error.message });
+
+/** What the open order, else the pendings, else the latest closed order of a chat amount to for a handover. */
+async function readTakingPurchase(chatId: ChatId, windowStart: Date): Promise<Result<TakingPurchase, SellerMessageError>> {
+  const state = await readConfiguredReplyState(chatId, []);
+  if (!state.success) return err(sellerError(state.error));
+  const { order, pendings, unrecognized, products: read } = state.data;
+  const variantPendings = pendings.flatMap((pending) => (pending.subject.kind === "variant" ? [{ ...pending, productId: pending.subject.productId }] : []));
+  const lineNames = order?.lines.map((line) => line.product) ?? [];
+  const pendingNames = variantPendings.map(({ productId }) => read.get(productId)?.name ?? "").filter(Boolean);
+  const shortLine = order?.lines.find((line) => line.undeducted > line.stock)?.productId;
+  const shortPending = variantPendings.find((pending) => {
+    const variants = read.get(pending.productId)?.variants.filter((variant) => Object.entries(pending.known).every(([name, value]) => variant.attributes[name] === value));
+    return variants !== undefined && variants.every((variant) => variant.stock < pending.quantity);
+  })?.productId;
+  const others = { lacking: pendingNames, leftOut: unrecognized > 0 || pendings.length - variantPendings.length > 1, withoutStock: shortLine ?? shortPending ?? null };
+  const since = async (orderId: OrderId | null): Promise<Result<Date | null, SellerMessageError>> => {
+    const opened = await findChatOrdersOpenedSince(chatId, windowStart);
+    if (!opened.success) return err(sellerError(opened.error));
+    if (!opened.data.some((other) => other.id !== orderId)) return ok(null);
+    const first = orderId ? await findOrderFirstMessageAt(orderId) : ok(null);
+    if (!first.success) return err(sellerError(first.error));
+    const stored = await findChatPendings(chatId);
+    if (!stored.success) return err(sellerError(stored.error));
+    const alive = new Set(pendings.map(({ id }) => id));
+    const times = await findMessageTimes(stored.data.pendings.filter(({ id }) => alive.has(id)).map(({ sourceMessageId }) => sourceMessageId));
+    if (!times.success) return err(sellerError(times.error));
+    const started = [...times.data.values(), ...(first.data ? [first.data] : [])].map((at) => at.getTime());
+    return ok(started.length ? new Date(Math.min(...started)) : null);
+  };
+  if (order || variantPendings.length > 0 || pendings.length > 0 || unrecognized > 0) {
+    const from = await since(order?.orderId ?? null);
+    if (!from.success) return from;
+    return ok({ orderId: order?.orderId ?? null, closed: false, hasPayment: order ? order.standing.kind !== "none" : false,
+      products: [...lineNames, ...pendingNames], hasClearProduct: lineNames.length > 0 || variantPendings.length > 0, since: from.data, ...others });
+  }
+  const closing = await findOrderClosing();
+  if (!closing.success) return err(sellerError(closing.error));
+  const target = await chatMessageDependencies.findChatOrderTarget(chatId, closing.data);
+  if (!target.success) return err(sellerError(target.error));
+  const none = { products: [], lacking: [], leftOut: false, withoutStock: null };
+  if (target.data.kind !== "closed") return ok({ ...none, orderId: null, closed: false, hasPayment: false, hasClearProduct: false, since: null });
+  const closed = await findOrderAggregate(target.data.orderId, getCompanyId() as CompanyId);
+  if (!closed.success) return err(sellerError(closed.error));
+  const standing = closed.data ? paymentStandingOf(closed.data) : null;
+  if (standing && !standing.success) return err({ code: "INVALID_STORED_DATA", message: standing.error.message });
+  return ok({ ...none, orderId: target.data.orderId, closed: true, hasPayment: standing !== null && standing.data.kind !== "none",
+    products: closed.data?.items.map((item) => item.productName) ?? [], hasClearProduct: true, since: null });
+}
+
+/** The handover's AI call, its words checked against the buyer's messages, with its trace: the fields found, never a word. */
+async function readHandoverMessage(stages: ReaderStages | null | undefined, message: SellerMessage, input: HandoverInput,
+  contextMessageIds: readonly ChatMessageId[], signal: AbortSignal):
+  Promise<Result<HandoverAnswer, SellerMessageError>> {
+  if (!stages) return err({ code: "AI_PROVIDER_UNAVAILABLE", message: "No reader is configured" });
+  const startedAt = new Date();
+  const deadline = chatMessageDependencies.createDeadline(chatMessageDependencies.limits.readingBudgetMs, { companyId: message.companyId, messageId: message.messageId }, signal);
+  const read = await stages.readHandover(input, deadline);
+  const call = read.success ? read.data.call : read.error.call;
+  const saved = await saveMessageTrace({
+    companyId: message.companyId, messageId: message.messageId, messageReceivedAt: message.receivedAt,
+    expiresAt: new Date(message.receivedAt.getTime() + chatMessageDependencies.limits.traceRetentionDays * 86_400_000),
+    startedAt, decidedAt: new Date(), queuedMs: Math.max(0, startedAt.getTime() - message.receivedAt.getTime()), shadowWaitMs: null, textState: "withheld",
+    contextMessageIds, photo: null, quotes: [], decisions: [], shadow: null, costUsd: call?.costUsd ?? null,
+    stages: call ? [{ call, input: { refs: [], productIds: [], productNames: [], candidateIds: [] },
+      output: read.success ? storedHandover(read.data.value) : null, errorCode: read.success ? null : read.error.code }] : [],
+  }, []);
+  // The trace is secondary: its failure never repeats a paid call.
+  if (!saved.success) log.warn({ event: "reader_trace_save_failed", companyId: message.companyId, messageId: message.messageId, errorCode: saved.error.code }, "reader_trace_save_failed");
+  if (!read.success) return err({ code: "AI_PROVIDER_UNAVAILABLE", message: read.error.message });
+  const { handsOver, words } = read.data.value;
+  const buyerTexts = input.context.filter(({ from }) => from === "buyer").map(({ text }) => text);
+  return ok({ handsOver, data: words === "unavailable" ? null : takenDataOf(words, buyerTexts) });
+}
+
+/** What `orders` gives `automatic-replies` to read a seller's message; built by the composition root. Calls run in the company's context. */
+export function sellerOrderPorts(stages: ReaderStages | null | undefined = chatMessageDependencies.stages): SellerOrderPorts {
+  return {
+    readPurchase: readTakingPurchase,
+    readHandover: (message, input, contextMessageIds, signal) => readHandoverMessage(stages, message, input, contextMessageIds, signal),
+    startConditions: async (companyId) => {
+      const methods = await companyPaymentMethods.offeredToBuyers(companyId);
+      if (!methods.success) return err(sellerError(methods.error));
+      const delivery = await deliverySettings.getOfferedDelivery(companyId);
+      if (!delivery.success) return err(sellerError(delivery.error));
+      const { settings, zones } = delivery.data;
+      const offered = (method: "home" | "agency") => settings[method].enabled
+        && zones.some((zone) => zone.enabled && zone.options.some((option) => option.enabled && option.method === method));
+      return ok({
+        hasPaymentMethod: methods.data.some((method) => method.method === "bank_transfer" || Boolean(method.phone)),
+        hasDeliveryMethod: settings.store.enabled || offered("home") || offered("agency"),
+      });
+    },
+    hasOutcome: async (messageId) => {
+      const found = await findOutcome(messageId);
+      return found.success ? ok(found.data !== null) : err(sellerError(found.error));
+    },
+    recordOutcome: async (messageId, outcomes) => {
+      const recorded = await recordOutcome({ messageId, outcomes, createdAt: new Date() });
+      return recorded.success ? ok(null) : err(sellerError(recorded.error));
+    },
+  };
+}

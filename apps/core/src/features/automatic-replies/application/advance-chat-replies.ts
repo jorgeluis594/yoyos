@@ -53,7 +53,7 @@ export type AdvanceChatRepliesDependencies = Readonly<{
   /** The lock the reading takes, so a message of the chat is read before or after this transaction, never during it. */
   lockContact: (contactId: ContactId) => Done<null>;
   findChatTurns: (chatId: ChatId) => Done<readonly ChatTurn[]>;
-  /** The saved reply of the chat, never a message of a taking; so does `findSavedReplyMark`. */
+  /** The saved reply of the chat, never a message of a taking; `findSavedReplyMark` answers either, so giving a chat up releases it. */
   findSavedReply: (chatId: ChatId) => Done<AnswerReply | null>;
   findReplyOfMessage: (messageId: ChatMessageId) => Done<ReplyRecord | null>;
   /** Each write of a reply answers false, and changes nothing, when the row is not in the state the call expects. */
@@ -70,6 +70,8 @@ export type AdvanceChatRepliesDependencies = Readonly<{
   findFeatureSwitchedOnAt: (companyId: CompanyId) => Done<Date | null>;
   /** The latest messages of Yoyos in the chat that were sent up to `until`, newest first. */
   findSentReplies: (chatId: ChatId, until: Date) => Done<readonly SentReply[]>;
+  /** Of every message of Yoyos in the chat, whatever its state. */
+  findOwnExternalIds: (chatId: ChatId) => Done<readonly string[]>;
   findLastSellerMessageTime: (chatId: ChatId, excludedExternalIds: readonly string[]) => Done<Date | null>;
   findLastBuyerMessage: (chatId: ChatId) => Done<Readonly<{ at: Date; sentAt: Date | null }> | null>;
   /** The chat just before a message, oldest first. */
@@ -98,7 +100,7 @@ const replyWindowMs = 24 * 3_600_000;
 const stockNoticeKinds = new Set(["short_stock", "without_stock"]);
 const isStockNotice = (decision: NoticeDecision) => decision.kind === "reply" && stockNoticeKinds.has(decision.notice.kind);
 /** What the message would have told the seller without a reply; `none` when that is nothing, so no notice is left to publish. */
-function todaysNotice(outcomes: ChatMessageOutcomes): NoticeDecision {
+export function todaysNotice(outcomes: ChatMessageOutcomes): NoticeDecision {
   const positions = outcomes.map((_, position) => position);
   return noticeOfPositions(outcomes, positions) ? { kind: "outcomes", positions, others: [] } : { kind: "none" };
 }
@@ -143,7 +145,9 @@ async function readSituation({ companyId, chatId }: AdvanceChat, deps: AdvanceCh
   if (!feature.success) return feature;
   const sent = await deps.findSentReplies(chatId, now);
   if (!sent.success) return sent;
-  const sellerLast = await deps.findLastSellerMessageTime(chatId, sent.data.flatMap((reply) => reply.externalMessageId ?? []));
+  const own = await deps.findOwnExternalIds(chatId);
+  if (!own.success) return own;
+  const sellerLast = await deps.findLastSellerMessageTime(chatId, own.data);
   if (!sellerLast.success) return sellerLast;
   const language = await deps.findLastBuyerLanguage(chatId);
   if (!language.success) return language;

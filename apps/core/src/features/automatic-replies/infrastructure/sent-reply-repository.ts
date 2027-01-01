@@ -31,3 +31,20 @@ export async function findSentReplies(chatId: ChatId, until: Date): Promise<Resu
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the sent replies" });
   }
 }
+
+/** Enough to cover the echoes that can still move a pause. */
+const maxOwnIds = 200;
+
+/** The external ids of Yoyos's messages of the chat, whatever their state: one that failed after Meta accepted it still echoes as its own. */
+export async function findOwnExternalIds(chatId: ChatId): Promise<Result<readonly string[], Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.buyerReply.findMany({ where: { companyId, chatId, externalMessageId: { not: null } }, orderBy: { createdAt: "desc" },
+      take: maxOwnIds, select: { externalMessageId: true } });
+    return ok(rows.flatMap((row) => row.externalMessageId ?? []));
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_own_reply_ids", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_find_own_reply_ids");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the sent replies" });
+  }
+}

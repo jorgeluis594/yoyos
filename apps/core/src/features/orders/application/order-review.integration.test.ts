@@ -26,7 +26,7 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges, takenOrders } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -99,12 +99,14 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     ...orderDiscountDependencies,
     mainBranchId: async () => ok(companyId as string as BranchId),
     replies: null,
+    readCapture: async () => null,
+    registerTakenCapture: takenOrders.registerTakenCapture,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
-        uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
+        uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt, externalId: row.externalId, chosenOption: row.chosenOption, fromHistory: row.fromHistory } satisfies ChatSourceMessage);
     },
     findOrderClosing,
     findDocumentClosedOrderIds,

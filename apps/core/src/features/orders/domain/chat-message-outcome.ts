@@ -3,6 +3,7 @@ import type { NoticeDecision } from "@core/src/features/orders/domain/notice-dec
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import { suggestedQuestionSchema, type SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { handoverRefusals, type HandoverRefusal } from "@core/src/features/orders/domain/team-notice";
 
 export type ChatPendingId = string & { readonly __brand: "ChatPendingId" };
 /** The order a payment request went to: the open one after the message, the closed latest one, or none. */
@@ -46,7 +47,18 @@ export type ChatMessageOutcome =
   | Readonly<{ kind: "changed_after_link"; orderId: OrderId; /** The order was already confirmed or paid. */ afterCommitment?: true }>
   /** Questions the seller may send the buyer, structured; never buyer text. */
   | Readonly<{ kind: "questions"; questions: readonly SuggestedQuestion[] }>
-  | Readonly<{ kind: "failed"; errorCode: ChatMessageFailureCode }>;
+  | Readonly<{ kind: "failed"; errorCode: ChatMessageFailureCode }>
+  /** The seller's message gave the chat to Yoyos, or did not, or took it back. What the seller is told of these goes in team notices. */
+  | Readonly<{ kind: "handed_over" | "seller_returned" }>
+  | Readonly<{ kind: "not_handed_over"; reason: HandoverRefusal }>
+  /** A capture registered as the payment of the order. `leftOut`: products still without their options. */
+  | Readonly<{ kind: "payment_captured"; orderId: OrderId; leftOut: readonly ProductId[]; withoutDelivery: boolean }>
+  | Readonly<{ kind: "payment_repeated"; orderId: OrderId }>
+  /** A capture with no order to register it in; with an order, that one is cancelled. */
+  | Readonly<{ kind: "capture_without_order"; orderId: OrderId | null }>
+  | Readonly<{ kind: "photo_unknown" }>
+  /** The order that appeared after a capture that had none. */
+  | Readonly<{ kind: "order_after_capture"; orderId: OrderId }>;
 
 export type OfferedOption = Readonly<{ attribute: string; values: readonly [string, ...string[]] }>;
 
@@ -98,6 +110,11 @@ const outcomeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("changed_after_link"), orderId, afterCommitment: z.literal(true).optional() }),
   z.strictObject({ kind: z.literal("questions"), questions: z.array(suggestedQuestionSchema).min(1).max(10) }),
   z.strictObject({ kind: z.literal("failed"), errorCode: failureCode }),
+  z.strictObject({ kind: z.enum(["handed_over", "seller_returned", "photo_unknown"]) }),
+  z.strictObject({ kind: z.literal("not_handed_over"), reason: z.enum(handoverRefusals) }),
+  z.strictObject({ kind: z.literal("payment_captured"), orderId, leftOut: z.array(productId), withoutDelivery: z.boolean() }),
+  z.strictObject({ kind: z.enum(["payment_repeated", "order_after_capture"]), orderId }),
+  z.strictObject({ kind: z.literal("capture_without_order"), orderId: orderId.nullable() }),
 ]);
 
 /** Validates the outcomes JSON on write and on read; a stored mismatch is `INVALID_STORED_DATA`. */

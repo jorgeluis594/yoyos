@@ -36,7 +36,7 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { createReadingContextLoader, orders, reportConfiguredScreenshotCases, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { createReadingContextLoader, orders, reportConfiguredScreenshotCases, saveChatItemChanges, sellerOrderPorts, takenOrders } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -55,7 +55,13 @@ import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
-import { replyReadingCapabilities } from "@core/src/features/automatic-replies/composition";
+import { attachTakingOrder } from "@core/src/composition/asked-by-yoyos";
+import { createReplyReadingCapabilities } from "@core/src/features/automatic-replies/composition";
+import type { HandoverInput, HandoverReading } from "@core/src/features/orders/domain/reader/readings";
+import type { TakenWords } from "@core/src/features/orders/domain/taken-words";
+import { log } from "@core/src/shared/infrastructure/logger";
+import { saveMessageTrace } from "@core/src/features/orders/infrastructure/message-trace-repository";
+import { replyReadingCapabilities } from "@core/src/composition/event-handlers";
 import { recordTurn } from "@core/src/features/automatic-replies/infrastructure/turn-repository";
 import type { ReplyCapabilities, ReplyReadingContext } from "@core/src/features/orders/application/reply-capabilities";
 import { orderStateMachine, type DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
@@ -123,10 +129,13 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     replies: null,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
+    readCapture: async () => null,
+    registerTakenCapture: takenOrders.registerTakenCapture,
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
       return ok(row && { id: row.id as ChatMessageId, companyId, chatId: row.chatId as ChatId, contactId: row.chat.contactId as ContactId, direction: row.direction,
-        uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt } satisfies ChatSourceMessage);
+        uploadedByUserId: row.uploadedByUserId as UserId | null, type: row.type, imageId: row.imageId as ImageId | null, text: row.text, caption: row.caption, sentAt: row.sentAt, receivedAt: row.receivedAt,
+        externalId: row.externalId, chosenOption: row.chosenOption, fromHistory: row.fromHistory } satisfies ChatSourceMessage);
     },
     findOrderClosing,
     findDocumentClosedOrderIds,
@@ -466,15 +475,18 @@ const variantOnly = (values: Record<string, string>): Reader => (text) => ({ int
   extraction: [{ request: "R1" as RequestRef, kind: "change_variant", target: { kind: "none" }, values: valuesOf(values), quantity: null, price: null, changeVerb: null }] });
 const valuesOf = (values: Record<string, string>) => Object.values(values).map((value) => ({ attributeWords: null, valueWords: quote(value) }));
 const quantityOf = (quantity: number | null, text: string) => (quantity === null ? null : { value: quantity, mode: "set" as const, quote: quote(text) });
-const stageCall = (stage: "intent" | "extraction" | "resolution", reading: "primary" | "confirming") =>
+const stageCall = (stage: "intent" | "extraction" | "resolution" | "handover", reading: "primary" | "confirming") =>
   ({ stage, reading, provider: "fake" as const, model: "fake", promptVersion: "v1", usage: null, costUsd: null, durationMs: 1, attempts: 1 as const });
 /** Scripted stages that answer what `reader` says for the text they are given; confirming reuses the primary answer. */
 const stagesFromReader = (reader: Reader): ReaderStages => ({
   readIntent: async (input, reading) => ok({ value: reader(input.current.text, input).intent, call: stageCall("intent", reading) }),
   extractRequests: async (input, _intents, reading) => ok({ value: reader(input.current.text, input).extraction ?? [], call: stageCall("extraction", reading) }),
   chooseProducts: async (mentions, _candidates, reading) => ok({ value: (mentions[0] ? reader(mentions[0].words.text, null as never).resolutions : undefined) ?? [], call: stageCall("resolution", reading) }),
-  confirms: { intent: false, extraction: false, resolution: false },
+  readHandover: async () => ok({ value: { handsOver: "no", words: nothingTaken }, call: stageCall("handover", "primary") }),
+  confirms: { intent: false, extraction: false, resolution: false, handover: false },
 });
+const nothingTaken: TakenWords = { buyerName: null, recipientName: null, recipientPhone: null, phone: null, document: null, address: null,
+  district: null, province: null, agency: null, method: null, methodWords: null };
 const asReader = (reader: Reader): Partial<ApplyChatMessageDependencies> => ({ stages: stagesFromReader(reader) });
 /** Adds the product the message names; the whole text is the quote, which is always in the message. */
 const addProduct = (productId: string, values: Record<string, string> = {}, quantity: number | null = null): Reader => (text) => ({ intent: requests("add", text),
@@ -1147,8 +1159,9 @@ test("«quiero la chompa» adds the only product its tags reach as a plain item,
         const tag = input.tagVocabulary?.find(({ id }) => id === "aa-1-13-12");
         return ok({ value: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote("la chompa") }, values: [], quantity: null, price: null, changeVerb: null, tags: tag ? [tag.id] : [] }], call: stageCall("extraction", reading) });
       },
+      readHandover: async () => ok({ value: { handsOver: "no", words: nothingTaken }, call: stageCall("handover", "primary") }),
       chooseProducts: async (mentions, _candidates, reading) => ok({ value: mentions.map(({ request, candidateIds }) => ({ request, kind: "chosen" as const, productId: candidateIds![0]!, values: [] })), call: stageCall("resolution", reading) }),
-      confirms: { intent: false, extraction: false, resolution: false },
+      confirms: { intent: false, extraction: false, resolution: false, handover: false },
     };
     const done = await say(f, text, () => ({ intent: requests("add", text) }), { stages, saveMessageTrace: async (trace) => { traces.push(trace); return ok(null); } });
 
@@ -1456,7 +1469,8 @@ const currentOf = async (f: Fixture, messageId: string) => {
 type Current = Awaited<ReturnType<typeof currentOf>>;
 const choose = (f: Fixture, current: Current, choice: { variantId: string; quantity?: number } | "decline", over: { resolutionId?: string; userId?: string } = {}) =>
   inTenant(f, () => orders.resolvePending({ resolutionId: (over.resolutionId ?? randomUUID()) as PendingResolutionId, messageId: current.messageId, pendingId: current.id, revision: current.revision,
-    choice: choice === "decline" ? { kind: "decline" } : { kind: "add", variantId: choice.variantId as VariantId, quantity: (choice.quantity ?? 1) as PositiveInteger, seen: current.seen } }, person(f, over.userId)));
+    choice: choice === "decline" ? { kind: "decline" } : { kind: "add", variantId: choice.variantId as VariantId, quantity: (choice.quantity ?? 1) as PositiveInteger, seen: current.seen } }, person(f, over.userId), takings));
+const takings = { attachOrder: attachTakingOrder };
 const undoChoice = (f: Fixture, resolutionId: string) => inTenant(f, () => orders.undoResolution(resolutionId as PendingResolutionId, person(f)));
 const askAbout = (f: Fixture, current: Current, productId: string | null, askId?: string) => inTenant(f, () => orders.askAboutPending({ askId: (askId ?? randomUUID()) as AskId,
   messageId: current.messageId, pendingId: current.id, revision: current.revision, productId: productId as ProductId | null }, person(f)));
@@ -1938,7 +1952,7 @@ test("the read answers what the app's contract expects", async () => {
   app.use(express.json());
   app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: f.companyId, country: "PE" }, user: { id: f.sellerId, name: "Seller" } };
     void withTenantIsolation(f.companyId, async () => { next(); await new Promise<void>((resolve) => response.once("close", resolve)); }); });
-  app.use("/api/messages", createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: orders.resolvePending, ask: orders.askAboutPending, undo: orders.undoResolution }));
+  app.use("/api/messages", createMessagePendingRoutes({ load: orders.loadChatPendings, resolve: (input, access) => orders.resolvePending(input, access, takings), ask: orders.askAboutPending, undo: orders.undoResolution }));
   const server = app.listen(0, "127.0.0.1");
   try {
     await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -2348,11 +2362,15 @@ const withFacts = (reader: Reader, over: Partial<NonNullable<IntentReading["repl
   const script = reader(text, input);
   return { ...script, intent: { ...script.intent, reply: { facts: plainFacts, listChoice: null, ...over } } };
 };
-const repliesOn = (context: Partial<ReplyReadingContext> = {}): ReplyCapabilities => ({
-  openReplyReading: async () => ok({ lastList: null, sentReplies: [], ...context }),
+/** Replies alone: no order is ever being taken. */
+const noTakings: Omit<ReplyCapabilities, "openReplyReading" | "recordTurn"> = { onSellerMessage: async () => ok({ kind: "ignored" }),
+  recordTaking: async () => ok(null), attachOrder: async () => ok({ attached: false, captureWithoutOrder: false }), markCaptureWithoutOrder: async () => ok(null) };
+const repliesOn = (context: Partial<Omit<ReplyReadingContext, "taking">> = {}): ReplyCapabilities => ({
+  ...noTakings,
+  openReplyReading: async () => ok({ lastList: null, sentReplies: [], taking: null, ...context }),
   recordTurn,
 });
-const repliesOff: ReplyCapabilities = { openReplyReading: async () => ok(null), recordTurn };
+const repliesOff: ReplyCapabilities = { ...noTakings, openReplyReading: async () => ok(null), recordTurn };
 const turnsOf = (f: Fixture) => inTenant(f, () => prisma.replyTurn.findMany({ where: { chatId: f.chatId }, orderBy: { createdAt: "asc" } }));
 const decisionsOf = (f: Fixture) => inTenant(f, () => prisma.chatMessageOutcome.findMany({ where: { companyId: f.companyId }, orderBy: { createdAt: "asc" }, select: { noticeDecision: true } }));
 /** What the order and the pendings hold, without the ids each run draws. */
@@ -2498,7 +2516,7 @@ test("the reply capabilities read the context only with the feature and the sett
   try {
     const { gorra } = await seedCatalog(f);
     const reader = withFacts(addProduct(gorra.productId));
-    const run = async () => say(f, "una gorra", reader, { replies: replyReadingCapabilities, ...mentionsOf(gorra.productId) });
+    const run = async () => say(f, "una gorra", reader, { replies: replyReadingCapabilities(), ...mentionsOf(gorra.productId) });
     await run();
     await inTenant(f, () => prisma.automaticReplySettings.create({ data: { mode: "attends", switchedOnAt: new Date(Date.now() - 60_000) } }));
     await run();
@@ -2786,7 +2804,7 @@ test("resolving a pending on a paid order adds it and settles its stock", () => 
   const loaded = await inTenant(f, () => prisma.chatPendings.findUniqueOrThrow({ where: { companyId_chatId: { companyId: f.companyId, chatId: f.chatId } } }));
   const [stored] = loaded.pendings as unknown as { id: string; sourceMessageId: string; lastChangedAt: string }[];
   const resolved = await inTenant(f, () => orders.resolvePending({ resolutionId: randomUUID() as PendingResolutionId, messageId: stored!.sourceMessageId as ChatMessageId, pendingId: stored!.id as ChatPendingId,
-    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f)));
+    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f), takings));
   expect(resolved).toMatchObject({ success: true });
   expect((await orderOfDb(f, orderId)).items.map((item) => item.stockDeductedQuantity)).toEqual([1, 1]);
   expect(await stockOf(f, variant)).toBe(2);
@@ -2844,7 +2862,7 @@ test("a reported payment is marked after an addition from a message or a choice,
   const [stored] = loaded.pendings as unknown as { id: string; sourceMessageId: string; lastChangedAt: string }[];
   expect((await marksOf(f, orderId)).some(Boolean)).toBe(false);
   expect(await inTenant(f, () => orders.resolvePending({ resolutionId: randomUUID() as PendingResolutionId, messageId: stored!.sourceMessageId as ChatMessageId, pendingId: stored!.id as ChatPendingId,
-    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f)))).toMatchObject({ success: true });
+    revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f), takings))).toMatchObject({ success: true });
   expect(await marksOf(f, orderId)).toEqual([true, true]);
 }));
 
@@ -2869,3 +2887,324 @@ test("the mark is sent only to a client with the header", () => withFixture(asyn
     expect(Object.keys(await read({})).sort()).toEqual(["amountMismatch", "receiptImageId", "reportedAt"]);
   } finally { server.close(); }
 }));
+
+describe("an order taking", () => {
+  const keyword = "yoyos";
+  const answers = (words: Partial<TakenWords> = {}, handsOver: HandoverReading["handsOver"] = "yes"): HandoverReading =>
+    ({ handsOver, words: { ...nothingTaken, ...words } });
+
+  /** The capabilities of automatic replies with a scripted handover stage; `seen` keeps what each call read. */
+  function handover(reading: HandoverReading = answers()) {
+    const seen: HandoverInput[] = [];
+    const stages: ReaderStages = { ...stagesFromReader(noIntent),
+      readHandover: async (input) => { seen.push(input); return ok({ value: reading, call: stageCall("handover", "primary") }); } };
+    const replies = createReplyReadingCapabilities({ ...sellerOrderPorts(stages),
+      startConditions: async () => ok({ hasPaymentMethod: true, hasDeliveryMethod: true }) });
+    return { seen, replies };
+  }
+
+  async function withTaking(work: (f: Fixture, catalog: Catalog) => Promise<void>) {
+    const f = await fixture();
+    try {
+      const catalog = await seedCatalog(f);
+      // A product with no stock refuses the handover.
+      await inTenant(f, async () => { for (const id of [...catalog.polo.variantIds, ...catalog.gorra.variantIds]) await setTestStock(id, 5); });
+      await inTenant(f, () => prisma.automaticReplySettings.create({ data: { mode: "takes_order", keyword, switchedOnAt: new Date(Date.now() - 60_000) } }));
+      await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, true);
+      // The feature counts from when it was switched on, and the messages of the test come after it.
+      await work(f, catalog);
+    } finally {
+      await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, false);
+      await inTenant(f, async () => {
+        await prisma.replyTurn.deleteMany(); await prisma.buyerReply.deleteMany(); await prisma.teamNotice.deleteMany();
+        await prisma.orderTaking.deleteMany(); await prisma.messageMaskedText.deleteMany(); await prisma.messageTrace.deleteMany();
+        await prisma.automaticReplySettings.deleteMany();
+      });
+      await f.cleanup();
+    }
+  }
+
+  async function sellerMessage(f: Fixture, text: string, externalId = `ext-${randomUUID()}`) {
+    const id = randomUUID() as ChatMessageId;
+    await inTenant(f, () => prisma.chatMessage.create({ data: { id, chatId: f.chatId, externalId, whatsappMessageId: `wa-${id}`, direction: "outgoing",
+      source: "seller", type: "text", text, sentAt: new Date(), receivedAt: new Date() } }));
+    return id;
+  }
+  async function sellerSays(f: Fixture, text: string, caps = handover()) {
+    const messageId = await sellerMessage(f, text);
+    const result = await apply(f, messageId, { replies: caps.replies });
+    if (!result.success) throw new Error(`${result.error.code}: ${result.error.message}`);
+    return messageId;
+  }
+  const buyerSays = (f: Fixture, text: string, reader: Reader = noIntent, over: Partial<ApplyChatMessageDependencies> = {}) =>
+    say(f, text, reader, { replies: handover().replies, ...over });
+  const askPolo = (f: Fixture, catalog: Catalog) => buyerSays(f, "quiero el polo", addProduct(catalog.polo.productId), mentionsOf(catalog.polo.productId));
+
+  const takingsOf = (f: Fixture) => inTenant(f, () => prisma.orderTaking.findMany({ orderBy: { createdAt: "asc" } }));
+  const noticesOf = async (f: Fixture) => (await inTenant(f, () => prisma.teamNotice.findMany({ orderBy: { createdAt: "asc" } }))).map(({ kind }) => kind);
+  const outcomesOfMessage = async (f: Fixture, messageId: string) => {
+    const row = await inTenant(f, () => prisma.chatMessageOutcome.findFirst({ where: { messageId } }));
+    return (row?.outcomes as readonly { kind: string }[] | undefined)?.map(({ kind }) => kind) ?? [];
+  };
+
+  const ana = { buyerName: "Ana Torres", address: "Jr. Lima 123", district: "Miraflores", document: "45871236" };
+  const anaText = "Soy Ana Torres, DNI 45871236, vivo en Jr. Lima 123, Miraflores";
+
+  test("an outgoing message without the keyword calls no AI", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    const caps = handover();
+    await sellerSays(f, "Claro, ya te atiendo", caps);
+    expect(caps.seen).toHaveLength(0);
+    expect(await takingsOf(f)).toEqual([]);
+  }));
+
+  test("«¿Ya te atendió el asistente?» opens nothing", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    const caps = handover(answers({}, "no"));
+    await sellerSays(f, "¿Ya te atendió yoyos?", caps);
+    expect(caps.seen).toHaveLength(1);
+    expect(await takingsOf(f)).toEqual([]);
+    expect(await noticesOf(f)).toEqual([]);
+  }));
+
+  test("the buyer writing the keyword opens nothing", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    const caps = handover();
+    await say(f, "yoyos atiéndeme", noIntent, { replies: caps.replies });
+    expect(caps.seen).toHaveLength(0);
+    expect(await takingsOf(f)).toEqual([]);
+  }));
+
+  test("a handover stage that fails is retried and leaves no taking", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    const stages: ReaderStages = { ...stagesFromReader(noIntent),
+      readHandover: async () => err({ code: "AI_PROVIDER_UNAVAILABLE", stage: "handover", call: null, message: "down" }) };
+    const messageId = await sellerMessage(f, "yoyos te toma el pedido");
+    const result = await apply(f, messageId, { replies: createReplyReadingCapabilities(sellerOrderPorts(stages)) });
+    expect(result).toMatchObject({ success: false, error: { code: "AI_PROVIDER_UNAVAILABLE" } });
+    expect(await takingsOf(f)).toEqual([]);
+    expect(await outcomesOfMessage(f, messageId)).toEqual([]);
+  }));
+
+  test("the same handover twice opens one taking", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    const caps = handover();
+    const first = await sellerSays(f, "yoyos te ayuda con tu pedido", caps);
+    await apply(f, first, { replies: caps.replies });
+    expect(caps.seen).toHaveLength(1);
+    await sellerSays(f, "yoyos sigue contigo", caps);
+    const takings = await takingsOf(f);
+    expect(takings).toHaveLength(1);
+    expect(takings[0]!.dueAt).not.toBeNull();
+  }));
+
+  test("«M» creates the order with the name and address given before it", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await buyerSays(f, anaText);
+    await sellerSays(f, "yoyos te toma el pedido", handover(answers(ana)));
+    expect(await takingsOf(f)).toMatchObject([{ orderId: null, data: { buyerName: "Ana Torres", address: "Jr. Lima 123" } }]);
+    await buyerSays(f, "M Negro", completeFirst({ Talla: "M", Color: "Negro" }), mentionsOf(catalog.polo.productId));
+    const [order] = await chatOrders(f);
+    expect(quantities(order!)).toEqual({ [variantOf(catalog.polo, "M", "Negro")]: 1 });
+    expect(await takingsOf(f)).toMatchObject([{ orderId: order!.id, data: { buyerName: "Ana Torres", document: "45871236" } }]);
+  }));
+
+  test("the seller completing the product in the app attaches the order with the data given before it", () => withTaking(async (f, catalog) => {
+    const asked = await askPolo(f, catalog);
+    await buyerSays(f, anaText);
+    await sellerSays(f, "yoyos te toma el pedido", handover(answers(ana)));
+    await inTenant(f, () => prisma.orderTaking.updateMany({ data: { returnedAt: new Date(), dueAt: null } }));
+    const current = await currentOf(f, asked.messageId);
+    expect(await choose(f, current, { variantId: variantOf(catalog.polo, "M", "Negro") })).toMatchObject({ success: true });
+    const [order] = await chatOrders(f);
+    const [taking] = await takingsOf(f);
+    expect(taking).toMatchObject({ orderId: order!.id, data: { buyerName: "Ana Torres" } });
+    expect(taking!.dueAt).not.toBeNull();
+  }));
+
+  test("data of an earlier purchase is not read at the handover", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await buyerSays(f, anaText);
+    await sellerSays(f, "yoyos te toma el pedido", handover(answers(ana)));
+    await inTenant(f, () => prisma.orderTaking.updateMany({ data: { finishedAt: new Date(), dueAt: null } }));
+    await buyerSays(f, "ahora quiero otra cosa");
+    const caps = handover();
+    await sellerSays(f, "yoyos te atiende de nuevo", caps);
+    const read = caps.seen[0]!.context.map(({ text }) => text);
+    expect(read).toContain("ahora quiero otra cosa");
+    expect(read).not.toContain(anaText);
+  }));
+
+  test("a message of a taking is read next to the replies and the taking keeps collecting data", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    await inTenant(f, () => prisma.orderTaking.updateMany({ data: { dueAt: null } }));
+    await buyerSays(f, "me llamo Ana Torres", withTakenWords({ buyerName: "Ana Torres" }));
+    const [taking] = await takingsOf(f);
+    expect(taking).toMatchObject({ data: { buyerName: "Ana Torres" } });
+    expect(taking!.dueAt).not.toBeNull();
+  }));
+
+  test("traces and masked texts of a taking keep no name, district, address, agency or document", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido", handover(answers(ana)));
+    expect(await takingsOf(f)).toHaveLength(1);
+    await buyerSays(f, `${anaText}, agencia Shalom Centro`, withTakenWords({ ...ana, agency: "Shalom Centro" }), { saveMessageTrace });
+    const stored = JSON.stringify(await inTenant(f, async () => [
+      await prisma.messageTrace.findMany(), await prisma.messageMaskedText.findMany(), await prisma.replyTurn.findMany(), await prisma.chatMessageOutcome.findMany(),
+    ]), (_key, value) => (typeof value === "bigint" ? Number(value) : value));
+    for (const word of ["Ana Torres", "45871236", "Jr. Lima 123", "Miraflores", "Shalom Centro"]) expect(stored).not.toContain(word);
+  }));
+
+  test("an invalid data block stores no text of the message, nor when it returns as context", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    expect(await takingsOf(f)).toHaveLength(1);
+    const invalid: Reader = () => ({ intent: { kind: "no_intent", reason: "other", language: "es", addresses: [], taking: "unavailable" } });
+    await buyerSays(f, anaText, invalid, { saveMessageTrace });
+    await buyerSays(f, "gracias", withTakenWords({}), { saveMessageTrace });
+    const stored = JSON.stringify(await inTenant(f, async () => [await prisma.messageTrace.findMany(), await prisma.messageMaskedText.findMany()]),
+      (_key, value) => (typeof value === "bigint" ? Number(value) : value));
+    for (const word of ["Ana Torres", "45871236", "Jr. Lima 123", "Miraflores"]) expect(stored).not.toContain(word);
+  }));
+
+  test("the seller writing after the handover cancels the message and is told", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const caps = handover();
+    const written = await sellerSays(f, "espera, yo te atiendo", caps);
+    expect(caps.seen).toHaveLength(0);
+    const [taking] = await takingsOf(f);
+    expect(taking!.returnedAt).not.toBeNull();
+    expect(await noticesOf(f)).toContain("seller_wrote_first");
+    expect(await outcomesOfMessage(f, written)).toEqual(["seller_returned"]);
+  }));
+
+  test("the copy of Yoyos's own message does not return the chat", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const [taking] = await takingsOf(f);
+    await inTenant(f, () => prisma.buyerReply.create({ data: { id: randomUUID(), chatId: f.chatId, takingId: taking!.id, purpose: "data", content: {},
+      text: "¿Me das tu nombre?", writtenBy: "fixed", state: "saved", sendStartedAt: new Date() } }));
+    await sellerSays(f, "¿Me das tu nombre?");
+    expect((await takingsOf(f))[0]!.returnedAt).toBeNull();
+    expect(await noticesOf(f)).toEqual([]);
+  }));
+
+  const capture = { amount: { amount: 25, currency: "PEN" as const }, operationNumber: "YP-1", paidAt: null };
+  const noAi: Reader = () => { throw new Error("a capture recognized by its text calls no AI"); };
+  async function sendPhoto(f: Fixture, over: Partial<ApplyChatMessageDependencies> = {}) {
+    const messageId = await message(f, { codes: [] });
+    const result = await apply(f, messageId, { replies: handover().replies, readCapture: async () => capture, ...asReader(noAi), ...over });
+    return { messageId, result };
+  }
+  const paymentsOf = (f: Fixture) => inTenant(f, () => prisma.payment.findMany());
+  const askCap = (f: Fixture, catalog: Catalog) => buyerSays(f, "quiero una gorra", addProduct(catalog.gorra.productId), mentionsOf(catalog.gorra.productId));
+
+  test("a capture recognized by its text calls no AI", () => withTaking(async (f, catalog) => {
+    await askCap(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const { messageId, result } = await sendPhoto(f);
+    expect(result).toMatchObject({ success: true });
+    expect(await outcomesOfMessage(f, messageId)).toContain("payment_captured");
+    expect(await paymentsOf(f)).toHaveLength(1);
+    const again = await sendPhoto(f);
+    expect(await outcomesOfMessage(f, again.messageId)).toContain("payment_repeated");
+    expect(await paymentsOf(f)).toHaveLength(1);
+  }));
+
+  test("the capture and the outcome of its message are saved together or not at all", () => withTaking(async (f, catalog) => {
+    await askCap(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const { messageId, result } = await sendPhoto(f, { recordOutcome: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) });
+    expect(result.success).toBe(false);
+    expect(await paymentsOf(f)).toEqual([]);
+    expect(await outcomesOfMessage(f, messageId)).toEqual([]);
+  }));
+
+  test("a capture leaves out a product without its option and the seller is told once", () => withTaking(async (f, catalog) => {
+    await askCap(f, catalog);
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const { messageId } = await sendPhoto(f);
+    const row = await inTenant(f, () => prisma.chatMessageOutcome.findFirst({ where: { messageId } }));
+    expect(row!.outcomes).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "payment_captured", leftOut: [catalog.polo.productId] })]));
+  }));
+
+  test("a capture without an order notifies at once and is not registered later", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const { messageId, result } = await sendPhoto(f);
+    expect(result).toMatchObject({ success: true, data: { noticeDue: true } });
+    expect(await outcomesOfMessage(f, messageId)).toContain("capture_without_order");
+    expect((await takingsOf(f))[0]!.captureWithoutOrderAt).not.toBeNull();
+    const chosen = await buyerSays(f, "M Negro", completeFirst({ Talla: "M", Color: "Negro" }), mentionsOf(catalog.polo.productId));
+    expect(outcomeKindsOf(chosen)).toContain("order_after_capture");
+    expect(await paymentsOf(f)).toEqual([]);
+  }));
+
+  test("with a stopped taking «Atiende solo» answers the chat and an order it creates is attached", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    await inTenant(f, () => prisma.automaticReplySettings.updateMany({ data: { mode: "attends", switchedOnAt: new Date() } }));
+    await buyerSays(f, "M Negro", completeFirst({ Talla: "M", Color: "Negro" }), mentionsOf(catalog.polo.productId));
+    const [order] = await chatOrders(f);
+    expect((await takingsOf(f))[0]).toMatchObject({ orderId: order!.id });
+    expect(await inTenant(f, () => prisma.replyTurn.count())).toBeGreaterThan(0);
+  }));
+
+  test("a row picked in a list of the business saves the agency without AI, and one of another saves nothing", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, "yoyos te toma el pedido");
+    const [taking] = await takingsOf(f);
+    const replyId = randomUUID();
+    const optionId = randomUUID();
+    const agencyId = randomUUID();
+    await inTenant(f, () => prisma.buyerReply.create({ data: { id: replyId, chatId: f.chatId, takingId: taking!.id, purpose: "data",
+      content: {}, options: [{ optionId, agencyId, total: null }], text: "Elige tu agencia", writtenBy: "fixed", state: "saved" } }));
+    const pick = async (chosenOption: string, reader: Reader) => {
+      const messageId = await message(f, { text: "Centro" });
+      await inTenant(f, () => prisma.chatMessage.update({ where: { id: messageId }, data: { chosenOption } }));
+      const result = await apply(f, messageId, { replies: handover().replies, ...asReader(reader) });
+      expect(result.success).toBe(true);
+    };
+    await pick(`${replyId}:0`, noAi);
+    expect((await takingsOf(f))[0]).toMatchObject({ data: { chosen: { optionId, agencyId } } });
+    await inTenant(f, () => prisma.orderTaking.updateMany({ data: { data: taking!.data as Prisma.InputJsonObject } }));
+    await pick(`${randomUUID()}:0`, noIntent);
+    expect((await takingsOf(f))[0]).toMatchObject({ data: { chosen: null } });
+  }));
+
+  test("no log carries the name, phone, address, document or capture text", () => withTaking(async (f, catalog) => {
+    const spies = (["debug", "info", "warn", "error"] as const).map((level) => vi.spyOn(log, level));
+    try {
+      await askPolo(f, catalog);
+      await sellerSays(f, "yoyos te toma el pedido", handover(answers(ana)));
+      await buyerSays(f, `${anaText}, mi número es 987654321`, withTakenWords({ ...ana, phone: "987654321" }));
+      await sendPhoto(f);
+      const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls), (_key, value) => (typeof value === "bigint" ? Number(value) : value));
+      for (const word of [...Object.values(ana), "987654321", "YP-1"]) expect(logged).not.toContain(word);
+    } finally { spies.forEach((spy) => spy.mockRestore()); }
+  }));
+
+  test.each([{ mode: "off", label: "Apagado" }, { mode: "takes_order", label: "a chat never handed over" }] as const)(
+    "with $mode ($label) the conversation gives the same orders and notices as before", ({ mode }) => withTaking(async (f, catalog) => {
+      await inTenant(f, () => prisma.automaticReplySettings.updateMany({ data: { mode, switchedOnAt: mode === "off" ? null : new Date(Date.now() - 60_000) } }));
+      const asked = await askPolo(f, catalog);
+      const caps = handover();
+      const written = await sellerSays(f, "Claro, ya te atiendo", caps);
+      const chosen = await buyerSays(f, "M Negro", completeFirst({ Talla: "M", Color: "Negro" }), mentionsOf(catalog.polo.productId));
+      expect(outcomeKindsOf(asked)).toEqual(["pending_created", "variant_missing"]);
+      expect(outcomeKindsOf(chosen)).toEqual(["pending_completed", "added"]);
+      expect(await outcomesOfMessage(f, written)).toEqual([]);
+      expect(caps.seen).toHaveLength(0);
+      expect(await takingsOf(f)).toEqual([]);
+      expect(await noticesOf(f)).toEqual([]);
+      expect(await inTenant(f, () => prisma.replyTurn.count())).toBe(0);
+    }));
+});
+
+/** A message with nothing to buy whose reading copied these words as data of the order. */
+function withTakenWords(words: Partial<TakenWords>): Reader {
+  return () => ({ intent: { kind: "no_intent", reason: "other", language: "es", addresses: [], taking: { ...nothingTaken, ...words } } });
+}

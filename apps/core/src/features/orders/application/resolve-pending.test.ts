@@ -48,6 +48,7 @@ function dependencies(pendings: readonly ChatPending[]) {
     newPendingId: () => id(53),
     clock: () => now,
     pendingTtlMs: 7 * 86_400_000,
+    attachOrder: async () => ok({ attached: false, captureWithoutOrder: false }),
   } as unknown as ResolvePendingDependencies;
   return { deps, saveChatPendings };
 }

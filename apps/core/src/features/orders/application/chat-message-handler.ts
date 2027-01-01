@@ -62,6 +62,7 @@ export function createChatMessageHandler(deps: ChatMessageHandlerDependencies): 
         decisionKinds: outcome.trace.decisionKinds, doubtfulCount: outcome.trace.doubtfulCount, urgentCount: outcome.trace.urgentCount, confirmingRun: outcome.trace.confirmingRun,
         contextMessages: outcome.trace.contextMessages, queuedMs: outcome.trace.queuedMs, decidedMs: outcome.trace.decidedMs, costUsd: outcome.trace.costUsd, photoMs: outcome.trace.photoMs, photoCostUsd: outcome.trace.photoCostUsd, pendingsBefore: outcome.pendingsBefore, pendingsAfter: outcome.pendingsAfter, repricedLines: outcome.repricedLines, candidateMs: outcome.trace.candidateMs,
         candidateMatchCount: outcome.trace.candidateMatchCount, candidatesTimedOut: outcome.trace.candidatesTimedOut, noticeDue: outcome.noticeDue, replyTurn: outcome.replyTurn, durationMs: durationMs() }, "orders_chat_message_applied");
+      else if (outcome.kind === "seller_message") log.info({ event: "orders_chat_seller_message_applied", ...base(), chatId: payload.chatId, result: outcome.result, durationMs: durationMs() }, "orders_chat_seller_message_applied");
       else log.info({ event: "orders_chat_message_skipped", ...base(), reason: "already_processed" }, "orders_chat_message_skipped");
       if (outcome.kind !== "skipped" && outcome.replyDue) await publishReplyDue(deps, payload, metadata);
       if (outcome.kind !== "skipped" && outcome.noticeDue) await publishNotice(deps, payload, metadata);

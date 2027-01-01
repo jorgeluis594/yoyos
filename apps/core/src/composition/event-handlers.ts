@@ -8,8 +8,8 @@ import { bringMessagePhotoPolicy, bringMessagePhotoQueueId, messagePhotoDeadLett
 import { fetchPhoto } from "@core/src/features/messaging-connection/photo-composition";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
-  findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
-import { createChatReplies, notConnectedReplySender, replyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
+  findConfiguredUndecidedNotices, publishChatMessageProcessed, sellerOrderPorts, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
+import { createChatReplies, notConnectedReplySender, createReplyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
 import { advanceChatRepliesPolicy, advanceChatRepliesQueueId, giveUpOnChatPolicy, giveUpOnChatQueueId } from "@core/src/features/automatic-replies/application/policy";
 import { parseBuyerReplyDue } from "@core/src/features/automatic-replies/infrastructure/event-payloads";
@@ -86,9 +86,12 @@ export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancel
 // The parser comes from event-payloads, not chats/index. The cycle orders/composition → chats → mobile-message-dispatch
 // → event-bus → event-handlers is safe: the handler is wrapped lazily and nothing is evaluated while modules load.
 // Orders of one chat run one at a time; a message that cannot be applied is released by its dead-letter handler.
+/** The capabilities are built on first use, as the handlers, because of the cycle of `orders` with this module. */
+let readingCapabilities: ReturnType<typeof createReplyReadingCapabilities> | undefined;
+export const replyReadingCapabilities = () => readingCapabilities ??= createReplyReadingCapabilities(sellerOrderPorts());
 let applyChatMessageHandler: ReturnType<typeof createApplyChatMessageHandler> | undefined;
 export const applyChatMessage = defineEventHandler<AppEvents, "message_created">("message_created",
-  (payload, metadata, context) => (applyChatMessageHandler ??= createApplyChatMessageHandler(replyReadingCapabilities))(payload, metadata, context),
+  (payload, metadata, context) => (applyChatMessageHandler ??= createApplyChatMessageHandler(replyReadingCapabilities()))(payload, metadata, context),
   { id: applyChatMessageQueueId, parsePayload: parseMessageCreated, policy: { ...chatMessagePolicy, deadLetter: {
     id: applyChatMessageDeadLetterId, handler: (payload, metadata, context) => chatMessageDeadLetterHandler(payload, metadata, context), policy: chatMessageDeadLetterPolicy } } });
 let sendChatMessageNoticeHandler: ReturnType<typeof createSendChatMessageNoticeHandler> | undefined;
@@ -142,7 +145,12 @@ const configuredChatReplies = () => chatReplies ??= chatRepliesWith({ sender: no
 // One job at a time per chat writes and sends its reply; a job that ran out of retries gives the chat up and releases it.
 export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due">("buyer_reply_due",
   async (payload, _metadata, context) => {
-    const advanced = await configuredChatReplies().advance(payload, { signal: context.signal, attempt: context.attempt, lastAttempt: context.attempt > advanceChatRepliesPolicy.retries });
+    const replies = configuredChatReplies();
+    const taking = await replies.advanceTaking(payload);
+    if (!taking.success) return err({ code: taking.error.code, message: taking.error.message, retryable: true });
+    // While an order is being taken, nothing else answers the chat.
+    if (taking.data.inProgress) return ok(undefined);
+    const advanced = await replies.advance(payload, { signal: context.signal, attempt: context.attempt, lastAttempt: context.attempt > advanceChatRepliesPolicy.retries });
     return advanced.success ? ok(undefined) : err({ code: advanced.error.code, message: advanced.error.message, retryable: true });
   },
   { id: advanceChatRepliesQueueId, parsePayload: parseBuyerReplyDue, policy: { ...advanceChatRepliesPolicy, deadLetter: {

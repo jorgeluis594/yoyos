@@ -6,8 +6,9 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { getCompanyId, prisma, systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { replyReadingSchema } from "@core/src/features/orders/reply-facts-composition";
 import { replyContentSchema } from "@core/src/features/automatic-replies/infrastructure/reply-content-row";
-import { parseStoredContent } from "@core/src/features/automatic-replies/infrastructure/taking-content-row";
+import { listOptionsSchema, parseStoredContent } from "@core/src/features/automatic-replies/infrastructure/taking-content-row";
 import type { OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
+import type { ListOption } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { AnswerReply, BuyerLanguageFact, ChatTurn, UnfinishedTurnState, ReplyRecord, ReplyWrite, SavedReplyMark, TurnRef } from "@core/src/features/automatic-replies/application/advance-chat-replies";
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
@@ -91,6 +92,14 @@ export const findSavedReply = async (chatId: ChatId): Promise<Result<AnswerReply
 export const findReplyOfMessage = (messageId: ChatMessageId) => findOne("unable_to_find_reply_of_message", { messageId });
 export const findReplyById = (replyId: BuyerReplyId) => findOne("unable_to_find_reply", { id: replyId });
 
+/** What the rows of a list of the chat meant, or null when that message is not a list of it. */
+export const findListOptions = (chatId: ChatId, replyId: string): Promise<Result<readonly ListOption[] | null, Failure>> => guarded("unable_to_find_list_options", async () => {
+  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), id: replyId, chatId, purpose: { not: null } }, select: { options: true } });
+  if (!row || row.options === null) return ok(null);
+  const parsed = listOptionsSchema.safeParse(row.options);
+  return parsed.success ? ok(parsed.data) : err(invalid("invalid_stored_list_options", chatId));
+});
+
 const reasonOf = (status: ReplyStatus) => status.kind === "not_sent" || status.kind === "cancelled" ? status.reason : null;
 
 const contentData = (reply: ReplyWrite) => ({ orderId: reply.content.complete?.orderId ?? null, content: reply.content as unknown as Prisma.InputJsonObject,
@@ -144,7 +153,7 @@ export const settleReply = (replyId: BuyerReplyId, from: ReplyExpectation, statu
 
 /** The saved reply of the chat without reading its content, so a chat can be given up even when the content cannot be read. */
 export const findSavedReplyMark = (chatId: ChatId): Promise<Result<SavedReplyMark | null, Failure>> => guarded("unable_to_find_saved_reply_mark", async () => {
-  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), chatId, state: "saved", purpose: null },
+  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), chatId, state: "saved" },
     select: { id: true, orderId: true, sendStartedAt: true, chat: { select: { contactId: true } } } });
   return ok(row && { id: row.id as BuyerReplyId, orderId: row.orderId as OrderId | null,
     sendStartedAt: row.sendStartedAt, contactId: row.chat.contactId as ContactId });

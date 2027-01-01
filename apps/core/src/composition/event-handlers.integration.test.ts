@@ -30,7 +30,7 @@ import { applyChatMessage, sendChatMessageNotice } from "@core/src/composition/e
 import { createSendChatMessageNoticeHandler } from "@core/src/features/notifications/composition";
 import type { PushDevice } from "@core/src/features/notifications/domain/push-device";
 import { createApplyChatMessageHandler, orders } from "@core/src/features/orders/composition";
-import { replyReadingCapabilities } from "@core/src/features/automatic-replies/composition";
+import { replyReadingCapabilities } from "@core/src/composition/event-handlers";
 import { parseMobileMessage } from "@core/src/features/chats/presentation/mobile-message-schemas";
 import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
 import type { RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
@@ -327,7 +327,7 @@ describe("notice publication after the commit", () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
     try {
       const lost = await f.photo([], "missing");
-      const handler = createApplyChatMessageHandler(replyReadingCapabilities);
+      const handler = createApplyChatMessageHandler(replyReadingCapabilities());
       const run = (attempt: number) => withTenantIsolation(f.companyId, () => handler({ companyId: f.companyId, chatId: f.chatId, messageId: lost } as never,
         { eventId: lost, occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt }));
       publishNotice.mockReset().mockResolvedValueOnce(err({ code: "EVENT_BUS_UNAVAILABLE", message: "down" })).mockResolvedValue(ok(undefined));
