@@ -35,7 +35,7 @@ export const notices = createNoticesController({
 export const noticeInbox = createNoticeInbox();
 const sellerNoticeApi = createSellerNoticeApi(request);
 export const resolveNoticeTarget = sellerNoticeApi.resolveTarget;
-export const resolveTeamNoticeOrder = sellerNoticeApi.resolveTeamOrder;
+export const resolveTeamNoticeTarget = sellerNoticeApi.resolveTeamTarget;
 export const findCustomerMessage = sellerNoticeApi.findCustomerMessage;
 
 export const loadCatalogReadiness = createCatalogReadinessApi(request);

@@ -14,13 +14,14 @@ function setup(overrides: Partial<OpenNoticePorts> = {}) {
   const ports: OpenNoticePorts = {
     findChatOfMessage: async () => ok("123@lid"),
     resolveTarget: async () => ok({ kind: "order" as const, orderId }),
-    resolveTeamOrder: async () => ok(orderId),
+    resolveTeamTarget: async () => ok({ kind: "order" as const, orderId }),
     confirmDiscard: async () => true,
     go: {
       chat: (chatId, noticeMessageId) => { went.push(["chat", chatId, noticeMessageId]); },
       chatsList: (reason) => { went.push(["chatsList", reason]); },
       order: (id) => { went.push(["order", id]); },
       customerMessage: (id) => { went.push(["customerMessage", id]); },
+      automaticReplies: () => { went.push(["automaticReplies"]); },
       home: () => { went.push(["home"]); },
     },
     ...overrides,
@@ -125,22 +126,23 @@ test("goes home for another company even when the caller cannot open the destina
   expect(inbox.settle({ companyId: company }, () => false)).toEqual({ kind: "home" });
 });
 
-test("a team notice opens its order", async () => {
+test("a team notice opens the order, the customer's message or the settings", async () => {
   const destination = parseNoticeDestination({ v: 1, companyId: company, teamNoticeId });
   expect(destination).toEqual({ v: 1, companyId: company, teamNoticeId, target: "team" });
-  const resolveTeamOrder = jest.fn(async () => ok(orderId));
-  const { ports, went } = setup({ resolveTeamOrder });
-  expect(await openNotice(destination!, ports)).toBe("opened");
-  expect(resolveTeamOrder).toHaveBeenCalledWith(teamNoticeId);
-  expect(went).toEqual([["order", orderId]]);
+  const targets = [{ kind: "order" as const, orderId }, { kind: "customer_message" as const, messageId }, { kind: "automatic_replies" as const }];
+  const resolveTeamTarget = jest.fn(async () => ok(targets.shift()!));
+  const { ports, went } = setup({ resolveTeamTarget });
+  for (let tap = 0; tap < 3; tap += 1) expect(await openNotice(destination!, ports)).toBe("opened");
+  expect(resolveTeamTarget).toHaveBeenCalledWith(teamNoticeId);
+  expect(went).toEqual([["order", orderId], ["customerMessage", messageId], ["automaticReplies"]]);
 });
 
 test("a team notice with a target this app does not know opens Home, and one that cannot be resolved nothing", async () => {
   const destination: NoticeDestination = { v: 1, companyId: company, teamNoticeId, target: "team" };
-  const unknown = setup({ resolveTeamOrder: async () => ok(null) });
+  const unknown = setup({ resolveTeamTarget: async () => ok(null) });
   expect(await openNotice(destination, unknown.ports)).toBe("opened");
   expect(unknown.went).toEqual([["home"]]);
-  const offline = setup({ resolveTeamOrder: async () => err({ code: "NETWORK_ERROR", message: "offline" }) });
+  const offline = setup({ resolveTeamTarget: async () => err({ code: "NETWORK_ERROR", message: "offline" }) });
   expect(await openNotice(destination, offline.ports)).toBe("failed");
   expect(offline.went).toEqual([]);
 });

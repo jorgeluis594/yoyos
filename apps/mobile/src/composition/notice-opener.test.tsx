@@ -51,7 +51,8 @@ function GuardedScreen({ guard }: { guard: LeaveGuard | null }) {
   return null;
 }
 
-function setup(resolveTarget: jest.Mock = jest.fn(async () => ok({ kind: "order", orderId })), guard: LeaveGuard | null = null) {
+function setup(resolveTarget: jest.Mock = jest.fn(async () => ok({ kind: "order", orderId })), guard: LeaveGuard | null = null,
+  resolveTeamTarget: jest.Mock = jest.fn()) {
   const gateway = createFakeGateway();
   const controller = createNoticesController({
     gateway: gateway.gateway, store: createFakeStore().store, api: createFakeApi().api, platform: "android",
@@ -61,7 +62,7 @@ function setup(resolveTarget: jest.Mock = jest.fn(async () => ok({ kind: "order"
   const tree = () => (<LeaveGuardProvider>
     <GuardedScreen guard={guard} />
     <NoticeResponseCapture controller={controller} inbox={inbox} />
-    <NoticeOpener inbox={inbox} resolveTarget={resolveTarget} resolveTeamOrder={jest.fn()} />
+    <NoticeOpener inbox={inbox} resolveTarget={resolveTarget} resolveTeamTarget={resolveTeamTarget} />
   </LeaveGuardProvider>);
   return { gateway, inbox, tree, resolveTarget };
 }
@@ -88,6 +89,19 @@ test("opens the order of an order notice in its current state", async () => {
   await act(async () => { gateway.emitResponse({ id: "n1", data: data("order") }); });
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/orders/[id]", params: { id: orderId, noticeAt: expect.any(String) } }));
   expect(resolveTarget).toHaveBeenCalledWith(messageId);
+});
+
+test.each([
+  [{ kind: "order", orderId }, { pathname: "/orders/[id]", params: { id: orderId, noticeAt: expect.any(String) } }],
+  [{ kind: "customer_message", messageId }, { pathname: "/customer-message/[messageId]", params: { messageId } }],
+  [{ kind: "automatic_replies" }, "/settings/automatic-replies"],
+])("opens where a team notice points: %o", async (target, route) => {
+  const resolveTeamTarget = jest.fn(async () => ok(target));
+  const { gateway, tree } = setup(undefined, null, resolveTeamTarget);
+  render(tree());
+  await act(async () => { gateway.emitResponse({ id: "n1", data: { v: 1, companyId: company, teamNoticeId: messageId } }); });
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(route));
+  expect(resolveTeamTarget).toHaveBeenCalledWith(messageId);
 });
 
 test("opens the customer message of a notice whose chat is on no phone", async () => {
