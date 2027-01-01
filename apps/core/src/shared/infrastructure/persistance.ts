@@ -6,7 +6,7 @@ import type { AppError, Result } from "@shared/result";
 import { classifyPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ContainedFailure } from "@core/src/shared/application/contained-failure";
 
-type TransactionScope = { companyId: string; tx: Prisma.TransactionClient; aborted: boolean; abortCause?: unknown; active: boolean; afterCommit: (() => void)[]; startedAt: number; savepoints: number; timeoutMs: number };
+type TransactionScope = { companyId: string; tx: Prisma.TransactionClient; aborted: boolean; abortCause?: unknown; active: boolean; afterCommit: (() => void | Promise<void>)[]; startedAt: number; savepoints: number; timeoutMs: number };
 type PrismaState = {
   base: PrismaClient;
   companies: AsyncLocalStorage<string>;
@@ -61,10 +61,16 @@ export function requireNoActiveTransaction(): void {
   if (transactions.getStore()?.active) throw new Error("Operation requires an independent transaction");
 }
 
-export function afterTransactionCommit(observe: () => void): void {
+/**
+ * Runs `observe` once the active transaction commits, or at once without one. The transaction resolves after an asynchronous observer ends,
+ * so nothing is left running; an observer must not fail the committed work.
+ */
+export function afterTransactionCommit(observe: () => void): void;
+export function afterTransactionCommit(observe: () => Promise<void>): Promise<void>;
+export function afterTransactionCommit(observe: () => void | Promise<void>): void | Promise<void> {
   const scope = transactions.getStore();
   if (scope?.active) scope.afterCommit.push(observe);
-  else observe();
+  else return observe();
 }
 
 async function execute<T>(callback: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
@@ -150,7 +156,7 @@ export async function withinTransaction<R extends OperationResult>(callback: () 
   }
   let failedResult: R | undefined;
   let committedResult: R;
-  const afterCommit: (() => void)[] = [];
+  const afterCommit: TransactionScope["afterCommit"] = [];
   const rollback = new Error("Rollback requested by failed Result");
   try {
     committedResult = await base.$transaction(async (tx) => {
@@ -174,7 +180,7 @@ export async function withinTransaction<R extends OperationResult>(callback: () 
     }
     throw error;
   }
-  for (const observe of afterCommit) observe();
+  for (const observe of afterCommit) await observe();
   return committedResult;
 }
 
