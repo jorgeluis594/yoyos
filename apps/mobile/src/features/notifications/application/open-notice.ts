@@ -1,11 +1,14 @@
 import type { Result } from "@shared/result";
 import type { NoticeDestination, NoticeSession } from "../domain/notice-destination";
 
+/** Where core says an order notice opens: an order, or «Mensaje de un cliente» when the message is on no phone. */
+export type NoticeTarget = Readonly<{ kind: "order"; orderId: string }> | Readonly<{ kind: "customer_message" }>;
+
 export type OpenNoticePorts = Readonly<{
   /** The chat of the phone's message that core knows by this id; `null` when the phone no longer has it. */
   findChatOfMessage: (messageId: string) => Promise<Result<string | null, { message: string }>>;
-  /** Asks core (`GET /api/seller-notices/:messageId`) for the order of an order notice. */
-  resolveOrder: (messageId: string) => Promise<Result<string, { message: string }>>;
+  /** Asks core (`GET /api/seller-notices/:messageId`) where an order notice opens. */
+  resolveTarget: (messageId: string) => Promise<Result<NoticeTarget, { message: string }>>;
   /** Asks core where a team notice opens; `null` for a target this app does not know. */
   resolveTeamOrder: (noticeId: string) => Promise<Result<string | null, { message: string }>>;
   /** `true` when there is no unsaved sale or the seller agreed to discard it. */
@@ -14,6 +17,7 @@ export type OpenNoticePorts = Readonly<{
     chat: (chatId: string, noticeMessageId: string) => void;
     chatsList: (reason: "chat_missing") => void;
     order: (orderId: string) => void;
+    customerMessage: (messageId: string) => void;
     home: () => void;
   }>;
 }>;
@@ -34,10 +38,11 @@ export async function openNotice(destination: NoticeDestination, ports: OpenNoti
     return "opened";
   }
   if (destination.target === "order") {
-    const order = await ports.resolveOrder(destination.messageId);
-    if (!order.success) return "failed";
+    const target = await ports.resolveTarget(destination.messageId);
+    if (!target.success) return "failed";
     if (!(await ports.confirmDiscard())) return "cancelled";
-    ports.go.order(order.data);
+    if (target.data.kind === "order") ports.go.order(target.data.orderId);
+    else ports.go.customerMessage(destination.messageId);
     return "opened";
   }
   const chat = await ports.findChatOfMessage(destination.messageId);

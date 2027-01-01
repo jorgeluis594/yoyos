@@ -2,6 +2,7 @@ import { chatRepository, type RecentChatMessage, type RecentChatMessagesQuery } 
 
 export type { RecentChatMessage, RecentChatMessagesQuery };
 export { incomingMessageTime } from "@core/src/features/chats/domain/mobile-message";
+export { findOrderSourceMessage, type OrderSourceMessage } from "@core/src/features/chats/infrastructure/order-source-message-repository";
 
 /** Whether the seller wrote to the buyer in that span; see `chatRepository.hasOutgoingMessageBetween`. */
 export const hasOutgoingMessageBetween = (chatId: string, after: Date, until: Date) => chatRepository.hasOutgoingMessageBetween(chatId, after, until);

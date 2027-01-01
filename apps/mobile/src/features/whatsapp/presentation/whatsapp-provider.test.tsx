@@ -14,7 +14,10 @@ function fakeRuntime() {
   const runtime = {
     setIdentity: jest.fn(),
     setHistoryAllowed: jest.fn(),
-    links: { active: jest.fn(async () => ok({ companyId: "c1" })) },
+    setOfficialAllowed: jest.fn(),
+    numberCheck: { rejection: () => null, subscribe: () => () => undefined, clearRejection: () => undefined },
+    readNumberConnection: jest.fn(async () => ok({ status: "connected", phoneNumber: "+51987654321" })),
+    links: { active: jest.fn(async () => ok({ companyId: "c1" })), numberOfAccount: jest.fn(async () => ok(null)) },
     store: { listConversations: jest.fn(async () => ok([{ unsynced: 2 }, { unsynced: 1 }])) },
     changes: { subscribe: jest.fn((listener: () => void) => { changeListeners.push(listener); return () => undefined; }) },
     reception: {
@@ -113,4 +116,23 @@ test("a feature change does not restart reception", async () => {
   await waitFor(() => expect(runtime.setHistoryAllowed).toHaveBeenLastCalledWith(true));
   expect(runtime.reception.signedIn).toHaveBeenCalledTimes(1);
   expect(runtime.reception.signedOut).not.toHaveBeenCalled();
+});
+
+function ConnectionProbe() {
+  const { connection } = useWhatsApp();
+  return <Text>{connection.status === "ready" ? `ready:${connection.connection.status}` : connection.status}</Text>;
+}
+
+test("the connection is read only for a business with the official connection", async () => {
+  const runtime = fakeRuntime();
+  const getRuntime = async () => runtime;
+  const tree = () => <WhatsAppProvider getRuntime={getRuntime}><ConnectionProbe /></WhatsAppProvider>;
+  const screen = render(tree());
+  await waitFor(() => expect(runtime.reception.signedIn).toHaveBeenCalled());
+  expect(screen.getByText("off")).toBeTruthy();
+  expect(runtime.readNumberConnection).not.toHaveBeenCalled();
+  mockAccess = { status: "ready", user: { id: "u1" }, company: { id: "c1" }, features: ["official_whatsapp"] };
+  screen.rerender(tree());
+  await waitFor(() => expect(screen.getByText("ready:connected")).toBeTruthy());
+  expect(runtime.setOfficialAllowed).toHaveBeenLastCalledWith(true);
 });

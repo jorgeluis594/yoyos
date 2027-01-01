@@ -35,7 +35,7 @@ describe("importLinkImage", () => {
     const { deps, create } = setup();
     const result = await importLinkImage("https://files.test/photos/a%20b.jpg?token=1", company, farDeadline(), deps);
     expect(result).toEqual({ success: true, data: { id: "image-1", url: "https://cdn.test/stored" } });
-    expect(create).toHaveBeenCalledWith("stored", { sourceUrl: "https://files.test/photos/a%20b.jpg?token=1" });
+    expect(create).toHaveBeenCalledWith("stored", { contentHash: expect.any(String), sourceUrl: "https://files.test/photos/a%20b.jpg?token=1" });
     expect(deps.storage.upload).toHaveBeenCalledWith(expect.objectContaining({ contentType: "image/jpeg", filename: "a_b.jpg" }), { signal: expect.any(AbortSignal) });
   });
 

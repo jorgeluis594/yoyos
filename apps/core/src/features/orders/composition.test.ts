@@ -35,7 +35,7 @@ vi.mock("@core/src/features/contacts/composition", () => ({ moveContactToCustome
 vi.mock("@core/src/features/customers/composition", () => ({ lookupCustomer: vi.fn(), findCustomerForOrder: vi.fn(), settleTypedCustomer: vi.fn(), correctCustomer: vi.fn(),
   rememberOrderDetails: async () => ok(null), setFavoritePaymentMethod: vi.fn(),
   settleCheckoutCustomer: async () => ok({ customer: { id: "00000000-0000-4000-8000-0000000000c1", lastBilling: null }, outcome: "created", written: ["name", "phone"], phoneTaken: false }) }));
-vi.mock("@core/src/features/chats", () => ({ findOrderSourceMessage: vi.fn() }));
+vi.mock("@core/src/features/chats/composition", () => ({ findOrderSourceMessage: vi.fn() }));
 const { publishEvent, cancelOrder } = vi.hoisted(() => ({ publishEvent: vi.fn(), cancelOrder: vi.fn() }));
 vi.mock("@core/src/composition/event-bus", () => ({ applicationEventBus: () => ({ publishEvent }) }));
 vi.mock("@core/src/features/orders/application/cancel-order", () => ({ cancelOrder }));

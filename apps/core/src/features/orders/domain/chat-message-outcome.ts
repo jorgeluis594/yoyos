@@ -13,7 +13,7 @@ export type ProductIdentification = Readonly<{ method: "qr" | "visual" | "text";
 
 export type ChatMessageFailureCode =
   | "MESSAGE_NOT_FOUND" | "CONTACT_NOT_FOUND" | "SELLER_UNAVAILABLE" | "CURRENCY_MISMATCH" | "INVALID_ORDER" | "INVALID_STORED_DATA"
-  | "INVALID_MATCHER_RESPONSE" | "INVALID_EMBEDDING" | "INVALID_AI_RESPONSE" | "RETRIES_EXHAUSTED";
+  | "INVALID_MATCHER_RESPONSE" | "INVALID_EMBEDDING" | "INVALID_AI_RESPONSE" | "PHOTO_UNAVAILABLE" | "RETRIES_EXHAUSTED";
 
 export type ChatMessageOutcome =
   | Readonly<{ kind: "added"; variantId: VariantId; quantity: PositiveInteger; identification: ProductIdentification }>
@@ -70,7 +70,7 @@ const identification = z.strictObject({ method: z.enum(["qr", "visual", "text"])
 const pendingId = uuid.transform((value) => value as ChatPendingId);
 const count = z.number().int().min(0);
 const failureCode = z.enum(["MESSAGE_NOT_FOUND", "CONTACT_NOT_FOUND", "SELLER_UNAVAILABLE", "CURRENCY_MISMATCH", "INVALID_ORDER", "INVALID_STORED_DATA",
-  "INVALID_MATCHER_RESPONSE", "INVALID_EMBEDDING", "INVALID_AI_RESPONSE", "RETRIES_EXHAUSTED"]);
+  "INVALID_MATCHER_RESPONSE", "INVALID_EMBEDDING", "INVALID_AI_RESPONSE", "PHOTO_UNAVAILABLE", "RETRIES_EXHAUSTED"]);
 
 const paymentOrder = z.discriminatedUnion("kind", [z.strictObject({ kind: z.enum(["open", "closed"]), orderId }), z.strictObject({ kind: z.literal("none") })]);
 

@@ -51,19 +51,20 @@ function GuardedScreen({ guard }: { guard: LeaveGuard | null }) {
   return null;
 }
 
-function setup(resolveOrder: jest.Mock = jest.fn(async () => ok(orderId)), guard: LeaveGuard | null = null) {
+function setup(resolveTarget: jest.Mock = jest.fn(async () => ok({ kind: "order", orderId })), guard: LeaveGuard | null = null) {
   const gateway = createFakeGateway();
   const controller = createNoticesController({
     gateway: gateway.gateway, store: createFakeStore().store, api: createFakeApi().api, platform: "android",
     readSessionId: async () => "s", locale: () => "es", confirm: async () => true,
   });
   const inbox = createNoticeInbox();
+  const resolveTeamOrder = jest.fn(async () => ok(orderId));
   const tree = () => (<LeaveGuardProvider>
     <GuardedScreen guard={guard} />
     <NoticeResponseCapture controller={controller} inbox={inbox} />
-    <NoticeOpener inbox={inbox} resolveOrder={resolveOrder} resolveTeamOrder={resolveOrder} />
+    <NoticeOpener inbox={inbox} resolveTarget={resolveTarget} resolveTeamOrder={resolveTeamOrder} />
   </LeaveGuardProvider>);
-  return { gateway, inbox, tree, resolveOrder };
+  return { gateway, inbox, tree, resolveTarget };
 }
 
 test("opens the chat on the notice's message when the seller taps a message notice", async () => {
@@ -83,11 +84,18 @@ test("opens the chats list with the chat missing marker when the phone has no su
 });
 
 test("opens the order of an order notice in its current state", async () => {
-  const { gateway, tree, resolveOrder } = setup();
+  const { gateway, tree, resolveTarget } = setup();
   render(tree());
   await act(async () => { gateway.emitResponse({ id: "n1", data: data("order") }); });
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/orders/[id]", params: { id: orderId, noticeAt: expect.any(String) } }));
-  expect(resolveOrder).toHaveBeenCalledWith(messageId);
+  expect(resolveTarget).toHaveBeenCalledWith(messageId);
+});
+
+test("opens the customer message of a notice whose chat is on no phone", async () => {
+  const { gateway, tree } = setup(jest.fn(async () => ok({ kind: "customer_message" })));
+  render(tree());
+  await act(async () => { gateway.emitResponse({ id: "n1", data: data("order") }); });
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/customer-message/[messageId]", params: { messageId } }));
 });
 
 test("tells the seller when the notice cannot be opened and goes nowhere", async () => {

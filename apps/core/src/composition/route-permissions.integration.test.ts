@@ -34,7 +34,8 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "customers.manage": ["POST /api/customers/search", "POST /api/customers/conflicts"],
   "chats.attend": [
     "POST /api/messages", "POST /api/messages/questions", "POST /api/messages/orders", "POST /api/messages/pendings", "POST /api/messages/replies", "POST /api/messages/:messageId/pendings/:pendingId/ask", "POST /api/contacts/names", "PUT /api/push-devices/current",
-    "GET /api/seller-notices/:messageId", "GET /api/team-notices/:noticeId/target", "PUT /api/whatsapp-link/qr",
+    "GET /api/seller-notices/:messageId", "GET /api/seller-notices/:messageId/customer-message", "GET /api/team-notices/:noticeId/target", "PUT /api/whatsapp-link/qr",
+    "GET /api/messaging-connection", "PUT /api/messaging-connection/linked-number",
   ],
   "products.view": [
     "GET /api/products", "GET /api/products/search-readiness", "GET /api/products/categories", "GET /api/products/:productId", "GET /api/products/:productId/stock",

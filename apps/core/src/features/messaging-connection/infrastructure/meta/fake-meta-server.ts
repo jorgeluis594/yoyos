@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
  * A scripted Graph API for integration and E2E tests only; CI never reaches Meta. It answers as Meta documents, not as the adapter would like:
  * one number without `+` and with `is_on_biz_app`, the account's list without `is_on_biz_app` and in pages.
  */
-export type FakeMetaRequest = Readonly<{ method: string; path: string; query: Readonly<Record<string, string>>; authorization: string | null }>;
+export type FakeMetaRequest = Readonly<{ method: string; path: string; query: Readonly<Record<string, string>>; authorization: string | null; body?: unknown }>;
 /** What an endpoint does instead of its normal answer. */
 export type FakeBehavior = Readonly<{ kind: "status"; status: number; body?: unknown }> | Readonly<{ kind: "hang" }>;
 
@@ -25,6 +25,8 @@ export type FakeMeta = Readonly<{
     numbersBefore: string[];
     pageSize: number;
     override: (request: FakeMetaRequest) => FakeBehavior | null;
+    /** The photos that can be brought, by media id. */
+    media: Record<string, Readonly<{ bytes: Uint8Array; mimeType: string }>>;
   };
   /** The access tokens issued so far. */
   accessTokens: string[];
@@ -34,7 +36,7 @@ export type FakeMeta = Readonly<{
 
 const initialScript = (): FakeMeta["script"] => ({
   accountId: "900100200", numberId: "700800900", displayPhoneNumber: "51900000100", isOnBizApp: true,
-  numbersBefore: ["700800001"], pageSize: 1, override: () => null,
+  numbersBefore: ["700800001"], pageSize: 1, override: () => null, media: {},
 });
 
 const send = (response: ServerResponse, status: number, body: unknown) => {
@@ -49,10 +51,14 @@ export async function startFakeMetaServer(options: Readonly<{ port?: number }> =
   const state = { script: initialScript() };
   let counter = 0;
 
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const sent = Buffer.concat(chunks).toString("utf8");
     const url = new URL(request.url ?? "/", "http://fake");
     const recorded: FakeMetaRequest = {
       method: request.method ?? "GET", path: url.pathname, query: Object.fromEntries(url.searchParams), authorization: request.headers.authorization ?? null,
+      ...sent && request.headers["content-type"] === "application/json" ? { body: JSON.parse(sent) as unknown } : {},
     };
     requests.push(recorded);
     const { script } = state;
@@ -81,6 +87,17 @@ export async function startFakeMetaServer(options: Readonly<{ port?: number }> =
       });
     }
     if (path === `${script.accountId}/subscribed_apps` && recorded.method === "POST") return send(response, 200, { success: true });
+    if (path === `${script.numberId}/smb_app_data` && recorded.method === "POST") return send(response, 200, { messaging_product: "whatsapp", request_id: "fake-request" });
+    // The download address is outside the versioned API, as Meta's is on another host.
+    if (path.startsWith("/media-download/")) {
+      const file = script.media[path.slice("/media-download/".length)];
+      if (!file) return send(response, 404, graphError(100, "Media not found"));
+      response.writeHead(200, { "content-type": file.mimeType });
+      return void response.end(file.bytes);
+    }
+    if (path in script.media) {
+      return send(response, 200, { messaging_product: "whatsapp", url: `http://${request.headers.host}/media-download/${path}`, mime_type: script.media[path].mimeType, id: path });
+    }
     return send(response, 400, graphError(100, "Unsupported request"));
   });
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, "127.0.0.1", resolve));

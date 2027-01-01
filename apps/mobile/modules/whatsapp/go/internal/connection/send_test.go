@@ -610,3 +610,30 @@ func TestTheConnectedEventCarriesTheAccount(t *testing.T) {
 		t.Fatalf("an account after disconnecting: %+v", event)
 	}
 }
+
+type phoneTransport struct{ accountTransport }
+
+func (phoneTransport) PhoneNumber() string { return "+51987654321" }
+
+// connected event carries the own number of the linked device
+func TestConnectedEventCarriesTheOwnNumberOfTheLinkedDevice(t *testing.T) {
+	transport := phoneTransport{accountTransport{newTransport()}}
+	published := make(chan Event, 16)
+	c := New(func() (Transport, error) { return transport, nil }, func(e Event) { published <- e }, nil)
+	defer c.Close()
+	c.Prepare(true)
+	if code := c.Connect(); code != "" {
+		t.Fatal(code)
+	}
+	channel := started(t, transport.testTransport)
+	if event := receive(t, published); event != (Event{State: Connecting}) || c.ConnectedPhoneNumber() != "" {
+		t.Fatalf("a number before connecting: %+v", event)
+	}
+	channel <- TransportEvent{Kind: "connected"}
+	if event := receive(t, published); event != (Event{State: Connected, AccountID: sendAccount, PhoneNumber: "+51987654321"}) {
+		t.Fatalf("%+v", event)
+	}
+	if c.ConnectedPhoneNumber() != "+51987654321" {
+		t.Fatal(c.ConnectedPhoneNumber())
+	}
+}

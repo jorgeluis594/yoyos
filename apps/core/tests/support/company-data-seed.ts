@@ -133,6 +133,8 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "SocialAccountConnection" (id, "companyId", channel, "accountId", "displayName", status, access, "connectedByUserId", "connectedAt", "updatedAt") VALUES (${u("social")}, ${c}, 'tiktok', '${id("social")}', 'Store', 'connected', '\\x00', ${owner}, now(), now())`,
     // A connected number is unique across businesses, so each seed makes its own.
     `INSERT INTO "MessagingConnection" (id, "companyId", "phoneNumber", "externalAccountId", "externalNumberId", status, access, "connectedAt", "updatedAt") VALUES (${u("messaging")}, ${c}, '+519${randomInt(10_000_000, 100_000_000)}', '1', '2', 'connected', '\\x00', now(), now())`,
+    `INSERT INTO "LinkedStoreNumber" ("companyId", "whatsappAccountId", "phoneNumber", "reportedAt") VALUES (${c}, 'account', '+51988111222', now())`,
+    `INSERT INTO "MessagingNumberMark" (id, "companyId", "externalNumberId", kind, at) VALUES (${u("number-mark")}, ${c}, '2', 'ended', now())`,
     `INSERT INTO "SocialPublication" (id, "companyId", channel, "contentType", "startedAt", "updatedAt") VALUES (${u("publication")}, ${c}, 'tiktok', 'video', now(), now())`,
     `INSERT INTO "SocialPublicationProduct" ("companyId", "publicationId", "productId") VALUES (${c}, ${u("publication")}, ${u("product")})`,
 

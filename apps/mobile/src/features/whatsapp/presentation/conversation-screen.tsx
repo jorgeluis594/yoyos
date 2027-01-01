@@ -62,7 +62,7 @@ export default function ConversationScreen() {
   const { chatId: rawChatId, noticeMessageId: rawNoticeMessageId } = useLocalSearchParams<{ chatId: string; noticeMessageId?: string }>();
   const noticeMessageId = typeof rawNoticeMessageId === "string" && rawNoticeMessageId !== "" ? rawNoticeMessageId : null;
   const { state } = useAccess();
-  const { runtime, status: connectionStatus, messagesVersion } = useWhatsApp();
+  const { runtime, status: connectionStatus, messagesVersion, connection, reloadConnection } = useWhatsApp();
   const companyId = state.status === "ready" ? state.company.id : null;
   const chat = parseChatId(String(rawChatId ?? ""));
   const [messages, setMessages] = useState<readonly StoredMessage[]>([]);
@@ -195,6 +195,15 @@ export default function ConversationScreen() {
     if (!runtime || !companyId || chatId === null || accountId === null) return;
     void runtime.refreshContactNames([{ accountId, chatId }]);
   }, [runtime, companyId, chatId, accountId]);
+  // The chat's own number, to know whether it now receives through the official connection.
+  const [chatNumber, setChatNumber] = useState<string | null>(null);
+  useEffect(() => {
+    if (!runtime || accountId === null) return;
+    let cancelled = false;
+    void runtime.links.numberOfAccount(accountId).then((known) => { if (!cancelled && known.success) setChatNumber(known.data); });
+    return () => { cancelled = true; };
+  }, [runtime, accountId, connectionStatus]);
+  useEffect(() => { if (focused) void reloadConnection(); }, [focused, reloadConnection]);
 
   // A notice for this chat marks its message in place: the list is neither reloaded nor scrolled.
   useNoticeArrivals((destination) => {
@@ -358,7 +367,8 @@ export default function ConversationScreen() {
     identifier: abbreviateLid(String(rawChatId ?? "")),
   }));
   const supported = runtime?.supportsSending() ?? false;
-  const availability = sendingAvailability(connectionStatus, accountId, supported);
+  const officialNumber = connection.status === "ready" && connection.connection.status === "connected" && connection.connection.phoneNumber === chatNumber;
+  const availability = sendingAvailability(connectionStatus, accountId, supported, officialNumber);
   const blockedReason = availability.blocked && availability.band !== null ? t(bandTexts[availability.band]) : undefined;
 
   // Kept when the strip goes, as when its order was cancelled meanwhile.
