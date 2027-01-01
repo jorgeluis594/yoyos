@@ -45,6 +45,7 @@ import { contactNameRoutes } from "@core/src/features/contacts/presentation/cont
 import { messageQuestionRoutes } from "@core/src/features/orders/presentation/message-question-routes";
 import { replyRoutes } from "@core/src/features/automatic-replies/presentation/reply-routes";
 import { sellerNoticeRoutes } from "@core/src/features/orders/presentation/seller-notice-routes";
+import { teamNoticeRoutes } from "@core/src/features/orders/presentation/team-notice-routes";
 import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-review-routes";
 import { orderDeliveryRoutes } from "@core/src/features/orders/presentation/order-delivery-routes";
 import { orderItemsRoutes } from "@core/src/features/orders/presentation/order-items-routes";
@@ -98,6 +99,7 @@ app.use("/api/push-devices", (_request, response, next) => { response.set("Cache
 app.use("/api/wallet-payments", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/contacts", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/seller-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/team-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/whatsapp-link", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _response, body) => {
   if (hasDuplicateJsonKeys(body.toString("utf8"))) throw new Error("Duplicate JSON key");
@@ -166,6 +168,7 @@ app.use("/api/contacts", contactNameRoutes);
 app.use("/api/push-devices", pushDeviceRoutes);
 app.use("/api/wallet-payments", walletPaymentRoutes);
 app.use("/api/seller-notices", sellerNoticeRoutes);
+app.use("/api/team-notices", teamNoticeRoutes);
 app.use("/api/whatsapp-link/qr", linkQrRoutes(linkQrHub));
 app.use("/api/company/payment-methods", paymentMethodRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
@@ -200,7 +203,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/team-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
     // What a seller does about one pending of a message.
     || /^\/api\/messages\/[^/]+\/pendings\//.test(pathname);
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
