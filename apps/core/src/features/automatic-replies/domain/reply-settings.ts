@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import type { Keyword } from "@shared/reply-keyword";
 
 /** Minutes Yoyos stays quiet after the seller's last message: a whole number from 1 to 1,440. */
 export type PauseMinutes = number & { readonly __brand: "PauseMinutes" };
@@ -14,5 +15,11 @@ export function parsePauseMinutes(value: unknown): Result<PauseMinutes, Readonly
 
 export const defaultPauseMinutes = 30 as PauseMinutes;
 
-/** On means `switchedOnAt` is not null. A business that never saved has no settings: off, with the default pause. */
-export type ReplySettings = Readonly<{ switchedOnAt: Date | null; pauseMinutes: PauseMinutes }>;
+/** `takes_order` answers nothing to the buyer's messages: only `attends` is «Atiende solo». */
+export type ReplyMode = "off" | "takes_order" | "attends";
+
+/**
+ * `switchedOnAt` is null exactly when `mode` is `off`, and is when the mode in force was chosen. A business that never saved has no settings:
+ * off, with the default pause.
+ */
+export type ReplySettings = Readonly<{ mode: ReplyMode; switchedOnAt: Date | null; keyword: Keyword | null; pauseMinutes: PauseMinutes }>;

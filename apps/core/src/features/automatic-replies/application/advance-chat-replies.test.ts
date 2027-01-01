@@ -25,7 +25,7 @@ function dependencies(over: Partial<AdvanceChatRepliesDependencies>) {
     transaction: (work) => work(), lockContact: done, findChatTurns: async () => ok([]), findSavedReply: async () => ok(null), findReplyOfMessage: async () => ok(null),
     saveReply: async () => ok(true), rewriteReply: async () => ok(true), findSavedReplyMark: async () => ok(null),
     findOpenTurnRefs: async () => ok([]), findLastBuyerLanguage: async () => ok(null), markSendStarted: spies.markSendStarted, settleReply: spies.settleReply, moveTurns: spies.moveTurns, findUnclaimedNotices: async () => ok([]),
-    findSettings: async () => ok({ switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }), findFeatureSwitchedOnAt: async () => ok(minutesAgo(1000)),
+    findSettings: async () => ok({ mode: "attends" as const, keyword: null, switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }), findFeatureSwitchedOnAt: async () => ok(minutesAgo(1000)),
     findSentReplies: async () => ok([]), findLastSellerMessageTime: async () => ok(null), findLastBuyerMessage: async () => ok({ at: minutesAgo(1), sentAt: minutesAgo(1) }),
     findRecentChat: async () => ok([]),
     readReplyState: async () => ok({ outcomes: new Map([["message" as never, [{ kind: "no_intent" }] as never]]), order: null, pendings: [], unrecognized: 0, products: new Map(), variants: new Map(),
@@ -45,6 +45,14 @@ test("the pause counts from the seller's last message and ignores Yoyos' own and
   expect(await advanceChatReplies(input, deps, context)).toEqual(ok(null));
   expect(findLastSellerMessageTime).toHaveBeenCalledWith(input.chatId, ["wa-yoyos"]);
   expect(moveTurns).toHaveBeenCalledWith(["message"], { state: "waiting", dueAt: new Date(minutesAgo(10).getTime() + 30 * 60_000) });
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("«Solo toma el pedido» is not «Atiende solo»: a waiting turn is closed and nothing is sent", async () => {
+  const { deps, moveTurns, send } = dependencies({ findChatTurns: async () => ok([turn("open", minutesAgo(5))]),
+    findSettings: async () => ok({ mode: "takes_order" as const, keyword: null, switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }) });
+  expect(await advanceChatReplies(input, deps, context)).toEqual(ok(null));
+  expect(moveTurns).toHaveBeenCalledWith(["message"], { state: "closed", dueAt: null });
   expect(send).not.toHaveBeenCalled();
 });
 

@@ -20,6 +20,8 @@ import { holdsPhoneMessage } from "@core/src/features/messaging-connection/appli
 import { fetchProviderPhoto } from "@core/src/features/messaging-connection/application/fetch-provider-photo";
 import type { MarkSyncAnswered } from "@core/src/features/messaging-connection/application/mark-sync-answered";
 import { saveLinkedStoreNumber } from "@core/src/features/contacts";
+import { readMessageCount } from "@core/src/features/messaging-connection/application/read-message-count";
+import { findCountedNumber, findMessageCount } from "@core/src/features/messaging-connection/infrastructure/message-count-repository";
 import * as repository from "@core/src/features/messaging-connection/infrastructure/messaging-connection-repository";
 import { messagingConnectionEnv } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-env";
 import { openAccess, sealAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
@@ -56,6 +58,8 @@ export const messagingConnection = {
   signup,
   read: (access: ConnectionAccess) =>
     withTenantIsolation(access.companyId, () => readMessagingConnection(access, { findConnectionView: repository.findConnectionView, log: connectionLog })),
+  messageCount: (companyId: CompanyId) =>
+    withTenantIsolation(companyId, () => readMessageCount(companyId, { findCountedNumber, findMessageCount, clock: () => new Date(), log: connectionLog })),
   connect: (input: ConnectMessagingNumberInput, access: ConnectionAccess) => {
     requireNoActiveTransaction();
     return withTenantIsolation(access.companyId, () => connectMessagingNumber(input, access, {

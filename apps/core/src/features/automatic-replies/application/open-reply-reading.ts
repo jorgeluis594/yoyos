@@ -33,13 +33,13 @@ async function lastListOf(last: SentReply | undefined, chatId: ChatId, receivedA
   return ok(written.data ? null : { pendingId: question.pendingId, products: question.products });
 }
 
-/** Null unless the feature and the setting are on and the message reached core after both were switched on. A business with the setting off pays one read. */
+/** Null unless the feature and «Atiende solo» are on and the message reached core after both were switched on. A business with the setting off pays one read. */
 export async function openReplyReading(message: Readonly<{ companyId: CompanyId; chatId: ChatId; receivedAt: Date }>, deps: OpenReplyReadingDependencies):
   Promise<Result<ReplyReadingContext | null, ReadError>> {
   const settings = await deps.findSettings(message.companyId);
   if (!settings.success) return settings;
   const switchedOnAt = settings.data?.switchedOnAt;
-  if (!switchedOnAt || message.receivedAt < switchedOnAt) return ok(null);
+  if (settings.data?.mode !== "attends" || !switchedOnAt || message.receivedAt < switchedOnAt) return ok(null);
   const feature = await deps.findFeatureSwitchedOnAt(message.companyId);
   if (!feature.success) return feature;
   if (!feature.data || message.receivedAt < feature.data) return ok(null);
