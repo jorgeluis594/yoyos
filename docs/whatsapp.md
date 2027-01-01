@@ -152,7 +152,7 @@ The feature receives the native client as a `WhatsAppGateway` port and never imp
 
 ### Receiving a message
 
-`drainInbox` runs one at a time: when the app starts and on every `inboxChanged` (a change during a run schedules one more run; a full batch schedules the next one through `schedule(0)` so the JavaScript thread yields).
+`drainInbox` runs one at a time: when the app starts and on every `inboxChanged` (a change during a run schedules one more run; a full batch schedules the next one through `schedule(0)` so the JavaScript thread yields). Nothing is drained while the active link's [number is unchecked](#checking-the-number).
 
 1. Read the next 100 inbox entries (`readInbox(100)`).
 2. Map each entry to the domain, keeping the [history](#history) mark: a message, an unresolved message (no chat LID yet) or a list of verified PN→LID mappings. An entry that can never be valid (unreadable, empty message, invalid id) is counted and deleted with its batch, because it would block the inbox forever.
@@ -178,7 +178,7 @@ Each stored message has a sync state: `pending`, `synced`, `rejected` or `orphan
 
 ### Local database
 
-`yoyos-whatsapp.db` is SQLCipher-encrypted; its key is in `expo-secure-store`. The schema and migrations are in [`local-database.ts`](../apps/mobile/src/features/whatsapp/infrastructure/local-database.ts). Schema v5 adds `whatsapp_pending_identities` (messages waiting for their chat LID, by account, phone and protocol message ID) and `whatsapp_identity_mappings` (verified PN→LID pairs per account; a newer mapping replaces the old one, and each row records when it was mapped). Schema v6 adds `whatsapp_contact_profiles` (username per account and chat LID, last value wins; a profile for a chat without messages yet is kept and used by its first message). Pending identities, mappings and profiles survive logout and account change. Schema v7 adds the index `whatsapp_messages_chat_sort (company_id, chat_id, COALESCE(sent_at, 253402300800000), arrival_seq)` (year 10000 in ms is the sort key of undated messages); queries must write the same expression so SQLite uses it. Schema v8 adds `whatsapp_contact_names` (customer name per company, account and chat LID; only non-empty names are stored). Names are scoped by company and survive sign-out, logout and unlinking. A batch is written with a fixed number of statements, not one set per message. Conversations are derived from messages; there is no local chat table because core owns `Contact` and `Chat`. Schema v9 adds the state of a message sent from this phone (`send_state` and who sent it; a message being sent or failed is not registered in core) and the table `whatsapp_link_messages`. Schema v10 adds the history mark to messages and pending identities, and puts it in the index of the messages waiting to be sent, so the next new message is found without walking the waiting history. A build that only knows an earlier version refuses to open the database. The web build has no WhatsApp feature.
+`yoyos-whatsapp.db` is SQLCipher-encrypted; its key is in `expo-secure-store`. The schema and migrations are in [`local-database.ts`](../apps/mobile/src/features/whatsapp/infrastructure/local-database.ts). Schema v5 adds `whatsapp_pending_identities` (messages waiting for their chat LID, by account, phone and protocol message ID) and `whatsapp_identity_mappings` (verified PN→LID pairs per account; a newer mapping replaces the old one, and each row records when it was mapped). Schema v6 adds `whatsapp_contact_profiles` (username per account and chat LID, last value wins; a profile for a chat without messages yet is kept and used by its first message). Pending identities, mappings and profiles survive logout and account change. Schema v7 adds the index `whatsapp_messages_chat_sort (company_id, chat_id, COALESCE(sent_at, 253402300800000), arrival_seq)` (year 10000 in ms is the sort key of undated messages); queries must write the same expression so SQLite uses it. Schema v8 adds `whatsapp_contact_names` (customer name per company, account and chat LID; only non-empty names are stored). Names are scoped by company and survive sign-out, logout and unlinking. A batch is written with a fixed number of statements, not one set per message. Conversations are derived from messages; there is no local chat table because core owns `Contact` and `Chat`. Schema v9 adds the state of a message sent from this phone (`send_state` and who sent it; a message being sent or failed is not registered in core) and the table `whatsapp_link_messages`. Schema v10 adds the history mark to messages and pending identities, and puts it in the index of the messages waiting to be sent, so the next new message is found without walking the waiting history. Schema v11 adds to `whatsapp_links` the linked number and when it was [checked](#checking-the-number) (links that existed count as checked) and the table `whatsapp_account_numbers`, which keeps the number of each account so that a chat whose link ended still has one. A build that only knows an earlier version refuses to open the database. The web build has no WhatsApp feature.
 
 ### Screens
 
@@ -211,11 +211,12 @@ Android only. A phone whose native module cannot send (today iPhone) has no box,
 - **Drafts.** Text not sent is kept per chat in memory while the app is open, and dropped on sign-out. Nothing but the seller erases it.
 - **Suggested question.** **Usar pregunta** puts it in the box, below what was written and never twice, and opens the keyboard. In the order detail and the order review the button stays **Copiar pregunta**, since they have no box.
 - **State.** Every outgoing message shows a clock while it is being sent, a check once WhatsApp has it (also those written in WhatsApp) or an error icon with the reason and **Reintentar** under the bubble. A message in doubt says it could not be confirmed and that a retry does not reach the buyer twice. A sent message is never shown as delivered or read. A screen reader reads «Enviando», «Enviado» with the time, or the reason of a failure as an alert, and each **Reintentar** with the start of its message.
-- **Connection notice.** A band above the box, in this order of precedence: not linked or linked to another company, session expired, disconnected, connecting (also while the connected number is not known), chat of another number. It blocks **Enviar**, **Enviar link** and **Reintentar** when no retry could leave from the right number: not linked, expired and other number. Disconnected and connecting only warn; a message sent then fails at once and can be retried. Blocked buttons stay focusable as disabled, with the band's text as their reason, and what was written stays in the box.
+- **Connection notice.** A band above the box, in this order of precedence: the chat's number now receives [through Meta](#one-way-per-number), not linked or linked to another company, session expired, disconnected, connecting (also while the connected number is not known), chat of another number. It blocks **Enviar**, **Enviar link** and **Reintentar** when no retry could leave from the right number: through Meta, not linked, expired and other number. Disconnected and connecting only warn; a message sent then fails at once and can be retried. Blocked buttons stay focusable as disabled, with the band's text as their reason, and what was written stays in the box.
 - **Order link.** **Enviar link** on the order strip sends the order's link through the same send ([checkout](checkout.md#send-link-from-the-chat)). It is absent while a product is to be resolved.
 
 | Band | Action |
 | --- | --- |
+| «Este número se conectó con Meta. Contesta desde WhatsApp Business.» | — |
 | «Vincula WhatsApp en este teléfono para responder.» | **Ir a WhatsApp**, to the link screen |
 | «La sesión de WhatsApp venció.» | **Volver a vincular**, to the link screen |
 | «WhatsApp está desconectado.» | **Reintentar conexión** |
@@ -295,7 +296,7 @@ Cross-feature reads go through capabilities: `contacts` reads names through `cus
 
 ## Receiving through Meta
 
-A business connected through Meta receives in Yoyos with every phone closed: texts and photos of individual chats, the buyer's and the seller's written in WhatsApp Business or WhatsApp Web. Audios, videos, documents, stickers, reactions, locations, groups, edits and deletions are dropped. It applies only with the feature `official_whatsapp`. A message is stored before Meta is told it was received, so a failure makes Meta send it again for up to 7 days. What the seller wrote is stored as outgoing: context for the reader, never a request. From `message_created` on it follows [the path of a phone message](message-to-order.md#flow); its order has [no seller](orders.md) and its notice reaches [every phone that attends chats](notifications.md#recipient).
+A business connected through Meta receives in Yoyos with every phone closed (the link by QR only receives with the app open, and a sale written at night would wait until morning): texts and photos of individual chats, the buyer's and the seller's written in WhatsApp Business or WhatsApp Web. Audios, videos, documents, stickers, reactions, locations, groups, edits and deletions are dropped. It applies only with the feature `official_whatsapp`. A message is stored before Meta is told it was received, so a failure makes Meta send it again for up to 7 days. What the seller wrote is stored as outgoing, also to someone who never wrote: context for the reader, never a request, and it starts no notice. From `message_created` on it follows [the path of a phone message](message-to-order.md#flow); its order has [no seller](orders.md) and its notice reaches [every phone that attends chats](notifications.md#recipient).
 
 ### Which business
 
@@ -303,7 +304,7 @@ The one that held the number when the message was sent. A message of a number no
 
 ### Same customer
 
-A person of Meta and a contact of the phone are the same contact only when both belong to the same business, both wrote to the same store number (the phone [reported its number](#one-way-per-number)), the buyer's number that WhatsApp gives on both sides is identical and exactly one contact of that store number has it. The join works in both directions. Otherwise there is a separate chat: nothing is guessed, and two chats that already exist are never merged. A person already known is found by Meta's own identifier, also when the number no longer comes; the same number with another identifier is another person, because numbers are reassigned. Reason: a wrong join puts a buyer's request in another person's order.
+A person of Meta and a contact of the phone are the same contact only when both belong to the same business, both wrote to the same store number (the phone [reported its number](#one-way-per-number)), the buyer's number that WhatsApp gives on both sides is identical and exactly one contact of that store number has it. The join works in both directions. Otherwise there is a separate chat: nothing is guessed, and two chats that already exist are never merged. A person already known is found by Meta's own identifier, also when the number no longer comes; the same number with another identifier is another person, because numbers are reassigned. Reason: a wrong join puts a buyer's request in another person's order. A number someone typed, the username and the profile name join nothing. Meta's identifier counts per store number, because the phone's contacts are per number too (rejected: one person per business, which joins chats of different numbers).
 
 ### Same message by two ways
 
@@ -314,11 +315,15 @@ A person of Meta and a contact of the phone are the same contact only when both 
 | Content of a text | Same chat, direction and text, sent at most 60 seconds apart (initial value, adjustable) |
 | Content of a photo | The same, and it is the same image file. Time and caption are never enough |
 
-When in doubt they are two messages: a photo counted twice is seen in the order, a lost product is not. Each copy pairs with one other, the first copy stays, and new wins over history.
+When in doubt they are two messages: a photo counted twice is seen in the order, a lost product is not. Each copy pairs with one other, the first copy stays, and new wins over history. A message without a send time is recognized only by its identifier.
+
+The phone's copy of a photo Meta brought but core does not have yet gives its file to that message, which keeps its place in the chat. With another identifier it cannot be compared yet, so it waits behind the other; once Meta's file arrives and is the same one, only the phone's message stays, in the place of the first.
 
 ### Order within a chat
 
-A photo is stored at once without its image, and the worker brings it, retrying for about 3 hours. A later text of that chat, from either way, waits for it at most 2 minutes (initial value, adjustable); after that it is read without it. A photo that cannot be brought stays in the chat without its image and the seller gets «No pudimos revisar un mensaje»; one of the history is dropped with its caption. A chat without a pending photo is read at once.
+A photo is stored at once without its image, and the worker brings it, retrying for about 3 hours (it covers a passing failure of Meta and still tells the seller the same day). A later text of that chat, from either way, waits for it at most 2 minutes (initial value, adjustable); after that it is read without it. A photo that cannot be brought stays in the chat without its image and the seller gets «No pudimos revisar un mensaje»; one of the history is dropped with its caption. That is also the end of a photo still to bring when the connection is cut, because the access is gone. A chat without a pending photo is read at once.
+
+Messages of both ways are read in the order core received them, those of one delivery by send time. A stored message whose reading could not be started is retried with the next message of its chat for 7 days, the time Meta repeats a delivery, and not later, so an old message does not reach an order long after. One that can never be read is logged and skipped, so the newer ones of its chat go on.
 
 ### History through Meta
 
@@ -329,11 +334,42 @@ Yoyos asks Meta for the history and the address book right after each connection
 | Without `whatsapp_history` | What was sent from one hour before the connection. Reason: what buyers write while the number changes ways would be lost |
 | With `whatsapp_history` at the connection | The 30 × 24 hours before the connection |
 
-History creates no order, pending, customer or notice and costs no AI call, and new messages never wait for it. Nothing sent while another business held the number enters. Meta gives photos of about the last 14 days; an older one does not enter, nor its caption, and neither does a later photo the business sent, because Meta does not say to whom. Switching the feature on after connecting does not bring the past.
+History creates no order, pending, customer or notice and costs no AI call, and new messages never wait for it. Nothing sent while another business held the number enters, also when both have the same owner, because businesses are isolated. Meta gives photos of about the last 14 days; an older one does not enter, nor its caption, and neither does a later photo the business sent, because Meta does not say to whom. Switching the feature on after connecting does not bring the past.
 
 ### One way per number
 
-After each scan and on each connection the app reports its number. A number connected through Meta, in this business or another, is unlinked by itself and the seller is told; what it had received keeps uploading. A number that is not connected, or was cut, can be linked by QR: that is the way back. An app that does not report its number cannot be told apart from the connected one, so while the business is connected core holds (`503`) what that account sent after the connection: it stays on the phone as «Sin sincronizar» until the app is updated.
+After each scan and on each connection the app reports its number. A number connected through Meta, in this business or another, is unlinked by itself and the seller is told; what it had received keeps uploading. A number that is not connected, or was cut, can be linked by QR: that is the way back. The block is per number, not per business, so another number of the same business is still linked by QR. An app that does not report its number cannot be told apart from the connected one, so while the business is connected core holds (`503`) what that account sent after the connection, also when it is another number: it stays on the phone as «Sin sincronizar» until the app is updated. Reason: a second copy would make a second order.
+
+#### Checking the number
+
+Every business reports the number, also without the feature: another business may have it, and it must be known before connecting. The app asks after the scan, before reading any message, and again on each connection; a request unanswered in 15 seconds counts as failed.
+
+| Answer | Link never checked | Link already checked |
+| --- | --- | --- |
+| Not connected through Meta | Linked | Stays |
+| Connected in this business | Unlinked: «Este número ya recibe por Meta. No hace falta vincularlo.» | Unlinked, same text |
+| Connected in another business | Unlinked: «Este número ya está conectado en otro negocio de Yoyos.» | Unlinked, same text |
+| Could not be checked, business with the feature | Unlinked: «No pudimos comprobar el número. Inténtalo otra vez.» | Stays; checked on the next connection |
+| Could not be checked, business without the feature | Linked | Stays |
+
+Reason for the last row: a check that almost never applies must not stop those who only use the QR.
+
+Rejecting an unchecked link discards what waits in the native inbox, so it is not stored under the number scanned next; if that is interrupted, the next QR is not shown until the inbox is empty. A checked link ends, by hand or by rejection, only after its inbox is read completely, and what it received keeps uploading. A successful check starts the sync, so what core was holding leaves at once.
+
+#### The app's WhatsApp screen
+
+With the feature on, what the screen shows depends first on this phone's own link, so the connection through Meta never hides that another number stopped.
+
+| This phone | Shows | Action |
+| --- | --- | --- |
+| Any, while the business has no connection (never connected, or **Desconectar**) | The screen of its own link | Its own |
+| A live link, or a link of another company | The screen of its own link, also while the connection loads or cannot be read | Its own |
+| Expired link of another number | «La sesión de WhatsApp venció. Vuelve a vincular la cuenta.» | **Volver a vincular** |
+| Expired link of an unknown number | The same, and below «Si es el +51 987 654 321, no lo vincules: ya recibe por Meta.», or after a cut «WhatsApp cortó la conexión de +51 987 654 321. Un administrador puede volver a conectarlo en la web, en WhatsApp.» | **Volver a vincular** |
+| No link, or expired link of the connected number; «Conectado» | «Conectado con Meta», «Yoyos recibe los mensajes de +51 987 654 321 aunque la app esté cerrada. Contesta desde WhatsApp Business.» | **Vincular otro número** |
+| The same, after a cut | «WhatsApp desconectado», «WhatsApp cortó la conexión de +51 987 654 321. Yoyos no recibe sus mensajes. Un administrador puede volver a conectarlo en la web, en WhatsApp.» | **Vincular por QR** |
+
+**Ver conversaciones** stays while the phone keeps chats, and «Sin sincronizar» while something is left to upload. «Conectado con Meta» also asks for the [notification permission](notifications.md#permission), because a phone that is never linked would otherwise never be asked. The connection is read when the screen opens and on returning to it; on a phone without a live link it shows the usual loading indicator, and when it cannot be read «No pudimos ver tu conexión con WhatsApp.» with **Reintentar** and no QR. A business without the feature sees the screen without any of this.
 
 ## Official connection
 
@@ -432,7 +468,8 @@ Meta ─▶ /messaging-channel/notices ─▶ prove signature ▶ cut if newer t
 | The connection is dated when core receives the finished signup, before calling Meta | The time of a notice is compared with it |
 | Uniqueness is a partial unique index on the number while connected | A previous check across businesses would not close the race |
 | The access is sealed with its own key; web and worker open it to call Meta, and nothing renews it | It can read and write as the business |
-| Notices are handled in the request, without a queue or a table of raw notices | A queue would keep the text of messages that must be discarded, and answering `503` makes Meta retry for days |
+| Notices are handled in the request, without a queue or a table of raw notices | A queue would keep the text of messages that must be discarded, and answering `503` makes Meta retry for days. Accepted: a message Meta cannot deliver in 7 days is lost |
+| Photos are brought by a worker job, not inside the notice request | Retries for hours and the wait of a later text need a job |
 
 **Notices.** `GET /messaging-channel/notices` answers Meta's address check with the challenge only for the right verify token. `POST` takes the raw body up to 3 MB and refuses compressed bodies, because the signature (HMAC-SHA256 with the app secret) is over the bytes sent.
 
@@ -476,6 +513,11 @@ An empty variable counts as missing and only leaves connecting unconfigured. A m
 ### Before the first client
 
 **The feature is switched on for no real business until every condition below passes with a number of Yoyos's own, the web inbox exists and Meta has approved the app's permissions.** Leaving the QR takes away reading, answering and sending the link from the app. Until then only Yoyos's own accounts use it.
+
+Two more things stand between here and a client:
+
+- **Production lacks the variables.** `compose.prod.yaml` declares none of the [variables](#configuration) for `web` or `worker`; without those of the worker no photo is brought and no history is asked for. The trials with Yoyos's own number need them set and the [four message notice types subscribed](#configuration).
+- **Nobody gets a push when Meta cuts the connection.** From then on orders stop unnoticed until someone opens the web page or the app's WhatsApp screen. It is a real risk, to be closed before the second client.
 
 Meta's test number proves receiving texts and photos. It is not a WhatsApp Business app number, so the rest needs a number of Yoyos's own and people doing it, with the production app, except the retried notice, which uses a test app. No customer is written to.
 
@@ -534,7 +576,12 @@ Later connections happen without Yoyos: the message of step 1 says what to expec
 - **A retried cut stamped with the time of sending.** If Meta retried an old cut with a new time after the business had connected again, it would cut the live connection and delete its access: a false «Desconectado», and connecting again closes every linked device. Core cannot tell it from a real cut. It needs Meta to be retrying while the business connects again, and is accepted only if the condition above passes.
 - A cut in the seconds between finishing the window and saving leaves a false «Conectado».
 - Two tabs of one business connecting leave the last one. If both are its first connection at the same instant, one can very rarely read that the number is taken, while the screen shows «Conectado».
-- Meta's chats are not seen in the app. The order still shows its «Por resolver» points.
+- Meta's chats are not seen in the app. The order still shows its «Por resolver» points with **Copiar pregunta**; an [unrecognized product](message-to-order.md#unrecognized-products) is told by its notice, which says who wrote, and added by hand.
+- Two messages that reach Yoyos in the wrong order are read in that order.
+- A buyer who could not be joined counts once more in [«Chats nuevos»](social-publications.md#chats-nuevos-and-chatfirstincomingat).
+- When one way stored only the second of two equal messages and the other brings them in separate deliveries, or separate groups of 100, one of the two does not enter.
+- If the phone's photo has another identifier and Meta's copy can never be brought, the phone's is read and the other still gives «No pudimos revisar un mensaje».
+- A message held because an old app did not report its number is asked again up to every 5 minutes.
 - Nobody gets a push when Meta cuts the connection, so orders stop unnoticed until someone opens a screen.
 - A phone photo uploaded before the app stored the hash of each image appears twice if Meta brings it again.
 - Two different texts with the same words, one by each way and less than 60 seconds apart, count as one.
