@@ -41,6 +41,31 @@ describe("sendTeamNotice", () => {
     expect(deps.releaseNotice).toHaveBeenCalledWith("notice");
   });
 
+  test("gives a phone that failed for a moment a second attempt", async () => {
+    let failed = false;
+    const deps = dependencies({ sendPush: async (to) => {
+      if (to.token !== "b" || failed) return ok(null);
+      failed = true;
+      return failure("PROVIDER_UNAVAILABLE", true);
+    } });
+    expect(await sendTeamNotice(input, deps)).toEqual(ok({ status: "sent", devices: 3 }));
+    expect(deps.sendPush.mock.calls.map(([to]) => to.token)).toEqual(["a", "b", "c", "b"]);
+  });
+
+  test("releases the notice once when every phone fails twice", async () => {
+    const deps = dependencies({ sendPush: async () => failure("PROVIDER_UNAVAILABLE", true) });
+    await sendTeamNotice(input, deps);
+    expect(deps.sendPush).toHaveBeenCalledTimes(6);
+    expect(deps.releaseNotice).toHaveBeenCalledTimes(1);
+  });
+
+  test("keeps the notice and does not repeat a send with no answer", async () => {
+    const deps = dependencies({ sendPush: async () => failure("SEND_TIMEOUT") });
+    expect(await sendTeamNotice(input, deps)).toEqual(ok({ status: "dropped", reason: "timeout" }));
+    expect(deps.sendPush).toHaveBeenCalledTimes(3);
+    expect(deps.releaseNotice).not.toHaveBeenCalled();
+  });
+
   test.each(["ok", "SEND_TIMEOUT"] as const)("keeps the notice when one phone may have it (%s) and another fails", async (first) => {
     const deps = dependencies({ sendPush: async (to) => to.token === "a" ? (first === "ok" ? ok(null) : failure(first)) : failure("PROVIDER_UNAVAILABLE", true) });
     expect(await sendTeamNotice(input, deps)).toMatchObject({ success: true });

@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { NoticeLocale, PushDevice, PushDeviceId } from "@core/src/features/notifications/domain/push-device";
-import { noticeSendTimeoutMs, type NoticeError, type PushSendError, type RenderedNotice, type SendChatMessageNoticeError } from "@core/src/features/notifications/application/send-chat-message-notice";
+import { noticeSendTimeoutMs, sendWithSecondAttempt, type NoticeError, type PushSendError, type RenderedNotice, type SendChatMessageNoticeError } from "@core/src/features/notifications/application/send-chat-message-notice";
 
 /** What is handed over when a team notice is claimed. Notifications never looks inside, except for its kind in logs. */
 export type TeamNoticeClaim = Readonly<{ content: Readonly<{ kind: string }> }>;
@@ -15,7 +15,7 @@ export type SendTeamNoticeDependencies<Claim extends TeamNoticeClaim = TeamNotic
   findDevices: (companyId: string, claim: TeamNoticeClaim) => Promise<Result<readonly PushDevice[], NoticeError>>;
   sendPush: (device: PushDevice, notice: RenderedNotice, signal: AbortSignal) => Promise<Result<null, PushSendError>>;
   removeDevice: (deviceId: PushDeviceId) => Promise<Result<null, NoticeError>>;
-  onSent?: (event: Readonly<{ noticeKind: string; devices: number; durationMs: number }>) => void;
+  onSent?: (event: Readonly<{ noticeKind: string; devices: number; failedDevices: number; durationMs: number }>) => void;
 }>;
 
 export type SendTeamNoticeOutcome =
@@ -55,14 +55,14 @@ export async function sendTeamNotice<Claim extends TeamNoticeClaim>(
 
   const startedAt = Date.now();
   const results = await Promise.all(found.data.map(async (device) => {
-    const sent = await deps.sendPush(device, texts.get(device.locale)!, AbortSignal.timeout(noticeSendTimeoutMs));
+    const sent = await sendWithSecondAttempt(() => deps.sendPush(device, texts.get(device.locale)!, AbortSignal.timeout(noticeSendTimeoutMs)));
     // A device that cannot be removed now is removed by a later notice: it must not repeat this one to the others.
     if (!sent.success && sent.error.code === "DEVICE_NOT_REGISTERED") await deps.removeDevice(device.id);
     return sent;
   }));
   const devices = results.filter((result) => result.success).length;
   if (devices > 0) {
-    deps.onSent?.({ noticeKind: claim.content.kind, devices, durationMs: Date.now() - startedAt });
+    deps.onSent?.({ noticeKind: claim.content.kind, devices, failedDevices: results.length - devices, durationMs: Date.now() - startedAt });
     return ok({ status: "sent", devices });
   }
   const errors = results.flatMap((result) => result.success ? [] : [result.error]);
