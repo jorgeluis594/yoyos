@@ -24,7 +24,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const message = (over: Partial<ReadingMessage> = {}): ReadingMessage => ({ id: id(900) as ChatMessageId, companyId: id(1) as CompanyId, chatId, contactId: id(4) as ContactId,
   direction: "incoming", uploadedByUserId: "uploader" as UserId, type: "text", imageId: null, text: "quiero dos", caption: null, sentAt: ago(1), receivedAt: ago(0.9), externalId: null, chosenOption: null, fromHistory: false, ...over });
 const recent = (n: number, over: Partial<RecentChatMessage> = {}): RecentChatMessage => ({ id: id(100 + n) as ChatMessageId, direction: n % 2 ? "incoming" : "outgoing", type: "text",
-  text: `mensaje ${n}`, caption: null, sentAt: ago(40 - n), imageId: null, fromHistory: false, ...over });
+  text: `mensaje ${n}`, caption: null, sentAt: ago(40 - n), receivedAt: ago(40 - n), imageId: null, fromHistory: false, ...over });
 const noTarget: ChatOrderTarget = { kind: "none" };
 const noPendings = { pendings: [], readyRemembered: false };
 
@@ -260,5 +260,24 @@ describe("loadReadingContext", () => {
     const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null, "confirmation_or_payment");
 
     expect(loaded.success && loaded.data.input.context[0]!.photo?.products.map(({ ref, name }) => `${ref} ${name}`)).toEqual(["P1 Polo"]);
+  });
+
+  test("marks the messages received during a taking that have no stored mask, and none without a taking", async () => {
+    const reply = (handedOverAt: Date | null) => ({ lastList: null, sentReplies: [],
+      taking: handedOverAt && { id: "t", orderId: null, handedOverAt, asked: [], chosen: null } });
+    const messages = [
+      recent(4, { sentAt: ago(4), receivedAt: ago(4) }),
+      recent(3, { sentAt: ago(5), receivedAt: ago(5) }),
+      recent(2, { sentAt: ago(15), receivedAt: ago(5) }),
+      recent(1, { sentAt: ago(20), receivedAt: ago(20) }),
+    ];
+    const read = async (handedOverAt: Date | null) => {
+      const { deps } = fakes({ messages, masks: new Map([[id(103) as ChatMessageId, "hola"]]) });
+      const loaded = await loadReadingContext(deps, message(), noTarget, noPendings, null, "confirmation_or_payment", reply(handedOverAt));
+      return loaded.success ? [...loaded.data.unread ?? []].sort() : null;
+    };
+    // The one received before the handover and the one with its mask keep today's path; the one sent before but received after does not.
+    expect(await read(ago(10))).toEqual([id(102), id(104)]);
+    expect(await read(null)).toEqual([]);
   });
 });

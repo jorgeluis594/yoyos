@@ -2,7 +2,7 @@ import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderTaking, OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { emptyTakenData, mergeTakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
-import type { TakingPatch } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
+import type { TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 import type { AttachedOrder } from "@core/src/features/orders/application/reply-capabilities";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderId } from "@core/src/features/orders/domain/order";

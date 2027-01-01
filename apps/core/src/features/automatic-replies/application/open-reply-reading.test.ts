@@ -64,6 +64,16 @@ describe("openReplyReading", () => {
     expect(await openReplyReading({ ...message, chosenOption: "another" }, deps)).toMatchObject({ success: true, data: { taking: { chosen: null } } });
   });
 
+  test("the taking of the open order goes before the last handed over, and one of another order leaves it as it was", async () => {
+    const taking = (id: string, orderId: string, time: string) => ({ id, orderId, returnedAt: null, finishedAt: null, handedOverAt: at(time) }) as unknown as OrderTaking;
+    const deps = dependencies({
+      findSettings: vi.fn(async () => ok({ mode: "takes_order" as const, keyword: null, switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })),
+      findUnfinishedTakings: vi.fn(async () => ok([taking("open", "o1", "11:00:00"), taking("later", "o2", "11:30:00")])),
+    });
+    expect(await openReplyReading({ ...message, openOrderId: "o1" as never }, deps)).toMatchObject({ success: true, data: { taking: { id: "open", handedOverAt: at("11:00:00") } } });
+    expect(await openReplyReading({ ...message, openOrderId: "o3" as never }, deps)).toMatchObject({ success: true, data: { taking: { id: "later" } } });
+  });
+
   test("a failed read is returned", async () => {
     const failure = err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" });
     expect(await openReplyReading(message, dependencies({ findSentReplies: vi.fn(async () => failure) }))).toEqual(failure);

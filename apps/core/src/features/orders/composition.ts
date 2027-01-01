@@ -1794,7 +1794,7 @@ async function readTakingPurchase(chatId: ChatId, windowStart: Date): Promise<Re
   const shortLine = order?.lines.find((line) => line.undeducted > line.stock)?.productId;
   const shortPending = variantPendings.find((pending) => {
     const variants = read.get(pending.productId)?.variants.filter((variant) => Object.entries(pending.known).every(([name, value]) => variant.attributes[name] === value));
-    return variants !== undefined && variants.every((variant) => variant.stock < pending.quantity);
+    return variants !== undefined && variants.length > 0 && variants.every((variant) => variant.stock < pending.quantity);
   })?.productId;
   const others = { lacking: pendingNames, leftOut: unrecognized > 0 || pendings.length - variantPendings.length > 1, withoutStock: shortLine ?? shortPending ?? null };
   const since = async (orderId: OrderId | null): Promise<Result<Date | null, SellerMessageError>> => {

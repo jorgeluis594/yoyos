@@ -5,7 +5,7 @@ import type { BuyerReplyId } from "@core/src/features/automatic-replies/applicat
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
 import type { OrderTaking, OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { isInProgress } from "@core/src/features/automatic-replies/domain/taking/taking-state";
-import type { SavedTakingReply, TakingPatch } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
+import type { SavedTakingReply, TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 
 type Done<T = null> = Promise<Result<T, AdvanceFailure>>;
@@ -86,7 +86,6 @@ export async function advanceOrderTaking({ companyId, chatId }: AdvanceChat, dep
     return ok({ inProgress });
   });
   if (!advanced.success) return advanced;
-  deps.log.info({ event: "order_taking_advanced", companyId, chatId, inProgress: advanced.data.inProgress }, "order_taking_advanced");
   const published = await publishDecidedNotices({ companyId, chatId }, deps);
   return published.success ? advanced : published;
 }

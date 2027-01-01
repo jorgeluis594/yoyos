@@ -13,6 +13,7 @@ import type { TakenData } from "@core/src/features/automatic-replies/domain/taki
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ContactId, OrderId } from "@core/src/features/orders/domain/order";
+import type { NewTaking, SavedTakingReply, TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 
 type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -62,7 +63,6 @@ export const findTakingOfOrder = async (orderId: OrderId): Promise<Result<OrderT
   return found.success ? ok(found.data[0] ?? null) : found;
 };
 
-export type NewTaking = Readonly<{ chatId: ChatId; contactId: ContactId; orderId: OrderId | null; handoverMessageId: ChatMessageId; handedOverAt: Date; data: TakenData; dueAt: Date }>;
 
 export const insertTaking = (taking: NewTaking): Promise<Result<OrderTakingId, Failure>> => guarded("unable_to_insert_taking", async () => {
   const id = randomUUID() as OrderTakingId;
@@ -71,18 +71,6 @@ export const insertTaking = (taking: NewTaking): Promise<Result<OrderTakingId, F
   return ok(id);
 });
 
-/** Only the named facts are written. A saved day is never taken away: a later saving that names none keeps the stored one. */
-export type TakingPatch = Readonly<{
-  orderId?: OrderId;
-  handoverMessageId?: ChatMessageId;
-  handedOverAt?: Date;
-  data?: TakenData;
-  savedDay?: DispatchDate;
-  returnedAt?: Date | null;
-  finishedAt?: Date;
-  captureWithoutOrderAt?: Date | null;
-  dueAt?: Date | null;
-}>;
 
 export const updateTaking = (id: OrderTakingId, patch: TakingPatch): Promise<Result<void, Failure>> => guarded("unable_to_update_taking", async () => {
   const { data, savedDay, ...facts } = patch;
@@ -106,7 +94,6 @@ export const hasSentSince = (takingId: OrderTakingId, since: Date): Promise<Resu
   return ok(found !== null);
 });
 
-export type SavedTakingReply = Readonly<{ id: string; takingId: OrderTakingId | null; sendStartedAt: Date | null }>;
 
 /** The messages of takings saved and not settled: at most one per chat. */
 export const findSavedTakingReply = (chatId: ChatId): Promise<Result<SavedTakingReply | null, Failure>> => guarded("unable_to_find_saved_taking_reply", async () => {

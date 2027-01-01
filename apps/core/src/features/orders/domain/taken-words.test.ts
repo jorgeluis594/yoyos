@@ -19,3 +19,9 @@ test("phone and document are parsed as the checkout does", () => {
 test("every data word is hidden from a text, whatever its case or accents", () => {
   expect(maskPersonalData("Soy José Pérez de Surco, mañana", [], ["jose perez", "Surco", "Ana"])).toBe("Soy [dato] de [dato], mañana");
 });
+
+test("data written on several lines is kept, without the line break mark", () => {
+  const data = takenDataOf({ ...nothing, buyerName: "Carla⏎Rojas", phone: "987⏎654 321", address: "Av. Lima 123⏎Dpto 4" },
+    ["soy Carla\nRojas\nAv. Lima 123\nDpto 4\n987\n654 321"]);
+  expect(data).toMatchObject({ buyerName: "Carla Rojas", phone: "+51987654321", address: "Av. Lima 123 Dpto 4" });
+});

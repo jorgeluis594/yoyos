@@ -41,7 +41,9 @@ export const takenFieldsOf = (words: TakenWords): readonly TakenField[] =>
 export const takenWordsOf = (words: TakenWords): readonly string[] =>
   takenFieldNames.flatMap((field) => wordsOf[field](words)?.trim() || []);
 
-const comparable = (text: string) => foldedText(text).replace(/\s+/g, " ").trim();
+/** The stage inputs show a line break as «⏎», so a model copies that mark where the buyer wrote several lines: both count as one space. */
+const oneLine = (text: string) => text.replace(/[\s⏎]+/g, " ").trim();
+const comparable = (text: string) => oneLine(foldedText(text));
 
 function phoneOf(value: string): PhoneNumber | null {
   const compact = value.replace(/[\s().-]/g, "");
@@ -65,7 +67,7 @@ export function takenDataOf(words: TakenWords, buyerTexts: readonly string[]): R
   const texts = buyerTexts.map(comparable);
   const said = (value: string | null): string | null => {
     const wanted = value === null ? "" : comparable(value);
-    return wanted && texts.some((text) => text.includes(wanted)) ? value!.trim() : null;
+    return wanted && texts.some((text) => text.includes(wanted)) ? oneLine(value!) : null;
   };
   const parsed = <T>(value: string | null, parse: (value: string) => T | null): T | null => (value === null ? null : parse(value));
   const district = said(words.district);

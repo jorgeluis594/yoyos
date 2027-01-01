@@ -23,6 +23,8 @@ export type TakingContext = Readonly<{
   id: string;
   /** Null while it has no order. */
   orderId: OrderId | null;
+  /** When the chat was last handed over: what the buyer wrote after it may carry data of the order. */
+  handedOverAt: Date;
   /** The data its last sent message asked for. */
   asked: readonly TakingDatum[];
   /** What the message picked in a list of Yoyos; null when it picked nothing or the row is not one of this chat. */
@@ -88,7 +90,7 @@ export type ReplyCapabilities = Readonly<{
    * Null: feature or setting off, the message reached core before the setting was switched on, or the option only takes orders and the chat has
    * none being taken. Asked once, when the reading starts.
    */
-  openReplyReading: (message: Readonly<{ chatId: ChatId; receivedAt: Date; chosenOption: string | null }>) => Promise<Result<ReplyReadingContext | null, ReplyPersistenceError>>;
+  openReplyReading: (message: Readonly<{ chatId: ChatId; receivedAt: Date; chosenOption: string | null; openOrderId?: OrderId | null }>) => Promise<Result<ReplyReadingContext | null, ReplyPersistenceError>>;
   /** Inside the transaction that records the outcome. */
   recordTurn: (turn: Readonly<{ messageId: ChatMessageId; chatId: ChatId; reading: ReplyReading }>) => Promise<Result<null, ReplyPersistenceError>>;
   /** A message the seller wrote: a handover, or the seller taking the chat back. It records the message's outcome itself. */

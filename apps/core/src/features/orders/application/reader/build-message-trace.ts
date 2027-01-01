@@ -75,7 +75,8 @@ function masksOf(input: BuildMessageTraceInput, taking: TakingMask, expiresAt: D
     if (kept.masked || kept.text === null || messageId === undefined || context?.masks.has(messageId)) continue;
     // A masked text expires after its own message, not after the current one.
     const ownExpiry = new Date((kept.sentAt ?? message.receivedAt).getTime() + input.retentionDays * dayMs);
-    masks.push({ messageId, text: maskPersonalData(kept.text, spansOf(intent, kept.ref), taking.words), expiresAt: ownExpiry });
+    const text = context?.unread?.has(messageId) ? dataPlaceholder : maskPersonalData(kept.text, spansOf(intent, kept.ref), taking.words);
+    masks.push({ messageId, text, expiresAt: ownExpiry });
   }
   return masks;
 }

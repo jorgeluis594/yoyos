@@ -66,14 +66,14 @@ export type TakingMask = Readonly<{
   words: readonly string[];
   /** The data block was invalid: the words are unknown, so no text of the message is stored. */
   withheld: boolean;
-  /** Context messages whose stored mask already hides data: no quote of theirs is stored. */
+  /** Context messages whose stored mask already hides data, or whose data is unknown: no quote of theirs is stored. */
   hiddenRefs: ReadonlySet<ContextMessageRef>;
 }>;
 export const noTakingMask: TakingMask = { words: [], withheld: false, hiddenRefs: new Set() };
 
 export function takingMaskOf(reading: IntentReading | null,
-  context: Readonly<{ contextMessageIds: ReadonlyMap<ContextMessageRef, string>; masks: ReadonlyMap<string, string> }> | null): TakingMask {
-  const hiddenRefs = new Set([...context?.contextMessageIds ?? []].filter(([, id]) => context!.masks.get(id)?.includes(dataPlaceholder)).map(([ref]) => ref));
+  context: Readonly<{ contextMessageIds: ReadonlyMap<ContextMessageRef, string>; masks: ReadonlyMap<string, string>; unread?: ReadonlySet<string> }> | null): TakingMask {
+  const hiddenRefs = new Set([...context?.contextMessageIds ?? []].filter(([, id]) => context!.masks.get(id)?.includes(dataPlaceholder) || context!.unread?.has(id)).map(([ref]) => ref));
   const taking = reading?.taking;
   if (taking === "unavailable") return { words: [], withheld: true, hiddenRefs };
   return { words: taking ? takenWordsOf(taking) : [], withheld: false, hiddenRefs };

@@ -50,9 +50,9 @@ type IdentificationAnswer =
   | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence; candidates: number; usage?: ChooserUsage; reading?: ScreenshotReading } & VisualDistances>
   // The screenshot pipeline's doubt: two to four products the final choice could not tell apart.
   | Readonly<{ kind: "between"; productIds: readonly [ProductId, ProductId, ...ProductId[]]; reading?: ScreenshotReading }>
-  | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>
+  | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage; paymentCall?: ModelCallSummary; reading?: ScreenshotReading | null } & Partial<VisualDistances>>
   // QR codes of another matter only, or a photo that does not show a product: no purchase intent.
-  | Readonly<{ kind: "not_product"; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>;
+  | Readonly<{ kind: "not_product"; usage?: ChooserUsage; paymentCall?: ModelCallSummary; reading?: ScreenshotReading | null } & Partial<VisualDistances>>;
 
 // Cosine distances only for logs: measure hits vs non-product images before choosing a threshold.
 export type VisualDistances = Readonly<{ topDistance: number; chosenDistance?: number; chosenPhotoPosition?: number }>;
@@ -152,10 +152,13 @@ const sumUsage = (calls: readonly ModelCallSummary[]): ChooserUsage | undefined 
 async function askPayment(input: IdentifyInput, visual: VisualSearch, otherwise: Identified, signal?: AbortSignal): Promise<Identified> {
   const recentMessages = input.recentMessages.slice(-visual.contextMessages).map(({ from, text }) => ({ from, text: text.slice(0, visual.contextChars) }));
   const located = await visual.locateProduct({ image: input.image, caption: input.caption, vocabulary: input.vocabulary.entries, recentMessages, asksPayment: true }, signal);
-  if (!located.success) return located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE" ? err({ code: located.error.code, message: located.error.message }) : otherwise;
-  const { paymentScreenshot } = located.data.notes;
-  return located.data.location.kind === "not_product" && paymentScreenshot === "yes"
-    ? ok({ kind: "not_product", search: emptyPhotoSearch("not_product"), paymentScreenshot }) : otherwise;
+  if (!located.success && located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
+  const call = located.success ? located.data.call : located.error.call;
+  // The question is paid whatever it answers, so its call goes with the result for the trace to count it.
+  const asked = call ? { paymentCall: call } : {};
+  if (located.success && located.data.location.kind === "not_product" && located.data.notes.paymentScreenshot === "yes")
+    return ok({ kind: "not_product", search: emptyPhotoSearch("not_product"), paymentScreenshot: "yes", ...asked });
+  return otherwise.success && (otherwise.data.kind === "not_product" || otherwise.data.kind === "not_found") ? ok({ ...otherwise.data, ...asked }) : otherwise;
 }
 
 /** Locate the product, cut it out, gather candidates from the image, the tags and name, and the recent photos, then let the chooser decide. */

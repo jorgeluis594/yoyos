@@ -8,6 +8,7 @@ import type { OrderTaking, TakingPurpose } from "@core/src/features/automatic-re
 import type { ListOption, TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { ReplyReadingContext, TakingContext } from "@core/src/features/orders/application/reply-capabilities";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { OrderId } from "@core/src/features/orders/domain/order";
 
 type ReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -53,7 +54,7 @@ async function lastListOf(last: SentReply | undefined, chatId: ChatId, receivedA
  * Null unless the feature and the option are on and the message reached core after both were switched on, and, with «Solo toma el pedido»,
  * unless an order is being taken in the chat. A business with the setting off pays one read.
  */
-export async function openReplyReading(message: Readonly<{ companyId: CompanyId; chatId: ChatId; receivedAt: Date; chosenOption: string | null }>, deps: OpenReplyReadingDependencies):
+export async function openReplyReading(message: Readonly<{ companyId: CompanyId; chatId: ChatId; receivedAt: Date; chosenOption: string | null; openOrderId?: OrderId | null }>, deps: OpenReplyReadingDependencies):
   Promise<Result<ReplyReadingContext | null, ReadError>> {
   const settings = await deps.findSettings(message.companyId);
   if (!settings.success) return settings;
@@ -67,7 +68,9 @@ export async function openReplyReading(message: Readonly<{ companyId: CompanyId;
   if (mode === "takes_order") {
     const takings = await deps.findUnfinishedTakings(message.chatId);
     if (!takings.success) return takings;
-    taking = takingOf(takings.data.filter((one) => !isStopped(one, settings.data)), null);
+    const live = takings.data.filter((one) => !isStopped(one, settings.data));
+    // The one of the open order first; without one for it, as a message with no order.
+    taking = takingOf(live, message.openOrderId ?? null) ?? takingOf(live, null);
     if (!taking) return ok(null);
   }
   const replies = await deps.findSentReplies(message.chatId, message.receivedAt);
@@ -79,5 +82,5 @@ export async function openReplyReading(message: Readonly<{ companyId: CompanyId;
   const chosen = await chosenOf(message.chatId, message.chosenOption, deps);
   if (!chosen.success) return chosen;
   const last = replies.data.find((reply) => reply.purpose !== null);
-  return ok({ ...context, taking: { id: taking.id, orderId: taking.orderId, asked: last?.purpose ? last.content.missing : [], chosen: chosen.data } });
+  return ok({ ...context, taking: { id: taking.id, orderId: taking.orderId, handedOverAt: taking.handedOverAt, asked: last?.purpose ? last.content.missing : [], chosen: chosen.data } });
 }

@@ -302,6 +302,8 @@ type Plan = Readonly<{
   payment?: ReplyReading["payment"];
   /** The photo is a payment capture of the order being taken. */
   capture?: PlannedCapture;
+  /** A photo looked at for a capture during a taking: who took it for a payment (null: nobody) and what reading its text took. */
+  captureLook?: Readonly<{ by: "text" | "ai" | null; ocrMs: number }>;
 }>;
 
 /** What the after-commit steps need of the reading. */
@@ -349,9 +351,9 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   const shadowEnd = new AbortController();
   const shadow = deps.shadowReader ? deps.shadowReader(message, AbortSignal.any([signal, AbortSignal.timeout(deps.limits.readingBudgetMs), shadowEnd.signal])) : null;
   try {
-    const reply = await openReply(message, deps);
     const state = await loadChatState(message.chatId, deps);
     if (!state.success) return err(toApplyError(state.error));
+    const reply = await openReply(message, state.data.target.kind === "open" ? state.data.target.order.id : null, deps);
     // A row picked in a list of Yoyos says by itself what it means: no AI reads it.
     const picked = Boolean(reply?.taking && message.chosenOption);
     const staged: Result<Staged, RunFailure> = picked ? ok({ plan: reportPlan({ kind: "no_intent" }), data: emptyData(startedAt), hasTextMiss: false })
@@ -377,6 +379,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     if (applied.lateAnswer) log.info({ event: "chat_late_answer_ignored", companyId: input.companyId, chatId: message.chatId, messageId: input.messageId, ...applied.lateAnswer }, "chat_late_answer_ignored");
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
     if (turn) reportMissingFacts(message, turn.said, staged.data.data.records);
+    if (plan.captureLook) reportCaptureRead(message, plan, applied);
     const sameModelProducts = plan.photoSearch?.products.filter(({ role }) => role === "same_model").length ?? 0;
     for (const { checked } of decided?.decided ?? []) {
       if (checked.photoChoice) log.info({ event: "reader_photo_product_chosen", companyId: input.companyId, messageId: input.messageId, ...checked.photoChoice, sameModelProducts }, "reader_photo_product_chosen");
@@ -389,6 +392,13 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   } finally {
     shadowEnd.abort();
   }
+}
+
+/** What a photo of a taking turned out to be; of a capture only whether its amount and its operation number were read. */
+function reportCaptureRead(message: ChatSourceMessage, plan: Plan, applied: AppliedChatMessage) {
+  log.info({ event: "payment_capture_read", companyId: message.companyId, messageId: message.id, by: plan.captureLook!.by,
+    result: applied.outcomes.find(({ kind }) => captureOutcomes.has(kind))?.kind ?? "not_payment",
+    hasAmount: Boolean(plan.capture?.amount), hasOperationNumber: Boolean(plan.capture?.operationNumber), ocrMs: plan.captureLook!.ocrMs }, "payment_capture_read");
 }
 
 /** What the seller wrote: nothing to the order, but it may hand the chat to Yoyos or take it back. */
@@ -407,9 +417,9 @@ const captureOutcomes: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["payme
 const waitsForReply = ({ replyTurn, outcomes }: AppliedChatMessage) => replyTurn && !outcomes.some(({ kind }) => captureOutcomes.has(kind));
 
 /** A failed read of the reply context reads the message as with the setting off: it never stops or delays an order. */
-async function openReply(message: ChatSourceMessage, deps: ApplyChatMessageDependencies): Promise<ReplyReadingContext | null> {
+async function openReply(message: ChatSourceMessage, openOrderId: OrderId | null, deps: ApplyChatMessageDependencies): Promise<ReplyReadingContext | null> {
   if (!deps.replies) return null;
-  const opened = await deps.replies.openReplyReading({ chatId: message.chatId, receivedAt: message.receivedAt, chosenOption: message.chosenOption });
+  const opened = await deps.replies.openReplyReading({ chatId: message.chatId, receivedAt: message.receivedAt, chosenOption: message.chosenOption, openOrderId });
   if (opened.success) return opened.data;
   log.warn({ event: "reply_reading_unavailable", companyId: message.companyId, messageId: message.id, errorCode: opened.error.code }, "reply_reading_unavailable");
   return null;
@@ -604,7 +614,7 @@ function productsOf(identified: ImageIdentification): readonly IdentifiedProduct
 
 /** The tokens and dollars of the cascade's model calls; cost stays null when no call reported one. */
 function photoCost(identified: ImageIdentification): Pick<TracePhoto, "usage" | "costUsd"> {
-  const calls = "reading" in identified && identified.reading ? identified.reading.calls : [];
+  const calls = [...("reading" in identified && identified.reading ? identified.reading.calls : []), ...("paymentCall" in identified && identified.paymentCall ? [identified.paymentCall] : [])];
   if (calls.length === 0) return { usage: null, costUsd: null };
   const usage = calls.reduce((sum, { usage: call }) => ({ ...sum, inputTokens: sum.inputTokens + (call?.inputTokens ?? 0), outputTokens: sum.outputTokens + (call?.outputTokens ?? 0) }),
     { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 });
@@ -659,14 +669,17 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   if (!image.success) return image;
   // A capture can come until the order is fully paid.
   const taking = reply?.taking && !isFullyPaid(state.target) ? reply.taking : null;
+  const ocrStarted = performance.now();
   const captureRead = taking ? await deps.readCapture(image.data.bytes, signal) : null;
+  const ocrMs = Math.round(performance.now() - ocrStarted);
   if (captureRead) {
     // The text says it is a payment: no AI reads the photo, and its caption only goes through the intent stage.
-    const plan: Plan = { ...reportPlan({ kind: "no_intent" }, "photo"), capture: captureOf(image.data.bytes, captureRead) };
+    const plan: Plan = { ...reportPlan({ kind: "no_intent" }, "photo"), capture: captureOf(image.data.bytes, captureRead), captureLook: { by: "text", ocrMs } };
     const silent: Staged = { plan, data: emptyData(startedAt), hasTextMiss: false };
     if (!readable) return ok(silent);
     const started = await runReading(runDependenciesOf(deps), context.data, [], signal, { vocabulary, intentOnly: true });
-    if (!started.success) return readingFailure({ message, state, deps, signal, startedAt, context: context.data, kind: "photo_not_product", shown: [], photo: null }, started.error);
+    // The capture does not depend on its caption: a caption that cannot be read is left unread, so the payment is never lost to it.
+    if (!started.success) return ok({ ...silent, data: { ...silent.data, context: context.data, records: started.error.records } });
     const { intent } = started.data.primary;
     return ok({ ...silent, data: { ...silent.data, intent, context: context.data, started: started.data, records: started.data.records } });
   }
@@ -711,7 +724,7 @@ async function applyPhoto(message: ChatSourceMessage, imageId: ImageId, state: C
   if (!result.success) return result;
   const { paymentScreenshot } = identified.data;
   const capture = taking && paymentScreenshot === "yes" ? captureOf(image.data.bytes, { amount: null, operationNumber: null, paidAt: null }) : null;
-  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search, ...(paymentScreenshot ? { payment: paymentScreenshot } : {}), ...(capture ? { capture } : {}) }, ...(photoCase ? { photoCase } : {}) });
+  return ok({ ...result.data, plan: { ...result.data.plan, photoSearch: identified.data.search, ...(paymentScreenshot ? { payment: paymentScreenshot } : {}), ...(capture ? { capture } : {}), ...(taking ? { captureLook: { by: capture ? "ai" as const : null, ocrMs } } : {}) }, ...(photoCase ? { photoCase } : {}) });
 }
 
 const captureOf = (bytes: Uint8Array, reading: CaptureReading): PlannedCapture =>
