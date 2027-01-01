@@ -26,9 +26,19 @@ test("an OCR process that dies or hangs answers an error, leaves the caller aliv
 });
 
 test("a photo that waits for its turn past its time gives up without ending the one being read", async () => {
-  const [hung, waiting] = await Promise.all([reader.read(await photo(30)), reader.read(await photo(10))]);
-  expect(hung).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
-  expect(waiting).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
+  const [hanging, quick] = await Promise.all([photo(30), photo(10)]);
+  const { signal } = new AbortController();
+  // The reader listens to the signal once the photo has its turn.
+  const holding = new Promise<void>((resolve) => vi.spyOn(signal, "addEventListener").mockImplementationOnce(() => resolve()));
+  const requestedAt = Date.now();
+  const hung = reader.read(hanging, signal);
+  await holding;
+  // Asked as if 2 s before the hung one, so its time ends first, however slow the machine is.
+  const clock = vi.spyOn(Date, "now").mockReturnValueOnce(requestedAt - 2_000);
+  const waiting = reader.read(quick);
+  clock.mockRestore();
+  expect(await waiting).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
+  expect(await hung).toMatchObject({ error: { code: "IMAGE_TEXT_TIMEOUT" } });
   expect((await reader.read(await photo(10))).success).toBe(true);
 });
 
