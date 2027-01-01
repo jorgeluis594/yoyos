@@ -33,18 +33,29 @@ async function member(role: "admin" | "warehouse_keeper" = "admin") {
     await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(number), sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
     return id;
   });
-  const notice = (content: Readonly<{ kind: string; data: object }>, orderId: string) => withTenantIsolation(companyId, async () => {
-    const recorded = await recordTeamNotice({ ...content, orderId, messageId: null, dedupeKey: randomUUID() } as TeamNotice);
+  const buyerMessage = () => withTenantIsolation(companyId, async () => {
+    const contactId = randomUUID();
+    const chatId = randomUUID();
+    const id = randomUUID();
+    await prisma.contact.create({ data: { id: contactId, externalStorePhone: "+51900000000", externalUserId: randomUUID(), phone: "+51987654321" } });
+    await prisma.chat.create({ data: { id: chatId, contactId } });
+    await prisma.chatMessage.create({ data: { id, chatId, externalId: randomUUID(), whatsappMessageId: randomUUID(), direction: "incoming", source: "contact", type: "text", text: "Hola", receivedAt: new Date() } });
+    return id;
+  });
+  const notice = (content: Readonly<{ kind: string; data: object }>, orderId: string | null, messageId: string | null = null) => withTenantIsolation(companyId, async () => {
+    const recorded = await recordTeamNotice({ ...content, orderId, messageId, dedupeKey: randomUUID() } as TeamNotice);
     if (!recorded.success || !recorded.data) throw new Error("notice not recorded");
     return recorded.data;
   });
-  return { companyId, userId, cookie, notice, orderWithNumber };
+  return { companyId, userId, cookie, notice, orderWithNumber, buyerMessage };
 }
 
 afterAll(async () => {
   for (const { companyId, userId } of fixtures.reverse()) {
     await withTenantIsolation(companyId, async () => {
+      await prisma.teamNotice.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.chatMessage.deleteMany(); await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
       await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     });
     await systemPrisma.user.delete({ where: { id: userId } });
@@ -73,12 +84,17 @@ test("a team notice of another business answers 404", async () => {
   expect(await response.json()).toMatchObject({ code: "NOTICE_NOT_FOUND" });
 });
 
-test("refuses a kind without target, an id that is not one, a warehouse keeper and a request without session", async () => {
+test("without an order it opens the customer's message, and without either the settings", async () => {
   const mine = await member();
-  const orderId = await mine.orderWithNumber(1044);
-  const unsupported = await target(await mine.notice({ kind: "total_changed", data: {} }, orderId), mine.cookie);
-  expect(unsupported.status).toBe(404);
-  expect(await unsupported.json()).toMatchObject({ code: "NOTICE_NOT_SUPPORTED" });
+  const messageId = await mine.buyerMessage();
+  const unclear = await target(await mine.notice({ kind: "handover_unclear", data: {} }, null, messageId), mine.cookie);
+  expect(await unclear.json()).toEqual({ version: 1, target: { kind: "customer_message", messageId } });
+  const counted = await target(await mine.notice({ kind: "free_messages_ending", data: {} }, null), mine.cookie);
+  expect(await counted.json()).toEqual({ version: 1, target: { kind: "automatic_replies" } });
+});
+
+test("refuses an id that is not one, a warehouse keeper and a request without session", async () => {
+  const mine = await member();
   expect((await target("nope", mine.cookie)).status).toBe(400);
   const keeper = await member("warehouse_keeper");
   expect((await target(randomUUID(), keeper.cookie)).status).toBe(403);

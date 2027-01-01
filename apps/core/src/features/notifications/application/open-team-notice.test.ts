@@ -2,14 +2,15 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { openTeamNotice } from "@core/src/features/notifications/application/open-team-notice";
 
-const open = (notice: Readonly<{ kind: string; orderId: string | null }> | null) =>
-  openTeamNotice("notice", { findNotice: async () => ok(notice && { content: { kind: notice.kind }, orderId: notice.orderId }) });
+const open = (notice: Readonly<{ orderId: string | null; messageId: string | null }> | null) =>
+  openTeamNotice("notice", { findNotice: async () => ok(notice) });
 
-test.each(["document_not_issued", "document_rejected", "document_to_send"])("a %s notice opens its order", async (kind) => {
-  expect(await open({ kind, orderId: "order" })).toEqual(ok({ kind: "order", orderId: "order" }));
+test("a notice opens its order, else the customer's message, else the settings", async () => {
+  expect(await open({ orderId: "order", messageId: "message" })).toEqual(ok({ kind: "order", orderId: "order" }));
+  expect(await open({ orderId: null, messageId: "message" })).toEqual(ok({ kind: "customer_message", messageId: "message" }));
+  expect(await open({ orderId: null, messageId: null })).toEqual(ok({ kind: "automatic_replies" }));
 });
 
-test("a notice that does not exist is not found, and a kind without target is not supported", async () => {
+test("a notice that does not exist is not found", async () => {
   expect(await open(null)).toMatchObject({ success: false, error: { code: "NOTICE_NOT_FOUND" } });
-  expect(await open({ kind: "total_changed", orderId: "order" })).toMatchObject({ success: false, error: { code: "NOTICE_NOT_SUPPORTED" } });
 });

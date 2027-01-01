@@ -16,7 +16,6 @@ teamNoticeRoutes.get("/:noticeId/target", requireApiPermission("chats.attend"), 
   const found = await teamNotices.open(noticeId.data);
   if (!found.success) {
     if (found.error.code === "NOTICE_NOT_FOUND") return apiError(response, 404, "NOTICE_NOT_FOUND", "Notice not found");
-    if (found.error.code === "NOTICE_NOT_SUPPORTED") return apiError(response, 404, "NOTICE_NOT_SUPPORTED", "Notice not supported");
     return apiError(response, 503, "SERVICE_UNAVAILABLE", "Team notices unavailable");
   }
   const body = teamNoticeTargetResponseSchema.safeParse({ version: 1, target: found.data });

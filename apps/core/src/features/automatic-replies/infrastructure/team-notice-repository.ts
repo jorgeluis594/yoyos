@@ -7,6 +7,7 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import { handoverRefusals, noticeDocumentKinds, notIssuedReasons, takingData } from "@core/src/features/orders/reply-facts-composition";
 import type { SaleDocumentId, TeamNotice, TeamNoticeContent, TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
@@ -60,7 +61,7 @@ export async function recordTeamNotice(notice: TeamNotice): Promise<Result<TeamN
 }
 
 /** A recorded notice as it is sent and opened. */
-export type StoredTeamNotice = Readonly<{ id: TeamNoticeId; content: TeamNoticeContent; orderId: OrderId | null }>;
+export type StoredTeamNotice = Readonly<{ id: TeamNoticeId; content: TeamNoticeContent; orderId: OrderId | null; messageId: ChatMessageId | null }>;
 
 async function guarded<T>(event: string, work: (companyId: string) => Promise<Result<T, Failure>>): Promise<Result<T, Failure>> {
   const companyId = getCompanyId();
@@ -73,15 +74,16 @@ async function guarded<T>(event: string, work: (companyId: string) => Promise<Re
   }
 }
 
-const noticeColumns = { id: true, kind: true, data: true, orderId: true } as const;
+const noticeColumns = { id: true, kind: true, data: true, orderId: true, messageId: true } as const;
 
-function storedNotice(companyId: string, row: Readonly<{ id: string; kind: string; data: unknown; orderId: string | null }>): Result<StoredTeamNotice, Failure> {
+function storedNotice(companyId: string, row: Readonly<{ id: string; kind: string; data: unknown; orderId: string | null; messageId: string | null }>): Result<StoredTeamNotice, Failure> {
   const content = teamNoticeSchema.safeParse({ kind: row.kind, data: row.data });
   if (!content.success) {
     log.error({ event: "invalid_stored_team_notice", companyId, noticeId: row.id, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_team_notice");
     return err({ code: "INVALID_STORED_DATA", message: "Invalid stored team notice" });
   }
-  return ok({ id: row.id as TeamNoticeId, content: content.data, orderId: row.orderId as OrderId | null });
+  return ok({ id: row.id as TeamNoticeId, content: content.data, orderId: row.orderId as OrderId | null,
+    messageId: row.messageId as ChatMessageId | null });
 }
 
 /** Null when the company has no such notice. Needs the company context, as the ones below. */
