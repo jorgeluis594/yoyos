@@ -6,6 +6,8 @@ type Failure = Readonly<{ code: string; message: string }>;
 export type OpenTeamNoticeDependencies = Readonly<{
   /** Null when the company has no such notice. */
   findNotice: (noticeId: string) => Promise<Result<Readonly<{ orderId: string | null; messageId: string | null }> | null, Failure>>;
+  /** The buyer's message to show for a stored one, which may be the seller's; null without one. */
+  findBuyerMessage: (messageId: string) => Promise<Result<string | null, Failure>>;
 }>;
 
 export type TeamNoticeTarget =
@@ -20,5 +22,8 @@ export async function openTeamNotice(noticeId: string, deps: OpenTeamNoticeDepen
   if (!found.data) return err({ code: "NOTICE_NOT_FOUND", message: "Notice not found" });
   const { orderId, messageId } = found.data;
   if (orderId) return ok({ kind: "order", orderId });
-  return ok(messageId ? { kind: "customer_message", messageId } : { kind: "automatic_replies" });
+  if (!messageId) return ok({ kind: "automatic_replies" });
+  const buyers = await deps.findBuyerMessage(messageId);
+  if (!buyers.success) return buyers;
+  return ok(buyers.data ? { kind: "customer_message", messageId: buyers.data } : { kind: "automatic_replies" });
 }

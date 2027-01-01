@@ -129,6 +129,27 @@ export const chatRepository = {
     }
   },
   /**
+   * Among the messages the provider brought: the message itself when the buyer wrote it, else the buyer's last one of that chat at or before it,
+   * by the index `(companyId, chatId, sentAt, id)`. Null without one.
+   */
+  async findBuyerMessageAtOrBefore(messageId: string): Promise<Result<string | null, ChatError>> {
+    const companyId = getCompanyId();
+    try {
+      const message = await prisma.chatMessage.findFirst({ where: { companyId, id: messageId, uploadedByUserId: null },
+        select: { chatId: true, direction: true, sentAt: true, receivedAt: true } });
+      if (!message) return ok(null);
+      if (message.direction === "incoming") return ok(messageId);
+      const earlier = await prisma.chatMessage.findFirst({
+        where: { companyId, chatId: message.chatId, direction: "incoming", uploadedByUserId: null, sentAt: { lte: message.sentAt ?? message.receivedAt } },
+        orderBy: [{ sentAt: "desc" }, { id: "desc" }], select: { id: true } });
+      return ok(earlier?.id ?? null);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_read_chat_messages", companyId, messageId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_messages");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
+    }
+  },
+  /**
    * The latest message of one direction, by the time it counts from: `sentAt`, never later than `receivedAt`, or `receivedAt` without one
    * (`LEAST` skips a null). Ordered by that time, so a phone whose clock is ahead does not hide a later message. History never counts.
    */

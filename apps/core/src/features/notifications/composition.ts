@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { Result } from "@shared/result";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import { findBuyerMessageAtOrBefore } from "@core/src/features/chats/composition";
 import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-notice";
 import type { NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
@@ -33,7 +34,7 @@ export const pushDevices = {
 
 /** Needs the company context. */
 export const teamNotices = {
-  open: (noticeId: string) => openTeamNotice(noticeId, { findNotice: (id) => findTeamNotice(id as TeamNoticeId) }),
+  open: (noticeId: string) => openTeamNotice(noticeId, { findNotice: (id) => findTeamNotice(id as TeamNoticeId), findBuyerMessage: findBuyerMessageAtOrBefore }),
 };
 
 export function createPushSender(env: NotificationsEnv): SendChatMessageNoticeDependencies["sendPush"] {

@@ -39,7 +39,20 @@ async function member(role: "admin" | "warehouse_keeper" = "admin") {
     const id = randomUUID();
     await prisma.contact.create({ data: { id: contactId, externalStorePhone: "+51900000000", externalUserId: randomUUID(), phone: "+51987654321" } });
     await prisma.chat.create({ data: { id: chatId, contactId } });
-    await prisma.chatMessage.create({ data: { id, chatId, externalId: randomUUID(), whatsappMessageId: randomUUID(), direction: "incoming", source: "contact", type: "text", text: "Hola", receivedAt: new Date() } });
+    await prisma.chatMessage.create({ data: { id, chatId, externalId: randomUUID(), whatsappMessageId: randomUUID(), direction: "incoming", source: "contact", type: "text", text: "Hola", sentAt: new Date(), receivedAt: new Date() } });
+    return id;
+  });
+  const sellerMessage = (afterMessageId: string | null) => withTenantIsolation(companyId, async () => {
+    let chatId = afterMessageId ? (await prisma.chatMessage.findFirstOrThrow({ where: { id: afterMessageId } })).chatId : null;
+    if (!chatId) {
+      const contactId = randomUUID();
+      chatId = randomUUID();
+      await prisma.contact.create({ data: { id: contactId, externalStorePhone: "+51900000000", externalUserId: randomUUID(), phone: "+51987654322" } });
+      await prisma.chat.create({ data: { id: chatId, contactId } });
+    }
+    const id = randomUUID();
+    await prisma.chatMessage.create({ data: { id, chatId, externalId: randomUUID(), whatsappMessageId: randomUUID(), direction: "outgoing", source: "seller",
+      type: "text", text: "Te lo separo", sentAt: new Date(), receivedAt: new Date() } });
     return id;
   });
   const notice = (content: Readonly<{ kind: string; data: object }>, orderId: string | null, messageId: string | null = null) => withTenantIsolation(companyId, async () => {
@@ -47,7 +60,7 @@ async function member(role: "admin" | "warehouse_keeper" = "admin") {
     if (!recorded.success || !recorded.data) throw new Error("notice not recorded");
     return recorded.data;
   });
-  return { companyId, userId, cookie, notice, orderWithNumber, buyerMessage };
+  return { companyId, userId, cookie, notice, orderWithNumber, buyerMessage, sellerMessage };
 }
 
 afterAll(async () => {
@@ -91,6 +104,16 @@ test("without an order it opens the customer's message, and without either the s
   expect(await unclear.json()).toEqual({ version: 1, target: { kind: "customer_message", messageId } });
   const counted = await target(await mine.notice({ kind: "free_messages_ending", data: {} }, null), mine.cookie);
   expect(await counted.json()).toEqual({ version: 1, target: { kind: "automatic_replies" } });
+});
+
+test("a notice on the seller's message opens the buyer's earlier one, and the settings without one", async () => {
+  const mine = await member();
+  const buyers = await mine.buyerMessage();
+  const refused = { kind: "handover_unclear", data: {} };
+  const after = await target(await mine.notice(refused, null, await mine.sellerMessage(buyers)), mine.cookie);
+  expect(await after.json()).toEqual({ version: 1, target: { kind: "customer_message", messageId: buyers } });
+  const alone = await target(await mine.notice(refused, null, await mine.sellerMessage(null)), mine.cookie);
+  expect(await alone.json()).toEqual({ version: 1, target: { kind: "automatic_replies" } });
 });
 
 test("refuses an id that is not one, a warehouse keeper and a request without session", async () => {
