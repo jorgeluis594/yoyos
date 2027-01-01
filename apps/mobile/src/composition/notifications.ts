@@ -34,6 +34,7 @@ export const notices = createNoticesController({
 /** Notices the seller tapped and no session has opened yet. */
 export const noticeInbox = createNoticeInbox();
 export const resolveNoticeOrder = createSellerNoticeApi(request).resolveOrder;
+export const resolveTeamNoticeOrder = createSellerNoticeApi(request).resolveTeamOrder;
 
 export const loadCatalogReadiness = createCatalogReadinessApi(request);
 
