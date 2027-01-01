@@ -13,6 +13,7 @@ import type { AutomaticIssue } from "@core/src/features/invoicing/application/ch
 export type AutomaticIssueAnswer =
   | Readonly<{ saved: AutomaticIssue }>
   | Readonly<{ error: "save_failed"; current: AutomaticIssue | null }>
+  | Readonly<{ error: "unavailable"; current: AutomaticIssue }>
   | Readonly<{ error: "in_doubt" }>;
 
 /** The pause before the next try to read what an unanswered save left (initial value, adjustable). */
@@ -50,7 +51,8 @@ function useAutomaticIssue(loaded: AutomaticIssue, onSaved: (on: boolean) => voi
     else {
       if (answer.current) setSettings(answer.current);
       setSent(null);
-      setFailed(true);
+      // A refusal because the business cannot issue is said by the switch's own reason.
+      if (answer.error === "save_failed") setFailed(true);
     }
   }
   const read = reread.data;
@@ -99,7 +101,7 @@ export function AutomaticIssueCard({ loaded }: Readonly<{ loaded: AutomaticIssue
             {!on && availability !== "available" && <p id="automatic-issue-unavailable" className="text-sm font-medium">{t(`invoicingSettings.automaticIssue.${unavailableTexts[availability]}`)}</p>}
           </div>
           <Switch id="automatic-issue" aria-describedby={!on && availability !== "available" ? "automatic-issue-description automatic-issue-unavailable" : "automatic-issue-description"}
-            disabled={locked} checked={sent ?? on} onCheckedChange={change} />
+            disabled={locked} checked={sent ?? on} onCheckedChange={(next) => { setToast(null); change(next); }} />
         </div>
         {verifying && <FieldDescription role="status">{t("invoicingSettings.automaticIssue.inDoubt")}</FieldDescription>}
         {failed && <Alert variant="destructive"><AlertDescription>{t("invoicingSettings.automaticIssue.saveFailed")}</AlertDescription></Alert>}

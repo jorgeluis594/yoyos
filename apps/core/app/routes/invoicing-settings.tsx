@@ -64,6 +64,8 @@ async function switchAutomaticIssue(seller: ReturnType<typeof sellerOf>, on: boo
   const changed = await automaticIssue.change(seller, { on });
   if (!changed.success && changed.error.code === "INVOICING_UNAVAILABLE") throw new Response("Not found", { status: 404 });
   const current = await automaticIssue.read(seller);
+  // The switch says why, and the page reads the profile again: what it showed is no longer true.
+  if (!changed.success && changed.error.code === "AUTOMATIC_ISSUE_UNAVAILABLE") return { error: "unavailable", current: current.success ? current.data : { on: false, availability: changed.error.reason } };
   if (!changed.success) return { error: "save_failed", current: current.success ? current.data : null };
   // Saved and not read back: the page's next read tells the rest.
   return { saved: current.success ? current.data : { on, availability: "available" } };
@@ -102,10 +104,10 @@ export async function clientLoader({ serverLoader }: ClientLoaderFunctionArgs): 
 }
 
 // A failed or doubtful save leaves the form as typed; the form asks for the reload itself when it needs it. A save whose data was stored but whose setup at the provider
-// did not finish is read again: the page then shows the stored profile, not yet active.
+// did not finish is read again: the page then shows the stored profile, not yet active. So is a switch refused because the business cannot issue.
 export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { actionResult?: unknown; defaultShouldRevalidate: boolean }) {
   if (!actionResult || typeof actionResult !== "object" || !("error" in actionResult)) return defaultShouldRevalidate;
-  return actionResult.error === "company_exists" || actionResult.error === "setup_incomplete" ? defaultShouldRevalidate : false;
+  return actionResult.error === "company_exists" || actionResult.error === "setup_incomplete" || actionResult.error === "unavailable" ? defaultShouldRevalidate : false;
 }
 
 function LoadError() {

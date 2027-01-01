@@ -121,7 +121,13 @@ export function InvoicingSettingsForm({ profile: loaded, onUnsavedChange }: Read
     else if (answer.error === "in_doubt") reread.load(pathname);
   }, [answer, getValues, reset, reread, pathname, setError]);
   // A save without answer that turns out saved leaves the form as the stored profile.
-  useEffect(() => { if (savedFound && rereadProfile) reset(valuesOf(rereadProfile)); }, [savedFound, rereadProfile, reset]);
+  // Once per doubtful answer: another card's save reads the profile again, and must not erase what is typed by then.
+  const resetFor = useRef<unknown>(undefined);
+  useEffect(() => {
+    if (!savedFound || !rereadProfile || resetFor.current === answer) return;
+    resetFor.current = answer;
+    reset(valuesOf(rereadProfile));
+  }, [savedFound, rereadProfile, answer, reset]);
 
   // The error texts are chosen by field and rule, so their keys are built at run time.
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string;

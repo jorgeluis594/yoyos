@@ -189,3 +189,53 @@ test("a switch that cannot be used says why, and one already on can be switched 
     container.remove();
   }
 });
+
+test("saving the switch after a doubtful profile save keeps what is being typed", async () => {
+  const saved = { ...stored, issuer: { ...stored.issuer, legalName: "Kira Perú SAC" } };
+  const on: AutomaticIssue = { on: true, availability: "available" };
+  let reads = 0;
+  const router = createMemoryRouter([{ path: "/", children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
+    loader: async () => ({ profile: structuredClone(reads++ === 0 ? stored : saved), salesNoteSeries, country: "PE", automaticIssue }),
+    action: async ({ request }) => (await request.json() as { intent?: string }).intent === "automatic_issue" ? { saved: on } : { error: "in_doubt" } }] }], { initialEntries: ["/settings/invoicing"] });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await expect.poll(() => button("Guardar")).toBeTruthy();
+  await type("issuer.legalName", "Kira Perú SAC");
+  await act(async () => { button("Guardar")?.click(); });
+  await expect.poll(() => container.textContent).toContain("Datos guardados.");
+  await type("issuer.address", "Jr. Nuevo 456");
+  const readsBefore = reads;
+  await touch();
+  await expect.poll(() => document.body.textContent).toContain("Emisión automática activada.");
+  await expect.poll(() => reads).toBeGreaterThan(readsBefore + 1);
+  expect((container.querySelector("[id='issuer.address']") as HTMLInputElement).value).toBe("Jr. Nuevo 456");
+});
+
+test("a refusal because the business cannot issue shows its reason alone, and the page stops saying it is ready", async () => {
+  const notActive: AutomaticIssue = { on: false, availability: "not_active" };
+  let reads = 0;
+  const router = createMemoryRouter([{ path: "/", children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
+    loader: async () => reads++ === 0 ? { profile: structuredClone(stored), salesNoteSeries, country: "PE", automaticIssue }
+      : { profile: { ...structuredClone(stored), connected: false }, salesNoteSeries, country: "PE", automaticIssue: notActive },
+    action: async () => ({ error: "unavailable", current: notActive }) }] }], { initialEntries: ["/settings/invoicing"] });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await expect.poll(() => container.textContent).toContain("Listo para emitir boletas y facturas.");
+  await touch();
+  await expect.poll(() => container.textContent).toContain("Se podrá activar cuando tu facturación electrónica esté activa.");
+  expect(container.textContent).not.toContain("Listo para emitir boletas y facturas.");
+  expect(container.textContent).not.toContain("No se pudo guardar.");
+});
+
+test("the notice of the previous change goes away when the next one fails", async () => {
+  const on: AutomaticIssue = { on: true, availability: "available" };
+  let changes = 0;
+  await mountSwitch(async () => changes++ === 0 ? { saved: on } : { error: "save_failed", current: on }, () => on);
+  await touch();
+  await expect.poll(() => document.body.textContent).toContain("Emisión automática activada.");
+  await touch();
+  await expect.poll(() => container.textContent).toContain("No se pudo guardar.");
+  expect(document.body.textContent).not.toContain("Emisión automática activada.");
+});
