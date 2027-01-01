@@ -42,13 +42,13 @@ test("the closing screen on mobile loads, saves, fails and verifies", async () =
   await screen.findByTestId("order-closing-options", {}, find);
   const selector = () => screen.getByTestId("order-closing-options").props.accessibilityLabel;
   expect(selector()).toBe("¿Cuándo se cierra un pedido?: Al confirmar o pagar");
-  expect(screen.getByText("Se cierra apenas el cliente confirma su pedido o paga.")).toBeTruthy();
+  expect(screen.getByText("Cada compra va por separado. Si tu cliente quiere algo más después de confirmar o pagar, se crea otro pedido.")).toBeTruthy();
   const save = () => act(async () => { fireEvent.press(screen.getByText("Guardar")); });
   await save();
   expect(change).not.toHaveBeenCalled();
 
   fireEvent.press(screen.getByRole("menuitem", { name: "Al despachar" }));
-  expect(screen.getByText(/^Registra el pago y marca/)).toBeTruthy();
+  expect(screen.getByText(/márcalo como enviado/)).toBeTruthy();
   expect(mockPreventRemove).toHaveBeenLastCalledWith(true);
   await save();
   expect(screen.getByText("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.")).toBeTruthy();
