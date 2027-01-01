@@ -26,8 +26,9 @@ import { saleDocumentRepository } from "@core/src/features/invoicing/infrastruct
 import { saveTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
 import { readSignedXml } from "@core/src/features/invoicing/infrastructure/countries/peru/signed-xml-reader";
 import { openToken } from "@core/src/shared/infrastructure/token-seal";
+import { createNoteVerdict, type PublishTeamNoticeDue, type VerdictOrders } from "@core/src/features/invoicing/verdict-composition";
 
-// The worker side of the delivery to the provider. It imports neither the event bus nor the orders wiring (the caller injects the order locks), so the event handlers
+// The worker side of the delivery to the provider. It imports neither the event bus nor the orders wiring (the caller injects the orders capabilities and the publisher), so the event handlers
 // can register the send without a dependency cycle; `sale-document-composition.ts` reuses the provider, the cadence and the XML wiring from here.
 
 export const { limits } = invoicingEnv;
@@ -79,14 +80,16 @@ const sendTransaction: SendTaxSubmissionDeps["transaction"] = async (companyId, 
   }
 };
 
-export const createSendTaxSubmissionDeps = (orders: OrderLocks): SendTaxSubmissionDeps | null => provider && storeXmlDeps && {
+export type SendOrders = OrderLocks & VerdictOrders;
+
+export const createSendTaxSubmissionDeps = (orders: SendOrders, publish: PublishTeamNoticeDue): SendTaxSubmissionDeps | null => provider && storeXmlDeps && {
   findTaxSubmission: saleDocumentRepository.findTaxSubmission, markSending, sendTaxSubmission: provider.send, transaction: sendTransaction,
   lockOrderTaxSubmissionLock: async (orderId, options) => {
     // Without `skipLocked` the repository never answers "skipped": it waits for the row up to the transaction's lock timeout.
     const locked = await orders.lockOrderTaxSubmissionLock(orderId, options);
     return locked.success && locked.data === "skipped" ? ok(null) : locked as Result<TaxSubmissionLock | null, PersistenceUnavailable | InvalidStoredData>;
   },
-  setTaxSubmissionLock: orders.setTaxSubmissionLock, saveCheckResult, deferCheck, releaseClaim,
+  setTaxSubmissionLock: orders.setTaxSubmissionLock, saveCheckResult, deferCheck, releaseClaim, noteVerdict: createNoteVerdict(orders, publish),
   storeTaxSubmissionXml: (submission, trigger, signal) => storeTaxSubmissionXml(submission, trigger, signal, storeXmlDeps),
   signalAfter: (ms) => AbortSignal.timeout(ms), cadence: taxSubmissionCadence, log, clock,
   limits: { sendTimeoutMs: limits.sendTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, lockedDeferMs: 60_000, overdueAfterMs: seconds(limits.overdueAfterSeconds) },
@@ -106,8 +109,8 @@ async function giveUp(companyId: string, saleDocumentId: string): Promise<void> 
  * Handler of `tax_submission_queued`: claims the row and sends it. A send that certainly did not reach the provider fails the attempt (`retryable`) and pg-boss retries it
  * up to `retries` times; after the last one it gives up. Any other outcome completes the job: the lookups of the check job own it from there.
  */
-export const createSendTaxSubmissionHandler = (orders: OrderLocks): EventHandler<AppEvents, "tax_submission_queued"> => {
-  const sendDeps = createSendTaxSubmissionDeps(orders);
+export const createSendTaxSubmissionHandler = (orders: SendOrders, publish: PublishTeamNoticeDue): EventHandler<AppEvents, "tax_submission_queued"> => {
+  const sendDeps = createSendTaxSubmissionDeps(orders, publish);
   return async (payload, _metadata, context) => {
     if (!sendDeps) return ok(undefined);
     const { companyId, saleDocumentId } = payload;

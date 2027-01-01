@@ -33,6 +33,8 @@ import { issueTransactionOf } from "@core/src/features/invoicing/issue-transacti
 import { salesNoteRepository } from "@core/src/features/invoicing/infrastructure/sales-note-repository";
 import { saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
 import { findDocumentSeries, takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
+import { createNoteVerdict, type PublishTeamNoticeDue } from "@core/src/features/invoicing/verdict-composition";
+import { changeAutomaticIssue, readAutomaticIssue, type ReadAutomaticIssueDeps } from "@core/src/features/invoicing/application/change-automatic-issue";
 import { findTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
@@ -44,6 +46,8 @@ const orderCapabilities = {
   findOrderForSaleDocument: (orderId: OrderId) => orders.findOrderForSaleDocument(orderId),
   setTaxSubmissionLock: orders.setTaxSubmissionLock,
 };
+
+const publishTeamNoticeDue: PublishTeamNoticeDue = (name, payload) => applicationEventBus().publishEvent(name, payload);
 
 const issueDeps: IssueSaleDocumentDeps | null = provider && {
   countryOf: invoicingCountryOf, transaction: issueTransaction, ...orderCapabilities, findFiscalProfile: findCompanyFiscalProfile,
@@ -75,7 +79,7 @@ const xmlDeps: StoreTaxSubmissionXmlDeps | null = storeXmlDeps;
 const checkDeps: CheckTaxSubmissionDeps | null = provider && xmlDeps && {
   countryOf: invoicingCountryOf, transaction: checkTransaction, claimTaxSubmission, findTaxSubmission: saleDocumentRepository.findTaxSubmission,
   lockOrderTaxSubmissionLock: orders.lockOrderTaxSubmissionLock, setTaxSubmissionLock: orders.setTaxSubmissionLock,
-  saveCheckResult, deferCheck, releaseClaim, lookupTaxSubmission: provider.lookup, storeTaxSubmissionXml: (submission, trigger, signal) => storeTaxSubmissionXml(submission, trigger, signal, xmlDeps),
+  saveCheckResult, deferCheck, releaseClaim, noteVerdict: createNoteVerdict(orders, publishTeamNoticeDue), lookupTaxSubmission: provider.lookup, storeTaxSubmissionXml: (submission, trigger, signal) => storeTaxSubmissionXml(submission, trigger, signal, xmlDeps),
   signalAfter: (ms) => AbortSignal.timeout(ms), cadence: taxSubmissionCadence, log, clock,
   limits: { claimLeaseMs: seconds(limits.claimLeaseSeconds), lookupTimeoutMs: limits.lookupTimeoutMs, xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs,
     notFoundGraceMs: seconds(limits.notFoundGraceSeconds), lockedDeferMs: 60_000, overdueAfterMs: seconds(limits.overdueAfterSeconds) },
@@ -83,7 +87,7 @@ const checkDeps: CheckTaxSubmissionDeps | null = provider && xmlDeps && {
 
 let passes = 0;
 /** The scheduled run's wiring. `passSequence` is worker-local: it rotates which company goes first, as the stock recovery does. */
-const sendDeps = createSendTaxSubmissionDeps(orders);
+const sendDeps = createSendTaxSubmissionDeps(orders, publishTeamNoticeDue);
 const runDeps: RunDueTaxSubmissionChecksDependencies | null = checkDeps && sendDeps && {
   listCompaniesWithDueChecks,
   claimNextDueTaxSubmission: (companyId, now, leaseUntil) => withTenantIsolation(companyId, () => claimNextDueTaxSubmission(companyId, now, leaseUntil)),
@@ -148,7 +152,7 @@ export const saleDocuments = {
     findOrderDocumentKinds: salesNoteRepository.findOrderDocumentKinds, findDocumentSeries, sha256Hex, clock }),
   issueSalesNote: (access: SellerAccess, input: IssueSalesNoteInput) => issueSalesNote(input, access, issueSalesNoteDeps),
   /** Comprobar ahora: the same check as the job, through the same claim. */
-  checkTaxSubmission: async (access: SellerAccess, input: Readonly<{ orderId: OrderId; saleDocumentId: SaleDocumentId }>, signal: AbortSignal) => {
+  checkTaxSubmission: async (access: SellerAccess, input: Readonly<{ orderId: OrderId; saleDocumentId: SaleDocumentId; recheckAccepted?: boolean }>, signal: AbortSignal) => {
     if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
     if (!invoicingEnv.tokenKey || !checkDeps) return misconfigured();
     return checkTaxSubmission({ trigger: "manual", access, ...input }, signal, checkDeps);
@@ -172,4 +176,14 @@ export const saleDocuments = {
       limits: { xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, pdfFirstByteTimeoutMs: limits.pdfFirstByteTimeoutMs, pdfIdleTimeoutMs: limits.pdfIdleTimeoutMs }, log,
     });
   },
+};
+
+const readAutomaticIssueDeps = (access: SellerAccess): ReadAutomaticIssueDeps => ({
+  countryOf: invoicingCountryOf, configured: ready(access).success, findFiscalProfile: findCompanyFiscalProfile, findAutomaticIssueSince: orders.automaticIssue.findSince,
+});
+
+/** The setting «issue on delivery». It runs inside the request's company context. */
+export const automaticIssue = {
+  read: (access: SellerAccess) => readAutomaticIssue(access, readAutomaticIssueDeps(access)),
+  change: (access: SellerAccess, input: Readonly<{ on: boolean }>) => changeAutomaticIssue(input, access, { ...readAutomaticIssueDeps(access), saveAutomaticIssueSince: orders.automaticIssue.saveSince, log, clock }),
 };

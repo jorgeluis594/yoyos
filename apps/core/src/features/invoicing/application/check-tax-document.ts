@@ -13,7 +13,7 @@ export type CheckTaxDocumentInput = Readonly<{ companyId: CompanyId; series: Ser
 export type NumberedDocument = Readonly<{ kind: "not_checkable"; saleDocumentId: SaleDocumentId } | { kind: "submission"; submission: TaxSubmission }>;
 
 type Named = Readonly<{ saleDocumentId: SaleDocumentId; kind: TaxDocumentKind; series: Series; number: DocumentNumber }>;
-export type CheckedTaxDocument = Named & Readonly<{ outcome: "issued" | "requeued" | "unchanged" } | { outcome: "rejected"; reason: TaxDocumentProblemCause["reason"] }>;
+export type CheckedTaxDocument = Named & Readonly<{ outcome: "issued" | "requeued" | "unchanged" | "voided" } | { outcome: "rejected"; reason: TaxDocumentProblemCause["reason"] }>;
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 type Refusal<C extends string> = Readonly<{ code: C; message: string }>;
@@ -26,7 +26,7 @@ export type CheckTaxDocumentDeps = Readonly<{
   findCompany: (companyId: CompanyId) => Promise<Result<Readonly<{ country: string }> | null, PersistenceUnavailable | InvalidStoredData>>;
   findSubmissionByNumber: (companyId: CompanyId, series: Series, number: DocumentNumber) => Promise<Result<NumberedDocument | null, PersistenceUnavailable | InvalidStoredData>>;
   /** The manual check, the same as the one a seller asks for. */
-  checkSubmission: (target: Readonly<{ companyId: CompanyId; country: string; saleDocumentId: SaleDocumentId; orderId: OrderId }>) =>
+  checkSubmission: (target: Readonly<{ companyId: CompanyId; country: string; saleDocumentId: SaleDocumentId; orderId: OrderId; recheckAccepted: boolean }>) =>
     Promise<Result<CheckSummary, CheckTaxSubmissionError | InvoicingUnavailable | Misconfigured>>;
 }>;
 
@@ -44,7 +44,7 @@ const refuse = (code: CheckTaxDocumentErrorCode, saleDocumentId: SaleDocumentId 
 
 /**
  * Checks one document again by its number. A given-up send is refused before anything is claimed or written, so nothing here ever sends it, and only
- * a document in doubt or with stopped checks is looked up.
+ * a document in doubt, with stopped checks or accepted (it may have been voided by hand) is looked up.
  */
 export async function checkTaxDocument(input: CheckTaxDocumentInput, deps: CheckTaxDocumentDeps): Promise<Result<CheckedTaxDocument, CheckTaxDocumentError>> {
   const company = await deps.findCompany(input.companyId);
@@ -58,10 +58,11 @@ export async function checkTaxDocument(input: CheckTaxDocumentInput, deps: Check
   const { submission } = found.data;
   const id = submission.saleDocumentId;
   if (isSendGivenUp(submission)) return refuse("SEND_STOPPED", id);
-  if (submission.status !== "unconfirmed" && problemOf(submission)?.kind !== "checks_stopped") return refuse("NOT_CHECKABLE", id);
+  const accepted = submission.status === "issued" && submission.taxAuthority.kind === "accepted";
+  if (!accepted && submission.status !== "unconfirmed" && problemOf(submission)?.kind !== "checks_stopped") return refuse("NOT_CHECKABLE", id);
 
   const named: Named = { saleDocumentId: id, kind: submission.document.kind, series: submission.document.series, number: submission.document.number };
-  const checked = await deps.checkSubmission({ companyId: input.companyId, country: company.data.country, saleDocumentId: id, orderId: submission.document.orderId });
+  const checked = await deps.checkSubmission({ companyId: input.companyId, country: company.data.country, saleDocumentId: id, orderId: submission.document.orderId, recheckAccepted: true });
   if (!checked.success) {
     switch (checked.error.code) {
       case "CHECK_INCONCLUSIVE": return ok({ ...named, outcome: "unchanged" });
@@ -73,5 +74,6 @@ export async function checkTaxDocument(input: CheckTaxDocumentInput, deps: Check
   const after = checked.data.submission;
   if (after.status === "rejected") return ok({ ...named, outcome: "rejected", reason: problemOf(after)!.reason });
   if (after.status === "queued") return isSendGivenUp(after) ? refuse("SEND_STOPPED", id) : ok({ ...named, outcome: "requeued" });
+  if (after.status === "issued" && after.taxAuthority.kind === "voided") return ok({ ...named, outcome: "voided" });
   return ok({ ...named, outcome: after.status === "unconfirmed" || problemOf(after) ? "unchanged" : "issued" });
 }
