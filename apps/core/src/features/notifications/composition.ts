@@ -13,9 +13,10 @@ import { sendChatMessageNotice, type NoticeError, type RenderedNotice, type Send
 import { createExpoGateway, createExpoPushSender, disabledPushSender } from "@core/src/features/notifications/infrastructure/expo-push-sender";
 import { readNotificationsEnv, type NotificationsEnv } from "@core/src/features/notifications/infrastructure/notifications-env";
 import { pushDeviceRepository } from "@core/src/features/notifications/infrastructure/push-device-repository";
+import { openTeamNotice } from "@core/src/features/notifications/application/open-team-notice";
 import { sendTeamNotice, type SendTeamNoticeDependencies } from "@core/src/features/notifications/application/send-team-notice";
 import { teamNoticeDataSchema } from "@shared/contracts/seller-notices";
-import { claimTeamNotice, releaseTeamNotice, type StoredTeamNotice } from "@core/src/features/automatic-replies/team-notice-composition";
+import { claimTeamNotice, findTeamNotice, releaseTeamNotice, type StoredTeamNotice } from "@core/src/features/automatic-replies/team-notice-composition";
 import { findDocumentNumber } from "@core/src/features/invoicing/document-number-composition";
 import type { SaleDocumentId } from "@core/src/features/invoicing/domain/sale-document";
 import type { OrderId } from "@core/src/features/orders/domain/order";
@@ -27,6 +28,11 @@ export const pushDevices = {
     onRegistered: (event) => log.info({ event: "notifications_push_device_registered", ...event }, "notifications_push_device_registered"),
   }),
   unregister: (token: string) => unregisterPushDevice({ token }, { removeByToken: pushDeviceRepository.removeByToken }),
+};
+
+/** Needs the company context. */
+export const teamNotices = {
+  open: (noticeId: string) => openTeamNotice(noticeId, { findNotice: (id) => findTeamNotice(id as TeamNoticeId) }),
 };
 
 export function createPushSender(env: NotificationsEnv): SendChatMessageNoticeDependencies["sendPush"] {
