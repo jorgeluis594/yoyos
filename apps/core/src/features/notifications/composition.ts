@@ -98,7 +98,8 @@ async function describeTeamNotice(orders: TeamNoticeOrders, notice: StoredTeamNo
   let document = null;
   if (content.kind === "document_rejected" || content.kind === "document_to_send") {
     const found = await findDocumentNumber(content.data.saleDocumentId as string as SaleDocumentId);
-    if (!found.success) return found;
+    // Stored data that cannot be read will not be read later either: the notice keeps its claim.
+    if (!found.success) return found.error.code === "INVALID_STORED_DATA" ? err({ ...found.error, retryable: false }) : found;
     document = found.data;
   }
   const orderNumber = numbers.data.get(orderId);
