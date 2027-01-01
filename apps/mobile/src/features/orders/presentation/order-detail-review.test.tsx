@@ -35,6 +35,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jes
   useLocalSearchParams: () => ({ id: mockOrderId }),
   useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
+jest.mock("@mobile/features/orders/tax-document-composition", () => ({ orderTaxDocuments: { read: async () => ({ success: false }), markHandedOver: jest.fn() } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf(this); },
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),
