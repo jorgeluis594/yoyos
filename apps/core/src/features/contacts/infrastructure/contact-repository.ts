@@ -218,3 +218,15 @@ async function guarded<T>(event: string, operation: () => Promise<Result<T, Cont
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to resolve the contact" });
   }
 }
+
+/** How the provider can reach the person of a chat; `null` for a chat that does not exist. */
+export async function findChatAddress(chatId: string): Promise<Result<Readonly<{ phone: string | null; externalUserId: string | null }> | null,
+Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+  try {
+    return ok(await prisma.contact.findFirst({ where: { companyId: getCompanyId(), chats: { some: { id: chatId } } }, select: { phone: true, externalUserId: true } }));
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_chat_address", companyId: getCompanyId(), chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_find_chat_address");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the contact" });
+  }
+}

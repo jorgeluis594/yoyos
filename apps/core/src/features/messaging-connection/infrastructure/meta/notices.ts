@@ -110,6 +110,7 @@ export function noticesOf(body: Buffer, appId: string | null): Notices {
     cuts: readings.flatMap(({ cut }) => cut ? [cut] : []),
     delivery: {
       groups: readings.flatMap(({ messages }) => messages?.groups ?? []),
+      statuses: readings.flatMap(({ messages }) => messages?.statuses ?? []),
       answeredSyncs: readings.flatMap(({ messages }) => messages?.answeredSyncs ?? []),
       unsupported: readings.reduce((total, { messages }) => total + (messages?.unsupported ?? 0), 0),
     },

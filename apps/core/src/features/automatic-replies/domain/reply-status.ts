@@ -24,10 +24,11 @@ export const canMoveTurn = (from: TurnState, to: TurnState): boolean => turnMove
 export function canMoveReply(from: ReplyStatus, to: ReplyStatus["kind"]): boolean {
   switch (from.kind) {
     case "saved": return to === "sent" || to === "not_sent" || to === "in_doubt" || to === "cancelled";
-    case "in_doubt": return to === "sent";
+    case "in_doubt": return to === "sent" || to === "not_sent";
     // The row is reused if its message is the newest covered one again, so one buyer message never has two replies.
     case "cancelled": return to === "saved" && from.reason !== "switched_off";
-    case "sent":
+    // Accepted by the provider and then reported as never delivered.
+    case "sent": return to === "not_sent";
     case "not_sent": return false;
   }
 }

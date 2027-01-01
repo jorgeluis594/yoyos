@@ -1,12 +1,14 @@
 import { z } from "zod";
 import type { ProviderMessage } from "@core/src/features/chats/domain/provider-message";
 import type { ProviderDelivery, ProviderMessageGroup } from "@core/src/features/messaging-connection/domain/provider-delivery";
+import type { MessageStatus } from "@core/src/features/messaging-connection/domain/message-status";
+import { messageStatusOf } from "@core/src/features/messaging-connection/infrastructure/meta/message-status";
 import { providerMessageOf, providerPersonOf } from "@core/src/features/messaging-connection/infrastructure/meta/message-mapping";
 
 /** Meta's notices of messages, echoes, history and contacts. None of Meta's field names leaves this folder. */
 
 export type MessageReadings = Readonly<{
-  groups: readonly ProviderMessageGroup[]; answeredSyncs: ProviderDelivery["answeredSyncs"]; unsupported: number; invalid: number;
+  groups: readonly ProviderMessageGroup[]; statuses: readonly MessageStatus[]; answeredSyncs: ProviderDelivery["answeredSyncs"]; unsupported: number; invalid: number;
 }>;
 
 /** «History sync is turned off by the business»: the history was answered, and there is none. */
@@ -17,6 +19,7 @@ const items = z.array(z.unknown()).default([]);
 const metadataSchema = z.object({ metadata: z.object({ phone_number_id: z.string().max(64).regex(/^\d+$/), display_phone_number: z.string() }) });
 const contactSchema = z.object({ user_id: optionalText, wa_id: optionalText, profile: z.object({ username: optionalText }).optional() });
 const messagesSchema = z.object({ contacts: items, messages: items });
+const statusesSchema = z.object({ statuses: items });
 const echoesSchema = z.object({ contacts: items, message_echoes: items });
 const senderSchema = z.object({ from: optionalText, from_user_id: optionalText });
 const recipientSchema = z.object({ to: optionalText, to_user_id: optionalText });
@@ -119,8 +122,16 @@ function historyOf(notice: Notice): Readonly<{ readings: readonly Reading[]; dec
   return { readings: [...readings, ...historyPhotosOf(notice, parsed.data.messages, contactsOf(parsed.data.contacts))], declined };
 }
 
+function statusesOf({ externalNumberId, value }: Notice): Readonly<{ statuses: readonly MessageStatus[]; invalid: number }> {
+  const notice = statusesSchema.safeParse(value);
+  if (!notice.success) return { statuses: [], invalid: 1 };
+  const read = notice.data.statuses.map((status) => messageStatusOf(externalNumberId, status));
+  return { statuses: read.filter((status) => typeof status !== "string"), invalid: read.filter((status) => status === "invalid").length };
+}
+
 function collected(readings: readonly Reading[], answeredSyncs: MessageReadings["answeredSyncs"] = []): MessageReadings {
   return {
+    statuses: [],
     groups: readings.filter((reading) => typeof reading !== "string"),
     answeredSyncs,
     unsupported: readings.filter((reading) => reading === "unsupported").length,
@@ -136,7 +147,11 @@ export function messageReadingsOf(field: string, value: unknown): MessageReading
   const { phone_number_id: externalNumberId, display_phone_number: businessPhone } = metadata.data.metadata;
   const notice = { externalNumberId, businessPhone, value };
   switch (field) {
-    case "messages": return collected(incomingOf(notice));
+    case "messages": {
+      const read = collected(incomingOf(notice));
+      const { statuses, invalid } = statusesOf(notice);
+      return { ...read, statuses, invalid: read.invalid + invalid };
+    }
     case "smb_message_echoes": return collected(echoesOf(notice));
     case "history": {
       const { readings, declined } = historyOf(notice);

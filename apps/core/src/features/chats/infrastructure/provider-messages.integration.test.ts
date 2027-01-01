@@ -142,6 +142,16 @@ test("both ways storing the same person at once leave one contact", () => using(
   expect(await f.messages()).toHaveLength(1);
 }));
 
+test("the option of a list stays whichever way stored the message first", () => using(async (f) => {
+  const chosen = (id: string, value: string): ProviderMessage => ({ ...text(id, value), content: { type: "text", text: value, chosenOption: "reply:1" } });
+  await f.phone("p1", words("Shalom Cayma"));
+  await f.provider([chosen("w1", "Shalom Cayma")]);
+  await f.provider([chosen("w2", "Otra agencia")]);
+  await f.phone("p2", words("Otra agencia"));
+  expect(await f.messages()).toMatchObject([{ whatsappMessageId: "p1", pairedMessageId: "w1", chosenOption: "reply:1" },
+    { whatsappMessageId: "w2", pairedMessageId: "p2", chosenOption: "reply:1" }]);
+}));
+
 test("a message repeated three times is stored and published once", () => using(async (f) => {
   for (let index = 0; index < 3; index += 1) expect(await f.provider([text("w1", "quiero el polo")])).toMatchObject({ success: true });
   expect(await f.messages()).toHaveLength(1);

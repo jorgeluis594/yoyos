@@ -5,7 +5,8 @@ import type { PhotoState } from "@core/src/features/chats/domain/provider-messag
 export type MessageWay = "phone" | "provider";
 
 export type CopyContent =
-  | Readonly<{ type: "text"; text: string }>
+  /** `chosenOption`: the row of a list the buyer touched; only in an incoming text. */
+  | Readonly<{ type: "text"; text: string; chosenOption?: string }>
   | Readonly<{ type: "image"; caption: string | null; imageId: string | null; photoState: PhotoState; contentHash: string | null }>;
 
 /** A message of a chat as the comparison between ways sees it. */
@@ -60,13 +61,16 @@ function met(row: CopyRow, copy: IncomingCopy, pairWith: string | null): Readonl
   const becameNew = row.fromHistory && !copy.history;
   // The phone's file is the one a provider photo still lacks.
   const tookImage = row.content.type === "image" && row.content.imageId === null && copy.content.type === "image" && copy.content.imageId !== null;
+  // The row of a list comes only by the provider, which may arrive after the phone stored the same text.
+  const tookOption = row.content.type === "text" && row.content.chosenOption === undefined && copy.content.type === "text" && copy.content.chosenOption !== undefined
+    ? { ...row.content, chosenOption: copy.content.chosenOption } : row.content;
   return {
     row: {
       ...row,
       pairedMessageId: row.pairedMessageId ?? pairWith,
       ...(becameNew ? { fromHistory: false, receivedAt: copy.receivedAt, uploadedByUserId: copy.uploadedByUserId,
         registeredBySessionId: copy.registeredBySessionId, sentFromAppByUserId: copy.sentFromAppByUserId } : {}),
-      content: tookImage && copy.content.type === "image" ? { ...copy.content, photoState: null, caption: row.content.type === "image" ? row.content.caption : null } : row.content,
+      content: tookImage && copy.content.type === "image" ? { ...copy.content, photoState: null, caption: row.content.type === "image" ? row.content.caption : null } : tookOption,
     },
     becameNew,
     tookImage,

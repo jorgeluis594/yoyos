@@ -98,6 +98,12 @@ test("the count shows what is left, what was used up and that sending stopped", 
   await over.findByText("1,040 este mes", {}, find);
   expect(over.getByText("Ya usaste los 1,000 gratis")).toBeTruthy();
   expect(over.getByText("Yoyos dejó de enviar: agrega una tarjeta en Meta")).toBeTruthy();
+  over.unmount();
+  // Stopped and later failures gave messages back: nothing says there are some left.
+  getCount.mockResolvedValueOnce(ok({ sent: 999, free: 1000, stopped: true }));
+  const returned = render(<ReplySettingsScreen />);
+  await returned.findByText("999 de 1,000 gratis", {}, find);
+  expect(returned.queryByText("Te quedan 1")).toBeNull();
 });
 
 test("a count that cannot be read shows «No se pudo cargar.» and never zero", async () => {

@@ -200,3 +200,21 @@ export async function findPhoneHold(accountId: string): Promise<Result<PhoneHold
     return ok(rows[0] ?? null);
   } catch (cause) { return persistenceFailure("find_phone_hold", cause); }
 }
+
+/** What sending needs of the connected row; `null` without one. */
+export async function findOpenConnection(): Promise<Result<Readonly<{
+  externalNumberId: string; externalAccountId: string; access: SealedAccess; timeZone: string | null;
+}> | null, PersistenceError>> {
+  try {
+    const row = await prisma.messagingConnection.findFirst({ where: { companyId: getCompanyId(), status: "connected" },
+      select: { externalNumberId: true, externalAccountId: true, access: true, timeZone: true } });
+    return ok(row?.access ? { ...row, access: row.access as SealedAccess } : null);
+  } catch (cause) { return persistenceFailure("find_open_connection", cause); }
+}
+
+export async function saveTimeZone(externalNumberId: string, timeZone: string): Promise<Result<null, PersistenceError>> {
+  try {
+    await prisma.messagingConnection.updateMany({ where: { companyId: getCompanyId(), externalNumberId, timeZone: null }, data: { timeZone } });
+    return ok(null);
+  } catch (cause) { return persistenceFailure("save_time_zone", cause); }
+}

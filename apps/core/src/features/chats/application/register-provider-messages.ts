@@ -50,7 +50,7 @@ const copyOf = (message: ProviderMessage, id: ChatMessageId, receivedAt: Date, h
   id, receivedAt, history, externalId: message.externalMessageId, whatsappMessageId: message.externalMessageId, direction: message.direction,
   sentAt: message.sentAt, uploadedByUserId: null, registeredBySessionId: null, sentFromAppByUserId: null,
   content: message.content.type === "text"
-    ? { type: "text", text: message.content.text }
+    ? message.content
     : { type: "image", caption: message.content.caption, imageId: null, photoState: "pending", contentHash: null },
 });
 

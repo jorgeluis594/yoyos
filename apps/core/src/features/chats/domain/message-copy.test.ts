@@ -64,3 +64,11 @@ test("a row with the identifier of a later copy is not taken by an equal text", 
   expect(plan.inserted.map((inserted) => inserted.id)).toEqual(["a"]);
   expect(plan.outcomes).toMatchObject([{ created: true, row: { id: "a" } }, { created: false, row: { id: "stored-b" }, paired: { by: "identifier" } }]);
 });
+
+test.each([
+  ["the phone stored it first", row(), copy({ content: { ...text("quiero 2 gorras"), chosenOption: "reply:1" } })],
+  ["the provider stored it first", row({ uploadedByUserId: null, content: { ...text("quiero 2 gorras"), chosenOption: "reply:1" } }), copy({ uploadedByUserId: "seller" })],
+])("the option the buyer touched is kept when %s", (_, stored, arrives) => {
+  const plan = planMessageCopies([stored], [arrives], 60_000);
+  expect(plan.changed).toMatchObject([{ content: { text: "quiero 2 gorras", chosenOption: "reply:1" } }]);
+});

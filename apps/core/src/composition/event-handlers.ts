@@ -9,7 +9,7 @@ import { fetchPhoto } from "@core/src/features/messaging-connection/photo-compos
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
   findConfiguredUndecidedNotices, publishChatMessageProcessed, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
-import { createChatReplies, notConnectedReplySender, replyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
+import { createChatReplies, providerReplySender, replyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
 import { advanceChatRepliesPolicy, advanceChatRepliesQueueId, giveUpOnChatPolicy, giveUpOnChatQueueId } from "@core/src/features/automatic-replies/application/policy";
 import { parseBuyerReplyDue } from "@core/src/features/automatic-replies/infrastructure/event-payloads";
@@ -137,8 +137,7 @@ export const chatRepliesWith = (ports: ChatRepliesPorts): ChatReplies => createC
   publishNotice: publishChatMessageProcessed,
 }, ports);
 let chatReplies: ChatReplies | undefined;
-/** Production: the official connection does not exist, so nothing is sent. */
-const configuredChatReplies = () => chatReplies ??= chatRepliesWith({ sender: notConnectedReplySender });
+const configuredChatReplies = () => chatReplies ??= chatRepliesWith({ sender: providerReplySender });
 // One job at a time per chat writes and sends its reply; a job that ran out of retries gives the chat up and releases it.
 export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due">("buyer_reply_due",
   async (payload, _metadata, context) => {
