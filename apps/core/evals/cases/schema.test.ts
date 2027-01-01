@@ -43,6 +43,11 @@ describe("starting state", () => {
     expect(() => parseCases([message({ order: [line], orderState: "open" })])).toThrow();
   });
 
+  test("rejects an earlier order without an order", () => {
+    expect(() => parseCases([message({ earlierOrder: [line] })])).toThrow("An earlier order needs order lines");
+    expect(() => parseCases([conversation({ earlierOrder: [line] })])).toThrow("An earlier order needs order lines");
+  });
+
   test("rejects malformed pendings: no subject, both subjects, one or five candidates, a zero quantity, more than ten, unknown fields", () => {
     const bad = (pending: object) => () => parseCases([message({ pendings: [pending] })]);
 

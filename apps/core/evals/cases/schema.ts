@@ -71,13 +71,14 @@ export const pendingSeed = z.union([
 export type PendingSeed = z.output<typeof pendingSeed>;
 const pendingSeeds = z.array(pendingSeed).max(maxChatPendings).default([]);
 
-/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings whether the order is already closed (paid in full, as `confirm_payment`), besides, sent to the buyer (`sent`) or to be picked up at the store (`pickup`), and an earlier order, paid and sent, that still waits for its delivery. */
+/** The state a chat starts in: its earlier messages (oldest first), the open order, its pendings and whether the order is already closed (paid in full, as `confirm_payment`), besides, sent to the buyer (`sent`) or to be picked up at the store (`pickup`), and an earlier order, paid and sent, that still waits for its delivery. */
 const orderState = z.enum(["closed", "sent", "pickup"]);
 /** A message the chat already had, from either side: only context for the reader, never applied. */
 const earlierMessage = z.strictObject({ from: z.enum(["buyer", "seller"]), text: z.string().min(1) });
 export type EarlierMessage = z.output<typeof earlierMessage>;
 const startState = { earlier: z.array(earlierMessage).max(12).default([]), order: z.array(orderLine).default([]), pendings: pendingSeeds, orderState: orderState.optional(), earlierOrder: z.array(orderLine).min(1).optional() };
 const closedNeedsOrder = (start: Readonly<{ order: readonly unknown[]; orderState?: z.output<typeof orderState> }>) => start.orderState === undefined || start.order.length > 0;
+const earlierNeedsOrder = (start: Readonly<{ order: readonly unknown[]; earlierOrder?: readonly unknown[] }>) => start.earlierOrder === undefined || start.order.length > 0;
 const mentionedPrice = z.strictObject({ amount: z.number().positive(), units: z.number().int().min(1) });
 export const finalLine = orderLine.extend({ mentionedPrice: mentionedPrice.nullable().default(null) });
 export type FinalLine = z.output<typeof finalLine>;
@@ -102,7 +103,8 @@ export const messageInput = z.strictObject({
   ...messageContent,
   /** The chat's open order before the message; empty means the chat has no order. `earlier`, `pendings` and `orderState` are the rest of the starting state. */
   ...startState,
-}).refine(hasOneContent, "A message is a text or a photo").refine(captionNeedsPhoto, "Only a photo has a caption").refine(closedNeedsOrder, "A closed order needs order lines");
+}).refine(hasOneContent, "A message is a text or a photo").refine(captionNeedsPhoto, "Only a photo has a caption").refine(closedNeedsOrder, "A closed order needs order lines")
+  .refine(earlierNeedsOrder, "An earlier order needs order lines");
 export type MessageInput = z.output<typeof messageInput>;
 
 /** A message of a conversation: the chat's earlier messages are the order; the starting state is the conversation's. */
@@ -203,7 +205,7 @@ const conversationCase = z.strictObject({
   steps: z.array(z.union([messageStep, eventStep])).min(minConversationMessages)
     .refine((steps) => { const messages = steps.filter((step) => !("event" in step)).length; return messages >= minConversationMessages && messages <= maxConversationMessages; },
       `A conversation has ${minConversationMessages} to ${maxConversationMessages} messages`),
-}).refine(closedNeedsOrder, "A closed order needs order lines");
+}).refine(closedNeedsOrder, "A closed order needs order lines").refine(earlierNeedsOrder, "An earlier order needs order lines");
 export type ConversationStep = MessageStep | EventStep;
 
 export const evalCase = z.discriminatedUnion("pass", [messageCase, imageCase, conversationCase]);

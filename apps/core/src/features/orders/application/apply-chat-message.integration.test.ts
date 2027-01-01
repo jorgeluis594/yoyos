@@ -2994,6 +2994,7 @@ test("only a recent delivery of the chat or its customer holds a reception back"
     ["delivered 8 days ago", delivered(8), false],
     ["a counter sale", { ...delivered(1), registerShiftId: shiftId, cashierId: f.sellerId, chatId: null }, false],
     ["a cancelled order", { cancelled: true }, false],
+    ["a cancelled order delivered 1 day ago", { ...delivered(1), cancelled: true }, false],
   ] as const;
   const found = async (companyId: string) => {
     const result = await withTenantIsolation(companyId, async () => await findReceptionCandidates(f.chatId as ChatId, f.contactId as ContactId, daysAgo(7)));

@@ -70,8 +70,9 @@ function describeInput(testCase: EvalCase): string {
   if (testCase.pass === "image") return `photo ${testCase.input.file}`;
   if (testCase.pass === "conversation") return `conversation of ${testCase.steps.filter(isMessageStep).length} messages`;
   const { input } = testCase;
-  const order = input.order.length ? ` | order: ${input.order.map((line) => `${line.product}[${Object.values(line.variant).join(" ")}]x${line.quantity}`).join(", ")}` : "";
-  return `${describeMessage(input)}${order}`;
+  const lines = (label: string, order: readonly OrderLine[]) => order.length ? ` | ${label}: ${order.map((line) => `${line.product}[${Object.values(line.variant).join(" ")}]x${line.quantity}`).join(", ")}` : "";
+  const state = input.orderState ? ` | order state: ${input.orderState}` : "";
+  return `${describeMessage(input)}${lines("order", input.order)}${state}${lines("earlier order waiting for delivery", input.earlierOrder ?? [])}`;
 }
 
 type Evaluated = Readonly<{
