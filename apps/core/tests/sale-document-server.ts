@@ -13,6 +13,9 @@ export type SaleDocumentServer = Readonly<{
 }>;
 export type SalesNoteServer = Readonly<{ preview: () => Answer; issue: (request: { documentId: string; customerName: string; expectedDigest: string }) => Answer }>;
 
+export type TaxDocumentServer = Readonly<{ read: () => Answer; handedOver: () => Answer }>;
+
+export const taxDocumentPath = "/api/orders/o/tax-document";
 export const saleDocumentsPath = "/es-PE/orders/o/sale-documents";
 export const salesNotePath = "/es-PE/orders/o/sales-note";
 
@@ -25,11 +28,16 @@ async function respond(answer: Answer, body: (data: unknown) => unknown = (data)
   return Response.json({ error: { code, message, preview: salesNotePreview ?? preview, issues } }, { status: 409 });
 }
 
-export function serveSaleDocuments(documents: SaleDocumentServer, note?: SalesNoteServer) {
+export function serveSaleDocuments(documents: SaleDocumentServer, note?: SalesNoteServer, automatic?: TaxDocumentServer) {
   Object.assign(URL, { createObjectURL: () => "blob:file", revokeObjectURL: () => {} });
   const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const { intent, ...body } = init?.body ? JSON.parse(String(init.body)) : { intent: undefined };
+    if (url === taxDocumentPath) return respond(automatic!.read());
+    if (url === `${taxDocumentPath}/handed-over`) {
+      const recorded = await respond(automatic!.handedOver());
+      return recorded.ok ? new Response(null, { status: 204 }) : recorded;
+    }
     if (url === salesNotePath) return intent === "preview" ? respond(note!.preview()) : respond(note!.issue(body), (salesNote) => ({ salesNote }));
     if (url === `${saleDocumentsPath}/check`) return respond(documents.check(body.saleDocumentId));
     if (url === saleDocumentsPath) return respond(intent === "preview" ? documents.preview(body.kind) : intent === "issue" ? documents.issue(body) : documents.read());

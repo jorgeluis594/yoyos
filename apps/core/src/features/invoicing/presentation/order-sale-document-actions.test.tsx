@@ -11,7 +11,8 @@ import { billingBuyerOf } from "@core/src/features/invoicing/domain/billing-buye
 import { useOrderSaleDocumentActions, type OrderSaleDocumentActionsProps } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import type { SalesNotePreviewJson } from "@core/src/features/invoicing/presentation/schemas";
-import { saleDocumentsPath, salesNotePath, serveSaleDocuments, type SaleDocumentServer, type SalesNoteServer } from "@core/tests/sale-document-server";
+import { saleDocumentsPath, salesNotePath, serveSaleDocuments, type SaleDocumentServer, type SalesNoteServer, type TaxDocumentServer } from "@core/tests/sale-document-server";
+import type { OrderTaxDocumentJson } from "@shared/contracts/order-tax-document";
 import "@core/tests/render-with-queries";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createQueryClient } from "@core/app/lib/query-client";
@@ -50,6 +51,7 @@ function Harness(props: OrderSaleDocumentActionsProps) {
   const taxDocument = useOrderSaleDocumentActions(props);
   return <div>
     <p data-testid="number">{taxDocument.number}</p>
+    {taxDocument.send}
     {taxDocument.button}
     {taxDocument.menuItems.length > 0 && <DropdownMenu><DropdownMenuTrigger>Más acciones</DropdownMenuTrigger><DropdownMenuContent>{taxDocument.menuItems}</DropdownMenuContent></DropdownMenu>}
     <div data-testid="notices">{taxDocument.notices}</div>
@@ -63,9 +65,9 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.in
 const fakeSalesNoteApi = (): SalesNoteServer => ({ preview: vi.fn(async () => ok(salesNotePreview())), issue: vi.fn(async () => ok(noteRow)) });
 const base = { orderId: "o", saleDocumentsPath, salesNotePath, customerName: "Carla Ríos", orderCancelled: false, settingsHref: "/es-PE/settings/invoicing", money: (amount: number) => `S/ ${amount.toFixed(2)}`,
   payments: { confirmed: 89, total: 89 }, deliveryUndefined: false, billing: null };
-async function mount({ api = fakeApi(), salesNoteApi = fakeSalesNoteApi(), ...props }: Partial<OrderSaleDocumentActionsProps> & { card: SaleDocumentCardJson | null; api?: SaleDocumentServer; salesNoteApi?: SalesNoteServer }) {
+async function mount({ api = fakeApi(), salesNoteApi = fakeSalesNoteApi(), taxApi, ...props }: Partial<OrderSaleDocumentActionsProps> & { card: SaleDocumentCardJson | null; api?: SaleDocumentServer; salesNoteApi?: SalesNoteServer; taxApi?: TaxDocumentServer }) {
   const full = { ...base, onChange: vi.fn(), ...props };
-  const fetchStub = serveSaleDocuments(api, salesNoteApi);
+  const fetchStub = serveSaleDocuments(api, salesNoteApi, taxApi);
   root = createRoot(document.body.appendChild(document.createElement("div")));
   const client = createQueryClient();
   const render = (next: Partial<OrderSaleDocumentActionsProps> = {}) => act(async () => root!.render(
@@ -634,5 +636,97 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     await click(button("Emitir nota de venta"));
     await settle();
     expect(dialog()?.textContent).toContain("Usa hasta 200 caracteres.");
+  });
+});
+
+const automatic = (over: Partial<OrderTaxDocumentJson> = {}): OrderTaxDocumentJson => ({ version: 1, document: null, send: null, notIssued: null, preparing: false, ...over });
+const beingIssued = automatic({ preparing: true });
+const toSend = automatic({ document: { kind: "consumer", number: "B001-124", status: "queued", voided: false },
+  send: { line: "to_send", at: null, sendUrl: "https://wa.me/51999111222?text=x" } });
+const queued = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
+const fakeTaxApi = (over: Partial<TaxDocumentServer> = {}): TaxDocumentServer => ({ read: vi.fn(async () => ok(toSend)), handedOver: vi.fn(async () => ok(null)), ...over });
+const noAnswer = async () => err({ code: "no_answer", message: "lost" });
+/** One pause between reads of a document being issued, with the answers it brings. */
+const pause = async () => { await act(async () => { vi.advanceTimersByTime(5000); }); await settle(); };
+
+describe("the document Yoyos issues by itself", () => {
+  test("the document being issued appears with its number without reading the order again", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const taxApi = fakeTaxApi();
+    const { onChange } = await mount({ card: none(), taxDocument: beingIssued, taxApi, api: fakeApi({ read: vi.fn(async () => ok<SaleDocumentCardJson>(queued)) }) });
+    await pause();
+    expect(taxApi.read).toHaveBeenCalledTimes(1);
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+    expect(notices()).toContain("Envíale la boleta a tu cliente.");
+    expect(button("Enviar boleta")).toBeDefined();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("a failed read of the document or of its card is asked again", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const read = vi.fn<TaxDocumentServer["read"]>(async () => ok(toSend)).mockImplementationOnce(noAnswer);
+    const card = vi.fn<SaleDocumentServer["read"]>(async () => ok<SaleDocumentCardJson>(queued)).mockImplementationOnce(noAnswer);
+    await mount({ card: none(), taxDocument: beingIssued, taxApi: fakeTaxApi({ read }), api: fakeApi({ read: card }) });
+    await pause();
+    await pause();
+    expect(number()).toBe("");
+    expect(notices()).toBe("");
+    await pause();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(card).toHaveBeenCalledTimes(2);
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+    expect(notices()).toContain("Envíale la boleta a tu cliente.");
+  });
+
+  test("the document being issued is read at most 12 times", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const read = vi.fn<TaxDocumentServer["read"]>(async () => ok(beingIssued)).mockImplementationOnce(noAnswer);
+    await mount({ card: none(), taxDocument: beingIssued, taxApi: fakeTaxApi({ read }) });
+    for (let tick = 0; tick < 15; tick += 1) await pause();
+    expect(read).toHaveBeenCalledTimes(12);
+  });
+
+  test("a loader answer without the document keeps the one on screen", async () => {
+    const { render } = await mount({ card: queued, taxDocument: toSend });
+    await render({ taxDocument: null });
+    await settle();
+    expect(notices()).toContain("Envíale la boleta a tu cliente.");
+    expect(button("Enviar boleta")).toBeDefined();
+  });
+
+  test.each([
+    ["buyer_document_missing", "No se emitió la boleta: el pedido pasa de S/ 700 y falta el documento del cliente."],
+    ["business_data_missing", "No se emitió la boleta: falta el RUC o la razón social."],
+    ["invoicing_unavailable", "No se emitió la boleta: revisa tu facturación electrónica."],
+    ["failed", "No se pudo emitir la boleta."],
+  ] as const)("each reason shows its line and its action: %s", async (reason, line) => {
+    await mount({ card: none(), taxDocument: automatic({ notIssued: { kind: "consumer", reason } }) });
+    expect(notices().replace(/\u00a0/g, " ")).toBe(line);
+    expect(button("Emitir comprobante")).toBeDefined();
+    expect(button("Enviar boleta")).toBeUndefined();
+  });
+
+  test("an order without a phone says so and offers no send button", async () => {
+    await mount({ card: queued, taxDocument: automatic({ document: toSend.document, send: { line: "no_phone", at: null, sendUrl: null } }) });
+    expect(notices()).toContain("El pedido no tiene el celular del cliente.");
+    expect(button("Enviar boleta")).toBeUndefined();
+  });
+
+  test("a blocked tab records nothing, and an opened chat records it and removes the line", async () => {
+    const tab = { opener: window } as unknown as Window;
+    const opened = vi.spyOn(window, "open").mockReturnValueOnce(null).mockReturnValue(tab);
+    const taxApi = fakeTaxApi();
+    await mount({ card: queued, taxDocument: toSend, taxApi });
+    await click(button("Enviar boleta"));
+    await settle();
+    expect(taxApi.handedOver).not.toHaveBeenCalled();
+    expect(notices()).toContain("Envíale la boleta a tu cliente.");
+    await click(button("Enviar boleta"));
+    await settle();
+    expect(opened).toHaveBeenLastCalledWith("https://wa.me/51999111222?text=x", "_blank");
+    expect(tab.opener).toBeNull();
+    expect(taxApi.handedOver).toHaveBeenCalledTimes(1);
+    expect(notices()).toBe("");
+    expect(button("Enviar boleta")).toBeDefined();
   });
 });

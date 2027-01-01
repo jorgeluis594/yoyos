@@ -628,7 +628,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const taxSubmissionLock = saveConfirmLabelOf(order.taxSubmissionLock, saleDocumentCard);
   const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, orderId: order.id, saleDocumentsPath, salesNotePath, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
     money: (amount) => formatCurrency(amount, order.total.currency, i18n.language), onChange: () => void revalidator.revalidate(),
-    taxDocument: loaded.taxDocument, onRead: () => void revalidator.revalidate(),
+    taxDocument: loaded.taxDocument,
     payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null && !loaded.inStore, billing: order.billing ?? null });
 
   const underHeader = <div className="flex flex-col gap-4 empty:hidden">

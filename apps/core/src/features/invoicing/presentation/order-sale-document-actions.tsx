@@ -56,8 +56,6 @@ export type OrderSaleDocumentActionsProps = Readonly<{
   refreshMs?: number;
   /** What Yoyos did by itself about the document, when the person can see documents. */
   taxDocument?: OrderTaxDocumentJson | null;
-  /** The document is being issued: the page reads the order again. */
-  onRead?: () => void;
 }>;
 
 export type OrderSaleDocumentActions = Readonly<{
@@ -77,7 +75,7 @@ export type OrderSaleDocumentActions = Readonly<{
 
 /** The sale documents of «Pedido #N» in the header: the button, the items in **Más acciones**, the info line, the notices and the dialogs that issue them. */
 export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps): OrderSaleDocumentActions {
-  const { orderId, saleDocumentsPath, salesNotePath, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs, taxDocument: automatic = null, onRead } = props;
+  const { orderId, saleDocumentsPath, salesNotePath, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs, taxDocument: automatic = null } = props;
   const { t } = useTranslation();
   const [dialog, setDialog] = useState<Issuing | null>(null);
   const [confirming, setConfirming] = useState<Issuing | null>(null);
@@ -131,7 +129,9 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     void show(next);
   }
   const refresh = (silent = false) => { quiet.current = silent; void refetch(); };
-  const documentLine = useOrderDocumentLine({ taxDocument: automatic, orderId, hasDocument: card?.kind === "tax_document", onRead: () => onRead?.() });
+  // The card of a document Yoyos has just issued. The order view is not told: that would load the whole order again.
+  const readDocument = async (signal: AbortSignal) => { await show(await queryFn({ signal })); };
+  const documentLine = useOrderDocumentLine({ taxDocument: automatic, orderId, hasDocument: card?.kind === "tax_document", readDocument });
 
   const checkDocument = (taxDocument: Attempt) => check.mutate(taxDocument.id, { onSuccess: (next) => take(next),
     onError: (error) => { if (saleDocumentRefusal(error).code === "NOTHING_TO_CHECK") refresh(); } });
