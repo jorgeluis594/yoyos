@@ -1,5 +1,5 @@
 import { err, ok } from "@shared/functional";
-import type { AppError, Result } from "@shared/result";
+import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -21,7 +21,7 @@ import { readOrderSaleDocuments, readSaleDocumentCard } from "@core/src/features
 import { checkVoucher, voucherOptions, type VoucherChoice } from "@core/src/features/invoicing/application/voucher-check";
 import { readPrintableDocument } from "@core/src/features/invoicing/application/read-printable-document";
 import type { Money } from "@shared/money";
-import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
+import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeTaxSubmissionXml, type StoreTaxSubmissionXmlDeps } from "@core/src/features/invoicing/application/store-tax-submission-xml";
 import { findCompanyFiscalProfile, invoicingCountryOf, printableContentOf, saleDocumentPdfDrawerOf, salesNotePdfDrawerOf } from "@core/src/features/invoicing/composition";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";

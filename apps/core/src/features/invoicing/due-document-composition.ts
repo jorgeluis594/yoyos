@@ -4,7 +4,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { EventHandler, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
-import type { OrderForSaleDocument, TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
+import type { TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { CompanyId } from "@shared/identity";
 import { issueDueDocument, type IssueDueDocumentDeps } from "@core/src/features/invoicing/application/issue-due-document";
