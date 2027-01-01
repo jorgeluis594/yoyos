@@ -13,13 +13,14 @@ function setup(overrides: Partial<OpenNoticePorts> = {}) {
   const went: unknown[] = [];
   const ports: OpenNoticePorts = {
     findChatOfMessage: async () => ok("123@lid"),
-    resolveOrder: async () => ok(orderId),
+    resolveTarget: async () => ok({ kind: "order" as const, orderId }),
     resolveTeamOrder: async () => ok(orderId),
     confirmDiscard: async () => true,
     go: {
       chat: (chatId, noticeMessageId) => { went.push(["chat", chatId, noticeMessageId]); },
       chatsList: (reason) => { went.push(["chatsList", reason]); },
       order: (id) => { went.push(["order", id]); },
+      customerMessage: (id) => { went.push(["customerMessage", id]); },
       home: () => { went.push(["home"]); },
     },
     ...overrides,
@@ -40,16 +41,22 @@ test("opens the chats list with the chat missing reason when the phone has no su
 });
 
 test("opens the order of an order notice resolved through core", async () => {
-  const resolveOrder = jest.fn(async () => ok(orderId));
-  const { ports, went } = setup({ resolveOrder });
+  const resolveTarget = jest.fn(async () => ok({ kind: "order" as const, orderId }));
+  const { ports, went } = setup({ resolveTarget });
   expect(await openNotice(destination("order"), ports)).toBe("opened");
-  expect(resolveOrder).toHaveBeenCalledWith(messageId);
+  expect(resolveTarget).toHaveBeenCalledWith(messageId);
   expect(went).toEqual([["order", orderId]]);
+});
+
+test("opens the customer message when core has no order to open", async () => {
+  const { ports, went } = setup({ resolveTarget: async () => ok({ kind: "customer_message" as const }) });
+  expect(await openNotice(destination("order"), ports)).toBe("opened");
+  expect(went).toEqual([["customerMessage", messageId]]);
 });
 
 test("goes nowhere and does not ask to discard when the destination cannot be resolved", async () => {
   const confirmDiscard = jest.fn(async () => true);
-  const order = setup({ resolveOrder: async () => err({ code: "NETWORK_ERROR", message: "offline" }), confirmDiscard });
+  const order = setup({ resolveTarget: async () => err({ code: "NETWORK_ERROR", message: "offline" }), confirmDiscard });
   expect(await openNotice(destination("order"), order.ports)).toBe("failed");
   const message = setup({ findChatOfMessage: async () => err({ code: "LOCAL_STORAGE_FAILED", message: "x" }), confirmDiscard });
   expect(await openNotice(destination("message"), message.ports)).toBe("failed");

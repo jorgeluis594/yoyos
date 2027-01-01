@@ -6,8 +6,9 @@ import type { PersistenceError } from "@core/src/features/messaging-connection/a
 
 export type DisconnectMessagingNumberDependencies = Readonly<{
   transaction: CompanyTransaction;
-  /** Deletes the company's row only while it is connected. */
-  deleteConnected: () => Promise<Result<MessagingConnectionId | null, PersistenceError>>;
+  clock: () => Date;
+  /** Deletes the company's row only while it is connected, and marks when the business stopped holding the number. */
+  deleteConnected: (endedAt: Date) => Promise<Result<MessagingConnectionId | null, PersistenceError>>;
   log: ConnectionLog;
 }>;
 
@@ -16,7 +17,7 @@ export async function disconnectMessagingNumber(
   access: ConnectionAccess,
   deps: DisconnectMessagingNumberDependencies,
 ): Promise<Result<Readonly<{ disconnected: boolean }>, PersistenceError>> {
-  const deleted = await deps.transaction(access.companyId, () => deps.deleteConnected());
+  const deleted = await deps.transaction(access.companyId, () => deps.deleteConnected(deps.clock()));
   if (!deleted.success) {
     deps.log("error", "messaging_connection_disconnect_failed", { companyId: access.companyId, userId: access.userId, errorCode: deleted.error.code });
     return deleted;

@@ -1,3 +1,11 @@
 export { storeOnce } from "@core/src/features/chats/store-mobile-message";
 export { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
-export { findOrderSourceMessage, type OrderSourceMessage } from "@core/src/features/chats/infrastructure/order-source-message-repository";
+export type { ExternalUserId, PhotoState, ProviderMessage, ProviderPerson } from "@core/src/features/chats/domain/provider-message";
+export { isStorableText, parseExternalUserId } from "@core/src/features/chats/domain/provider-message";
+export type { FetchPhoto, FetchPhotoError } from "@core/src/features/chats/application/fetch-photo";
+export type { RegisterProviderMessages, RegisterProviderMessagesError, RegisterProviderMessagesInput } from "@core/src/features/chats/application/register-provider-messages";
+export { registerProviderMessages } from "@core/src/features/chats/register-provider-messages";
+export { releaseChatMessages } from "@core/src/features/chats/release-chat-messages";
+export { createMessagePhotoHandlers, createReleaseHeldMessagesHandler } from "@core/src/features/chats/chat-events";
+export { bringMessagePhotoPolicy, bringMessagePhotoQueueId, messagePhotoDeadLetterId, messagePhotoDeadLetterPolicy, releaseHeldMessagesPolicy, releaseHeldMessagesQueueId } from "@core/src/features/chats/application/message-photo-policy";
+export { parseHeldMessagesDue, parseMessagePhotoDue } from "@core/src/features/chats/infrastructure/event-payloads";

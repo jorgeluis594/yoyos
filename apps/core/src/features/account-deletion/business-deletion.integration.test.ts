@@ -102,6 +102,16 @@ test("deleting a business deletes its notices", async () => {
   expect(await rowsOf("TeamNotice", seeded.companyId)).toEqual([]);
 });
 
+test("deleting a business deletes its linked numbers and number marks", async () => {
+  const seeded = await business("Kira Store");
+  const numberTables = ["LinkedStoreNumber", "MessagingNumberMark"];
+  expect(await tablesWithRows(seeded.companyId)).toEqual(expect.arrayContaining(numberTables));
+
+  expect(await eraser.erase(seeded.companyId)).toEqual(ok(null));
+
+  for (const table of numberTables) expect(await rowsOf(table, seeded.companyId)).toEqual([]);
+});
+
 /** Queues one job for each business, runs the work and answers whose jobs are left. */
 async function withQueuedJobs(companyIds: readonly string[], work: () => Promise<void>) {
   const queue = `deletion-test-${randomUUID()}`;

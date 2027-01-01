@@ -1,10 +1,13 @@
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { salesCalendarDay } from "@shared/orders-date";
 
 test("seller reads short states, combines quick filters, search and drawer filters, and sees the narrow blocks", async ({ page }) => {
   const email = `order-list-${crypto.randomUUID()}@example.test`;
   let companyId: string | undefined;
+  // The screen leaves the year out of this year's dates, so the recent sales belong to the year of the run.
+  const october = `${salesCalendarDay(new Date()).slice(0, 4)}-10`;
   try {
     companyId = await prepareVerifiedCompany(page, { email, name: "Vendedor Demo", companyName: "Pedidos de prueba", country: "PE" });
     const tenantId = companyId;
@@ -34,7 +37,7 @@ test("seller reads short states, combines quick filters, search and drawer filte
       if (kind === "shipped") expect((await page.request.post(`/api/orders/${id}/ship`)).ok()).toBe(true);
       if (kind === "cancelled") expect((await page.request.post(`/api/orders/${id}/cancel`)).ok()).toBe(true);
       await withTenantIsolation(tenantId, async () => await prisma.order.update({ where: { id }, data: {
-        createdAt: new Date(kind === "historical" ? "2020-01-01T12:00:00Z" : `2026-10-${String(6 - index).padStart(2, "0")}T13:00:00Z`),
+        createdAt: new Date(kind === "historical" ? "2020-01-01T12:00:00Z" : `${october}-${String(6 - index).padStart(2, "0")}T13:00:00Z`),
       } }));
     }
     await withTenantIsolation(tenantId, async () => {
@@ -97,12 +100,12 @@ test("seller reads short states, combines quick filters, search and drawer filte
     await browserExpect(rows).toHaveCount(3);
     await page.getByRole("button", { name: "Filtros", exact: true }).click();
     await drawer.getByRole("button", { name: "Entre dos fechas" }).click();
-    await drawer.getByLabel("Desde", { exact: true }).fill("2026-10-04");
-    await drawer.getByLabel("Hasta", { exact: true }).fill("2026-10-05");
+    await drawer.getByLabel("Desde", { exact: true }).fill(`${october}-04`);
+    await drawer.getByLabel("Hasta", { exact: true }).fill(`${october}-05`);
     await drawer.getByRole("combobox", { name: "Categoría" }).click();
     await page.getByRole("option", { name: "Polos" }).click();
     await drawer.getByRole("button", { name: /^Ver \d+ ventas?$/ }).click();
-    await browserExpect(page).toHaveURL((url) => url.searchParams.get("date") === "range" && url.searchParams.get("to") === "2026-10-05");
+    await browserExpect(page).toHaveURL((url) => url.searchParams.get("date") === "range" && url.searchParams.get("to") === `${october}-05`);
     await browserExpect(rows).toHaveCount(2);
     await browserExpect(page.getByText("Filtrando por:")).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Filtros, 2 aplicados" })).toBeVisible();

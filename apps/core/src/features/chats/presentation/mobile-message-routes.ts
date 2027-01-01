@@ -2,13 +2,18 @@ import express, { type Response } from "express";
 import { registerWhatsAppMessageRequestSchema, registerWhatsAppMessageResponseSchema } from "@shared/contracts/whatsapp-messages";
 import type { Result } from "@shared/result";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
-import { whatsappHistoryFeature } from "@core/src/features/business-features/composition";
+import { messagingConnectionFeature, whatsappHistoryFeature } from "@core/src/features/business-features/composition";
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import { toMobileMessageInput } from "@core/src/features/chats/presentation/mobile-message-schemas";
 import type { CompanyId, MobileMessageInput, RegisterMobileMessageError, RegisterOutcome, RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 export type RegisterMobileMessage = (message: MobileMessageInput, context: RegistrationContext) => Promise<Result<RegisterOutcome, RegisterMobileMessageError>>;
+
+/** Whether the message waits for the phone to report its number (official connection). */
+export type HoldsPhoneMessage = (
+  message: Readonly<{ accountId: string; sentAt: Date | null }>, access: Readonly<{ companyId: CompanyId; featureOn: boolean }>,
+) => Promise<Result<boolean, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>>;
 
 export const mobileMessageParser = express.Router();
 mobileMessageParser.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
@@ -37,7 +42,7 @@ mobileMessageParser.use((error: unknown, _request: express.Request, response: ex
   return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
 });
 
-export function mobileMessageRoutes(register: RegisterMobileMessage) {
+export function mobileMessageRoutes(register: RegisterMobileMessage, holds: HoldsPhoneMessage) {
   const router = express.Router();
   router.post("/", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const parsed = registerWhatsAppMessageRequestSchema.safeParse(request.body);
@@ -53,8 +58,17 @@ export function mobileMessageRoutes(register: RegisterMobileMessage) {
       return apiError(response, 403, "FEATURE_OFF", "Feature is off");
     }
     try {
-      const result = await register(toMobileMessageInput(parsed.data), {
-        companyId: response.locals.auth.company.id as CompanyId,
+      const message = toMobileMessageInput(parsed.data);
+      const companyId = response.locals.auth.company.id as CompanyId;
+      const held = await holds(message, { companyId, featureOn: response.locals.auth.features.includes(messagingConnectionFeature) });
+      // `503` is the only answer the installed apps retry without losing the message or stopping the others.
+      if (!held.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+      if (held.data) {
+        log.info({ event: "mobile_message_held", companyId }, "mobile_message_held");
+        return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+      }
+      const result = await register(message, {
+        companyId,
         uploadedByUserId: response.locals.auth.user.id,
         registeredBySessionId: response.locals.auth.sessionId,
       });

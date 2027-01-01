@@ -172,6 +172,15 @@ const upgradeToV10 = `
   PRAGMA user_version = 10;
 `;
 
+/** The number of each link and of each account. A link that already existed counts as checked: it was made before the check. */
+const upgradeToV11 = `
+  ALTER TABLE whatsapp_links ADD COLUMN phone_number TEXT;
+  ALTER TABLE whatsapp_links ADD COLUMN number_checked_at INTEGER;
+  UPDATE whatsapp_links SET number_checked_at = started_at;
+  CREATE TABLE whatsapp_account_numbers (account_id TEXT PRIMARY KEY, phone_number TEXT NOT NULL);
+  PRAGMA user_version = 11;
+`;
+
 /** Runs one upgrade atomically: a failure rolls back and leaves `user_version` untouched. */
 async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: string): Promise<void> {
   await database.execAsync("BEGIN IMMEDIATE");
@@ -184,10 +193,10 @@ async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: str
   }
 }
 
-/** Brings the schema to v10 one version at a time, each step in its own transaction. */
+/** Brings the schema to v11 one version at a time, each step in its own transaction. */
 export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execAsync" | "getFirstAsync">): Promise<void> {
   const version = await database.getFirstAsync<{ user_version: number }>("PRAGMA user_version", []);
-  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
+  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
   // v1 was designed for another stack and never written, so its tables are dropped rather than migrated.
   if (version.user_version < 2) await upgrade(database, `${dropSchemaV1}${schemaV2}PRAGMA user_version = 2;`);
   if (version.user_version < 3) await upgrade(database, upgradeToV3);
@@ -198,4 +207,5 @@ export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execA
   if (version.user_version < 8) await upgrade(database, upgradeToV8);
   if (version.user_version < 9) await upgrade(database, upgradeToV9);
   if (version.user_version < 10) await upgrade(database, upgradeToV10);
+  if (version.user_version < 11) await upgrade(database, upgradeToV11);
 }

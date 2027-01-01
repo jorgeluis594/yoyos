@@ -38,6 +38,11 @@ test("shows the acting user on cancellations, order edits, adjustments and count
   expect(result.success && result.data.items[2]!.note).toBe("Conteo");
 });
 
+test("shows the customer on an order edit without a user: a buyer's message made it", async () => {
+  const result = await run([row("order_edit", { orderId: orderId(1) })], { [orderId(1)]: { number: 1, source: "whatsapp", sellerId: null } });
+  expect(result.success && result.data.items[0]).toMatchObject({ actor: { kind: "customer" }, saleOrigin: null, order: { number: 1 } });
+});
+
 test("shows no user on the deployment initial stock", async () => {
   const result = await run([row("initial_stock")]);
   expect(result.success && result.data.items[0]!.actor).toEqual({ kind: "none" });

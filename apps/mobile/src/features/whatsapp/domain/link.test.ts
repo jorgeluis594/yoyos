@@ -4,7 +4,7 @@ import type { CompanyId, LinkId, UserId, WhatsAppAccountId } from "@mobile/featu
 const account = "1@lid" as WhatsAppAccountId;
 const link = (id: string, accountId: string | null, ended = false): WhatsAppLink => ({
   id: id as LinkId, companyId: "c" as CompanyId, linkedByUserId: "u" as UserId,
-  accountId: accountId as WhatsAppAccountId | null, startedAt: new Date(0), endedAt: ended ? new Date(1) : null,
+  accountId: accountId as WhatsAppAccountId | null, phoneNumber: null, numberCheckedAt: new Date(0), startedAt: new Date(0), endedAt: ended ? new Date(1) : null,
 });
 
 test("returns the existing link already assigned to the account", () => {

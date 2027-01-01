@@ -23,7 +23,7 @@ export type UndoneResolution = Readonly<{
 export type UndoResolutionDependencies = LockedPendingsDependencies & Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, UndoResolutionError>>) => Promise<Result<T, UndoResolutionError>>;
   findResolution: (id: PendingResolutionId) => Promise<Result<PendingResolution | null, PersistenceError | InvalidStoredData>>;
-  findSourceMessage: (id: PendingResolution["messageId"]) => Promise<Result<(ChoiceMessage & Readonly<{ contactId: ContactId }>) | null, PersistenceError>>;
+  findSourceMessage: (id: PendingResolution["messageId"]) => Promise<Result<(ChoiceMessage & Readonly<{ contactId: ContactId }>) | null, PersistenceError | InvalidStoredData>>;
   undoMessageChanges: (input: UndoMessageInput, access: OrderAccess) => Promise<Result<unknown, UndoMessageError>>;
   saveChatPendings: (chatId: ChoiceMessage["chatId"], pendings: ChatPendings, memory: ChatMemory) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   markResolutionUndone: (id: PendingResolutionId, at: Date) => Promise<Result<null, PersistenceError>>;

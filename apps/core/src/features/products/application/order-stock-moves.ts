@@ -11,18 +11,20 @@ import { applyStockMovements, type StockWriterDependencies } from "@core/src/fea
 export type OrderStockLine = Readonly<{ variantId: VariantId; quantity: number; orderId: OrderId }>;
 
 /**
- * Decrements every line or none and records one movement per line: `sale`, or `order_edit` when `editor` (the editing user) is given.
+ * Decrements every line or none and records one movement per line: `sale`, or `order_edit` when `editor` is given (the editing user, or null when the edit has none).
  * Returns the number of lines applied, or 0 when any row is short or missing.
  */
-export async function deductOrderStock<E extends AppError>(warehouseId: WarehouseId, lines: readonly OrderStockLine[], editor: UserId | undefined, deps: StockWriterDependencies<E>): Promise<Result<number, E>> {
+export async function deductOrderStock<E extends AppError>(warehouseId: WarehouseId, lines: readonly OrderStockLine[], editor: UserId | null | undefined, deps: StockWriterDependencies<E>): Promise<Result<number, E>> {
   const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: -line.quantity as NonZeroInteger,
-    cause: editor ? { kind: "order_edit", orderId: line.orderId, userId: editor } : { kind: "sale", orderId: line.orderId } }));
+    cause: editor !== undefined ? { kind: "order_edit", orderId: line.orderId, userId: editor } : { kind: "sale", orderId: line.orderId } }));
   return appliedLines(await applyStockMovements(warehouseId, moves, deps), lines.length);
 }
 
-/** Adds units back and records one `cancellation` or `order_edit` movement per line for the acting user; returns the number of lines applied, or 0 when a row is missing. */
-export async function restoreOrderStock<E extends AppError>(warehouseId: WarehouseId, lines: readonly OrderStockLine[], cause: Readonly<{ kind: "cancellation" | "order_edit"; userId: UserId }>, deps: StockWriterDependencies<E>): Promise<Result<number, E>> {
-  const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: line.quantity as NonZeroInteger, cause: { kind: cause.kind, orderId: line.orderId, userId: cause.userId } }));
+/** A cancellation is always a user's; an order edit has none when a buyer's message made it. */
+export type RestoreCause = Readonly<{ kind: "cancellation"; userId: UserId }> | Readonly<{ kind: "order_edit"; userId: UserId | null }>;
+/** Adds units back and records one `cancellation` or `order_edit` movement per line for the acting user, if any; returns the number of lines applied, or 0 when a row is missing. */
+export async function restoreOrderStock<E extends AppError>(warehouseId: WarehouseId, lines: readonly OrderStockLine[], cause: RestoreCause, deps: StockWriterDependencies<E>): Promise<Result<number, E>> {
+  const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: line.quantity as NonZeroInteger, cause: { ...cause, orderId: line.orderId } }));
   return appliedLines(await applyStockMovements(warehouseId, moves, deps), lines.length);
 }
 

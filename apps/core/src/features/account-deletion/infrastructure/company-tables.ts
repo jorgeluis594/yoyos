@@ -9,7 +9,7 @@ export const companyTables = [
   "AssistantCreateKey", "AssistantWriteAudit", "AutomaticReplySettings", "ReplyTurn", "BuyerReply", "TeamNotice", "OrderDocumentRequest", "SaleDocumentShare", "BranchAssignment", "BranchLabelPrinter", "ChatMessageOutcome", "ChatPendings",
   "CompanyCheckoutAppearance", "CompanyCourier", "CompanyDispatchSender", "CompanyStorefrontContent", "DeliveryOptionAgency",
   "DeliveryRate", "DeliveryZoneDepartment", "DeliveryZoneDistrict", "DeliveryZoneProvince", "DocumentSeries", "FiscalProfile",
-  "FreeDeliveryZone", "ImageEmbedding", "MessageMaskedText", "MessagingConnection", "MessageTrace", "MessageTraceRead", "OrderBuyer", "OrderItem",
+  "FreeDeliveryZone", "ImageEmbedding", "MessageMaskedText", "MessagingConnection", "LinkedStoreNumber", "MessagingNumberMark", "MessageTrace", "MessageTraceRead", "OrderBuyer", "OrderItem",
   "OrderItemChange", "OrderLinkAction", "OrderMessage", "Payment", "ProductCategoryAssignment", "ProductPhoto",
   "ProductPromotionProduct", "ProductTag", "ProductVariantOptionValue", "ProductVariantVolumePrice", "RegisterExpense",
   "ScreenshotCase", "ChatPhotoSearch", "SellerDiscountCap", "SocialAccountConnection", "SocialPublicationProduct",

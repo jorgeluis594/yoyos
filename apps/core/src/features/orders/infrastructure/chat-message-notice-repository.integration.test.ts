@@ -46,7 +46,7 @@ test("the notice claim succeeds once for concurrent claims", async () => {
     const claims = await withTenantIsolation(f.companyId, () => Promise.all(Array.from({ length: 5 }, () => claimNotice(messageId))));
     expect(claims.every((claim) => claim.success)).toBe(true);
     const won = claims.flatMap((claim) => (claim.success && claim.data ? claim.data : []));
-    expect(won).toEqual([{ messageId, chatId: f.chatId, sessionId: "session-1", notice: { kind: "not_identified", source: "photo", newOrderId: null } }]);
+    expect(won).toEqual([{ messageId, chatId: f.chatId, recipients: { kind: "session", sessionId: "session-1" }, notice: { kind: "not_identified", source: "photo", newOrderId: null } }]);
     expect(await sentAt(f, messageId)).toBeInstanceOf(Date);
   } finally { await f.cleanup(); }
 });

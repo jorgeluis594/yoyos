@@ -102,7 +102,9 @@ attempt.
 | Queue | Event | Policy | Documented in |
 | --- | --- | --- | --- |
 | `apply-chat-message` | `message_created` | Ordering key = chat, group = company (8 per worker process, 16 slots), 8 retries from 5 s capped at 100 s, 85 s attempt deadline inside the handler, `expireInSeconds` 90, heartbeat 30 s, dead letter `apply-chat-message-dead-letter` (8 retries, 30 s fixed), 7-day retention | [message-to-order](message-to-order.md#order-of-processing-and-failures) |
-| `send-chat-message-notice` | `chat_message_processed` | No ordering key, concurrency 4, 5 retries from 15 s capped at 150 s, `expireInSeconds` 15, 7-day retention | [notifications](notifications.md#sending) |
+| `send-chat-message-notice` | `chat_message_processed` | No ordering key, concurrency 4, 5 retries from 15 s capped at 150 s, `expireInSeconds` 25, 7-day retention | [notifications](notifications.md#sending) |
+| `bring-message-photo` | `message_photo_due` | No ordering key, group = company and history or new (4), concurrency 16, 20 retries from 5 s capped at 900 s (about 3 hours), `expireInSeconds` 60, dead letter `bring-message-photo-dead-letter` ends the photo | [whatsapp](whatsapp.md#order-within-a-chat) |
+| `release-held-messages` | `held_messages_due`, published with a delay | No ordering key, concurrency 4, 8 retries from 5 s | [whatsapp](whatsapp.md#order-within-a-chat) |
 | `match-reported-payment` | `payment_reported` | No ordering key, 3 retries from 5 s (exponential), `expireInSeconds` 30 | [payment-reader](payment-reader.md#matching) |
 | `match-received-wallet-payment` | `wallet_payment_received` | Same as `match-reported-payment` | [payment-reader](payment-reader.md#matching) |
 
@@ -152,7 +154,7 @@ stock events of orders: `payment_confirmed`, `order_delivery_changed`,
 `order_edited`, `order_stock_deduction_overdue` and `product_stock_increased`, so a payment
 answers with the stock already deducted and a restock deducts the orders it
 covers in the same step ([Orders · Stock deduction](orders.md#stock-deduction)).
-`order_edited` carries `{ companyId, orderId, userId, returns }`; for an order whose stock is already deducted its
+`order_edited` carries `{ companyId, orderId, userId, returns }`, with `userId` `null` when a buyer's message that nobody uploaded made the edit; for an order whose stock is already deducted its
 handler settles the difference of the edited lines (returning stock publishes
 `product_stock_increased`) ([Orders · Stock after an edit](orders.md#stock-after-an-edit)).
 `order_cancelled` (pg-boss) carries `{ orderId, companyId, userId }`, the user shown on the cancellation movement. A seller's stock adjustment that adds units also publishes `product_stock_increased` in its own transaction.

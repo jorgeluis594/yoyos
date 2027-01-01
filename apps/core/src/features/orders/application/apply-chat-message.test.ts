@@ -1,3 +1,4 @@
+import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -60,8 +61,8 @@ const polo = forReading(productPolo, "Polo básico", [poloM, poloL]);
 const gorra = forReading(productCap, "Gorra", [cap]);
 
 const photoMessage = (over: Partial<ChatSourceMessage> = {}): ChatSourceMessage => ({ id: messageId, companyId, chatId, contactId, direction: "incoming", uploadedByUserId: sellerId,
-  imageId: id(5) as ImageId, text: null, caption: null, sentAt: hourBefore, receivedAt: at, ...over });
-const textMessage = (text: string | null, over: Partial<ChatSourceMessage> = {}): ChatSourceMessage => photoMessage({ imageId: null, text, ...over });
+  type: "image", imageId: id(5) as ImageId, text: null, caption: null, sentAt: hourBefore, receivedAt: at, ...over });
+const textMessage = (text: string | null, over: Partial<ChatSourceMessage> = {}): ChatSourceMessage => photoMessage({ type: "text", imageId: null, text, ...over });
 
 const visual = (productId: ProductId, confidence = 0.92): ImageIdentification =>
   ({ kind: "found", method: "visual", productId, confidence: confidence as MatchConfidence, candidates: 2, topDistance: 0.1, chosenDistance: 0.1, search: emptyPhotoSearch("found") });
@@ -307,6 +308,27 @@ describe("applyChatMessage: the staged pipeline", () => {
 
     expect(await succeeded(h.run())).toEqual({ kind: "skipped", reason: "reader_disabled" });
     expect(h.calls).not.toContain("transaction");
+  });
+
+  test("a chat order without a person has no seller", async () => {
+    const h = harness({ message: textMessage("dame el polo M", { uploadedByUserId: null }), script: { intent: requestsOf(intent("R1", "add", "el polo M")), extraction: [addPolo("el polo")], resolutions: [poloInM()] } });
+    const applied = await succeeded(h.run());
+
+    expect(applied).toMatchObject({ createdOrder: true });
+    const [order] = [...h.store.orders.values()];
+    expect(order).toMatchObject({ sellerId: null, chatId, branchId: testBranchId });
+    expect(orderStateMachine.getPaymentSummary(order!)).toMatchObject({ success: true });
+    expect(orderStateMachine.getPaymentSummary({ ...order!, chatId: null })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+  });
+
+  test("a photo that could not be brought fails for good without reading anything", async () => {
+    const h = harness({ message: photoMessage({ imageId: null, uploadedByUserId: null }) });
+
+    expect(await h.run()).toMatchObject({ success: false, error: { code: "PHOTO_UNAVAILABLE" } });
+    expect(isRetryableChatMessageError({ code: "PHOTO_UNAVAILABLE", message: "" })).toBe(false);
+    expect(h.calls).toEqual(["findOutcome", "findSourceMessage"]);
+    expect(h.identifyInputs).toEqual([]);
+    expect(h.stageLog).toEqual([]);
   });
 
   test("skips an outgoing message and an empty text", async () => {

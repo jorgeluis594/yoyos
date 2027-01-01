@@ -136,7 +136,7 @@ export type CancelledOrder = OrderAggregate & Readonly<{ cancelled: true; cancel
 export type AggregateValidationError = Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH"; message: string }>;
 export type CancellationDomainError = AggregateValidationError | Readonly<{ code: "INVALID_TRANSITION"; message: string }>;
 export type CancellationPlan = Readonly<{ nextOrder: CancelledOrder; emitOrderCancelled: boolean }>;
-export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId; number: OrderNumber; branchId: BranchId; scheduledDispatchDate?: DispatchDate }>;
+export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId | null; number: OrderNumber; branchId: BranchId; scheduledDispatchDate?: DispatchDate }>;
 export type BuildPendingCatalogOrderInput = Omit<BuildPendingOrderInput, "sellerId">;
 export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate" | "deliveryTransitDays">;
 export type FulfillmentChange = Pick<OrderAggregate, "deliveryStatus" | "shippedAt" | "deliveredAt" | "completedAt">;
@@ -148,11 +148,12 @@ export function orderSource(order: Readonly<{ fromCatalog: boolean; chatId?: str
 }
 
 export function buildPendingOrder(input: BuildPendingOrderInput): Result<OrderAggregate, BuildOrderError> {
-  if (!input.sellerId) return err({ code: "INVALID_ORDER", message: "Order requires a seller" });
+  // Only an order that comes from a chat may have no seller: the database refuses it for any other.
+  if (input.sellerId !== null && !input.sellerId) return err({ code: "INVALID_ORDER", message: "Order requires a seller" });
   return newPendingOrder(input, false);
 }
 
-/** The only order built without a seller: a catalog order has none until the seller takes it. */
+/** A catalog order has no seller until someone takes it. */
 export function buildPendingCatalogOrder(input: BuildPendingCatalogOrderInput): Result<OrderAggregate, BuildOrderError> {
   return newPendingOrder({ ...input, sellerId: null }, true);
 }
@@ -277,7 +278,7 @@ function validDiscounts(order: OrderAggregate): boolean {
 }
 
 function paymentSummary(order: OrderAggregate): Result<PaymentSummary, AggregateValidationError> {
-  if (!uuid.test(order.id) || !uuid.test(order.companyId) || (order.sellerId === null ? !order.fromCatalog : !order.sellerId) || !order.items.length ||
+  if (!uuid.test(order.id) || !uuid.test(order.companyId) || (order.sellerId === null ? !order.fromCatalog && !order.chatId : !order.sellerId) || !order.items.length ||
     (order.delivery !== null && !delivery.safeParse(order.delivery).success) ||
     !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validDiscounts(order) || (order.deliveryCost !== null && !validMoney(order.deliveryCost, false)) || !validMoney(order.deliveryCharge, false) || !validMoney(order.extraFeeCharge, false) ||
     order.extraFeeCharge.currency !== order.total.currency || order.extraFeeCharge.amount !== extraFeeChargeFor(extraFeeOf(order.delivery), order.total.currency).amount ||

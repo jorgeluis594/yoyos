@@ -3,7 +3,7 @@ import type { StockEngineMove } from "@core/src/features/products/domain/stock-m
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { applyStockMovements as applyMoves, type ApplyStockOptions } from "@core/src/features/products/application/apply-stock-movements";
-import { deductOrderStock, restoreOrderStock, type OrderStockLine } from "@core/src/features/products/application/order-stock-moves";
+import { deductOrderStock, restoreOrderStock, type OrderStockLine, type RestoreCause } from "@core/src/features/products/application/order-stock-moves";
 import { createVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import { deleteEmptyStockRows, lockStockQuantities, movementStockWriter, productStockWriter } from "@core/src/features/products/infrastructure/stock-movements";
 
@@ -12,8 +12,8 @@ import { deleteEmptyStockRows, lockStockQuantities, movementStockWriter, product
  * imports the stock infrastructure. Every call runs inside the caller's transaction.
  */
 export const applyStockMovements = (warehouseId: WarehouseId, moves: readonly StockEngineMove[], options?: ApplyStockOptions) => applyMoves(warehouseId, moves, movementStockWriter, options);
-export const deductStockBulk = (warehouseId: WarehouseId, lines: readonly OrderStockLine[], editor?: UserId) => deductOrderStock(warehouseId, lines, editor, movementStockWriter);
-export const restoreStockBulk = (warehouseId: WarehouseId, lines: readonly OrderStockLine[], cause: Readonly<{ kind: "cancellation" | "order_edit"; userId: UserId }>) =>
+export const deductStockBulk = (warehouseId: WarehouseId, lines: readonly OrderStockLine[], editor?: UserId | null) => deductOrderStock(warehouseId, lines, editor, movementStockWriter);
+export const restoreStockBulk = (warehouseId: WarehouseId, lines: readonly OrderStockLine[], cause: RestoreCause) =>
   restoreOrderStock(warehouseId, lines, cause, movementStockWriter);
 /** The engine's lock for order flows that read the stock before deciding; `skip_locked` for the recovery job. Raw quantities. */
 export const lockVariantStock = (warehouseId: WarehouseId, variantIds: readonly VariantId[], mode: "wait" | "skip_locked") => lockStockQuantities(warehouseId, variantIds, mode);

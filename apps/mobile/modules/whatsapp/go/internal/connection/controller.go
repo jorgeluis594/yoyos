@@ -36,9 +36,11 @@ const (
 type Event struct {
 	State     State
 	AccountID string // the connected account, only on the connected state
-	QR        string
-	ExpiresAt int64
-	Error     Code
+	// PhoneNumber is the own number of the linked device ("+" and digits), only on the connected state.
+	PhoneNumber string
+	QR          string
+	ExpiresAt   int64
+	Error       Code
 }
 type TransportEvent struct {
 	Kind      string
@@ -302,6 +304,7 @@ func (c *Controller) ResumeCapacity() {
 	}
 	c.startLocked(transport, Reconnecting)
 }
+
 // endRequestLocked is how a request ends on its own (no retry left, or a rebuild failed). `requested` is
 // cleared before the error and the state are published, and the error is published even when the state was
 // already Disconnected (a capacity pause), so a consumer that sees either event finds the request ended.
@@ -344,7 +347,7 @@ func (c *Controller) setState(state State) {
 	}
 	if c.state != state {
 		c.state = state
-		c.publish(Event{State: state, AccountID: c.connectedAccountLocked()})
+		c.publish(Event{State: state, AccountID: c.connectedAccountLocked(), PhoneNumber: c.connectedPhoneNumberLocked()})
 	}
 }
 
@@ -363,6 +366,26 @@ func (c *Controller) connectedAccountLocked() string {
 		return ""
 	}
 	return transport.Account()
+}
+
+// numberedTransport is implemented by transports that know the number of the device they are linked as.
+type numberedTransport interface{ PhoneNumber() string }
+
+// ConnectedPhoneNumber is the own number of the connected device, or "" while not connected or unknown.
+func (c *Controller) ConnectedPhoneNumber() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connectedPhoneNumberLocked()
+}
+func (c *Controller) connectedPhoneNumberLocked() string {
+	if c.state != Connected {
+		return ""
+	}
+	transport, ok := c.transport.(numberedTransport)
+	if !ok {
+		return ""
+	}
+	return transport.PhoneNumber()
 }
 func (c *Controller) startLocked(transport Transport, state State) {
 	c.generation++

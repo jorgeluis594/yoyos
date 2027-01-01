@@ -1,8 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ConnectionCut } from "@core/src/features/messaging-connection/application/cut-messaging-connection";
+import type { ProviderDelivery } from "@core/src/features/messaging-connection/domain/provider-delivery";
+import { messageReadingsOf, type MessageReadings } from "@core/src/features/messaging-connection/infrastructure/meta/message-notices";
 
-/** Meta's webhook: proves who sent a notice and reads the connection cuts in it. None of Meta's values leaves this file. */
+/** Meta's webhook: proves who sent a notice and reads the connection cuts, messages and answered requests in it. None of Meta's values leaves this file. */
 
 export type SignatureRefusal = "unsigned" | "wrong_signature" | "unconfigured";
 
@@ -24,7 +26,11 @@ export function addressChallengeOf(query: Readonly<Record<string, unknown>>, ver
   return sameBytes(digest(token), digest(verifyToken)) ? challenge : null;
 }
 
-export type Notices = Readonly<{ cuts: readonly ConnectionCut[]; ignored: number; invalid: number }>;
+export type Notices = Readonly<{
+  cuts: readonly ConnectionCut[]; delivery: ProviderDelivery; ignored: number; invalid: number;
+  /** The notice types that had something unreadable, for the log. */
+  invalidFields: readonly string[];
+}>;
 
 const id = z.string().min(1).max(64);
 const bodySchema = z.object({ entry: z.array(z.unknown()) });
@@ -74,27 +80,41 @@ function accountReading(value: unknown, entry: Entry, appId: string | null): Rea
   }
 }
 
-/** Any other notice type is ignored without reading its content: it can hold a buyer's messages. */
-function changeReading(change: unknown, entry: Entry, appId: string | null): Reading {
+type ChangeReading = Readonly<{ field?: string; cut?: ConnectionCut; messages?: MessageReadings; ignored?: number; invalid?: number }>;
+
+/** Any notice type Yoyos does not use is ignored without reading its content: it can hold a buyer's messages. */
+function changeReading(change: unknown, entry: Entry, appId: string | null): ChangeReading {
   const parsed = changeSchema.safeParse(change);
-  if (!parsed.success) return "invalid";
-  return parsed.data.field === "account_update" ? accountReading(parsed.data.value, entry, appId) : "ignored";
+  if (!parsed.success) return { invalid: 1 };
+  const { field, value } = parsed.data;
+  if (field === "account_update") {
+    const reading = accountReading(value, entry, appId);
+    return reading === "invalid" ? { field, invalid: 1 } : reading === "ignored" ? { ignored: 1 } : { cut: reading };
+  }
+  const messages = messageReadingsOf(field, value);
+  return messages === null ? { ignored: 1 } : { field, messages, invalid: messages.invalid };
 }
 
 function jsonOf(body: Buffer): unknown {
   try { return JSON.parse(body.toString("utf8")); } catch { return undefined; }
 }
 
-/** Reads each entry and change on its own, so an unreadable one does not drop the cuts of the others. */
+/** Reads each entry, change and message on its own, so an unreadable one does not drop the others. */
 export function noticesOf(body: Buffer, appId: string | null): Notices {
   const parsed = bodySchema.safeParse(jsonOf(body));
-  const readings: Reading[] = !parsed.success ? ["invalid"] : parsed.data.entry.flatMap((item): Reading[] => {
+  const readings: ChangeReading[] = !parsed.success ? [{ invalid: 1 }] : parsed.data.entry.flatMap((item): ChangeReading[] => {
     const entry = entrySchema.safeParse(item);
-    return entry.success ? entry.data.changes.map((change) => changeReading(change, entry.data, appId)) : ["invalid"];
+    return entry.success ? entry.data.changes.map((change) => changeReading(change, entry.data, appId)) : [{ invalid: 1 }];
   });
   return {
-    cuts: readings.filter((reading) => typeof reading !== "string"),
-    ignored: readings.filter((reading) => reading === "ignored").length,
-    invalid: readings.filter((reading) => reading === "invalid").length,
+    cuts: readings.flatMap(({ cut }) => cut ? [cut] : []),
+    delivery: {
+      groups: readings.flatMap(({ messages }) => messages?.groups ?? []),
+      answeredSyncs: readings.flatMap(({ messages }) => messages?.answeredSyncs ?? []),
+      unsupported: readings.reduce((total, { messages }) => total + (messages?.unsupported ?? 0), 0),
+    },
+    ignored: readings.reduce((total, { ignored }) => total + (ignored ?? 0), 0),
+    invalid: readings.reduce((total, { invalid }) => total + (invalid ?? 0), 0),
+    invalidFields: [...new Set(readings.flatMap(({ field, invalid }) => field && invalid ? [field] : []))],
   };
 }
