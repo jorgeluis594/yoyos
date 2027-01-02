@@ -39,7 +39,8 @@ export function previewCheckout(companyName: string, state: PreviewState): Publi
       { productName: "Producto de ejemplo", variantAttributes: { Talla: "M" }, sku: null, imageUrl: "/checkout-preview/sample-product.svg", quantity: 2, unitPrice: pen(49), subtotal: pen(98) },
       { productName: "Otro producto de ejemplo", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, regularUnitPrice: pen(25), unitPrice: pen(20), subtotal: pen(20) },
     ],
-    itemsTotal: pen(118), discountAmount: pen(8), deliveryCost: pen(pending ? 0 : 10), total: pen(pending ? 110 : 120), delivery: null,
+    // S/ 5.00 off a product and S/ 8.00 off the order.
+    itemsTotal: pen(118), discountAmount: pen(8), savings: { beforeDelivery: pen(13), withDelivery: pen(13) }, deliveryCost: pen(pending ? 0 : 10), total: pen(pending ? 110 : 120), delivery: null,
     state: pending ? { kind: "pending" } : { kind: "confirmed", confirmedAt: "2026-01-01T12:00:00.000Z" },
   };
 }

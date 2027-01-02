@@ -41,7 +41,8 @@ export const deliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...sellerRateFields, method: z.literal("home") }),
   z.strictObject({ ...sellerRateFields, ...agencyRateFields }),
 ]);
-const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema, deliveryCharge: ratePriceSchema.optional() };
+/** `savings`, what the order saves with this rate, is sent only to a page that reads discounts and only above zero. */
+const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema, deliveryCharge: ratePriceSchema.optional(), savings: ratePriceSchema.optional() };
 /** A buyer's rate also carries the order total core computes for it, so the checkout never sums amounts in the browser. */
 export const buyerDeliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...buyerRateFields, method: z.literal("home") }),

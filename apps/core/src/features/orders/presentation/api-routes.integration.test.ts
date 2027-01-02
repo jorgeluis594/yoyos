@@ -137,6 +137,7 @@ async function fixture(country: "PE" | "CL" | "BR") {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.freeDelivery.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
       await prisma.customer.deleteMany();
@@ -1955,6 +1956,24 @@ const confirmCheckout = async (seller: Awaited<ReturnType<typeof fixture>>, orde
   return await confirmCheckoutAction({ params: { orderId }, context: hostContext(seller.companyId), request: new Request(`${base}/checkout/${orderId}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }) } as unknown as ActionFunctionArgs);
 };
+
+test("the checkout of a confirmed order with a free delivery carries the same savings after it is paid", async () => {
+  const seller = await fixture("PE");
+  await configureHome(seller, [homeOption("Regalo", 8, "prepaid")]);
+  await withTenantIsolation(seller.companyId, async () => await prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Desde 1", minimum: 1, currency: "PEN",
+    allZones: true, startsOn: new Date("2026-01-01"), endsOn: null, createdAt: new Date() } }));
+  const orderId = await pendingOrder(seller, true);
+  const quoted = await requestBuyerDeliveryQuotation({ orderId, districtCode: unpricedDestination.districtCode }, peruPlaces, undefined, fetchOnHost(await brandHost(seller.companyId)));
+  if (!quoted.success) throw new Error(quoted.error.code);
+  const [rate] = quoted.data.rates;
+  expect(rate).toMatchObject({ orderTotal: { amount: 10 }, savings: { amount: 8 } });
+  expect(await confirmCheckout(seller, orderId, rate!.id, rate!.price)).toBeInstanceOf(Response);
+  const savings = async () => (await checkoutLoader({ params: { orderId }, context: hostContext(seller.companyId) } as unknown as LoaderFunctionArgs)).data.checkout?.savings;
+  const expected = { beforeDelivery: { amount: 0, currency: "PEN" }, withDelivery: { amount: 8, currency: "PEN" } };
+  expect(await savings()).toEqual(expected);
+  expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, { paymentId: randomUUID(), amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false })).status).toBe(200);
+  expect(await savings()).toEqual(expected);
+});
 
 test("buyer quotation lists the unpriced rate after priced ones with orderTotal equal to items", async () => {
   const seller = await fixture("PE");

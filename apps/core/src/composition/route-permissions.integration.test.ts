@@ -60,7 +60,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "publications.manage": [],
   "payment_reader.use": ["POST /api/wallet-payments"],
   "assistants.manage": [],
-  "discounts.manage": [],
+  "discounts.manage": ["GET /api/discounts/seller-cap", "PUT /api/discounts/seller-cap"],
   "discounts.unlimited": [],
   "branches.manage": [
     "GET /api/places", "POST /api/places/branches", "PUT /api/places/branches/:id", "POST /api/places/warehouses", "PUT /api/places/warehouses/:id",

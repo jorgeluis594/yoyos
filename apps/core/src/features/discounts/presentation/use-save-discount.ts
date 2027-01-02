@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { useFetcher, useNavigate } from "react-router";
+import { useFetcher, useLocation, useNavigate } from "react-router";
+import { listReturnPath } from "@core/src/shared/presentation/list-return";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { DiscountKind } from "@core/src/features/discounts/domain/discount";
 import type { DiscountActionResult, DiscountFailure } from "@core/src/features/discounts/presentation/discount-actions";
@@ -14,7 +15,7 @@ type Body = Readonly<{ id: string; version: number | null }>;
 
 /**
  * Saving a form of «Descuentos»: the action, the verification of a lost answer, the guard against leaving with changes
- * and the way back to the list.
+ * and the way back to the list. A creation returns to the bare list, so its filters never hide it; an edit returns where it came from.
  */
 export function useSaveDiscount<B extends Body, Stored>({ kind, formPath, listPath, dirty, verify }: Readonly<{
   kind: DiscountKind; formPath: string; listPath: string; dirty: boolean;
@@ -22,6 +23,8 @@ export function useSaveDiscount<B extends Body, Stored>({ kind, formPath, listPa
 }>) {
   const fetcher = useFetcher<DiscountActionResult>();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnPath = listReturnPath("discounts", location.state, location.pathname);
   const [sent, setSent] = useState<B | null>(null);
   const [failure, setFailure] = useState<DiscountFailure | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -53,11 +56,11 @@ export function useSaveDiscount<B extends Body, Stored>({ kind, formPath, listPa
     allowedPath: createdPath });
 
   useEffect(() => {
-    if (done) void navigate(listPath, { state: { notice: { kind, done } satisfies DiscountNotice } });
-  }, [done, navigate, listPath, kind]);
+    if (done) void navigate(done === "created" ? listPath : returnPath, { state: { notice: { kind, done } satisfies DiscountNotice } });
+  }, [done, navigate, listPath, returnPath, kind]);
 
   return {
-    busy, verifying, failure, guard, createdPath,
+    busy, verifying, failure, guard, createdPath, returnPath,
     save(body: B) { setSent(body); setFailure(null); void fetcher.submit(body, { method: "post", encType: "application/json" }); },
     clearFailure: () => setFailure(null),
   };

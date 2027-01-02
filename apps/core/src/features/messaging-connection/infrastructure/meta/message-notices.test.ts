@@ -9,7 +9,7 @@ const seconds = 1_800_000_000;
 const at = (offset = 0) => new Date((seconds + offset) * 1000);
 const text = (id: string, body: string, offset = 0) => ({ from: "51988111222", from_user_id: buyer, id, timestamp: String(seconds + offset), type: "text", text: { body } });
 const notice = (field: string, value: object) => noticesOf(Buffer.from(JSON.stringify({ object: "whatsapp_business_account",
-  entry: [{ id: "900", changes: [{ field, value: { messaging_product: "whatsapp", metadata, ...value } }], time: seconds }] })), "1");
+  entry: [{ id: "900", changes: [{ field, value: { messaging_product: "whatsapp", metadata, ...value } }] }] })), "1");
 const messagesOf = (field: string, value: object) => notice(field, value).delivery.groups.flatMap((group) => group.messages);
 
 test("a text and a photo of a message notice become provider messages", () => {
@@ -20,6 +20,20 @@ test("a text and a photo of a message notice become provider messages", () => {
     { externalNumberId: "700800900", history: false, person, messages: [{ externalMessageId: "wamid.2", direction: "incoming", sentAt: at(1), content: { type: "image", mediaId: "media-1", caption: "2 de estas" } }] },
   ]);
   expect([read.invalid, read.delivery.unsupported]).toEqual([0, 0]);
+});
+
+test("a message notice as Meta sends it, without a time of its own, is read", () => {
+  const body = { object: "whatsapp_business_account", entry: [{ id: "900", changes: [{ value: { messaging_product: "whatsapp", metadata,
+    contacts: [{ profile: { name: "Carla" }, wa_id: "51988111222", user_id: buyer }],
+    messages: [{ from: "51988111222", from_user_id: buyer, id: "wamid.1", timestamp: String(seconds), text: { body: "quiero el polo" }, type: "text" }] }, field: "messages" }] }] };
+  expect(noticesOf(Buffer.from(JSON.stringify(body)), "1")).toEqual({ cuts: [], ignored: 0, invalid: 0, invalidFields: [], delivery: { answeredSyncs: [], unsupported: 0, groups: [
+    { externalNumberId: "700800900", history: false, person: { ...person, username: null }, messages: [{ externalMessageId: "wamid.1", direction: "incoming", sentAt: at(), content: { type: "text", text: "quiero el polo" } }] },
+  ] } });
+});
+
+test("a status notice has nothing to read and is not invalid", () => {
+  const read = notice("messages", { statuses: [{ id: "wamid.1", status: "delivered", timestamp: String(seconds), recipient_id: "51988111222" }] });
+  expect(read).toMatchObject({ invalid: 0, delivery: { groups: [], unsupported: 0 } });
 });
 
 test("an echo becomes an outgoing message to its recipient", () => {

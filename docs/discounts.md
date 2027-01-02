@@ -106,7 +106,7 @@ Payments are never changed by a discount. A discount that brings the total down 
 | Surface | What it shows |
 | --- | --- |
 | [Public catalog](public-catalog.md) and cart | Normal price struck through and the reduced one; the free delivery line |
-| [Checkout](checkout.md#amounts) | Struck-through and reduced prices, the order discount's amount, the delivery given. Never the promotion, the reason, who gave it or the zones |
+| [Checkout](checkout.md#amounts) | Struck-through and reduced prices, the order discount's amount, the delivery given and «Ahorras» with what the order saves. Never the promotion, the reason, who gave it or the zones |
 | [Order view](order-view.md#discounts), «Nueva venta», [review](order-review.md) | Marks per line and in totals, to the seller |
 | [Sale documents](electronic-invoicing.md#discounts-on-documents) | The reduction on each line and the order discount's row |
 | Sales figures and assistants | What was charged ([AI assistants](assistants.md#sales-tools)) |
@@ -116,21 +116,35 @@ Payments are never changed by a discount. A discount that brings the total down 
 
 Menu entry after «Ventas» for whoever has `discounts.manage`; managed on the web only, since it is occasional administrator work. It is not a feature a business switches on.
 
-- **List:** name, type («Promoción» or «Entrega gratis»), value, dates, state and, per row, **Editar** (**Ver** when ended) and **Apagar** or **Encender**. Active first, then scheduled, switched off and ended; within each, newest first. 20 per page. An amount promotion that some price does not reach adds «No se aplica a 1 producto».
+- **List:** «Descuento» (the name, which opens it, with its value and, for an amount promotion that some price does not reach, «No se aplica a 1 producto»), «Aplica a» (products, zones or «Todas las zonas»), «Fechas», «Estado», «Pedidos» ([orders that used it](#orders-that-used-it)) and a «…» menu: **Editar** (**Ver** when ended), **Duplicar** and, until ended, **Apagar** or **Encender**. Active first, then scheduled, switched off and ended; within each, newest first. 20 per page. The title counts what the list holds with the current search and filter. Under it: «Los descuentos no se aplican en la venta en tienda.»
+- **Search and quick filters:** by name, ignoring case and accents; **Activos**, **Programados**, **Apagados** and **Terminados**, one at a time. Reason: a discount has exactly one state, so two filters together would be empty or confusing. Each counter is what the list would hold with that filter and the current search. Search, filter and page stay in the address; changing the search or the filter returns to page 1.
+- **Empty states:** a business without any discount sees two cards, one per kind, with an example, and no counter, search, filters or **Nuevo descuento**; a search or filter without matches offers **Ver todos los descuentos**. A list or count that cannot be read is an error with **Reintentar**, never an empty list or a «0». Reason: a made-up zero would mislead.
 - **States**, derived from dates and switch in one place (`discountState`), so another reason to activate a discount is added there:
 
 | State | Meaning | Allowed |
 | --- | --- | --- |
-| «Programada» | First day not reached | Edit, switch off |
-| «Activa» | Applies to new orders | Edit, switch off |
-| «Apagada» | Switched off before its last day | Edit, switch on |
-| «Terminada» | Last day passed | View only; nothing leaves this state |
+| «Programado» | First day not reached | Edit, switch off |
+| «Activo» | Applies to new orders | Edit, switch off |
+| «Apagado» | Switched off before its last day | Edit, switch on |
+| «Terminado» | Last day passed | View only; nothing leaves this state |
 
-- Nothing is deleted or duplicated. Switching off always asks and says what happens to existing orders; switching on asks nothing.
+- Nothing is deleted, since an order keeps pointing to what it was given. Switching off always asks and says what happens to existing orders; switching on asks nothing. While a switch is being saved no other one starts, and a row that no longer matches the filter leaves the list.
+- **Forms:** cards beside a «Resumen» that follows what is typed and shows a line only when its data is complete and valid; on a narrow screen it goes between the last card and the buttons. The breadcrumb's «Descuentos», **Cancelar** and **Guardar cambios** return to the list address the person came from; creating returns to the whole list, so a filter never hides the new discount. An ended discount opens read-only with its summary and «Este descuento terminó y ya no se puede cambiar.», without **Cancelar**: the breadcrumb is the way back.
+- **Summary:** name, value or minimum purchase, how many products or zones, the dates in words, «No se aplica en la venta en tienda» and a fixed note: «Si un producto tiene varios descuentos, se aplica el mayor.» for a promotion, «No cubre los envíos que se pagan en destino. El cargo adicional se sigue cobrando.» for free delivery. A promotion without a last day has no dates line; free delivery without one says it has no end. It describes what was typed and does not validate it.
+- **Duplicate:** campaigns repeat, so any discount can be copied. `new?from=<id>` opens the form with everything but the dates (first day today, no last day), the same name included. It is a creation like any other: nothing is stored until it is created, it starts switched on even when the original is switched off, the original never changes and the copy does not remember it. Leaving an untouched copy does not ask. A product no longer available, an amount that now reaches a price or a zone switched off since must be corrected before creating. Core refuses a switched-off zone on every creation («Todas las zonas» ignores the zones checked before), while editing keeps the ones it had. An original that cannot be read shows «No se pudo cargar el descuento.» with **Reintentar**.
 - **Promotion form:** name (up to 60 characters, only the team sees it), percentage or amount per unit, products (dialog with search by name, hidden ones included and marked, since the seller sells them), dates. A chosen product the amount reaches later is marked with the price, variant or quantity affected.
-- **Free delivery form:** name, minimum, all or some zones, dates with an optional end. It says «No aplica a envíos que se pagan en destino. El cargo adicional se sigue cobrando.».
-- **Card «Descuento de los vendedores»:** «Máximo por pedido» in %; empty means sellers cannot give discounts.
+- **Free delivery form:** name, minimum, all or some zones, dates with an optional end. A business without delivery zones sees a notice and **Ir a Entregas** instead of the form.
 - **Failures:** a second administrator's save is refused with «Este descuento cambió mientras lo editabas.» and **Recargar**; a lost answer is verified against core, and repeating a creation never makes two; a chosen product or zone that no longer exists is named.
+
+### Orders that used it
+
+An order counts for a promotion when the promotion set the price of at least one of its products: one that lost to a manual discount, or that takes nothing off at the line's price, does not count, because it gave nothing. It counts for a free delivery while it has it. An order discount stops neither from counting. Each order counts once, whatever its payment, delivery or origin; cancelled orders and catalog orders the buyer has not confirmed never count, as the seller does not see the latter in «Ventas» either. The count follows the order as it is now, so an edit can lower it; switched-off and ended discounts keep theirs, and a copy starts at 0.
+
+The count is read from what each order stores, so existing orders count from the first day. It has no index: measured at about 0.3 s for a business with 100,000 orders, a partial index on the lines with discounts did not clearly help there and would cost on every sale, and an index on the promotion's id is not usable under the row security policy. Revisit it when counting the promotions of one business takes more than 500 ms, starting from the query plan.
+
+## The cap in «Equipo» (web)
+
+Card «Descuentos que pueden dar los vendedores» of «Equipo», after the people and the invitations: it is a rule about people, not a discount. It reads «Hasta 10 % por pedido. Los administradores no tienen tope.» or «Los vendedores no pueden dar descuentos.», and never the latter before the saved value is known. **Cambiar** opens a dialog with «Máximo por pedido (%)»; empty means sellers cannot give discounts; saving shows «Máximo guardado.» as a toast. It loads and fails apart from the people. It is read and written with `discounts.manage` through `GET` and `PUT /api/discounts/seller-cap`. A save that is refused or not sent keeps what was typed; after a second administrator's change, **Recargar** brings the current value; a lost answer is verified against core, without a success toast.
 
 ## Giving a discount
 
@@ -174,8 +188,8 @@ A client that understands discounts sends `x-order-discounts: 1`; without the he
 
 ## Not offered
 
-Discount codes, 2x1, a maximum to take off the delivery, giving the delivery by hand, promotions by category or customer, price lists, points, free-form rules, hours in the dates, discounts in the in-store sale, a results report per promotion, promotional prices in the assistants' product tools, reading a buyer's «2 en 80» against the promotional price (chat compares with the sale price) and free orders. Each needs the founder's request.
+Discount codes, 2x1, an automatic discount on the whole order, export, actions on several discounts at once, opening the orders behind a discount's count, product photos in the lists, managing discounts in the mobile app, a maximum to take off the delivery, giving the delivery by hand, promotions by category or customer, price lists, points, free-form rules, hours in the dates, discounts in the in-store sale, a results report per promotion, promotional prices in the assistants' product tools, reading a buyer's «2 en 80» against the promotional price (chat compares with the sale price) and free orders. Each needs the founder's request.
 
 ## Observability
 
-`discount_saved`, `discount_switched`, `seller_cap_saved`, `order_discount_refused`, `free_delivery_loss_refused`, `chat_discounts_removed`, and the errors `unable_to_save_discount` and `unable_to_read_discounts`. Amounts, percentages, names of promotions or people and reasons are never logged.
+`discount_saved`, `discount_switched`, `seller_cap_saved`, `order_discount_refused`, `free_delivery_loss_refused`, `chat_discounts_removed`, and the errors `unable_to_save_discount`, `unable_to_read_discounts` and `unable_to_count_discount_orders`. Amounts, percentages, names of promotions or people and reasons are never logged.

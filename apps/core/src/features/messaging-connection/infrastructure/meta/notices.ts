@@ -34,7 +34,8 @@ export type Notices = Readonly<{
 
 const id = z.string().min(1).max(64);
 const bodySchema = z.object({ entry: z.array(z.unknown()) });
-const entrySchema = z.object({ id: z.unknown(), time: z.unknown(), changes: z.array(z.unknown()) });
+/** Meta only sends `time` in some notices: a cut checks it on its own, and the messages carry theirs. */
+const entrySchema = z.object({ id: z.unknown(), time: z.unknown().optional(), changes: z.array(z.unknown()) });
 const changeSchema = z.object({ field: z.string(), value: z.unknown() });
 const eventSchema = z.object({ event: z.string() });
 const banSchema = z.object({ ban_info: z.object({ waba_ban_state: z.string() }) });

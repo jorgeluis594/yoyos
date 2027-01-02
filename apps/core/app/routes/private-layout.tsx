@@ -22,7 +22,7 @@ import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { automaticRepliesFeature, branchesFeature, inStoreSalesFeature, messagingConnectionFeature } from "@core/src/features/business-features/domain/feature";
 import { LinkQrDialog } from "@core/src/features/whatsapp-link/link-qr-dialog";
 import { PageTitle } from "@core/app/components/page-title";
-import { customerListReturnPath } from "@core/src/features/customers/presentation/customer-breadcrumb";
+import { listReturnPath } from "@core/src/shared/presentation/list-return";
 
 export { middleware } from "@core/app/private-access";
 
@@ -204,6 +204,7 @@ function AccountLayout() {
   const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
   const active: "sale" | "register" | "team" | "branches" | "home" | "products" | "new" | "detail" | "orders" | "discounts" | "customers" | "publications" | "messaging" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "closing" | "assistants" | "replies" = location.pathname.includes("/in-store-sale") ? "sale" : location.pathname.includes("/cash-register") ? "register" : location.pathname.endsWith("/team") ? "team" : location.pathname.endsWith("/branches") ? "branches" : location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/messaging") ? "messaging" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/automatic-replies") ? "replies" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/order-closing") ? "closing" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/discounts") ? "discounts" : location.pathname.includes("/orders") ? "orders" : location.pathname.includes("/customers") ? "customers" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
   const customerPage = /\/customers\/[^/]+$/.test(location.pathname);
+  const discountPage = /\/discounts\/(promotions|free-deliveries)\/[^/]+$/.test(location.pathname);
   const matches = useMatches();
   const crumb = pageCrumb(matches, t);
   const section = active === "closing" ? t("orderClosing.title") : active === "replies" ? t("automaticReplies.title") : active === "sale" ? t("nav.inStoreSale") : active === "register" ? t("nav.cashRegister") : active === "team" ? t("nav.team") : active === "branches" ? t("nav.branches") : active === "messaging" ? t("messagingConnection.title") : active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "discounts" ? t("discounts.nav") : active === "customers" ? t("customersSection.list.title") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
@@ -239,10 +240,11 @@ function AccountLayout() {
               <li className="min-w-0 truncate text-muted-foreground" title={company}>{company}</li>
               <li className="flex shrink-0 items-center gap-3" aria-current={crumb ? undefined : "page"}>
                 <ChevronRight className="size-icon-inline text-muted-foreground" aria-hidden="true" />
-                {crumb && customerPage ? <Link to={customerListReturnPath(location.state, location.pathname)} className="text-muted-foreground hover:text-foreground hover:underline">{t("customersSection.detail.list")}</Link>
+                {crumb && customerPage ? <Link to={listReturnPath("customers", location.state, location.pathname)} className="text-muted-foreground hover:text-foreground hover:underline">{t("customersSection.detail.list")}</Link>
+                  : crumb && discountPage ? <Link to={listReturnPath("discounts", location.state, location.pathname)} className="text-muted-foreground hover:text-foreground hover:underline">{t("discounts.nav")}</Link>
                   : crumb && active === "orders" ? <Link to={orderPath} className="text-muted-foreground hover:text-foreground hover:underline">{t("nav.orders")}</Link> : <span className="font-medium">{section}</span>}
               </li>
-              {crumb && (active === "orders" || customerPage) && <li className="flex min-w-0 items-center gap-3" aria-current="page">
+              {crumb && (active === "orders" || customerPage || discountPage) && <li className="flex min-w-0 items-center gap-3" aria-current="page">
                 <ChevronRight className="size-icon-inline shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate font-medium">{crumb}</span>
               </li>}

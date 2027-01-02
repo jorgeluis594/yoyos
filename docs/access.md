@@ -67,7 +67,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | `products.view_cost` | No | No | Seeing the purchase price | — | — |
 | `stock.adjust` | No | Yes | Changing a count by hand | `POST stock/adjustments` | New adjustment |
 | `settings.manage` | No | No | Payment methods, delivery, label sender, invoicing, [order closing](message-to-order.md#order-closing-setting), catalog and store appearance, and the [official WhatsApp connection](whatsapp.md#official-connection) | Writes of payment methods, delivery settings and sender; all of `catalog` and `store-appearance` | Settings pages (also «WhatsApp», `/settings/messaging`), appearance preview and catalog cards |
-| `discounts.manage` | No | No | Promotions, free delivery from a minimum and the sellers' discount cap | — | «Descuentos» |
+| `discounts.manage` | No | No | Promotions, free delivery from a minimum and the sellers' discount cap | `GET` and `PUT discounts/seller-cap` | «Descuentos»; the cap is a card of «Equipo» |
 | `discounts.unlimited` | No | No | Giving a manual discount of any size. Without it the person is held to the sellers' cap, and can always lower or remove a discount | The discount of an order, on `orders` writes | The discount of a sale, an order and its review |
 | `publications.manage` | No | No | Social publications and their sales view | — | Publications, TikTok callback |
 | `payment_reader.use` | No | No | Sending the payments read on the phone | `POST wallet-payments` | — |

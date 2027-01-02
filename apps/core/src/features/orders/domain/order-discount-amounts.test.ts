@@ -99,8 +99,21 @@ describe("an order that holds discounts", () => {
 
   test("the preview of a rate charges the products after discounts and applies the free delivery", () => {
     const rate = { price: pen(10), deliveryPayment: "prepaid" as const, extraFee: null, zoneId: id(90) };
-    expect(previewOrderTotal({ products: pen(72) }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(10), total: pen(82) } });
-    expect(previewOrderTotal({ products: pen(72), offers: [free] }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(0), total: pen(72) } });
+    expect(previewOrderTotal({ products: pen(72), savings: pen(0) }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(10), total: pen(82), savings: pen(0) } });
+    expect(previewOrderTotal({ products: pen(72), savings: pen(0), offers: [free] }, rate)).toMatchObject({ data: { deliveryCharge: pen(0), total: pen(72) } });
+  });
+
+  test("previewing a rate adds its price only when it gives the delivery, and keeps the total it gave before", () => {
+    const rate = { price: pen(10), deliveryPayment: "prepaid" as const, extraFee: null, zoneId: id(90) };
+    const order = { products: pen(72), savings: pen(28.1), offers: [free] };
+    expect(previewOrderTotal(order, rate)).toEqual({ success: true, data: { deliveryCharge: pen(0), total: pen(72), savings: pen(38.1) } });
+    expect(previewOrderTotal(order, { ...rate, zoneId: id(94) })).toEqual({ success: true, data: { deliveryCharge: pen(10), total: pen(82), savings: pen(28.1) } });
+    expect(previewOrderTotal(order, { ...rate, deliveryPayment: "at_destination" })).toEqual({ success: true, data: { deliveryCharge: pen(0), total: pen(72), savings: pen(28.1) } });
+  });
+
+  test("a rate that gives the delivery saves its price on an order without other savings", () => {
+    const rate = { price: pen(10), deliveryPayment: "prepaid" as const, extraFee: null, zoneId: id(90) };
+    expect(previewOrderTotal({ products: pen(72), savings: pen(0), offers: [free] }, rate)).toMatchObject({ data: { savings: pen(10) } });
   });
 
   test("another variant keeps the line's promotion and manual discount", () => {
