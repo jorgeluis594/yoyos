@@ -17,7 +17,7 @@ import type { EventBusError } from "@core/src/shared/events/application/contract
 type ReplyPersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 /** The delivery a row of a list meant. */
-export type ChosenDelivery = Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null }>;
+export type ChosenDelivery = Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null; replyId: string }>;
 
 /** The order Yoyos is taking in the chat, in progress or returned to the seller. */
 export type TakingContext = Readonly<{

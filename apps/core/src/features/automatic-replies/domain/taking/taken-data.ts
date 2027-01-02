@@ -15,7 +15,8 @@ export type TakenData = Readonly<{
   place: Readonly<{ district: string; province: string | null }> | null;
   address: string | null;
   agencyWords: string | null;
-  chosen: Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null }> | null;
+  /** The row the buyer touched, and the message whose list it was: what that list said is what they saw. */
+  chosen: Readonly<{ optionId: DeliveryOptionId; agencyId: DeliveryAgencyId | null; replyId: string }> | null;
   /** The buyer's language as the handover read it: what the messages use until a message of the buyer is read. */
   language: BuyerLanguage | null;
 }>;

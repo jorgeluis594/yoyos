@@ -23,7 +23,7 @@ const state = (changes: Partial<TakingState> = {}): TakingState => ({
   draft, missingProducts: [], ...changes,
 });
 const message = (purpose: TakingPurpose, sentMinutesAgo: number, content: TakingContent = draft, changes: Partial<TakingMessage> = {}): TakingMessage =>
-  ({ purpose, state: "sent", sendStartedAt: minutesAgo(sentMinutesAgo), settledAt: minutesAgo(sentMinutesAgo), content: contentFor(content, purpose, false), options: null, ...changes });
+  ({ id: "message", purpose, state: "sent", sendStartedAt: minutesAgo(sentMinutesAgo), settledAt: minutesAgo(sentMinutesAgo), content: contentFor(content, purpose, false), options: null, ...changes });
 const stepOf = (changes: Partial<TakingState>) => planTaking(state(changes)).step;
 
 describe("planning an order taking", () => {

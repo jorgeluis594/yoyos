@@ -122,7 +122,7 @@ export const markFirstSent = (id: OrderTakingId, at: Date): Promise<Result<null,
 /** Every message of the taking, whatever happened to it, oldest first. */
 export const findTakingMessages = (takingId: OrderTakingId): Promise<Result<readonly TakingMessage[], Failure>> => guarded("unable_to_find_taking_messages", async () => {
   const rows = await prisma.buyerReply.findMany({ where: { companyId: getCompanyId(), takingId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { purpose: true, content: true, options: true, state: true, sendStartedAt: true, settledAt: true } });
+    select: { id: true, purpose: true, content: true, options: true, state: true, sendStartedAt: true, settledAt: true } });
   const messages: TakingMessage[] = [];
   for (const row of rows) {
     const stored = parseStoredContent(row.purpose, row.content);
@@ -131,7 +131,7 @@ export const findTakingMessages = (takingId: OrderTakingId): Promise<Result<read
       log.error({ event: "invalid_stored_taking_message", companyId: getCompanyId(), takingId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_taking_message");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored taking message" });
     }
-    messages.push({ purpose: stored.purpose, content: stored.content, options: options ? options.data : null, state: row.state,
+    messages.push({ id: row.id, purpose: stored.purpose, content: stored.content, options: options ? options.data : null, state: row.state,
       sendStartedAt: row.sendStartedAt, settledAt: row.settledAt });
   }
   return ok(messages);

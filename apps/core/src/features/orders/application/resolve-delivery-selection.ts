@@ -16,7 +16,7 @@ export type ResolveShippingDependencies = Readonly<{
 }>;
 
 // The assigning use case owns the transaction and keeps configuration locks until its writes finish.
-export async function resolveShippingCost(input: unknown, context: Readonly<{ companyId: CompanyId; author: DeliveryAuthor }>,
+export async function resolveShippingCost(input: unknown, context: Readonly<{ companyId: CompanyId; author: DeliveryAuthor; asQuoted?: boolean }>,
   currency: Currency, expectedPrice: Money | null, deps: ResolveShippingDependencies): Promise<Result<ResolvedDelivery, ResolveShippingError>> {
   const parsed = parseRatedDeliverySelection(input);
   if (!parsed.success) return parsed;
@@ -34,9 +34,10 @@ export async function resolveShippingCost(input: unknown, context: Readonly<{ co
     if (!snapshot.success) return snapshot;
     resolved = { delivery: snapshot.data, cost: { amount: 0, currency }, zoneId: null, dispatch: null };
   } else {
+    const asQuoted = context.asQuoted ? { asQuoted: true } : {};
     const rate = await deps.resolveSelectedDeliveryRate(selection.method === "home"
-      ? { companyId: context.companyId, rateId: selection.rateId, method: "home", districtCode: selection.destination.districtCode }
-      : { companyId: context.companyId, rateId: selection.rateId, method: "agency", districtCode: selection.districtCode, agencyId: selection.agencyId });
+      ? { companyId: context.companyId, rateId: selection.rateId, method: "home", districtCode: selection.destination.districtCode, ...asQuoted }
+      : { companyId: context.companyId, rateId: selection.rateId, method: "agency", districtCode: selection.districtCode, agencyId: selection.agencyId, ...asQuoted });
     if (!rate.success) return rate;
     if (rate.data.price !== null && rate.data.price.currency !== currency) return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
     const price = rate.data.price === null ? ok(null) : validateDeliveryCost(rate.data.price, currency);

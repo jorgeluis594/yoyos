@@ -38,7 +38,7 @@ async function chosenOf(chatId: ChatId, chosenOption: string | null, deps: OpenR
   const options = await deps.findListOptions(chatId, row[1]!);
   if (!options.success) return options;
   const picked = options.data?.[Number(row[2])];
-  return ok(picked ? { optionId: picked.optionId, agencyId: picked.agencyId } : null);
+  return ok(picked ? { optionId: picked.optionId, agencyId: picked.agencyId, replyId: row[1]! } : null);
 }
 
 /** The numbered list of the last reply, while nobody wrote after it. */

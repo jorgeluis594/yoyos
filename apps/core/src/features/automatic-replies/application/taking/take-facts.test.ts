@@ -19,7 +19,7 @@ const product = (id: string) => [id, { productId: id, name: id, options: [], var
 const doubtful = (id: string, ...candidates: string[]) =>
   ({ id, subject: { kind: "product", candidates }, known: {}, quantity: 1, refused: false }) as unknown as ReplyPendingState;
 const pendings = [doubtful("first", "Polo", "Gorra"), doubtful("second", "Medias", "Bolso")];
-const asking = (pendingId: string) => ({ purpose: "data", state: "sent", options: null, sendStartedAt: now, settledAt: now,
+const asking = (pendingId: string) => ({ id: "asking", purpose: "data", state: "sent", options: null, sendStartedAt: now, settledAt: now,
   content: { question: { kind: "which_product", pendingId, products: [] }, total: null, missing: [], stillMissing: [] } as unknown as TakingContent }) as TakingMessage;
 const rejected = (reportedAt: Date) => ({ status: "rejected", data: { report: { reportedAt } } });
 
@@ -86,8 +86,8 @@ const homeByOne = { method: "home", recipient: { name: "Ana", phone: "+519876543
 function touched({ listed = [50] as readonly (number | null)[], payments = [] as readonly unknown[], returned = false, data = {} } = {}) {
   const option = (optionId: string, orderTotal: number) =>
     ({ id: `rate-${optionId}`, optionId, name: optionId, price: money(8), deliveryPayment: "prepaid", extraFee: null, orderTotal: money(orderTotal) });
-  const said = listed.map((total) => ({ purpose: "total", state: "sent", sendStartedAt: now, settledAt: now, options: [{ optionId: "two", agencyId: null, total: total === null ? null : money(total) }],
-    content: { question: null, total: null, subtotal: null, missing: ["delivery_option"], stillMissing: [], products: [] } as unknown as TakingContent }) as TakingMessage);
+  const said = listed.map((total) => ({ id: "list", purpose: "total", state: "sent", sendStartedAt: now, settledAt: now, options: [{ optionId: "two", agencyId: null, total: total === null ? null : money(total) }],
+    content: { question: null, total: null, subtotal: null, missing: ["delivery_option"], stillMissing: [], products: [] } as unknown as TakingContent }) as unknown as TakingMessage);
   const deps = {
     capabilities: {
       readTakenOrder: async () => ok({ order: { delivery: homeByOne, deliveryCost: money(8), deliveryCharge: money(8), discounts: null, itemsTotal: money(35), total: money(43), items: [], payments,
@@ -104,7 +104,7 @@ function touched({ listed = [50] as readonly (number | null)[], payments = [] as
     clock: () => now,
   } as unknown as TakeFactsDependencies;
   const given = { ...taking, returnedAt: returned ? now : null,
-    data: { ...emptyTakenData, chosen: { optionId: "two", agencyId: null }, ...data } } as unknown as OrderTaking;
+    data: { ...emptyTakenData, chosen: { optionId: "two", agencyId: null, replyId: "list" }, ...data } } as unknown as OrderTaking;
   return takeFacts("company" as CompanyId, given, false, deps, new Map()).then((read) => {
     if (!read.success) throw new Error(read.error.message);
     return read.data.save?.delivery ?? null;

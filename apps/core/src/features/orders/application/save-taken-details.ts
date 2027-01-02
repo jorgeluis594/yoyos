@@ -11,7 +11,8 @@ import { resolveShippingCost } from "@core/src/features/orders/application/resol
 
 export type SaveTakenDetailsInput = Readonly<{
   buyer: Readonly<{ name: string; phone: string }> | null;
-  delivery: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null }> | null;
+  /** `asQuoted`: the rate is charged with the price and conditions it was quoted with, though the store changed them since. */
+  delivery: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null; asQuoted?: boolean }> | null;
 }>;
 /** `savedDay`: the dispatch day this taking chose; `null` when it saved none. `totalRaisedAfterPayment`: the delivery raised the total of an order that already had a confirmed payment. */
 export type SavedTakenDetails = Readonly<{ order: OrderAggregate; total: Money; savedDay: DispatchDate | null; totalRaisedAfterPayment: boolean }>;
@@ -46,8 +47,8 @@ export async function saveTakenDetails(input: SaveTakenDetailsInput, access: Che
     let next: typeof order = order;
     let savedDay: DispatchDate | null = null;
     if (input.delivery) {
-      const resolved = await resolveShippingCost(input.delivery.selection, { companyId: access.companyId, author: { kind: "buyer" } },
-        order.total.currency, input.delivery.expectedPrice, deps);
+      const resolved = await resolveShippingCost(input.delivery.selection, { companyId: access.companyId, author: { kind: "buyer" },
+        asQuoted: input.delivery.asQuoted }, order.total.currency, input.delivery.expectedPrice, deps);
       if (!resolved.success) return resolved;
       const offers = await deps.activeFreeDeliveries();
       if (!offers.success) return offers;

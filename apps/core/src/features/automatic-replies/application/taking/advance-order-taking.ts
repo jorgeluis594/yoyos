@@ -182,7 +182,7 @@ async function recordNotices(taking: OrderTaking, planned: PlannedTaking, newest
   for (const notice of planned.notices) {
     const told = await deps.recordTeamNotice({ ...notice, orderId: taking.orderId, messageId: messageId.data });
     if (!told.success) return told;
-    if (notice.kind === "data_missing") {
+    if (notice.dedupeKey === `data_missing:${taking.id}`) {
       const marked = await deps.updateTaking(taking.id, { missingNotifiedAt: deps.clock() });
       if (!marked.success) return marked;
     }
@@ -338,7 +338,9 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
   const { step } = planTaking(facts.state);
   if (step.kind !== "write" || step.purpose !== saved.purpose) return end({ kind: "cancelled", reason: "superseded" }, null);
   let { content, text } = saved;
-  if (!isDeepStrictEqual(step.content, content)) {
+  // Every quote has new rate ids: the same amounts keep the saved message, with the rates that were behind them.
+  const said = ({ quoted: _quoted, ...shown }: TakingContent) => shown;
+  if (!isDeepStrictEqual(said(step.content), said(content))) {
     content = step.content;
     text = deps.takingTexts.text(content, saved.purpose);
     const rewritten = await deps.rewriteTakingReply({ id: saved.id, takingId: taking.id, chatId: saved.chatId, purpose: saved.purpose, content,

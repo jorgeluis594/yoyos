@@ -12,9 +12,12 @@ import { offeredMethods, resolveDistrict } from "@core/src/features/automatic-re
 import { bringsDelivery, buyerOf, deliveryChoice, districtOf, methodOf, type DeliveryChoice, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
 import type { OrderTaking } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { isChoice, planTaking, type TakingMessage, type TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
+import { promisedRate, promiseGone } from "@core/src/features/automatic-replies/domain/taking/promised-delivery";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { SaveTakenDetailsInput } from "@core/src/features/orders/application/save-taken-details";
+import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -149,6 +152,28 @@ function savedRowOf(order: DeliveryFacts["order"]): TakingState["savedRow"] {
   return { optionId: delivery.pricing.optionId, agencyId: delivery.method === "agency" ? delivery.agency.id : null };
 }
 
+/** The rows of the quote for a way of delivery, as the buyer names them. */
+function offeredIn(quote: ChatQuote, method: "home" | "agency") {
+  if (method === "home") return quote.home.map(({ optionId, name }) => ({ optionId: optionId as DeliveryOptionId, agencyId: null, name }));
+  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ rateId, agency }) =>
+    ({ optionId: quote.optionOfRate.get(rateId)!, agencyId: agency.id as DeliveryAgencyId, name: agency.name }));
+}
+
+/** After a capture the delivery is saved at what the buyer was told, and never by another one when theirs is gone. */
+function keptPromise(facts: DeliveryFacts, choice: DeliveryChoice, messages: readonly TakingMessage[]):
+  Readonly<{ save: SaveTakenDetailsInput["delivery"]; gone: "agency" | "delivery_option" | null }> {
+  const { data, order, quote } = facts;
+  const method = methodOf(facts);
+  const districtCode = districtOf(facts);
+  if (!quote || !districtCode || (method !== "home" && method !== "agency") || !bringsDelivery(data)) return { save: choice.save, gone: null };
+  if (promiseGone(data, messages, offeredIn(quote, method), method, districtCode)) return { save: null, gone: method === "agency" ? "agency" : "delivery_option" };
+  const row = choice.quoted.length === 1 ? choice.quoted[0]! : null;
+  const promised = row && promisedRate(data, order, messages, row, districtCode);
+  const { save } = choice;
+  if (!promised || !save || save.selection.method === "store") return { save, gone: null };
+  return { save: { selection: { ...save.selection, rateId: promised.rateId }, expectedPrice: promised.price, asQuoted: true }, gone: null };
+}
+
 /** Everything the plan of a taking reads, in one query of each kind; a quote is asked only when the step needs a price or a delivery may be saved. */
 export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: TakeFactsDependencies, quotes: TakingQuotes): Done<TakingFacts> {
   const { capabilities } = deps;
@@ -219,11 +244,13 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
       list,
       destination: single?.destination ?? null,
       dispatch: null,
+      quoted: complete ? choice.quoted : [],
     };
+    const promise = captured ? keptPromise({ ...base, quote, pickup: pickup.data }, choice, messages.data) : { save: choice.save, gone: null };
     // A touched row that no longer says what Yoyos can still say again saves no delivery: the new amount is said first.
     const save: SaveTakenDetailsInput = {
       buyer: (data.buyerName || data.phone) && known.name && known.phone ? { name: known.name, phone: known.phone } : null,
-      delivery: chosenChanged ? null : choice.save,
+      delivery: chosenChanged ? null : promise.save,
     };
     return { choice, facts: {
       save: order && (save.buyer || save.delivery) ? save : null,
@@ -249,6 +276,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
         computable: order !== null && complete && (single !== null || list !== null),
         savedRow: savedRowOf(order),
         chosenChanged,
+        promiseGone: promise.gone,
         draft,
         missingProducts: waiting.missingProducts,
       },

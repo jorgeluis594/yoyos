@@ -7,7 +7,7 @@ import { chatRepliesWith } from "@core/src/composition/event-handlers";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { takeDueTakings } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
-import { deleteCouriers, insertAgency, insertCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { deleteAgencies, deleteCouriers, insertAgency, insertCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { findLastIncomingMessageId } from "@core/src/features/chats/composition";
 import { orders, takenOrders } from "@core/src/features/orders/composition";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -240,7 +240,7 @@ test("a touched row with a changed price saves no delivery, says the new total a
 
   await f.run(() => prisma.deliveryOption.updateMany({ where: { id: first!.optionId }, data: { priceAmount: 10 } }));
   f.after(minute);
-  await f.change({ chosen: { optionId: first!.optionId as never, agencyId: null } });
+  await f.change({ chosen: { optionId: first!.optionId as never, agencyId: null, replyId: list!.id } });
   await f.advance();
   expect(await f.orderOf(orderId)).toMatchObject({ delivery: null });
   expect(f.sent.at(-1)!.text).toContain("45.00");
@@ -260,7 +260,7 @@ test("the agency list goes from the message to the saved agency", async () => {
   const [list] = await f.messages();
   const [, second] = list!.options as Readonly<{ optionId: string; agencyId: string }>[];
   f.after(minute);
-  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never } });
+  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never, replyId: list!.id } });
   await f.advance();
 
   expect(await f.orderOf(orderId)).toMatchObject({ delivery: { method: "agency", agency: { id: second!.agencyId } } });
@@ -343,6 +343,72 @@ test("a message a user uploaded is not the buyer's last one", async () => {
   await f.says("incoming", "uploaded from the web");
 
   expect(await f.run(() => findLastIncomingMessageId(f.chatId))).toEqual({ success: true, data: last.id });
+});
+
+/** A list of two home options, the first at S/ 10.00, and what happens before the buyer touches it once it costs S/ 12.00. */
+async function touchedAfterRaise(given: Readonly<{ captureFirst?: boolean; then?: "capture" | "capture_and_return" }>) {
+  const f = await fixture({ delivery: "two_homes" });
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  const price = (priceAmount: number) => f.run(() => prisma.deliveryOption.updateMany({ where: { name: "Delivery" }, data: { priceAmount } }));
+  await price(10);
+  const capture = () => f.run(() => prisma.orderTaking.updateMany({ data: { captureWithoutOrderAt: f.clock() } }));
+  if (given.captureFirst) await capture();
+  await f.advance();
+  const [list] = await f.messages();
+  const [first] = list!.options as Readonly<{ optionId: string }>[];
+  await price(12);
+  f.after(minute);
+  if (given.then) await capture();
+  if (given.then === "capture_and_return") await f.run(() => prisma.orderTaking.updateMany({ data: { returnedAt: f.clock() } }));
+  await f.change({ chosen: { optionId: first!.optionId as never, agencyId: null, replyId: list!.id } });
+  await f.advance();
+  return { f, order: await f.orderOf(orderId) };
+}
+const deliveryCost = (order: Readonly<{ deliveryCost: unknown }>) => Number(order.deliveryCost);
+
+test("after a capture the delivery keeps the price the buyer saw in the row", async () => {
+  const { f, order } = await touchedAfterRaise({ then: "capture" });
+  expect(order).toMatchObject({ delivery: { method: "home" } });
+  expect(deliveryCost(order)).toBe(10);
+  expect(await f.run(async () => await prisma.teamNotice.count())).toBe(0);
+});
+
+test("the price seen is kept also when the seller already took the chat back", async () => {
+  const { order } = await touchedAfterRaise({ then: "capture_and_return" });
+  expect(deliveryCost(order)).toBe(10);
+});
+
+test("a row of a list that said no amounts is saved at the current price", async () => {
+  const { order } = await touchedAfterRaise({ captureFirst: true });
+  expect(deliveryCost(order)).toBe(12);
+});
+
+test("without a capture the new total is said and no delivery is saved yet", async () => {
+  const { f, order } = await touchedAfterRaise({});
+  expect(order).toMatchObject({ delivery: null });
+  expect(f.sent.at(-1)!.text).toContain("47.00");
+});
+
+test("an agency that no longer exists saves no delivery and tells the seller once", async () => {
+  const f = await fixture({ delivery: "agencies" });
+  const orderId = await f.order();
+  await f.taking({ orderId, data: { ...given, address: null, document: "45678901" } });
+  await f.advance();
+  const [list] = await f.messages();
+  const [, second] = list!.options as Readonly<{ optionId: string; agencyId: string }>[];
+  await f.run(() => prisma.deliveryOptionAgency.deleteMany({ where: { agencyId: second!.agencyId } }));
+  await deleteAgencies([second!.agencyId]);
+  f.after(minute);
+  await f.run(() => prisma.orderTaking.updateMany({ data: { captureWithoutOrderAt: f.clock() } }));
+  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never, replyId: list!.id } });
+  await f.advance();
+  await f.change({});
+  await f.advance();
+
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: null });
+  expect(await f.notices("data_missing")).toHaveLength(1);
+  expect(f.sent).toHaveLength(1);
 });
 
 test("the first message uses the language the handover read", async () => {

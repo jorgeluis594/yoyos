@@ -13,7 +13,7 @@ export const lastRequestWaitMs = 30 * 60_000;
 
 /** A message of the taking, whatever happened to it. */
 export type TakingMessage = Readonly<{
-  purpose: TakingPurpose; state: ReplyStatus["kind"]; sendStartedAt: Date | null; settledAt: Date | null;
+  id: string; purpose: TakingPurpose; state: ReplyStatus["kind"]; sendStartedAt: Date | null; settledAt: Date | null;
   content: TakingContent; options: readonly ListOption[] | null;
 }>;
 
@@ -44,6 +44,8 @@ export type TakingState = Readonly<{
   savedRow: Readonly<{ optionId: string; agencyId: string | null }> | null;
   /** The buyer touched a row whose price changed since its list was sent. */
   chosenChanged: boolean;
+  /** After a capture, the delivery the buyer means is no longer offered: what of it the seller is told is missing. */
+  promiseGone?: "agency" | "delivery_option" | null;
   /** Everything a message could say now; each purpose says its part of it. */
   draft: TakingContent;
   missingProducts: readonly Readonly<{ productId: ProductId; options: readonly string[] }>[];
@@ -75,7 +77,7 @@ export function contentFor(draft: TakingContent, purpose: TakingPurpose, capture
   const listed = draft.missing.some(captured ? isChoice : (datum) => datum === "delivery_option") ? draft.list : null;
   const list = listed && captured ? { ...listed, offers: listed.offers.map((offer) => ({ ...offer, total: null })) } : listed;
   return { ...draft, subtotal: purpose === "data" && !captured ? draft.subtotal : null, discount: null, delivery: captured ? draft.delivery : null,
-    total: null, paymentMethods: [], list,
+    total: null, paymentMethods: [], list, quoted: list && !captured ? draft.quoted : [],
     missing: list ? draft.missing : draft.missing.filter((datum) => datum !== "delivery_option"), destination: captured ? draft.destination : null, dispatch: null };
 }
 
@@ -108,7 +110,13 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
   if (state.finished) return rest;
   // The closing of a paid order is not written here yet: it only ends the taking.
   if (state.order?.cancelled || state.order?.paid === "full") return { kind: "end" };
-  if (state.stopped || state.returned || state.order?.paid === "partly") return rest;
+  if (state.stopped) return rest;
+  // Also in a returned taking: nothing is saved and nobody else would know.
+  if (state.promiseGone) {
+    notices.push({ kind: "data_missing", data: { missing: [state.promiseGone], products: [] }, dedupeKey: `promised_gone:${takingId}:${state.handedOverAt.getTime()}` });
+    return rest;
+  }
+  if (state.returned || state.order?.paid === "partly") return rest;
   if (!state.order && !state.productsAlive) return rest;
   if (state.held) return rest;
   if (state.withoutStock.length > 0) {

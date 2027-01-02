@@ -4,7 +4,7 @@ import { titleCase, type DistrictCode, type Locations } from "@shared/locations"
 import { billingDocumentNumberValid } from "@shared/orders-billing";
 import { foldedPlaceName } from "@shared/place-name";
 import type { TakenData, TakenMethod } from "@core/src/features/automatic-replies/domain/taking/taken-data";
-import type { TakingDelivery, TakingDestination, TakingList, TakingOffer } from "@core/src/features/automatic-replies/domain/taking/taking-content";
+import type { QuotedRow, TakingDelivery, TakingDestination, TakingList, TakingOffer } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { DistrictResolution } from "@core/src/features/automatic-replies/domain/taking/delivery";
 import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 import type { DeliveryRateId } from "@core/src/features/delivery-settings/domain/quotation";
@@ -35,6 +35,8 @@ export type DeliveryChoice = Readonly<{
   /** The one way of delivering the order and what it totals. */
   single: Readonly<{ delivery: TakingDelivery; total: Money; destination: TakingDestination }> | null;
   list: TakingList | null;
+  /** The quoted rate of each amount of `single` or `list`; none for what the order already holds or for store pickup. */
+  quoted: readonly QuotedRow[];
   /** What to save in the order; null when the delivery is not complete or the data brings nothing of it. */
   save: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null }> | null;
 }>;
@@ -126,7 +128,7 @@ function savedHome(order: OrderAggregate | null, districtCode: DistrictCode | nu
   return delivery && delivery.destination.districtCode === districtCode ? delivery.destination : null;
 }
 
-const none: DeliveryChoice = { missing: [], method: null, districtNotCovered: false, single: null, list: null, save: null };
+const none: DeliveryChoice = { missing: [], method: null, districtNotCovered: false, single: null, list: null, quoted: [], save: null };
 
 /** The home options of a quote: the chosen or only one, else the list of them. */
 function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: DistrictCode, who: Recipients): Partial<DeliveryChoice> {
@@ -139,12 +141,15 @@ function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Distri
   if (!rate) {
     const offers = quote.home.map((offered): TakingOffer => ({ optionId: offered.optionId as DeliveryOptionId, agencyId: null, name: offered.name, courier: null, address: null,
       total: offered.orderTotal, atDestination: atDestinationOf(deliveryOf("home", offered)) }));
-    return offers.length > 0 ? { list: { offers, widened: null }, missing: ["delivery_option"] } : { districtNotCovered: true };
+    const quoted = quote.home.map(({ optionId: id, id: rateId, price }): QuotedRow =>
+      ({ optionId: id as DeliveryOptionId, agencyId: null, districtCode, rateId: rateId as DeliveryRateId, price }));
+    return offers.length > 0 ? { list: { offers, widened: null }, quoted, missing: ["delivery_option"] } : { districtNotCovered: true };
   }
   if (!address) return {};
   const district = titleCase(quote.locations.deliveryDistrict(districtCode)!.district);
   return {
     single: { delivery: deliveryOf("home", rate), total: rate.orderTotal, destination: { method: "home", address, district } },
+    quoted: [{ optionId: rate.optionId as DeliveryOptionId, agencyId: null, districtCode, rateId: rate.id as DeliveryRateId, price: rate.price }],
     save: who.recipient && { selection: { method: "home", recipient: who.recipient, rateId: rate.id as DeliveryRateId,
       destination: { districtCode, address, instructions: destination?.instructions ?? null } }, expectedPrice: rate.price },
   };
@@ -177,12 +182,16 @@ function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Dist
     const offers = agencies.choices.map((offered): TakingOffer => ({ optionId: quote.optionOfRate.get(offered.rateId)!, agencyId: offered.agency.id as DeliveryAgencyId,
       name: offered.agency.name, courier: offered.agency.courier.name, address: offered.agency.address, total: offered.orderTotal,
       atDestination: atDestinationOf(deliveryOf("agency", offered)) }));
-    return { list: { offers, widened }, missing: ["agency", ...documentMissing] };
+    const quoted = agencies.choices.map((offered): QuotedRow => ({ optionId: quote.optionOfRate.get(offered.rateId)!,
+      agencyId: offered.agency.id as DeliveryAgencyId, districtCode, rateId: offered.rateId as DeliveryRateId, price: offered.price }));
+    return { list: { offers, widened }, quoted, missing: ["agency", ...documentMissing] };
   }
   const recipient: AgencyRecipient | null = who.recipient && who.document
     ? { ...who.recipient, identity: { kind: "document", documentType: documentType(who.document), document: who.document } } : null;
   return {
     missing: documentMissing,
+    quoted: [{ optionId: quote.optionOfRate.get(choice.rateId)!, agencyId: choice.agency.id as DeliveryAgencyId, districtCode, rateId: choice.rateId as DeliveryRateId,
+      price: choice.price }],
     single: { delivery: deliveryOf("agency", choice), total: choice.orderTotal, destination: { method: "agency", name: choice.agency.name, address: choice.agency.address } },
     save: recipient && { selection: { method: "agency", recipient, rateId: choice.rateId as DeliveryRateId, districtCode,
       agencyId: choice.agency.id as DeliveryAgencyId }, expectedPrice: choice.price },
