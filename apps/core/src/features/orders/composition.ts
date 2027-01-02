@@ -180,6 +180,8 @@ import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
 import { readSaleCatalog, readSaleVariantPrices } from "@core/src/features/orders/application/read-sale-prices";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
+import { countOrdersByDiscount, type DiscountUsageInput } from "@core/src/features/orders/application/count-orders-by-discount";
+import { readDiscountUsage } from "@core/src/features/orders/infrastructure/discount-usage-repository";
 import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
@@ -1433,6 +1435,8 @@ export const orders = {
   /** Per bucket [bounds[i], bounds[i+1]), the visible, not cancelled orders created in it; runs inside the caller's tenant scope and snapshot. */
   countSalesPerBucket,
   ...soldVariantsOperations,
+  /** Per discount id, how many of the company's orders used it. Runs inside the caller's tenant context. */
+  countOrdersByDiscount: (input: DiscountUsageInput, access: Readonly<{ companyId: CompanyId }>) => countOrdersByDiscount(input, access, { readDiscountUsage }),
 };
 
 // The products composition imports the event handlers that import this module, so `products` is only read when a message is applied.
