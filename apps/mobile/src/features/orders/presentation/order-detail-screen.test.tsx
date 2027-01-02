@@ -45,7 +45,7 @@ jest.mock("@mobile/features/tickets/composition", () => ({ tickets: { prepare: j
 jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
-  buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", deliveredBy: null, completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
+  buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", deliveredBy: null, shippedByVoucher: null, completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
   delivery: null, deliveryStatus: "delivered", stockDeducted: true, stockDue: null, itemsTotal: { amount: 12, currency: "PEN" },
@@ -130,6 +130,12 @@ test("the order says that a message of the buyer delivered it", async () => {
   const onScreen = render(<OrderDetailScreen />);
   await onScreen.findByText(/^Entregado el /);
   expect(onScreen.queryByText(/por un mensaje/)).toBeNull();
+});
+
+test("the order says that a voucher shipped it", async () => {
+  mockOrder = { ...initialOrder, shippedAt: "2026-09-29T12:00:00.000Z", deliveryStatus: "shipped", shippedByVoucher: { courier: "Shalom" } };
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText(/^Enviado el .+ · por el voucher de Shalom$/);
 });
 
 test("pending detail shows the actual balance, stock and creation date", async () => {

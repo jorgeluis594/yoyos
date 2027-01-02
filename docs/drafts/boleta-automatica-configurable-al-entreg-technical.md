@@ -222,12 +222,16 @@ Limits that remain: a request with none of those words in a text nobody reads; p
 
 Only for an **outgoing** message with a photo. Today's `skipped` stands for everything else, and when `findOrdersAwaitingVoucher(chatId)` finds no order for an agency of a courier with a voucher reader that is not sent.
 
-1. `readImageBytes`, `readImageText`, `voucherOf(text)` (6). Not a voucher: outcome `no_voucher`, no notice.
+1. `readImageBytes`, `readImageText`, `voucherOf(text, readers, today)` (6). Not a voucher: outcome `no_voucher`, no notice.
 2. `UNREADABLE_IMAGE` is «not a voucher». A time-out, an unavailable reader or a photo that cannot be downloaded records `voucher_not_read` at once: one attempt, no notice. The messages of a chat are applied in order, and eight retries would hold the buyer's next ones for about 7.5 minutes for an optional reading. A failure of the database is retried as today; if it ends in the dead letter, an outgoing message records `voucher_not_read`, without «No pudimos revisar un mensaje».
 3. One transaction: contact lock; lock the buyer's orders that could match, in order of `id` (chat, customer, or document of who collects); `decideShipment(voucher, orders)`; then `shipOrder`, with courier and number of the voucher, or a doubt.
 4. Outcome `order_shipped { orderId }`, `shipment_doubt { orderId, reason, told }` or `voucher_nothing`.
 
 `told` is false when `Order.toldDoubts` already has that reason, and then there is no notice: at most one per order and reason. The stored value carries its origin (`delivery_problem`), so a doubt of a reception does not silence one of a shipment with the same reason.
+
+Of the buyer's orders, in-store sales are left aside: they were handed over at the counter and are never a courier's package.
+
+The document of who collects is compared without spaces, punctuation or case, in the search of other chats as in the decision. That search has no index, because row security keeps its expression out of any index condition: it filters by company and compares the document, measured at 72 to 88 ms on 50,000 orders, and runs only when a reader exists. When several agencies of the courier have the name the voucher gives (a disabled one and its replacement), an order for any other agency is still left out, and without a document none of them ties the voucher to an order.
 
 ### 5.11 `sendIssuedDocument` (invoicing, new; T8)
 
@@ -304,13 +308,13 @@ A delivery not chosen yet counts as not sent. The doubt names the latest order t
 | Situation | Result |
 | --- | --- |
 | The number was used, whatever the order | Nothing |
-| Number or date not read | Doubt |
+| Number or date not read, or a date after today in `salesTimeZone` | Doubt |
 | One candidate, already sent | Nothing |
 | None or several | Doubt |
 | One, and same document; or no document on the voucher, same name (two words) and same agency; nothing contradicts | Ship; without confirmed payment, doubt `unpaid`; without stock, doubt `short_stock` |
 | Otherwise | Doubt |
 
-Names and agencies are compared without case or accents. The agency of the voucher is looked up among the courier's agencies: one match compares by id, and several or none count as not read. A doubt names the order of the chat that waits; with several, the latest.
+Names and agencies are compared without case or accents, and documents without spaces, punctuation or case. The agency of the voucher is looked up among the courier's agencies: the ones with that name compare by id, none counts as not read, and several still contradict an order for another agency but do not tie a voucher without document. A doubt names the order of the chat that waits; with several, the latest.
 
 **Country modules.** `voucherReaders` in `orders/infrastructure/countries/peru/voucher-readers.ts`, chosen by the composition with the company's country, each with its courier's `code`. No other code names the courier: its name in texts comes from the catalog.
 
@@ -328,7 +332,7 @@ Migrations follow [the migrations skill](../../.agents/skills/database-migration
 | `SaleDocumentShare` (new) | `id UUID` primary key, random; `companyId`, `saleDocumentId`, `handedOverAt`, `createdAt`. Unique `(companyId, saleDocumentId)`. Composite key to `SaleDocument`. Who was in front of the screen is in the request, not here |
 | `Order`, in T1 | `invoiceRequestedAt` |
 | `Order`, in T4 | `deliveredMessageId UUID`, `toldDoubts TEXT[] NOT NULL DEFAULT '{}'` |
-| `Order`, in T7 | `voucherCourierId UUID`, `voucherNumber VARCHAR(40)`. `CHECK`: courier and number together. Unique partial `(companyId, voucherCourierId, voucherNumber)`. Index on `(companyId, document of who collects)`, an expression over `delivery`, for agency orders. Only the reader fills them, so they also say that a voucher marked the order |
+| `Order`, in T7 | `voucherCourierId UUID`, `voucherNumber VARCHAR(40)`. `CHECK`: courier and number together. Unique partial `(companyId, voucherCourierId, voucherNumber)`. Only the reader fills them, so they also say that a voucher marked the order |
 | `Chat` | `invoiceRequestedAt` nullable |
 | `SaleDocumentShare`, in T8 | `sendDueAt`, `sendStartedAt`, `sendState VARCHAR(20)`, `sendReason VARCHAR(40)`, `sentAt`, `externalMessageId`, with their `CHECK`. Partial indexes `(companyId, sendDueAt)` and `(sendDueAt, companyId)` where the send is due and not settled |
 
@@ -579,7 +583,7 @@ No test calls the invoicing provider, SUNAT, Meta or paid AI: they use the fakes
 **Checks when implementing**
 
 - `migrate deploy` with the shared file before and after the rest of Modo ahorro's, on an empty database.
-- The plan of the search of orders by document with the new index, on 50,000 orders.
+- The time of the search of orders by document, which has no index (5.10), on 50,000 orders.
 - The new columns and `CHECK` of `Order` with the lock limits of the migrations skill.
 - That the decision of a message, taken again with its target locked, follows an order delivered in the same transaction.
 - `saveChatOrder` is the only place where the chat creates an order, so that `invoiceRequestedAt` passes in one place.
@@ -597,7 +601,7 @@ Wave 1   T0 store of team notices
 Wave 2   T1 automatic issue                     │ T2 notices to the team
 Wave 3   T3 setting and verdicts                │ T4 delivery from the buyer's words
 Wave 4   T5 document in the order and its link  │ T6 what the chat leaves in the order
-Wave 5   T7 dispatch from the voucher           (with the founder's photos)
+Wave 5   T7 dispatch from the voucher
 Wave 6   T8 automatic send of the PDF           (after M4; may leave this pull request)
 After the paid evaluation   T9 reader fixes
 ```
@@ -610,7 +614,7 @@ Not fewer:
 - T1 and T3 are two flows: issuing, and who switches it on and what a verdict does. Together they pass 2,000 lines. So do T4 and T6: understanding a reception, and what the order keeps and shows of the chat.
 - T2 goes apart from T3 because Modo ahorro takes its commits alone.
 - T5 with T3 or T6 passes 2,000 lines.
-- T7 waits for photos, and T8 for M4: neither may hold the rest.
+- T7 goes without the reading of a courier until there are photos, and T8 waits for M4: neither may hold the rest.
 
 T6 joins two small pieces, the request for a factura and the mark of «Entrega», because each alone would be a task of some 450 lines on the same feature.
 
@@ -749,7 +753,13 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 **Scope:** 5.10; columns and indexes of the voucher; `readImageText`, brought from M2 or built here (section 12); the reader of the courier's voucher; its variable; `shippedByVoucher` in the order's contract and its origin in «Entrega», on web and app.
 **Out of scope:** other couriers; PDF; photos of the buyer.
 **Before the real photos** everything but `shalom-voucher.ts` is built and tested, with a voucher reader of the tests. **After them**, the reader and its cases are added; if the document is not printed, the name with the agency decides.
-**If the photos do not arrive** when the rest is ready, T7 is not merged and stays out of the pull request, which says that product criteria 12 to 16 are unmet. A later pull request adds it. Only the photos leave it out: M2 does not.
+**Without the photos** (founder, 2027-01-01): T7 goes into the pull request with `peruVoucherReaders` empty, so no photo is downloaded or read, no order changes and **Marcar enviado** stays manual. The pull request says that product criteria 12 to 16 are pending on Shalom's reading.
+
+**To complete it**, from real vouchers and without touching the decision, the database or the screens:
+1. Write the reading function, a `VoucherReader` (6), in `orders/infrastructure/countries/peru/shalom-voucher.ts`.
+2. Add its entry, `{ courierCode: "shalom", read }`, to `peruVoucherReaders` in `voucher-readers.ts`, and give the integration test without readers (`with no courier's reader…`) an explicit empty list.
+3. Add its cases (criterion 5), with names and documents changed: the photos do not enter Git.
+
 **Acceptance criteria:**
 1. Product criteria 12 to 16.
 2. The voucher of #1042, marked by hand yesterday, does not mark #1050, and the seller is notified; if #1050 was created today, nothing happens; if #1042 was sent a month ago, #1050 is marked.
@@ -760,7 +770,7 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 **Tests:** the unit titles of the voucher; the integration titles from `the seller's voucher…` to `a photo whose reading times out…`; `no log of a voucher carries its text or its number`; `the order says that a voucher shipped it`.
 **Files:** modifies `apps/core/prisma/schema.prisma`, `orders/application/{apply-chat-message,chat-message-handler}.ts`, `orders/composition.ts`, `orders/domain/{chat-message-outcome,seller-notice}.ts`, `orders/infrastructure/{buyer-orders-repository,chat-message-limits-env}.ts`, `orders/presentation/{seller-notice-texts.ts,order-json.ts,saved-delivery-card.tsx,order-saved-texts.ts}`, `shared/contracts/orders.ts`, the app's `order-detail-delivery-card.tsx` and `order-detail-translations.ts`, `shared/images/index.ts`, `package.json`, lockfile, `pnpm-workspace.yaml`; brings or creates the two files of the photo text; creates `orders/domain/shipment-voucher.ts`, `orders/application/read-shipment-voucher.ts`, `orders/infrastructure/countries/peru/{voucher-readers,shalom-voucher}.ts`, the migrations. Pattern: `courier-upload-files/infrastructure/countries/peru/formats.ts`, `application/fulfill-order.ts`.
 **Review:** own — stock through an irreversible mark, concurrency, new dependency.
-**Depends on:** T6; the founder's photos to finish and merge. It does not wait for M2.
+**Depends on:** T6. It does not wait for M2 nor, to merge, for the founder's photos.
 
 ### T8. Automatic send of the PDF
 
@@ -816,7 +826,7 @@ To be confirmed by the founder in the final pull request.
 | Question | Answer | Decided by | Reason | Discarded |
 | --- | --- | --- | --- | --- |
 | 1. A document voided by hand in the provider's panel after SUNAT accepted it is never known by Yoyos, and its link keeps giving the PDF. How is it closed? | `pnpm tax-documents:check` also accepts an accepted document, and whoever voids it runs it once (5.4, T3) | Design reviewer, approved by the coordinator | The command exists and already runs the manual check, and the domain already accepts a new answer of SUNAT on an issued document: the change is small. Yoyos voids by hand, so whoever voids can run it | Looking up every accepted document of the last days again: calls to the provider for every document. Leaving it for the voiding task: the buyer could open a voided boleta, against the product |
-| 2. The founder's real vouchers may not arrive before the rest is ready. What happens to the dispatch from the voucher? | The pull request goes without it and says that product criteria 12 to 16 are unmet; a later one adds it (T7) | Design reviewer; the coordinator limited it to the missing photos | Issuing must not wait for photos without a date. If only M2 is missing, T7 builds the photo reading itself, as the product says | The whole pull request waits for the photos: one delivery, without a date. Leaving T7 out also when M2 is not merged: the product says that this part does not wait for Modo ahorro |
+| 2. The founder's real vouchers may not arrive before the rest is ready. What happens to the dispatch from the voucher? | T7 goes in without a reading of any courier: no voucher is read, **Marcar enviado** stays manual and product criteria 12 to 16 are pending on Shalom's reading (T7) | Founder, 2027-01-01 | Issuing must not wait for photos without a date | Waiting for the photos with the whole pull request, or leaving all of T7 out of it |
 
 **Decided unless objected,** accepted by the review gate:
 

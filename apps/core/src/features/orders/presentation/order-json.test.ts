@@ -162,3 +162,15 @@ test("the order says that a message delivered it without showing which", () => {
   expect(byMessage).not.toHaveProperty("deliveredMessageId");
   expect(toOrderAggregateJson(delivered, null, client).deliveredBy).toBeNull();
 });
+
+test("the order says that a voucher shipped it with the courier's name", () => {
+  const at = new Date("2026-10-05T11:00:00Z");
+  const shipped: OrderAggregate = { ...orderWith([]), deliveryStatus: "shipped", shippedAt: at, stockDeducted: true, stockDeductedAt: at };
+  const client = { discounts: false, dispatch: false, inStore: false };
+
+  const byVoucher = toOrderAggregateJson({ ...shipped, shipmentVoucher: { courierName: "Shalom" } }, null, client);
+
+  expect(byVoucher.shippedByVoucher).toEqual({ courier: "Shalom" });
+  expect(byVoucher).not.toHaveProperty("shipmentVoucher");
+  expect(toOrderAggregateJson(shipped, null, client).shippedByVoucher).toBeNull();
+});

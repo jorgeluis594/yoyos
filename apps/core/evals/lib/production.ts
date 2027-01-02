@@ -26,7 +26,7 @@ import { reportPayment } from "@core/src/features/orders/application/report-paym
 import { registerPayment } from "@core/src/features/orders/application/register-payment";
 import { voidPayment } from "@core/src/features/orders/application/void-payment";
 import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain/payment";
-import { createReaderStagePorts, loadReadingContext, receptionDependencies, publishStockEvent, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { createReaderStagePorts, loadReadingContext, receptionDependencies, publishStockEvent, saveChatItemChanges, voucherDependencies } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -205,6 +205,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     ...orderDiscountDependencies,
     replies: null,
     reception: receptionDependencies(),
+    voucher: voucherDependencies(),
     // Per case and not the company's setting: every case shares the company.
     findAutomaticIssueSince: async () => ok(automaticIssue ? clock() : null),
     saveInvoiceRequest,

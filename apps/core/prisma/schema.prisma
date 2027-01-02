@@ -384,6 +384,8 @@ model Courier {
   companies CompanyCourier[]
   agencies  DeliveryAgency[]
   options   DeliveryOption[]
+  /// Orders its vouchers marked as sent.
+  voucherOrders Order[]
 }
 
 model DeliveryOption {
@@ -1109,6 +1111,10 @@ model Order {
   deliveredMessageId    String?           @db.Uuid
   /// What the seller was already told the chat left in doubt about the order; each is told once.
   toldDoubts            String[]          @default([])
+  /// The courier and number of the voucher that marked the order as sent; only the reader fills them, both or neither (CHECK).
+  voucherCourierId      String?           @db.Uuid
+  voucherCourier        Courier?          @relation(fields: [voucherCourierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  voucherNumber         String?           @db.VarChar(40)
   saleDocuments         SaleDocument[]
 
   unrecognizedPendings UnrecognizedPending[]
@@ -1127,6 +1133,8 @@ model Order {
   // Built in SQL as (companyId, registerShiftId) WHERE registerShiftId IS NOT NULL (migration add_order_register_shift_index); Prisma cannot declare the WHERE, so it is a plain index here.
   @@index([companyId, registerShiftId])
   @@index([companyId, branchId, createdAt(sort: Desc), id])
+  // Built in SQL as a partial index WHERE voucherNumber IS NOT NULL (migration add_order_voucher_unique_index).
+  @@unique([companyId, voucherCourierId, voucherNumber])
 }
 
 model Payment {

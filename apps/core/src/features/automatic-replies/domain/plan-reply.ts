@@ -41,7 +41,7 @@ const effects: Readonly<Record<ChatMessageOutcome["kind"], OutcomeEffect>> = {
   request_not_allowed: "stops", failed: "stops",
   no_intent: "none", not_sales: "none", mentioned_price_set: "none", questions: "none", new_order_after_closed: "none",
   // A confirmation of a delivery is never answered.
-  order_delivered: "none", delivery_doubt: "none",
+  order_delivered: "none", delivery_doubt: "none", no_voucher: "none", voucher_not_read: "none", voucher_nothing: "none", order_shipped: "none", shipment_doubt: "none",
 };
 
 /** A pending the system ended says nothing to the buyer; only one the buyer declined does. */

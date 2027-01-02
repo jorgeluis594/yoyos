@@ -175,6 +175,8 @@ function harness(options: Options = {}) {
     saveInvoiceRequest: async () => called("saveInvoiceRequest", ok(null)), mentionsInvoice,
     // No order of these chats waits for delivery.
     reception: { findOrdersAwaitingDelivery: async () => ok([]) } as unknown as ApplyChatMessageDependencies["reception"],
+    // No country of these tests reads vouchers.
+    voucher: { findVoucherReaders: async () => ok([]) } as unknown as ApplyChatMessageDependencies["voucher"],
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
@@ -241,7 +243,7 @@ function harness(options: Options = {}) {
     saveMessageTrace: async () => called("saveMessageTrace", ok(null)),
     shadowReader: options.shadow ? () => options.shadow! : null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, receptionRecentDays: 7, ...options.limits },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, receptionRecentDays: 7, voucherSentBeforeDays: 7, ...options.limits },
     ...options.overrides,
   };
   const controller = new AbortController();

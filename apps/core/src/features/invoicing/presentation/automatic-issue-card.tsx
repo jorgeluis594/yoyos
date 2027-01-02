@@ -92,7 +92,8 @@ export function AutomaticIssueCard({ loaded }: Readonly<{ loaded: AutomaticIssue
   // A switch that is on can always be turned off.
   const locked = !ready || sent !== null || (!on && availability !== "available");
 
-  return <>
+  // The toast floats, but its viewport's wrapper stays where it is rendered: inside this block it takes no gap of the page's column.
+  return <div>
     <Card>
       <CardHeader><CardTitle>{t("invoicingSettings.automaticIssue.title")}</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3">
@@ -110,5 +111,5 @@ export function AutomaticIssueCard({ loaded }: Readonly<{ loaded: AutomaticIssue
       </CardContent>
     </Card>
     {toast && <SuccessToast key={toast.key} open onOpenChange={(open) => { if (!open) setToast(null); }}>{t(`invoicingSettings.automaticIssue.${toast.on ? "turnedOn" : "turnedOff"}`)}</SuccessToast>}
-  </>;
+  </div>;
 }

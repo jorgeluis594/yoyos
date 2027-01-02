@@ -175,7 +175,7 @@ import type { ChatPendings } from "@core/src/features/orders/domain/chat-pending
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
+import { findAvailablePublicImage, readImageBytes, readImageText, resolvePublicImages } from "@core/src/shared/images";
 import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
 import { readSaleCatalog, readSaleVariantPrices } from "@core/src/features/orders/application/read-sale-prices";
@@ -185,7 +185,10 @@ import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { FindAskedByYoyos } from "@core/src/features/orders/application/asked-by-yoyos";
 import { findDocumentClosedOrderIds, findOrderClosing, saveOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
-import { addToldDoubt, findOrdersAwaitingDelivery, findReceptionCandidates, saveDeliveredMessage } from "@core/src/features/orders/infrastructure/buyer-orders-repository";
+import { addToldDoubt, findCompanyCourierCodes, findCourierAgencies, findCouriers, findOrdersAwaitingDelivery, findOrdersAwaitingVoucher, findReceptionCandidates, findVoucherCandidates, isVoucherNumberUsed, saveDeliveredMessage, saveShipmentVoucher } from "@core/src/features/orders/infrastructure/buyer-orders-repository";
+import type { ShipmentVoucherDependencies } from "@core/src/features/orders/application/read-shipment-voucher";
+import { peruVoucherReaders } from "@core/src/features/orders/infrastructure/countries/peru/voucher-readers";
+import type { CourierVoucherReader } from "@core/src/features/orders/domain/shipment-voucher";
 import type { ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
 import { noteFulfillment, type NoteFulfillmentDependencies } from "@core/src/features/orders/application/note-fulfillment";
 import { findAutomaticIssueSince, lockAutomaticIssueSetting, saveAutomaticIssueSince } from "@core/src/features/orders/infrastructure/automatic-issue-setting-repository";
@@ -1517,9 +1520,26 @@ export function receptionDependencies(): ReceptionDependencies {
     delivery: { ...fulfillmentDependenciesFor("deliver_order"), saveFulfillment: saveFulfillmentNoting(false) } };
 }
 
+/** The voucher readers by country. */
+const voucherReadersByCountry: Readonly<Partial<Record<Country, readonly CourierVoucherReader[]>>> = { PE: peruVoucherReaders };
+
+async function findVoucherReaders(companyId: CompanyId) {
+  const country = await walletPaymentReads.findCompanyCountry(companyId);
+  return country.success ? ok(country.data ? voucherReadersByCountry[country.data] ?? [] : []) : country;
+}
+
+/** What the seller's voucher photo needs. Nobody ships on a screen. A test gives its own readers of vouchers and of photos. */
+export function voucherDependencies(): Omit<ShipmentVoucherDependencies, "sentBeforeDays"> {
+  return { findVoucherReaders, findCouriers, findOrdersAwaitingVoucher, readImage: (imageId, signal) => readImageBytes(imageId, { signal }), readImageText,
+    transaction: producerTransaction, lockContact, findVoucherCandidates, findCompanyCourierCodes, findCourierAgencies, isVoucherNumberUsed,
+    shipment: { ...fulfillmentDependenciesFor("ship_order"), saveFulfillment: saveFulfillmentNoting(false) }, saveShipmentVoucher, findProductIdsOfVariants,
+    addToldDoubt, recordOutcome, clock: () => new Date() };
+}
+
 const chatMessageDependencies: ApplyChatMessageDependencies = {
   ...orderDiscountDependencies,
   reception: receptionDependencies(),
+  voucher: voucherDependencies(),
   findAutomaticIssueSince,
   saveInvoiceRequest,
   lockInvoiceRequestOrders,
