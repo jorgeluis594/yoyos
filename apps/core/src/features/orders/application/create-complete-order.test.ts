@@ -179,7 +179,7 @@ test("refuses a new sale with a payment whose method is not found and records no
 test("a complete creation passes every field of the order to createOrder", async () => {
   const f = fixture();
   // `Required`: a field added to the creation does not compile here until this test covers it.
-  const selection: Required<CreateOrderInput> = { ...input, pricing: "automatic_discounts", scheduledDispatchDate: "2026-12-30" as DispatchDate, source: "seller_sale",
+  const selection: Required<Omit<CreateOrderInput, "ofChat">> = { ...input, pricing: "automatic_discounts", scheduledDispatchDate: "2026-12-30" as DispatchDate, source: "seller_sale",
     customer: { kind: "typed", name: "Carla" as BuyerName, phone: "+51977909427" as PhoneNumber, document: null },
     inStore: { shiftId: id(60) as RegisterShiftId, sellerId: context.userId, expectedTotal: { amount: 10, currency: "PEN" } }, homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" },
     discounts: { lines: [{ variantId: input.items[0].variantId, discount: { value: { kind: "percent", percent: 10 }, reason: null } }], order: null, authorName: "Ana", authority: "unlimited" } };

@@ -146,6 +146,7 @@ import { findLaterChanges, findLaterMessageChanges, findMessageChanges, findNext
 import { clearUnrecognizedAnswered, findAnsweredUnrecognizedByMessage, findUnrecognizedMessageIds } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
 import { findPendingResolution, findResolutionsOfMessages, findResolvedMessageIds, insertPendingResolution, markResolutionUndone } from "@core/src/features/orders/infrastructure/pending-resolution-repository";
 import { loadChatPendings } from "@core/src/features/orders/application/load-chat-pendings";
+import type { OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import { resolvePending, type ResolvePendingInput } from "@core/src/features/orders/application/resolve-pending";
 import { askAboutPending, type AskAboutPendingInput } from "@core/src/features/orders/application/ask-about-pending";
 import { undoResolution } from "@core/src/features/orders/application/undo-resolution";
@@ -180,7 +181,10 @@ import type { AttachOrder, HandoverAnswer, SellerMessage, SellerMessageError, Se
 import { findOpenQuestions } from "@core/src/features/orders/application/find-open-questions";
 import { findChatQuestionStates, findMessageChats, findMessageTimes, findOrderQuestionFacts, findOutcomes } from "@core/src/features/orders/infrastructure/open-question-repository";
 import { findChatOrders } from "@core/src/features/orders/application/find-chat-orders";
-import { findOrderInProgress, findOrderMarks } from "@core/src/features/orders/infrastructure/chat-order-repository";
+import { findContactCustomerId, findHighestChatOrderNumber, findOrderInProgress, findOrderMarks, findSaleChat, findWrittenChatOrder } from "@core/src/features/orders/infrastructure/chat-order-repository";
+import { insertSavedPending } from "@core/src/features/orders/infrastructure/saved-pending-repository";
+import type { ChatSaleDependencies, SavedPendingId } from "@core/src/features/orders/application/chat-sale";
+import { openChatSale } from "@core/src/features/orders/application/open-chat-sale";
 import { renderSellerNotice } from "@core/src/features/orders/presentation/seller-notice-texts";
 import { products } from "@core/src/features/products/composition";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -581,18 +585,42 @@ const resolveSaleBranch: CreateOrderDependencies["resolveSaleBranch"] = async (p
   return map(saleBranch(place.branchId, workplaces.data), (branch) => branch.id);
 };
 
+/** A sale of a chat is saved as the chat's; its other failures are the ones of any sale. */
+async function saveSaleOrder(order: OrderAggregate, source?: OrderChatSource) {
+  if (!source) return savePendingOrder(order);
+  const saved = await savePendingOrder(order, source);
+  return saved.success || saved.error.code !== "SELLER_UNAVAILABLE" ? saved as Result<null, Persistence> : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: saved.error.message });
+}
+
+function createSaleOrder(input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1], clock: () => Date) {
+  return createOrder(input, context, { ...orderDiscountDependencies, transaction: pendingTransaction, orderExists,
+    findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: saveSaleOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
+    newItemId: () => randomUUID() as OrderItemId, clock });
+}
+
+/** A sale of a chat locks and resolves pendings as a seller's choice does; `attachOrder` is of the feature that takes orders. */
+const chatSaleDependencies = (attachOrder: AttachOrder): ChatSaleDependencies => ({ ...pendingChoiceDependencies(), findSaleChat, findWrittenChatOrder,
+  findSavedOrder: async (id) => {
+    const found = await findAnyOrderAggregate(id, getCompanyId() as CompanyId, "create_chat_order");
+    return found.success ? found : err({ code: found.error.code === "PERSISTENCE_UNAVAILABLE" ? found.error.code : "INVALID_STORED_DATA" as const, message: found.error.message });
+  },
+  findCustomerForOrder: customerCapabilities.findCustomerForOrder, moveContactToCustomer: contactCapabilities.moveContactToCustomer,
+  findProductIdsOfVariants, insertSavedPending, recordCaseResolution: recordResolvedProduct, attachOrder, newSavedPendingId: () => randomUUID() as SavedPendingId });
+
 const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCustomerForOrder, settleTypedCustomer: customers.settleTypedCustomer,
   rememberOrderDetails: customers.rememberOrderDetails, reportCustomer: reportNewOrderCustomer };
 
-export async function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess) {
+/** `takings` is needed by a sale of a chat, which only the web's «Nueva venta» saves. */
+export async function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess, takings?: Readonly<{ attachOrder: AttachOrder }>) {
   const result = await createCompleteOrder(input, context, {
     ...orderDiscountDependencies,
     transaction: producerTransaction,
-    create: orders.create,
+    chatSale: input.chat && takings ? chatSaleDependencies(takings.attachOrder) : undefined,
+    create: (sale, access, at) => createSaleOrder(sale, access, () => at ?? new Date()),
     setDelivery: (delivery, access) => setConfiguredOrderDelivery(delivery, access),
     findPaymentMethodsForPayments,
-    recordPayment: async (payment, access) => logExceededBalance(await recordPayment(payment, access, {
-      findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => new Date() }),
+    recordPayment: async (payment, access, at) => logExceededBalance(await recordPayment(payment, access, {
+      findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => at ?? new Date() }),
       "create_order", payment, access),
     ship: orders.ship,
     deliver: orders.deliver,
@@ -602,7 +630,20 @@ export async function createConfiguredOrder(input: CreateCompleteOrderInput, con
     const payment = input.payments?.find((item) => item.choice.kind === "listed" && item.choice.paymentMethodId === missing);
     if (payment) logPaymentMethodNotFound(result, { orderId: input.id, paymentId: payment.paymentId, source: "manual" }, context);
   }
+  if (input.chat) await reportChatSale(input.chat.chatId, context.companyId as CompanyId, result);
   return result;
+}
+
+async function reportChatSale(chatId: ChatId, companyId: CompanyId, result: Awaited<ReturnType<typeof createCompleteOrder>>) {
+  if (!result.success) {
+    if (result.error.code === "CHAT_ORDER_CREATED") log.info({ event: "chat_order_conflict", companyId, chatId, existingOrderId: result.error.orderId }, "chat_order_conflict");
+    return;
+  }
+  const { order, chat } = result.data;
+  if (!chat) return;
+  log.info({ event: "chat_order_saved", companyId, chatId, orderId: order.id, pendingsResolved: chat.pendingsResolved, openForMessages: chat.openForMessages }, "chat_order_saved");
+  // After the commit: the minute job recovers a lost event.
+  if (chat.attached) await publishBuyerReplyDue({ companyId, chatId });
 }
 
 /** The customer capabilities of a confirmation join its transaction; a customer or contact failure reads as the checkout's own persistence failure. */
@@ -1398,7 +1439,7 @@ export const orders = {
   },
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
     registerImmediateSale(input, context, { ...orderDiscountDependencies, transaction: immediateTransaction, orderExists,
-      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
+      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: saveSaleOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
   registerPayment: async (input: Parameters<typeof registerPayment>[0], context: Parameters<typeof registerPayment>[1]) => {
@@ -1462,10 +1503,9 @@ export const orders = {
   },
   describeStockDue,
   readDiscountLimit: (access: Pick<SellingAccess, "discountAuthority">) => readDiscountLimit(access, orderDiscountDependencies),
-  create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
-    createOrder(input, context, { ...orderDiscountDependencies, transaction: pendingTransaction, orderExists,
-      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
-      newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
+  create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) => createSaleOrder(input, context, () => new Date()),
+  /** What «Nueva venta» opened from a chat starts with. */
+  openChatSale: (chatId: ChatId) => openChatSale(chatId, { findSaleChat, findContactCustomerId, findCustomerForOrder: customerCapabilities.findCustomerForOrder, findHighestChatOrderNumber }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   /** The sale catalog with regular prices and the active promotions of each product. */
   searchProducts: (scope: StockScope, search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>

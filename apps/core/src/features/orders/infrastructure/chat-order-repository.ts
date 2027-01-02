@@ -5,7 +5,8 @@ import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistanc
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
-import type { OrderId, CompanyId } from "@core/src/features/orders/domain/order";
+import type { OrderId, CompanyId, ContactId } from "@core/src/features/orders/domain/order";
+import type { CustomerId } from "@core/src/features/customers/domain/customer";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { FindChatOrdersError, OrderMark } from "@core/src/features/orders/application/find-chat-orders";
@@ -52,5 +53,52 @@ export async function findOrderInProgress(chatId: ChatId): Promise<Result<OrderA
     return ok(found.data[0] ?? null);
   } catch (cause) {
     return unavailable("order_in_progress", cause);
+  }
+}
+
+type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
+
+function saleUnavailable(cause: unknown): Result<never, PersistenceError> {
+  if (!isPersistenceFailure(cause)) throw cause;
+  log.error({ event: "unable_to_read_chat_sale", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_sale");
+  return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the chat of the sale" });
+}
+
+/** The chat a sale is saved from; a chat of another company is absent. */
+export async function findSaleChat(chatId: ChatId): Promise<Result<Readonly<{ contactId: ContactId }> | null, PersistenceError>> {
+  try {
+    const chat = await prisma.chat.findFirst({ where: { companyId: getCompanyId(), id: chatId }, select: { contactId: true } });
+    return ok(chat ? { contactId: chat.contactId as ContactId } : null);
+  } catch (cause) {
+    return saleUnavailable(cause);
+  }
+}
+
+export async function findContactCustomerId(contactId: ContactId): Promise<Result<CustomerId | null, PersistenceError>> {
+  try {
+    const contact = await prisma.contact.findFirst({ where: { companyId: getCompanyId(), id: contactId }, select: { customerId: true } });
+    return ok((contact?.customerId ?? null) as CustomerId | null);
+  } catch (cause) {
+    return saleUnavailable(cause);
+  }
+}
+
+export async function findHighestChatOrderNumber(chatId: ChatId): Promise<Result<OrderNumber | null, PersistenceError>> {
+  try {
+    const row = await prisma.order.findFirst({ where: { companyId: getCompanyId(), chatId }, orderBy: { number: "desc" }, select: { number: true } });
+    return ok(row ? Number(row.number) as OrderNumber : null);
+  } catch (cause) {
+    return saleUnavailable(cause);
+  }
+}
+
+/** The newest order of the chat, not cancelled, numbered above `above` and written by a buyer's message or a choice: it has a change row. */
+export async function findWrittenChatOrder(chatId: ChatId, above: number): Promise<Result<Readonly<{ orderId: OrderId; number: OrderNumber }> | null, PersistenceError>> {
+  try {
+    const row = await prisma.order.findFirst({ where: { companyId: getCompanyId(), chatId, cancelled: false, number: { gt: BigInt(above) }, itemChanges: { some: {} } },
+      orderBy: { number: "desc" }, select: { id: true, number: true } });
+    return ok(row ? { orderId: row.id as OrderId, number: Number(row.number) as OrderNumber } : null);
+  } catch (cause) {
+    return saleUnavailable(cause);
   }
 }

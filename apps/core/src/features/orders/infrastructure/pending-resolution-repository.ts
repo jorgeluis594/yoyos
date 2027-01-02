@@ -13,6 +13,7 @@ import type { OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { resolvedItemSchema, type LiveResolution, type PendingResolution, type PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { findSavedPendings, markSavedPendingRepeated } from "@core/src/features/orders/infrastructure/saved-pending-repository";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -61,7 +62,7 @@ const liveRowSchema = z.strictObject({
 
 /**
  * The chat's resolutions that are not undone and belong to the open order, or to none and were made after `since`; led by (companyId, chatId, createdAt)
- * and without the pending snapshots. Part of the message transaction.
+ * and without the pending snapshots. With an open order, what a sale of the chat resolved in it counts as added. Part of the message transaction.
  */
 export async function findLiveResolutions(chatId: ChatId, openOrderId: OrderId | null, since: Date): Promise<Result<readonly LiveResolution[], PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
@@ -79,7 +80,9 @@ export async function findLiveResolutions(chatId: ChatId, openOrderId: OrderId |
       if (!added.success) return invalid(row.id);
       resolutions.push({ ...base, undoneAt: null, kind, item: added.data, repeatedAt });
     }
-    return ok(resolutions);
+    if (!openOrderId) return ok(resolutions);
+    const saved = await findSavedPendings(chatId, openOrderId);
+    return saved.success ? ok([...resolutions, ...saved.data].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) : saved;
   } catch (cause) {
     return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
   }
@@ -155,13 +158,13 @@ export async function markResolutionUndone(resolutionId: PendingResolutionId, at
   }
 }
 
-/** Part of the message transaction: the buyer's repeat of the added product was taken once. */
+/** Part of the message transaction: the buyer's repeat of the added product was taken once. The id is of a choice or of a saved pending. */
 export async function markResolutionRepeated(resolutionId: PendingResolutionId, at: Date): Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   try {
-    await prisma.pendingResolution.updateMany({ where: { companyId, id: resolutionId, repeatedAt: null }, data: { repeatedAt: at } });
-    return ok(null);
+    const choice = await prisma.pendingResolution.updateMany({ where: { companyId, id: resolutionId, repeatedAt: null }, data: { repeatedAt: at } });
+    return choice.count > 0 ? ok(null) : markSavedPendingRepeated(resolutionId, at);
   } catch (cause) {
     return unavailable("unable_to_save_pending_resolution", cause, "Unable to save the choice");
   }
