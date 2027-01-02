@@ -272,7 +272,7 @@ They open the order; «Revisa una entrega» opens the chat on the message. They 
 - **Who gets them.** About the boleta: administrators and sellers of the business signed in to Yoyos on their phone, once per phone, whether or not that phone has WhatsApp linked. About a message: whoever gets the [notices of that message](../notifications.md#recipient) today.
 - **«Envía la boleta»** is not sent when the seller has just delivered the order or approved the payment on a screen: that screen shows the button. It is sent when Yoyos did it alone, by a message or an automatic payment.
 - Marks without doubt send no notice, as any change without doubt. The order says who made them.
-- One message still gives one notice at most. When the same message has a problem of the order too, that one wins: it opens the same chat.
+- One message still gives one notice at most. When the same message has a problem of the order too, that one wins: it opens the same chat. A message that cannot be understood, and that leaves the delivery in doubt, sends «Revisa una entrega».
 - **The founder's [alert](../electronic-invoicing.md#failed-documents-alerts-and-commands)** by email continues. A document that is late, in doubt or whose sending stopped notifies only the founder, as today.
 
 **Recorded decisions this changes,** all by the founder's rules of 31/12/2026 and only with the setting on. For the other businesses nothing changes.

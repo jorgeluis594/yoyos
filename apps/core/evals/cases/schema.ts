@@ -178,11 +178,18 @@ const imageCase = z.strictObject({
 // Conversation: one chat, its messages in order, with events between them.
 const messageStep = z.strictObject({
   input: conversationInput,
-  expected: stepExpectation,
+  /** What the step must leave, or the list of acceptable outcomes: it passes when the result matches any of them. */
+  expected: z.union([stepExpectation, z.array(stepExpectation).min(1)]),
   /** The rules sheet expects this step to repeat the notice of an earlier one for the same product («quiero 2 de esos» after a photo). */
   expectsRepeatNotice: z.literal(true).optional(),
 });
 export type MessageStep = z.output<typeof messageStep>;
+type StepExpectation = z.output<typeof stepExpectation>;
+
+/** The acceptable outcomes of a conversation step, always as a list. */
+export function expectationsOfStep({ expected }: Pick<MessageStep, "expected">): readonly [StepExpectation, ...StepExpectation[]] {
+  return (Array.isArray(expected) ? expected : [expected]) as [StepExpectation, ...StepExpectation[]];
+}
 
 /** Events act on the chat's latest order, through the production use cases, at the conversation's simulated time. */
 export const eventStep = z.discriminatedUnion("event", [
@@ -238,7 +245,7 @@ export function productsOf(testCase: EvalCase): readonly string[] {
   if (testCase.pass === "image") return testCase.expected.flatMap((expectation) => expectation.kind === "found" ? [expectation.product] : []);
   if (testCase.pass === "conversation") {
     return [...seeded, ...testCase.steps.flatMap((step) => isEventStep(step) ? (step.event === "deactivate_product" ? [step.product] : [])
-      : [...shown(step.input.photo), ...lines(step.expected.order), ...stated(step.expected)])];
+      : [...shown(step.input.photo), ...expectationsOfStep(step).flatMap((expectation) => [...lines(expectation.order), ...stated(expectation)])])];
   }
   return [...seeded, ...lines(testCase.input.order), ...shown(testCase.input.photo), ...testCase.expected.flatMap((expectation) => [...lines(expectation.order), ...stated(expectation)])];
 }

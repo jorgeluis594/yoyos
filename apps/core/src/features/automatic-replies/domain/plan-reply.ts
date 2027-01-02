@@ -312,10 +312,15 @@ function linkPurposeOf({ confirmed, standing }: NonNullable<ReplyState["order"]>
   return standing.kind === "none" || (standing.kind === "confirmed" && standing.balance.amount > 0) ? "pay" : "see";
 }
 
+/** A message nobody could tell the meaning of whose doubt the seller reads as one of the delivery: the rest of it may still change the order. */
+function unsureOfDelivery(turn: PlannedTurn): boolean {
+  return turn.reading.intent === "unsure" && turn.outcomes.some(({ kind }) => kind === "delivery_doubt");
+}
+
 /** Whether a covered message left something of the order nobody resolved: a part only the seller can. */
 function unresolved(turns: readonly PlannedTurn[], state: ReplyState, settled: ReadonlySet<ChatMessageOutcome>): boolean {
   const waiting = new Set(state.pendings.flatMap((pending) => pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates));
-  return turns.some((turn) => has(turn, "seller") || turn.outcomes.some((outcome) => !settled.has(outcome) && productsOfProblem(outcome).some((productId) => !waiting.has(productId))));
+  return turns.some((turn) => has(turn, "seller") || unsureOfDelivery(turn) || turn.outcomes.some((outcome) => !settled.has(outcome) && productsOfProblem(outcome).some((productId) => !waiting.has(productId))));
 }
 
 function languageOf(turns: readonly PlannedTurn[], state: ReplyState): BuyerLanguage {

@@ -1,4 +1,4 @@
-import { isMessageStep, type EvalCase, type ImageCase, type MessageExpectation, type MessageInput } from "@core/evals/cases/schema";
+import { expectationsOfStep, isMessageStep, type EvalCase, type ImageCase, type MessageExpectation, type MessageInput } from "@core/evals/cases/schema";
 import { appendRecord, type CaseRecord } from "@core/evals/lib/case-record";
 import { runsOf } from "@core/evals/lib/runs";
 import { readerCasesOf } from "@core/evals/lib/run-selection";
@@ -77,7 +77,7 @@ function imageRecordOf(testCase: ImageCase, repeat: number): CaseRecord {
 export function fakeRecordsOf(testCase: EvalCase, repeat: number, reader: Reader = "staged"): readonly CaseRecord[] {
   if (testCase.pass === "image") return [imageRecordOf(testCase, repeat)];
   if (testCase.pass === "conversation") {
-    return testCase.steps.filter(isMessageStep).map((step, index) => messageRecordOf(testCase, repeat, step.expected, step.input,
+    return testCase.steps.filter(isMessageStep).map((step, index) => messageRecordOf(testCase, repeat, expectationsOfStep(step)[0], step.input,
       { caseId: `${testCase.id}#${index + 1}`, conversationId: testCase.id, step: index + 1, expectsRepeatNotice: step.expectsRepeatNotice, reader }));
   }
   return [messageRecordOf(testCase, repeat, testCase.expected[0]!, testCase.input, { caseId: testCase.id, conversationId: null, step: null, reader })];

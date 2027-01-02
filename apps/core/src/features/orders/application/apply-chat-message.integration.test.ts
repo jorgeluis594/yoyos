@@ -2965,7 +2965,8 @@ test("«ya me llegó, y quiero una gorra» delivers the order and opens a new on
 
   const done = await say(f, "ya me llegó, y quiero una gorra", saying("received", addProduct(catalog.gorra.productId)), mentionsOf(catalog.gorra.productId));
 
-  expect(outcomeKindsOf(done)).toContain("order_delivered");
+  expect(outcomeKindsOf(done).sort()).toEqual(["added", "new_order_after_closed", "order_delivered"]);
+  expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "new_order" });
   const [first, second] = await chatOrders(f);
   expect(first).toMatchObject({ id: orderId, deliveryStatus: "delivered" });
   expect(second!.items.map((item) => item.variantId)).toEqual([cap]);
@@ -3016,6 +3017,40 @@ test("another doubt about the same order notifies again", () => withFixture(asyn
   expect(broken.applied.kind === "applied" && chooseSellerNotice(broken.applied.outcomes)).toMatchObject({ kind: "delivery_unclear" });
   expect(outcomesOfApplied(again)).toContainEqual({ kind: "delivery_doubt", orderId, reason: "problem", told: false });
   expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "shipped", toldDoubts: ["delivery_not_sent", "delivery_not_clear", "delivery_problem"] });
+}));
+
+test("a message nobody can tell is told as a doubt of the delivery, and as any other doubt once that was told or the order is delivered", () => withFixture(async (f) => {
+  const { orderId } = await sentOrder(f);
+  const unsure: Reader = (text, input) => ({ ...noIntent(text, input), intent: { kind: "unsure", language: "es", addresses: [] } });
+  const noticeOf = (done: Awaited<ReturnType<typeof say>>) => done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes);
+
+  const first = await say(f, "creo que lo recibió mi primo", saying("unsure", unsure));
+  const second = await say(f, "eso creo", saying("unsure", unsure));
+  const delivered = await say(f, "ya lo recogí, y eso", saying("received", unsure));
+
+  expect(outcomesOfApplied(first)).toEqual([{ kind: "delivery_doubt", orderId, reason: "not_clear", told: true }, { kind: "no_intent" }]);
+  expect(noticeOf(first)).toMatchObject({ kind: "delivery_unclear" });
+  expect(noticeOf(second)).toMatchObject({ kind: "not_applied" });
+  // What else the message may want is not known, so it is not silenced by the delivery.
+  expect(outcomeKindsOf(delivered)).toEqual(["order_delivered", "reader_doubt"]);
+  expect(noticeOf(delivered)).toMatchObject({ kind: "not_applied" });
+}));
+
+test("a delivery without stock does not hide that the rest of the message was not understood", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId, shirt } = await committedOrder(f, { paid: false });
+  await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { delivery: storePickup } }));
+  // A partial payment deducts no stock, so the delivery has to.
+  await pay(f, orderId, 5);
+  await inTenant(f, () => setTestStock(shirt, 0));
+  const unsure: Reader = (text, input) => ({ ...noIntent(text, input), intent: { kind: "unsure", language: "es", addresses: [] } });
+
+  const done = await say(f, "ya lo recogí, y eso otro también", saying("received", unsure));
+
+  expect(outcomesOfApplied(done)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", orderId, reason: "short_stock", told: true }));
+  expect(outcomeKindsOf(done)).toEqual(["delivery_doubt", "reader_doubt"]);
+  expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "not_applied" });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "pending", deliveredMessageId: null });
 }));
 
 test("only a recent delivery of the chat or its customer holds a reception back", () => withFixture(async (f) => {
