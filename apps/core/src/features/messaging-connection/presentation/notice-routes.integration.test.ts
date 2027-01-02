@@ -72,8 +72,8 @@ async function connectedCompany() {
 
 const row = (companyId: CompanyId) => withTenantIsolation(companyId, async () => await prisma.messagingConnection.findUniqueOrThrow({ where: { companyId } }));
 const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
-const notice = (value: unknown, time = inSeconds(60), field = "account_update") =>
-  JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: fake.script.accountId, time, changes: [{ field, value }] }] });
+const notice = (value: unknown, time: number | null = inSeconds(60), field = "account_update") =>
+  JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: fake.script.accountId, ...time === null ? {} : { time }, changes: [{ field, value }] }] });
 const sign = (body: string, secret: string = fakeMetaCredentials.appSecret) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
 const send = (body: string, signature: string | null = sign(body)) =>
   fetch(address, { method: "POST", headers: { "content-type": "application/json", ...signature === null ? {} : { "x-hub-signature-256": signature } }, body });
@@ -115,7 +115,7 @@ test("a message notice that cannot be read stores nothing and answers 200", asyn
   const companyId = await connectedCompany();
   const before = await row(companyId);
   logged.length = 0;
-  const body = notice({ messages: [{ from: "51999999999", text: { body: "Hola, ¿tienen talla M?" } }] }, inSeconds(60), "messages");
+  const body = notice({ messages: [{ from: "51999999999", text: { body: "Hola, ¿tienen talla M?" } }] }, null, "messages");
   expect((await send(body)).status).toBe(200);
   expect(await row(companyId)).toEqual(before);
   expect(events()).toEqual(["messaging_notice_invalid"]);
