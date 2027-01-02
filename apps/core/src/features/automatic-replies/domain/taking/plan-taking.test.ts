@@ -32,13 +32,37 @@ describe("a message that would ask for nothing", () => {
 
   test.each([{ draft: blocked }, { draft: { ...blocked, missing: [] } }])("is not written and the seller is told what is missing", ({ draft: asked }) => {
     expect(planTaking(state({ draft: asked, computable: false, missingProducts: held }))).toMatchObject({ step: { kind: "rest" },
-      notices: [{ kind: "data_missing", data: { missing: asked.missing, products: held } }] });
+      notices: [{ kind: "data_missing", data: { missing: asked.missing, products: held }, dedupeKey: "asks_nothing:taking" }] });
   });
+});
+
+describe("a delivery that cannot be saved", () => {
+  const notSaved = { datum: "agency" as const, choice: "touched" };
+  const told = { kind: "data_missing", data: { missing: ["agency"], products: [] }, dedupeKey: expect.stringContaining("touched") };
+  const agencyDraft = { ...draft, missing: ["agency" as const], total: null, delivery: null };
+  const paid = { captured: true, notSaved, draft: agencyDraft, computable: false, messages: [message("total", 40)], buyerLastAt: minutesAgo(5) };
+
+  test("tells the seller and goes on asking while a message is left", () => {
+    expect(planTaking(state(paid))).toMatchObject({ step: { kind: "write", purpose: "still_missing" }, notices: [told] });
+  });
+
+  test("tells the seller once when no message is left, and in a returned taking", () => {
+    const spent = [message("data", 60), message("total", 50), message("still_missing", 40)];
+    expect(planTaking(state({ ...paid, messages: spent })).notices).toEqual([expect.objectContaining(told)]);
+    expect(planTaking(state({ ...paid, returned: true }))).toMatchObject({ step: { kind: "rest" }, notices: [told] });
+  });
+});
+
+describe("a district that is no longer covered", () => {
+  test.each([{ captured: true }, { returned: true }, { captured: true, order: { cancelled: false, paid: "full" as const } }])(
+    "tells the seller after a capture or in a returned taking: %o", (changes) => {
+      expect(planTaking(state({ ...changes, districtNotCovered: true })).notices.map(({ kind }) => kind)).toEqual(["district_not_covered"]);
+    });
 });
 
 describe("a fully paid order whose delivery is gone", () => {
   test("tells the seller before the taking ends", () => {
-    expect(planTaking(state({ order: { cancelled: false, paid: "full" }, captured: true, promiseGone: "agency" }))).toMatchObject({ step: { kind: "end" },
+    expect(planTaking(state({ order: { cancelled: false, paid: "full" }, captured: true, notSaved: { datum: "agency", choice: "" } }))).toMatchObject({ step: { kind: "end" },
       notices: [{ kind: "data_missing", data: { missing: ["agency"] } }] });
   });
 });

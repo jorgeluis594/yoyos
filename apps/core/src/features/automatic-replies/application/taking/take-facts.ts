@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
@@ -154,31 +155,35 @@ function savedRowOf(order: DeliveryFacts["order"]): TakingState["savedRow"] {
 
 /** What the quote offers for a way of delivery, as the buyer names it. */
 function offeredIn(quote: ChatQuote, method: "home" | "agency"): readonly OfferedDelivery[] {
-  if (method === "home") return quote.home.map(({ optionId, name }) =>
-    ({ agencyId: null, optionIds: [optionId as DeliveryOptionId], name, address: "", location: { district: "", province: "" } }));
-  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ agency }) => ({ agencyId: agency.id as DeliveryAgencyId,
-    optionIds: quote.optionsOfAgency.get(agency.id) ?? [], name: agency.name, address: agency.address, location: agency.location! }));
+  if (method === "home") return quote.home.map(({ optionId, name }) => ({ agencyId: null, optionId: optionId as DeliveryOptionId,
+    optionIds: [optionId as DeliveryOptionId], name, address: "", location: { district: "", province: "" } }));
+  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ rateId, agency }) => ({ agencyId: agency.id as DeliveryAgencyId,
+    optionId: quote.optionOfRate.get(rateId)!, optionIds: quote.optionsOfAgency.get(agency.id) ?? [], name: agency.name, address: agency.address,
+    location: agency.location! }));
 }
 
-/**
- * Once paid, or with the chat back with the seller, the delivery the buyer means is never replaced by another. After a capture it is saved at what
- * they were told.
- */
-function keptPromise(facts: DeliveryFacts, choice: DeliveryChoice, messages: readonly TakingMessage[], captured: boolean):
-  Readonly<{ save: SaveTakenDetailsInput["delivery"]; gone: "agency" | "delivery_option" | null }> {
+/** The delivery meant, once paid or with the chat back with the seller; undefined when the data brings none or nothing can be quoted. */
+function meantOf(facts: DeliveryFacts, messages: readonly TakingMessage[]) {
   const { data, order, quote } = facts;
   const method = methodOf(facts);
   const districtCode = districtOf(facts);
-  const { save } = choice;
-  if (!quote || !districtCode || (method !== "home" && method !== "agency") || !bringsDelivery(data)) return { save, gone: null };
-  const meant = meantDelivery(data, order, messages, offeredIn(quote, method), method, districtCode);
-  const saving = choice.quoted.length === 1 ? choice.quoted[0]! : null;
-  // Another agency than the one meant would take its place, as one that is gone.
-  if (meant === "gone" || (meant && saving && meant.agencyId !== saving.agencyId)) return { save: null, gone: method === "agency" ? "agency" : "delivery_option" };
-  const promised = captured && saving ? promisedRate(data, order, messages, meant ?? saving, districtCode) : null;
-  if (!promised || !save || save.selection.method === "store") return { save, gone: null };
-  return { save: { selection: { ...save.selection, rateId: promised.rateId }, expectedPrice: promised.price, asQuoted: { freeDelivery: promised.freeDelivery } }, gone: null };
+  if (!quote || !districtCode || (method !== "home" && method !== "agency") || !bringsDelivery(data)) return undefined;
+  const { district, province } = quote.locations.deliveryDistrict(districtCode)!;
+  const row = meantDelivery(data, order, messages, offeredIn(quote, method), method, districtCode, { district, province });
+  return { row, datum: method === "agency" ? "agency" as const : "delivery_option" as const, districtCode };
 }
+
+/** The saving of a paid delivery at what the buyer was told for it; at the current price when they were told no amount. */
+function atPromise(facts: DeliveryFacts, save: SaveTakenDetailsInput["delivery"], meant: ReturnType<typeof meantOf>,
+  messages: readonly TakingMessage[]): SaveTakenDetailsInput["delivery"] {
+  if (!save || save.selection.method === "store" || !meant || meant.row === "none") return save;
+  const promised = promisedRate(facts.data, facts.order, messages, meant.row, meant.districtCode);
+  if (!promised) return save;
+  return { selection: { ...save.selection, rateId: promised.rateId }, expectedPrice: promised.price, asQuoted: { freeDelivery: promised.freeDelivery } };
+}
+
+/** One notice per choice of the buyer: what they touched and wrote, never readable in the key. */
+const choiceKey = ({ chosen, agencyWords }: TakenData) => createHash("sha256").update(JSON.stringify([chosen, agencyWords])).digest("hex").slice(0, 16);
 
 /** Everything the plan of a taking reads, in one query of each kind; a quote is asked only when the step needs a price or a delivery may be saved. */
 export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: TakeFactsDependencies, quotes: TakingQuotes): Done<TakingFacts> {
@@ -230,7 +235,9 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
   const captured = taking.captureWithoutOrderAt !== null || Boolean(order?.payments.some(paidSince));
 
   const factsWith = ({ quote, notCovered }: TakingQuote): Readonly<{ facts: TakingFacts; choice: DeliveryChoice }> => {
-    const choice = deliveryChoice({ ...base, quote, pickup: pickup.data });
+    const priced: DeliveryFacts = { ...base, quote, pickup: pickup.data };
+    const meant = captured || returned ? meantOf(priced, messages.data) : undefined;
+    const choice = deliveryChoice({ ...priced, meant: meant?.row });
     const single = complete ? choice.single : null;
     const list = complete ? choice.list : null;
     // After a capture, or once the seller took the chat back, no amount is said: the choice is saved at the current price.
@@ -252,12 +259,10 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
       dispatch: null,
       quoted: complete ? choice.quoted : [],
     };
-    const promise = captured || returned ? keptPromise({ ...base, quote, pickup: pickup.data }, choice, messages.data, captured)
-      : { save: choice.save, gone: null };
     // A touched row that no longer says what Yoyos can still say again saves no delivery: the new amount is said first.
     const save: SaveTakenDetailsInput = {
       buyer: (data.buyerName || data.phone) && known.name && known.phone ? { name: known.name, phone: known.phone } : null,
-      delivery: chosenChanged ? null : promise.save,
+      delivery: chosenChanged ? null : captured ? atPromise(priced, choice.save, meant, messages.data) : choice.save,
     };
     return { choice, facts: {
       save: order && (save.buyer || save.delivery) ? save : null,
@@ -283,7 +288,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
         computable: order !== null && complete && (single !== null || list !== null),
         savedRow: savedRowOf(order),
         chosenChanged,
-        promiseGone: promise.gone,
+        notSaved: meant?.row === "none" ? { datum: meant.datum, choice: choiceKey(data) } : null,
         draft,
         missingProducts: waiting.missingProducts,
       },

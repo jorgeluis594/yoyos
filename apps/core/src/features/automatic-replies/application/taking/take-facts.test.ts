@@ -106,11 +106,11 @@ function savedOf({ delivery = null, data, said = [], quote, payments = [], retur
   const given = { ...taking, returnedAt: returned ? now : null, data: { ...emptyTakenData, ...data } } as unknown as OrderTaking;
   return takeFacts("company" as CompanyId, given, false, deps, new Map()).then((read) => {
     if (!read.success) throw new Error(read.error.message);
-    return { delivery: read.data.save?.delivery ?? null, gone: read.data.state.promiseGone ?? null };
+    return { delivery: read.data.save?.delivery ?? null, gone: read.data.state.notSaved?.datum ?? null };
   });
 }
 
-const addresses: Readonly<Record<string, string>> = { "Shalom Plaza": "Av. Ejército 100" };
+const addresses: Readonly<Record<string, string>> = { "Shalom Plaza": "Av. Ejército 100", "Shalom Sur": "Av. Puente Norte 120" };
 const addressOf = (agency: string) => addresses[agency] ?? "Calle Lima 1";
 const cayma = { deliveryDistrict: () => ({ district: "CAYMA", province: "AREQUIPA", department: "AREQUIPA" }) };
 const message = (id: string, content: object, options: unknown = null) => ({ id, purpose: "total", state: "sent", sendStartedAt: now, settledAt: now, options,
@@ -250,6 +250,60 @@ describe("a total said again after the touch", () => {
     const said = [agencyList("list", row("P", "first", 10)), message("total", { quoted: [row("P", "first", 12)] })];
     expect(await savedOf({ data, said, quote: agencyQuote({ P: ["first"] }), payments: [reported] }))
       .toMatchObject({ gone: null, delivery: { expectedPrice: money(12) } });
+  });
+});
+
+/** The rules of the delivery a paid buyer means, each case from what they wrote or touched and what is offered now. */
+describe("the delivery a paid buyer means", () => {
+  const told = (...names: string[]) => [agencyList("list", ...names.map((name) => row(name, "first", 10)))];
+  const both = told("Shalom Plaza", "Shalom Puente");
+  const offers = (...names: string[]) => agencyQuote(Object.fromEntries(names.map((name) => [name, ["first"]])));
+  const touch = (agencyId: string, replyId = "list") => ({ optionId: "first", agencyId, replyId });
+  const saved = (agencyId: string, price: number) => ({ gone: null, delivery: { selection: { agencyId }, expectedPrice: money(price) } });
+  const nothing = { gone: "agency", delivery: null };
+
+  test.each([
+    { rule: "1: words that fit one", words: "puente", said: both, offered: ["Shalom Plaza", "Shalom Puente"], expected: saved("Shalom Puente", 10) },
+    { rule: "1: an exact name wins over a told address with the words", words: "Puente Norte", said: told("Shalom Sur"), offered: ["Shalom Sur", "Puente Norte"],
+      expected: saved("Puente Norte", 11) },
+    { rule: "2: several told and gone", words: "Shalom", said: both, offered: ["Olva Centro"], expected: nothing },
+    { rule: "2: several, the only one left never told", words: "Shalom", said: told("Shalom Plaza"), offered: ["Shalom Nuevo"], expected: nothing },
+    { rule: "2: a told one gone and one left", words: "Shalom", said: told("Shalom Plaza"), offered: ["Shalom Puente"], expected: nothing },
+    { rule: "2: the touched one among them", words: "Shalom", chosen: touch("Shalom Plaza"), said: both, offered: ["Shalom Plaza", "Shalom Puente"],
+      expected: saved("Shalom Plaza", 10) },
+    { rule: "2: the touched one among them, searched with its district", words: "Cayma", chosen: touch("Shalom Plaza"), said: told("Shalom Plaza"),
+      offered: ["Shalom Plaza", "Shalom Cayma"], expected: saved("Shalom Plaza", 10) },
+    { rule: "2: the touched one among them and gone", words: "Shalom", chosen: touch("Shalom Plaza"), said: both, offered: ["Shalom Puente"], expected: nothing },
+    { rule: "2: the touched one not among them", words: "Olva", chosen: touch("Shalom Plaza"), said: told("Shalom Plaza"),
+      offered: ["Shalom Plaza", "Olva Centro", "Olva Sur"], expected: nothing },
+    { rule: "3: words that fit none keep the touched one", words: "la de siempre", chosen: touch("Shalom Puente"), said: both,
+      offered: ["Shalom Plaza", "Shalom Puente"], expected: saved("Shalom Puente", 10) },
+    { rule: "4: the touched one gone", chosen: touch("Shalom Plaza"), said: both, offered: ["Shalom Puente"], expected: nothing },
+    { rule: "5: the only one left of a told choice", said: both, offered: ["Shalom Puente"], expected: nothing },
+    { rule: "5: the only one, with nothing told or held", said: [], offered: ["Shalom Puente"], expected: saved("Shalom Puente", 11) },
+  ])("$rule", async ({ words = null, chosen = null, said, offered, expected }) => {
+    expect(await savedOf({ data: { ...inCayma, agencyWords: words, chosen }, said, quote: offers(...offered), payments: [reported] })).toMatchObject(expected);
+  });
+
+  const elsewhere = { quoted: [{ ...row("P", "first", 10), districtCode: "150122" }], list: { widened: null, offers: [], districtCode: "150122" } };
+  const oldTouch = { ...inCayma, chosen: touch("P", "old") };
+
+  test.each([false, true])("is the agency the order holds after a touch of another district (returned: %s)", async (returned) => {
+    expect(await savedOf({ delivery: byAgency("Q", "first"), data: oldTouch, said: [message("old", elsewhere)], quote: offers("P", "Q"), returned,
+      payments: returned ? [] : [reported] })).toMatchObject(saved("Q", returned ? 11 : 8));
+  });
+
+  const oldHome = { method: "home", place: { district: "Cayma", province: null }, address: "Av. Cayma 500", chosen: { optionId: "two", agencyId: null, replyId: "old" } };
+  const homeElsewhere = [message("old", { quoted: [], list: { widened: null, offers: [], districtCode: "150122" } })];
+
+  test("is the home option the order holds in a returned taking", async () => {
+    expect(await savedOf({ delivery: homeByOne, data: oldHome, said: homeElsewhere, quote: homeQuote("one", "two"), returned: true }))
+      .toMatchObject({ gone: null, delivery: { selection: { rateId: "rate-one-now" } } });
+  });
+
+  test("before a capture an old touch still chooses its option in a district that offers it too", async () => {
+    expect(await savedOf({ data: oldHome, said: homeElsewhere, quote: homeQuote("one", "two") }))
+      .toMatchObject({ delivery: { selection: { rateId: "rate-two-now" } } });
   });
 });
 

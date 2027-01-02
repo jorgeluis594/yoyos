@@ -44,47 +44,57 @@ export function promisedRate(data: TakenData, order: OrderAggregate | null, mess
   return lastSaid(messages);
 }
 
-/** A delivery the store offers now: a home option, or an agency with every option that offers it and what its name is searched in. */
-export type OfferedDelivery = Readonly<{ agencyId: DeliveryAgencyId | null; optionIds: readonly DeliveryOptionId[]; name: string; address: string;
-  location: Readonly<{ district: string; province: string }> }>;
+/** A delivery the store offers now: a home option, or an agency, shown under `optionId` and offered by every one of `optionIds`. */
+export type OfferedDelivery = Readonly<{ agencyId: DeliveryAgencyId | null; optionId: DeliveryOptionId; optionIds: readonly DeliveryOptionId[];
+  name: string; address: string; location: Readonly<{ district: string; province: string }> }>;
+type Place = OfferedDelivery["location"];
 
-/** The agencies the messages of a district named, in a list or in a single total. */
-function toldAgencies(sent: readonly TakingMessage[], districtCode: DistrictCode) {
-  const nowhere = { district: "", province: "" };
-  const told = sent.filter(({ content }) => (districtOfMessage(content) ?? districtCode) === districtCode).flatMap(({ content }) => {
+/** The rows the messages of a district told the buyer, oldest first: those of a list, or the one of a single total. */
+function toldRows(sent: readonly TakingMessage[], districtCode: DistrictCode) {
+  return sent.filter(({ content }) => (districtOfMessage(content) ?? districtCode) === districtCode).flatMap(({ content }) => {
     const { list, destination, quoted } = content;
-    if (list) return list.offers.flatMap(({ optionId, agencyId, name, address }) => agencyId ? [{ optionId, agencyId, name, address: address ?? "", location: nowhere }] : []);
+    if (list) return list.offers.map(({ optionId, agencyId, name, address }) =>
+      ({ optionId, agencyId, name, address: address ?? "", widened: list.widened !== null, single: false }));
     const row = quoted?.length === 1 ? quoted[0]! : null;
-    return row?.agencyId && destination?.method === "agency"
-      ? [{ optionId: row.optionId, agencyId: row.agencyId, name: destination.name, address: destination.address, location: nowhere }] : [];
+    if (!row) return [];
+    const agency = destination?.method === "agency" ? destination : null;
+    return [{ optionId: row.optionId, agencyId: row.agencyId, name: agency?.name ?? "", address: agency?.address ?? "", widened: false, single: true }];
   });
-  return [...new Map(told.map((agency) => [agency.agencyId, agency])).values()];
+}
+
+/** What the buyer's words are searched in: what is offered now, and what they were told that no longer is. */
+function searchedAgencies(offered: readonly OfferedDelivery[], told: ReturnType<typeof toldRows>, place: Place) {
+  const gone = told.filter(({ agencyId }) => !offered.some((agency) => agency.agencyId === agencyId))
+    .map(({ agencyId, name, address, widened }) => ({ agencyId, name, address, location: widened ? { district: "", province: "" } : place }));
+  return [...offered, ...new Map(gone.map((agency) => [agency.agencyId, agency])).values()];
 }
 
 /**
- * The delivery the buyer means, of the current district and way of delivery: "gone" when the store no longer offers it, so nothing else may take
- * its place; null when they mean none in particular or a new one.
+ * The delivery a buyer who paid, or whose chat the seller took back, means in the current district and way of delivery. "none" saves nothing: it is
+ * not clear, or what they mean is no longer offered, and nothing takes its place.
+ *
+ * 1. Words that fit exactly one agency: that one.
+ * 2. Words that fit several: the touched one if it is among them, else none.
+ * 3. Words that fit none, or no words: the touched one, else the one the order holds, else the only one a message told.
+ * 4. The row that comes out counts only while it is offered.
+ * 5. The only one offered is taken without being asked only when nothing was told and the order holds none.
  */
 export function meantDelivery(data: TakenData, order: OrderAggregate | null, messages: readonly TakingMessage[], offered: readonly OfferedDelivery[],
-  method: "home" | "agency", districtCode: DistrictCode): DeliveryRow | "gone" | null {
+  method: "home" | "agency", districtCode: DistrictCode, place: Place): DeliveryRow | "none" {
   const ofMethod = <Row extends DeliveryRow>(row: Row | null | undefined) => row && (row.agencyId !== null) === (method === "agency") ? row : null;
-  const isOffered = (row: DeliveryRow) => offered.some(({ agencyId, optionIds }) => agencyId === row.agencyId && optionIds.includes(row.optionId));
-  const stillOffered = (row: DeliveryRow | null) => row && !isOffered(row) ? "gone" : row;
-  const sent = messages.filter(counts);
+  const told = toldRows(messages.filter(counts), districtCode).filter((row) => ofMethod(row));
   const touched = ofMethod(touchedRow(data, messages, districtCode));
-  if (method === "agency" && data.agencyWords) {
-    const told = toldAgencies(sent, districtCode);
-    const toldNamed = agenciesNamed(told, data.agencyWords);
-    if (toldNamed.length === 1) return stillOffered(toldNamed[0]!);
-    const offeredNamed = agenciesNamed(offered, data.agencyWords);
-    if (offeredNamed.length === 1) return null;
-    if (touched) return stillOffered(touched);
-    // Words that name nobody may be of one that is no longer there.
-    return toldNamed.length + offeredNamed.length === 0 && !told.every(isOffered) ? "gone" : null;
-  }
   const saved = order?.delivery;
   const held = saved && saved.method !== "store" && saved.destination.districtCode === districtCode
     ? ofMethod({ optionId: saved.pricing.optionId, agencyId: saved.method === "agency" ? saved.agency.id : null }) : null;
-  const only = sent.findLast((message) => !message.content.list && message.content.quoted?.length === 1)?.content.quoted?.[0];
-  return stillOffered(touched ?? held ?? ofMethod(only?.districtCode === districtCode ? only : null));
+  const words = method === "agency" ? data.agencyWords : null;
+  const named = words ? agenciesNamed(searchedAgencies(offered, told, place), words).map(({ agencyId }) => agencyId) : [];
+  let row: DeliveryRow | null | undefined;
+  if (named.length > 1) row = touched && named.includes(touched.agencyId) ? touched : null;
+  else if (named.length === 1) {
+    const isNamed = (candidate: DeliveryRow | null) => candidate?.agencyId === named[0];
+    row = [touched, held].find(isNamed) ?? told.findLast(isNamed) ?? offered.find(isNamed);
+  } else row = touched ?? held ?? told.findLast(({ single }) => single) ?? (told.length === 0 && offered.length === 1 ? offered[0] : null);
+  if (!row || !offered.some(({ agencyId, optionIds }) => agencyId === row.agencyId && optionIds.includes(row.optionId))) return "none";
+  return { optionId: row.optionId, agencyId: row.agencyId };
 }

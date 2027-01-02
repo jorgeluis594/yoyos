@@ -201,6 +201,14 @@ In Portuguese: «Entrega: S/ 8.00.», «Entrega: grátis.», «Retirada na loja:
 - Writing the agency counts as touching it, also one that was not among the 9 if the checkout offers it. If the words fit several, it is a missing datum.
 - Choosing sends no message. The last choice before the capture counts.
 - Touching an option of an old list whose price or agency changed saves nothing at another price: it follows «Order changed after the total». Exception: after a capture, also in a chat the seller took back, what the buyer already paid does not change when the business later changes its delivery price: the delivery chosen is saved with the cost, the way of paying it and the extra fee of the row as they saw it, free delivery included: one that showed free stays free when the promotion ended, and one that showed a charge keeps it when a promotion started. Nobody is told of a difference. If the list they chose from said no amounts, there is no promised price and the current one is saved. If the agency or option is no longer offered, also in a chat the seller took back without a capture, no delivery is saved and the seller is told.
+- Which delivery a buyer who already paid means, and the same in a chat the seller took back:
+  1. If what they wrote fits exactly one agency, that one. A full name wins over part of one.
+  2. If it fits several, the one they touched if it is among them. Otherwise it is not clear.
+  3. If it fits none, or they wrote none: the one they touched in a list of their district, else the one already in the order, else the only one Yoyos had told them.
+  4. It is saved only while the store still offers it, at the price they saw, or at the current one if they saw none.
+  5. The only option or agency left is taken without asking only if they were never given a choice and the order has none. It never takes the place of another.
+- When it is not clear or no longer offered, nothing is saved and the seller is told, once for each choice of the buyer. If a message is left and the seller has not taken the chat back, Yoyos also asks the buyer again with the list, even when it has one row.
+- If the district stops being covered after the payment, or in a chat taken back, nothing is saved and the seller is told.
 - Paying without choosing: the payment is registered and the agency is asked once, with the list, if the extra message is left; otherwise the seller is notified. That list carries no total: only the address and what is paid at the agency, if anything. See [a capture before its time](#a-capture-before-its-time).
 
 ### How to pay

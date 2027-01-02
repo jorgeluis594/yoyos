@@ -288,8 +288,8 @@ async function planAndWrite(companyId: CompanyId, taking: OrderTaking, facts: Ta
     if (!saved.success) return saved;
     if (!saved.data) return ok(null);
     const due = await deps.updateTaking(taking.id, { dueAt: new Date(deps.clock().getTime() + replyRedeliveryMs),
-      // The row touched in an older list says a price that is no longer asked for.
-      ...(step.content.list && current.data.data.chosen ? { data: { ...current.data.data, chosen: null } } : {}) });
+      // The row touched in an older list says a price that is no longer asked for; once paid it is still what the buyer chose.
+      ...(step.content.list && !facts!.state.captured && current.data.data.chosen ? { data: { ...current.data.data, chosen: null } } : {}) });
     return due.success ? ok(reply) : due;
   });
 }

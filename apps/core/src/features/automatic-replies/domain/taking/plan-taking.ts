@@ -44,8 +44,11 @@ export type TakingState = Readonly<{
   savedRow: Readonly<{ optionId: string; agencyId: string | null }> | null;
   /** The buyer touched a row whose price changed since its list was sent. */
   chosenChanged: boolean;
-  /** After a capture or in a returned taking, the delivery the buyer means is no longer offered: what of it the seller is told is missing. */
-  promiseGone?: "agency" | "delivery_option" | null;
+  /**
+   * After a capture or in a returned taking, the delivery of the buyer cannot be saved, because it is gone or not clear: what the seller is told is
+   * missing, and which choice of the buyer it was.
+   */
+  notSaved?: Readonly<{ datum: "agency" | "delivery_option"; choice: string }> | null;
   /** Everything a message could say now; each purpose says its part of it. */
   draft: TakingContent;
   missingProducts: readonly Readonly<{ productId: ProductId; options: readonly string[] }>[];
@@ -113,12 +116,16 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
   const { takingId } = state;
   if (state.finished) return rest;
   if (state.order?.cancelled) return { kind: "end" };
-  // Nothing is saved and nobody else would know: also in a returned taking, and before a paid one ends.
-  const gone = state.promiseGone;
-  if (gone) notices.push({ kind: "data_missing", data: { missing: [gone], products: [] }, dedupeKey: `promised_gone:${takingId}:${state.handedOverAt.getTime()}` });
+  // Nothing is saved and the seller hears it, also in a returned taking and before a paid one ends; a buyer who can still be asked is asked.
+  const { notSaved } = state;
+  if (notSaved) notices.push({ kind: "data_missing", data: { missing: [notSaved.datum], products: [] },
+    dedupeKey: `not_saved:${takingId}:${state.handedOverAt.getTime()}:${notSaved.choice}` });
+  const uncovered = () => notices.push({ kind: "district_not_covered", data: {}, dedupeKey: `district_not_covered:${takingId}:${state.handedOverAt.getTime()}` });
+  const deliveryKept = state.captured || state.returned;
+  if (deliveryKept && state.districtNotCovered) uncovered();
   // The closing of a paid order is not written here yet: it only ends the taking.
   if (state.order?.paid === "full") return { kind: "end" };
-  if (state.stopped || gone) return rest;
+  if (state.stopped) return rest;
   if (state.returned || state.order?.paid === "partly") return rest;
   if (!state.order && !state.productsAlive) return rest;
   if (state.held) return rest;
@@ -127,7 +134,7 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
     return rest;
   }
   if (state.districtNotCovered) {
-    notices.push({ kind: "district_not_covered", data: {}, dedupeKey: `district_not_covered:${takingId}:${state.handedOverAt.getTime()}` });
+    if (!deliveryKept) uncovered();
     return rest;
   }
 
@@ -145,7 +152,8 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
     // A product that waits with no option to ask hides the list: a message that asks nothing is not sent.
     const asksNothing = purpose !== "total" && content.missing.length === 0 && content.stillMissing.length === 0 && content.question === null;
     if (asksNothing && (state.draft.missing.length > 0 || state.missingProducts.length > 0)) {
-      if (!state.missingNotified) notices.push(missingNotice(state, state.missingProducts));
+      // Its own key, so a datum that goes missing later is still told.
+      if (!state.missingNotified && !notSaved) notices.push({ ...missingNotice(state, state.missingProducts), dedupeKey: `asks_nothing:${takingId}` });
       return rest;
     }
     return { kind: "write", purpose, content };
@@ -171,7 +179,7 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
       if (!wrote) return rest;
       return until(buyerAt + quietWaitMs) ?? write(state.computable && !said && !state.captured ? "total" : "still_missing");
     }
-    if (state.missingNotified) return rest;
+    if (state.missingNotified || notSaved) return rest;
     const requestAt = latest(sent.filter(asks)) || lastSentAt;
     const waited = until(buyerAt > requestAt ? buyerAt + quietWaitMs : requestAt + lastRequestWaitMs);
     if (waited) return waited;

@@ -519,6 +519,29 @@ test("a returned taking whose agency is gone saves no delivery and tells the sel
   expect(f.sent).toHaveLength(1);
 });
 
+test("a paid buyer whose agency is gone is asked again while a message is left, and the seller is told once", async () => {
+  const f = await fixture({ delivery: "agencies" });
+  const orderId = await f.order();
+  await f.taking({ orderId, data: { ...given, address: null, document: "45678901" } });
+  await f.advance();
+  const [list] = await f.messages();
+  const [, second] = list!.options as Readonly<{ optionId: string; agencyId: string }>[];
+  await f.run(() => prisma.deliveryOptionAgency.deleteMany({ where: { agencyId: second!.agencyId } }));
+  await deleteAgencies([second!.agencyId]);
+  f.after(minute);
+  await f.says("incoming", "ya pagué");
+  await f.run(() => prisma.orderTaking.updateMany({ data: { captureWithoutOrderAt: f.clock() } }));
+  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never, replyId: list!.id } });
+  f.after(5 * minute);
+  await f.advance();
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(f.sent[1]!.message).toMatchObject({ kind: "list", rows: [{ title: "Shalom Plaza" }] });
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: null });
+  expect(await f.notices("data_missing")).toHaveLength(1);
+});
+
 test("a notice of a message not sent opens the buyer's message and is published at once", async () => {
   const f = await fixture();
   const buyers = await f.run(() => prisma.chatMessage.findFirstOrThrow({ where: { chatId: f.chatId, direction: "incoming" } }));

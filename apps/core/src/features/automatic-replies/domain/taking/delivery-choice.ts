@@ -3,6 +3,7 @@ import type { Money } from "@shared/money";
 import { titleCase, type DistrictCode, type Locations } from "@shared/locations";
 import { billingDocumentNumberValid } from "@shared/orders-billing";
 import { foldedPlaceName } from "@shared/place-name";
+import type { DeliveryRow } from "@core/src/features/automatic-replies/domain/taking/promised-delivery";
 import type { TakenData, TakenMethod } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { QuotedRow, TakingDelivery, TakingDestination, TakingList, TakingOffer } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { DistrictResolution } from "@core/src/features/automatic-replies/domain/taking/delivery";
@@ -25,6 +26,8 @@ export type DeliveryFacts = Readonly<{
   /** The quote of the district for the order; null when none was needed or possible. */
   quote: ChatQuote | null;
   pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;
+  /** The delivery already decided for a buyer who paid or whose chat was taken back: it is the one chosen, and "none" chooses nothing. */
+  meant?: DeliveryRow | "none";
 }>;
 
 export type DeliveryChoice = Readonly<{
@@ -136,8 +139,9 @@ function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Distri
   const saved = order?.delivery?.method === "home" ? order.delivery : null;
   const destination = savedHome(order, districtCode);
   const address = data.address ?? destination?.address ?? null;
-  const optionId = data.chosen?.optionId ?? saved?.pricing.optionId;
-  const rate = quote.home.find((candidate) => candidate.optionId === optionId) ?? (quote.home.length === 1 ? quote.home[0] : undefined);
+  const { meant } = facts;
+  const optionId = meant ? meant !== "none" && meant.optionId : data.chosen?.optionId ?? saved?.pricing.optionId;
+  const rate = quote.home.find((candidate) => candidate.optionId === optionId) ?? (!meant && quote.home.length === 1 ? quote.home[0] : undefined);
   if (!rate) {
     const offers = quote.home.map((offered): TakingOffer => ({ optionId: offered.optionId as DeliveryOptionId, agencyId: null, name: offered.name, courier: null, address: null,
       total: offered.orderTotal, atDestination: atDestinationOf(deliveryOf("home", offered)) }));
@@ -170,13 +174,18 @@ function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Dist
   const { data, order } = facts;
   const { agencies, locations } = quote;
   if (agencies.level === "none") return { districtNotCovered: true };
-  const saved = order?.delivery?.method === "agency" ? order.delivery : null;
-  const agencyId = data.chosen?.agencyId ?? (data.agencyWords ? undefined : saved?.agency.id);
-  const named = data.agencyWords ? agenciesNamed(agencies.choices.map((choice) => ({ name: choice.agency.name, address: choice.agency.address,
-    location: choice.agency.location!, choice })), data.agencyWords) : [];
-  // Words that name one win over an earlier touch.
-  const choice = (named.length === 1 ? named[0]!.choice : undefined) ?? agencies.choices.find(({ agency }) => agency.id === agencyId)
-    ?? (agencies.choices.length === 1 ? agencies.choices[0] : undefined);
+  const choose = () => {
+    const { meant } = facts;
+    if (meant) return meant === "none" ? undefined : agencies.choices.find(({ agency }) => agency.id === meant.agencyId);
+    const saved = order?.delivery?.method === "agency" ? order.delivery : null;
+    const agencyId = data.chosen?.agencyId ?? (data.agencyWords ? undefined : saved?.agency.id);
+    const named = data.agencyWords ? agenciesNamed(agencies.choices.map((offered) => ({ name: offered.agency.name, address: offered.agency.address,
+      location: offered.agency.location!, offered })), data.agencyWords) : [];
+    // Words that name one win over an earlier touch.
+    return (named.length === 1 ? named[0]!.offered : undefined) ?? agencies.choices.find(({ agency }) => agency.id === agencyId)
+      ?? (agencies.choices.length === 1 ? agencies.choices[0] : undefined);
+  };
+  const choice = choose();
   const documentMissing = who.document ? [] : ["document" as const];
   const district = locations.deliveryDistrict(districtCode)!;
   const widened = agencies.level === "district" ? null
