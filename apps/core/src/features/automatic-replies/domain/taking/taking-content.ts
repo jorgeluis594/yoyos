@@ -55,6 +55,9 @@ export type QuotedRow = Readonly<{ optionId: DeliveryOptionId; agencyId: Deliver
   /** The free delivery the row showed; null when it showed a charged one. */
   freeDelivery: FreeDeliveryTerms | null }>;
 
+/** A delivery the buyer can mean: a home option, or an agency of an option. */
+export type DeliveryRow = Pick<QuotedRow, "optionId" | "agencyId">;
+
 /** Everything a message of a taking says: its text is written from this and checked against it. */
 export type TakingContent = Readonly<{
   language: BuyerLanguage;

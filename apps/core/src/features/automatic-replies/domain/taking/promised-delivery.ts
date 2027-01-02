@@ -1,14 +1,12 @@
 import type { DistrictCode } from "@shared/locations";
 import { agenciesNamed } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
 import type { TakingMessage } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
-import type { QuotedRow } from "@core/src/features/automatic-replies/domain/taking/taking-content";
+import type { DeliveryRow, QuotedRow } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 
-/** A delivery the buyer can mean: a home option, or an agency of an option. */
-export type DeliveryRow = Pick<QuotedRow, "optionId" | "agencyId">;
 export type PromisedRate = Pick<QuotedRow, "rateId" | "price" | "freeDelivery">;
 
 const counts = (message: TakingMessage) => message.state === "sent" || message.state === "in_doubt";
