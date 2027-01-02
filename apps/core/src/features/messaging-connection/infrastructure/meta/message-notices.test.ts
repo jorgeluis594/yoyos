@@ -26,7 +26,7 @@ test("a message notice as Meta sends it, without a time of its own, is read", ()
   const body = { object: "whatsapp_business_account", entry: [{ id: "900", changes: [{ value: { messaging_product: "whatsapp", metadata,
     contacts: [{ profile: { name: "Carla" }, wa_id: "51988111222", user_id: buyer }],
     messages: [{ from: "51988111222", from_user_id: buyer, id: "wamid.1", timestamp: String(seconds), text: { body: "quiero el polo" }, type: "text" }] }, field: "messages" }] }] };
-  expect(noticesOf(Buffer.from(JSON.stringify(body)), "1")).toEqual({ cuts: [], ignored: 0, invalid: 0, invalidFields: [], delivery: { answeredSyncs: [], unsupported: 0, groups: [
+  expect(noticesOf(Buffer.from(JSON.stringify(body)), "1")).toEqual({ cuts: [], ignored: 0, invalid: 0, invalidFields: [], delivery: { answeredSyncs: [], statuses: [], unsupported: 0, groups: [
     { externalNumberId: "700800900", history: false, person: { ...person, username: null }, messages: [{ externalMessageId: "wamid.1", direction: "incoming", sentAt: at(), content: { type: "text", text: "quiero el polo" } }] },
   ] } });
 });
