@@ -50,7 +50,7 @@ Code: `apps/core/src/features/orders/` (domain `checkout.ts`, application `check
 
 ### Link sent by Yoyos
 
-With [automatic replies](automatic-replies.md) on, the reply to a complete order carries the store's link without a seller review. It is recorded as taken without a person, not as a review. Today no reply is sent.
+With «Atiende solo» ([automatic replies](automatic-replies.md)), the reply to a complete order carries the store's link without a seller review. It is recorded as taken without a person, not as a review. An order taken in the chat ([order taking](automatic-replies.md#order-taking)) sends no link: with its data and capture it counts as confirmed by the buyer, and its link shows the same as after paying there.
 
 ### Send link from the chat
 

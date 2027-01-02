@@ -29,8 +29,8 @@ The `company_rls` migration applies `ENABLE ROW LEVEL SECURITY` and `FORCE ROW L
 
 All persistence operations must be awaited within their context. A deferred task is not automatically part of a transaction that has already ended.
 
-`afterTransactionCommit` registers synchronous completion observations, such as
-functional logs, after a successful application operation. Within a grouped
+`afterTransactionCommit` registers completion observations, such as functional logs
+or the publication of a notice, after a successful application operation. Within a grouped
 transaction it defers them until the outer commit; rollback or commit failure
 discards them. After the operation has already committed, it runs immediately.
 An observation error propagates after the confirmed commit, so persisted changes

@@ -91,7 +91,7 @@ Decided by the founder on 02/01/2027.
 | «Atiende solo» | Without | «Solo toma el pedido». With the feature again, the business is back on «Atiende solo» |
 
 - Without the feature «Atiende solo» cannot be chosen: the server rejects it.
-- «Solo toma el pedido» acts only with the number connected through Meta (`official_whatsapp`, off for every business). Without a connected number nothing happens: the keyword starts no taking, gives no notice, costs no AI and sends nothing.
+- «Solo toma el pedido» acts only with the number connected through Meta (`official_whatsapp`, off for every business). Without a connected number nothing happens: the keyword starts no taking, gives no notice, costs no AI and sends nothing; a taking already in progress is still taken back when the seller writes.
 - **Default keyword** (decided by the coordinator on 02/01/2027): while no keyword is saved, both «asistente» and «assistente» hand a chat over, whatever the language of the interface, and each screen keeps showing the word of its language. Once a keyword is saved, only that one does.
 
 ### Handover

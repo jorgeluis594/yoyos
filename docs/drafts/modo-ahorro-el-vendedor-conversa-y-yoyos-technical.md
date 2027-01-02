@@ -521,7 +521,7 @@ The checkout will reuse `readImageText` and `paymentCaptureOf` without a change.
 | `provider_message_sent` | info | 5.9 | `["companyId","reference","kind","outcome","reason","providerErrorCode","durationMs"]` |
 | `provider_message_status` | info | 5.10 | `["companyId","reference","status","providerErrorCode","applied"]` |
 | `provider_sending_stopped`, `provider_sending_resumed` | warn, info | 5.9 | `["companyId","sent"]` |
-| `team_notice_sent` | info | 5.12 | `["companyId","noticeId","kind","devices","durationMs"]` |
+| `team_notice_sent` | info | 5.12 | `["companyId","noticeId","kind","devices","failedDevices","durationMs"]` |
 
 `missing` lists kinds such as `district`, never values. Traces follow 5.2. Never logged: message texts, names, phones, addresses, documents, what a capture says, the keyword, the payment data of the store, the access.
 

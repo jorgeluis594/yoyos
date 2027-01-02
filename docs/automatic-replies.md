@@ -1,14 +1,14 @@
 # Automatic replies
 
-Yoyos answers the buyer on WhatsApp by itself, up to the checkout link: it asks for the data an order is missing, or confirms the order with its total and link. Whatever is not building the order and selling goes to the seller. Reason: each wait for a busy seller is a moment in which the buyer goes to another store, and Yoyos already knows the question, the total and the link.
+Yoyos writes to the buyer on WhatsApp in one of two modes the business chooses: **«Atiende solo»** answers the buyer by itself, up to the checkout link, and **«Solo toma el pedido»** stays quiet until the seller hands the chat over, then takes the order ([Order taking](#order-taking)). Reason: each wait for a busy seller is a moment in which the buyer goes to another store.
 
-**Nothing reaches a buyer today.** With the setting on, a reply would be written and saved, and the single sending exit answers «not connected», because Meta's [official WhatsApp connection](whatsapp.md#official-connection) does not send yet. For the same reason the setting cannot be switched on, so no message leaves a reply turn and no reply is written. The rules below describe the behavior with the setting on.
+Messages leave only through Meta's [official WhatsApp connection](whatsapp.md#official-connection). The sections from [Flow](#flow) to [Pause](#pause) describe «Atiende solo»; whatever is not building the order and selling goes to the seller.
 
-This is the exception to two general rules: that only the seller sends messages ([whatsapp](whatsapp.md#decisions)) and that the seller reviews the order before its link goes out ([order-review](order-review.md)). It applies only to a business with the feature and the setting on.
+This is the exception to two general rules: that only the seller sends messages ([whatsapp](whatsapp.md#decisions)) and that the seller reviews the order before its link goes out ([order-review](order-review.md)). It applies only with a connected number and a mode other than «Apagado».
 
 Sources of truth:
 
-- Core feature: `apps/core/src/features/automatic-replies/`. Plan of a reply (pure): `domain/plan-reply.ts`; check of the AI's text: `domain/check-draft.ts`; pause, last look and sending: `application/advance-chat-replies.ts`; queue policy: `application/policy.ts`; sending port: `application/reply-sender.ts`; fixed texts: `presentation/reply-texts.ts`.
+- Core feature: `apps/core/src/features/automatic-replies/`. Order taking: `domain/taking/` (plan of a taking, delivery choice), `application/taking/` and `presentation/taking-texts.ts`. Plan of a reply (pure): `domain/plan-reply.ts`; check of the AI's text: `domain/check-draft.ts`; pause, last look and sending: `application/advance-chat-replies.ts`; queue policy: `application/policy.ts`; sending port: `application/reply-sender.ts`; fixed texts: `presentation/reply-texts.ts`.
 - What the reader tells, and the seller notices: `apps/core/src/features/orders/` (`domain/reply-facts.ts`, `domain/notice-decision.ts`, `domain/seller-notice.ts`).
 - Mobile: `apps/mobile/src/features/whatsapp/` (replies in the chat) and `features/automatic-replies/` (setting). Web setting: `apps/core/app/routes/automatic-replies.tsx`.
 - Contract: [`shared/contracts/automatic-replies.ts`](../shared/contracts/automatic-replies.ts). Tables: `AutomaticReplySettings`, `ReplyTurn`, `BuyerReply` in `apps/core/prisma/schema.prisma`.
@@ -26,8 +26,8 @@ Sources of truth:
 | Decision | Reason |
 | --- | --- |
 | Only the official WhatsApp connection sends. Sending through the seller's phone is rejected | An automatic send from the seller's phone puts the number at risk |
-| One business feature (`automatic_replies`, off by default) plus a setting (off by default) | Yoyos chooses who tries it and the business decides when |
-| Without the connection the setting cannot be switched on, from any screen or request | A switch that seems on while buyers get nothing would make the seller trust it and lose sales |
+| The feature `automatic_replies` (off by default) opens only «Atiende solo»; «Solo toma el pedido» is every business's option until it chooses another | Yoyos chooses who tries the mode that answers by itself; taking an order costs nothing until the seller asks for it |
+| Without the connection neither mode can be chosen, from any screen or request | A switch that seems on while buyers get nothing would make the seller trust it and lose sales |
 | The link goes out without the seller's review, also with «Con duda» changes | The buyer sees and confirms the order in the checkout; waiting for the seller loses the sale |
 | The seller's manual link keeps its review | There the seller is already in the order |
 | The AI writes the message and core checks it | Natural text that follows the conversation in any language, without a wrong price. Fixed sentences with the AI writing only greeting and closing were rejected: they sound like a template |
@@ -41,25 +41,35 @@ Sources of truth:
 
 ## Setting
 
-**«Respuestas automáticas»** is an entry in the web side menu and a row in the app's **Configuración**, only with the feature and for whoever has `settings.manage` ([Access](access.md#business-features)). It holds a switch and «Pausa si escribes en el chat», a number with «minutos» or «horas».
+**«Respuestas automáticas»** is an entry in the web side menu and a row in the app's **Configuración**, for every business and for whoever has `settings.manage` ([Access](access.md#business-features)). It is one choice among «Apagado», «Solo toma el pedido» and, only with the feature `automatic_replies`, «Atiende solo». With «Solo toma el pedido» it shows «Palabra clave», with «Atiende solo» «Pausa si escribes en el chat», with «Apagado» neither.
+
+| Saved | Feature `automatic_replies` | In force |
+| --- | --- | --- |
+| Nothing | With or without | «Solo toma el pedido», with the default keyword and pause |
+| «Apagado» or «Solo toma el pedido» | With or without | As saved |
+| «Atiende solo» | With | «Atiende solo» |
+| «Atiende solo» | Without | «Solo toma el pedido»; with the feature again, «Atiende solo» |
+
+«Atiende solo» is the only thing that depends on the feature; the server rejects choosing it without it. The keyword is one word of 3 to 30 letters or numbers («Escribe una palabra.», «Usa una sola palabra, de 3 a 30 letras o números.»). While none is saved, both «asistente» and «assistente» hand a chat over, whatever the language of the interface.
+
+The number's free messages of the month show whenever it is connected ([Monthly count](#monthly-count)).
 
 | Aspect | Behavior |
 | --- | --- |
-| Switch | Off at the start; it applies when touched. Switching it on answers messages that reach core from then on, never earlier ones, also after switching off and on again. Switching it off stops at once whatever has not left, including what waits for a pause, and works always |
+| Choice | It applies when touched. A mode answers or takes orders with messages that reach core from then on, never earlier ones. Another choice stops at once whatever has not left, closings included, and «Apagado» can always be chosen |
 | Pause | 30 minutes at the start, a whole number from 1 minute to 24 hours, one for the business, saved with **Guardar** also without a connection. A change applies to the chats already paused. Out of range: «Elige entre 1 minuto y 24 horas.», with what was typed intact. Leaving with it unsaved asks «¿Descartar los cambios?» |
-| Concurrent saves | The switch and the pause are saved separately and the last save wins. Reason: neither change carries the other's value, so there is no conflict to resolve |
+| Concurrent saves | The choice and the pause are saved separately and the last save wins. Reason: neither change carries the other's value, so there is no conflict to resolve |
 | Failures | «No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.», with the typed pause kept; an unknown result shows «No sabemos si se guardó. Verificando…» and blocks the controls until the state is read; a load error shows «No se pudo cargar.» with **Reintentar** |
 
-| Switch state | Text | When |
-| --- | --- | --- |
-| Not available | «Aún no disponible» | The official connection cannot send yet, which is every business today |
-| Store without link | «Elige primero el link de tu tienda», with **Ir a Apariencia de la tienda** | Connected, without a subdomain |
-| Available | «Apagado» or «Encendido» | |
-| On and disconnected | «Encendido · WhatsApp desconectado» | It can still be switched off |
+| State of an option | Text under its name |
+| --- | --- |
+| Without a connected number that can send | «Aún no disponible», disabled |
+| «Atiende solo» on a store without link | «Elige primero el link de tu tienda», with **Ir a Apariencia de la tienda** |
+| The option in use, with the number disconnected | «WhatsApp desconectado» |
 
-The setting is kept when the feature is removed and returns when it is given again; without the feature it has no effect. Deleting the business deletes its setting and replies.
+The setting is kept when the feature is removed. Deleting the business deletes its setting, takings and replies.
 
-**Before the feature is given to a business,** besides the official connection: how the greeting and away messages of WhatsApp Business arrive must be checked with real messages (today they would count as written by the seller and start the pause just when a buyer first writes), and the store must keep its stock counts in Yoyos (without them every variant is at zero, so no link would leave and each order would send a notice).
+**Before «Atiende solo» or order taking is given to a business,** besides the official connection: how the greeting and away messages of WhatsApp Business arrive must be checked with real messages (they would count as written by the seller), the store must keep its stock counts in Yoyos, and reading the seller's handover phrase with real AI must be evaluated.
 
 ## Flow
 
@@ -203,7 +213,7 @@ Example: the seller writes at 10:00 and the buyer answers «en M» at 10:05. At 
 | One per message | The reply is saved before it is sent, and a retry never creates or sends a second one. Messages arriving in a burst, before the first reply leaves, get one reply | The buyer is never answered twice |
 | Never twice | The start of a send is committed before the port is called; a send that started and has no result is in doubt and is never repeated, even if it did not leave | A duplicate is worse than a doubt the seller can check |
 | Outside transactions | The AI and the sender are called with no transaction open; planning, saving, last look and settling lock the chat's contact, the lock the reading takes | Slow providers hold no lock |
-| Sending port | `ReplySender` answers the connection state, and «sent» with WhatsApp's id, «not sent» (retryable or not) or «in doubt». Production composes the not-connected one; the simulated one exists only in tests | No environment value can select a fake sender |
+| Sending port | `ReplySender` answers the connection state, and «sent» with WhatsApp's id, «not sent» (retryable or not) or «in doubt». Production composes the one of the official connection; the simulated one exists only in tests | No environment value can select a fake sender |
 | Retries exhausted | Saved replies become «not sent» and the seller is notified | A buyer is never left without a reply or a notice |
 
 **Last look**, on current data, before a reply leaves:
@@ -264,6 +274,65 @@ Notices open the chat on the message, never carry the buyer's text, and follow [
 | Short stock | «No se envió: falta stock.» | «Não enviada: falta estoque.» |
 | Refused, disconnected | «No se envió: WhatsApp no la aceptó.», «No se envió: WhatsApp está desconectado.» | «Não enviada: o WhatsApp não aceitou.», «Não enviada: o WhatsApp está desconectado.» |
 | Other | «No se envió.» | «Não enviada.» |
+
+## Order taking
+
+In «Solo toma el pedido» the seller talks and, when the buyer has decided, hands the chat over in their own words; Yoyos takes the data, says the total and how to pay, registers the payment capture and confirms the sale in the same chat. Reason: the seller's messages are free and Yoyos's are counted, so only the repetitive end is handed over. Individual chats of a connected number, in countries with [delivery](delivery.md#country-support).
+
+### Handover and purchase
+
+- Only a message the **seller** wrote hands over; the buyer writing the keyword and history do nothing. Without the keyword, compared as a whole word without case or accents, the message costs no AI. With it, the reader of sales tells whether the seller passes the chat; when it cannot tell, it is not a handover and the seller is notified.
+- The taking is of the chat's current **purchase**: its open order and the products still [«Por resolver»](message-to-order.md#pendings). It starts when at least one product is clear, also on an order the buyer confirmed by link and has not paid. A doubtful product is asked; an unrecognized one is left out and the seller is told.
+- It does not start, and the seller gets the reason, when: no product is clear; the order has a payment or is closed (unless Yoyos was already taking it); a product lacks stock; the store has no written payment method or no delivery method; 24 hours passed since the buyer's last message; or sending is stopped by the monthly limit.
+- **The seller takes the chat back** by writing anything after the handover, unless that message hands it over again. Yoyos writes nothing more, the closing included, but keeps saving the data and capture of the purchase. Handing over again continues where it was.
+- A seller's **audio, sticker or document does not take the chat back**: only texts and photos are received, so Yoyos can write over a seller who answered by voice. Accepted limit: any text returns the chat and the last look stops what has not left.
+
+### Messages
+
+At most **4 per purchase**, counting every handover, the last reserved for the closing. The first asks for everything missing with the subtotal; the second says the total, how to pay and asks for the capture (with agencies or several home options, as a list). When the total is already known both go in one. If something is still missing after the buyer answers and stays quiet 2 minutes, one more message asks once; after that the seller is notified. Yoyos answers no questions or greetings. A changed total goes out only if a message is left and no capture arrived; otherwise the seller is told to say it.
+
+- The AI writes the messages before the closing in the buyer's language; code gives every price, total, agency, day and payment method, checks the text and falls back to a fixed one. The closing is always fixed text.
+- The total is what is paid now. What is paid on receiving (delivery or extra fee at destination) is said apart and never added.
+- Up to 3 written payment methods: wallets with a phone number and bank transfers. A wallet with only its QR is not offered.
+
+### Data and delivery
+
+- Only the buyer's own words, up to 48 hours back, and what the order already has; nothing given is asked again. The buyer's phone comes from the chat. A person who receives instead of the buyer gives name and phone. A one-word name is accepted but never confirms a payment automatically.
+- Delivery methods, agencies and prices are those the [checkout](checkout.md#delivery-choice) offers; a doubtful district, address or agency is never guessed, and an uncovered district goes to the seller. Up to 10 agencies are listed; with more, 9 and «Otra agencia». The dispatch day is the first available.
+- The order saves them with the checkout's rules, as given by the buyer, and with the capture registered it counts as confirmed by the buyer.
+- After a capture, what the buyer already saw does not change: a delivery chosen later is saved at the price and conditions of the list they chose from. When what they chose is not clear or no longer offered, nothing is saved, the seller is told, and the buyer is asked again if a message is left. Reason: what was paid does not change when the business later changes its prices.
+
+### Capture
+
+A photo of a taken chat is read with OCR on Yoyos's servers; only if it is not recognized as a payment does the AI say what it is ([message-to-order](message-to-order.md)). A payment is saved in the order as **reported**, never confirmed by what was read, and the same image or operation number adds no second one. After a capture Yoyos says no total and no amount left to collect, because only the seller, looking at the capture, knows what was paid.
+
+A capture is never held: with an order it is registered at once, even if a product or a datum is missing (the seller is told what to wait for before approving); without an order, or on a cancelled one, the seller is told to record it by hand.
+
+### Closing
+
+- One per order, once it is **fully paid**, whoever confirmed it; nothing after a partial payment. It says what is sent, how it is received, what is still paid on receiving and the day, and asks nothing. Reason: the buyer must not be promised what the store did not agree or cannot ship.
+- It needs the stock: an order waiting for stock sends nothing and notifies the seller.
+- A saved dispatch day that has already come is replaced by the next one and saved; a day the seller set is respected, and no date is said once it passed.
+- A missing delivery datum makes it wait.
+- Whenever a fully paid order does not get it (24 hours, chat taken back, mode changed, message limit, connection, stock or failed send), the seller is told the buyer does not know; not when the seller took the chat back and approved the payment themselves.
+
+### Monthly count
+
+Every message Yoyos sends through Meta from a number counts, a list as one and one in doubt too; what the seller writes on the phone does not. The month is the calendar month in the time zone of the Meta account. A notice goes out at 800 and at 1,000. At 1,000 Yoyos continues with a payment method on Meta and stops without one, until the next month or a payment method; when it cannot tell, it stops at the first refusal for that reason.
+
+### Seller notices
+
+Besides the [notices above](#seller-notices), a taking tells the seller why a handover did not start, what is missing or left out, what to check before approving, and any message that did not go out. Notices carry no buyer text ([notifications](notifications.md#team-notices)).
+
+### Internal count
+
+Orders taken (Yoyos sent at least one message for them) and how many of those ended paid, by business and by the month the order was taken. No screen shows it and it limits nothing; it is read with:
+
+```sql
+SELECT "companyId", to_char("firstSentAt" AT TIME ZONE 'America/Lima', 'YYYY-MM') AS month,
+  count(*) AS taken, count("paidAt") AS paid
+FROM "OrderTaking" WHERE "orderId" IS NOT NULL AND "firstSentAt" IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2;
+```
 
 ## Data and privacy
 
