@@ -39,7 +39,9 @@ const destination = z.discriminatedUnion("method", [
   z.strictObject({ method: z.literal("store"), name, address: name, instructions: name.nullable() }),
 ]);
 
-const quotedRow = z.strictObject({ optionId, agencyId: agencyId.nullable(), districtCode: name.transform((value) => value as DistrictCode),
+const districtCode = name.transform((value) => value as DistrictCode);
+
+const quotedRow = z.strictObject({ optionId, agencyId: agencyId.nullable(), districtCode,
   rateId: z.uuid().transform((value) => value as DeliveryRateId), price: moneySchema.nullable(),
   freeDelivery: freeDeliveryTermsSchema.nullable() });
 
@@ -56,7 +58,8 @@ export const takingContentSchema: z.ZodType<TakingContent> = z.strictObject({
   delivery: delivery.nullable(),
   total: moneySchema.nullable(),
   paymentMethods: z.array(paymentMethod),
-  list: z.strictObject({ offers: z.array(offer), widened: z.strictObject({ district: name, to: z.enum(["province", "department"]), name }).nullable() }).nullable(),
+  list: z.strictObject({ offers: z.array(offer), widened: z.strictObject({ district: name, to: z.enum(["province", "department"]), name }).nullable(),
+    districtCode: districtCode.optional() }).nullable(),
   destination: destination.nullable(),
   dispatch: z.strictObject({ day, arrival: day.nullable() }).nullable(),
   quoted: z.array(quotedRow).optional(),

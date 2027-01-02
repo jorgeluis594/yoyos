@@ -40,6 +40,8 @@ export type TakingList = Readonly<{
   offers: readonly TakingOffer[];
   /** Set when the district has no agency and these are of a wider place. */
   widened: Readonly<{ district: string; to: "province" | "department"; name: string }> | null;
+  /** The district it was made for, kept in a list without amounts; messages stored before it lack it. */
+  districtCode?: DistrictCode;
 }>;
 
 /** Where the closing says the order goes. */

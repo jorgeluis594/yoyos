@@ -97,6 +97,10 @@ function totalChanged(state: TakingState, said: TakingMessage): boolean {
   return differs(said.content.total, total) || differs(said.content.subtotal, state.draft.subtotal);
 }
 
+/** What the seller is told when the buyer is not going to be asked for it. */
+const missingNotice = ({ takingId, draft }: TakingState, products: TakingState["missingProducts"]): PlannedNotice =>
+  ({ kind: "data_missing", data: { missing: draft.missing as readonly TakingDatum[], products }, dedupeKey: `data_missing:${takingId}` });
+
 /** The step of a taking on its current data; running it again with the same state returns the same step. */
 export function planTaking(state: TakingState): PlannedTaking {
   const notices: PlannedNotice[] = [];
@@ -108,14 +112,13 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
   const rest: TakingStep = { kind: "rest" };
   const { takingId } = state;
   if (state.finished) return rest;
+  if (state.order?.cancelled) return { kind: "end" };
+  // Nothing is saved and nobody else would know: also in a returned taking, and before a paid one ends.
+  const gone = state.promiseGone;
+  if (gone) notices.push({ kind: "data_missing", data: { missing: [gone], products: [] }, dedupeKey: `promised_gone:${takingId}:${state.handedOverAt.getTime()}` });
   // The closing of a paid order is not written here yet: it only ends the taking.
-  if (state.order?.cancelled || state.order?.paid === "full") return { kind: "end" };
-  if (state.stopped) return rest;
-  // Also in a returned taking: nothing is saved and nobody else would know.
-  if (state.promiseGone) {
-    notices.push({ kind: "data_missing", data: { missing: [state.promiseGone], products: [] }, dedupeKey: `promised_gone:${takingId}:${state.handedOverAt.getTime()}` });
-    return rest;
-  }
+  if (state.order?.paid === "full") return { kind: "end" };
+  if (state.stopped || gone) return rest;
   if (state.returned || state.order?.paid === "partly") return rest;
   if (!state.order && !state.productsAlive) return rest;
   if (state.held) return rest;
@@ -138,7 +141,14 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
       notices.push({ kind: "message_not_sent", data: {}, dedupeKey: `window_closed:${takingId}:${state.handedOverAt.getTime()}` });
       return rest;
     }
-    return { kind: "write", purpose, content: contentFor(state.draft, purpose, state.captured) };
+    const content = contentFor(state.draft, purpose, state.captured);
+    // A product that waits with no option to ask hides the list: a message that asks nothing is not sent.
+    const asksNothing = purpose !== "total" && content.missing.length === 0 && content.stillMissing.length === 0 && content.question === null;
+    if (asksNothing && (state.draft.missing.length > 0 || state.missingProducts.length > 0)) {
+      if (!state.missingNotified) notices.push(missingNotice(state, state.missingProducts));
+      return rest;
+    }
+    return { kind: "write", purpose, content };
   };
 
   const missing = somethingMissing(state);
@@ -165,8 +175,7 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
     const requestAt = latest(sent.filter(asks)) || lastSentAt;
     const waited = until(buyerAt > requestAt ? buyerAt + quietWaitMs : requestAt + lastRequestWaitMs);
     if (waited) return waited;
-    const products = state.missingProducts.filter((product) => product.options.length > 0);
-    notices.push({ kind: "data_missing", data: { missing: state.draft.missing as readonly TakingDatum[], products }, dedupeKey: `data_missing:${takingId}` });
+    notices.push(missingNotice(state, state.missingProducts.filter((product) => product.options.length > 0)));
     return rest;
   }
 

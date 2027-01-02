@@ -26,6 +26,23 @@ const message = (purpose: TakingPurpose, sentMinutesAgo: number, content: Taking
   ({ id: "message", purpose, state: "sent", sendStartedAt: minutesAgo(sentMinutesAgo), settledAt: minutesAgo(sentMinutesAgo), content: contentFor(content, purpose, false), options: null, ...changes });
 const stepOf = (changes: Partial<TakingState>) => planTaking(state(changes)).step;
 
+describe("a message that would ask for nothing", () => {
+  const blocked = { ...draft, missing: ["delivery_option" as const], list: null, stillMissing: [], question: null };
+  const held = [{ productId: "polo" as ProductId, options: [] }];
+
+  test.each([{ draft: blocked }, { draft: { ...blocked, missing: [] } }])("is not written and the seller is told what is missing", ({ draft: asked }) => {
+    expect(planTaking(state({ draft: asked, computable: false, missingProducts: held }))).toMatchObject({ step: { kind: "rest" },
+      notices: [{ kind: "data_missing", data: { missing: asked.missing, products: held } }] });
+  });
+});
+
+describe("a fully paid order whose delivery is gone", () => {
+  test("tells the seller before the taking ends", () => {
+    expect(planTaking(state({ order: { cancelled: false, paid: "full" }, captured: true, promiseGone: "agency" }))).toMatchObject({ step: { kind: "end" },
+      notices: [{ kind: "data_missing", data: { missing: ["agency"] } }] });
+  });
+});
+
 describe("planning an order taking", () => {
   test("everything known at the handover gives the total as first message", () => {
     expect(stepOf({})).toMatchObject({ kind: "write", purpose: "total", content: { total: money(43) } });
@@ -124,6 +141,11 @@ describe("the choice of a delivery option", () => {
 
   test("its list stays after a capture, without totals", () => {
     expect(contentFor(choosing, "still_missing", true).list?.offers).toMatchObject([{ total: null }]);
+  });
+
+  test("its list keeps its district after a capture", () => {
+    const listed = { ...choosing, list: { ...choosing.list!, districtCode: "040103" as never } };
+    expect(contentFor(listed, "still_missing", true).list?.districtCode).toBe("040103");
   });
 
   test("before a capture every message that misses the option carries its list with totals", () => {

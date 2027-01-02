@@ -154,9 +154,10 @@ function savedRowOf(order: DeliveryFacts["order"]): TakingState["savedRow"] {
 
 /** What the quote offers for a way of delivery, as the buyer names it. */
 function offeredIn(quote: ChatQuote, method: "home" | "agency"): readonly OfferedDelivery[] {
-  if (method === "home") return quote.home.map(({ optionId, name }) => ({ agencyId: null, optionIds: [optionId as DeliveryOptionId], name }));
-  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ agency }) =>
-    ({ agencyId: agency.id as DeliveryAgencyId, optionIds: quote.optionsOfAgency.get(agency.id) ?? [], name: agency.name }));
+  if (method === "home") return quote.home.map(({ optionId, name }) =>
+    ({ agencyId: null, optionIds: [optionId as DeliveryOptionId], name, address: "", location: { district: "", province: "" } }));
+  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ agency }) => ({ agencyId: agency.id as DeliveryAgencyId,
+    optionIds: quote.optionsOfAgency.get(agency.id) ?? [], name: agency.name, address: agency.address, location: agency.location! }));
 }
 
 /**
@@ -295,7 +296,9 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
   const mayBeSaved = order !== null && bringsDelivery(data) && unpriced.choice.missing.every(isChoice);
   const planned = planTaking(unpriced.facts.state);
   const speaks = planned.step.kind === "write" || planned.notices.some((notice) => notice.kind === "data_missing");
-  if (!mayBeSaved && !speaks) return ok(unpriced.facts);
+  // A paid order ends in this run: a delivery that is gone is seen now or never.
+  const lastLookAtDelivery = unpriced.facts.state.order?.paid === "full" && bringsDelivery(data);
+  if (!mayBeSaved && !speaks && !lastLookAtDelivery) return ok(unpriced.facts);
   const quoted = await quoteFor(companyId, base, offered.data, capabilities, quotes);
   return quoted.success ? ok(factsWith(quoted.data).facts) : quoted;
 }

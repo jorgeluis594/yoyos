@@ -144,7 +144,7 @@ function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Distri
     const quoted = quote.home.map(({ optionId: id, id: rateId, price }): QuotedRow =>
       ({ optionId: id as DeliveryOptionId, agencyId: null, districtCode, rateId: rateId as DeliveryRateId, price,
         freeDelivery: quote.freeDeliveryOfRate.get(rateId) ?? null }));
-    return offers.length > 0 ? { list: { offers, widened: null }, quoted, missing: ["delivery_option"] } : { districtNotCovered: true };
+    return offers.length > 0 ? { list: { offers, widened: null, districtCode }, quoted, missing: ["delivery_option"] } : { districtNotCovered: true };
   }
   if (!address) return {};
   const district = titleCase(quote.locations.deliveryDistrict(districtCode)!.district);
@@ -157,6 +157,14 @@ function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Distri
   };
 }
 
+type SearchedAgency = Readonly<{ name: string; address: string; location: Readonly<{ district: string; province: string }> }>;
+
+/** The agencies the buyer's words name: the one with that name, else every one whose name, district, province or address has them. */
+export function agenciesNamed<Agency extends SearchedAgency>(agencies: readonly Agency[], words: string): readonly Agency[] {
+  const exact = agencies.filter(({ name }) => foldedPlaceName(name) === foldedPlaceName(words));
+  return exact.length > 0 ? exact : filterAgencies(agencies, words);
+}
+
 /** The agencies of a quote: the chosen, named or only one, else the list of them. */
 function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: DistrictCode, who: Recipients): Partial<DeliveryChoice> {
   const { data, order } = facts;
@@ -164,17 +172,10 @@ function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Dist
   if (agencies.level === "none") return { districtNotCovered: true };
   const saved = order?.delivery?.method === "agency" ? order.delivery : null;
   const agencyId = data.chosen?.agencyId ?? (data.agencyWords ? undefined : saved?.agency.id);
-  const byWords = () => {
-    const words = data.agencyWords;
-    if (!words) return [];
-    const exact = agencies.choices.filter(({ agency }) => foldedPlaceName(agency.name) === foldedPlaceName(words));
-    if (exact.length > 0) return exact;
-    const searched = filterAgencies(agencies.choices.map((choice) => ({ name: choice.agency.name, address: choice.agency.address,
-      location: choice.agency.location!, choice })), words);
-    return searched.map(({ choice }) => choice);
-  };
-  const named = byWords();
-  const choice = agencies.choices.find(({ agency }) => agency.id === agencyId) ?? (named.length === 1 ? named[0] : undefined)
+  const named = data.agencyWords ? agenciesNamed(agencies.choices.map((choice) => ({ name: choice.agency.name, address: choice.agency.address,
+    location: choice.agency.location!, choice })), data.agencyWords) : [];
+  // Words that name one win over an earlier touch.
+  const choice = (named.length === 1 ? named[0]!.choice : undefined) ?? agencies.choices.find(({ agency }) => agency.id === agencyId)
     ?? (agencies.choices.length === 1 ? agencies.choices[0] : undefined);
   const documentMissing = who.document ? [] : ["document" as const];
   const district = locations.deliveryDistrict(districtCode)!;
@@ -187,7 +188,7 @@ function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Dist
     const quoted = agencies.choices.map((offered): QuotedRow => ({ optionId: quote.optionOfRate.get(offered.rateId)!,
       agencyId: offered.agency.id as DeliveryAgencyId, districtCode, rateId: offered.rateId as DeliveryRateId, price: offered.price,
       freeDelivery: quote.freeDeliveryOfRate.get(offered.rateId) ?? null }));
-    return { list: { offers, widened }, quoted, missing: ["agency", ...documentMissing] };
+    return { list: { offers, widened, districtCode }, quoted, missing: ["agency", ...documentMissing] };
   }
   const recipient: AgencyRecipient | null = who.recipient && who.document
     ? { ...who.recipient, identity: { kind: "document", documentType: documentType(who.document), document: who.document } } : null;

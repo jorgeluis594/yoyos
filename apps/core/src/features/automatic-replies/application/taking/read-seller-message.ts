@@ -7,7 +7,7 @@ import { decideHandover } from "@core/src/features/automatic-replies/domain/taki
 import { hasKeyword } from "@core/src/features/automatic-replies/domain/taking/keyword";
 import { isOwnMessage, ownCopyMinutes, type OwnMessage } from "@core/src/features/automatic-replies/domain/taking/own-message";
 import type { OrderTaking, OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
-import { emptyTakenData, mergeTakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
+import { emptyTakenData, mergeHandover } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import { takingOf } from "@core/src/features/automatic-replies/domain/taking/taking-state";
 import type { NewTaking, TakingPatch } from "@core/src/features/automatic-replies/application/taking/taking-store";
 import type { RecentChatMessage } from "@core/src/features/chats/composition";
@@ -156,7 +156,7 @@ async function handOver(message: SellerMessage, { data, language }: Pick<Handove
       const recorded = await deps.recordOutcome(message.messageId, [{ kind: "not_handed_over", reason: decision.reason }]);
       return recorded.success ? ok({ result: { kind: "not_handed_over", reason: decision.reason }, takingId: taking?.id ?? null, continued: false }) : recorded;
     }
-    const known = mergeTakenData(taking?.data ?? emptyTakenData, { ...data, language });
+    const known = mergeHandover(taking?.data ?? emptyTakenData, { ...data, language });
     const handed = { handoverMessageId: message.messageId, handedOverAt: message.receivedAt, dueAt: now, data: known };
     let takingId = taking?.id ?? null;
     if (taking) {
