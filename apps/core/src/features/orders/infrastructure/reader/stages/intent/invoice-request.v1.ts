@@ -14,7 +14,7 @@ const invoiceRequestJson = (() => {
 })();
 
 export const invoiceRequestInstructions = `Whether the buyer asks for a factura
-A factura is the tax invoice made out to a business, with its RUC; a boleta is the one made out to a person. Besides your answer above, say whether the buyer's current message asks for a factura for their purchase. It never changes the outcome or the requests.
+A factura is the tax invoice made out to a business, with its RUC; a boleta is the one made out to a person. Besides your answer above, say whether the buyer's current message asks for a factura for their purchase. It never changes the outcome or the requests: asking for a factura is not a request and does not say that the order is complete.
 - yes: they ask for a factura or for the purchase to be billed to a company, such as «¿me das factura?», «que salga a nombre de mi empresa», «preciso da nota fiscal com o CNPJ», give a RUC for it, or answer yes to the shop's question whether they need a factura.
 - unsure: they could be asking for it but it is not clear, such as «necesito un comprobante para sustentar el gasto».
 - no: anything else. Asking for a boleta, sending or asking about a payment capture, or asking for a photo or a receipt of the shipment does not ask for a factura.`;
