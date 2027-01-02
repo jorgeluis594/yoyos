@@ -16,7 +16,8 @@ import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-
 import { createTestCompany, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { simulatedReplySender, type ScriptedAnswer } from "@core/tests/support/simulated-reply-sender";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
-import type { OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
@@ -44,12 +45,12 @@ afterAll(async () => {
   await deleteCouriers(couriers.map(({ courierId }) => courierId));
 });
 
-type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies" | "shared_agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void }>;
+type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies" | "shared_agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void; stock?: bigint }>;
 
 const given: TakenData = { ...emptyTakenData, buyerName: "Ana Torres" as never, address: "Av. Cayma 412", place: { district: "Cayma", province: null } };
 
 /** A store that delivers to Cayma for S/ 8.00, a polo of S/ 35.00 and a chat handed over to take its order. */
-async function fixture({ delivery = "one_home", script = [], onWrite }: Store = {}) {
+async function fixture({ delivery = "one_home", script = [], onWrite, stock = 20n }: Store = {}) {
   const companyId = randomUUID() as CompanyId;
   const userId = randomUUID() as UserId;
   const contactId = randomUUID();
@@ -63,7 +64,7 @@ async function fixture({ delivery = "one_home", script = [], onWrite }: Store = 
   const polo = await run(async () => {
     await createTestCompany({ data: { id: companyId, name: "Taking", country: "PE", catalogSubdomain: `taking-${companyId.slice(0, 8)}` } });
     await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
-    const seeded = await seedProduct({ name: "Polo", variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 35, stock: 20n }] });
+    const seeded = await seedProduct({ name: "Polo", variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 35, stock }] });
     const byAgency = delivery === "agencies" || delivery === "shared_agencies";
     expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: !byAgency }, agency: { enabled: byAgency }, store: { enabled: false, pickupPoint: null } }, seller)).success).toBe(true);
     const home = (name: string, price: number) => ({ kind: "new" as const, method: "home" as const, name, enabled: true, price: pen(price), deliveryPayment: "prepaid" as const, extraFee: null });
@@ -118,8 +119,11 @@ async function fixture({ delivery = "one_home", script = [], onWrite }: Store = 
       quantity: 1 as PositiveInteger, price: null, order: null, lastChangedAt, sourceMessageId: messageId.id as never, requestId: id, doubt: null, pointSince: lastChangedAt, acknowledgedAt: null }] });
   }));
 
+  const pay = (orderId: string, amount: number) => run(async () => expect(await orders.registerPayment({ orderId: orderId as OrderId, paymentId: randomUUID() as PaymentId,
+    amount: pen(amount), choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, seller)).toMatchObject({ success: true }));
+
   return {
-    sent, order, taking, pending, run, seller, chatId,
+    sent, order, taking, pending, run, seller, chatId, pay,
     clock: () => new Date(now),
     says: (direction: "incoming" | "outgoing", text: string) => message(direction, new Date(now), text),
     giveUp: async () => expect((await replies.giveUp({ companyId, chatId }, "RETRIES_EXHAUSTED")).success).toBe(true),
@@ -583,4 +587,161 @@ test("the first message uses the language the handover read", async () => {
   await f.advance();
 
   expect(f.sent[0]!.text).toContain("Total a pagar agora");
+});
+
+const textOf = (sent: unknown) => JSON.stringify(sent);
+const closed = async (f: Awaited<ReturnType<typeof fixture>>) => expect(await f.takings()).toMatchObject([{ finishedAt: expect.any(Date), paidAt: expect.any(Date), dueAt: null }]);
+
+/** A taking whose total went out, ready for its payment. */
+async function totalled(options: Store = {}) {
+  const f = await fixture(options);
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  await f.advance();
+  expect(f.sent).toHaveLength(1);
+  return { f, orderId };
+}
+
+test("a full payment sends one closing although the event repeats", async () => {
+  const { f, orderId } = await totalled();
+  await f.pay(orderId, 43);
+  expect(await f.takings()).toMatchObject([{ dueAt: expect.any(Date) }]);
+  await f.advance();
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(textOf(f.sent[1])).toContain("¡Todo listo! Confirmamos tu pago. Te enviamos 1 × Polo · M a Av. Cayma 412, Cayma. Ya lo estamos preparando.");
+  expect(await f.messages()).toContainEqual(expect.objectContaining({ purpose: "closing", state: "sent", writtenBy: "fixed" }));
+  await closed(f);
+  expect(await f.notices("closing_not_sent")).toEqual([]);
+});
+
+test("a partial payment sends none and the rest sends it", async () => {
+  const { f, orderId } = await totalled();
+  await f.pay(orderId, 20);
+  await f.advance();
+  expect(f.sent).toHaveLength(1);
+
+  await f.pay(orderId, 23);
+  await f.advance();
+  expect(f.sent).toHaveLength(2);
+  await closed(f);
+});
+
+test("a paid order without stock notifies and sends nothing", async () => {
+  const f = await fixture({ stock: 0n });
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  await f.pay(orderId, 35);
+  await f.advance();
+  // The delivery raised the total after the payment; the rest completes it.
+  await f.pay(orderId, 8);
+  await f.advance();
+
+  expect(f.sent).toEqual([]);
+  expect(await f.notices("paid_waiting_stock")).toHaveLength(1);
+  await closed(f);
+});
+
+test("changing the option cancels what has not left and a later payment notifies", async () => {
+  const { f, orderId } = await totalled();
+  f.after(minute);
+  await f.stop();
+  await f.pay(orderId, 43);
+  await f.advance();
+
+  expect(f.sent).toHaveLength(1);
+  expect(await f.notices("closing_not_sent")).toHaveLength(1);
+  await closed(f);
+});
+
+test("a closing 24 hours after the last message is not sent and notifies", async () => {
+  const { f, orderId } = await totalled();
+  f.after(2 * day);
+  await f.pay(orderId, 43);
+  await f.advance();
+
+  expect(f.sent).toHaveLength(1);
+  expect(await f.notices("closing_not_sent")).toHaveLength(1);
+  await closed(f);
+});
+
+test("a closing the provider refuses notifies and is not tried again", async () => {
+  const { f, orderId } = await totalled({ script: [undefined as never, { kind: "not_sent", reason: "refused", retryable: false } as never] });
+  await f.pay(orderId, 43);
+  await f.advance();
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(await f.notices("closing_not_sent")).toHaveLength(1);
+  expect(await f.notices("message_not_sent")).toEqual([]);
+  await closed(f);
+});
+
+test("a payment approved before the delivery notifies the change and the difference sends the closing", async () => {
+  const f = await fixture();
+  const orderId = await f.order();
+  await f.taking({ orderId, data: emptyTakenData });
+  await f.pay(orderId, 35);
+  await f.advance();
+  expect(f.sent).toEqual([]);
+
+  await f.change(given);
+  await f.advance();
+  expect(await f.notices("delivery_raised_total")).toHaveLength(1);
+  expect(await f.messages()).toEqual([]);
+
+  await f.pay(orderId, 8);
+  await f.advance();
+  expect(f.sent).toHaveLength(1);
+  expect(textOf(f.sent[0])).toContain("¡Todo listo!");
+  await closed(f);
+});
+
+test("a cancelled order ends its taking", async () => {
+  const { f, orderId } = await totalled();
+  await f.run(async () => expect(await orders.cancel(orderId, f.seller)).toMatchObject({ success: true }));
+  expect(await f.takings()).toMatchObject([{ dueAt: expect.any(Date) }]);
+  await f.advance();
+
+  expect(await f.takings()).toMatchObject([{ finishedAt: expect.any(Date) }]);
+  expect(f.sent).toHaveLength(1);
+});
+
+const dayFrom = (offset: number) => salesCalendarDay(new Date(Date.now() + offset * day));
+
+test.each([
+  { title: "the saved day has come: the closing says the next one and the order keeps it", saved: dayFrom(-1), kept: dayFrom(-1), says: true, then: dayFrom(1) },
+  { title: "a day of the seller that passed is not said", saved: dayFrom(-1), kept: dayFrom(-3), says: false, then: dayFrom(-1) },
+])("$title", async ({ saved, kept, says, then }) => {
+  const f = await fixture();
+  await f.run(() => prisma.deliveryOption.updateMany({ data: { dispatchWeekdays: [1, 2, 3, 4, 5, 6, 7], transitDays: 2 } }));
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  await f.advance();
+  await f.run(() => prisma.order.update({ where: { id: orderId }, data: { scheduledDispatchDate: new Date(saved) } }));
+  await f.run(() => prisma.orderTaking.updateMany({ data: { savedDay: new Date(kept) } }));
+  await f.pay(orderId, 43);
+  await f.advance();
+
+  expect(f.sent).toHaveLength(2);
+  expect(textOf(f.sent[1])).toContain(says ? "y llega aproximadamente el" : "Ya lo estamos preparando.");
+  expect((await f.orderOf(orderId)).scheduledDispatchDate?.toISOString().slice(0, 10)).toBe(then);
+});
+
+/** The internal count of `docs/automatic-replies.md`: orders taken by the month of their first message, and how many ended paid. */
+const internalCount = `
+  SELECT "companyId", to_char("firstSentAt" AT TIME ZONE 'America/Lima', 'YYYY-MM') AS month, count(*)::int AS taken, count("paidAt")::int AS paid
+  FROM "OrderTaking" WHERE "orderId" IS NOT NULL AND "firstSentAt" IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2`;
+
+test("the internal count keeps each order in the month it was taken", async () => {
+  const f = await fixture();
+  for (const paidAt of [new Date("2027-02-03T12:00:00Z"), null, null]) {
+    const orderId = await f.order();
+    await f.taking({ orderId });
+    await f.run(() => prisma.orderTaking.updateMany({ where: { orderId }, data: { firstSentAt: new Date("2027-01-20T12:00:00Z"), paidAt, finishedAt: new Date(), dueAt: null } }));
+  }
+  const rows = await f.run(() => prisma.$queryRawUnsafe<{ companyId: string }[]>(internalCount));
+
+  expect(rows.filter((row) => row.companyId === f.seller.companyId)).toMatchObject([{ month: "2027-01", taken: 3, paid: 1 }]);
 });

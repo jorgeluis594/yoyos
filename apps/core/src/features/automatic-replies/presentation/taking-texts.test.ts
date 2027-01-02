@@ -66,6 +66,22 @@ describe("the texts of an order taking", () => {
     expect(takingText(captured, "still_missing")).toBe("Tu agencia: Shalom Cayma, Av. Cayma 412. Para terminar tu pedido falta: el DNI de quien recoge.");
   });
 
+  const home = { method: "home" as const, name: "Delivery", address: "Av. Cayma 412", district: "Cayma" };
+
+  test("a closing without dispatch days says no date", () => {
+    const closing = { ...content, total: null, delivery: delivery(), destination: home };
+    expect(takingText(closing, "closing")).toBe("¡Todo listo! Confirmamos tu pago. Te enviamos 1 × Polo básico · Negro · M a Av. Cayma 412, Cayma. Ya lo estamos preparando.");
+    expect(takingText({ ...closing, language: "pt" }, "closing")).toContain("Já estamos preparando.");
+  });
+
+  test.each([
+    ["es", "Sale el mar 5 ene y llega aproximadamente el jue 7 ene."],
+    ["pt", "Sai na ter"],
+  ] as const)("a closing says its days (%s)", (language, said) => {
+    const dispatch = { day: "2027-01-05", arrival: "2027-01-07" } as never;
+    expect(takingText({ ...content, language, total: null, delivery: delivery(), destination: home, dispatch }, "closing")).toContain(said);
+  });
+
   const agencyDestination = { method: "agency" as const, name: "Shalom Cayma", address: "Av. Cayma 412" };
 
   test("the total names the only agency", () => {
