@@ -198,6 +198,15 @@ describe("planning an order taking", () => {
       .toMatchObject({ kind: "write", purpose: "total" });
   });
 
+  test("a new total is said while a message is left and notified otherwise", () => {
+    const said = message("total", 50);
+    const other = { ...draft, total: money(50), subtotal: money(42) };
+    expect(stepOf({ messages: [said], draft: other })).toMatchObject({ kind: "write", purpose: "total" });
+    const spent = [message("data", 60), said, message("still_missing", 40)];
+    expect(planTaking(state({ messages: spent, draft: other }))).toEqual({ step: { kind: "rest" },
+      notices: [{ kind: "total_changed", data: {}, dedupeKey: expect.stringContaining("total_changed:taking:") }] });
+  });
+
   test("a partly paid order rests", () => {
     expect(stepOf({ order: { cancelled: false, paid: "partly" } })).toEqual({ kind: "rest" });
   });
