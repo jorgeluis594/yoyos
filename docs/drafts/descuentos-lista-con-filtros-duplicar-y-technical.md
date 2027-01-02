@@ -165,8 +165,10 @@ export type OrderSavings = Readonly<{
   /** The same plus the cost of the delivery the order has, when it is given for free. */
   withDelivery: Money;
 }>;
-export function orderSavings(order: Pick<CheckoutOrder, "items" | "itemsTotal" | "discounts" | "deliveryCost">): OrderSavings;
+export function orderSavings(order: SavedOrder): OrderSavings; // `items`, `itemsTotal`, `discounts` and `deliveryCost`
 ```
+
+`SavedOrder` is declared in the same module and not exported: `checkout.ts` imports `orderSavings`, so taking `CheckoutOrder` from it would close a dependency cycle.
 
 - A line adds `(regularUnitPrice − unitPrice) × quantity`, and 0 without stored discounts. `regularUnitPrice` is already the price the quantity gives.
 - The order adds `discounts.order.amount`.

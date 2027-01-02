@@ -1,6 +1,5 @@
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { Money } from "@shared/money";
-import type { CheckoutOrder } from "@core/src/features/orders/domain/checkout";
-import { regularUnitPriceOf } from "@core/src/features/orders/domain/order";
 
 /** What the buyer stops paying, from amounts the order already stores. */
 export type OrderSavings = Readonly<{
@@ -10,11 +9,19 @@ export type OrderSavings = Readonly<{
   withDelivery: Money;
 }>;
 
+/** What it reads of an order. Declared here: `checkout.ts` imports this module, so importing its types would close a cycle. */
+type SavedOrder = Readonly<{
+  items: readonly Readonly<{ unitPrice: Money; quantity: number; discounts?: Readonly<{ regularUnitPrice: Money }> }>[];
+  itemsTotal: Money;
+  discounts?: Readonly<{ order: Readonly<{ amount: Money }> | null; freeDelivery: FreeDeliveryTerms | null }>;
+  deliveryCost: Money | null;
+}>;
+
 const cents = (money: Money) => BigInt(Math.round(money.amount * 100));
 
 /** Adds stored amounts and never prices anything again: the price by quantity is a price, not a saving. */
-export function orderSavings(order: Pick<CheckoutOrder, "items" | "itemsTotal" | "discounts" | "deliveryCost">): OrderSavings {
-  const onLines = order.items.reduce((total, item) => total + (cents(regularUnitPriceOf(item)) - cents(item.unitPrice)) * BigInt(item.quantity), 0n);
+export function orderSavings(order: SavedOrder): OrderSavings {
+  const onLines = order.items.reduce((total, item) => total + (cents(item.discounts?.regularUnitPrice ?? item.unitPrice) - cents(item.unitPrice)) * BigInt(item.quantity), 0n);
   const beforeDelivery = onLines + (order.discounts?.order ? cents(order.discounts.order.amount) : 0n);
   // Only a free delivery of the order has a cost the buyer stops paying; pickup and a delivery paid at destination never have one.
   const delivery = order.discounts?.freeDelivery && order.deliveryCost ? cents(order.deliveryCost) : 0n;
