@@ -67,3 +67,6 @@ export const messagingConnectedState = (companyId: CompanyId) => withTenantIsola
   const found = await repository.findOpenConnection();
   return found.success ? ok(found.data !== null) : found;
 });
+
+/** Whether the business ever had a number: a connected or cut one, or one it disconnected itself. */
+export const messagingHadNumber = (companyId: CompanyId) => withTenantIsolation(companyId, () => repository.findEverConnected());

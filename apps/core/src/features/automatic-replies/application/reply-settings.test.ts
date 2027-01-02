@@ -4,14 +4,15 @@ import type { CompanyId, UserId } from "@shared/identity";
 import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import { changeReplySettings, getReplySettings, type ReplySettingsDependencies } from "@core/src/features/automatic-replies/application/reply-settings";
 import type { Keyword } from "@shared/reply-keyword";
+import { isStopped } from "@core/src/features/automatic-replies/domain/taking/taking-state";
 import type { PauseMinutes, ReplySettings } from "@core/src/features/automatic-replies/domain/reply-settings";
 
 const access = { companyId: "company" as CompanyId, userId: "user" as UserId };
 const now = new Date("2026-12-30T10:00:00.000Z");
 const earlier = new Date("2026-12-29T10:00:00.000Z");
 
-function business(input: { connected?: boolean; subdomain?: string | null; settings?: Partial<ReplySettings> } = {}) {
-  const never: ReplySettings = { mode: "off", switchedOnAt: null, keyword: null, pauseMinutes: 30 as PauseMinutes };
+function business(input: { connected?: boolean; hadNumber?: boolean; feature?: boolean; subdomain?: string | null; settings?: Partial<ReplySettings> } = {}) {
+  const never: ReplySettings = { mode: "takes_order", switchedOnAt: null, keyword: null, pauseMinutes: 30 as PauseMinutes };
   const state = { settings: input.settings ? { ...never, ...input.settings } : null as ReplySettings | null, woken: [] as Date[] };
   const save = async (change: Partial<ReplySettings>) => { state.settings = { ...(state.settings ?? never), ...change }; return ok(null); };
   const deps: ReplySettingsDependencies = {
@@ -20,6 +21,8 @@ function business(input: { connected?: boolean; subdomain?: string | null; setti
     saveKeyword: (keyword) => save({ keyword }),
     savePause: (pauseMinutes) => save({ pauseMinutes }),
     connectionState: async () => ok(input.connected ? "connected" : "not_connected"),
+    hadNumber: async () => ok(input.hadNumber ?? false),
+    findAttendsSince: async () => ok(input.feature ?? true ? earlier : null),
     findStoreSubdomain: async () => ok((input.subdomain ?? null) as CatalogSubdomain | null),
     wakeTurns: async (at) => { state.woken.push(at); return ok(null); },
     clock: () => now,
@@ -32,8 +35,35 @@ const takesOrder = { kind: "mode", mode: "takes_order", keyword: "asistente" } a
 const off = { kind: "mode", mode: "off" } as const;
 const notConnected = { takes_order: "not_connected", attends: "not_connected" } as const;
 
-test("a business that never saved is off with a pause of 30 minutes and no keyword", async () => {
-  expect(await getReplySettings(access, business().deps)).toEqual(ok({ mode: "off", modes: notConnected, keyword: null, pauseMinutes: 30 }));
+test("a business that never saved takes the order, with a pause of 30 minutes and no keyword", async () => {
+  expect(await getReplySettings(access, business().deps)).toEqual(ok({ mode: "takes_order", modes: notConnected, keyword: null, pauseMinutes: 30 }));
+});
+
+test("a number that was connected before reads as disconnected", async () => {
+  expect(await getReplySettings(access, business({ hadNumber: true }).deps))
+    .toMatchObject({ success: true, data: { modes: { takes_order: "disconnected", attends: "disconnected" } } });
+});
+
+test("without the feature «Atiende solo» is not offered, and a saved one reads as «Solo toma el pedido»", async () => {
+  const without = business({ connected: true, feature: false, settings: { mode: "attends", switchedOnAt: earlier } });
+  expect(await getReplySettings(access, without.deps))
+    .toEqual(ok({ mode: "takes_order", modes: { takes_order: "available" }, keyword: null, pauseMinutes: 30 }));
+});
+
+test("without the feature choosing «Atiende solo» is refused and nothing is saved", async () => {
+  const without = business({ connected: true, subdomain: "kira", feature: false });
+  expect(await changeReplySettings(attends, access, without.deps)).toMatchObject({ success: false, error: { code: "FEATURE_OFF" } });
+  expect(without.state.settings).toBeNull();
+});
+
+test("saving only the keyword or the pause with nothing saved keeps «Solo toma el pedido»", async () => {
+  for (const change of [{ kind: "keyword", keyword: "bot" }, { kind: "pause", minutes: 10 }] as const) {
+    const fresh = business();
+    expect(await changeReplySettings(change, access, fresh.deps)).toMatchObject({ success: true, data: { mode: "takes_order" } });
+    expect(fresh.state.settings).toMatchObject({ mode: "takes_order", switchedOnAt: null });
+    // A taking opened while nothing was saved goes on.
+    expect(isStopped({ handedOverAt: earlier }, fresh.state.settings)).toBe(false);
+  }
 });
 
 test("«Atiende solo» is refused without a connection and then without a store link", async () => {

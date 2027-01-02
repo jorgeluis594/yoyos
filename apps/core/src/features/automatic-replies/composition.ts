@@ -9,6 +9,7 @@ import { providerReplySender } from "@core/src/features/automatic-replies/infras
 import { recordTeamNotice } from "@core/src/features/automatic-replies/infrastructure/published-team-notice";
 import { applyMessageStatus } from "@core/src/features/automatic-replies/application/apply-message-status";
 import type { ApplyMessageStatus } from "@core/src/features/messaging-connection/application/record-message-status";
+import { settingsInForce } from "@core/src/features/automatic-replies/domain/reply-settings";
 import { findReplySettings, saveReplyKeyword, saveReplyMode, saveReplyPause, wakeReplyTurns } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
 import { catalogStorefront } from "@core/src/features/catalog";
 import type { CompanyId as CatalogCompanyId } from "@core/src/features/catalog/application/catalog-settings";
@@ -16,6 +17,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { lockContact } from "@core/src/features/contacts";
 import { automaticRepliesFeature, findFeatureSwitchedOnAt } from "@core/src/features/business-features/composition";
+import { messagingHadNumber } from "@core/src/features/messaging-connection/sending-composition";
 import { findLastBuyerMessage, findLastSellerMessageTime, findRecentChatMessages, hasMessageBetween } from "@core/src/features/chats/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { findChatReplies } from "@core/src/features/automatic-replies/application/find-chat-replies";
@@ -46,6 +48,16 @@ import { cancelUnstartedMessages, findOwnMessages, findSavedTakingReply, findTak
 import type { AttachOrder, ReplyCapabilities, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
 import type { CompanyId as OrderCompanyId } from "@core/src/features/orders/domain/order";
 
+/** What every reader of the settings gets: what is saved and, for «Atiende solo», whether the business has it. Needs the company context. */
+async function findSettingsInForce(companyId: CompanyId) {
+  const saved = await findReplySettings(companyId);
+  if (!saved.success) return saved;
+  const since = saved.data?.mode === "attends" ? await findAttendsSince(companyId) : ok(null);
+  return since.success ? ok(settingsInForce(saved.data, since.data)) : since;
+}
+
+const findAttendsSince = (companyId: CompanyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature);
+
 /** Each task of the feature adds its own exports here. */
 export { providerReplySender } from "@core/src/features/automatic-replies/infrastructure/provider-reply-sender";
 export { findReplySettings } from "@core/src/features/automatic-replies/infrastructure/settings-repository";
@@ -64,8 +76,7 @@ export const attachTakingOrder: AttachOrder = (chatId, orderId) => attachOrder(c
 export function createReplyReadingCapabilities(orderPorts: SellerOrderPorts): ReplyCapabilities {
   return {
     openReplyReading: (message) => openReplyReading({ ...message, companyId: getCompanyId() as OrderCompanyId }, {
-      findSettings: findReplySettings,
-      findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
+      findSettings: findSettingsInForce,
       findSentReplies,
       hasMessageBetween,
       findUnfinishedTakings,
@@ -74,8 +85,8 @@ export function createReplyReadingCapabilities(orderPorts: SellerOrderPorts): Re
     recordTurn,
     onSellerMessage: (message, signal) => readSellerMessage(message, {
       ...orderPorts,
-      findSettings: findReplySettings,
-      findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
+      findSettings: findSettingsInForce,
+      connectionState: providerReplySender.connectionState,
       findUnfinishedTakings, findTakingOfOrder, findTakingsOfChat, findOwnMessages,
       findRecentChat: findRecentChatMessages,
       findLastBuyerMessage, insertTaking, updateTaking, cancelUnstartedMessages, hasSentSince,
@@ -109,6 +120,11 @@ const dependencies = (companyId: CompanyId, connectionState: ReplySender["connec
   saveKeyword: (keyword) => saveReplyKeyword(companyId, keyword),
   savePause: (minutes) => saveReplyPause(companyId, minutes),
   connectionState,
+  hadNumber: async (id) => {
+    const had = await messagingHadNumber(id);
+    return had.success ? had : err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: had.error.message });
+  },
+  findAttendsSince: () => findAttendsSince(companyId),
   findStoreSubdomain: () => findStoreSubdomain(companyId),
   wakeTurns: (at) => wakeReplyTurns(companyId, at),
   clock: () => new Date(),
@@ -155,8 +171,7 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
     lockContact,
     findChatTurns, findSavedReply, findReplyOfMessage, saveReply, rewriteReply, markSendStarted, settleReply, moveTurns, findUnclaimedNotices,
     findSavedReplyMark, findOpenTurnRefs, findLastBuyerLanguage,
-    findSettings: findReplySettings,
-    findFeatureSwitchedOnAt: (companyId) => findFeatureSwitchedOnAt(companyId, automaticRepliesFeature),
+    findSettings: findSettingsInForce,
     findSentReplies,
     findOwnExternalIds,
     findLastSellerMessageTime,

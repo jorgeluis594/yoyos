@@ -2155,14 +2155,14 @@ model PendingResolution {
   @@index([companyId, orderId])
 }
 
-/// No row: off, with a pause of 30 minutes.
+/// No row: takes the order, with a pause of 30 minutes (`settingsInForce`).
 model AutomaticReplySettings {
   companyId    String    @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company      Company   @relation(fields: [companyId], references: [id])
-  /// On means not null.
+  /// When the mode was chosen.
   switchedOnAt DateTime? @db.Timestamptz(3)
-  /// `off`, `takes_order` or `attends`; `off` exactly when `switchedOnAt` is null (CHECK in the SQL migration).
-  mode         String    @default("off") @db.VarChar(20)
+  /// `off` (no date), `attends` (with date) or `takes_order` (either); CHECK in the SQL migration.
+  mode         String    @default("takes_order") @db.VarChar(20)
   keyword      String?   @db.VarChar(30)
   pauseMinutes Int       @default(30)
   updatedAt    DateTime  @updatedAt @db.Timestamptz(3)

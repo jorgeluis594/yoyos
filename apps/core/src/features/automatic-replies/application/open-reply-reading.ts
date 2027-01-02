@@ -18,9 +18,8 @@ export type SentReply = Readonly<{ at: Date; text: string; externalMessageId: st
   | Readonly<{ purpose: TakingPurpose; content: TakingContent }>);
 
 export type OpenReplyReadingDependencies = Readonly<{
-  findSettings: (companyId: CompanyId) => Promise<Result<ReplySettings | null, ReadError>>;
-  /** Null while the business does not have the feature. */
-  findFeatureSwitchedOnAt: (companyId: CompanyId) => Promise<Result<Date | null, ReadError>>;
+  /** The settings in force. */
+  findSettings: (companyId: CompanyId) => Promise<Result<ReplySettings, ReadError>>;
   /** The latest replies of the chat that were sent up to `until`, newest first. */
   findSentReplies: (chatId: ChatId, until: Date) => Promise<Result<readonly SentReply[], ReadError>>;
   hasMessageBetween: (chatId: ChatId, after: Date, before: Date, exceptExternalId: string | null) => Promise<Result<boolean, ReadError>>;
@@ -51,19 +50,15 @@ async function lastListOf(last: SentReply | undefined, chatId: ChatId, receivedA
 }
 
 /**
- * Null unless the feature and the option are on and the message reached core after both were switched on, and, with «Solo toma el pedido»,
- * unless an order is being taken in the chat. A business with the setting off pays one read.
+ * Null unless an option is in force and the message reached core after it was chosen, and, with «Solo toma el pedido», unless an order is
+ * being taken in the chat. A business with «Apagado» pays one read.
  */
 export async function openReplyReading(message: Readonly<{ companyId: CompanyId; chatId: ChatId; receivedAt: Date; chosenOption: string | null; openOrderId?: OrderId | null }>, deps: OpenReplyReadingDependencies):
   Promise<Result<ReplyReadingContext | null, ReadError>> {
   const settings = await deps.findSettings(message.companyId);
   if (!settings.success) return settings;
-  const switchedOnAt = settings.data?.switchedOnAt;
-  const mode = settings.data?.mode ?? "off";
-  if (mode === "off" || !switchedOnAt || message.receivedAt < switchedOnAt) return ok(null);
-  const feature = await deps.findFeatureSwitchedOnAt(message.companyId);
-  if (!feature.success) return feature;
-  if (!feature.data || message.receivedAt < feature.data) return ok(null);
+  const { mode, switchedOnAt } = settings.data;
+  if (mode === "off" || (switchedOnAt && message.receivedAt < switchedOnAt)) return ok(null);
   let taking: OrderTaking | null = null;
   if (mode === "takes_order") {
     const takings = await deps.findUnfinishedTakings(message.chatId);

@@ -41,7 +41,7 @@ async function write(event: string, companyId: CompanyId, statement: () => Promi
   }
 }
 
-/** `switchedOnAt` is null exactly for `off`. The pause keeps what it had, and so does the keyword when none is given. */
+/** `switchedOnAt` is null for `off`. The pause keeps what it had, and so does the keyword when none is given. */
 export const saveReplyMode = (companyId: CompanyId, mode: ReplyMode, switchedOnAt: Date | null, keyword?: Keyword) =>
   write("unable_to_save_reply_mode", companyId, () => {
     const data = { mode, switchedOnAt, ...(keyword === undefined ? {} : { keyword }) };

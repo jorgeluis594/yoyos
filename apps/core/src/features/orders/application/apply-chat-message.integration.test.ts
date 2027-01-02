@@ -2903,6 +2903,11 @@ describe("an order taking", () => {
     return { seen, replies };
   }
 
+  /** A number connected through the provider: without one nothing is taken. */
+  const connectNumber = (f: Fixture) => inTenant(f, () => prisma.messagingConnection.create({ data: { id: randomUUID(),
+    phoneNumber: `+51${Math.floor(900_000_000 + Math.random() * 99_999_999)}`, externalAccountId: randomUUID(), externalNumberId: randomUUID(),
+    status: "connected", access: Buffer.from("sealed"), connectedAt: new Date() } }));
+
   async function withTaking(work: (f: Fixture, catalog: Catalog) => Promise<void>) {
     const f = await fixture();
     try {
@@ -2910,10 +2915,10 @@ describe("an order taking", () => {
       // A product with no stock refuses the handover.
       await inTenant(f, async () => { for (const id of [...catalog.polo.variantIds, ...catalog.gorra.variantIds]) await setTestStock(id, 5); });
       await inTenant(f, () => prisma.automaticReplySettings.create({ data: { mode: "takes_order", keyword, switchedOnAt: new Date(Date.now() - 60_000) } }));
-      await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, true);
-      // The feature counts from when it was switched on, and the messages of the test come after it.
+      await connectNumber(f);
       await work(f, catalog);
     } finally {
+      await inTenant(f, () => prisma.messagingConnection.deleteMany());
       await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, false);
       await inTenant(f, async () => {
         await prisma.replyTurn.deleteMany(); await prisma.buyerReply.deleteMany(); await prisma.teamNotice.deleteMany();
@@ -2956,6 +2961,46 @@ describe("an order taking", () => {
     await sellerSays(f, "Claro, ya te atiendo", caps);
     expect(caps.seen).toHaveLength(0);
     expect(await takingsOf(f)).toEqual([]);
+  }));
+
+  test("with nothing saved the word «asistente» hands the chat over", () => withTaking(async (f, catalog) => {
+    await inTenant(f, () => prisma.automaticReplySettings.deleteMany());
+    await askPolo(f, catalog);
+    await sellerSays(f, "te paso con el asistente");
+    expect(await takingsOf(f)).toHaveLength(1);
+  }));
+
+  test("with nothing saved the word «assistente» hands the chat over", () => withTaking(async (f, catalog) => {
+    await inTenant(f, () => prisma.automaticReplySettings.deleteMany());
+    await askPolo(f, catalog);
+    await sellerSays(f, "vou te passar para o Assistente");
+    expect(await takingsOf(f)).toHaveLength(1);
+  }));
+
+  test("a saved keyword stops the default words", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    const caps = handover();
+    await sellerSays(f, "te paso con el asistente, assistente", caps);
+    expect(caps.seen).toHaveLength(0);
+    expect(await takingsOf(f)).toEqual([]);
+  }));
+
+  test("«Atiende solo» saved without the feature takes a handover", () => withTaking(async (f, catalog) => {
+    await inTenant(f, () => prisma.automaticReplySettings.updateMany({ data: { mode: "attends" } }));
+    await askPolo(f, catalog);
+    await sellerSays(f, `${keyword} te toma el pedido`);
+    expect(await takingsOf(f)).toHaveLength(1);
+  }));
+
+  test("without a connected number the keyword calls no AI, opens nothing and notices nothing", () => withTaking(async (f, catalog) => {
+    await inTenant(f, () => prisma.messagingConnection.deleteMany());
+    await askPolo(f, catalog);
+    const caps = handover();
+    const messageId = await sellerSays(f, `${keyword} te toma el pedido`, caps);
+    expect(caps.seen).toHaveLength(0);
+    expect(await takingsOf(f)).toEqual([]);
+    expect(await noticesOf(f)).toEqual([]);
+    expect(await outcomesOfMessage(f, messageId)).toEqual([]);
   }));
 
   test("«¿Ya te atendió el asistente?» opens nothing", () => withTaking(async (f, catalog) => {
@@ -3211,6 +3256,7 @@ describe("an order taking", () => {
   test("with a stopped taking «Atiende solo» answers the chat and an order it creates is attached", () => withTaking(async (f, catalog) => {
     await askPolo(f, catalog);
     await sellerSays(f, "yoyos te toma el pedido");
+    await featureStore().setFeature(f.companyId as CompanyId, automaticRepliesFeature, true);
     await inTenant(f, () => prisma.automaticReplySettings.updateMany({ data: { mode: "attends", switchedOnAt: new Date() } }));
     await buyerSays(f, "M Negro", completeFirst({ Talla: "M", Color: "Negro" }), mentionsOf(catalog.polo.productId));
     const [order] = await chatOrders(f);
