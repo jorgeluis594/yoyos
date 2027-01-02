@@ -161,7 +161,8 @@ export default function OrderNew() {
   const navigation = useNavigation();
   // As the sale was opened: a later reload of the loader must not count an order written meanwhile as seen.
   const [chat] = useState(() => loaded.chat ?? null);
-  const [discarded, setDiscarded] = useState(false);
+  // A sale of a chat goes back to it, where the seller also came from: only leaving on purpose skips the question.
+  const [leaving, setLeaving] = useState<"discarded" | "saved" | null>(null);
   const [seenOrderNumber, setSeenOrderNumber] = useState(() => chat?.seenOrderNumber ?? null);
   const [state, setState] = useState<OrderViewState>(() => {
     const draft = initialDraft({ kind: "new", orderId: loaded.orderId, currency: loaded.currency });
@@ -175,7 +176,7 @@ export default function OrderNew() {
   // The guard stays active while the save is in flight; only the navigation to the order this sale creates passes.
   // The customer of the chat, filled in by the screen, is not something the seller would lose.
   const typed = chat?.customer && state.draft.customer === chat.customer ? clearCustomer(state) : state;
-  const guard = useUnsavedChangesGuard({ dirty: !discarded && !isEmptyDraft(typed), inDoubt: doubt !== null, allowedPath: chat?.path ?? orderPath });
+  const guard = useUnsavedChangesGuard({ dirty: !leaving && !isEmptyDraft(typed), inDoubt: !leaving && doubt !== null, allowedPath: orderPath });
   const saving = navigation.state !== "idle" && navigation.formMethod?.toUpperCase() === "POST";
   const money = (amount: { amount: number; currency: string }) => formatCurrency(amount.amount, amount.currency, i18n.language);
 
@@ -193,7 +194,10 @@ export default function OrderNew() {
   const queryClient = useQueryClient();
   const readOrder = useCallback(() => void readOrderCheck(queryClient, orderId, "existence").then((found) => {
     // `save()` already marked the sale, with the total the seller saw.
-    if (found.success) { navigate(chat?.path ?? orderPath, { replace: true }); return; }
+    if (found.success) {
+      if (chat) setLeaving("saved"); else navigate(orderPath, { replace: true });
+      return;
+    }
     if (found.error.code !== "ORDER_NOT_FOUND") { setDoubt("failed"); return; }
     // Missing: the form is intact and saving again can never make a second order.
     setDoubt(null);
@@ -211,8 +215,8 @@ export default function OrderNew() {
     setDoubt(next.check ? "checking" : null);
   }
 
-  // After the guard has seen the sale discarded.
-  useEffect(() => { if (discarded && chat) navigate(chat.path); }, [discarded]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After the guard has seen that the seller is leaving.
+  useEffect(() => { if (leaving && chat) navigate(chat.path, { replace: leaving === "saved" }); }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function save(seen: number | null = seenOrderNumber) {
     const request = buildCreateRequest(state, branchId);
@@ -244,7 +248,7 @@ export default function OrderNew() {
   }
 
   function discard() {
-    if (chat) { setDiscarded(true); return; }
+    if (chat) { setLeaving("discarded"); return; }
     setState(initialDraft({ kind: "new", orderId: crypto.randomUUID(), currency: loaded.currency }));
     setAttempts(0);
     setOutcome(null);
