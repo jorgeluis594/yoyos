@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll } from "vitest";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { startFakeS3 } from "./fake-s3";
-import { browserExpect, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test } from "./fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test, waitForReactHydration } from "./fixtures";
 import { addToOrder, copyOrderLink, orderTotal } from "./order-view-helpers";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
@@ -172,6 +172,7 @@ test("an administrator finds an ended campaign, duplicates it and creates it", a
       startsOn: new Date("2026-12-10"), endsOn: new Date("2026-12-25"), createdAt: new Date("2026-12-01"), products: { create: [{ productId }] } } }));
 
     await page.goto(`/es-PE/discounts/promotions/new?from=${campaign}`);
+    await waitForReactHydration(page, "#discount-name");
     await browserExpect(page.getByLabel("Nombre")).toHaveValue("Campaña navideña");
     await browserExpect(page.getByLabel("Porcentaje de rebaja")).toHaveValue("15");
     await browserExpect(page.getByLabel("Hasta")).toHaveValue("");
