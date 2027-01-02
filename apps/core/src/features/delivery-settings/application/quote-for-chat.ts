@@ -5,7 +5,7 @@ import type { Money } from "@shared/money";
 import type { Locations } from "@shared/locations";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { CreatedQuotation, CreateQuotationError, CreateQuotationInput } from "@core/src/features/delivery-settings/application/create-quotation";
-import type { DeliveryExtraFee, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
@@ -82,6 +82,11 @@ export async function quoteForChat(input: QuoteForChatInput, deps: QuoteForChatD
     const preview = deps.previewOrderTotal(order, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
     return preview.success && preview.data.freeDelivery ? [[rate.id, preview.data.freeDelivery] as const] : [];
   }));
-  return ok({ freeDeliveryOfRate, quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates),
+  const optionsOfAgency = new Map<string, DeliveryOptionId[]>();
+  for (const quotedRate of quoted.data.rates) {
+    if (!("agencies" in quotedRate)) continue;
+    for (const { agency } of quotedRate.agencies) optionsOfAgency.set(agency.id, [...optionsOfAgency.get(agency.id) ?? [], quotedRate.rate.optionId]);
+  }
+  return ok({ optionsOfAgency, freeDeliveryOfRate, quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates),
     optionOfRate: new Map(quoted.data.rates.map(({ rate }) => [rate.id, rate.optionId])), pickup });
 }

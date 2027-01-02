@@ -16,6 +16,8 @@ export type ChatQuote = Readonly<{
   agencies: AgencyChoices;
   /** The option of each quoted rate, which an agency choice does not carry. */
   optionOfRate: ReadonlyMap<string, DeliveryOptionId>;
+  /** Every option that offers each agency: `agencies` shows it under the cheapest only. */
+  optionsOfAgency: ReadonlyMap<string, readonly DeliveryOptionId[]>;
   /** The free delivery each quoted rate was given; a rate that charges has none. */
   freeDeliveryOfRate: ReadonlyMap<string, FreeDeliveryTerms>;
   pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;

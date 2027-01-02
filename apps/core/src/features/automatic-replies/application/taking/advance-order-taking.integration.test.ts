@@ -44,7 +44,7 @@ afterAll(async () => {
   await deleteCouriers(couriers.map(({ courierId }) => courierId));
 });
 
-type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void }>;
+type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies" | "shared_agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void }>;
 
 const given: TakenData = { ...emptyTakenData, buyerName: "Ana Torres" as never, address: "Av. Cayma 412", place: { district: "Cayma", province: null } };
 
@@ -64,7 +64,7 @@ async function fixture({ delivery = "one_home", script = [], onWrite }: Store = 
     await createTestCompany({ data: { id: companyId, name: "Taking", country: "PE", catalogSubdomain: `taking-${companyId.slice(0, 8)}` } });
     await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     const seeded = await seedProduct({ name: "Polo", variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 35, stock: 20n }] });
-    const byAgency = delivery === "agencies";
+    const byAgency = delivery === "agencies" || delivery === "shared_agencies";
     expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: !byAgency }, agency: { enabled: byAgency }, store: { enabled: false, pickupPoint: null } }, seller)).success).toBe(true);
     const home = (name: string, price: number) => ({ kind: "new" as const, method: "home" as const, name, enabled: true, price: pen(price), deliveryPayment: "prepaid" as const, extraFee: null });
     let options: readonly unknown[] = delivery === "two_homes" ? [home("Delivery", 8), home("Express", 15)] : [home("Delivery", 8)];
@@ -72,7 +72,8 @@ async function fixture({ delivery = "one_home", script = [], onWrite }: Store = 
       const courierId = await insertCourier(`Courier ${companyId.slice(0, 8)}`);
       couriers.push({ companyId, courierId });
       const agencyIds = [await insertAgency({ courierId, name: "Shalom Plaza", districtCode: district }), await insertAgency({ courierId, name: "Shalom Puente", districtCode: district })];
-      options = [{ kind: "new", method: "agency", name: "Agencia", enabled: true, price: pen(8), deliveryPayment: "prepaid", extraFee: null, agencyIds }];
+      const byCourier = (name: string, price: number) => ({ kind: "new", method: "agency", name, enabled: true, price: pen(price), deliveryPayment: "prepaid", extraFee: null, agencyIds });
+      options = delivery === "shared_agencies" ? [byCourier("Agencia", 10), byCourier("Agencia rápida", 11)] : [byCourier("Agencia", 8)];
     }
     const zones = await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Arequipa", enabled: true, districtCodes: [district],
       options: options as never }] }, seller);
@@ -477,6 +478,24 @@ test("a saved message of a taking that had started is left in doubt, told and lo
   expect((await f.messages()).filter(({ state }) => state === "in_doubt")).toHaveLength(1);
   expect(await f.notices("message_not_sent")).toHaveLength(1);
   expect(settled).toMatchObject([{ state: "in_doubt" }]);
+});
+
+test("an agency two options offer keeps what was told when another becomes its cheapest", async () => {
+  const f = await fixture({ delivery: "shared_agencies" });
+  const orderId = await f.order();
+  await f.taking({ orderId, data: { ...given, address: null, document: "45678901" } });
+  await f.advance();
+  const [list] = await f.messages();
+  const [, second] = list!.options as Readonly<{ optionId: string; agencyId: string }>[];
+  await f.run(() => prisma.deliveryOption.updateMany({ where: { name: "Agencia" }, data: { priceAmount: 12 } }));
+  f.after(minute);
+  await f.run(() => prisma.orderTaking.updateMany({ data: { captureWithoutOrderAt: f.clock() } }));
+  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never, replyId: list!.id } });
+  await f.advance();
+
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: { method: "agency", agency: { id: second!.agencyId }, pricing: { optionId: second!.optionId } } });
+  expect(Number((await f.orderOf(orderId)).deliveryCost)).toBe(10);
+  expect(await f.notices("data_missing")).toEqual([]);
 });
 
 test("a returned taking whose agency is gone saves no delivery and tells the seller once", async () => {

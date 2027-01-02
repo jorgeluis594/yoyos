@@ -12,7 +12,7 @@ import { offeredMethods, resolveDistrict } from "@core/src/features/automatic-re
 import { bringsDelivery, buyerOf, deliveryChoice, districtOf, methodOf, type DeliveryChoice, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
 import type { OrderTaking } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { isChoice, planTaking, type TakingMessage, type TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
-import { promisedRate, promiseGone } from "@core/src/features/automatic-replies/domain/taking/promised-delivery";
+import { meantDelivery, promisedRate, type OfferedDelivery } from "@core/src/features/automatic-replies/domain/taking/promised-delivery";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { SaveTakenDetailsInput } from "@core/src/features/orders/application/save-taken-details";
@@ -152,27 +152,29 @@ function savedRowOf(order: DeliveryFacts["order"]): TakingState["savedRow"] {
   return { optionId: delivery.pricing.optionId, agencyId: delivery.method === "agency" ? delivery.agency.id : null };
 }
 
-/** The rows of the quote for a way of delivery, as the buyer names them. */
-function offeredIn(quote: ChatQuote, method: "home" | "agency") {
-  if (method === "home") return quote.home.map(({ optionId, name }) => ({ optionId: optionId as DeliveryOptionId, agencyId: null, name }));
-  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ rateId, agency }) =>
-    ({ optionId: quote.optionOfRate.get(rateId)!, agencyId: agency.id as DeliveryAgencyId, name: agency.name }));
+/** What the quote offers for a way of delivery, as the buyer names it. */
+function offeredIn(quote: ChatQuote, method: "home" | "agency"): readonly OfferedDelivery[] {
+  if (method === "home") return quote.home.map(({ optionId, name }) => ({ agencyId: null, optionIds: [optionId as DeliveryOptionId], name }));
+  return quote.agencies.level === "none" ? [] : quote.agencies.choices.map(({ agency }) =>
+    ({ agencyId: agency.id as DeliveryAgencyId, optionIds: quote.optionsOfAgency.get(agency.id) ?? [], name: agency.name }));
 }
 
 /**
- * Once paid, or with the chat back with the seller, a delivery that is gone is never replaced by another. After a capture it is saved at what the
- * buyer was told.
+ * Once paid, or with the chat back with the seller, the delivery the buyer means is never replaced by another. After a capture it is saved at what
+ * they were told.
  */
 function keptPromise(facts: DeliveryFacts, choice: DeliveryChoice, messages: readonly TakingMessage[], captured: boolean):
   Readonly<{ save: SaveTakenDetailsInput["delivery"]; gone: "agency" | "delivery_option" | null }> {
   const { data, order, quote } = facts;
   const method = methodOf(facts);
   const districtCode = districtOf(facts);
-  if (!quote || !districtCode || (method !== "home" && method !== "agency") || !bringsDelivery(data)) return { save: choice.save, gone: null };
-  if (promiseGone(data, messages, offeredIn(quote, method), method, districtCode)) return { save: null, gone: method === "agency" ? "agency" : "delivery_option" };
-  const row = captured && choice.quoted.length === 1 ? choice.quoted[0]! : null;
-  const promised = row && promisedRate(data, order, messages, row, districtCode);
   const { save } = choice;
+  if (!quote || !districtCode || (method !== "home" && method !== "agency") || !bringsDelivery(data)) return { save, gone: null };
+  const meant = meantDelivery(data, order, messages, offeredIn(quote, method), method, districtCode);
+  const saving = choice.quoted.length === 1 ? choice.quoted[0]! : null;
+  // Another agency than the one meant would take its place, as one that is gone.
+  if (meant === "gone" || (meant && saving && meant.agencyId !== saving.agencyId)) return { save: null, gone: method === "agency" ? "agency" : "delivery_option" };
+  const promised = captured && saving ? promisedRate(data, order, messages, meant ?? saving, districtCode) : null;
   if (!promised || !save || save.selection.method === "store") return { save, gone: null };
   return { save: { selection: { ...save.selection, rateId: promised.rateId }, expectedPrice: promised.price, asQuoted: { freeDelivery: promised.freeDelivery } }, gone: null };
 }

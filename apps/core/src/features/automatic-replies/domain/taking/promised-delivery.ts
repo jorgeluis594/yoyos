@@ -3,6 +3,8 @@ import type { DistrictCode } from "@shared/locations";
 import type { TakingMessage } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
 import type { QuotedRow } from "@core/src/features/automatic-replies/domain/taking/taking-content";
 import type { TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
+import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 
 /** A delivery the buyer can mean: a home option, or an agency of an option. */
@@ -29,21 +31,33 @@ export function promisedRate(data: TakenData, order: OrderAggregate | null, mess
   return messages.filter(counts).map((message) => of(message.content.quoted)).findLast((quoted) => quoted !== null) ?? null;
 }
 
+/** A delivery the store offers now: a home option, or an agency with every option that offers it. */
+export type OfferedDelivery = Readonly<{ agencyId: DeliveryAgencyId | null; optionIds: readonly DeliveryOptionId[]; name: string }>;
+
 /**
- * Whether the delivery the buyer means is no longer offered, so nothing else may take its place: the row they touched, the agency they wrote
- * that a list showed, or else the only one a message gave them.
+ * The delivery the buyer means, of the current district and way of delivery: "gone" when the store no longer offers it, so nothing else may take
+ * its place; null when they mean none in particular or a new one.
  */
-export function promiseGone(data: TakenData, messages: readonly TakingMessage[], offered: readonly (DeliveryRow & Readonly<{ name: string }>)[],
-  method: "home" | "agency", districtCode: DistrictCode): boolean {
-  const isOffered = (row: DeliveryRow) => offered.some((candidate) => same(candidate, row));
+export function meantDelivery(data: TakenData, order: OrderAggregate | null, messages: readonly TakingMessage[], offered: readonly OfferedDelivery[],
+  method: "home" | "agency", districtCode: DistrictCode): DeliveryRow | "gone" | null {
+  const ofMethod = (row: DeliveryRow) => (row.agencyId !== null) === (method === "agency");
+  const stillOffered = (row: DeliveryRow | null) => {
+    if (!row || !ofMethod(row)) return null;
+    return offered.some(({ agencyId, optionIds }) => agencyId === row.agencyId && optionIds.includes(row.optionId)) ? row : "gone";
+  };
   const { chosen, agencyWords } = data;
-  if (chosen) return (chosen.agencyId !== null) === (method === "agency") && !isOffered(chosen);
+  if (chosen) return stillOffered(chosen);
   const sent = messages.filter(counts);
   if (method === "agency" && agencyWords) {
     const words = foldedPlaceName(agencyWords);
     const named = (name: string) => foldedPlaceName(name).includes(words);
-    return !offered.some(({ name }) => named(name)) && sent.some((message) => message.content.list?.offers.some((offer) => offer.agencyId !== null && named(offer.name)));
+    const told = sent.some((message) => message.content.list?.offers.some((offer) => offer.agencyId !== null && named(offer.name)));
+    return told && !offered.some(({ name }) => named(name)) ? "gone" : null;
   }
+  const saved = order?.delivery;
+  const held = saved && saved.method !== "store" && saved.destination.districtCode === districtCode
+    ? { optionId: saved.pricing.optionId, agencyId: saved.method === "agency" ? saved.agency.id : null } : null;
+  if (held && ofMethod(held)) return stillOffered(held);
   const only = sent.findLast((message) => !message.content.list && message.content.quoted?.length === 1)?.content.quoted?.[0];
-  return only !== undefined && only.districtCode === districtCode && (only.agencyId !== null) === (method === "agency") && !isOffered(only);
+  return stillOffered(only?.districtCode === districtCode ? only : null);
 }

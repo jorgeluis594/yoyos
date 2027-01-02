@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ok } from "@shared/functional";
+import { locationsFor } from "@shared/countries/locations";
 import type { CompanyId } from "@shared/identity";
 import { takeFacts, type TakeFactsDependencies } from "@core/src/features/automatic-replies/application/taking/take-facts";
 import type { OrderTaking } from "@core/src/features/automatic-replies/domain/taking/order-taking";
@@ -82,19 +83,18 @@ describe("the language of a taking", () => {
 const homeByOne = { method: "home", recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } }, pricing: { optionId: "one", deliveryPayment: "prepaid", extraFee: null },
   destination: { districtCode: "040103", district: "CAYMA", address: "Av. Cayma 412", instructions: null } };
 
-/** What is saved of a taking whose buyer touched the row "two", which now totals S/ 52.00. */
-function touched({ listed = [50] as readonly (number | null)[], payments = [] as readonly unknown[], returned = false, data = {} } = {}) {
-  const option = (optionId: string, orderTotal: number) =>
-    ({ id: `rate-${optionId}`, optionId, name: optionId, price: money(8), deliveryPayment: "prepaid", extraFee: null, orderTotal: money(orderTotal) });
-  const said = listed.map((total) => ({ id: "list", purpose: "total", state: "sent", sendStartedAt: now, settledAt: now, options: [{ optionId: "two", agencyId: null, total: total === null ? null : money(total) }],
-    content: { question: null, total: null, subtotal: null, missing: ["delivery_option"], stillMissing: [], products: [] } as unknown as TakingContent }) as unknown as TakingMessage);
+const everywhere = { departmentCodes: locationsFor("PE")!.departments.map(({ code }) => code), provinceCodes: [], districtCodes: [] };
+type Saved = Readonly<{ delivery?: unknown; data: object; said?: readonly unknown[]; quote: object; payments?: readonly unknown[]; returned?: boolean }>;
+
+/** What is saved of a taking of an order, from what the buyer gave, what the messages said and what the store offers now. */
+function savedOf({ delivery = null, data, said = [], quote, payments = [], returned = false }: Saved) {
   const deps = {
     capabilities: {
-      readTakenOrder: async () => ok({ order: { delivery: homeByOne, deliveryCost: money(8), deliveryCharge: money(8), discounts: null, itemsTotal: money(35), total: money(43), items: [], payments,
+      readTakenOrder: async () => ok({ order: { delivery, deliveryCost: money(8), deliveryCharge: money(8), discounts: null, itemsTotal: money(35), total: money(43), items: [], payments,
         cancelled: false, buyer: { name: "Ana", phone: "+51987654321" }, buyerContact: null }, payment: { status: "unpaid", paidAmount: money(0) } }),
-      offeredDelivery: async () => ok({ country: "PE", locations: null, coverage: { home: {}, agency: null }, pickupPoint: null }),
+      offeredDelivery: async () => ok({ country: "PE", locations: locationsFor("PE"), coverage: { home: everywhere, agency: everywhere }, pickupPoint: null }),
       paymentMethods: async () => ok([]),
-      quoteForChat: async () => ok({ freeDeliveryOfRate: new Map(), home: [option("one", 43), option("two", 52)], locations: { deliveryDistrict: () => ({ district: "CAYMA" }) } }),
+      quoteForChat: async () => ok(quote),
     },
     readReplyState: async () => ok({ outcomes: new Map(), order: null, pendings: [], unrecognized: 0, link: null, countryLanguage: "es", variants: new Map(), products: new Map() }),
     findLastTurn: async () => ok(null),
@@ -103,13 +103,41 @@ function touched({ listed = [50] as readonly (number | null)[], payments = [] as
     findTakingMessages: async () => ok(said),
     clock: () => now,
   } as unknown as TakeFactsDependencies;
-  const given = { ...taking, returnedAt: returned ? now : null,
-    data: { ...emptyTakenData, chosen: { optionId: "two", agencyId: null, replyId: "list" }, ...data } } as unknown as OrderTaking;
+  const given = { ...taking, returnedAt: returned ? now : null, data: { ...emptyTakenData, ...data } } as unknown as OrderTaking;
   return takeFacts("company" as CompanyId, given, false, deps, new Map()).then((read) => {
     if (!read.success) throw new Error(read.error.message);
-    return read.data.save?.delivery ?? null;
+    return { delivery: read.data.save?.delivery ?? null, gone: read.data.state.promiseGone ?? null };
   });
 }
+
+const cayma = { deliveryDistrict: () => ({ district: "CAYMA", province: "AREQUIPA", department: "AREQUIPA" }) };
+const message = (id: string, content: object, options: unknown = null) => ({ id, purpose: "total", state: "sent", sendStartedAt: now, settledAt: now, options,
+  content: { question: null, total: null, subtotal: null, missing: [], stillMissing: [], products: [], list: null, quoted: [], ...content } as unknown as TakingContent }) as unknown as TakingMessage;
+
+/** What is saved of a taking whose buyer touched the row "two", which now totals S/ 52.00. */
+function touched({ listed = [50] as readonly (number | null)[], payments = [] as readonly unknown[], returned = false, data = {} } = {}) {
+  const option = (optionId: string, orderTotal: number) =>
+    ({ id: `rate-${optionId}`, optionId, name: optionId, price: money(8), deliveryPayment: "prepaid", extraFee: null, orderTotal: money(orderTotal) });
+  const said = listed.map((total) => message("list", { missing: ["delivery_option"] }, [{ optionId: "two", agencyId: null, total: total === null ? null : money(total) }]));
+  return savedOf({ delivery: homeByOne, said, payments, returned, data: { chosen: { optionId: "two", agencyId: null, replyId: "list" }, ...data },
+    quote: { freeDeliveryOfRate: new Map(), optionsOfAgency: new Map(), home: [option("one", 43), option("two", 52)], locations: cayma } }).then((saved) => saved.delivery);
+}
+
+/** Agencies by name, each under the options that offer it now; the cheapest, the last one, is the one the quote shows. */
+function agencyQuote(offered: Readonly<Record<string, readonly string[]>>) {
+  const choices = Object.entries(offered).map(([name, options]) => ({ rateId: `rate-${options.at(-1)}-now`, price: money(11), orderTotal: money(46), deliveryPayment: "prepaid",
+    extraFee: null, deliveryCharge: money(11), agency: { id: name, name, address: "Av. Ejército 100", location: cayma.deliveryDistrict(), courier: { id: "courier", name: "Shalom" } } }));
+  return { freeDeliveryOfRate: new Map(), home: [], agencies: { level: "district", choices }, locations: cayma,
+    optionOfRate: new Map(Object.values(offered).map((options) => [`rate-${options.at(-1)}-now`, options.at(-1)!])),
+    optionsOfAgency: new Map(Object.entries(offered)) };
+}
+const row = (agencyId: string, optionId: string, price: number) => ({ optionId, agencyId, districtCode: "040103", rateId: `rate-${optionId}`, price: money(price), freeDelivery: null });
+const agencyList = (id: string, ...rows: ReturnType<typeof row>[]) => message(id, { quoted: rows, list: { widened: null, offers: rows.map(({ agencyId, optionId }) =>
+  ({ optionId, agencyId, name: agencyId, courier: "Shalom", address: "Av. Ejército 100", total: money(45), atDestination: { amount: null, unpricedDelivery: false } })) } });
+const byAgency = (agencyId: string, optionId: string) => ({ method: "agency", recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "document", documentType: "national_id", document: "45678912" } },
+  pricing: { optionId, rateId: `rate-${optionId}`, deliveryPayment: "prepaid", extraFee: null }, agency: { id: agencyId, name: agencyId, address: "Av. Ejército 100" },
+  destination: { districtCode: "040103", district: "CAYMA" } });
+const inCayma = { method: "agency", place: { district: "Cayma", province: null }, document: "45678912" };
 const reported = { status: "reported", data: { report: { reportedAt: now } } };
 describe("a touched row whose price changed", () => {
   const atCurrentPrice = { selection: { method: "home" }, expectedPrice: money(8) };
@@ -125,6 +153,46 @@ describe("a touched row whose price changed", () => {
 
   test("is saved at the current price in a returned taking", async () => {
     expect(await touched({ returned: true })).toMatchObject(atCurrentPrice);
+  });
+});
+
+describe("an agency that several options offer", () => {
+  const touchedP = { ...inCayma, chosen: { optionId: "first", agencyId: "P", replyId: "list" } };
+  const said = [agencyList("list", row("P", "first", 10), row("Q", "first", 10))];
+
+  test("is saved at what was told under the option touched, though the quote now shows it under another", async () => {
+    expect(await savedOf({ data: touchedP, said, quote: agencyQuote({ P: ["first", "second"], Q: ["first"] }), payments: [reported] }))
+      .toMatchObject({ gone: null, delivery: { selection: { agencyId: "P", rateId: "rate-first" }, expectedPrice: money(10) } });
+  });
+
+  test("keeps the price of the order that holds it when only the document changes", async () => {
+    expect(await savedOf({ delivery: byAgency("P", "first"), data: { document: "11112222" }, quote: agencyQuote({ P: ["first", "second"] }), payments: [reported] }))
+      .toMatchObject({ gone: null, delivery: { selection: { agencyId: "P", rateId: "rate-first" }, expectedPrice: money(8) } });
+  });
+
+  test("is gone when the option touched no longer carries it", async () => {
+    expect(await savedOf({ data: touchedP, said, quote: agencyQuote({ P: ["second"], Q: ["first"] }), payments: [reported] })).toEqual({ gone: "agency", delivery: null });
+  });
+});
+
+/** Home options with these names, all at S/ 11.00. */
+const homeQuote = (...options: string[]) => ({ freeDeliveryOfRate: new Map(), optionsOfAgency: new Map(), locations: cayma,
+  home: options.map((optionId) => ({ id: `rate-${optionId}-now`, optionId, name: optionId, price: money(11), deliveryPayment: "prepaid", extraFee: null, orderTotal: money(46) })) });
+
+describe("a delivery the order holds that the store no longer offers", () => {
+  test.each([false, true])("is not replaced by the other home option when the address changes (returned: %s)", async (returned) => {
+    expect(await savedOf({ delivery: homeByOne, data: { address: "Av. Cayma 500" }, quote: homeQuote("two"), returned, payments: returned ? [] : [reported] }))
+      .toEqual({ gone: "delivery_option", delivery: null });
+  });
+
+  test.each([false, true])("is not replaced by the other agency when the document changes (returned: %s)", async (returned) => {
+    expect(await savedOf({ delivery: byAgency("P", "first"), data: { document: "11112222" }, quote: agencyQuote({ Q: ["first"] }), returned, payments: returned ? [] : [reported] }))
+      .toEqual({ gone: "agency", delivery: null });
+  });
+
+  test("does not hold back an option of a new district", async () => {
+    expect(await savedOf({ delivery: homeByOne, data: { place: { district: "Miraflores", province: "Lima" }, address: "Av. Larco 1" }, quote: homeQuote("two"), payments: [reported] }))
+      .toMatchObject({ gone: null, delivery: { selection: { rateId: "rate-two-now" } } });
   });
 });
 
