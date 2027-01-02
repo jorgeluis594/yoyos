@@ -14,6 +14,10 @@ import { chatPendingsResponseSchema } from "@shared/contracts/chat-pendings";
 import { createMessagePendingRoutes } from "@core/src/features/orders/presentation/message-pending-routes";
 import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
 import { orderChatAdditionsHeader } from "@shared/contracts/order-chat-additions";
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
+import { messageUndoRoutes } from "@core/src/features/orders/presentation/message-undo-routes";
+import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-review-routes";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -2874,6 +2878,44 @@ test("a reported payment is marked after an addition from a message or a choice,
   expect(await inTenant(f, () => orders.resolvePending({ resolutionId: randomUUID() as PendingResolutionId, messageId: stored!.sourceMessageId as ChatMessageId, pendingId: stored!.id as ChatPendingId,
     revision: new Date(stored!.lastChangedAt), choice: { kind: "add", variantId: variant as VariantId, quantity: 1 as PositiveInteger, seen: null } }, access(f)))).toMatchObject({ success: true });
   expect(await marksOf(f, orderId)).toEqual([true, true]);
+}));
+
+test("the detail, message undo and review answers carry who delivered and shipped only with the header", () => withFixture(async (f) => {
+  const { orderId, catalog } = await committedOrder(f, { paid: false });
+  // One message to undo for each client.
+  const first = await addCapTo(f, catalog), added = await addCapTo(f, catalog);
+  const app = express();
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: f.companyId, country: "PE" }, user: { id: f.sellerId, name: "Seller" } };
+    void withTenantIsolation(f.companyId, async () => { next(); await new Promise<void>((resolve) => response.once("close", resolve)); }); });
+  app.use(express.json());
+  app.use("/api/orders", messageUndoRoutes, orderReviewRoutes, orderRoutes);
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as { port: number };
+    const send = async (path: string, readsAuthors: boolean, body?: unknown) => {
+      const response = await fetch(`http://127.0.0.1:${port}/api/orders/${orderId}${path}`, { method: path === "/aggregate" || path.startsWith("/review?") ? "GET" : "POST",
+        headers: { ...readsAuthors ? { [orderFulfillmentAuthorsHeader]: "1" } : {}, ...body === undefined ? {} : { "content-type": "application/json" } },
+        ...body === undefined ? {} : { body: JSON.stringify(body) } });
+      const answer = await response.json();
+      expect(response.status, JSON.stringify(answer)).toBe(200);
+      return answer as { order?: unknown; loaded?: unknown };
+    };
+    for (const [message, readsAuthors] of [[added, false], [first, true]] as const) parseAsClient((await send(`/messages/${message.messageId}/undo`, readsAuthors)).order, readsAuthors);
+    const { loaded } = await send("/review?rows=all", true);
+    const review = { version: 1, id: randomUUID(), origin: "detail", linkAction: null, loaded, corrections: [] };
+    for (const readsAuthors of [false, true]) parseAsClient((await send("/reviews", readsAuthors, review)).order, readsAuthors);
+
+    // Delivered by the buyer's message and shipped by voucher, so the values are not null.
+    const courierId = (await seededCourier("shalom")).id;
+    const at = new Date();
+    const warehouseId = (await inTenant(f, () => prisma.warehouse.findFirstOrThrow())).id;
+    await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { deliveryStatus: "delivered", shippedAt: at, deliveredAt: at, stockDeducted: true,
+      stockDeductedAt: at, stockWarehouseId: warehouseId, deliveredMessageId: added.messageId, voucherCourierId: courierId, voucherNumber: "A1" } }));
+    const installed = await send("/aggregate", false);
+    parseAsClient(installed, false);
+    expect(await send("/aggregate", true)).toMatchObject({ deliveredBy: "buyer_message", shippedByVoucher: { courier: expect.stringMatching(/shalom/i) } });
+  } finally { server.close(); }
 }));
 
 test("the mark is sent only to a client with the header", () => withFixture(async (f) => {

@@ -1,3 +1,5 @@
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
@@ -252,7 +254,14 @@ test("lists candidates of an ambiguous report and confirms one with Es este pago
   expect(await candidates(owner, first.orderId, first.paymentId)).toEqual([expect.objectContaining({ id, provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe Mamani", code: "482" })]);
   const picked = await call(`/api/orders/${first.orderId}/payments/${first.paymentId}/wallet-match`, owner.cookie, { walletPaymentId: id });
   expect(picked.status).toBe(200);
-  expect((await picked.json()).order).toMatchObject({ paymentStatus: "paid", stockDeducted: true,
+  const { order } = await picked.json();
+  parseAsClient(order, false);
+  // The repeated pick answers the same order, now to a client that reads who delivered and shipped.
+  const repeated = await fetch(`${base}/api/orders/${first.orderId}/payments/${first.paymentId}/wallet-match`, { method: "POST",
+    headers: { ...jsonHeaders, cookie: owner.cookie, [orderFulfillmentAuthorsHeader]: "1" }, body: JSON.stringify({ walletPaymentId: id }) });
+  expect(repeated.status).toBe(200);
+  parseAsClient((await repeated.json()).order, true);
+  expect(order).toMatchObject({ paymentStatus: "paid", stockDeducted: true,
     payments: [{ status: "confirmed", data: { confirmedBy: { kind: "seller", userId: owner.userId }, walletPayment: { id, code: "482" } } }] });
   expect(await candidates(owner, second.orderId, second.paymentId)).toEqual([]);
   await pump();

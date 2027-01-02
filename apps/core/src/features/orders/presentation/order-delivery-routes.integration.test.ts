@@ -3,7 +3,9 @@ import pg from "pg";
 import { afterAll, expect, test } from "vitest";
 import { branchesHeader } from "@shared/contracts/branches";
 import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
 import { orderAggregateSchema } from "@shared/contracts/orders";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
 import { quotationResponseSchema } from "@shared/contracts/quotations";
 import { offeredDispatchDays } from "@shared/dispatch-days";
 import { salesCalendarDay } from "@shared/orders-date";
@@ -38,9 +40,9 @@ afterAll(async () => {
   await systemPrisma.$disconnect();
 }, 60_000);
 
-type Client = Readonly<{ cookie?: string; dispatch?: boolean; branches?: boolean }>;
+type Client = Readonly<{ cookie?: string; dispatch?: boolean; branches?: boolean; authors?: boolean }>;
 const call = (path: string, client: Client, body?: unknown, method = body === undefined ? "GET" : "POST") =>
-  fetch(`${base}${path}`, { method, headers: { origin, ...client.cookie ? { cookie: client.cookie } : {}, ...client.dispatch ? { [deliveryDispatchHeader]: "1" } : {}, ...client.branches ? { [branchesHeader]: "1" } : {},
+  fetch(`${base}${path}`, { method, headers: { origin, ...client.cookie ? { cookie: client.cookie } : {}, ...client.dispatch ? { [deliveryDispatchHeader]: "1" } : {}, ...client.authors ? { [orderFulfillmentAuthorsHeader]: "1" } : {}, ...client.branches ? { [branchesHeader]: "1" } : {},
     ...body === undefined ? {} : { "content-type": "application/json" } }, ...body === undefined ? {} : { body: JSON.stringify(body) } });
 
 /** A store that ships at home for 8 soles and, when asked, through a Shalom agency for 12: both dispatch every day with 2 days of transit. */
@@ -252,13 +254,16 @@ test("each client gets only the keys its headers ask for", async () => {
   await switches.setFeature(f.companyId as CompanyId, branchesFeature, true);
   fixtures.push(() => switches.setFeature(f.companyId as CompanyId, branchesFeature, false).then(() => undefined));
   const clients = [["installed", f.seller, false, false], ["dispatch days only", f.current, true, false],
-    ["current", { ...f.current, branches: true }, true, true]] as const;
+    ["current", { ...f.current, branches: true, authors: true }, true, true]] as const;
   for (const [name, client, dispatch, place] of clients) {
     const keys = (body: unknown) => ({ name, dispatch: Object.hasOwn(body as object, "deliveryTransitDays"), place: Object.hasOwn(body as object, "place") });
     const expected = { name, dispatch, place };
     const { id, body } = await f.createOrder({}, client);
     expect(keys(body)).toEqual(expected);
-    expect(keys(await (await f.putDelivery(id, await f.homeDelivery(), client)).json())).toEqual(expected);
+    const readsAuthors = "authors" in client;
+    const assigned = await (await f.putDelivery(id, await f.homeDelivery(), client)).json();
+    parseAsClient(assigned, readsAuthors);
+    expect(keys(assigned)).toEqual(expected);
     expect(keys(await (await f.putDelivery(id, { scheduledDispatchDate: secondDay }, client)).json())).toEqual(expected);
     expect(keys(await (await call(`/api/orders/${id}/aggregate`, client)).json())).toEqual(expected);
   }
