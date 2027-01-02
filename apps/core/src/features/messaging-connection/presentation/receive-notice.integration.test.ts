@@ -108,7 +108,7 @@ const buyer = "PE.13491208655302741918";
 const secondsFromNow = (offset: number) => Math.floor(Date.now() / 1000) + offset;
 const text = (id: string, body: string, at = secondsFromNow(0)) => ({ from: "51988111222", from_user_id: buyer, id, timestamp: String(at), type: "text", text: { body } });
 const sign = (body: string, secret: string = fakeMetaCredentials.appSecret) => `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
-const notice = (number: StoreNumber, value: object, field = "messages") => JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: number.accountId, time: secondsFromNow(0),
+const notice = (number: StoreNumber, value: object, field = "messages") => JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: number.accountId,
   changes: [{ field, value: { messaging_product: "whatsapp", metadata: { display_phone_number: number.phone, phone_number_id: number.numberId }, ...value } }] }] });
 const incoming = (number: StoreNumber, ...messages: object[]) => notice(number, { contacts: [{ user_id: buyer, wa_id: "51988111222", profile: { name: "Carla" } }], messages });
 const history = (number: StoreNumber, ...messages: object[]) => notice(number, { history: [{ metadata: { phase: 0, chunk_order: 1, progress: 100 },
