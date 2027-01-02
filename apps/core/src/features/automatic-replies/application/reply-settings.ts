@@ -57,12 +57,13 @@ async function availabilitiesOf(access: ReplySettingsAccess, attendsSince: Date 
 }
 
 /** The settings in force and since when «Atiende solo» can be chosen. */
-async function readInForce(deps: ReplySettingsDependencies): Promise<Result<Readonly<{ settings: ReplySettings; attendsSince: Date | null }>, Persistence>> {
+async function readInForce(deps: ReplySettingsDependencies):
+  Promise<Result<Readonly<{ settings: ReplySettings; savedMode: ReplyMode | null; attendsSince: Date | null }>, Persistence>> {
   const saved = await deps.findSettings();
   if (!saved.success) return saved;
   const attendsSince = await deps.findAttendsSince();
   if (!attendsSince.success) return attendsSince;
-  return ok({ settings: settingsInForce(saved.data, attendsSince.data), attendsSince: attendsSince.data });
+  return ok({ settings: settingsInForce(saved.data, attendsSince.data), savedMode: saved.data?.mode ?? null, attendsSince: attendsSince.data });
 }
 
 export async function getReplySettings(access: ReplySettingsAccess, deps: ReplySettingsDependencies): Promise<Result<ReplySettingsView, Persistence>> {
@@ -105,7 +106,8 @@ async function changeMode(input: Extract<ChangeReplySettingsInput, { kind: "mode
     if (availability === "store_link_required") return err({ code: "SUBDOMAIN_REQUIRED", message: "Choose the store link before switching replies on" });
   }
   // Choosing the one in force keeps the time: nothing that arrived since then stops counting.
-  if (input.mode === read.data.settings.mode) return ok(null);
+  // A saved «Atiende solo» without the feature reads as «Solo toma el pedido»: it stays saved, and the keyword sent with that choice too.
+  if (input.mode === read.data.settings.mode) return keyword && read.data.savedMode === "attends" ? deps.saveKeyword(keyword) : ok(null);
   const now = deps.clock();
   const saved = await deps.saveMode(input.mode, input.mode === "off" ? null : now, keyword);
   // What waits is no longer answered, so it is closed now.

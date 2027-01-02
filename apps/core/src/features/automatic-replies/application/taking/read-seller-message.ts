@@ -196,12 +196,14 @@ export async function readSellerMessage(message: SellerMessage, deps: ReadSeller
   if (mode !== "takes_order" || message.fromHistory || (switchedOnAt && message.receivedAt < switchedOnAt)) return ignored;
   const words = keyword ? [keyword] : Object.values(defaultKeywords);
   const hasWord = words.some((word) => message.text !== null && hasKeyword(message.text, word));
+  // Every business takes orders: without a number the keyword hands nothing over, and the message counts as any other.
+  let handsOver = false;
   if (hasWord) {
-    // Every business takes orders: without a number nothing is read, noticed or sent.
     const connection = await deps.connectionState(message.companyId);
     if (!connection.success) return connection;
-    if (connection.data !== "connected") return ignored;
-  } else {
+    handsOver = connection.data === "connected";
+  }
+  if (!handsOver) {
     const takings = await deps.findUnfinishedTakings(message.chatId);
     if (!takings.success) return takings;
     if (takings.data.length === 0) return ignored;
@@ -209,7 +211,7 @@ export async function readSellerMessage(message: SellerMessage, deps: ReadSeller
   const own = await isOwn(message, deps);
   if (!own.success) return own;
   if (own.data) return ignored;
-  if (!hasWord) return takeBack(message, null, deps);
+  if (!handsOver) return takeBack(message, null, deps);
 
   const purchase = await deps.readPurchase(message.chatId, new Date(message.sentAt.getTime() - contextHours * 3_600_000));
   if (!purchase.success) return purchase;

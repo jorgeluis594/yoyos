@@ -117,3 +117,10 @@ test("a pause accepts 1 to 1440 whole minutes", async () => {
     expect([refused.state.settings, refused.state.woken]).toEqual([null, []]);
   }
 });
+
+test("without the feature, choosing «Solo toma el pedido» over a saved «Atiende solo» saves the keyword and keeps the mode", async () => {
+  const saved = business({ connected: true, feature: false, settings: { mode: "attends", switchedOnAt: earlier, keyword: "bot" as Keyword } });
+  expect(await changeReplySettings(takesOrder, access, saved.deps)).toMatchObject({ success: true, data: { mode: "takes_order", keyword: "asistente" } });
+  expect(saved.state.settings).toMatchObject({ mode: "attends", switchedOnAt: earlier, keyword: "asistente" });
+  expect(saved.state.woken).toEqual([]);
+});

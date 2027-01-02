@@ -3003,6 +3003,36 @@ describe("an order taking", () => {
     expect(await outcomesOfMessage(f, messageId)).toEqual([]);
   }));
 
+  test("without a connected number a message with the keyword still takes the chat back", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, `${keyword} te toma el pedido`);
+    const [before] = await takingsOf(f);
+    const unstarted = await inTenant(f, () => prisma.buyerReply.create({ data: { id: randomUUID(), chatId: f.chatId, takingId: before!.id, purpose: "data", content: {},
+      text: "¿Me das tu nombre?", writtenBy: "fixed", state: "saved" } }));
+    await inTenant(f, () => prisma.messagingConnection.deleteMany());
+    const caps = handover();
+    const written = await sellerSays(f, `Hola, soy Rosa, ${keyword} de la tienda, yo te ayudo`, caps);
+    expect(caps.seen).toHaveLength(0);
+    const takings = await takingsOf(f);
+    expect(takings).toHaveLength(1);
+    expect(takings[0]!.returnedAt).not.toBeNull();
+    expect(await inTenant(f, () => prisma.buyerReply.findFirstOrThrow({ where: { id: unstarted.id } }))).toMatchObject({ state: "cancelled" });
+    expect(await outcomesOfMessage(f, written)).toEqual(["seller_returned"]);
+  }));
+
+  test("without a connected number the copy of Yoyos's own message with the keyword does not return the chat", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, `${keyword} te toma el pedido`);
+    const [taking] = await takingsOf(f);
+    const text = `Soy ${keyword}, ¿me das tu nombre?`;
+    await inTenant(f, () => prisma.buyerReply.create({ data: { id: randomUUID(), chatId: f.chatId, takingId: taking!.id, purpose: "data", content: {},
+      text, writtenBy: "fixed", state: "saved", sendStartedAt: new Date() } }));
+    await inTenant(f, () => prisma.messagingConnection.deleteMany());
+    await sellerSays(f, text);
+    expect((await takingsOf(f))[0]!.returnedAt).toBeNull();
+    expect(await noticesOf(f)).toEqual([]);
+  }));
+
   test("«¿Ya te atendió el asistente?» opens nothing", () => withTaking(async (f, catalog) => {
     await askPolo(f, catalog);
     const caps = handover(answers({}, "no"));
