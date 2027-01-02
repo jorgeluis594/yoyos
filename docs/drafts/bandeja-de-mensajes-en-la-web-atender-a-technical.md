@@ -1,6 +1,6 @@
 # Message inbox on the web: technical design
 
-**Status:** design closed, pending implementation. Based on [the product definition](bandeja-de-mensajes-en-la-web-atender-a.md). Base: branch `bandeja-de-mensajes-en-la-web-atender-a` at `42cc6d0d3`, which includes `main` and the savings mode as far as its T8. The savings mode keeps moving and its T5 was read at `origin/modo-ahorro-el-vendedor-conversa-y-yoyos-t5`. This branch goes to `main` after it.
+**Status:** design closed, pending implementation. Based on [the product definition](bandeja-de-mensajes-en-la-web-atender-a.md). Base: branch `bandeja-de-mensajes-en-la-web-atender-a` at `233de8023`, which includes `main` and the savings mode with its T5 (the conversation up to the total) and T8. This branch goes to `main` after the savings mode.
 
 ## 1. Technical goal
 
@@ -35,8 +35,11 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 | Conversation pages | 30 by cursor (`at`, `id`) over the four sources |
 | Search | `POST`, never in the address: a name or a number in a URL ends in access logs |
 | Photo | The browser uploads it with the existing `POST /api/images` and sends the `imageId`. The provider's adapter turns it into JPEG or PNG of at most 5 MB, uploads it and sends it by its media id |
+| A copy of a message of Yoyos | The provider, or the linked phone, can bring back what Yoyos wrote. It is recognized when it is stored, with the rule `automatic-replies` has (`isOwnMessage`), and marked on its `ChatMessage`. A marked row never marks the chat as read and is never shown |
+| What counts as read | Everything the chat had received when the conversation was read, by reception and not by place in the conversation. Reason: a message delivered late takes an old place |
+| Deploy and rollback | No existing table, column or enum receives a value the running version cannot read. What is new goes in new tables or in new columns it does not select. Reason: a stored value it cannot read makes it lose a buyer's message for good |
 | Yoyos waits for the seller | The claim of a send of Yoyos (`markSendStarted`) fails while a seller's message of that chat is leaving. It is composed outside `automatic-replies`' use cases, so none of them changes |
-| Order from the chat | `createCompleteOrder` takes an optional `chat`. It locks what a buyer message locks, refuses once if an order appeared meanwhile, and ends the pendings that the order resolves |
+| Order from the chat | `createCompleteOrder` takes an optional `chat`. It locks what a buyer message locks, refuses once if an order appeared meanwhile, and ends the pendings that the order resolves, which are remembered in their own table, `SavedPending` |
 | Order link | Sent as a `SellerSend` of kind `order_link`. The text is built when it is accepted and on each retry |
 | Feature switch | None. Receiving from the provider keeps its existing feature, `official_whatsapp` |
 | Mobile app and `shared/contracts` | No change. The contracts of the inbox are web-only and live in the feature |
@@ -54,7 +57,8 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 | Copies of one message | `features/chats/domain/message-copy.ts` | By identifier; by content only between the phone and the provider, within 60 s |
 | Release and publication | `features/chats/application/release-chat-messages.ts` | Publishes the unpublished messages of a chat in order of reception |
 | Seller writing | `orders/application/apply-chat-message.ts` (`applySellerMessage`) → `automatic-replies/application/taking/read-seller-message.ts` | Reused. It already reads the caption of a photo |
-| Last look of Yoyos | `automatic-replies/application/advance-chat-replies.ts` and, on T5, `taking/advance-order-taking.ts` | Under the contact lock they read the outgoing `ChatMessage` rows, then call `markSendStarted`. When it answers `false` they leave the message saved, due again in 2 minutes |
+| Last look of Yoyos | `automatic-replies/application/advance-chat-replies.ts` and `taking/advance-order-taking.ts` (`lastLook`) | Under the contact lock they read the outgoing `ChatMessage` rows, then call `markSendStarted`, which `createChatReplies` gives to both from one object. When it answers `false` they leave the message saved, due again in 2 minutes. While a taking is in progress the handler of `buyer_reply_due` runs only the taking |
+| Copies of Yoyos's own messages | `automatic-replies/domain/taking/own-message.ts`, `findOwnMessages` in `infrastructure/taking-repository.ts` | By external id, or by equal text up to 10 minutes after the start of a send without one. Used when a seller's message is read; storing does not use it |
 | Messages of Yoyos | `BuyerReply` | `findChatReplies` reads only those that answer a message; those of a taking without one are not returned |
 | Chats | `Chat`, `ChatMessage` in `prisma/schema.prisma` | No last message time, no read mark. Index `(companyId, chatId, sentAt, id)` |
 | Whose number a chat is | `Contact.externalStorePhone`, `LinkedStoreNumber` | Known, but no read answers it |
@@ -63,6 +67,7 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 | Review | `presentation/order-review-session.tsx`, `order-review-dialog.tsx` | After confirming, the seller presses again |
 | New sale | `app/routes/order-new.tsx`, `orders/application/create-complete-order.ts` | The order has no chat. `savePendingOrder(order, source)` can already save one |
 | Resolving a pending | `orders/application/resolve-pending.ts`, `pending-choice.ts` (`lockPendings`) | Locks contact, open order and pendings, in that order |
+| Choices already made | `orders/infrastructure/pending-resolution-repository.ts` | Every buyer message reads those of its chat and accepts only the kinds `added` and `declined`; any other fails that message for good |
 | Images | `shared/images/index.ts`, `POST /api/images` | JPG, PNG and WebP up to 10 MB, stored as they are. `sharp` is a dependency |
 | Jobs | `shared/events/`, `composition/event-handlers.ts` | At least once, no outbox. An ordering key needs a dead letter. A worker looks every 2 s |
 | Permissions | `features/users/domain/role-permissions.ts`, `app/page-access.ts` | `chats.attend`, `orders.view` and `orders.sell` exist. Administrator and seller have the three |
@@ -99,7 +104,7 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 
 - **Input:** `{ chatId, before: MessageCursor | null }`.
 - **Deps:** `findInboxChat(chatId)`, `findConversation({ chatId, before, limit: 31 })`, `findOrderMarks(messageIds)` of `orders`, `resolveAnswerState(chatId)` (6.2), `readChatAttendance(chatId)` of `automatic-replies`.
-- **Output:** `{ chat, items, nextCursor, answer, attendance, readUpTo }`. `readUpTo` is the reception time of the newest buyer message of the page.
+- **Output:** `{ chat, items, nextCursor, answer, attendance, readUpTo }`. `readUpTo` is the latest reception among all the buyer messages of the chat, `ChatMessage` (not history) and `UnshownMessage`, wherever they fall in the conversation; null without any. It is read before the items, so a message that arrives between the two reads stays unread.
 - **Errors:** `CHAT_NOT_FOUND`, also for a chat of another business.
 - A failure to read the connection does not fail the conversation: `answer` is `{ kind: "unknown" }`.
 - With `before`, only `items` and `nextCursor` are computed.
@@ -107,7 +112,8 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 ### 5.3 `markChatRead` (`chats`, new)
 
 - **Input:** `{ chatId, upTo: Date }`. `upTo` is the `readUpTo` core gave, so a message that arrives meanwhile stays unread.
-- **Flow:** lock the `Chat` row; set `readAt = GREATEST(readAt, upTo)`; set `unreadCount` to the buyer messages received after it, of `ChatMessage` (not history) and `UnshownMessage`. Repeating it changes nothing.
+- **Flow:** lock the `Chat` row; lower `upTo` to the latest reception the chat has, because it comes from the browser and a time in the future would hide what has not arrived; set `readAt = GREATEST(readAt, upTo)`; set `unreadCount` to the buyer messages received after it, of `ChatMessage` (not history) and `UnshownMessage`. Repeating it changes nothing.
+- **Example:** A, sent at 10:00, is received at 10:05. B is sent and received at 10:01. B is the newest in the conversation, `readUpTo` is 10:05, and the chat ends with 0.
 
 ### 5.4 Changes in `chats` when storing
 
@@ -117,9 +123,12 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 | --- | --- | --- | --- |
 | A new buyer message | Raised to its time | +1 | — |
 | A new message written in WhatsApp | Raised to its time | 0 | Its reception |
+| A copy of a message of Yoyos | — | — | — |
 | History, or a copy of a stored message | Raised to its time | — | — |
 | A history row that arrives again as new | Raised to its time | As a new one | As a new one |
 | `UnshownMessage`, inserted once | Raised to its time | +1 | — |
+
+**Copies of Yoyos's messages.** For each outgoing row that is stored for the first time, or that arrives again as new, both use cases ask `isCopyOfReply(row)` before recording the activity. It calls `findOwnMessages(chatId, receivedAt - ownCopyMinutes)` and `isOwnMessage`, given the WhatsApp id of the row, so a copy that arrives before the external id is saved is recognized too. If it is one, the row takes `copyOfReply = true` and nothing of `Chat` moves. The row is still released and published, and `automatic-replies` ignores it as today. `chats` imports only the repository function and the pure rule, which import nothing of `chats` but types, so there is no cycle.
 
 `providerMessageOf` gains a content `{ type: "unshown", kind }` for incoming messages that are not history. The kind is `audio`, `video`, `sticker`, `document`, `location`, `contact` or `other`. Groups, reactions, edits, deletions and notices of the number itself stay dropped and counted, and so does everything outgoing. `firstIncomingAt` is kept as for any buyer message. Nothing is published for them.
 
@@ -131,13 +140,22 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 - **Errors:** `INVALID_INPUT`, `CHAT_NOT_FOUND`, `IMAGE_NOT_FOUND`, `CHAT_NOT_ANSWERABLE` with its reason, `ID_IN_USE` when the id belongs to another chat or content.
 - **Flow:**
   1. If the id exists in this chat with the same content, publish again when it is still queued and return its state.
-  2. Resolve the answer state. `linked_phone` and `other_number` refuse and nothing is saved. A closed window or a cut number does not refuse: the message reached Yoyos, so it is kept and the job settles it as not sent.
-  3. In a transaction: lock the contact, insert the row as `queued` with `queuedAt = now`, raise the chat's activity and mark it read.
+  2. Resolve the answer state and apply the column «Accepting» of this table. What is kept reached Yoyos, so the job settles it.
+
+  | Answer state | Accepting (5.5, 5.6, 5.12) | In the job (5.7) |
+  | --- | --- | --- |
+  | `open` | Saved | Sent |
+  | `window_closed`, `never_wrote` | Saved | `not_sent`, `window_closed` |
+  | `disconnected` | Saved | `not_sent`, `disconnected` |
+  | `linked_phone`, `other_number` | `CHAT_NOT_ANSWERABLE`, nothing saved | `not_sent`, `disconnected`: the number changed while it waited |
+  | `unknown` | `PERSISTENCE_UNAVAILABLE`, nothing saved | The row is not touched and the job fails, to be retried |
+
+  3. In a transaction: lock the contact, insert the row as `queued` with `queuedAt` and `waitingSince` now, raise the chat's activity and mark it read.
   4. After commit, publish `seller_send_due`. A failed publication is logged and the answer is still the saved row (9.2).
 
 ### 5.6 `retrySellerMessage` and `readSellerSend` (`inbox`, new)
 
-- **`retrySellerMessage({ id, attempt })`:** moves the row to `queued` only if its state is `not_sent`, derived as in 6.1, and its `attempt` is the one given. It sets `attempt + 1`, a new `attemptId` and `queuedAt = now`, and empties reason, start, external id and receipts. For `order_link` it builds the text again. Then it publishes. If the row had moved, it answers the current state: two people pressing send once.
+- **`retrySellerMessage({ id, attempt })`:** moves the row to `queued` only if its state is `not_sent`, derived as in 6.1, and its `attempt` is the one given. It resolves the answer state as 5.5 does. In a transaction with the contact locked, it sets `attempt + 1`, a new `attemptId`, `queuedAt` and `waitingSince` now, and empties reason, start, external id and receipts; for `order_link` it builds the text again; it raises the chat's activity and marks it read, so the message is last in the conversation and in the list. After commit it publishes. If the row had moved, it answers the current state: two people pressing send once.
 - **`readSellerSend(id)`:** the state, or `SEND_NOT_FOUND`. It answers «Verificando…».
 
 ### 5.7 `advanceSellerSends` and `applySendStatus` (`inbox`, new)
@@ -145,12 +163,16 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 `advanceSellerSends({ companyId, chatId })` is the handler of `seller_send_due`.
 
 1. Call `release` of `chats` for the chat, which publishes a message a crash left unpublished.
-2. **Transaction A**, with the contact locked: take the oldest unfinished send. If it has `startedAt`, a former run died: settle it as `in_doubt`. If it has waited more than `sendQueueLimitMs` (5 minutes, adjustable), settle it as `not_sent` with `other`. Otherwise resolve the answer state again: closed settles `window_closed`, cut settles `disconnected`. If it is open, set `startedAt`.
+2. **Transaction A**, with the contact locked: take the oldest unfinished send. If it has `startedAt`, a former run died: settle it as `in_doubt`. If more than `sendQueueLimitMs` (5 minutes, adjustable) passed since `waitingSince`, settle it as `not_sent` with `other`. Otherwise resolve the answer state again and apply the table of 5.5. If it is open, set `startedAt`.
 3. With no transaction open, call the sender with `reference: attemptId`, `startedAt` and `afterLimit: "try"`. The deadline is 15 s for text and 60 s for a photo.
-4. **Transaction B**, with the contact locked: settle by `attemptId` (5.7.1).
+4. **Transaction B**, with the contact locked: settle by `attemptId` (5.7.1), and set `waitingSince = now` on the sends of the chat still queued within their limit. The limit therefore counts from each one's turn, and several slow photos do not expire the last ones.
 5. After commit: `release`, then `buyer_reply_due` of the chat, so a message of Yoyos that waited goes on or ends. If another send is queued, publish `seller_send_due` again.
 
-**5.7.1 Settling.** `sent` and `in_doubt` insert the `ChatMessage`: outgoing, `uploadedByUserId` null, `sentAt = queuedAt`, `receivedAt = now`, `sellerSendId`, and the external id, or `attemptId` in doubt. If the chat already has a row with that external id, that row takes `sellerSendId` and none is inserted. An `order_link` also calls `recordLinkAction` of `orders` with `attemptId` as its id. `not_sent` writes neither.
+**5.7.1 Settling.** `sent` and `in_doubt` insert the `ChatMessage`: outgoing, `uploadedByUserId` null, `sentAt = startedAt`, `receivedAt = now`, `sellerSendId`, and the external id, or `attemptId` in doubt. If the chat already has a row with that external id, that row takes `sellerSendId` and none is inserted. An `order_link` also calls `recordLinkAction` of `orders` with `attemptId` as its id. `not_sent` writes neither.
+
+`sentAt` is the start and not the acceptance, because the pause and the last look of a taking compare it with the moment the chat was handed over, and `readSellerMessage` compares `receivedAt`. With the start, a message that waited while the chat was handed over counts as written after it in both.
+
+**A copy that comes back first.** When a stored outgoing row is a copy of a send of this chat, by the same rule as 5.4 over `SellerSend`, the row takes `sellerSendId` at once.
 
 `applySendStatus(status, failed)` follows `applyMessageStatus` of `automatic-replies`: it finds the send by reference or external id, locks the contact and reads it again.
 
@@ -174,8 +196,9 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 ### 5.9 Changes in `automatic-replies`
 
 - **`readChatAttendance(chatId)`** (new): `"taking"` with an unfinished taking in progress (`isInProgress`); `"attending"` when the mode in force is `attends` and no pause is running; else `null`. The screen shows it only while the chat can be answered from here.
-- **Composition only:** `markSendStarted` is given composed with `hasSendLeaving(chatId)` of `inbox`, which reads, under the contact lock the caller holds, a send that is queued within its limit or started. While there is one, a claim answers `false`. Both callers already treat it as «another run got there first». The message stays saved and comes back with `buyer_reply_due` (5.7), or in 2 minutes. Only the claim is gated (from no start to a start), never the release of a claim. The messages of a taking claim the same way once T5 of the savings mode is merged: whichever of the two lands second gives the taking the composed function.
-- **Composition only:** `settleReply` is given composed with `recordChatActivity` for `sent`, `not_sent` and `in_doubt`. It never touches the read mark.
+- **Composition only:** `markSendStarted` is given composed with `hasSendLeaving(chatId)` of `inbox`, which reads, under the contact lock the caller holds, a send that is queued within its limit or started. While there is one, a claim answers `false`. Both callers already treat it as «another run got there first». The message stays saved and comes back with `buyer_reply_due` (5.7), or in 2 minutes. Only the claim is gated (from no start to a start), never the release of a claim (`release` in both callers).
+- **The seller takes an order back.** With a taking in progress, `createChatReplies` gives the taking the same composed `markSendStarted`, so nothing of Yoyos starts while «yo te ayudo» is queued or leaving. When it is settled, its `ChatMessage` makes the next `lastLook` cancel the saved message with `seller_wrote`, and `readSellerMessage` returns the taking (`takeBack`), whichever runs first. A message that did not leave writes no `ChatMessage`: the order stays with Yoyos and `buyer_reply_due` lets it go on.
+- **Composition only:** `settleReply` is given composed with `recordChatActivity` for `sent`, `not_sent` and `in_doubt`, in the object both the replies and the takings use. It never touches the read mark.
 
 ### 5.10 `createCompleteOrder` with a chat (`orders`, changed)
 
@@ -183,15 +206,16 @@ Browser ── every 4 s: list, open conversation, panel <── ChatMessage + U
 - **New error:** `CHAT_ORDER_CREATED` with `orderId` and `number`; `CHAT_NOT_FOUND`.
 - **New use case `openChatSale(chatId)`:** the customer to fill in, when they have name and phone, and `seenOrderNumber`.
 - **Flow**, added inside its transaction and only with `chat`:
-  1. Before anything else, `lockPendings` of the chat: contact, open order, pendings. The idempotency check by order id comes first, as today.
+  1. Check the order id, as today: a repeat answers the saved order and does nothing else. Then, before any other lock, `lockPendings` of the chat: contact, open order, pendings; and check the order id again under the lock.
   2. If the chat has an order that is not cancelled, was written by a buyer's message or a choice (it has an `OrderItemChange`) and has a number above `seenOrderNumber`, return `CHAT_ORDER_CREATED`. **Guardar otro pedido** sends the same sale with that number as seen.
   3. Without a customer in the input, use the one of the contact (`ensureCustomerForContact`). With one, the order is theirs. If the contact's customer was empty, the contact moves to it, by the rule `edit-order.ts` has.
   4. Save with `savePendingOrder(order, { chatId, customerId })`. The branch is the one of the sale and the seller is who saves.
-  5. Payment, delivery and immediate delivery run as today. The whole sale uses one instant as its clock, so an order saved with its payment has an empty span in `messageOpenIntervals` and no pending joins it.
-  6. Each alive recognized pending whose product, or one of whose candidates, is in the order leaves `ChatPendings` and leaves a `PendingResolution` of kind `saved_with_order`, with the line of the order as its item. The rest are not touched: they join the order by the derived rule if it is open, and keep waiting if it is not.
+  5. Payment, delivery and immediate delivery run as today. The whole sale uses one instant as its clock, so, in a business that closes with `confirmation_or_payment`, an order saved with its payment has an empty span in `messageOpenIntervals` and no pending joins it. With `dispatch` a payment does not close an order: it is open, and what waits joins it, as in any chat order.
+  6. Each alive recognized pending whose product, or one of whose candidates, is in the order leaves `ChatPendings` and leaves a `SavedPending` (7.4) with the line of the order. As a choice does: a remembered «listo» ends without outcome or notice with the last recognized pending, and `recordCaseResolution` is called with the product of the line. The rest are not touched: they join the order by the derived rule if it is open, and keep waiting if it is not.
   7. `attachOrder(chatId, orderId)`, as a choice does.
 - **After commit:** if the order was attached to a taking, publish `buyer_reply_due`.
-- `late-answer.ts` reads `saved_with_order` as `added`. The app's reads of resolutions and the undo leave it out, so installed apps receive no kind they do not know.
+- **Late answers:** `findLiveResolutions` also returns the `SavedPending` rows of the open order, as `added`, and `markResolutionRepeated` updates whichever table has the id. `late-answer.ts` and `apply-chat-message.ts` do not change. The app's reads of choices and the undo never look at the table, so installed apps see nothing new.
+- **With the earlier version running,** in a deploy or after a rollback, the table is not read: «M» is read as a new message, as today, and no message fails.
 
 ### 5.11 `readChatOrders` and `findOrdersInView` (`orders`, new)
 
@@ -233,7 +257,7 @@ type NotSentReason = "refused" | "disconnected" | "monthly_limit" | "window_clos
 | `sent`, not delivered | `not_sent` |
 | `not_sent` | `queued`, only by **Reintentar** |
 
-`statusAt(send, now)` is the state everyone reads: a `queued` send older than `sendQueueLimitMs` is `not_sent` with `other`, and the job never sends it. A lost publication therefore ends by itself without a sweep.
+`statusAt(send, now)` is the state everyone reads: a `queued` send whose `waitingSince` is older than `sendQueueLimitMs` is `not_sent` with `other`, and the job never sends it. A lost publication therefore ends by itself without a sweep.
 
 ### 6.2 Whether the chat can be answered
 
@@ -293,7 +317,8 @@ All tables have `companyId` with the context default, forced RLS with the standa
 | `readAt` | `timestamptz(3)`, null | Reception time up to which the chat is read. Null: never read |
 
 - `readAt` is added with `DEFAULT now()`, which is then dropped: existing chats take the time of the migration without rewriting the table. With `unreadCount` at 0, everything earlier is read.
-- **Data:** one statement sets `lastActivityAt` from the newest `ChatMessage` and `BuyerReply` of each chat, joined by company. It runs after the index on `ChatMessage`. `Chat` has one row per buyer, so it is a short update.
+- **Data:** one statement sets `lastActivityAt` from the newest `ChatMessage` and `BuyerReply` of each chat, joined by company. It runs after the index on `ChatMessage`. `Chat` has one row per buyer, so it is a short update. A second one sets `copyOfReply` on the `ChatMessage` rows whose `whatsappMessageId` is the external id of a `BuyerReply` of the chat.
+- **Second fill:** the same two statements, with `GREATEST` on `lastActivityAt`, and a count of `unreadCount` from `readAt`, run once after the deploy for what the earlier version stored meanwhile. They can be repeated without harm. T1 writes them, the description of the final pull request carries them, and whoever deploys it runs them.
 - **Indexes**, each `CONCURRENTLY` in its own migration: `Chat (companyId, lastActivityAt desc, id)`; `Chat (companyId) WHERE unreadCount > 0`; `ChatMessage (companyId, chatId, LEAST(sentAt, receivedAt), id)`, which `findLastMessageTime` also uses.
 
 ### 7.2 `UnshownMessage`
@@ -310,7 +335,7 @@ All tables have `companyId` with the context default, forced RLS with the standa
 | `text?` | 1 to 4,000; with `image`, 1 to 1,000 or null |
 | `state`, `reason?` | `CHECK`: reason only, and always, with `not_sent` |
 | `attempt`, `attemptId` | From 1; `attemptId` unique per company |
-| `queuedAt`, `startedAt?`, `settledAt?` | `CHECK`: `startedAt` with `sending`, `sent` and `in_doubt` |
+| `queuedAt`, `waitingSince`, `startedAt?`, `settledAt?` | `waitingSince` is the start of its turn (5.7). `CHECK`: `startedAt` with `sending`, `sent` and `in_doubt` |
 | `externalMessageId?`, `deliveredAt?`, `readAt?` | Unique external id per company; only with `sent`, except that a late failure keeps the external id |
 | `createdAt` | |
 
@@ -319,12 +344,13 @@ Indexes: `(companyId, chatId, queuedAt, id)`; `(companyId, orderId, queuedAt)`.
 ### 7.4 Other changes
 
 - `ChatMessage.sellerSendId`, null, with a composite foreign key added `NOT VALID` and validated in its own migration, and a partial index where it is set, `CONCURRENTLY`. Several rows may have the same one: each attempt that counted as written keeps its own.
-- `PendingResolutionKind` gains `saved_with_order`, alone in its migration.
-- `SellerSend` and `UnshownMessage` are added to `companyTables` of `account-deletion`: `ChatMessage`, then `SellerSend`, then `Order`, `Chat` and `Image`.
+- `ChatMessage.copyOfReply`, `boolean`, `false` by default: a constant default does not rewrite the table.
+- **`SavedPending`**, new: `id`, `companyId`, `chatId`, `orderId`, `pendingId`, `item` (`jsonb`, `resolvedItemSchema`), `createdAt`, `repeatedAt?`. Composite foreign keys to `Chat` and `Order` with cascade. Unique `(companyId, orderId, pendingId)`. Index `(companyId, chatId, orderId)`. `PendingResolution` and its enum do not change.
+- The three new tables are added to `companyTables` of `account-deletion`: `SavedPending` before `Order`; `UnshownMessage` before `Chat`; `ChatMessage`, then `SellerSend`, then `Order`, `Chat` and `Image`.
 
 ### 7.5 Reads
 
-- **Conversation:** `UNION ALL` of four branches, each with its own `(at, id) < cursor`, order and `LIMIT 31`, then ordered and cut. The `ChatMessage` branch leaves out rows with `sellerSendId` and rows whose `whatsappMessageId` is the external id of a send of the chat. So a message sent from the web is one item whatever the provider reports and in whatever order.
+- **Conversation:** `UNION ALL` of four branches, each with its own `(at, id) < cursor`, order and `LIMIT 31`, then ordered and cut. The `ChatMessage` branch leaves out rows with `sellerSendId`, rows with `copyOfReply`, and rows whose `whatsappMessageId` is the external id of a send of the chat. So a message sent from the web, or by Yoyos, is one item whatever the provider reports and in whatever order.
 - **Last message of each row of the list:** the same branches with `LIMIT 1`, lateral.
 - This read adapter reads tables of `chats`, `contacts`, `customers` and `automatic-replies`, read-only, as `findUnclaimedNotices` does across features today. Reason: one page is one statement.
 - `EXPLAIN` of the list and of the conversation is checked with forced RLS on a business with 10,000 chats and a chat with 5,000 messages; each read stays under 100 ms.
@@ -355,7 +381,7 @@ Nothing between web and mobile changes. The routes are `/api/inbox/…`, mounted
 
 | Event | Payload | Published by | Handler |
 | --- | --- | --- | --- |
-| `seller_send_due` (new) | `{ companyId, chatId }` | `acceptSellerMessage`, `retrySellerMessage`, `sendOrderLink`, and the handler while something is queued | `advanceSellerSends`. Ordering key: the chat. Group: the company, 4. 3 retries from 2 s, `expireInSeconds` 120. Dead letter: settles a started send as `in_doubt` and a queued one as `not_sent`, then does step 5 of 5.7 |
+| `seller_send_due` (new) | `{ companyId, chatId }` | `acceptSellerMessage`, `retrySellerMessage`, `sendOrderLink`, and the handler while something is queued | `advanceSellerSends`. Ordering key: the chat. Group: the company, 4. 3 retries from 2 s, also when the connection cannot be read, `expireInSeconds` 120. Dead letter: settles a started send as `in_doubt` and a queued one as `not_sent`, then does step 5 of 5.7 |
 | `message_created` (existing) | No change | The release, after a send is settled | `applyChatMessage` → `onSellerMessage` |
 | `buyer_reply_due` (existing) | No change | Also `inbox`, after each settling, and `orders`, after a chat order joined a taking | `advanceChatReplies` |
 
@@ -363,12 +389,14 @@ Nothing between web and mobile changes. The routes are `/api/inbox/…`, mounted
 
 | Failure window | What happens | Effect for the user |
 | --- | --- | --- |
-| The row is saved and the publication fails | The next send of the chat, or the browser asking again with the same id, publishes. After 5 minutes it is `not_sent` and is never sent | Clock, then «No se envió» with **Reintentar** |
+| The row is saved and the publication fails | The next send of the chat, or the browser asking again with the same id, publishes. After 5 minutes of its turn it is `not_sent` and is never sent | Clock, then «No se envió» with **Reintentar** |
 | The process dies before the provider is called | Not distinguishable from the next one: it has `startedAt` | «Sin confirmar» |
 | The process dies after the provider is called | The next run settles it `in_doubt`; the status of the provider corrects it | «Sin confirmar», then its real state |
 | The process dies between settling and releasing | The redelivered job releases first | None |
 | The provider's status arrives before settling | `not_ready`, the provider repeats it | None |
 | The browser loses the answer | It asks by id; 404 means it never arrived | «Verificando…», then its state |
+| The copy of a message of Yoyos arrives before its external id is saved | It is recognized by its text and the start of the send | None: one message, and the chat stays unread |
+| The earlier version runs beside the new one, or comes back | It reads no new table. The event `seller_send_due` has no handler there and its sends end as `not_sent` | «No se envió» with **Reintentar** |
 | The handler of `message_created` is late | The last look of Yoyos already reads the `ChatMessage` row | None |
 
 ### 9.3 Capabilities
@@ -379,6 +407,7 @@ Nothing between web and mobile changes. The routes are `/api/inbox/…`, mounted
 | `messaging-connection` | `inbox` | The sender, the connection's state and number, the month's count |
 | `orders` | `inbox` | `findOrdersInView`, `readChatOrders`, `findOrderMarks`, `loadLinkMessage`, `findOrderChat`, `recordLinkAction` |
 | `automatic-replies` | `inbox` | `readChatAttendance` |
+| `automatic-replies` | `chats` | `findOwnMessages`, `isOwnMessage`: a read and a pure rule |
 | `inbox` | `automatic-replies`, provider statuses | `hasSendLeaving`, `applySendStatus` |
 
 They are joined in `src/composition/` (`event-handlers.ts`, `provider-statuses.ts` and a new `inbox.ts`), so no feature imports the composition of another that imports it back.
@@ -394,7 +423,7 @@ They are joined in `src/composition/` (`event-handlers.ts`, `provider-statuses.t
 | Memory of the tab | `inbox-memory.ts`, a store per company and person: drafts with their photo, messages that never reached Yoyos, search, filter and position. It outlives the change of page and not a reload. `beforeunload` is registered only while there is a message that exists only there |
 | Outbox | `outbox.ts`, a pure state machine per chat: `uploading` → `posting` → `accepted`, or `checking`, or `failed`. One message of a chat is posted at a time; those behind a `checking` one wait |
 | Lost answer | On a network error after the request left, it asks `GET /messages/:id` at once, on reconnection and with **Comprobar de nuevo**. It never repeats the `POST` by itself |
-| Read mark | Sent when the conversation is loaded and the tab is visible, and again when `readUpTo` grows |
+| Read mark | Sent when the conversation is loaded and the tab is visible, and again when `readUpTo` grows. If it grew and the newest page brings no new buyer item, a late message fell among older ones: the loaded pages are asked again first, so it is on screen |
 | Review | The panel opens the existing `OrderReviewDialog`. `useOrderReviewSession` gains `onConfirmed`, used when the link goes through the provider |
 | Widths | By container and media queries at 768 and 1,280 px. One tree, so resizing keeps the open chat and the draft |
 | Texts | `es` and `pt` catalogs. No text in components |
@@ -407,7 +436,7 @@ Order of locks, the same everywhere: contact → order → pendings → `Chat` �
 2. **Double press, or two people on Reintentar.** The primary key, or the `attempt` of the guarded update, lets one pass.
 3. **Two presses of the order link with different ids.** Under the contact lock the second finds the first one leaving and returns it.
 4. **Seller and Yoyos at once.** Both claim under the contact lock. If the seller is queued, Yoyos does not claim. If Yoyos claimed first, its message is already leaving, and the seller's goes after it in time but is not held.
-5. **A message arrives while the chat is marked read.** `markChatRead` locks `Chat` and counts after the lock. A store that had not committed adds its own after.
+5. **A message arrives while the chat is marked read.** Its reception is taken under the contact lock and is later than `readUpTo`. `markChatRead` locks `Chat` and counts after the lock. A store that had not committed adds its own after.
 6. **A buyer's message and a sale saved from the chat.** Both lock the contact. If the message comes first, the sale stops with `CHAT_ORDER_CREATED`; if the sale comes first, the message finds the order.
 7. **Status and settling.** The status locks the contact and reads again. Before the result it answers `not_ready`.
 8. No transaction is open during the call to the provider or to the image storage.
@@ -428,14 +457,14 @@ features/inbox/
 
 | File | Change |
 | --- | --- |
-| `automatic-replies/composition.ts` | `markSendStarted` and `settleReply` composed (5.9); exports `readChatAttendance` |
-| `composition/event-handlers.ts` | Registers `seller_send_due`; gives `hasSendLeaving` and `recordChatActivity` |
+| `automatic-replies/composition.ts` | In `createChatReplies`, `markSendStarted` and `settleReply` composed (5.9), for replies and takings at once; `settleReply` also in `applyConfiguredMessageStatus`; exports `readChatAttendance` |
+| `composition/event-handlers.ts` | Registers `seller_send_due`; gives `hasSendLeaving` in the capabilities of `configuredChatReplies` |
 | `composition/provider-statuses.ts` | Asks `applySendStatus` first |
 | `automatic-replies/presentation/settings-texts.ts`, `orders/presentation/team-notice-texts.ts` | The two texts of the count |
 | `orders/composition.ts` | Wires 5.10 and 5.11 |
 | `messaging-connection/domain/outgoing-message.ts`, `infrastructure/meta/send-message.ts`, `meta-messaging-provider.ts` | The photo |
 
-Its use cases, its domain and its tables are not touched.
+Its use cases, its domain and its tables are not touched. Its T5 added no migration, so the latest is still `20270102054703`.
 
 ## 13. Observability
 
@@ -473,7 +502,9 @@ Its use cases, its domain and its tables are not touched.
 - `test("a WebP and a photo over 5 MB become a JPEG the provider accepts")`
 - `test("the outbox asks about a lost answer and holds the messages behind it")`
 - `test("a page that does not touch the loaded ones asks for older pages")`
-- `test("an order saved with its payment is never open for messages")`
+- `test("an order saved with its payment is never open for messages when payment closes it, and is open when dispatch does")`
+- `test("a send waiting behind slow photos counts its limit from its turn")`
+- `test("each answer state is accepted, refused or settled as the table says, and an unread connection settles nothing")`
 
 **Integration, core**
 
@@ -481,13 +512,21 @@ Its use cases, its domain and its tables are not touched.
 - `test("finds «nunez» and «987 654» and respects the unread filter")`
 - `test("reads one page over the four sources without repeating or skipping at the limit")`
 - `test("a message that arrives while the chat is marked read stays unread")`
+- `test("a message delivered late leaves the opened chat with nothing unread, also outside the newest thirty")`
+- `test("a read mark in the future does not hide the next message")`
+- `test("a reply of Yoyos and its copy, also one that arrives before its id is saved, leave the chat unread and show once")`
 - `test("an unshown message renews the 24 hours and never reaches the order reader")`
 - `test("two people retrying at once send one message")`
 - `test("the messages of a chat leave in order and a failed one does not stop the next")`
 - `test("Yoyos does not claim its message while a seller's one is leaving")`
 - `test("a web message pauses «Atiende solo», takes an order back and hands one over with the keyword")`
+- `test("a taking sends nothing while a seller's message is leaving, and goes on when it did not leave")`
 - `test("a web message the provider also reports is one item")`
+- `test("a retried message is last in the conversation and in the list")`
 - `test("a sale saved from a chat ends the pending it includes and «M» adds nothing")`
+- `test("a sale saved from a chat writes no kind of choice the earlier version cannot read")`
+- `test("an order made from a chat is taken by Yoyos when the seller hands the chat over")`
+- `test("two presses of the order link with different ids leave one link")`
 - `test("a sale stops once when a message created an order meanwhile")`
 - `test("a pending outside a paid sale keeps waiting without an order")`
 - `test("a retried order link carries the current link and is recorded once per attempt")`
@@ -498,6 +537,7 @@ Its use cases, its domain and its tables are not touched.
 - `test("the box closes at the time and returns with what was written")`
 - `test("Abrir WhatsApp empties the box only if the tab opened")`
 - `test("a conversation that does not load shows no box and is not marked read")`
+- `test("a confirmed review whose link does not leave stays confirmed and offers the link again")`
 - `test("the order page shows the last link that did not leave, after a reload")`
 
 **E2E, web (`tests/e2e/inbox.spec.ts`)**
@@ -508,10 +548,10 @@ Its use cases, its domain and its tables are not touched.
 
 ## 15. Limits and checks during implementation
 
-- **Assumption:** the provider accepts JPEG and PNG of up to 5 MB and captions of up to 1,024 characters. Its [image documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages/) says so; sources disagree on WebP, so it is always converted. To confirm with a real number in T2.
-- **Assumption:** the provider does not report as «written on the phone» what leaves through its API. If it does, 7.5 still shows one item and the second reading changes nothing.
+- **Assumption:** the provider accepts JPEG and PNG of up to 5 MB and captions of up to 1,024 characters. Its [image documentation](https://developers.facebook.com/docs/whatsapp/cloud-api/messages/image-messages/) says so; sources disagree on WebP, so it is always converted. To confirm with a real number in T3, which sends the photos.
+- **Assumption:** the provider does not report as «written on the phone» what leaves through its API. The design does not depend on it: a copy of Yoyos's message is recognized when stored (5.4), and a copy of a person's message joins its send (5.7.1). The one case left is a photo in doubt whose copy arrives: both show until the provider confirms it.
 - **Assumption:** edits and deletions arrive with a type of their own. If one arrives as an unsupported message, it would add a line; T1 checks it with a real number.
-- **During the deploy,** a message stored by the earlier version between the migration and the start of the new one is in its chat, but it does not move it up or count as unread until the next message. The fill statement of 7.1 is run once more after the deploy. The notices on the phone do not depend on this.
+- **During the deploy,** a message stored by the earlier version between the migration and the start of the new one is in its chat, but it does not move it up or count as unread until the next message. The second fill of 7.1, run by whoever deploys, corrects it. The notices on the phone do not depend on this.
 - **Load:** an open screen makes three reads every 4 seconds. With 20 people it is 15 per second. If it stops being enough, the list and the conversation can share one answer of «nothing changed» without touching the contract.
 - **List over 990 chats:** older chats are found by search.
 - **Phone clocks:** a message of a linked phone with a wrong clock is placed by `LEAST(sentAt, receivedAt)`, never in the future.
@@ -531,10 +571,14 @@ T3 and T4 wait for T1. T5 waits for T3 and T4. T6 waits for T2, T3 and T4. Never
 
 Six tasks. Not fewer, because each pair is apart by area or by size: T1 and T3 are both server but together pass 2,500 lines, and T4 needs only the first; T2 touches only `orders`; T4, T5 and T6 are one screen of some 4,000 lines, split by flow (read, write, sell), and T6 also changes the order page. There is no blocker task: T1 is a complete flow that others use.
 
+Expected size in lines of code and tests, without generated migrations: T1 1,450; T2 1,150; T3 1,500; T4 1,350; T5 1,300; T6 1,400. T3 is the tightest: if it passes its size, the photo (the adapter and its tests) goes in a pull request of its own after the rest, and T5 waits for both.
+
+T1 and T2 run together and both edit `prisma/schema.prisma` and `account-deletion/infrastructure/company-tables.ts`, in different models and entries. The second to merge brings in the first, and generates its migrations again if they sort before the ones already merged.
+
 Every task runs its heavy commands with `flock /tmp/yoyos-heavy.lock <command>`, keeps user-facing texts in the `es` and `pt` catalogs, and uses the components of the design system.
 
 ### T1. Chats kept, counted and read
-**Scope:** 5.1 to 5.4, 6.2 to 6.4, 7.1, 7.2, 7.5 and the reading routes of section 8. The conversation reads three sources; T3 adds its own. The order of each row is a port that answers nothing until T6.
+**Scope:** 5.1 to 5.4, 6.2 to 6.4, 7.1 with its second fill, 7.2, `copyOfReply` of 7.4, 7.5 and the reading routes of section 8. The conversation reads three sources; T3 adds its own. The order of each row is a port that answers nothing until T6.
 **Out of scope:** `SellerSend`, orders, the screen.
 **Acceptance criteria:**
 1. A business with 300 chats migrates and none is unread; the newest is first.
@@ -542,24 +586,27 @@ Every task runs its heavy commands with `flock /tmp/yoyos-heavy.lock <command>`,
 3. Carmen's last text was 30 hours ago and she sends an audio: one `UnshownMessage`, `open` until tomorrow at that time, no `message_created`. Her reaction changes nothing.
 4. «nunez» finds «Valeria Núñez»; «987 654» finds +51 987 654 321.
 5. A chat of another business answers 404, and a warehouse keeper 403.
+6. A is sent at 10:00 and received at 10:05; B is sent and received at 10:01. The chat is opened once and has nothing unread.
+7. Yoyos answers Rosa and the provider brings back its own message: her chat stays unread and the conversation shows one.
 **Tests:** the titles of section 14 about the answer state, the month line, unshown kinds, the list, the search, the page, the read mark and isolation.
-**Files:** modifies `prisma/schema.prisma`, `chats/application/{register-provider-messages,store-mobile-message}.ts`, `chats/infrastructure/chat-repository.ts`, `chats/composition.ts`, `chats/domain/provider-message.ts`, `contacts/infrastructure/contact-repository.ts`, `messaging-connection/infrastructure/meta/message-mapping.ts`, `automatic-replies/composition.ts` (`settleReply`, `readChatAttendance`), `account-deletion/infrastructure/company-tables.ts`, `src/app.ts`; creates the migrations of 7.1 and 7.2 and the reading part of `features/inbox/`, `automatic-replies/application/read-chat-attendance.ts`; pattern: `features/orders/presentation/message-order-routes.ts`.
+**Files:** modifies `prisma/schema.prisma`, `chats/application/{register-provider-messages,store-mobile-message}.ts`, `chats/infrastructure/chat-repository.ts`, `chats/composition.ts`, `chats/domain/provider-message.ts`, `contacts/infrastructure/contact-repository.ts`, `messaging-connection/infrastructure/meta/message-mapping.ts`, `chats/{register-provider-messages,store-mobile-message}.ts` (the wiring, with `findOwnMessages`), `chats/infrastructure/message-copy-repository.ts`, `automatic-replies/composition.ts` (`settleReply`, `readChatAttendance`), `account-deletion/infrastructure/company-tables.ts`, `src/app.ts`; creates the migrations of 7.1, 7.2 and `copyOfReply` and the reading part of `features/inbox/`, `automatic-replies/application/read-chat-attendance.ts`; pattern: `features/orders/presentation/message-order-routes.ts`.
 **Review:** own — company isolation and a migration that fills existing data.
 **Depends on:** nothing.
-**Implementation notes:** (1) The unread index is `Chat (companyId, lastActivityAt desc, id) WHERE unreadCount > 0`, in place of `Chat (companyId) WHERE unreadCount > 0`: it serves the count and the ordered page of «Sin leer». (2) `markChatRead` counts by `receivedAt`, which no index of 7.1 covers: add `ChatMessage (companyId, chatId, receivedAt) WHERE direction = 'incoming' AND NOT "fromHistory"`, `CONCURRENTLY` in its own migration. (3) The index of `UnshownMessage` uses the expression the page orders by, `LEAST(sentAt, receivedAt)`, not `sentAt`. (4) The list takes its `limit + 1` chats first and only then runs the lateral reads, so they never run for chats that are cut. (5) `ChatMessage` times are `timestamp` and the new ones `timestamptz`: convert the cursor to the type of each branch, never the indexed column. (6) Measure also the search, «Sin leer» and `limit` 990 in the `EXPLAIN` of 7.5, and the `BuyerReply` branch, which orders by a time that its `createdAt` index does not give.
+**Implementation notes:** (1) The unread index is `Chat (companyId, lastActivityAt desc, id) WHERE unreadCount > 0`, in place of `Chat (companyId) WHERE unreadCount > 0`: it serves the count and the ordered page of «Sin leer». (2) `markChatRead` counts by `receivedAt`, which no index of 7.1 covers: add `ChatMessage (companyId, chatId, receivedAt) WHERE direction = 'incoming' AND NOT "fromHistory"`, `CONCURRENTLY` in its own migration. (3) The index of `UnshownMessage` uses the expression the page orders by, `LEAST(sentAt, receivedAt)`, not `sentAt`. (4) The list takes its `limit + 1` chats first and only then runs the lateral reads, so they never run for chats that are cut. (5) `ChatMessage` times are `timestamp` and the new ones `timestamptz`: convert the cursor to the type of each branch, never the indexed column. (6) Measure also the search, «Sin leer» and `limit` 990 in the `EXPLAIN` of 7.5, and the `BuyerReply` branch, which orders by a time that its `createdAt` index does not give. (7) `findOwnMessages` returns every message of Yoyos in the chat that has an external id, and a provider batch stores up to 100 messages with the contact locked: call it at most once per chat and transaction, only when there is an outgoing row that is not history, and compare the rows in memory. The same holds for the sends of T3.
 
 ### T2. Order made from a chat
-**Scope:** 5.10, the kind of 7.4, `orders/new?chat=` with the customer filled in, the conflict with its two actions, and the return to `/messages/<chatId>` on saving or discarding.
+**Scope:** 5.10, `SavedPending` of 7.4, `orders/new?chat=` with the customer filled in, the conflict with its two actions, and the return to `/messages/<chatId>` on saving or discarding.
 **Out of scope:** the button in the inbox (T6).
 **Acceptance criteria:**
 1. Diego has no orders. The sale opens with him as customer; saved, it is an order of his chat, with the seller and branch of the sale, and nothing to review. «agrégame una gorra» goes to it and the next link asks for the review.
 2. Lucía waits for a polo without a size. The sale is saved with the polo in M; she writes «M»: one polo, no second order, and the seller gets the existing notice.
-3. A polo and a gorra wait; the sale is saved with the polo and its payment: the gorra keeps waiting, without an order and with its same 7 days.
+3. A polo and a gorra wait; the business closes its orders with the payment, and the sale is saved with the polo and its payment: the gorra keeps waiting, without an order and with its same 7 days. In one that closes them with the dispatch, the gorra joins that order.
 4. Yoyos creates #1007 while the sale is filled: nothing is saved, the sale stays whole, and the second save creates another order.
 5. The seller hands the chat over: Yoyos takes that order.
 6. A sale without a chat, and the sale of the installed app, work as before.
+7. After the sale of criterion 2, no row of `PendingResolution` has a new kind: the earlier version reads every message of that chat.
 **Tests:** the titles about sales from a chat and pendings.
-**Files:** modifies `orders/application/{create-complete-order,create-order}.ts`, `orders/domain/{pending-resolution,late-answer}.ts`, `orders/infrastructure/{pending-resolution,chat-pending}-repository.ts`, `orders/composition.ts`, `app/routes/order-new.tsx`, `orders/presentation/new-sale-outcome.ts`, `prisma/schema.prisma`; creates `orders/application/open-chat-sale.ts` and the migration; pattern: `orders/application/resolve-pending.ts`.
+**Files:** modifies `orders/application/{create-complete-order,create-order}.ts`, `orders/infrastructure/{pending-resolution,chat-pending}-repository.ts`, `orders/composition.ts`, `app/routes/order-new.tsx`, `orders/presentation/new-sale-outcome.ts` and its texts, `prisma/schema.prisma`, `account-deletion/infrastructure/company-tables.ts`; creates `orders/application/open-chat-sale.ts`, `orders/infrastructure/saved-pending-repository.ts` and the migration; pattern: `orders/application/resolve-pending.ts`.
 **Review:** own — orders with payments, and locks shared with buyer messages.
 **Depends on:** nothing.
 
@@ -572,13 +619,13 @@ Every task runs its heavy commands with `flock /tmp/yoyos-heavy.lock <command>`,
 3. The process is stopped during a send: the next run leaves it in doubt and nothing goes twice.
 4. With a number stopped at 1,000, a send is refused with `monthly_limit`; with a card added, the retry leaves and sending returns.
 5. «Atiende solo» with a pause of 30 minutes: a web message at 10:00 and no message of Yoyos before 10:30. One that did not leave starts no pause.
-6. Yoyos is taking an order and «yo te ayudo» is queued: Yoyos sends nothing; after it leaves, the chat is returned. «te paso con el asistente», also as the text of a photo, hands it over.
+6. Yoyos is taking an order and «yo te ayudo» is queued: Yoyos sends nothing; after it leaves, its saved message is cancelled and the order goes back to the seller. If it does not leave, Yoyos goes on with the order. «te paso con el asistente», also as the text of a photo, hands it over.
 7. A 9 MB WebP arrives as one photo with its text.
 8. A chat of a linked number answers 409 and saves nothing.
 **Tests:** the titles about sends, retries, statuses, order, Yoyos waiting and photos.
-**Files:** creates the sending part of `features/inbox/`, `src/composition/inbox.ts`, `messaging-connection/infrastructure/meta/outgoing-photo.ts` and the migrations; modifies `composition/{event-handlers,provider-statuses}.ts`, `automatic-replies/composition.ts` (`markSendStarted`), `messaging-connection/domain/outgoing-message.ts`, `messaging-connection/infrastructure/meta/{send-message,meta-messaging-provider}.ts`, `chats/composition.ts`, `docs/event-bus.md`; pattern: `automatic-replies/application/advance-chat-replies.ts` and `apply-message-status.ts`.
+**Files:** creates the sending part of `features/inbox/`, `src/composition/inbox.ts`, `messaging-connection/infrastructure/meta/outgoing-photo.ts` and the migrations; modifies `composition/{event-handlers,provider-statuses}.ts`, `automatic-replies/composition.ts` (`markSendStarted`), `messaging-connection/domain/outgoing-message.ts`, `messaging-connection/infrastructure/meta/{send-message,meta-messaging-provider}.ts`, `chats/composition.ts`, `chats/{register-provider-messages,store-mobile-message}.ts` (copies of a send), `prisma/schema.prisma`, `account-deletion/infrastructure/company-tables.ts`, `inbox/infrastructure/inbox-read-repository.ts`, `inbox/presentation/{inbox-routes,schemas}.ts`, `inbox/composition.ts`, `docs/event-bus.md`; pattern: `automatic-replies/application/advance-chat-replies.ts` and `apply-message-status.ts`.
 **Review:** own — external integration, idempotency, locks and jobs.
-**Depends on:** T1. Criterion 6 needs T5 of the savings mode merged into this branch.
+**Depends on:** T1. Criterion 6 uses T5 of the savings mode, already merged into this branch.
 **Implementation notes:** add to `SellerSend` the partial index `(companyId, chatId, queuedAt, id) WHERE state IN ('queued', 'sending')`. The job's oldest unfinished send and `hasSendLeaving`, which runs under the contact lock in every claim of Yoyos, then read only what is leaving and not the whole history of the chat.
 
 ### T4. Screen: list and conversation
@@ -607,7 +654,7 @@ Every task runs its heavy commands with `flock /tmp/yoyos-heavy.lock <command>`,
 5. At 24 hours the box closes with what was written kept; **Abrir WhatsApp** opens with it and empties the box; if the browser blocks the tab, nothing is lost.
 6. The draft and its photo survive changing chats and opening an order.
 **Tests:** the component titles about the box and **Abrir WhatsApp**, the outbox, and the E2E.
-**Files:** creates `inbox/presentation/{composer,sent-state}.tsx`, `outbox.ts` and `tests/e2e/inbox.spec.ts`; modifies `inbox/presentation/conversation.tsx`, `inbox-memory.ts`, `inbox-client.ts` and its texts; pattern: `app/components/ui/file-upload.tsx` and `orders/presentation/order-review-client.ts` (`untilAnswered`).
+**Files:** creates `inbox/presentation/{composer,sent-state}.tsx`, `outbox.ts` and `tests/e2e/inbox.spec.ts`; modifies `app/routes/messages.tsx`, `inbox/presentation/conversation.tsx`, `inbox-memory.ts`, `inbox-client.ts` and its texts; pattern: `app/components/ui/file-upload.tsx` and `orders/presentation/order-review-client.ts` (`untilAnswered`).
 **Review:** final.
 **Depends on:** T3, T4.
 
@@ -623,7 +670,7 @@ Every task runs its heavy commands with `flock /tmp/yoyos-heavy.lock <command>`,
 6. The panel fails: «No se pudo cargar el pedido.» and the conversation keeps working.
 7. An order of another customer cannot be sent to this chat.
 **Tests:** the titles about the order link, the order page, and the end of the E2E.
-**Files:** creates `orders/application/{read-chat-orders,find-orders-in-view}.ts`, `inbox/application/send-order-link.ts`, `inbox/presentation/order-panel.tsx`; modifies `orders/composition.ts`, `orders/presentation/{order-view-saved,order-review-session}.tsx`, `orders/presentation/order-link.ts`, `app/routes/order-detail.tsx`, `inbox/presentation/{inbox-routes,schemas}.ts`, `chat-list.tsx`, `tests/e2e/inbox.spec.ts`; pattern: `orders/application/find-chat-orders.ts`.
+**Files:** creates `orders/application/{read-chat-orders,find-orders-in-view}.ts`, `inbox/application/send-order-link.ts`, `inbox/presentation/order-panel.tsx`; modifies `orders/composition.ts`, `orders/presentation/{order-view-saved,order-review-session}.tsx`, `orders/presentation/order-link.ts`, `app/routes/{order-detail,messages}.tsx`, `inbox/application/list-inbox-chats.ts`, `inbox/composition.ts`, `src/composition/inbox.ts`, `inbox/presentation/{inbox-routes,schemas,inbox-client}.ts` and its texts, `inbox/presentation/chat-list.tsx`, `tests/e2e/inbox.spec.ts`; pattern: `orders/application/find-chat-orders.ts`.
 **Review:** own — one link per press, when it counts as taken, and permissions of two features.
 **Depends on:** T2, T3, T4.
 **Implementation notes:** `findOrdersInView` runs every 4 seconds for up to 990 chats: each of its three choices is a lateral read with `LIMIT 1` that runs only when the one before found nothing, and it returns only what the row shows, never the aggregate. Measure it with 990 chats and forced RLS, like the reads of 7.5.
@@ -632,7 +679,7 @@ T5 and T6 both touch `app/routes/messages.tsx` and `inbox.spec.ts`. T5 merges fi
 
 ### Final verification
 
-The 32 acceptance criteria of the product document on the whole branch, the manual checks of section 14 with a real number, and the installed app against this server: chats, orders, pendings and the order link work as before. The permanent documents `whatsapp.md`, `automatic-replies.md`, `message-to-order.md`, `checkout.md`, `order-view.md`, `orders.md` and `access.md` take the rules, a new `inbox.md` takes the screen, and both drafts are deleted.
+The 32 acceptance criteria of the product document on the whole branch, the manual checks of section 14 with a real number, and the installed app against this server: chats, orders, pendings and the order link work as before. The description of the final pull request carries the second fill of 7.1 and says that whoever deploys runs it. The permanent documents `whatsapp.md`, `automatic-replies.md`, `message-to-order.md`, `checkout.md`, `order-view.md`, `orders.md` and `access.md` take the rules, a new `inbox.md` takes the screen, and both drafts are deleted.
 
 ## 17. Questions
 
@@ -642,10 +689,12 @@ None open. Every point that changes what the founder sees was closed in the prod
 
 - New messages are found by asking every 4 seconds, not with a permanent connection.
 - What a person sends from the web is kept apart from the chat's messages until it leaves or may have left.
-- A message that could not start to leave in 5 minutes is «No se envió» and never leaves later by itself.
+- A message that could not start to leave within 5 minutes of its turn is «No se envió» and never leaves later by itself.
 - If Yoyos's process stops in the middle of a send, the message is «Sin confirmar», even if it had not left.
 - Yoyos waits while a seller's message is leaving. If its own was already on its way, that one arrives.
 - Photos over 5 MB, and every WebP, are sent as JPEG with the longest side at 2,560 px. Yoyos keeps the original.
+- Opening a chat reads everything it had received, also a message that was delivered late and sits among older ones.
+- After a sale from the chat, a late «M» is recognized only by the new version; if Yoyos goes back to the earlier one, it is read as a new message.
 - The list loads up to 990 chats; older ones are found by search.
 - Only the newest 30 messages of the open chat update their state live; older ones do when the chat is opened again.
 - A message that arrives in the minutes of the deploy is kept, but its chat may not go up or show as unread until the next message or the second fill.
