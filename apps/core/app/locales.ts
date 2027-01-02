@@ -912,7 +912,8 @@ const es = {
       doubtTitle: "Puede que no se haya guardado. ¿Salir igualmente?", doubtLeave: "Salir", doubtStay: "Quedarme",
     },
     failure: {
-      saleOffline: "No se pudo guardar la venta. Revisa tu conexión e inténtalo de nuevo.", saleInDoubt: "No sabemos si la venta se guardó. Verificando…",
+      saleOffline: "No se pudo guardar la venta. Revisa tu conexión e inténtalo de nuevo.",
+      chatNotFound: "No se encontró el chat de este pedido.", chatOrderCreated: "Mientras armabas este pedido, Yoyos creó el #{{number}} con lo que pidió el cliente.", viewChatOrder: "Ver pedido #{{number}}", saveAnotherOrder: "Guardar otro pedido", saleInDoubt: "No sabemos si la venta se guardó. Verificando…",
       changesOffline: "No se pudieron guardar los cambios. Revisa tu conexión e inténtalo de nuevo.", changesInDoubt: "No sabemos si los cambios se guardaron. Verificando…",
       checkFailed: "No pudimos comprobar si se guardó. Revisa tu conexión y vuelve a comprobar.", checkAgain: "Comprobar de nuevo",
       conflict: "Este pedido cambió mientras lo editabas. Tus cambios siguen aquí; recarga para ver la versión actual.", reload: "Recargar pedido",
@@ -1844,7 +1845,8 @@ const pt = {
       doubtTitle: "Pode ser que não tenha sido salvo. Sair mesmo assim?", doubtLeave: "Sair", doubtStay: "Ficar",
     },
     failure: {
-      saleOffline: "Não foi possível salvar a venda. Verifique sua conexão e tente novamente.", saleInDoubt: "Não sabemos se a venda foi salva. Verificando…",
+      saleOffline: "Não foi possível salvar a venda. Verifique sua conexão e tente novamente.",
+      chatNotFound: "Não foi possível encontrar a conversa deste pedido.", chatOrderCreated: "Enquanto você montava este pedido, o Yoyos criou o #{{number}} com o que o cliente pediu.", viewChatOrder: "Ver pedido #{{number}}", saveAnotherOrder: "Salvar outro pedido", saleInDoubt: "Não sabemos se a venda foi salva. Verificando…",
       changesOffline: "Não foi possível salvar as alterações. Verifique sua conexão e tente novamente.", changesInDoubt: "Não sabemos se as alterações foram salvas. Verificando…",
       checkFailed: "Não conseguimos verificar se foi salvo. Verifique sua conexão e tente de novo.", checkAgain: "Verificar de novo",
       conflict: "Este pedido mudou enquanto você o editava. Suas alterações continuam aqui; recarregue para ver a versão atual.", reload: "Recarregar pedido",

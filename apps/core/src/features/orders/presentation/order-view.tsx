@@ -40,6 +40,8 @@ import {
 export type ViewNotice =
   | Readonly<{ kind: "alert"; text: string; link?: Readonly<{ to: string; label: string }>; focus?: string }>
   | Readonly<{ kind: "doubt"; checking: boolean }>
+  /** A sale of a chat was not saved: an order was written in the chat meanwhile. **Guardar otro pedido** saves it apart. */
+  | Readonly<{ kind: "chat_order_created"; number: number; to: string }>
   /** The result of the last save of a saved order, announced politely until the next edit. */
   | Readonly<{ kind: "success"; text: string }>
   /** A part changed elsewhere while the seller edited: the edits stay until **Recargar pedido**. */
@@ -119,6 +121,8 @@ export type OrderViewProps = Readonly<{
   newPaymentId: () => string;
   onSave: () => void;
   onCheckAgain: () => void;
+  /** Set for a sale of a chat: it is shown as a chat customer's, and it can be discarded while empty to go back to the chat. */
+  fromChat?: Readonly<{ onSaveAnother: () => void }>;
   /** The person using the screen, named in the mark of a discount not saved yet. */
   userName?: string;
   /** What the person may give; absent or unlimited shows the screen without a cap. */
@@ -250,7 +254,7 @@ export function OrderView(props: OrderViewProps) {
   }, [attempts]);
   // A refusal that names an element (an unavailable line, the delivery rate) or an alert takes focus when it appears.
   useEffect(() => {
-    if (notice === null || !["alert", "conflict", "locked"].includes(notice.kind)) return;
+    if (notice === null || !["alert", "conflict", "locked", "chat_order_created"].includes(notice.kind)) return;
     if (notice.kind === "alert" && notice.focus && focusTarget(notice.focus)) return;
     noticeRef.current?.focus();
   }, [notice]);
@@ -326,7 +330,7 @@ export function OrderView(props: OrderViewProps) {
             <p className="mt-1 text-sm text-muted-foreground">{t("orderView.header.newHint")}</p>
           </PageHeader.Heading>
           <PageHeader.Actions className="max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:gap-2">
-            <Button type="button" variant="outline" disabled={empty || busy} onClick={() => setDiscarding(true)}>{t("orderView.header.discard")}</Button>
+            <Button type="button" variant="outline" disabled={(empty && !props.fromChat) || busy} onClick={() => setDiscarding(true)}>{t("orderView.header.discard")}</Button>
             {headerSave && <Button type="button" disabled={!canSave} aria-busy={saving || undefined} onClick={requestSave}>{saveLabel}</Button>}
           </PageHeader.Actions>
         </PageHeader>
@@ -340,6 +344,14 @@ export function OrderView(props: OrderViewProps) {
       </div>}
       {notice?.kind === "alert" && <Alert ref={noticeRef} variant="destructive" tabIndex={-1} className="outline-none">
         <AlertDescription>{notice.text}{notice.link && <> <Link to={notice.link.to} className="font-medium underline underline-offset-4">{notice.link.label}</Link></>}</AlertDescription></Alert>}
+      {notice?.kind === "chat_order_created" && <Alert ref={noticeRef} variant="destructive" tabIndex={-1} className="outline-none">
+        <AlertDescription className="flex flex-col items-start gap-2">
+          <p>{t("orderView.failure.chatOrderCreated", { number: notice.number })}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline"><Link to={notice.to}>{t("orderView.failure.viewChatOrder", { number: notice.number })}</Link></Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={props.fromChat?.onSaveAnother}>{t("orderView.failure.saveAnotherOrder")}</Button>
+          </div>
+        </AlertDescription></Alert>}
       {saved && order && notice && !(order.cancelled && notice.kind === "success") && (notice.kind === "success" || notice.kind === "conflict" || notice.kind === "locked")
         && <SavedNotices notice={notice} order={order} alertRef={noticeRef}
           onReload={() => setReloading(true)} />}
@@ -377,7 +389,7 @@ export function OrderView(props: OrderViewProps) {
         <div className={cn("min-w-0", layout.fourth)}>
           {saved && order
             ? <SavedCustomerCard state={state} current={saved.customer ?? null} customersPath={links.customers} paymentMethods={props.paymentMethods} onSaved={(result) => change(applyCustomerSave(state, result))} />
-            : <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? "manual"} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
+            : <OrderCustomerCard key={draft.orderId} customer={draft.customer} source={order?.source ?? (props.fromChat ? "whatsapp" : "manual")} locked={screenLocks(state).customer !== null} required={customerRequired(state)} marks={marksOf("customer")}
               onChange={(customer) => change(setCustomer(state, customer))} onRemove={() => change(clearCustomer(state))} />}
         </div>
       </div>
