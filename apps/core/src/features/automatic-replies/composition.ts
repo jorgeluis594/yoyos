@@ -47,7 +47,7 @@ import { readSellerMessage } from "@core/src/features/automatic-replies/applicat
 import { recordTaking } from "@core/src/features/automatic-replies/application/taking/record-taking";
 import type { OrderTakingId } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import { cancelUnstartedMessages, findOwnMessages, findSavedTakingReply, findTakingOfOrder, findTakingsOfChat, findUnfinishedTakings, hasSentSince,
-  findTakingMessages, insertTaking, markFirstSent, rewriteTakingReply, saveTakingReply, takeDueTakings, updateTaking } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
+  findTakingMessages, insertTaking, markFirstSent, markPaid, rewriteTakingReply, saveTakingReply, takeDueTakings, updateTaking } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
 import type { AttachOrder, ReplyCapabilities, SellerOrderPorts } from "@core/src/features/orders/application/reply-capabilities";
 import type { CompanyId as OrderCompanyId } from "@core/src/features/orders/domain/order";
 
@@ -201,7 +201,7 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
   };
   const takingDependencies: AdvanceOrderTakingDependencies = { ...dependencies, capabilities: taking, findUnfinishedTakings, findSavedTakingReply, updateTaking,
     takingTexts, findOwnMessages, findOutgoingMessagesSince, findLastIncomingMessageId,
-    findSavedAnswerMark, findLastTurn, findTakingMessages, findReplyById, markFirstSent, saveTakingReply, rewriteTakingReply, recordTeamNotice,
+    findSavedAnswerMark, findLastTurn, findTakingMessages, findReplyById, markFirstSent, markPaid, saveTakingReply, rewriteTakingReply, recordTeamNotice,
     composeTakingText: (input, signal) => composeTakingText(input, { writeReply,
       findCatalogTerms: (companyId, text) => findCatalogTerms(companyId, text, signal), formatAmount, texts: takingTexts }, signal) };
   return {

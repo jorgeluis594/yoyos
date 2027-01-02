@@ -19,7 +19,7 @@ const missingName: TakingContent = { ...draft, missing: ["name"] };
 const state = (changes: Partial<TakingState> = {}): TakingState => ({
   takingId: "taking" as OrderTakingId, now, finished: false, stopped: false, returned: false, handedOverAt: minutesAgo(60),
   order: { cancelled: false, paid: "none" }, productsAlive: false, held: false, withoutStock: [], windowOpen: true, captured: false,
-  buyerLastAt: minutesAgo(50), messages: [], missingNotified: false, districtNotCovered: false, computable: true, chosenChanged: false, savedRow: null,
+  buyerLastAt: minutesAgo(50), messages: [], missingNotified: false, districtNotCovered: false, computable: true, chosenChanged: false, savedRow: null, closing: null,
   draft, missingProducts: [], ...changes,
 });
 const message = (purpose: TakingPurpose, sentMinutesAgo: number, content: TakingContent = draft, changes: Partial<TakingMessage> = {}): TakingMessage =>
@@ -111,9 +111,10 @@ describe("a district that is no longer covered", () => {
 });
 
 describe("a fully paid order whose delivery is gone", () => {
-  test("tells the seller before the taking ends", () => {
-    expect(planTaking(state({ order: { cancelled: false, paid: "full" }, captured: true, notSaved: { datum: "agency", districtCode: "040103", choice: "" } }))).toMatchObject({ step: { kind: "end" },
-      notices: [{ kind: "data_missing", data: { missing: ["agency"] } }] });
+  test("tells the seller while the closing waits for the delivery", () => {
+    const closing = { stock: { kind: "ready" as const }, content: null, confirmedByHand: false };
+    expect(planTaking(state({ order: { cancelled: false, paid: "full" }, closing, captured: true, notSaved: { datum: "agency", districtCode: "040103", choice: "" } })))
+      .toMatchObject({ step: { kind: "rest" }, notices: [{ kind: "data_missing", data: { missing: ["agency"] } }] });
   });
 });
 
@@ -197,9 +198,61 @@ describe("planning an order taking", () => {
       .toMatchObject({ kind: "write", purpose: "total" });
   });
 
-  test("a fully paid order ends the taking and a partly paid one rests", () => {
-    expect(stepOf({ order: { cancelled: false, paid: "full" } })).toEqual({ kind: "end" });
+  test("a new total is said while a message is left and notified otherwise", () => {
+    const said = message("total", 50);
+    const other = { ...draft, total: money(50), subtotal: money(42) };
+    expect(stepOf({ messages: [said], draft: other })).toMatchObject({ kind: "write", purpose: "total" });
+    const spent = [message("data", 60), said, message("still_missing", 40)];
+    expect(planTaking(state({ messages: spent, draft: other }))).toEqual({ step: { kind: "rest" },
+      notices: [{ kind: "total_changed", data: {}, dedupeKey: expect.stringContaining("total_changed:taking:") }] });
+  });
+
+  test("a partly paid order rests", () => {
     expect(stepOf({ order: { cancelled: false, paid: "partly" } })).toEqual({ kind: "rest" });
+  });
+});
+
+describe("the closing of a fully paid order", () => {
+  const content: TakingContent = { ...draft, subtotal: null, total: null };
+  const closing = { stock: { kind: "ready" as const }, content, confirmedByHand: false };
+  const paid = { order: { cancelled: false, paid: "full" as const }, closing };
+  const notSent = { kind: "closing_not_sent", dedupeKey: "closing_not_sent:taking" };
+
+  test("is written with what the order says, whatever was sent before", () => {
+    expect(planTaking(state({ ...paid, messages: [message("data", 60), message("total", 50), message("still_missing", 40)] })))
+      .toEqual({ step: { kind: "write", purpose: "closing", content }, notices: [] });
+  });
+
+  test("waits for the stock and for the delivery", () => {
+    expect(planTaking(state({ ...paid, closing: { ...closing, stock: { kind: "deducting" } } }))).toEqual({ step: { kind: "rest" }, notices: [] });
+    expect(planTaking(state({ ...paid, closing: { ...closing, content: null } }))).toEqual({ step: { kind: "rest" }, notices: [] });
+  });
+
+  test("of an order short of stock ends and tells the seller which products", () => {
+    const productIds = ["polo" as ProductId];
+    expect(planTaking(state({ ...paid, closing: { ...closing, stock: { kind: "short", productIds } } })))
+      .toMatchObject({ step: { kind: "end" }, notices: [{ kind: "paid_waiting_stock", data: { productIds } }] });
+  });
+
+  test.each([{ stopped: true }, { returned: true }, { windowOpen: false }])("does not go out and the seller is told: %o", (changes) => {
+    expect(planTaking(state({ ...paid, ...changes }))).toMatchObject({ step: { kind: "end" }, notices: [notSent] });
+  });
+
+  test("of a chat taken back whose seller approved the payment ends without a notice", () => {
+    expect(planTaking(state({ ...paid, returned: true, closing: { ...closing, confirmedByHand: true } }))).toEqual({ step: { kind: "end" }, notices: [] });
+  });
+
+  test("always keeps its message: the fourth is the last", () => {
+    const four = [message("data", 60), message("total", 50), message("still_missing", 40), message("total", 30)];
+    expect(planTaking(state({ ...paid, messages: four }))).toMatchObject({ step: { kind: "end" }, notices: [notSent] });
+  });
+
+  test("is never repeated, and one that may not have arrived is told", () => {
+    const ran = (status: TakingMessage["state"]) => planTaking(state({ ...paid, messages: [message("closing", 5, content, { state: status })] }));
+    expect(ran("sent")).toEqual({ step: { kind: "end" }, notices: [] });
+    expect(ran("in_doubt")).toMatchObject({ step: { kind: "end" }, notices: [{ kind: "message_not_sent", dedupeKey: "not_sent:message" }] });
+    expect(ran("not_sent")).toMatchObject({ step: { kind: "end" }, notices: [notSent] });
+    expect(ran("cancelled")).toMatchObject({ step: { kind: "write", purpose: "closing" } });
   });
 });
 

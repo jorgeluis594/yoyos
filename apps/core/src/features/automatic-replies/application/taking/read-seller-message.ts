@@ -108,9 +108,8 @@ async function takeBack(message: SellerMessage, unclear: TeamNotice | null, deps
     const now = deps.clock();
     const cancelled = await deps.cancelUnstartedMessages(message.chatId, now);
     if (!cancelled.success) return cancelled;
+    // Every notice before any taking: a notice of an order locks it.
     for (const taking of taken) {
-      const returned = await deps.updateTaking(taking.id, { returnedAt: now, dueAt: now });
-      if (!returned.success) return returned;
       const sent = await deps.hasSentSince(taking.id, taking.handedOverAt);
       if (!sent.success) return sent;
       returnedTakings.push({ takingId: taking.id, beforeFirstMessage: !sent.data });
@@ -118,6 +117,10 @@ async function takeBack(message: SellerMessage, unclear: TeamNotice | null, deps
       const noticed = await deps.recordTeamNotice({ kind: "seller_wrote_first", data: {}, dedupeKey: `seller_wrote_first:${taking.id}:${taking.handedOverAt.getTime()}`,
         orderId: taking.orderId, messageId: message.messageId });
       if (!noticed.success) return noticed;
+    }
+    for (const taking of taken) {
+      const returned = await deps.updateTaking(taking.id, { returnedAt: now, dueAt: now });
+      if (!returned.success) return returned;
     }
     const recorded = await deps.recordOutcome(message.messageId, [{ kind: "seller_returned" }]);
     return recorded.success ? ok({ kind: "returned" }) : recorded;
@@ -161,6 +164,11 @@ async function handOver(message: SellerMessage, { data, language }: Pick<Handove
     }
     const known = mergeHandover(taking?.data ?? emptyTakenData, { ...data, language });
     const handed = { handoverMessageId: message.messageId, handedOverAt: message.receivedAt, dueAt: now, data: known };
+    // Before the taking: a notice of an order locks it.
+    if (purchase.leftOut) {
+      const noticed = await deps.recordTeamNotice({ kind: "started_without_product", data: {}, dedupeKey: `started_without_product:${message.messageId}`, ...about });
+      if (!noticed.success) return noticed;
+    }
     let takingId = taking?.id ?? null;
     if (taking) {
       const updated = await deps.updateTaking(taking.id, { ...handed, returnedAt: null, ...(taking.orderId === null && purchase.orderId ? { orderId: purchase.orderId } : {}) });
@@ -169,10 +177,6 @@ async function handOver(message: SellerMessage, { data, language }: Pick<Handove
       const inserted = await deps.insertTaking({ ...handed, chatId: message.chatId, contactId: message.contactId, orderId: purchase.orderId });
       if (!inserted.success) return inserted;
       takingId = inserted.data;
-    }
-    if (purchase.leftOut) {
-      const noticed = await deps.recordTeamNotice({ kind: "started_without_product", data: {}, dedupeKey: `started_without_product:${message.messageId}`, ...about });
-      if (!noticed.success) return noticed;
     }
     const recorded = await deps.recordOutcome(message.messageId, [{ kind: "handed_over" }]);
     return recorded.success ? ok({ result: { kind: "handed_over" }, takingId, continued: taking !== null }) : recorded;

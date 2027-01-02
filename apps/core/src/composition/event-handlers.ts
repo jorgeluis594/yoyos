@@ -130,6 +130,8 @@ export const takingCapabilities = (): TakingCapabilities => ({
   readTakenOrder: (orderId, access) => takenOrders.readTakenOrder(orderId, access),
   saveTakenDetails: (input, access) => takenOrders.saveTakenDetails(input, access),
   completeTakenOrder: (access) => takenOrders.completeTakenOrder(access),
+  moveDispatchDay: (access, from, to) => takenOrders.moveDispatchDay(access, from, to),
+  readOptionDispatch: (companyId, optionId) => deliverySettings.readOptionDispatch(companyId, optionId),
   offeredDelivery: async (companyId) => {
     const options = await deliverySettings.getCheckoutDeliveryOptions(companyId);
     if (!options.success) return options;

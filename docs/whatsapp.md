@@ -29,7 +29,7 @@ Messages of the official connection enter the same contacts, chats and messages:
 | --- | --- |
 | With the link by QR, the WhatsApp session, decryption and reception live only on the phone. Core never receives WhatsApp on the phone's behalf: what it receives without a phone comes from Meta, through the [official connection](#official-connection). Seller notices are display-only pushes drawn by the operating system: they never wake the app, start reception or receive messages. | The seller's credentials and conversations stay in the seller's custody. |
 | The library receives, and sends one thing: a text to an individual chat (Android). No groups, statuses, media, audio, documents or stickers. | The seller needs to answer the buyer; anything else adds risk to the number. |
-| Every send from the phone starts with a tap of the seller. The phone sends nothing alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. [Automatic replies](automatic-replies.md) are the one exception to the seller writing: core writes them and only the [official connection](#official-connection) may send them, which does not send yet, so none leaves. | A late answer can arrive when it no longer applies, and automatic sends from the seller's phone put the number at risk. |
+| Every send from the phone starts with a tap of the seller. The phone sends nothing alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. [Automatic replies](automatic-replies.md) are the one exception to the seller writing: core writes them and only the [official connection](#official-connection) sends them. | A late answer can arrive when it no longer applies, and automatic sends from the seller's phone put the number at risk. |
 | The phone links by QR only. One active WhatsApp account and one native client per installation. | Keeps one session and one durable queue per phone; changing account is `logout()` then a new QR. |
 | Yoyos sends messages through the linked device on the phone, never through an official API or from core. The library is not official and WhatsApp may block the number: accepted, because nothing is sent in bulk or automatically. | The session and conversations stay in the seller's custody. |
 | Yoyos receives with the app open. On Android the connection ends 5 s after the app leaves the screen, on iOS when it is suspended; opening the app reconnects with the saved session, without a QR, and WhatsApp delivers what arrived meanwhile. | Google Play asks to declare and film a foreground service, and the founder chose to publish without one (2026-12-30). The 5 s cover a quick app switch or picking a photo; ending the connection, instead of leaving it to Android, avoids reopening on a dead one while the payment reader keeps the process alive. |
@@ -377,7 +377,7 @@ A business administrator connects the number of its WhatsApp Business app to Yoy
 
 Vocabulary: the **official connection** is this one, between Meta and Yoyos, «WhatsApp» in the interface; the **link by QR** is the one of the phone app. The app says «vincular» and the web «conectar», so the two are not confused. A **cut** is a connection ended outside Yoyos.
 
-Yoyos [receives](#receiving-through-meta) its messages and sends nothing through it. The mobile app shows which number is connected and does not link it by QR. Meta charges for messages sent through its API and may require a payment method on the business's Meta account; connecting sends nothing.
+Yoyos [receives](#receiving-through-meta) its messages and sends through it only what [automatic replies](automatic-replies.md) write. The mobile app shows which number is connected and does not link it by QR. Meta charges for messages sent through its API and may require a payment method on the business's Meta account; connecting sends nothing.
 
 ### States and screen
 
@@ -490,7 +490,7 @@ Tests use a fake Meta server; the real window needs HTTPS and is not tried on `l
 
 ### Configuration
 
-In production they are set on the Coolify applications. The `web` service needs all of them; the worker, which brings the photos and asks for contacts and history, needs `MESSAGING_CONNECTION_TOKEN_KEY` (the same value), `META_API_URL`, `META_API_VERSION` and `META_TIMEOUT_MS`, and not the app secret. `compose.prod.yaml` declares none of them.
+In production they are set on the Coolify applications. The `web` service needs all of them; the worker, which brings the photos and asks for contacts and history, needs `MESSAGING_CONNECTION_TOKEN_KEY` (the same value), `META_API_URL`, `META_API_VERSION` and `META_TIMEOUT_MS`, and not the app secret. `compose.prod.yaml` declares none of them: they are set in Coolify.
 
 | Variable | Use |
 | --- | --- |
@@ -516,7 +516,7 @@ An empty variable counts as missing and only leaves connecting unconfigured. A m
 
 Two more things stand between here and a client:
 
-- **Production lacks the variables.** `compose.prod.yaml` declares none of the [variables](#configuration) for `web` or `worker`; without those of the worker no photo is brought and no history is asked for. The trials with Yoyos's own number need them set and the [four message notice types subscribed](#configuration).
+- **An own number can be tried only after Meta approves the app review.** A number that uses WhatsApp Business can be connected only once the app has advanced access to its two permissions (Meta error `3441107`). The production variables and the message notices are set. Meta's test number accepted `biz_opaque_callback_data` in text messages.
 - **Nobody gets a push when Meta cuts the connection.** From then on orders stop unnoticed until someone opens the web page or the app's WhatsApp screen. It is a real risk, to be closed before the second client.
 
 Meta's test number proves receiving texts and photos. It is not a WhatsApp Business app number, so the rest needs a number of Yoyos's own and people doing it, with the production app, except the retried notice, which uses a test app. No customer is written to.

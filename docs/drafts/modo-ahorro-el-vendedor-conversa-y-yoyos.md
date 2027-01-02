@@ -91,7 +91,7 @@ Decided by the founder on 02/01/2027.
 | «Atiende solo» | Without | «Solo toma el pedido». With the feature again, the business is back on «Atiende solo» |
 
 - Without the feature «Atiende solo» cannot be chosen: the server rejects it.
-- «Solo toma el pedido» acts only with the number connected through Meta (`official_whatsapp`, off for every business). Without a connected number nothing happens: the keyword starts no taking, gives no notice, costs no AI and sends nothing.
+- «Solo toma el pedido» acts only with the number connected through Meta (`official_whatsapp`, off for every business). Without a connected number nothing happens: the keyword starts no taking, gives no notice, costs no AI and sends nothing; a taking already in progress is still taken back when the seller writes.
 - **Default keyword** (decided by the coordinator on 02/01/2027): while no keyword is saved, both «asistente» and «assistente» hand a chat over, whatever the language of the interface, and each screen keeps showing the word of its language. Once a keyword is saved, only that one does.
 
 ### Handover
@@ -264,6 +264,7 @@ A capture is never held. When it arrives it is registered in the order, or the s
 | Without them | «Ya lo estamos preparando.» | «Já estamos preparando.» |
 
 - If the saved day has already come when the payment is confirmed, Yoyos takes the next available one and saves it. A day the seller set is respected; if it has passed, no date is promised.
+- If the order already left (its delivery is no longer pending), the closing says neither a dispatch day nor «Ya lo estamos preparando.» («Já estamos preparando.»); the rest of the text stays, and the order's day is not moved.
 - If the agency or another delivery datum is missing, the closing waits until the order has it.
 - A rejected payment writes nothing: the seller talks. A new capture is registered like the first.
 - More than 24 hours since the buyer's last message: it is not sent.
@@ -482,6 +483,7 @@ To be confirmed by the founder in the final pull request.
 | 6. A capture arrives and only the DNI of who collects at the agency is missing. Is the payment compared at once? | No, it waits like one without delivery | Design reviewer, approved by the coordinator | The order cannot hold the agency delivery without the DNI, so its total lacks it | Comparing it at once |
 | 7. Is what was saved of a purchase whose products expired deleted? | The buyer's data is; the messages Yoyos sent stay | Design reviewer, approved by the coordinator | They follow the rules of any reply and serve to recognize Yoyos's own copies | Deleting the messages too |
 | 8. The buyer already sent the capture, or the seller took the chat back, and then touches an option whose price changed. Is the delivery saved at the current price? | No: it is saved at the price and conditions the buyer saw, without saying any amount; at the current one only when the list they chose from said none | Founder | What the buyer already paid does not change when the business later changes its delivery price | Saving it at the current price (the coordinator's earlier answer). Asking again: spends a message and cannot say the price. Telling the seller and saving nothing: leaves the order without delivery |
+| 9. The order already left when it is fully paid. What does the closing say about the dispatch? | Nothing: no dispatch day and not «Ya lo estamos preparando.»; the rest of the closing stays | Coordinator, for the founder to confirm | Both sentences would be false for an order that is on its way | Saying it is being prepared. A new text about the shipment |
 
 **Decided unless objected,** accepted by the review gate:
 

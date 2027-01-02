@@ -65,8 +65,8 @@ export function requireNoActiveTransaction(): void {
  * Runs `observe` once the active transaction commits, or at once without one. The transaction resolves after an asynchronous observer ends,
  * so nothing is left running; an observer must not fail the committed work.
  */
-export function afterTransactionCommit(observe: () => void): void;
 export function afterTransactionCommit(observe: () => Promise<void>): Promise<void>;
+export function afterTransactionCommit(observe: () => void): void;
 export function afterTransactionCommit(observe: () => void | Promise<void>): void | Promise<void> {
   const scope = transactions.getStore();
   if (scope?.active) scope.afterCommit.push(observe);

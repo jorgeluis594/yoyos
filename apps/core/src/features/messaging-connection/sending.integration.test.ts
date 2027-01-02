@@ -182,6 +182,19 @@ test("a send without answer is in doubt, counted and not repeated, and a later d
   expect(await kira.counted()).toEqual({ sent: 1, stopped: false });
 });
 
+test("a notice published after the send's time gives the message back and posts nothing", async () => {
+  const kira = await store();
+  await kira.count(799);
+  vi.mocked(bus.applicationEventBus().provider.publish).mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return ok(undefined);
+  });
+  const before = posted().length;
+  expect(await kira.send({ timeoutMs: 400 })).toEqual({ kind: "not_sent", reason: "other", retryable: true });
+  expect(posted()).toHaveLength(before);
+  expect(await kira.counted()).toEqual({ sent: 799, stopped: false });
+});
+
 test("message 800 records one notice, and two sends at once each count", async () => {
   const kira = await store();
   await kira.count(799);

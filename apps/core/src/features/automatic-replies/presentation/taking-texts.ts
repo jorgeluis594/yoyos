@@ -1,3 +1,4 @@
+import type { DispatchDate } from "@shared/dispatch-date";
 import type { Money } from "@shared/money";
 import { isChoice } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
 import { maxListRows, optionList } from "@core/src/features/automatic-replies/domain/taking/option-list";
@@ -42,7 +43,27 @@ type Texts = Readonly<{
   other: string;
   button: Readonly<Record<"home" | "agency", string>>;
   section: Readonly<Record<"home" | "agency", string>>;
+  closing: Readonly<{
+    start: string;
+    home: (products: string, address: string, district: string) => string;
+    agency: (products: string, name: string, address: string) => string;
+    store: (products: string, name: string, address: string, instructions: string | null) => string;
+    owedDelivery: (cost: string | null) => string;
+    owedFee: (name: string, amount: string) => string;
+    dispatch: (day: DispatchDate, arrival: DispatchDate | null) => string;
+    preparing: string;
+  }>;
 }>;
+
+const weekdayOf = (day: DispatchDate) => new Date(`${day}T00:00:00.000Z`).getUTCDay();
+const dayText = (day: DispatchDate, weekdays: readonly string[], months: readonly string[]) =>
+  `${weekdays[weekdayOf(day)]} ${Number(day.slice(8, 10))} ${months[Number(day.slice(5, 7)) - 1]}`;
+const dayEs = (day: DispatchDate) => dayText(day, ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
+  ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"]);
+const dayPt = (day: DispatchDate) => dayText(day, ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"],
+  ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]);
+/** «no sáb» and «no dom», «na» for the other days. */
+const onDayPt = (day: DispatchDate) => `${weekdayOf(day) % 6 === 0 ? "no" : "na"} ${dayPt(day)}`;
 
 const onReceivingEs = (when: string) => (amount: string | null, unpriced: boolean) =>
   `+ ${unpriced ? (amount ? `envío y ${amount}` : "envío") : amount} ${when}`;
@@ -83,6 +104,16 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     other: "Otra agencia",
     button: { home: "Elegir entrega", agency: "Elegir agencia" },
     section: { home: "Entrega", agency: "Agencias" },
+    closing: {
+      start: "¡Todo listo! Confirmamos tu pago.",
+      home: (products, address, district) => `Te enviamos ${products} a ${address}, ${district}.`,
+      agency: (products, name, address) => `Te enviamos ${products} a la agencia ${name}, ${address}.`,
+      store: (products, name, address, instructions) => `Recoge ${products} en ${name}, ${address}.${instructions ? ` ${instructions}` : ""}`,
+      owedDelivery: (cost) => (cost ? `Al recibir pagas ${cost} del envío.` : "Al recibir pagas el envío."),
+      owedFee: (name, amount) => `Al recibir pagas ${amount} de ${name}.`,
+      dispatch: (day, arrival) => `Sale el ${dayEs(day)}${arrival ? ` y llega aproximadamente el ${dayEs(arrival)}` : ""}.`,
+      preparing: "Ya lo estamos preparando.",
+    },
   },
   pt: {
     and: "e",
@@ -117,6 +148,16 @@ const texts: Readonly<Record<BuyerLanguage, Texts>> = {
     other: "Outra agência",
     button: { home: "Escolher entrega", agency: "Escolher agência" },
     section: { home: "Entrega", agency: "Agências" },
+    closing: {
+      start: "Tudo pronto! Confirmamos seu pagamento.",
+      home: (products, address, district) => `Enviamos ${products} para ${address}, ${district}.`,
+      agency: (products, name, address) => `Enviamos ${products} para a agência ${name}, ${address}.`,
+      store: (products, name, address, instructions) => `Retire ${products} em ${name}, ${address}.${instructions ? ` ${instructions}` : ""}`,
+      owedDelivery: (cost) => (cost ? `Ao receber, você paga ${cost} da entrega.` : "Ao receber, você paga a entrega."),
+      owedFee: (name, amount) => `Ao receber, você paga ${amount} de ${name}.`,
+      dispatch: (day, arrival) => `Sai ${onDayPt(day)}${arrival ? ` e chega aproximadamente ${onDayPt(arrival)}` : ""}.`,
+      preparing: "Já estamos preparando.",
+    },
   },
 };
 
@@ -149,6 +190,8 @@ const paymentText = (method: TakingPaymentMethod, text: Texts) => method.kind ==
 
 /** What opens a message: the order and what of its products is still to be given. The only part an AI may word. */
 export function takingHead(content: TakingContent, purpose: TakingPurpose): string {
+  // The closing is always the fixed text.
+  if (purpose === "closing") return "";
   const text = texts[content.language];
   const order = purpose !== "still_missing" && content.products.length > 0 ? [text.order(content.products.map(countedLine).join(", "))] : [];
   return [...order, ...pendingSentences(content.question, content.stillMissing, content.language)].join(" ");
@@ -163,9 +206,24 @@ function listNotes(content: TakingContent, text: Texts) {
     notListed: list.offers.length > maxListRows ? [text.notListed] : [] };
 }
 
+/** What is sent, how it is received, what is paid on receiving and the day. It asks nothing. */
+function closingText({ products, destination, delivery, dispatch, left }: TakingContent, text: Texts): string {
+  const { closing } = text;
+  const named = listOf(products.map(countedLine), text.and);
+  const sent = !destination ? [] : [destination.method === "home" ? closing.home(named, destination.address, destination.district)
+    : destination.method === "agency" ? closing.agency(named, destination.name, destination.address)
+    : closing.store(named, destination.name, destination.address, destination.instructions)];
+  const cost = delivery?.cost && delivery.cost.amount > 0 ? amountText(delivery.cost) : null;
+  const owed = [...(delivery?.paidAtDestination ? [closing.owedDelivery(cost)] : []),
+    ...(delivery?.extraFee?.paidAtDestination ? [closing.owedFee(delivery.extraFee.name, amountText(delivery.extraFee.amount))] : [])];
+  const next = dispatch ? [closing.dispatch(dispatch.day, dispatch.arrival)] : left ? [] : [closing.preparing];
+  return [closing.start, ...sent, ...owed, ...next].join(" ");
+}
+
 /** Amounts, data and payment: always written by code, never by an AI. */
 export function takingTail(content: TakingContent, purpose: TakingPurpose): string {
   const text = texts[content.language];
+  if (purpose === "closing") return closingText(content, text);
   const { subtotal, discount, delivery, total, list, destination } = content;
   const data = dataText(content, text);
   const notes = listNotes(content, text);

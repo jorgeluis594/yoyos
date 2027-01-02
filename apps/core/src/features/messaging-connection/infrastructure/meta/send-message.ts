@@ -5,7 +5,7 @@ import type { OutgoingMessage } from "@core/src/features/messaging-connection/do
 /** The shapes of one send to Meta's `/{number}/messages`, and of its answer. */
 
 const answerSchema = z.object({ messages: z.array(z.object({ id: z.string().min(1).max(512) })).min(1) });
-const errorSchema = z.object({ error: z.object({ code: z.number(), error_subcode: z.number().optional(), is_transient: z.boolean().optional() }) });
+const errorSchema = z.object({ error: z.object({ code: z.number(), error_subcode: z.number().optional(), is_transient: z.boolean().optional().catch(undefined) }) });
 
 function contentOf(message: OutgoingMessage): Readonly<Record<string, unknown>> {
   if (message.kind === "text") return { type: "text", text: { body: message.text } };

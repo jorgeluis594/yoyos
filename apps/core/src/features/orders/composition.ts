@@ -1,15 +1,18 @@
+import type { DispatchDate } from "@shared/dispatch-date";
+import { touchTakings } from "@core/src/features/automatic-replies/taking-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import type { ReaderStages } from "@core/src/features/orders/application/reader/stages";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
-import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutEnabled, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
+import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer as storedSaveCheckoutBuyer, saveCheckoutConfirmed as storedSaveCheckoutConfirmed, saveCheckoutEnabled, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
 import { saveTakenDetails, type SaveTakenDetailsDependencies, type SaveTakenDetailsInput } from "@core/src/features/orders/application/save-taken-details";
 import { completeTakenOrder } from "@core/src/features/orders/application/complete-taken-order";
 import { registerTakenCapture, type RegisterTakenCaptureInput } from "@core/src/features/orders/application/register-taken-capture";
-import { readTakenOrder } from "@core/src/features/orders/application/read-taken-order";
+import { readTakenOrder, type ReadTakenOrderError, type TakenOrderStock } from "@core/src/features/orders/application/read-taken-order";
+import { moveDispatchDay } from "@core/src/features/orders/application/move-dispatch-day";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
 import type { WorkplaceAccess } from "@core/src/features/branches/composition";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
@@ -53,7 +56,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions, readShiftSales, findOrderFirstMessageAt } from "@core/src/features/orders/infrastructure/order-repository";
+import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions as storedSaveLineDeductions, saveStockDeductions as storedSaveStockDeductions, readShiftSales, findOrderFirstMessageAt } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -100,7 +103,7 @@ import { readVerdictReportTimeoutMs } from "@core/src/features/orders/infrastruc
 import { deleteExpiredMessageTraces as deleteCompanyExpiredMessageTraces, findTraceQuotes, saveMessageTrace, listCompaniesWithExpiredMessageTraces, readAuditedMessageTraces, type TraceReadAudit } from "@core/src/features/orders/infrastructure/message-trace-repository";
 import { deleteExpiredCatalogOrders, type DeleteExpiredCatalogOrdersDependencies, type DeleteExpiredCatalogOrdersInput } from "@core/src/features/orders/application/delete-expired-catalog-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
-import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, findOrderAddition, saveOrderAddition, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForSaleDocument as findSaleDocumentOrder, lockOrderTaxSubmissionLock as lockTaxSubmissionLock, setTaxSubmissionLock as saveTaxSubmissionLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as storedSaveOrderItemChanges, saveOrderCustomer as storedSaveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery as storedSaveDelivery, savePayment as storedSavePayment, updatePayment as storedUpdatePayment, saveCompletion, saveStockDeduction as storedSaveStockDeduction, saveFulfillment, saveDispatchSchedule as storedSaveDispatchSchedule, saveCancellation as storedSaveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, findOrderAddition, saveOrderAddition, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForSaleDocument as findSaleDocumentOrder, lockOrderTaxSubmissionLock as lockTaxSubmissionLock, setTaxSubmissionLock as saveTaxSubmissionLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { moveContactToCustomer } from "@core/src/features/contacts/composition";
@@ -200,6 +203,38 @@ import type { FindAskedByYoyos } from "@core/src/features/orders/application/ask
 import { findDocumentClosedOrderIds, findOrderClosing, saveOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 import { changeOrderClosing, getOrderClosing, type OrderClosingAccess } from "@core/src/features/orders/application/order-closing";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
+
+/**
+ * Every write that changes what an order taking has to do marks it due inside the same transaction and publishes `buyer_reply_due` after the
+ * commit. An order without a taking writes and publishes nothing; the minute job recovers a lost event.
+ */
+function touching<Args extends unknown[], Written extends Readonly<{ success: boolean }>>(write: (...args: Args) => Promise<Written>,
+  orderIdsOf: (...args: Args) => readonly OrderId[]) {
+  return async (...args: Args): Promise<Written> => {
+    const written = await write(...args);
+    if (!written.success) return written;
+    const touched = await touchTakings(orderIdsOf(...args));
+    if (!touched.success) return touched as unknown as Written;
+    for (const chatId of new Set(touched.data)) {
+      const companyId = getCompanyId() as CompanyId;
+      await afterTransactionCommit(async () => { await publishBuyerReplyDue({ companyId, chatId }); });
+    }
+    return written;
+  };
+}
+const first = (orderId: OrderId) => [orderId];
+const savePayment = touching(storedSavePayment, (payment) => [payment.orderId]);
+const updatePayment = touching(storedUpdatePayment, (payment) => [payment.orderId]);
+const saveDelivery = touching(storedSaveDelivery, first);
+const saveDispatchSchedule = touching(storedSaveDispatchSchedule, first);
+const saveCancellation = touching(storedSaveCancellation, first);
+const saveStockDeduction = touching(storedSaveStockDeduction, first);
+const saveStockDeductions = touching(storedSaveStockDeductions, (orderIds) => orderIds);
+const saveLineDeductions = touching(storedSaveLineDeductions, first);
+const saveCheckoutBuyer = touching(storedSaveCheckoutBuyer, ({ orderId }) => [orderId]);
+const saveCheckoutConfirmed = touching(storedSaveCheckoutConfirmed, ({ orderId }) => [orderId]);
+const saveOrderCustomer = touching(storedSaveOrderCustomer, first);
+const saveOrderItemChanges = touching(storedSaveOrderItemChanges, (order) => [order.id]);
 
 const readOrderStock = orderStockReader(findVariantStock);
 
@@ -638,6 +673,17 @@ const saveTakenDetailsDependencies = (): SaveTakenDetailsDependencies => ({ ...o
   saveBuyer: saveCheckoutBuyer, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock: readOrderStock,
   getStoreSettings: (companyId) => deliverySettings.getForCompany(companyId), resolveSelectedDeliveryRate: (input) => deliverySettings.resolveSelectedDeliveryRate(input) });
 
+/** The stock of a paid order, as its detail says it: a deducted one with no unit pending is ready. */
+async function describeTakenStock(order: OrderAggregate): Promise<Result<TakenOrderStock, ReadTakenOrderError>> {
+  const described = await describeStockDue([order]);
+  if (!described.success) return described;
+  const due = described.data.get(order.id);
+  if (!due) return ok({ kind: "ready" });
+  if (due.kind === "deducting") return ok({ kind: "deducting" });
+  const products = await findProductIdsOfVariants(due.shortItems.map(({ variantId }) => variantId));
+  return products.success ? ok({ kind: "short", productIds: [...new Set(products.data.values())] }) : products;
+}
+
 /**
  * What the order taking of a chat does with its order. Each runs for the company of its access; `registerTakenCapture` joins the transaction of the
  * caller, the rest open their own.
@@ -666,7 +712,9 @@ export const takenOrders = {
   registerTakenCapture: (input: RegisterTakenCaptureInput, access: Readonly<{ companyId: CompanyId }>) =>
     registerTakenCapture(input, access, { findOrderForUpdate, savePayment, clock: () => new Date() }),
   readTakenOrder: (orderId: OrderId, access: Readonly<{ companyId: CompanyId }>) =>
-    withTenantIsolation(access.companyId, () => readTakenOrder(orderId, access, { findOrder: findOrderAggregate })),
+    withTenantIsolation(access.companyId, () => readTakenOrder(orderId, access, { findOrder: findOrderAggregate, describeStock: describeTakenStock })),
+  moveDispatchDay: (access: CheckoutAccess, from: DispatchDate, to: DispatchDate) => withTenantIsolation(access.companyId, () => moveDispatchDay(access, from, to, {
+    transaction: producerTransaction, findOrderForUpdate: findAnyCheckoutOrderForUpdate, saveDispatchSchedule })),
 };
 
 /** The customer events of a confirmation, logged once it committed. They carry `orderNumber`, never `orderId`: the id is the checkout's access credential. */

@@ -94,6 +94,19 @@ test("a team notice reaches administrators and sellers and not the warehouse kee
   expect(await sentAt(company, id)).not.toBeNull();
 });
 
+test("a notice about a chat does not reach the warehouse keeper either", async () => {
+  const company = await newCompany();
+  companies.push(company);
+  await phone(company.id, "admin", "admin", { userId: company.sellerId });
+  await phone(company.id, "warehouse", "warehouse_keeper");
+  const orderId = await orderWithNumber(company, 1042);
+  const id = await record(company, { kind: "closing_not_sent", data: {}, orderId, messageId: null, dedupeKey: `closing_not_sent:${orderId}` });
+
+  const { run, sent } = handler();
+  expect(await run(company.id, id)).toEqual(ok(undefined));
+  expect(sent.map(([name]) => name)).toEqual(["admin"]);
+});
+
 test("a notice without an order is sent with its products, and repeats no push", async () => {
   const company = await newCompany();
   companies.push(company);

@@ -9,6 +9,10 @@ Sources of truth:
 - Mobile feature: `apps/mobile/src/features/notifications/`; locating the notice's message: `apps/mobile/src/features/whatsapp/application/locate-notice-message.ts`.
 - Contracts: `shared/contracts/push-devices.ts`, `shared/contracts/seller-notices.ts`. Schema: `PushDevice` in `apps/core/prisma/schema.prisma`.
 
+## Team notices
+
+An [order taking](automatic-replies.md#order-taking) and the message count tell the team what needs a person: a handover that did not start, missing data, a capture to check, a closing that did not go out, a message that failed and the free messages of the month. They are recorded with the change that causes them, once per cause, and pushed to every phone of administrators and sellers (`chats.attend`; those about sale documents to `sale_documents.issue`), never to warehouse keepers. Each names the order number and the products, never the buyer's text or data, and opens the order, the customer's message or the setting. A notice is pushed at most once per phone; the minute job sends the ones whose push never started.
+
 ## Flow
 
 ```text

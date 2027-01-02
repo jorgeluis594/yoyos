@@ -77,6 +77,8 @@ export type TakingContent = Readonly<{
   list: TakingList | null;
   destination: TakingDestination | null;
   dispatch: Readonly<{ day: DispatchDate; arrival: DispatchDate | null }> | null;
+  /** A closing of an order whose delivery is no longer pending: it does not say it is being prepared. */
+  left?: boolean;
   /** One per amount of a list or of the single total; empty when the message says none. */
   quoted?: readonly QuotedRow[];
 }>;

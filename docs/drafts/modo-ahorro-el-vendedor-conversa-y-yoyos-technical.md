@@ -156,7 +156,7 @@ An OCR error, a time-out or a text without a payment go to step 2. If step 2 als
 ### 5.4 `advanceOrderTaking` (automatic-replies, new; worker)
 
 - **Input:** `{ companyId, chatId }`. **Deps:** those of `advanceChatReplies` for turns, messages and notices, plus `findUnfinishedTakings`, `readTakenOrder(orderId)`, `readPurchase`, `quoteForChat`, `paymentMethods`, `saveTakenDetails`, `completeTakenOrder`, `moveDispatchDay`, `composeTakingText`, `recordTeamNotice`, `updateTaking`.
-- **Output:** `ok`, or a retryable failure. After the retries the existing dead letter gives the chat up: the turns close and `reply_not_sent` is recorded. Of the takings, `message_not_sent` is recorded for the saved message and, once per handover, for each taking in progress that was due (within `replyRedeliveryMs`) and had none saved; never for a returned or stopped one.
+- **Output:** `ok`, or a retryable failure. After the retries the existing dead letter gives the chat up: the turns close and `reply_not_sent` is recorded. Of the takings, `message_not_sent` is recorded for the saved message and, once per handover, for each taking in progress that was due (within `replyRedeliveryMs`) and had none saved; that second one never for a returned or stopped taking. A returned or stopped taking that was due and whose order is fully paid records `closing_not_sent` once, before its `dueAt` is cleared, except when it is returned and the seller confirmed the payment by hand.
 
 For the unfinished takings of the chat, oldest first, and with **one message per run**:
 
@@ -203,7 +203,7 @@ It is called only by step 1 of 5.4, which runs after every message, capture, and
 
 An agency delivery cannot be stored without the document of who collects (`AgencyRecipient`). While only the DNI is missing, the order has no delivery and its report waits, like any capture without delivery.
 
-`moveDispatchDay(orderId, from, to)` writes the day only if it is still `from`, the one the taking saved. A day of the seller is another value, so it is respected.
+`moveDispatchDay(orderId, from, to)` writes the day only if it is still `from`, the one the taking saved. A day of the seller is another value, so it is respected. The closing of an order whose delivery is no longer pending neither calls it nor says a day: the order keeps its own.
 
 `saveTakenDetails` respects it too: if the order already has a dispatch day that the chosen option still offers, it stays and the taking saves no day of its own (`savedDay` null), so `moveDispatchDay` never moves it. Without one, or if the option does not offer it, the first day of the option is saved. A `savedDay` null in the answer does not erase the one the taking already had: on a second save, the taking keeps the day it chose before while the order still has it, so that day can still be moved.
 
@@ -230,6 +230,7 @@ The closing is then a step of `planTaking`:
 | Stock still deducting | Nothing; the deduction touches the taking again |
 | Stock short | Notice `paid_waiting_stock`; end |
 | Delivery data missing | Nothing until it is complete |
+| Delivery no longer pending | Same steps; the closing says no dispatch day and not «Ya lo estamos preparando.», and the order's day is not moved |
 | Returned, and the last confirmation was by hand | End, without notice |
 | Returned otherwise, stopped, 24 hours, limit or connection | Notice `closing_not_sent`; end |
 | None of these | The day is moved if it has come (5.5), and the closing is saved and sent; end when it settles |
@@ -463,7 +464,8 @@ No SQLite migration and no native change. Existing components of `components/ui/
 
 1. Lock order, always: chat, order, taking. A payment takes only order and taking. Nobody takes the chat after the order, so there is no cycle.
 2. No lock is held while the AI, the OCR or Meta is called. Quotations are written before the locks and compared inside (`expectedPrice`).
-3. `message_created` runs one at a time per chat, and so does `buyer_reply_due`. The handover and the first answer of the buyer cannot cross; reading and sending can, and the last look settles it.
+3. A team notice with an order locks that order (foreign key), and so does a second write to a taking row in one transaction (PostgreSQL checks its keys again). So every transaction writes its notices with an order before its first write to a taking, and `markPaid` and `markFirstSent`, which are followed by another write of the row, take `FOR KEY SHARE` on the order before writing.
+4. `message_created` runs one at a time per chat, and so does `buyer_reply_due`. The handover and the first answer of the buyer cannot cross; reading and sending can, and the last look settles it.
 
 | Two at once | Result |
 | --- | --- |
@@ -521,7 +523,7 @@ The checkout will reuse `readImageText` and `paymentCaptureOf` without a change.
 | `provider_message_sent` | info | 5.9 | `["companyId","reference","kind","outcome","reason","providerErrorCode","durationMs"]` |
 | `provider_message_status` | info | 5.10 | `["companyId","reference","status","providerErrorCode","applied"]` |
 | `provider_sending_stopped`, `provider_sending_resumed` | warn, info | 5.9 | `["companyId","sent"]` |
-| `team_notice_sent` | info | 5.12 | `["companyId","noticeId","kind","devices","durationMs"]` |
+| `team_notice_sent` | info | 5.12 | `["companyId","noticeId","kind","devices","failedDevices","durationMs"]` |
 
 `missing` lists kinds such as `district`, never values. Traces follow 5.2. Never logged: message texts, names, phones, addresses, documents, what a capture says, the keyword, the payment data of the store, the access.
 
@@ -648,7 +650,7 @@ The checkout will reuse `readImageText` and `paymentCaptureOf` without a change.
 - `compose.prod.yaml` sets no memory limit for the worker: the 170 MB of the OCR process are checked against the server in the final verification.
 - `tesseract.js` brings a postinstall of `opencollective-postinstall`: it stays blocked in `pnpm-workspace.yaml`.
 - The worker needs R3's variables of the connection. `compose.prod.yaml` lacks them; that change waits for the founder in the receiving design, and no task here includes it. This design adds no variable.
-- Permanent documents to update: `automatic-replies.md`, `payment-reader.md` («No stored hints and no re-evaluation», and the reason for never reading the receipt), `message-to-order.md`, `checkout.md`, `notifications.md`, `whatsapp.md`, `images.md`, `domain.md`.
+- Permanent documents to update: `automatic-replies.md`, `payment-reader.md` («No stored hints and no re-evaluation», and the reason for never reading the receipt), `message-to-order.md`, `checkout.md`, `notifications.md`, `whatsapp.md`, `images.md`. `domain.md` needs no change: it holds only code conventions.
 
 ## 16. Implementation plan
 

@@ -40,13 +40,17 @@ export type SendProviderMessageDependencies = GiveBackDependencies & MessagingDe
 type NotSent = Extract<SendOutcome, { kind: "not_sent" }>;
 const notSent = (reason: NotSent["reason"], retryable = false): NotSent => ({ kind: "not_sent", reason, retryable });
 
+/** The zone is optional to a send: it never takes more of the send's time than this. */
+const timeZoneReadMs = 2_000;
+
 /**
  * The zone of the account; asked once when the connection could not, and never a reason to hold a message. An answer without a zone Yoyos
  * knows keeps the country's one, so it is not asked again and the month of a message does not change later.
  */
 async function timeZoneOf(connection: OpenConnection, accessToken: string, signal: AbortSignal, deps: SendProviderMessageDependencies): Promise<string> {
   if (connection.timeZone !== null) return connection.timeZone;
-  const read = await deps.readAccountTimeZone({ externalAccountId: connection.externalAccountId, accessToken, signal });
+  const read = await deps.readAccountTimeZone({ externalAccountId: connection.externalAccountId, accessToken,
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeZoneReadMs)]) });
   if (!read.success) return salesTimeZone;
   const zone = read.data ?? salesTimeZone;
   const saved = await deps.saveTimeZone(connection.externalNumberId, zone);
@@ -106,6 +110,12 @@ Promise<Readonly<{ outcome: SendOutcome; providerErrorCode?: string }>> {
   const reserved = await reserve(input, counted, deps);
   if (!reserved.success) return unavailable;
   if (!reserved.data) return { outcome: notSent("monthly_limit") };
+  // The publication of a notice may have outlasted the send's time: nothing was posted, so the message is given back.
+  if (signal.aborted) {
+    const given = await deps.transaction(input.companyId, () => giveBackMessage({ companyId: input.companyId, counted, unpaid: false }, deps));
+    if (!given.success) deps.log("error", "provider_message_not_given_back", { companyId: input.companyId, reference: input.reference, errorCode: given.error.code });
+    return unavailable;
+  }
 
   const posted = await deps.postMessage({ externalNumberId, accessToken, recipient: recipient.data, message: input.message, reference: input.reference, signal });
   if (posted.kind === "unknown") return { outcome: { kind: "in_doubt" }, providerErrorCode: posted.providerErrorCode };

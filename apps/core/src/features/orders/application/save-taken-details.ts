@@ -77,7 +77,7 @@ export async function saveTakenDetails(input: SaveTakenDetailsInput, access: Che
       if (!written.success) return written;
       saved = { ...saved, buyer: snapshot };
     }
-    const raised = compare(saved.total)(order.total);
+    const raised = compare(order.total)(saved.total);
     return ok({ order: saved, total: saved.total, savedDay,
       totalRaisedAfterPayment: raised.success && raised.data > 0 && order.payments.some((payment) => payment.status === "confirmed") });
   });

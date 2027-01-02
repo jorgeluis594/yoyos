@@ -1,5 +1,6 @@
 import { imageUploadLimits } from "@shared/contracts/images";
 import { err, ok } from "@shared/functional";
+import { log } from "@core/src/shared/infrastructure/logger";
 import type { Result } from "@shared/result";
 import type { MessagingDelivery, MessagingMedia, MessagingProvider, MessagingProviderError, MessagingSync } from "@core/src/features/messaging-connection/application/messaging-provider";
 import { bodyOf, postedMessageOf } from "@core/src/features/messaging-connection/infrastructure/meta/send-message";
@@ -134,7 +135,14 @@ export function createMetaAccessOperations(config: ApiConfig): MessagingSync & M
       const deadline = AbortSignal.timeout(config.timeoutMs);
       const answer = await call({ method: "GET", path: encodeURIComponent(externalAccountId), query: { fields: "timezone_id" }, accessToken,
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline });
-      return answer.success ? timeZoneOf(answer.data) : err(withoutStatus(answer.error));
+      if (!answer.success) return err(withoutStatus(answer.error));
+      const zone = timeZoneOf(answer.data);
+      // The country's zone is kept in its place, so the unknown one is only visible here. A failed answer has no body to read.
+      if (zone.success && zone.data === null) {
+        const id = (answer.data as Readonly<{ timezone_id?: unknown }>).timezone_id;
+        if (id !== undefined) log.warn({ event: "messaging_time_zone_unknown", externalAccountId, timeZoneId: String(id) }, "messaging_time_zone_unknown");
+      }
+      return zone;
     },
     requestContacts: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "smb_app_state_sync"),
     requestHistory: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "history"),

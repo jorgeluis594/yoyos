@@ -62,6 +62,7 @@ export const takingContentSchema: z.ZodType<TakingContent> = z.strictObject({
     districtCode: districtCode.optional() }).nullable(),
   destination: destination.nullable(),
   dispatch: z.strictObject({ day, arrival: day.nullable() }).nullable(),
+  left: z.boolean().optional(),
   quoted: z.array(quotedRow).optional(),
 });
 

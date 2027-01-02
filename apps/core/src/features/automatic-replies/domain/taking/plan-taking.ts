@@ -7,6 +7,7 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 
 /** Messages before the closing: the fourth is always kept for it. */
 export const maxMessagesBeforeClosing = 3;
+const maxMessages = maxMessagesBeforeClosing + 1;
 const maxDataRequests = 2;
 export const quietWaitMs = 2 * 60_000;
 export const lastRequestWaitMs = 30 * 60_000;
@@ -15,6 +16,16 @@ export const lastRequestWaitMs = 30 * 60_000;
 export type TakingMessage = Readonly<{
   id: string; purpose: TakingPurpose; state: ReplyStatus["kind"]; sendStartedAt: Date | null; settledAt: Date | null;
   content: TakingContent; options: readonly ListOption[] | null;
+}>;
+
+/** What a fully paid order needs to be closed. */
+export type ClosingState = Readonly<{
+  /** `deducting`: the stock is still to be taken out, which touches the taking again. */
+  stock: Readonly<{ kind: "ready" | "deducting" }> | Readonly<{ kind: "short"; productIds: readonly ProductId[] }>;
+  /** What the closing says; null while the order lacks its delivery. */
+  content: TakingContent | null;
+  /** The last confirmation of a payment was made by a person. */
+  confirmedByHand: boolean;
 }>;
 
 export type TakingState = Readonly<{
@@ -52,6 +63,8 @@ export type TakingState = Readonly<{
   /** Everything a message could say now; each purpose says its part of it. */
   draft: TakingContent;
   missingProducts: readonly Readonly<{ productId: ProductId; options: readonly string[] }>[];
+  /** Null while the order is not fully paid. */
+  closing: ClosingState | null;
 }>;
 
 export type TakingStep =
@@ -85,6 +98,8 @@ export function contentFor(draft: TakingContent, purpose: TakingPurpose, capture
 }
 
 const linesOf = (content: TakingContent) => JSON.stringify(content.products.map(({ variantId, quantity }) => [variantId, quantity]).sort());
+/** A short stable name of the lines (FNV-1a), so two changes that total the same are told apart. */
+const lineKey = (content: TakingContent) => [...linesOf(content)].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5).toString(16);
 const differs = (one: Money | null, other: Money | null) => one !== null && other !== null && one.amount !== other.amount;
 
 /** Whether the order is no longer what the last total said. */
@@ -109,6 +124,37 @@ function missingNotice({ takingId, draft }: TakingState, products: TakingState["
   return { kind: "data_missing", data: { missing, products }, dedupeKey: `data_missing:${takingId}` };
 }
 
+export const closingNotSentKey = (takingId: OrderTakingId) => `closing_not_sent:${takingId}`;
+export const messageNotSentKey = (replyId: string) => `not_sent:${replyId}`;
+
+/**
+ * What the seller is told of a closing whose send ended: one that certainly did not arrive, that the buyer does not know; one that may have
+ * arrived, that it is not certain. Nothing of a sent one.
+ */
+export function closingNotices(takingId: OrderTakingId, replyId: string, state: ReplyStatus["kind"]): readonly PlannedNotice[] {
+  if (state === "not_sent") return [{ kind: "closing_not_sent", data: {}, dedupeKey: closingNotSentKey(takingId) }];
+  if (state === "in_doubt") return [{ kind: "message_not_sent", data: {}, dedupeKey: messageNotSentKey(replyId) }];
+  return [];
+}
+
+/** The closing of a fully paid order: said once, or the seller is told why the buyer does not know. */
+function closingStep(state: TakingState, { stock, content, confirmedByHand }: ClosingState, notices: PlannedNotice[]): TakingStep {
+  const { takingId } = state;
+  if (stock.kind === "deducting") return { kind: "rest" };
+  if (stock.kind === "short") {
+    notices.push({ kind: "paid_waiting_stock", data: { productIds: stock.productIds }, dedupeKey: `paid_waiting_stock:${takingId}` });
+    return { kind: "end" };
+  }
+  if (!content) return { kind: "rest" };
+  // A seller who took the chat back and approved the payment already knows.
+  if (state.returned && confirmedByHand) return { kind: "end" };
+  if (state.returned || state.stopped || !state.windowOpen || state.messages.filter(counts).length >= maxMessages) {
+    notices.push(...closingNotices(takingId, "", "not_sent"));
+    return { kind: "end" };
+  }
+  return { kind: "write", purpose: "closing", content };
+}
+
 /** The step of a taking on its current data; running it again with the same state returns the same step. */
 export function planTaking(state: TakingState): PlannedTaking {
   const notices: PlannedNotice[] = [];
@@ -121,22 +167,31 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
   const { takingId } = state;
   if (state.finished) return rest;
   if (state.order?.cancelled) return { kind: "end" };
+  // A closing is never repeated: one that ran only ends the taking.
+  const closed = state.messages.findLast((message) => message.purpose === "closing" && message.state !== "cancelled" && message.state !== "saved");
+  if (closed) {
+    notices.push(...closingNotices(takingId, closed.id, closed.state));
+    return { kind: "end" };
+  }
+  const paid = state.order?.paid === "full";
+  // A stopped taking writes and tells nothing until its order is paid.
+  if (state.stopped && !paid) return rest;
   // With nothing left in the district, its own notice says it all.
   const notSaved = state.districtNotCovered ? null : state.notSaved ?? null;
   // A choice that is gone or unclear is told at once; with none made the buyer is asked first, unless nobody will ask.
   const told = notSaved && notSaved.choice !== null ? notSaved.datum : null;
   const nobodyAsks = state.returned || (state.order !== null && state.order.paid !== "none");
-  if (notSaved && (told || (nobodyAsks && !state.missingNotified))) {
+  if (notSaved && !state.stopped && (told || (nobodyAsks && !state.missingNotified))) {
     const dedupeKey = `not_saved:${takingId}:${state.handedOverAt.getTime()}:${notSaved.datum}:${notSaved.districtCode}:${notSaved.choice ?? "not_chosen"}`;
-    const data = told ? { missing: [told], products: [] } : { missing: state.draft.missing, products: state.missingProducts.filter(hasOptions) };
+    // Nobody will ask for the rest either, so the notice carries all of it.
+    const missing = told && !state.draft.missing.includes(told) ? [told, ...state.draft.missing] : state.draft.missing;
+    const data = told && !nobodyAsks ? { missing: [told], products: [] } : { missing, products: state.missingProducts.filter(hasOptions) };
     notices.push({ kind: "data_missing", data, dedupeKey });
   }
   const uncovered = () => notices.push({ kind: "district_not_covered", data: {}, dedupeKey: `district_not_covered:${takingId}:${state.handedOverAt.getTime()}` });
-  const deliveryKept = state.captured || state.returned;
+  const deliveryKept = (state.captured || state.returned) && !state.stopped;
   if (deliveryKept && state.districtNotCovered) uncovered();
-  // The closing of a paid order is not written here yet: it only ends the taking.
-  if (state.order?.paid === "full") return { kind: "end" };
-  if (state.stopped) return rest;
+  if (paid) return state.closing ? closingStep(state, state.closing, notices) : rest;
   if (state.returned || state.order?.paid === "partly") return rest;
   if (!state.order && !state.productsAlive) return rest;
   if (state.held) return rest;
@@ -202,7 +257,7 @@ function stepOf(state: TakingState, notices: PlannedNotice[]): TakingStep {
 
   if (said && !state.captured && totalChanged(state, said)) {
     if (left && state.computable) return write("total");
-    notices.push({ kind: "total_changed", data: {}, dedupeKey: `total_changed:${takingId}:${linesOf(state.draft).length}:${state.draft.total?.amount ?? state.draft.subtotal?.amount ?? 0}` });
+    notices.push({ kind: "total_changed", data: {}, dedupeKey: `total_changed:${takingId}:${lineKey(state.draft)}:${state.draft.total?.amount ?? state.draft.subtotal?.amount ?? 0}` });
   }
   return rest;
 }

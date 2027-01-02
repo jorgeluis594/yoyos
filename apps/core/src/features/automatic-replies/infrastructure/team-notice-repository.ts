@@ -11,7 +11,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
-type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+type Failure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string; retryable?: boolean }>;
 
 const productId = z.uuid().transform((value) => value as ProductId);
 const saleDocument = z.strictObject({ saleDocumentId: z.uuid().transform((value) => value as SaleDocumentId) });
@@ -95,7 +95,10 @@ export const findTeamNotice = (noticeId: TeamNoticeId) => guarded<StoredTeamNoti
 /** Marks the notice as sent in one statement, so only one of two jobs gets it. Null when it was already taken or does not exist. */
 export const claimTeamNotice = (noticeId: TeamNoticeId, now: Date) => guarded<StoredTeamNotice | null>("unable_to_claim_team_notice", async (companyId) => {
   const [row] = await prisma.teamNotice.updateManyAndReturn({ where: { id: noticeId, companyId, sentAt: null }, data: { sentAt: now }, select: noticeColumns });
-  return row ? storedNotice(companyId, row) : ok(null);
+  if (!row) return ok(null);
+  const stored = storedNotice(companyId, row);
+  // The claim stays: a retry would only read it as already sent and hide the cause.
+  return stored.success ? stored : err({ ...stored.error, retryable: false });
 });
 
 export const releaseTeamNotice = (noticeId: TeamNoticeId) => guarded<null>("unable_to_release_team_notice", async (companyId) => {
