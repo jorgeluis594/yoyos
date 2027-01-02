@@ -2,8 +2,8 @@ import type { EvalCaseInput, OrderLine } from "@core/evals/cases/schema";
 import { after, kept, line, M_NEGRO } from "@core/evals/cases/builders";
 
 /**
- * What a buyer says about having their order (docs/drafts/boleta-automatica-configurable-al-entreg-technical.md, «Delivery from the
- * buyer's words»): every chat has a paid order that still waits, `sent` to the buyer, to be picked up (`pickup`) or only `closed`; some have an earlier one that waits too. Every chat is invented. The two
+ * What a buyer says about having their order (docs/message-to-order.md, «Reception: the buyer has
+ * the order»): every chat has a paid order that still waits, `sent` to the buyer, to be picked up (`pickup`) or only `closed`; some have an earlier one that waits too. Every chat is invented. The two
  * errors are read together: a delivery marked that did not happen, and one the buyer confirmed that nobody sees.
  */
 

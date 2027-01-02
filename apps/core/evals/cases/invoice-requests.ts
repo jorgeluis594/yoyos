@@ -2,7 +2,7 @@ import type { EvalCaseInput } from "@core/evals/cases/schema";
 import { after, kept, line, M_NEGRO } from "@core/evals/cases/builders";
 
 /**
- * What a buyer asks of the document of their purchase (docs/drafts/boleta-automatica-configurable-al-entreg-technical.md, «Request for a
+ * What a buyer asks of the document of their purchase (docs/message-to-order.md, «Request for a
  * factura»), read only while the business issues by itself. Every chat is invented. Any doubt counts as asked: a personal document issued in
  * place of a business one cannot be undone.
  */
