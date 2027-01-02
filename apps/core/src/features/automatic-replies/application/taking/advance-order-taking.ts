@@ -339,7 +339,7 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
   if (step.kind !== "write" || step.purpose !== saved.purpose) return end({ kind: "cancelled", reason: "superseded" }, null);
   let { content, text } = saved;
   // Every quote has new rate ids: the same amounts keep the saved message, with the rates that were behind them.
-  const said = ({ quoted: _quoted, ...shown }: TakingContent) => shown;
+  const said = (content: TakingContent) => ({ ...content, quoted: undefined });
   if (!isDeepStrictEqual(said(step.content), said(content))) {
     content = step.content;
     text = deps.takingTexts.text(content, saved.purpose);
