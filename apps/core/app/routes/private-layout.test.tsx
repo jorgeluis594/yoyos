@@ -38,6 +38,7 @@ async function mount(path: string, lng = "es", role: Role = "admin", features: s
       // A page that names itself in the breadcrumb, as the order detail does.
       { path: "es-PE/orders/:orderId", Component: () => <p>Pedido</p>, loader: () => ({ order: { number: 1126 } }),
         handle: { crumb: (data: { order: { number: number } }) => `Pedido #${data.order.number}` } },
+      { path: "es-PE/discounts/promotions/new", Component: () => <p>Promoción</p>, loader: () => ({}), handle: { crumb: () => "Nueva promoción" } },
       { path: "es-PE/*", Component: () => <p>Contenido</p> },
     ],
   }]);
@@ -181,4 +182,11 @@ test("the menu shows WhatsApp only to an administrator of a business with the fe
   expect(names.slice(names.indexOf("Publicaciones en redes"), names.indexOf("Publicaciones en redes") + 3)).toEqual(["Publicaciones en redes", "WhatsApp", "Modalidades de entrega"]);
   expect(whatsApp()!.getAttribute("aria-current")).toBe("page");
   expect(breadcrumb()).toBe("Tienda LucíaWhatsApp");
+});
+
+test("names the discount form in the breadcrumb, with Descuentos as a link back to the list", async () => {
+  await mount("/es-PE/discounts/promotions/new");
+  await vi.waitFor(() => expect(breadcrumb()).toBe("Tienda LucíaDescuentosNueva promoción"));
+  const nav = container.querySelector('nav[aria-label="Ruta de navegación"]')!;
+  expect(nav.querySelector("a")?.getAttribute("href")).toBe("/es-PE/discounts");
 });

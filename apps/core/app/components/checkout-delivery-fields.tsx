@@ -37,6 +37,8 @@ type ExtraFee = BuyerQuotationResponse["rates"][number]["extraFee"];
 export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money | null; orderTotal: Money; deliveryPayment: DeliveryPayment | null; extraFee: ExtraFee;
   /** What core charges for the delivery when it says so: 0 with a price above 0 is a free delivery. */
   deliveryCharge?: Money;
+  /** What the order saves with this delivery, as core says it. */
+  savings?: Money;
   /** The delivery dispatches on fixed days and none is chosen: it cannot be confirmed yet. */
   dayMissing?: boolean }>;
 
@@ -147,7 +149,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const savedExtraFee = saved && saved.method !== "store" ? saved.pricing.extraFee : null;
   const prepared = useMemo<CheckoutDeliveryDraft | null>(() => {
     if (draft.mode === "keep") return saved ? { delivery: { kind: "keep" }, price: checkout.deliveryCost, orderTotal: checkout.total, deliveryPayment: savedPayment, extraFee: savedExtraFee,
-      ...checkout.deliveryCharge ? { deliveryCharge: checkout.deliveryCharge } : {} } : null;
+      ...checkout.deliveryCharge ? { deliveryCharge: checkout.deliveryCharge } : {}, savings: checkout.savings?.withDelivery } : null;
     const identity = draft.mode === "agency" || draft.document?.trim()
       ? { kind: "document", documentType: draft.documentType, document: draft.document }
       : { kind: "absent" };
@@ -155,7 +157,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     // Store pickup charges only the products, after the order discount.
     const products = checkout.discountAmount ? subtract(checkout.discountAmount)(checkout.itemsTotal) : null;
     const pickupTotal = products ? products.success ? products.data : null : checkout.itemsTotal;
-    const priced = draft.mode === "store" ? options.store.enabled && pickupTotal ? { price: { amount: 0, currency: checkout.total.currency }, orderTotal: pickupTotal, deliveryPayment: null, extraFee: null, deliveryCharge: undefined } : null
+    const priced = draft.mode === "store" ? options.store.enabled && pickupTotal ? { price: { amount: 0, currency: checkout.total.currency }, orderTotal: pickupTotal, deliveryPayment: null, extraFee: null, deliveryCharge: undefined, savings: checkout.savings?.beforeDelivery } : null
       : draft.mode === "agency" ? choice : rate;
     const price: Money | null | undefined = priced?.price;
     const selection = draft.mode === "store" ? { method: "store", recipient: recipientData } : draft.mode === "home"
@@ -163,9 +165,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
       : { method: "agency", rateId: choice?.rateId, recipient: recipientData, districtCode, agencyId: choice?.agency.id };
     const parsed = checkoutDeliveryChangeSchema.safeParse({ kind: "replace", selection, expectedPrice: price, ...day ? { dispatchDay: day } : {} });
     return priced && parsed.success ? { delivery: parsed.data, price: priced.price, orderTotal: priced.orderTotal, deliveryPayment: priced.deliveryPayment, extraFee: priced.extraFee,
-      ...priced.deliveryCharge ? { deliveryCharge: priced.deliveryCharge } : {}, ...offered && !day ? { dayMissing: true } : {} } : null;
+      ...priced.deliveryCharge ? { deliveryCharge: priced.deliveryCharge } : {}, savings: priced.savings, ...offered && !day ? { dayMissing: true } : {} } : null;
   }, [draft.mode, recipient.name, recipient.phone, draft.documentType, draft.document, districtCode, draft.address, draft.instructions,
-    rate, choice, offered, day, saved, savedPayment, savedExtraFee, checkout.deliveryCost, checkout.deliveryCharge, checkout.total, checkout.itemsTotal, checkout.discountAmount, options.store.enabled]);
+    rate, choice, offered, day, saved, savedPayment, savedExtraFee, checkout.deliveryCost, checkout.deliveryCharge, checkout.savings, checkout.total, checkout.itemsTotal, checkout.discountAmount, options.store.enabled]);
   useEffect(() => onChange(prepared), [prepared, onChange]);
   // A fee paid at destination is never «Gratis»: the cost is shown and named.
   const amount = (price: Money | null, deliveryPayment: DeliveryPayment | null = null) => price !== null && deliveryPayment === "at_destination"

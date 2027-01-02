@@ -341,6 +341,12 @@
   text-align: right;
 }
 
+/* What the buyer saves, under the total and smaller than it. */
+[data-store-theme] [data-store-part="savings"] {
+  color: var(--free);
+  font-size: var(--store-text-option);
+}
+
 /* Payment */
 [data-store-theme] [data-store-part="payment-method"] {
   border: var(--store-payment-border);

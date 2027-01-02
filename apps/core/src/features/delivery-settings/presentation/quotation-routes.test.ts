@@ -153,6 +153,21 @@ test("the buyer's rate of a covered zone charges no delivery over the products a
   ]);
 });
 
+test("the buyer's rates carry savings only for a page that reads them", async () => {
+  const view = authorize();
+  const base = await view.getMockImplementation()!({ companyId, orderId });
+  if (!base.success) throw new Error("No view");
+  view.mockResolvedValue(ok({ ...base.data, savings: { beforeDelivery: { amount: 3, currency: "PEN" }, withDelivery: { amount: 3, currency: "PEN" } } }));
+  vi.spyOn(orders, "activeFreeDeliveries").mockResolvedValue(ok([offer]));
+  vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(quoted("080101", [{ ...homeRate, zoneId: rateId(41) }, { ...homeRate, rate: { ...homeRate.rate, id: rateId(14) }, zoneId: rateId(42) }]));
+  const plain = await request({}, "080101");
+  expect(plain.body.rates.map(Object.keys)).toEqual([expect.not.arrayContaining(["savings"]), expect.not.arrayContaining(["savings"])]);
+  const informed = await request({}, "080101", true, { "x-order-discounts": "1" });
+  expect(informed.body.rates).toMatchObject([{ savings: { amount: 8 } }, { savings: { amount: 3 } }]);
+  expect(informed.body.rates[0]).not.toHaveProperty("zoneId");
+  expect(informed.body).not.toHaveProperty("freeDeliveries");
+});
+
 test("only a seller that reads discounts receives the zones and the active free deliveries", async () => {
   vi.spyOn(apiAuth, "loadApiAccess").mockImplementation(async (_request, response, next) => {
     response.locals.auth = { status: "ready", company: { id: companyId } } as unknown as typeof response.locals.auth;
