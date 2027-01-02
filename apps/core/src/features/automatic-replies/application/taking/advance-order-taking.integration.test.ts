@@ -8,7 +8,9 @@ import { emptyTakenData, type TakenData } from "@core/src/features/automatic-rep
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { takeDueTakings } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
 import { deleteCouriers, insertAgency, insertCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { findLastIncomingMessageId } from "@core/src/features/chats/composition";
 import { orders, takenOrders } from "@core/src/features/orders/composition";
+import { log } from "@core/src/shared/infrastructure/logger";
 import { saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { createTestCompany, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { simulatedReplySender, type ScriptedAnswer } from "@core/tests/support/simulated-reply-sender";
@@ -41,12 +43,12 @@ afterAll(async () => {
   await deleteCouriers(couriers.map(({ courierId }) => courierId));
 });
 
-type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies"; script?: readonly ScriptedAnswer[] }>;
+type Store = Readonly<{ delivery?: "one_home" | "two_homes" | "agencies"; script?: readonly ScriptedAnswer[]; onWrite?: () => void }>;
 
 const given: TakenData = { ...emptyTakenData, buyerName: "Ana Torres" as never, address: "Av. Cayma 412", place: { district: "Cayma", province: null } };
 
 /** A store that delivers to Cayma for S/ 8.00, a polo of S/ 35.00 and a chat handed over to take its order. */
-async function fixture({ delivery = "one_home", script = [] }: Store = {}) {
+async function fixture({ delivery = "one_home", script = [], onWrite }: Store = {}) {
   const companyId = randomUUID() as CompanyId;
   const userId = randomUUID() as UserId;
   const contactId = randomUUID();
@@ -80,7 +82,10 @@ async function fixture({ delivery = "one_home", script = [] }: Store = {}) {
     return seeded;
   });
   const { sender, sent } = simulatedReplySender(script);
-  const replies = chatRepliesWith({ sender, writeReply: async () => err({ code: "WRITER_UNAVAILABLE", message: "No AI in tests" }), clock: () => new Date(now) });
+  const replies = chatRepliesWith({ sender, writeReply: async () => {
+    onWrite?.();
+    return err({ code: "WRITER_UNAVAILABLE", message: "No AI in tests" });
+  }, clock: () => new Date(now) });
 
   const message = (direction: "incoming" | "outgoing", at: Date, text = "hola") => run(async () => {
     const id = randomUUID();
@@ -116,6 +121,8 @@ async function fixture({ delivery = "one_home", script = [] }: Store = {}) {
     clock: () => new Date(now),
     says: (direction: "incoming" | "outgoing", text: string) => message(direction, new Date(now), text),
     giveUp: async () => expect((await replies.giveUp({ companyId, chatId }, "RETRIES_EXHAUSTED")).success).toBe(true),
+    fails: async () => expect((await replies.advanceTaking({ companyId, chatId }, { signal: new AbortController().signal, attempt: 1, lastAttempt: true })).success).toBe(false),
+    notices: (kind: string) => run(async () => await prisma.teamNotice.findMany({ where: { kind } })),
     quotations: () => run(() => prisma.quotation.count()),
     change: (data: Partial<TakenData>) => run(async () => {
       const current = await prisma.orderTaking.findFirstOrThrow();
@@ -288,6 +295,54 @@ test("a due taking without an order moves ahead and, given up, waits a product's
 
   await f.giveUp();
   expect((await f.takings())[0]!.dueAt!.getTime()).toBeGreaterThan(f.clock().getTime() + day);
+});
+
+/** Every quote is refused for good, so every retry of the run fails. */
+const refusedQuotes = () => vi.spyOn(deliverySettings, "quoteForChat").mockResolvedValue(err({ code: "INVALID_QUOTED_TOTAL", message: "Refused" }));
+
+test("giving a chat up tells the seller once of a due taking that has no saved message", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order() });
+  const spy = refusedQuotes();
+  await f.fails();
+  await f.giveUp();
+  await f.giveUp();
+  spy.mockRestore();
+
+  expect(await f.notices("message_not_sent")).toHaveLength(1);
+});
+
+test("giving a chat up says nothing of a returned taking", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order(), returnedAt: new Date(f.clock().getTime() - minute) });
+  const spy = refusedQuotes();
+  await f.fails();
+  await f.giveUp();
+  spy.mockRestore();
+
+  expect(await f.notices("message_not_sent")).toEqual([]);
+});
+
+test("a message ended at the last look as not sent is logged as settled", async () => {
+  // The buyer's 24 hours end while the message is being written.
+  const f = await fixture({ onWrite: () => f.after(25 * 60 * minute) });
+  await f.taking({ orderId: await f.order() });
+  const warn = vi.spyOn(log, "warn");
+  await f.advance();
+  const settled = warn.mock.calls.map(([fields]) => fields as unknown as Readonly<{ event: string; state: string; reason?: string }>).filter(({ event }) => event === "buyer_reply_settled");
+  warn.mockRestore();
+
+  expect(settled).toMatchObject([{ state: "not_sent", reason: "window_closed" }]);
+});
+
+test("a message a user uploaded is not the buyer's last one", async () => {
+  const f = await fixture();
+  const last = await f.run(() => prisma.chatMessage.findFirstOrThrow({ where: { chatId: f.chatId, direction: "incoming" } }));
+  await f.run(() => prisma.chatMessage.updateMany({ where: { id: last.id }, data: { uploadedByUserId: null } }));
+  f.after(minute);
+  await f.says("incoming", "uploaded from the web");
+
+  expect(await f.run(() => findLastIncomingMessageId(f.chatId))).toEqual({ success: true, data: last.id });
 });
 
 test("the first message uses the language the handover read", async () => {

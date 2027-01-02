@@ -77,3 +77,59 @@ describe("the language of a taking", () => {
     expect((await facts({ language: "pt", spoken: { language: "es", otherLanguage: false } })).draft.language).toBe("es");
   });
 });
+
+/** The delivery the order already has, by the option "one". */
+const homeByOne = { method: "home", recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } }, pricing: { optionId: "one", deliveryPayment: "prepaid", extraFee: null },
+  destination: { districtCode: "040103", district: "CAYMA", address: "Av. Cayma 412", instructions: null } };
+
+/** What is saved of a taking whose buyer touched the row "two", which now totals S/ 52.00. */
+function touched({ listed = [50] as readonly (number | null)[], payments = [] as readonly unknown[], returned = false, data = {} } = {}) {
+  const option = (optionId: string, orderTotal: number) =>
+    ({ id: `rate-${optionId}`, optionId, name: optionId, price: money(8), deliveryPayment: "prepaid", extraFee: null, orderTotal: money(orderTotal) });
+  const said = listed.map((total) => ({ purpose: "total", state: "sent", sendStartedAt: now, settledAt: now, options: [{ optionId: "two", agencyId: null, total: total === null ? null : money(total) }],
+    content: { question: null, total: null, subtotal: null, missing: ["delivery_option"], stillMissing: [], products: [] } as unknown as TakingContent }) as TakingMessage);
+  const deps = {
+    capabilities: {
+      readTakenOrder: async () => ok({ order: { delivery: homeByOne, deliveryCost: money(8), deliveryCharge: money(8), discounts: null, itemsTotal: money(35), total: money(43), items: [], payments,
+        cancelled: false, buyer: { name: "Ana", phone: "+51987654321" }, buyerContact: null }, payment: { status: "unpaid", paidAmount: money(0) } }),
+      offeredDelivery: async () => ok({ country: "PE", locations: null, coverage: { home: {}, agency: null }, pickupPoint: null }),
+      paymentMethods: async () => ok([]),
+      quoteForChat: async () => ok({ home: [option("one", 43), option("two", 52)], locations: { deliveryDistrict: () => ({ district: "CAYMA" }) } }),
+    },
+    readReplyState: async () => ok({ outcomes: new Map(), order: null, pendings: [], unrecognized: 0, link: null, countryLanguage: "es", variants: new Map(), products: new Map() }),
+    findLastTurn: async () => ok(null),
+    findLastBuyerMessage: async () => ok({ at: now, sentAt: now }),
+    findLastBuyerLanguage: async () => ok(null),
+    findTakingMessages: async () => ok(said),
+    clock: () => now,
+  } as unknown as TakeFactsDependencies;
+  const given = { ...taking, returnedAt: returned ? now : null,
+    data: { ...emptyTakenData, chosen: { optionId: "two", agencyId: null }, ...data } } as unknown as OrderTaking;
+  return takeFacts("company" as CompanyId, given, false, deps, new Map()).then((read) => {
+    if (!read.success) throw new Error(read.error.message);
+    return read.data.save?.delivery ?? null;
+  });
+}
+const reported = { status: "reported", data: { report: { reportedAt: now } } };
+describe("a touched row whose price changed", () => {
+  const atCurrentPrice = { selection: { method: "home" }, expectedPrice: money(8) };
+
+  test("saves nothing while Yoyos can still say the new amount", async () => {
+    expect(await touched()).toBeNull();
+  });
+
+  test("is saved at the current price after a capture, also when the newest list said no amounts", async () => {
+    expect(await touched({ payments: [reported] })).toMatchObject(atCurrentPrice);
+    expect(await touched({ payments: [reported], listed: [50, null] })).toMatchObject(atCurrentPrice);
+  });
+
+  test("is saved at the current price in a returned taking", async () => {
+    expect(await touched({ returned: true })).toMatchObject(atCurrentPrice);
+  });
+});
+
+describe("a way of receiving the store does not offer", () => {
+  test("saves no delivery again", async () => {
+    expect(await touched({ data: { chosen: null, method: "store" } })).toBeNull();
+  });
+});

@@ -66,13 +66,17 @@ const latest = (messages: readonly TakingMessage[]) => messages.reduce<number>((
 /** Whether anything of the order is still to be given. */
 const somethingMissing = ({ draft }: TakingState) => draft.missing.length > 0 || draft.stillMissing.length > 0 || draft.question !== null;
 
-/** What each purpose says: a data request no amounts, and after a capture nothing ever says one. */
+/**
+ * What each purpose says: a data request no amounts, and after a capture nothing ever says one. A home option can only be chosen in its list, which
+ * before a capture says its totals; without the list the option is not named. An agency can also be answered in words.
+ */
 export function contentFor(draft: TakingContent, purpose: TakingPurpose, captured: boolean): TakingContent {
   if (purpose === "total") return draft;
-  const list = captured && draft.missing.some(isChoice) && draft.list
-    ? { ...draft.list, offers: draft.list.offers.map((offer) => ({ ...offer, total: null })) } : null;
+  const listed = draft.missing.some(captured ? isChoice : (datum) => datum === "delivery_option") ? draft.list : null;
+  const list = listed && captured ? { ...listed, offers: listed.offers.map((offer) => ({ ...offer, total: null })) } : listed;
   return { ...draft, subtotal: purpose === "data" && !captured ? draft.subtotal : null, discount: null, delivery: captured ? draft.delivery : null,
-    total: null, paymentMethods: [], list, destination: captured ? draft.destination : null, dispatch: null };
+    total: null, paymentMethods: [], list,
+    missing: list ? draft.missing : draft.missing.filter((datum) => datum !== "delivery_option"), destination: captured ? draft.destination : null, dispatch: null };
 }
 
 const linesOf = (content: TakingContent) => JSON.stringify(content.products.map(({ variantId, quantity }) => [variantId, quantity]).sort());

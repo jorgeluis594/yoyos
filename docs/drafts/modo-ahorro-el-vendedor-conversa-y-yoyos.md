@@ -184,7 +184,7 @@ In Portuguese: «Entrega: S/ 8.00.», «Entrega: grátis.», «Retirada na loja:
 - When the district has no agency, the message says so before listing those of the province or department, as the checkout does.
 - Writing the agency counts as touching it, also one that was not among the 9 if the checkout offers it. If the words fit several, it is a missing datum.
 - Choosing sends no message. The last choice before the capture counts.
-- Touching an option of an old list whose price or agency changed saves nothing at another price: it follows «Order changed after the total».
+- Touching an option of an old list whose price or agency changed saves nothing at another price: it follows «Order changed after the total». Exception: after a capture, also in a chat the seller took back, the delivery chosen is saved at the current price and Yoyos says no amount; the seller compares the capture.
 - Paying without choosing: the payment is registered and the agency is asked once, with the list, if the extra message is left; otherwise the seller is notified. That list carries no total: only the address and what is paid at the agency, if anything. See [a capture before its time](#a-capture-before-its-time).
 
 ### How to pay
@@ -452,6 +452,7 @@ To be confirmed by the founder in the final pull request.
 | 5. The buyer never answers the first message. Does Yoyos write again or tell the seller? | No second message and no notice | Design reviewer, approved by the coordinator | The notice to the seller follows the extra request, and a buyer who leaves midway gets no reminder. Whoever answers in part and stops does reach the notice | A notice for each buyer who left |
 | 6. A capture arrives and only the DNI of who collects at the agency is missing. Is the payment compared at once? | No, it waits like one without delivery | Design reviewer, approved by the coordinator | The order cannot hold the agency delivery without the DNI, so its total lacks it | Comparing it at once |
 | 7. Is what was saved of a purchase whose products expired deleted? | The buyer's data is; the messages Yoyos sent stay | Design reviewer, approved by the coordinator | They follow the rules of any reply and serve to recognize Yoyos's own copies | Deleting the messages too |
+| 8. The buyer already sent the capture, or the seller took the chat back, and then touches an option whose price changed. Is the delivery saved at the current price? | Yes, without saying any amount | Coordinator, on the code reviewer's recommendation | It is what already happens when the buyer pays without choosing: they pick from a list without totals and only the seller compares the capture | Asking again: spends a message and cannot say the price. Telling the seller and saving nothing: leaves the order without delivery |
 
 **Decided unless objected,** accepted by the review gate:
 

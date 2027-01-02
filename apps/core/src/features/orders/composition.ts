@@ -657,6 +657,8 @@ export const takenOrders = {
     const result = await withTenantIsolation(access.companyId, () => completeTakenOrder(access, { transaction: producerTransaction,
       findOrderForUpdate: findAnyCheckoutOrderForUpdate, saveEnabled: saveCheckoutEnabled, saveConfirmed: saveCheckoutConfirmed,
       publishPaymentReported: (payload) => applicationEventBus().publishEvent("payment_reported", payload), clock: () => new Date() }));
+    if (!result.success) log.warn({ event: "order_taking_details_refused", companyId: access.companyId, orderId: access.orderId, errorCode: result.error.code },
+      "order_taking_details_refused");
     if (result.success && (result.data.confirmed || result.data.reportsPublished > 0)) log.info({ event: "order_taking_details_saved",
       companyId: access.companyId, orderId: access.orderId, hasBuyer: false, deliveryMethod: null, ...result.data }, "order_taking_details_saved");
     return result;

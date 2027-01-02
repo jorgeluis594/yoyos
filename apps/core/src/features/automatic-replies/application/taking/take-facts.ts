@@ -172,8 +172,10 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
   const order = taken.data?.order ?? null;
   const { locations, coverage } = offered.data;
   const methods = offeredMethods(offered.data.pickupPoint !== null, coverage);
-  const { data } = taking;
-  const district = data.place && locations ? resolveDistrict(data.place, data.method && methods.includes(data.method) ? data.method : null, coverage, locations) : null;
+  // A way of receiving the store does not offer brings nothing to save.
+  const data: TakenData = taking.data.method && !methods.includes(taking.data.method) ? { ...taking.data, method: null } : taking.data;
+  const returned = taking.returnedAt !== null;
+  const district = data.place && locations ? resolveDistrict(data.place, data.method, coverage, locations) : null;
   const base: DeliveryFacts = { data, order, methods, locations, district, quote: null, pickup: null };
   const pickup = await pickupFor(companyId, base, offered.data, capabilities);
   if (!pickup.success) return pickup;
@@ -194,11 +196,14 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
   const paidSince = (made: NonNullable<typeof order>["payments"][number]) => made.status === "reported" || made.status === "confirmed"
     || (made.status === "rejected" && made.data.report.reportedAt >= taking.startedAt);
 
+  const captured = taking.captureWithoutOrderAt !== null || Boolean(order?.payments.some(paidSince));
+
   const factsWith = ({ quote, notCovered }: TakingQuote): Readonly<{ facts: TakingFacts; choice: DeliveryChoice }> => {
     const choice = deliveryChoice({ ...base, quote, pickup: pickup.data });
     const single = complete ? choice.single : null;
     const list = complete ? choice.list : null;
-    const chosenChanged = chosenChangedIn(data, messages.data, list?.offers ?? null, single?.total ?? null);
+    // After a capture, or once the seller took the chat back, no amount is said: the choice is saved at the current price.
+    const chosenChanged = !captured && !returned && chosenChangedIn(data, messages.data, list?.offers ?? null, single?.total ?? null);
     const draft: TakingContent = {
       language: spoken,
       products,
@@ -215,7 +220,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
       destination: single?.destination ?? null,
       dispatch: null,
     };
-    // A touched row that no longer says the same saves no delivery: the new amount is said first.
+    // A touched row that no longer says what Yoyos can still say again saves no delivery: the new amount is said first.
     const save: SaveTakenDetailsInput = {
       buyer: (data.buyerName || data.phone) && known.name && known.phone ? { name: known.name, phone: known.phone } : null,
       delivery: chosenChanged ? null : choice.save,
@@ -228,7 +233,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
         now,
         finished: taking.finishedAt !== null,
         stopped,
-        returned: taking.returnedAt !== null,
+        returned,
         handedOverAt: taking.handedOverAt,
         order: order && { cancelled: order.cancelled, paid: payment?.status === "paid" ? "full" : (payment?.paidAmount.amount ?? 0) > 0 ? "partly" : "none" },
         productsAlive: orders.data.pendings.length > 0,
@@ -236,7 +241,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
           waitedForPause: false }),
         withoutStock: [...new Set([...short, ...waiting.withoutStock])],
         windowOpen: buyer.data !== null && buyer.data.sentAt !== null && now.getTime() - buyer.data.at.getTime() < replyWindowMs,
-        captured: taking.captureWithoutOrderAt !== null || Boolean(order?.payments.some(paidSince)),
+        captured,
         buyerLastAt: buyer.data?.at ?? null,
         messages: messages.data,
         missingNotified: taking.missingNotifiedAt !== null,
@@ -252,7 +257,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
 
   const unpriced = factsWith(noQuote);
   // A returned taking only needs prices to save what is new.
-  if (stopped || (taking.returnedAt !== null && !bringsDelivery(data))) return ok(unpriced.facts);
+  if (stopped || (returned && !bringsDelivery(data))) return ok(unpriced.facts);
   const mayBeSaved = order !== null && bringsDelivery(data) && unpriced.choice.missing.every(isChoice);
   const planned = planTaking(unpriced.facts.state);
   const speaks = planned.step.kind === "write" || planned.notices.some((notice) => notice.kind === "data_missing");

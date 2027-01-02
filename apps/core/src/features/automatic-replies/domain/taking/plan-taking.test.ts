@@ -126,6 +126,21 @@ describe("the choice of a delivery option", () => {
     expect(contentFor(choosing, "still_missing", true).list?.offers).toMatchObject([{ total: null }]);
   });
 
+  test("before a capture every message that misses the option carries its list with totals", () => {
+    const said = message("total", 40, choosing);
+    expect(stepOf({ draft: choosing, buyerLastAt: minutesAgo(3), messages: [said] }))
+      .toMatchObject({ kind: "write", purpose: "still_missing", content: { missing: ["delivery_option"], total: null, list: { offers: [{ total: money(43) }] } } });
+  });
+
+  test("without a list the option is not named and the rest of what is missing is", () => {
+    expect(contentFor({ ...choosing, list: null, missing: ["name", "delivery_option"] }, "data", false).missing).toEqual(["name"]);
+  });
+
+  test("the agency is still asked in words before a capture", () => {
+    const agency = contentFor({ ...choosing, missing: ["agency"] }, "still_missing", false);
+    expect(agency).toMatchObject({ missing: ["agency"], list: null });
+  });
+
   test("the total of the saved row changed although another row says the same amount", () => {
     const options = [{ optionId: "one" as never, agencyId: null, total: money(43) }, { optionId: "two" as never, agencyId: null, total: money(50) }];
     const said = message("total", 40, choosing, { content: { ...choosing, missing: [] }, options });

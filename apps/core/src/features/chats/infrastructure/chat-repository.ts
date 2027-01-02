@@ -169,10 +169,6 @@ export const chatRepository = {
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
     }
   },
-  /**
-   * Reads under the company's RLS. The row comparison and the order match the index `(companyId, chatId, sentAt, id)`;
-   * a message without `sentAt` never satisfies the comparison.
-   */
   /** The messages written by the store's side since then, as `findLastMessageTime` times them; never imported history. */
   async findOutgoingMessagesSince(chatId: string, since: Date):
     Promise<Result<readonly Readonly<{ externalId: string; text: string | null; at: Date; receivedAt: Date }>[], ChatError>> {
@@ -189,11 +185,11 @@ export const chatRepository = {
     }
   },
 
-  /** The buyer's last message, never one of imported history; null without one. */
+  /** The buyer's last message, never one of imported history or uploaded by a user; null without one. */
   async findLastIncomingMessageId(chatId: string): Promise<Result<ChatMessageId | null, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "incoming", fromHistory: false },
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "incoming", fromHistory: false, uploadedByUserId: null },
         orderBy: [{ receivedAt: "desc" }, { id: "desc" }], select: { id: true } });
       return ok(found ? found.id as ChatMessageId : null);
     } catch (cause) {
@@ -203,6 +199,10 @@ export const chatRepository = {
     }
   },
 
+  /**
+   * Reads under the company's RLS. The row comparison and the order match the index `(companyId, chatId, sentAt, id)`;
+   * a message without `sentAt` never satisfies the comparison.
+   */
   async findRecentChatMessages(query: RecentChatMessagesQuery): Promise<Result<readonly RecentChatMessage[], ChatError>> {
     const since = new Date(query.anchor.getTime() - query.windowHours * 3_600_000);
     try {

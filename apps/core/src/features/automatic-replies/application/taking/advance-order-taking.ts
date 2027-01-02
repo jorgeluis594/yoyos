@@ -312,6 +312,8 @@ async function lastLook(input: AdvanceChat, taking: OrderTaking, replyId: BuyerR
         const told = await tellNotSent(taking, saved.id, deps);
         if (!told.success) return told;
       }
+      deps.log.warn({ event: "buyer_reply_settled", companyId: input.companyId, takingId: taking.id, replyId: saved.id, purpose: saved.purpose, state: status.kind,
+        reason: status.kind === "not_sent" ? status.reason : undefined }, "buyer_reply_settled");
     }
     const due = await deps.updateTaking(taking.id, { dueAt: now });
     return due.success ? ok(null) : due;
@@ -472,7 +474,10 @@ export async function advanceOrderTaking(input: AdvanceChat, deps: AdvanceOrderT
   return published.success ? advanced : published;
 }
 
-/** The job ran out of retries: a saved message of a taking did not leave, or may have, and the seller is told. */
+/**
+ * The job ran out of retries and the seller is told: of a saved message that did not leave, or may have, and of each taking in progress that was due
+ * and had none saved, once per handover.
+ */
 export async function giveUpOnTaking(input: AdvanceChat, deps: AdvanceOrderTakingDependencies): Done {
   return deps.transaction(async (): Done => {
     const found = await deps.findUnfinishedTakings(input.chatId);
@@ -481,9 +486,20 @@ export async function giveUpOnTaking(input: AdvanceChat, deps: AdvanceOrderTakin
       const locked = await deps.lockContact(found.data[0].contactId);
       if (!locked.success) return locked;
     }
+    const settings = found.data.length > 0 ? await deps.findSettings(input.companyId) : ok(null);
+    if (!settings.success) return settings;
     const saved = await deps.findSavedTakingReply(input.chatId);
     if (!saved.success) return saved;
     const taking = found.data.find(({ id }) => id === saved.data?.takingId);
+    // The minute job moves a due taking this much ahead.
+    const dueBy = deps.clock().getTime() + replyRedeliveryMs;
+    for (const unsaid of found.data.filter((other) => other !== taking && isInProgress(other, settings.data) && other.dueAt !== null && other.dueAt.getTime() <= dueBy)) {
+      const messageId = await noticeMessageOf(unsaid, null, deps);
+      if (!messageId.success) return messageId;
+      const told = await deps.recordTeamNotice({ kind: "message_not_sent", data: {}, dedupeKey: `not_sent:${unsaid.id}:${unsaid.handedOverAt.getTime()}`,
+        orderId: unsaid.orderId, messageId: messageId.data });
+      if (!told.success) return told;
+    }
     if (saved.data && taking) {
       const told = await tellNotSent(taking, saved.data.id as BuyerReplyId, deps);
       if (!told.success) return told;
