@@ -7,23 +7,26 @@ import { privateUserContext } from "@core/app/private-user-context";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
+import { listDiscountsWithOrders } from "@core/src/composition/discount-list";
 import { discounts, type DiscountAccess } from "@core/src/features/discounts/composition";
 import { discountClientAction, discountClientLoader } from "@core/src/features/discounts/presentation/client-action";
 import { listActionSchema, replyAction, replyError } from "@core/src/features/discounts/presentation/discount-actions";
+import { parseDiscountListQuery } from "@core/src/features/discounts/presentation/discount-list-query";
 import { DiscountListScreen } from "@core/src/features/discounts/presentation/discount-list-screen";
+import type { CompanyId } from "@core/src/features/orders/domain/order";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   requirePagePermission(context, "discounts.manage");
   const url = new URL(request.url);
   if (url.searchParams.has("check")) return { check: true as const };
   const { company } = context.get(privateUserContext);
-  const page = Number(url.searchParams.get("page") ?? "1");
-  // The list and the cap load and fail apart; the list is streamed so the page shows its skeleton meanwhile.
-  const list = discounts.list(Number.isInteger(page) ? page : 1).then((result) => result.success ? result.data : null);
+  const currency = countryCurrencies[company.country as Country];
+  // The list is streamed so the page shows its skeleton meanwhile.
+  const criteria = parseDiscountListQuery(url.searchParams);
+  const list = listDiscountsWithOrders(criteria, { companyId: company.id as CompanyId }).then((result) => result.success ? result.data : null);
   // A rejection before the page awaits the list still has a handler; <Await> receives it all the same.
   list.catch(() => {});
-  const cap = await discounts.readSellerCap();
-  return { list, cap: cap.success ? cap.data : null, listPath: companyPath(url.pathname, company.country, "/discounts") };
+  return { list, criteria, currency, listPath: companyPath(url.pathname, company.country, "/discounts") };
 }
 
 export async function action({ request, context }: ActionFunctionArgs) {
@@ -34,12 +37,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
   try { raw = await request.json(); } catch { return replyAction({ ok: false, code: "INVALID_DISCOUNT" }, 400); }
   const body = listActionSchema.safeParse(raw);
   if (!body.success) return replyAction({ ok: false, code: "INVALID_DISCOUNT" }, 400);
-  if (body.data.intent === "switch") {
-    const result = await discounts.switch(body.data, access);
-    return result.success ? replyAction({ ok: true, state: result.data.state }) : replyError(result.error);
-  }
-  const result = await discounts.saveSellerCap({ percent: body.data.percent, version: body.data.version }, access);
-  return result.success ? replyAction({ ok: true, cap: result.data }) : replyError(result.error);
+  const result = await discounts.switch(body.data, access);
+  return result.success ? replyAction({ ok: true, state: result.data.state }) : replyError(result.error);
 }
 
 export const clientAction = ({ serverAction }: ClientActionFunctionArgs) => discountClientAction<typeof action>({ serverAction });

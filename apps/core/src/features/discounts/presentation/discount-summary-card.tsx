@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Card, CardContent } from "@core/app/components/ui/card";
-import { formatAmount, valueText } from "@core/src/features/discounts/presentation/discount-format";
+import { formatAmount, reachText, valueText } from "@core/src/features/discounts/presentation/discount-format";
 import type { DiscountSummary, SummaryDates } from "@core/src/features/discounts/presentation/discount-summary";
 
 /** «5 de enero», «1» and «20 de diciembre de 2026» of stored calendar days, which have no time zone to move them. */
@@ -19,10 +19,6 @@ export function summaryDatesText(dates: SummaryDates, language: string, t: TFunc
     start: dayText(dates.start, language, dates.sharesMonth ? { day: "numeric" } : full),
     end: dayText(dates.end, language, full),
   });
-}
-
-function reachText(reach: NonNullable<DiscountSummary["reach"]>, t: TFunction) {
-  return reach.kind === "all_zones" ? t("discounts.reach.allZones") : t(`discounts.reach.${reach.kind}`, { count: reach.count });
 }
 
 export function DiscountSummaryCard({ summary, note, className }: Readonly<{ summary: DiscountSummary; note: string; className?: string }>) {

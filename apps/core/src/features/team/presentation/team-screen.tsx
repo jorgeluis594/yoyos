@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
@@ -50,7 +50,7 @@ const teamKey = ["team"];
 const memberUrl = (id: string, what: "role" | "access") => `${base}/members/${encodeURIComponent(id)}/${what}`;
 
 /** «Equipo»: the client side of `/api/team`. The loader only checks the permission. */
-export function TeamScreen({ store }: { store: string }) {
+export function TeamScreen({ store, sellerCap }: { store: string; sellerCap?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const language = languageForLocale(i18n.language === "pt" ? "pt-BR" : "es-PE");
   const [open, setOpen] = useState<Open | null>(null);
@@ -172,6 +172,8 @@ export function TeamScreen({ store }: { store: string }) {
         </ul>
       </Card>}
     </>}
+    {/* Loads and fails on its own, whatever happens with the people. */}
+    {sellerCap}
 
     {open?.kind === "invite" && <InviteDialog language={language} places={team?.places ?? null} onClose={() => setOpen(null)} onReload={reread} onSent={(email, emailSent) => {
       notify(emailSent ? t("team.invited", { email }) : t("team.savedNotSent"), emailSent ? "success" : "error");
