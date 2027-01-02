@@ -17,18 +17,18 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-const data: FreeDeliveryFormData = { freeDelivery: null, state: null, zones: [{ id: "z", name: "Centro", enabled: true }], newId: "new-id", today: "2026-12-20",
-  currency: "PEN", listPath: "/discounts", formPath: "/discounts/free-deliveries/new", deliveryPath: "/settings/delivery" };
+const data: FreeDeliveryFormData = { freeDelivery: null, state: null, copyOf: null, zones: [{ id: "z", name: "Centro", enabled: true }], newId: "new-id", today: "2026-12-20",
+  currency: "PEN", listPath: "/es-PE/discounts", formPath: "/es-PE/discounts/free-deliveries/new", deliveryPath: "/es-PE/settings/delivery" };
 
 async function mount(action: (body: FreeDeliveryBody) => ReturnType<typeof replyAction>) {
   const Stub = createRoutesStub([
-    { path: "/discounts/free-deliveries/new", Component: () => <FreeDeliveryForm data={data} />,
+    { path: "/es-PE/discounts/free-deliveries/new", Component: () => <FreeDeliveryForm data={data} />,
       action: async ({ request }) => action(await request.json() as FreeDeliveryBody) },
-    { path: "/discounts/free-deliveries/:discountId", Component: () => <p>Envío guardado</p> },
+    { path: "/es-PE/discounts/free-deliveries/:discountId", Component: () => <p>Envío guardado</p> },
   ]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/discounts/free-deliveries/new"]} /></I18nextProvider>));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/es-PE/discounts/free-deliveries/new"]} /></I18nextProvider>));
 }
 
 const type = (id: string, value: string) => act(async () => {

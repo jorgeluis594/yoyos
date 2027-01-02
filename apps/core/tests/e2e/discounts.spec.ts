@@ -3,7 +3,7 @@ import type { Server } from "node:http";
 import { afterAll, beforeAll } from "vitest";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { startFakeS3 } from "./fake-s3";
-import { browserExpect, chooseOption, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test } from "./fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test } from "./fixtures";
 import { addToOrder, copyOrderLink, orderTotal } from "./order-view-helpers";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
@@ -61,7 +61,7 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await browserExpect(page.getByText("Este descuento cambió mientras lo editabas.")).toBeVisible();
     await page.getByRole("button", { name: "Recargar" }).click();
     await browserExpect(page.getByLabel("Nombre")).toHaveValue("Cambio ajeno");
-    await chooseOption(page, "Rebaja", "Monto por unidad");
+    await page.getByRole("radio", { name: "Monto por unidad" }).click();
     await page.getByLabel("Monto de rebaja por unidad (PEN)").fill("60");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page.getByText("Debe ser menor que el precio de Polo básico (S/ 50.00).")).toBeVisible();
@@ -161,6 +161,49 @@ async function removeSellingCompany(companyId: string, email: string) {
     await systemPrisma.user.deleteMany({ where: { email } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
 }
+
+test("an administrator finds an ended campaign, duplicates it and creates it", async ({ page }) => {
+  const email = `discounts-copy-${randomUUID()}@example.test`;
+  const companyId = await sellingCompany(page, email, 50);
+  const campaign = randomUUID();
+  try {
+    const productId = (await withTenantIsolation(companyId, async () => await prisma.product.findFirstOrThrow())).id;
+    await withTenantIsolation(companyId, async () => await prisma.productPromotion.create({ data: { id: campaign, name: "Campaña navideña", percent: 15, currency: "PEN",
+      startsOn: new Date("2026-12-10"), endsOn: new Date("2026-12-25"), createdAt: new Date("2026-12-01"), products: { create: [{ productId }] } } }));
+
+    await page.goto(`/es-PE/discounts/promotions/new?from=${campaign}`);
+    await browserExpect(page.getByLabel("Nombre")).toHaveValue("Campaña navideña");
+    await browserExpect(page.getByLabel("Porcentaje de rebaja")).toHaveValue("15");
+    await browserExpect(page.getByLabel("Hasta")).toHaveValue("");
+    await browserExpect(page.getByText("Antes S/ 50.00, ahora S/ 42.50")).toBeAttached();
+    const summary = page.getByRole("region", { name: "Resumen" });
+    await browserExpect(summary).toContainText("15 % de descuento");
+    await browserExpect(summary).toContainText("1 producto");
+
+    await page.getByLabel("Nombre").fill("Live de Año Nuevo");
+    await page.getByLabel("Hasta").fill("2030-12-27");
+    // On a phone the summary sits between the last card and the buttons.
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 900 });
+    const [card, box, create] = await Promise.all([page.getByLabel("Hasta").boundingBox(), summary.boundingBox(), page.getByRole("button", { name: "Crear promoción" }).boundingBox()]);
+    browserExpect(card!.y).toBeLessThan(box!.y);
+    browserExpect(box!.y + box!.height).toBeLessThan(create!.y);
+    if (desktop) await page.setViewportSize(desktop);
+    await page.getByRole("button", { name: "Crear promoción" }).click();
+    await browserExpect(page).toHaveURL(/\/es-PE\/discounts$/);
+    await browserExpect(page.getByText("Promoción creada.", { exact: true })).toBeVisible();
+    await withTenantIsolation(companyId, async () => {
+      browserExpect(await prisma.productPromotion.count()).toBe(2);
+      browserExpect(await prisma.productPromotion.findFirstOrThrow({ where: { id: campaign } })).toMatchObject({ name: "Campaña navideña", version: 1 });
+    });
+
+    await page.goto(`/es-PE/discounts/promotions/new?from=${randomUUID()}`);
+    await browserExpect(page.getByText("No se pudo cargar el descuento.")).toBeVisible();
+    await browserExpect(page.getByRole("link", { name: "Reintentar" })).toBeVisible();
+  } finally {
+    await removeSellingCompany(companyId, email);
+  }
+});
 
 test("a promotion is created and the buyer pays the reduced total", async ({ page }) => {
   const email = `discounts-buyer-${randomUUID()}@example.test`;
