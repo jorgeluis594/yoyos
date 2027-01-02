@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shipmentDoubtReasons, type ShipmentDoubtReason } from "@core/src/features/orders/domain/shipment-voucher";
 import { receptionDoubtReasons, type ReceptionDoubtReason } from "@core/src/features/orders/domain/reception";
 import type { NoticeDecision } from "@core/src/features/orders/domain/notice-decision";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
@@ -51,6 +52,12 @@ export type ChatMessageOutcome =
   | Readonly<{ kind: "order_delivered"; orderId: OrderId }>
   /** They could not mark it; `told` is false when the seller had already been told this of the order. `productId` names what has no stock. */
   | Readonly<{ kind: "delivery_doubt"; orderId: OrderId; reason: ReceptionDoubtReason; told: boolean; productId?: ProductId }>
+  /** What came of a photo the seller sent: not a voucher, not read for now, or a voucher that says nothing new. */
+  | Readonly<{ kind: "no_voucher" | "voucher_not_read" | "voucher_nothing" }>
+  /** The seller's voucher marked the order as sent. */
+  | Readonly<{ kind: "order_shipped"; orderId: OrderId }>
+  /** It could not mark it; `courier` is its name in the catalog, and `told` and `productId` are as in a delivery in doubt. */
+  | Readonly<{ kind: "shipment_doubt"; orderId: OrderId; reason: ShipmentDoubtReason; courier: string; told: boolean; productId?: ProductId }>
   | Readonly<{ kind: "failed"; errorCode: ChatMessageFailureCode }>;
 
 export type OfferedOption = Readonly<{ attribute: string; values: readonly [string, ...string[]] }>;
@@ -104,6 +111,9 @@ const outcomeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("questions"), questions: z.array(suggestedQuestionSchema).min(1).max(10) }),
   z.strictObject({ kind: z.literal("order_delivered"), orderId }),
   z.strictObject({ kind: z.literal("delivery_doubt"), orderId, reason: z.enum(receptionDoubtReasons), told: z.boolean(), productId: productId.optional() }),
+  z.strictObject({ kind: z.enum(["no_voucher", "voucher_not_read", "voucher_nothing"]) }),
+  z.strictObject({ kind: z.literal("order_shipped"), orderId }),
+  z.strictObject({ kind: z.literal("shipment_doubt"), orderId, reason: z.enum(shipmentDoubtReasons), courier: z.string().min(1), told: z.boolean(), productId: productId.optional() }),
   z.strictObject({ kind: z.literal("failed"), errorCode: failureCode }),
 ]);
 

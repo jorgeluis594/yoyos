@@ -50,6 +50,9 @@ type Texts = Readonly<{
   alsoWrote: string;
   deliveryUnclear: Text;
   deliveryShortStock: (orderNumber: number | null, name: string | null) => Text;
+  voucherUnclear: (orderNumber: number | null, courier: string) => Text;
+  shipmentUnpaid: (orderNumber: number | null) => Text;
+  shipmentShortStock: (orderNumber: number | null, name: string | null) => Text;
 }>;
 
 const maxQuantity = 99;
@@ -106,6 +109,9 @@ const es: Texts = {
   alsoWrote: "También escribió algo más.",
   deliveryUnclear: { title: "Revisa una entrega", body: "Un cliente escribió sobre la entrega de su pedido. Si ya lo tiene, márcalo como entregado." },
   deliveryShortStock: (number, name) => ({ title: `No marcamos el pedido${ref(number)} como entregado`, body: `Falta stock de ${name ?? "un producto"}.` }),
+  voucherUnclear: (number, courier) => ({ title: `Revisa el voucher de ${courier}`, body: `No sabemos si es del pedido${ref(number)}. Si lo es, márcalo como enviado.` }),
+  shipmentUnpaid: (number) => ({ title: `No marcamos el pedido${ref(number)} como enviado`, body: "No tiene un pago confirmado." }),
+  shipmentShortStock: (number, name) => ({ title: `No marcamos el pedido${ref(number)} como enviado`, body: `Falta stock de ${name ?? "un producto"}.` }),
 };
 
 const pt: Texts = {
@@ -160,6 +166,9 @@ const pt: Texts = {
   alsoWrote: "Também escreveu outra coisa.",
   deliveryUnclear: { title: "Confira uma entrega", body: "Um cliente escreveu sobre a entrega do pedido. Se já recebeu, marque como entregue." },
   deliveryShortStock: (number, name) => ({ title: `Não marcamos o pedido${ref(number)} como entregue`, body: `Falta estoque de ${name ?? "um produto"}.` }),
+  voucherUnclear: (number, courier) => ({ title: `Revise o voucher da ${courier}`, body: `Não sabemos se é do pedido${ref(number)}. Se for, marque como enviado.` }),
+  shipmentUnpaid: (number) => ({ title: `Não marcamos o pedido${ref(number)} como enviado`, body: "Não tem um pagamento confirmado." }),
+  shipmentShortStock: (number, name) => ({ title: `Não marcamos o pedido${ref(number)} como enviado`, body: `Falta estoque de ${name ?? "um produto"}.` }),
 };
 
 const textsOf: Readonly<Record<NoticeLocale, Texts>> = { es, "pt-BR": pt };
@@ -236,6 +245,9 @@ function textOf(notice: SellerNotice, texts: Texts, { names }: NoticeContext): T
     case "without_stock": return texts.withoutStock(productName(notice.productId));
     case "delivery_unclear": return texts.deliveryUnclear;
     case "delivery_short_stock": return texts.deliveryShortStock(orderNumber(notice.orderId), notice.productId === null ? null : productName(notice.productId));
+    case "voucher_unclear": return texts.voucherUnclear(orderNumber(notice.orderId), notice.courier);
+    case "shipment_unpaid": return texts.shipmentUnpaid(orderNumber(notice.orderId));
+    case "shipment_short_stock": return texts.shipmentShortStock(orderNumber(notice.orderId), notice.productId === null ? null : productName(notice.productId));
   }
 }
 
