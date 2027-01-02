@@ -22,7 +22,7 @@ const draft = (): OrderDraft => {
   return { ...added.data, payments: [{ paymentId: id(8), amount: "5", paymentMethodId: id(7), methodName: "Yape tienda", deductStockIfPartial: false }] };
 };
 const order = () => ({ revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: id(3), companyId, sellerId: "seller", buyerContact: null, buyer: null, source: "manual",
-  checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: null, deliveredBy: null, completedAt: null,
+  checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 10, currency: "PEN" },
   overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false, delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDue: null,
   itemsTotal: { amount: 10, currency: "PEN" }, deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, extraFeeCharge: { amount: 0, currency: "PEN" }, total: { amount: 10, currency: "PEN" },

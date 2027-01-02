@@ -35,7 +35,7 @@ export const orderDetailTranslations = {
       OPERATION_CANCELLED: 'La sesión cambió. Vuelve a abrir el pedido.',
     },
 
- shippedOn: 'Enviado el {{date}}', deliveredOn: 'Entregado el {{date}}', deliveredOnByMessage: 'Entregado el {{date}} · por un mensaje del cliente', noScheduledDispatch: 'Sin programar', scheduledSaveError: 'No se pudo guardar la fecha programada.',
+ shippedOn: 'Enviado el {{date}}', shippedOnByVoucher: 'Enviado el {{date}} · por el voucher de {{courier}}', deliveredOn: 'Entregado el {{date}}', deliveredOnByMessage: 'Entregado el {{date}} · por un mensaje del cliente', noScheduledDispatch: 'Sin programar', scheduledSaveError: 'No se pudo guardar la fecha programada.',
     stockWaitingTitle: 'Esperando stock', stockWaitingLine: '{{name}}: {{quantity}} en el pedido, hay {{available}}.',
     stockWaitingHelp: 'Se descontará solo cuando haya stock suficiente. Hasta entonces no se puede enviar ni entregar.',
     stockDeductingTitle: 'Descontando stock', stockDeductingHelp: 'Ya hay stock para este pedido; se descontará en menos de un minuto.',
@@ -123,7 +123,7 @@ export const orderDetailTranslations = {
       OPERATION_CANCELLED: 'A sessão mudou. Abra o pedido novamente.',
     },
 
- shippedOn: 'Enviado em {{date}}', deliveredOn: 'Entregue em {{date}}', deliveredOnByMessage: 'Entregue em {{date}} · por uma mensagem do cliente', noScheduledDispatch: 'Sem programação', scheduledSaveError: 'Não foi possível salvar a data programada.',
+ shippedOn: 'Enviado em {{date}}', shippedOnByVoucher: 'Enviado em {{date}} · pelo voucher da {{courier}}', deliveredOn: 'Entregue em {{date}}', deliveredOnByMessage: 'Entregue em {{date}} · por uma mensagem do cliente', noScheduledDispatch: 'Sem programação', scheduledSaveError: 'Não foi possível salvar a data programada.',
     stockWaitingTitle: 'Aguardando estoque', stockWaitingLine: '{{name}}: {{quantity}} no pedido, há {{available}}.',
     stockWaitingHelp: 'Será descontado automaticamente quando houver estoque suficiente. Até lá, não é possível enviar nem entregar.',
     stockDeductingTitle: 'Descontando estoque', stockDeductingHelp: 'O estoque deste pedido já está disponível; será descontado em menos de um minuto.',

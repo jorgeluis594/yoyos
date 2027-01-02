@@ -72,6 +72,8 @@ export type OrderAggregate = Readonly<{
   chatId?: ChatId | null;
   /** The buyer's message that marked the order as delivered; absent or null when a person did. Internal: the order JSON only says that a message did. */
   deliveredMessageId?: ChatMessageId | null;
+  /** Set when the seller's voucher marked the order as sent, with the courier's name in the catalog; absent or null when a person did. */
+  shipmentVoucher?: Readonly<{ courierName: string }> | null;
   /** The customer of the order's buyer, read from `Order.customerId`. Internal: the order JSON never exposes it. Absent or null while the order has none. */
   customerId?: CustomerId | null;
   /** The register shift an in-store sale was charged in and who charged it; absent or null for every other order. Internal: the order JSON never exposes it. */
