@@ -184,6 +184,8 @@ The buyer's order page does not change.
 
 ### Dispatch from the Shalom voucher
 
+**Pending, decided by the founder on 2027-01-01.** There are no real vouchers to write Shalom's reading from, so Yoyos reads none yet: a photo the seller sends changes nothing, and the seller marks **Marcar enviado** by hand. Criteria 12 to 16 stay pending on that one reading; everything else this section describes is built. It goes in once the reading is written from real vouchers.
+
 Only photos **the seller sends** in the chat, new ones, never history. The photo is read only when the chat has an order for a Shalom agency that is not yet sent.
 
 **It is marked «Enviado»** when all of these hold:
@@ -205,7 +207,7 @@ With more than one, nothing is marked and the seller is notified. Reason: an ord
 | Case | Result |
 | --- | --- |
 | A photo that is not a Shalom voucher, or whose text cannot be read | Nothing, without notice. The order stays as today. Reason: most photos a seller sends are products, and a notice for each would be noise |
-| A Shalom voucher whose number or date cannot be read | Nothing is marked and the seller is notified |
+| A Shalom voucher whose number or date cannot be read, or dated after today | Nothing is marked and the seller is notified |
 | The same voucher again, already used for its order | Nothing, without notice |
 | It could only be from an order already marked by hand | Nothing, without notice: that order is already sent |
 | It could be from several orders, one marked by hand included | Nothing is marked and the seller is notified |
@@ -366,6 +368,8 @@ Orders from before this version have none of it, and nothing is filled in.
 9. The order has a rejected boleta when it is delivered: no other goes out and the seller is notified. With one «Emitida», nothing and no notice.
 10. Issuing fails for all its retries: the order is still «Completado», shows «No se pudo emitir la boleta.» and the seller is notified.
 11. An in-store sale charged with «Sin comprobante» issues nothing.
+Criteria 12 to 16 are pending on the reading of Shalom's vouchers (founder, 2027-01-01): until then **Marcar enviado** stays manual.
+
 12. The seller sends the voucher of Pedido #1042, with the same DNI and agency: «Enviado», with «por el voucher de Shalom».
 13. The voucher has another DNI: nothing is marked and the seller is notified. A photo of a polo: nothing and no notice.
 14. Two orders of Carla for the same agency wait to be sent: the voucher marks neither and the seller is notified. If one was sent with that voucher, sending it again does not mark the other. If one was marked «Enviado» by hand yesterday, its voucher does not mark the other either, and the seller is notified; if the other was created after the voucher's date, there is no notice. A voucher whose number or date cannot be read marks nothing and the seller is notified.
@@ -390,7 +394,7 @@ No test issues to SUNAT or writes to a real customer.
 
 ## Open items
 
-**Real vouchers are missing.** Assumption: Shalom's voucher prints the number, the date, the destination agency, and the name and document of who collects. No voucher was found in the repository. The founder or a store provides about 10 real photos before the voucher part is built; if the document is not printed or is cut, the name with the agency decides, and if neither can be read, that part waits.
+**Real vouchers are missing.** Assumption: Shalom's voucher prints the number, the date, the destination agency, and the name and document of who collects. No voucher was found in the repository. The founder or a store provides about 10 real photos before the voucher part is built; if the document is not printed or is cut, the name with the agency decides, and if neither can be read, that part waits. The founder decided on 2027-01-01 that the rest goes ahead without the photos and without Yoyos reading any voucher.
 
 ## Questions decided by the review gate
 
