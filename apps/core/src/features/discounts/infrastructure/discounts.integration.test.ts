@@ -178,3 +178,30 @@ test("a company cannot write another's promotions, free deliveries, products or 
     expect((await listed()).map((row) => row.state)).toEqual(["active", "active"]);
   });
 });
+
+test("duplicating leaves the original as it was and creates one that is on", async () => {
+  await inStore(mine, async () => {
+    const input = promotion(await productOf(mine));
+    await discounts.savePromotion(input, accessOf(mine));
+    await discounts.switch({ kind: "promotion", id: input.id, on: false }, accessOf(mine));
+    const stored = await prisma.productPromotion.count();
+    const original = await discounts.find("promotion", input.id);
+    if (!original.success || original.data.kind !== "promotion") throw new Error("missing original");
+
+    const copy = { ...input, id: randomUUID(), productIds: [...original.data.promotion.productIds] };
+    expect(await discounts.savePromotion(copy, accessOf(mine))).toMatchObject({ success: true, data: { created: true, promotion: { switchedOff: false, version: 1 } } });
+    const after = await discounts.find("promotion", input.id);
+    expect(after.success && after.data.kind === "promotion" && after.data.promotion).toEqual(original.data.promotion);
+    expect(await prisma.productPromotion.count()).toBe(stored + 1);
+    await clearDiscounts();
+  });
+});
+
+test("a duplicate of another business's discount does not open", async () => {
+  const input = freeDelivery();
+  await inStore(theirs, () => discounts.saveFreeDelivery(input, accessOf(theirs)));
+  await inStore(mine, async () => {
+    expect(await discounts.find("free_delivery", input.id)).toMatchObject({ success: false, error: { code: "DISCOUNT_NOT_FOUND" } });
+  });
+  await inStore(theirs, clearDiscounts);
+});
