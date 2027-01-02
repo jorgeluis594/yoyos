@@ -9,7 +9,7 @@ import { bringMessagePhotoPolicy, bringMessagePhotoQueueId, messagePhotoDeadLett
 import { fetchPhoto } from "@core/src/features/messaging-connection/photo-composition";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
-  findConfiguredUndecidedNotices, publishChatMessageProcessed, sellerOrderPorts, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
+  findConfiguredUndecidedNotices, publishChatMessageProcessed, sellerOrderPorts, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice, publishApplicationEvent } from "@core/src/features/orders/composition";
 import { locationsFor } from "@shared/countries/locations";
 import { walletProviderLabel, type WalletProvider } from "@shared/wallet-providers";
 import type { TakingCapabilities } from "@core/src/features/automatic-replies/application/taking/taking-capabilities";
@@ -121,7 +121,7 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
-export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders);
+export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders, (name, payload) => publishApplicationEvent(name, payload));
 /**
  * What an order taking is given of `orders`, delivery settings and payment methods. Built on use, as the handlers, because of the cycle of
  * `orders` with the event bus.

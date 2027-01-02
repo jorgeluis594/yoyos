@@ -17,6 +17,10 @@ export const sellerNoticeKinds = [
   "reply_not_sent", "lower_price", "payment_reported", "needs_answer", "short_stock", "without_stock",
   // Only while Yoyos takes the order of a chat.
   "capture_to_review", "capture_without_order", "photo_unknown", "order_after_capture",
+  // Only of a buyer's words about having their order.
+  "delivery_unclear", "delivery_short_stock",
+  // Only of the seller's voucher photo.
+  "voucher_unclear", "shipment_unpaid", "shipment_short_stock",
 ] as const;
 export type SellerNoticeKind = (typeof sellerNoticeKinds)[number];
 
@@ -52,7 +56,12 @@ type NoticeOfKind =
   | Readonly<{ kind: "only_item_kept" | "ready"; orderId: OrderId }>
   | Readonly<{ kind: "ready_with_pendings"; orderId: OrderId | null; productIds: readonly ProductId[]; unnamed: number }> & NoticeSuffixes
   | Readonly<{ kind: "new_order"; orderId: OrderId; previousOrderId: OrderId }>
-  | TakingNotice;
+  | TakingNotice
+  | (Readonly<{ kind: "delivery_unclear" }> & NoticeSuffixes)
+  | (Readonly<{ kind: "delivery_short_stock"; orderId: OrderId; productId: ProductId | null }> & NoticeSuffixes)
+  | (Readonly<{ kind: "voucher_unclear"; orderId: OrderId; courier: string }> & NoticeSuffixes)
+  | (Readonly<{ kind: "shipment_unpaid"; orderId: OrderId }> & NoticeSuffixes)
+  | (Readonly<{ kind: "shipment_short_stock"; orderId: OrderId; productId: ProductId | null }> & NoticeSuffixes);
 
 /** A capture that left a product out or came before the delivery is one notice; `capture_without_order` with an order is of a cancelled one. */
 type TakingNotice =
@@ -109,6 +118,16 @@ function firstQuestion(outcomes: ChatMessageOutcomes): SuggestedQuestion | null 
   return null;
 }
 
+const isToldDoubt = (outcome: ChatMessageOutcome): outcome is Extract<ChatMessageOutcome, { kind: "delivery_doubt" }> => outcome.kind === "delivery_doubt" && outcome.told;
+
+/** A doubt the seller has not heard of, about the buyer's words or about their voucher. */
+const isToldShipmentDoubt = (outcome: ChatMessageOutcome): outcome is Extract<ChatMessageOutcome, { kind: "shipment_doubt" }> => outcome.kind === "shipment_doubt" && outcome.told;
+
+function shipmentNotice({ orderId, reason, courier, productId }: Extract<ChatMessageOutcome, { kind: "shipment_doubt" }>): SellerNotice {
+  if (reason === "unpaid") return { kind: "shipment_unpaid", orderId };
+  return reason === "short_stock" ? { kind: "shipment_short_stock", orderId, productId: productId ?? null } : { kind: "voucher_unclear", orderId, courier };
+}
+
 const changeOf = (outcomes: ChatMessageOutcomes) =>
   outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "changed_after_link" }> => outcome.kind === "changed_after_link");
 
@@ -134,7 +153,7 @@ function takingNoticeOf(outcomes: ChatMessageOutcomes): TakingNotice | null {
 
 /**
  * Chooses the single notice of a message, or null when the seller needs none. Precedence: problems (including «listo» with pendings and a
- * payment request) → the order changed after the link → only item kept → ready → new order. `no_intent`, `not_sales`, `pending_*` and silent misses never notify.
+ * payment request) → a delivery in doubt → the order changed after the link → only item kept → ready → new order. `no_intent`, `not_sales`, `pending_*` and silent misses never notify.
  */
 export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice | null {
   const taking = takingNoticeOf(outcomes);
@@ -151,6 +170,11 @@ export function chooseSellerNotice(outcomes: ChatMessageOutcomes): SellerNotice 
   if (problems.length === 1) return withSuffixes({ ...problems[0]!, newOrderId: created?.orderId ?? null }, outcomes);
   const pendingReady = outcomes.find((outcome): outcome is Extract<ChatMessageOutcome, { kind: "ready_with_pendings" }> => outcome.kind === "ready_with_pendings");
   if (pendingReady) return withSuffixes({ kind: "ready_with_pendings", orderId: pendingReady.orderId, productIds: [...new Set(pendingReady.productIds)], unnamed: pendingReady.unnamed }, outcomes);
+  const delivery = outcomes.find(isToldDoubt);
+  if (delivery) return withSuffixes(delivery.reason === "short_stock"
+    ? { kind: "delivery_short_stock", orderId: delivery.orderId, productId: delivery.productId ?? null } : { kind: "delivery_unclear" }, outcomes);
+  const shipment = outcomes.find(isToldShipmentDoubt);
+  if (shipment) return withSuffixes(shipmentNotice(shipment), outcomes);
   const changed = changeOf(outcomes);
   if (changed) return { kind: "order_changed_after_link", orderId: changed.orderId, ...(changed.afterCommitment ? { afterCommitment: true as const } : {}) };
   const kept = orderOutcome(outcomes, "only_item_kept");
@@ -185,14 +209,15 @@ const orderNoticeKinds: ReadonlySet<ChatMessageOutcome["kind"]> = new Set(["chan
 
 /** The order an order notice of these outcomes opens, whatever else they hold; null when they can give none. */
 export function orderNoticeTarget(outcomes: ChatMessageOutcomes): SellerNoticeTarget | null {
-  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind));
+  const [first, ...rest] = outcomes.filter((outcome) => orderNoticeKinds.has(outcome.kind) || (isToldDoubt(outcome) && outcome.reason === "short_stock") || isToldShipmentDoubt(outcome));
   const notice = first ? chooseSellerNotice([first, ...rest]) : null;
   return notice ? sellerNoticeTarget(notice) : null;
 }
 
 /** Order notices open the order; every other notice opens the chat on the message. */
 export function sellerNoticeTarget(notice: SellerNotice): SellerNoticeTarget {
-  return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order"
+  return notice.kind === "order_changed_after_link" || notice.kind === "only_item_kept" || notice.kind === "ready" || notice.kind === "new_order" || notice.kind === "delivery_short_stock"
+    || notice.kind === "voucher_unclear" || notice.kind === "shipment_unpaid" || notice.kind === "shipment_short_stock"
     || notice.kind === "capture_to_review" || notice.kind === "order_after_capture" ? { kind: "order", orderId: notice.orderId } : { kind: "message" };
 }
 

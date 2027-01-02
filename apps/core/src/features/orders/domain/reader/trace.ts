@@ -52,7 +52,7 @@ const cost = z.number().min(0).nullable();
 const ref = <T extends string>() => z.string().min(1).max(20).transform((value) => value as T);
 
 const stageCall: z.ZodType<StageCall> = z.strictObject({
-  stage: z.enum(["intent", "extraction", "resolution", "handover"]), reading: z.enum(["primary", "confirming"]), provider: z.enum(["openai", "fake"]),
+  stage: z.enum(["intent", "extraction", "resolution", "reception", "handover"]), reading: z.enum(["primary", "confirming"]), provider: z.enum(["openai", "fake"]),
   model: z.string().min(1), promptVersion: z.string().min(1), usage: modelUsage.nullable(), costUsd: cost, durationMs: count, attempts: z.union([z.literal(1), z.literal(2)]),
 });
 

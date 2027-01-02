@@ -110,6 +110,8 @@ With the setting on, the reader tells five facts more within the same readings, 
 - A failure to read whether replies are on, or missing or invalid facts, never stops the order: it is saved as usual and that message gets no reply.
 - When it is decided: when the message starts being read. A message read with the setting off is never answered later.
 
+A message where the reader sees [that the buyer has their order](message-to-order.md#reception-the-buyer-has-the-order), delivered or in doubt, gets no reply for that; with nothing else to answer its turn closes without one. One whose meaning could not be told and whose delivery doubt was raised stays unresolved, so no reply that covers it gives the complete order or its link. A voucher photo is the seller's and is never answered.
+
 ## What it answers
 
 Only about what the new message changed.

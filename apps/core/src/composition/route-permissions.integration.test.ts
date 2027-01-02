@@ -30,7 +30,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
     "POST /api/orders/:id/payments/:paymentId/wallet-match",
   ],
   "payments.void": ["POST /api/orders/:id/payments/:paymentId/void", "GET /api/cash-register/shifts", "POST /api/cash-register/expenses/:expenseId/void"],
-  "sale_documents.issue": ["POST /api/in-store-sales/:orderId/voucher"],
+  "sale_documents.issue": ["POST /api/in-store-sales/:orderId/voucher", "GET /api/orders/:id/tax-document", "POST /api/orders/:id/tax-document/handed-over"],
   "customers.manage": ["POST /api/customers/search", "POST /api/customers/conflicts"],
   "chats.attend": [
     "POST /api/messages", "POST /api/messages/questions", "POST /api/messages/orders", "POST /api/messages/pendings", "POST /api/messages/replies", "POST /api/messages/:messageId/pendings/:pendingId/ask", "POST /api/contacts/names", "PUT /api/push-devices/current",
@@ -60,7 +60,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "publications.manage": [],
   "payment_reader.use": ["POST /api/wallet-payments"],
   "assistants.manage": [],
-  "discounts.manage": [],
+  "discounts.manage": ["GET /api/discounts/seller-cap", "PUT /api/discounts/seller-cap"],
   "discounts.unlimited": [],
   "branches.manage": [
     "GET /api/places", "POST /api/places/branches", "PUT /api/places/branches/:id", "POST /api/places/warehouses", "PUT /api/places/warehouses/:id",

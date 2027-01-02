@@ -6,6 +6,8 @@ import { parseIntentAnswer, parseIntentAnswerV2, parseIntentAnswerV3 } from "@co
 import { intentInstructions, intentJsonSchema } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v1";
 import { intentInstructionsV2, intentJsonSchemaV2 } from "@core/src/features/orders/infrastructure/reader/stages/intent/intent.v2";
 import { shopKinds } from "@core/src/features/orders/infrastructure/reader/stages/intent/shop-kinds";
+import { withInvoiceRequest } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request.v1";
+import { withReception } from "@core/src/features/orders/infrastructure/reader/stages/intent/reception.v1";
 import { withReplyFacts } from "@core/src/features/orders/infrastructure/reader/stages/intent/reply-facts.v1";
 import { withTakingData } from "@core/src/features/orders/infrastructure/reader/stages/intent/taking-data.v1";
 import { renderIntentInput } from "@core/src/features/orders/infrastructure/reader/stages/intent/render-intent-input";
@@ -45,16 +47,22 @@ const intentV3 = (maxChars: number): StageVersion<ReadingInput, IntentReading> =
   };
 };
 
-/** With a reply context, the version that would read the input gives way to its variant with the facts, and during a taking to the one with its data too. */
-const forReply = (version: StageVersion<ReadingInput, IntentReading>): StageVersion<ReadingInput, IntentReading> => ({
+/**
+ * With a reply context, an order that waits for delivery, automatic issue on or a taking, the version that would read the input gives way to
+ * its variant with those blocks.
+ */
+const withBlocks = (version: StageVersion<ReadingInput, IntentReading>): StageVersion<ReadingInput, IntentReading> => ({
   ...version,
   insteadFor: (input) => {
     const other = version.insteadFor?.(input) ?? null;
-    if (input.taking) return withTakingData(input.reply ? withReplyFacts(other ?? version) : other ?? version);
-    return input.reply ? withReplyFacts(other ?? version) : other;
+    if (!input.reply && !input.awaitsDelivery && !input.asksInvoice && !input.taking) return other;
+    const replying = input.reply ? withReplyFacts(other ?? version) : other ?? version;
+    const receiving = input.awaitsDelivery ? withReception(replying) : replying;
+    const invoicing = input.asksInvoice ? withInvoiceRequest(receiving) : receiving;
+    return input.taking ? withTakingData(invoicing) : invoicing;
   },
 });
 
 /** The prompt versions of the intent stage, keyed by version («intent-v1»). */
 export const createIntentVersions = (maxChars: number): PromptRegistry["intent"] =>
-  ({ "intent-v1": forReply(intentV1(maxChars)), "intent-v2": forReply(intentV2(maxChars)), "intent-v3": forReply(intentV3(maxChars)) });
+  ({ "intent-v1": withBlocks(intentV1(maxChars)), "intent-v2": withBlocks(intentV2(maxChars)), "intent-v3": withBlocks(intentV3(maxChars)) });

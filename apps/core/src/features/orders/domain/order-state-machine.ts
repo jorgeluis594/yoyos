@@ -1,3 +1,4 @@
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { OrderBilling } from "@shared/orders-billing";
@@ -69,6 +70,10 @@ export type OrderAggregate = Readonly<{
   buyerContact: ContactDetails | null;
   /** Chat que originó la orden; ausente o null en órdenes manuales. */
   chatId?: ChatId | null;
+  /** The buyer's message that marked the order as delivered; absent or null when a person did. Internal: the order JSON only says that a message did. */
+  deliveredMessageId?: ChatMessageId | null;
+  /** Set when the seller's voucher marked the order as sent, with the courier's name in the catalog; absent or null when a person did. */
+  shipmentVoucher?: Readonly<{ courierName: string }> | null;
   /** The customer of the order's buyer, read from `Order.customerId`. Internal: the order JSON never exposes it. Absent or null while the order has none. */
   customerId?: CustomerId | null;
   /** The register shift an in-store sale was charged in and who charged it; absent or null for every other order. Internal: the order JSON never exposes it. */
@@ -496,10 +501,13 @@ function totalOf(itemsTotal: Money, deliveryCharge: Money, extraFeeCharge: Money
   return withDelivery.success ? add(extraFeeCharge)(withDelivery.data) : withDelivery;
 }
 
-/** What a quoted rate would charge and total for these products, those after every discount; the same charge and free delivery rules as assigning it. */
-export function previewOrderTotal(order: Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
+/**
+ * What a quoted rate would charge and total for these products, those after every discount; the same charge and free delivery rules as assigning it.
+ * `savings` is what the products and the order discount already save; a rate that gives the delivery adds its price to it.
+ */
+export function previewOrderTotal(order: Readonly<{ products: Money; savings: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
   rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; zoneId?: string | null }>):
-  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery: FreeDeliveryTerms | null }>, OrderDomainError> {
+  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery: FreeDeliveryTerms | null; savings: Money }>, OrderDomainError> {
   const { currency } = order.products;
   if (rate.price !== null) {
     const validatedCost = validateDeliveryCost(rate.price, currency);
@@ -510,7 +518,8 @@ export function previewOrderTotal(order: Readonly<{ products: Money; kept?: Free
   const deliveryCharge = given ? { amount: 0, currency } : deliveryChargeFor(rate.price, rate.deliveryPayment, currency);
   const total = totalOf(order.products, deliveryCharge, extraFeeChargeFor(rate.extraFee, currency));
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok({ deliveryCharge, total: total.data, freeDelivery: given });
+  const saved = Math.round(order.savings.amount * 100) + (given && rate.price ? Math.round(rate.price.amount * 100) : 0);
+  return ok({ deliveryCharge, total: total.data, freeDelivery: given, savings: { amount: saved / 100, currency } });
 }
 
 /**

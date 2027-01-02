@@ -9,7 +9,7 @@ type Env = Readonly<Record<string, string | undefined>>;
 /** One structured model per provider; null when the provider is not configured (no OPENAI_API_KEY, no fake). */
 export type ClientsByProvider = Readonly<Record<Provider, StructuredModel | null>>;
 
-const stages: readonly ReaderStage[] = ["intent", "extraction", "resolution"];
+const stages: readonly ReaderStage[] = ["intent", "extraction", "resolution", "reception"];
 
 /** The handover has no configuration of its own: it reads with the provider, model and timeout of the intent stage. */
 const handoverPromptVersion = "handover-v1" as PromptVersion;
@@ -52,6 +52,7 @@ export function createReaderStages(env: Env, registry: PromptRegistry, clients: 
     extractRequests: (input, intents, reading, signal) => run("extraction", reading)({ input, intents }, signal),
     chooseProducts: (mentions, candidates, reading, signal, photoResult) => run("resolution", reading)({ mentions, candidates, photoResult }, signal),
     readHandover: (input, signal) => run("handover", "primary")(input, signal),
+    confirmReception: (input, signal) => run("reception", "primary")(input, signal),
     confirms,
   };
 }

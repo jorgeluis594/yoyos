@@ -9,8 +9,8 @@ export type SaveFreeDeliveryInput = FreeDeliveryContent & Readonly<{ id: string;
 export type SaveFreeDeliveryDependencies = Readonly<{
   transaction: <T>(work: () => Promise<Result<T, DiscountError>>) => Promise<Result<T, DiscountError>>;
   lockFreeDelivery: (id: string) => Promise<Result<StoredFreeDelivery | null, DiscountError>>;
-  /** The ids of the store's delivery zones. */
-  readZoneIds: () => Promise<Result<readonly string[], DiscountError>>;
+  /** The store's delivery zones. */
+  readZones: () => Promise<Result<readonly Readonly<{ id: string; enabled: boolean }>[], DiscountError>>;
   writeFreeDelivery: (freeDelivery: StoredFreeDelivery) => Promise<Result<void, DiscountError>>;
   currency: string;
   today: () => string;
@@ -35,10 +35,14 @@ export async function saveFreeDelivery(input: SaveFreeDeliveryInput, deps: SaveF
       if (stored.version !== input.version) return changed();
     }
     if (content.zones.kind === "some") {
-      const zones = await deps.readZoneIds();
+      const zones = await deps.readZones();
       if (!zones.success) return zones;
-      const missing = content.zones.zoneIds.filter((id) => !zones.data.includes(id));
+      const enabled = new Map(zones.data.map((zone) => [zone.id, zone.enabled]));
+      const missing = content.zones.zoneIds.filter((id) => !enabled.has(id));
       if (missing.length > 0) return err<DiscountError>({ code: "ZONES_UNAVAILABLE", zoneIds: missing, message: "Some zones do not exist" });
+      // Only a creation: an edit keeps the zones it already had, switched off or not.
+      const off = stored ? [] : content.zones.zoneIds.filter((id) => !enabled.get(id));
+      if (off.length > 0) return err<DiscountError>({ code: "ZONES_SWITCHED_OFF", zoneIds: off, message: "Some zones are switched off" });
     }
     const freeDelivery: StoredFreeDelivery = { ...content, id: input.id, version: (stored?.version ?? 0) + 1, currency: stored?.currency ?? deps.currency,
       switchedOff: stored?.switchedOff ?? false, createdAt: stored?.createdAt ?? deps.now() };

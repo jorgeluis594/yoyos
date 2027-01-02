@@ -75,7 +75,7 @@ test("order API reads mixed summaries and validates complete aggregate states", 
     createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending",
     deliveryStatus: "pending", stockDeducted: false, total, balanceDue: total };
   const { toReview: _toReview, ...aggregateBase } = summary;
-  const order = { ...aggregateBase, revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
+  const order = { ...aggregateBase, deliveredBy: null, shippedByVoucher: null, revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null,
       quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
@@ -103,13 +103,16 @@ test("the aggregate carries the tax submission lock status, and an invalid or mi
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const read = (value: unknown) => createOrderApi(async () => ok(value)).getAggregate(id(1));
   for (const status of ["issued", "in_doubt"]) expect(await read({ ...order, taxSubmissionLock: { status } })).toMatchObject({ success: true, data: { taxSubmissionLock: { status } } });
   expect(await read(order)).toMatchObject({ success: true, data: { taxSubmissionLock: null } });
+  // A core that does not send who delivered or shipped is still read.
+  const { deliveredBy: _by, shippedByVoucher: _voucher, ...older } = order;
+  expect(await read(older)).toMatchObject({ success: true, data: { id: id(1) } });
   const { taxSubmissionLock: _missing, ...withoutLock } = order;
   for (const bad of [withoutLock, { ...order, taxSubmissionLock: { status: "x" } }, { ...order, taxSubmissionLock: { saleDocumentId: id(9), status: "issued" } }])
     expect(await read(bad)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
@@ -119,7 +122,7 @@ test("the aggregate parses the buyer contact and refuses a phone without plus si
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
@@ -144,7 +147,7 @@ test("delivery API rejects forged snapshots and preserves applicable errors with
   expect(request).not.toHaveBeenCalled();
   expect(await api.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "DELIVERY_METHOD_DISABLED" } });
   expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/delivery`, { method: "PUT", headers: { "content-type": "application/json", "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1" }, body: JSON.stringify(input) });
+  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/delivery`, { method: "PUT", headers: { "content-type": "application/json", "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1", "x-order-fulfillment-authors": "1" }, body: JSON.stringify(input) });
   const mismatch = createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status: 409, body: { code: "DELIVERY_METHOD_DISABLED", error: "Disabled" } } }));
   expect(await mismatch.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
@@ -155,7 +158,7 @@ test("delivery API validates the complete authored snapshot and updated aggregat
   const delivery = { method: "store" as const, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } },
     pickupPoint: { name: "Store", address: "Lima", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller" as const, userId: "current-editor" } };
   const input = { delivery: { method: "store" as const, recipient: delivery.recipient }, expectedPrice: zero };
-  const order = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: id(1), companyId: id(2), sellerId: "original-seller", number: 1001, buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, createdAt: "2026-10-05T12:00:00.000Z", completedAt: null, cancelledAt: null, stockDeductedAt: null,
+  const order = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: id(1), companyId: id(2), sellerId: "original-seller", number: 1001, buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, deliveredBy: null, shippedByVoucher: null, createdAt: "2026-10-05T12:00:00.000Z", completedAt: null, cancelledAt: null, stockDeductedAt: null,
     status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery, payments: [], itemsTotal: total, deliveryCost: { amount: 3, currency: "PEN" }, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
@@ -238,7 +241,7 @@ test.each(["ship", "deliver"] as const)("%s validates IDs, sends no payment data
   expect(await api[operation]("bad")).toMatchObject({ error: { code: "INVALID_INPUT" } });
   expect(request).not.toHaveBeenCalled();
   expect(await api[operation](id(1))).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
-  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/${operation}`, { method: "POST", headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1" } });
+  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/${operation}`, { method: "POST", headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1", "x-order-fulfillment-authors": "1" } });
   for (const code of ["PAYMENT_REQUIRED", "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "INVALID_TRANSITION"] as const) {
     const failed = createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status: 409, body: { code, error: "Rejected" } } }));
     expect(await failed[operation](id(1))).toMatchObject({ error: { code } });
@@ -285,7 +288,7 @@ function cancellationFixture() {
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   return { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: id(1), companyId: id(2), sellerId: "seller", number: 1001, buyerContact: null, buyer: null, source: "manual",
-    checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null,
+    checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null, cancelledAt: null, stockDeductedAt: null,
     createdAt: "2026-10-05T12:00:00.000Z", status: "cancelled", paymentStatus: "pending",
     deliveryStatus: "pending", cancelled: true, stockDeducted: true, stockDue: null, delivery: null, payments: [],
     total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
@@ -300,7 +303,7 @@ test("cancellation validates ID and complete state then exposes only the applica
   expect(request).not.toHaveBeenCalled();
   const projection = { id: id(1), status: "cancelled", cancelled: true, deliveryStatus: "pending", stockDeducted: true, deliveredAt: null, completedAt: null };
   expect(await api.cancel(id(1))).toEqual(ok(projection));
-  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/cancel`, { method: "POST", headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1" } });
+  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/cancel`, { method: "POST", headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1", "x-order-fulfillment-authors": "1" } });
   expect(await api.readCancellationState(id(1))).toEqual(ok(projection));
   expect(await createOrderApi(async () => ok({ ...order, stockDeducted: false })).cancel(id(1))).toEqual(ok({ ...projection, stockDeducted: false }));
   for (const invalid of [{ ...order, id: id(5) }, { ...order, cancelled: false }, { ...order, status: "active" },
@@ -390,7 +393,7 @@ test("an order response keeps variantAttributes in option order after parsing", 
   const total = { amount: 10, currency: "PEN" as const };
   const zero = { amount: 0, currency: "PEN" as const };
   const order = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: id(1), companyId: id(2), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null,
-    sellerId: "seller", createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, completedAt: null, cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending",
+    sellerId: "seller", createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null, cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending",
     stockDeducted: false, stockDue: null, total, paidAmount: zero, balanceDue: total, overpaidAmount: zero, cancelled: false, delivery: null, payments: [], itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero,
     items: [{ id: id(3), variantId: id(4), productName: "Polo", variantAttributes: { Talla: "L", Color: "Azul", Manga: "Larga" }, sku: null, quantity: 1, unitPrice: total, subtotal: total, mentionedPrice: null }] };
   const result = await createOrderApi(async () => ok(order)).getAggregate(id(1));
@@ -539,7 +542,7 @@ test("maps the notice of a reported payment from the order response", async () =
   const zero = { amount: 0, currency: "PEN" as const };
   const notice = { provider: "yape", amount: { amount: 20, currency: "PEN" }, code: null, occurredAt: "2026-12-07T15:42:00.000Z" };
   const order = { number: 1001, id: id(1), buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, sellerId: "seller",
-    createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
+    createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null, status: "active", paymentStatus: "pending", deliveryStatus: "pending", stockDeducted: false,
     revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, cancelledAt: null, stockDeductedAt: null, stockDue: null, companyId: id(2), paidAmount: zero, balanceDue: total, overpaidAmount: zero,
     cancelled: false, delivery: null, itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,
     payments: [{ id: id(9), orderId: id(1), status: "reported", currency: "PEN", amount: null, method: null, data: { receiptImageId: id(8), reportedAt: "2026-12-07T15:43:00.000Z", amountMismatch: notice } }],
@@ -587,7 +590,7 @@ test("reads the link message and keeps the HTTP answer of a taken link", async (
   const message = { kind: "cancelled", number: 1042 };
   const request = jest.fn(async (_path: string, _init?: RequestInit) => ({ success: true as const, data: { version: 1, message } as unknown }));
   expect(await createOrderApi(request).loadLinkMessage(orderId)).toEqual({ success: true, data: message });
-  expect(request).toHaveBeenLastCalledWith(`/api/orders/${orderId}/link-message`, { headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1" } });
+  expect(request).toHaveBeenLastCalledWith(`/api/orders/${orderId}/link-message`, { headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1", "x-order-in-store": "1", "x-order-chat-additions": "1", "x-order-fulfillment-authors": "1" } });
   const action = { id: "22222222-2222-4222-8222-222222222222", action: "send" as const };
   expect(await createOrderApi(request).recordTakenLink(orderId, action)).toEqual({ success: true, data: undefined });
   expect(request.mock.lastCall?.[0]).toBe(`/api/orders/${orderId}/link-actions`);

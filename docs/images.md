@@ -51,6 +51,16 @@ The resize segment goes right after the origin, before any path prefix of `R2_PU
 | Only the two exact resize segments Yoyos writes are turned back into the original | A link from another site that resizes with other options stays as sent, so it keeps matching the saved source link |
 | No variable or switch enables resizing; `NODE_ENV` in the adapter is the only condition | Errors and the monthly limit are already covered by the redirect (rejected: a server switch, core probing Cloudflare, a second attempt in the app) |
 
+## Text of a photo
+
+`readImageText` (`infrastructure/image-text-reader.ts`) reads the Spanish text of a photo's bytes inside the server, with a free OCR engine: no AI call and no image leaves the server. Its one use today is the [shipment voucher](message-to-order.md#shipment-voucher), which has no courier reader yet.
+
+| Decision | Reason |
+| --- | --- |
+| The engine runs in a child process of its own, one photo at a time, with no environment of the parent, closed when idle | Whatever ends it, the worker goes on; it holds no credential and gives its memory back |
+| 8 s per photo counting the wait for the turn; a photo that passes it while read ends the process | A bounded reading cannot hold the chat's messages |
+| Language files installed with the application | Nothing is downloaded at run time |
+
 ## API
 
 | Operation | Input | Output |

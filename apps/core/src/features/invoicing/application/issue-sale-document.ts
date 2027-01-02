@@ -35,7 +35,15 @@ export type IssueSaleDocumentDeps = Pick<SaleDocumentStoreOps, "findTaxSubmissio
 }>;
 
 /** What the transaction decided: a document stored now, or the id of a document an earlier request with the same submission id already stored. */
-type Recorded = Readonly<{ kind: "created"; submission: QueuedTaxSubmission; document: TaxSnapshot }> | Readonly<{ kind: "replay" }>;
+export type Recorded = Readonly<{ kind: "created"; submission: QueuedTaxSubmission; document: TaxSnapshot }> | Readonly<{ kind: "replay" }> | Readonly<{ kind: "stopped" }>;
+
+export type RecordSaleDocumentDeps = Pick<IssueSaleDocumentDeps, "findOrderForSaleDocument" | "findOrderTaxDocumentId" | "takeNextNumber" | "insertQueuedTaxSubmission" | "setTaxSubmissionLock" | "sha256Hex" | "clock">;
+export type RecordSaleDocumentInput = Omit<IssueSaleDocumentInput, "expectedDigest"> & Readonly<{
+  /** The digest of what the person previewed; null when nobody did. */
+  expectedDigest: string | null;
+  /** Asked just before the number is taken; `false` saves nothing and answers `stopped`. */
+  beforeNumber?: () => Promise<Result<boolean, IssueSaleDocumentError>>;
+}>;
 
 /**
  * Issuing is one short transaction: under the order row lock it checks the rules, takes the number and stores the document `queued`, which is the outbox of the
@@ -61,7 +69,7 @@ export async function issueSaleDocument(input: IssueSaleDocumentInput, access: S
     return connected;
   }
 
-  const recorded = await deps.transaction(access.companyId, () => record(input, access, profile.data, rules, deps));
+  const recorded = await deps.transaction(access.companyId, () => recordSaleDocument(input, access, profile.data, rules, deps));
   if (!recorded.success) return recorded;
   if (recorded.data.kind === "replay") {
     // The first request with this submission id committed while this one waited for the order row: its document is the answer.
@@ -69,6 +77,8 @@ export async function issueSaleDocument(input: IssueSaleDocumentInput, access: S
     if (!stored.success) return stored;
     return stored.data ? ok(stored.data) : err({ code: "PERSISTENCE_UNAVAILABLE", message: "The submission is no longer stored" });
   }
+  // Only a caller that passes `beforeNumber` can be stopped.
+  if (recorded.data.kind === "stopped") return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The issue was stopped" });
   const { submission, document } = recorded.data;
   deps.log.info({ event: "sale_document_issued", companyId: access.companyId, orderId: input.orderId, saleDocumentId: input.saleDocumentId, kind: input.kind,
     series: submission.document.series, number: submission.document.number, durationMs: deps.clock().getTime() - started.getTime() }, "sale_document_issued");
@@ -87,8 +97,8 @@ async function findReplay(input: IssueSaleDocumentInput, deps: IssueSaleDocument
   return found.data.submission.document.orderId === input.orderId ? ok(found.data) : err({ code: "DOCUMENT_ID_CONFLICT", message: "The submission id belongs to another order" });
 }
 
-/** The transaction: under the order row lock, applies the rules, takes the number, stores the queued document and freezes the order. */
-async function record(input: IssueSaleDocumentInput, access: SellerAccess, profile: FiscalProfileView, rules: InvoicingCountryRules, deps: IssueSaleDocumentDeps): Promise<Result<Recorded, IssueSaleDocumentError>> {
+/** The work of the issue transaction: under the order row lock, applies the rules, takes the number, stores the queued document and freezes the order. */
+export async function recordSaleDocument(input: RecordSaleDocumentInput, access: Pick<SellerAccess, "companyId">, profile: FiscalProfileView, rules: InvoicingCountryRules, deps: RecordSaleDocumentDeps): Promise<Result<Recorded, IssueSaleDocumentError>> {
   const found = await deps.findOrderForSaleDocument(input.orderId);
   if (!found.success) return found;
   const order = found.data;
@@ -102,9 +112,14 @@ async function record(input: IssueSaleDocumentInput, access: SellerAccess, profi
   const now = deps.clock();
   const previewed = previewOf(order, input.kind, profile.series[input.kind].series, now, rules, deps.sha256Hex);
   if (!previewed.success) return previewed;
-  if (previewed.data.digest !== input.expectedDigest) return err({ code: "ORDER_CHANGED", message: "The order changed after the preview", preview: previewed.data });
+  if (input.expectedDigest !== null && previewed.data.digest !== input.expectedDigest) return err({ code: "ORDER_CHANGED", message: "The order changed after the preview", preview: previewed.data });
   const buyer = rules.parseTaxBuyer(input.kind, order.total, input.buyer);
   if (!buyer.success) return buyer;
+  if (input.beforeNumber) {
+    const proceed = await input.beforeNumber();
+    if (!proceed.success) return proceed;
+    if (!proceed.data) return ok({ kind: "stopped" });
+  }
   const taken = await deps.takeNextNumber(input.kind);
   if (!taken.success) return taken;
   const { lines, totals } = previewed.data;

@@ -1,3 +1,4 @@
+import { foldedText } from "@shared/comparable-text";
 import type { DiscountPeriod, DiscountState } from "@shared/discounts";
 import type { Money } from "@shared/money";
 
@@ -8,7 +9,7 @@ export type DiscountField = "name" | "value" | "products" | "minimum" | "zones" 
 export type DiscountError =
   | Readonly<{ code: "INVALID_DISCOUNT"; field: DiscountField; message: string }>
   | Readonly<{ code: "PRODUCTS_UNAVAILABLE"; productIds: readonly string[]; message: string }>
-  | Readonly<{ code: "ZONES_UNAVAILABLE"; zoneIds: readonly string[]; message: string }>
+  | Readonly<{ code: "ZONES_UNAVAILABLE" | "ZONES_SWITCHED_OFF"; zoneIds: readonly string[]; message: string }>
   | Readonly<{ code: "AMOUNT_REACHES_PRICE"; productName: string; price: Money; message: string }>
   | Readonly<{ code: "DISCOUNT_CHANGED" | "DISCOUNT_ENDED" | "DISCOUNT_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -42,7 +43,13 @@ export function parseNameAndDates(input: Readonly<{ name: string; startsOn: stri
   return { success: true, data: { name, startsOn: input.startsOn, endsOn: input.endsOn } };
 }
 
-export type ListedDiscount = DiscountPeriod & Readonly<{ kind: DiscountKind; id: string; createdAt: Date }>;
+export type ListedDiscount = DiscountPeriod & Readonly<{ kind: DiscountKind; id: string; name: string; createdAt: Date }>;
+
+/** Those whose name holds the search anywhere, ignoring case and accents; all of them without a search. */
+export function discountsNamed<T extends Readonly<{ name: string }>>(rows: readonly T[], search: string | null): readonly T[] {
+  const wanted = search === null ? "" : foldedText(search);
+  return wanted === "" ? rows : rows.filter((row) => foldedText(row.name).includes(wanted));
+}
 
 const stateOrder: Readonly<Record<DiscountState, number>> = { active: 0, scheduled: 1, off: 2, ended: 3 };
 

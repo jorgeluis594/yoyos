@@ -1,6 +1,6 @@
 import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
 import { productById, type CatalogScope } from "@core/evals/fixtures/catalog";
-import { isMessageStep, needsJudge, type ConversationCase, type MessageExpectation, type EvalCase, type ImageCase, type MessageCase, type MessageInput, type OrderLine, type OutcomeKind } from "@core/evals/cases/schema";
+import { expectationsOfStep, isMessageStep, needsJudge, type ConversationCase, type MessageExpectation, type EvalCase, type ImageCase, type MessageCase, type MessageInput, type OrderLine, type OutcomeKind } from "@core/evals/cases/schema";
 import type { JudgeModel, JudgeVerdict } from "@core/evals/lib/judge";
 import { appendRecord, type CaseRecord, type ReadingRecord, type StageFacts } from "@core/evals/lib/case-record";
 import { metered, type ModelCall } from "@core/evals/lib/model-meter";
@@ -26,6 +26,10 @@ export function noticeProductsOf(notice: object | null): readonly string[] {
 }
 
 export function messageActualOf(applied: AppliedMessage): Readonly<MessageActual & { error: string | null }> {
+  return { ...outcomeActualOf(applied), ...(applied.invoiceRequested ? { invoiceRequested: true } : {}) };
+}
+
+function outcomeActualOf(applied: AppliedMessage): Readonly<MessageActual & { error: string | null }> {
   const order = applied.order ?? [];
   if (!applied.result.success) return { outcomes: ["failed"], notice: "failed", noticeProducts: [], order, error: applied.result.error.code };
   const outcome = applied.result.data;
@@ -70,8 +74,10 @@ function describeInput(testCase: EvalCase): string {
   if (testCase.pass === "image") return `photo ${testCase.input.file}`;
   if (testCase.pass === "conversation") return `conversation of ${testCase.steps.filter(isMessageStep).length} messages`;
   const { input } = testCase;
-  const order = input.order.length ? ` | order: ${input.order.map((line) => `${line.product}[${Object.values(line.variant).join(" ")}]x${line.quantity}`).join(", ")}` : "";
-  return `${describeMessage(input)}${order}`;
+  const lines = (label: string, order: readonly OrderLine[]) => order.length ? ` | ${label}: ${order.map((line) => `${line.product}[${Object.values(line.variant).join(" ")}]x${line.quantity}`).join(", ")}` : "";
+  const state = input.orderState ? ` | order state: ${input.orderState}` : "";
+  const issuing = input.automaticIssue ? " | automatic issue on" : "";
+  return `${describeMessage(input)}${lines("order", input.order)}${state}${issuing}${lines("earlier order waiting for delivery", input.earlierOrder ?? [])}`;
 }
 
 type Evaluated = Readonly<{
@@ -204,7 +210,8 @@ export function conversationRecordsOf(testCase: ConversationCase, repeat: number
     const number = index + 1;
     const caseId = `${testCase.id}#${number}`;
     const done = results[index];
-    const base = { conversationId: testCase.id, step: number, expected: [step.expected], input: describeMessage(step.input), kind: messageKindOf(step.input), expectsRepeatNotice: step.expectsRepeatNotice === true };
+    const expected = expectationsOfStep(step);
+    const base = { conversationId: testCase.id, step: number, expected, input: describeMessage(step.input), kind: messageKindOf(step.input), expectsRepeatNotice: step.expectsRepeatNotice === true };
     if (!done) {
       const evaluated = failedEvaluation(error ?? new Error("The conversation stopped before this message"), performance.now());
       records.push(entryOf({ ...testCase, id: testCase.id }, 0, repeat, { ...evaluated, message: { ...base, noticeProducts: [], previousOrder: [] } }, { certainties: [], trace: null }, [], null, false, caseId));
@@ -212,8 +219,8 @@ export function conversationRecordsOf(testCase: ConversationCase, repeat: number
       const { applied, previousOrder, observation, calls } = done.result;
       const actual = messageActualOf(applied);
       const before = previousOrder.map(lineOf);
-      const scored = scoreMessage(actual, [step.expected], before, scope);
-      const facts = stageFactsOf(applied, observation.trace, actual, scored, step.expected, before);
+      const scored = scoreMessage(actual, expected, before, scope);
+      const facts = stageFactsOf(applied, observation.trace, actual, scored, expected[scored.expectationIndex]!, before);
       const reading = readingOf(observation.trace);
       const evaluated: Evaluated = { actual: { ...actual, attempts: applied.attempts }, scored, signature: messageSignature(actual), error: actual.error, latencyMs: applied.latencyMs,
         attempts: applied.attempts, message: { ...base, facts, ...(reading ? { reading } : {}), noticeProducts: actual.noticeProducts, previousOrder: before } };

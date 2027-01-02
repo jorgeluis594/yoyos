@@ -8,7 +8,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 
 const { withinTransaction } = vi.hoisted(() => ({ withinTransaction: vi.fn() }));
 vi.mock("@core/src/shared/infrastructure/persistance", () => ({ withinTransaction,
-  requireNoActiveTransaction: () => undefined, requireActiveTransaction: () => undefined, setLocalTimeouts: vi.fn(), withinReadSnapshot: (read: () => unknown) => read(), withinSavepoint: async () => ({ success: true, data: { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") } }),
+  requireNoActiveTransaction: () => undefined, requireActiveTransaction: () => undefined, afterTransactionCommit: () => undefined, setLocalTimeouts: vi.fn(), withinReadSnapshot: (read: () => unknown) => read(), withinSavepoint: async () => ({ success: true, data: { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") } }),
   withTenantIsolation: (_company: string, work: () => unknown) => work(),
   getCompanyId: () => "00000000-0000-4000-8000-000000000003" }));
 vi.mock("@core/src/features/discounts/reads-composition", () => ({ discountCapabilities: { activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null) } }));

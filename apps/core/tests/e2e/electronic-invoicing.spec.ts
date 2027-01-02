@@ -1,4 +1,4 @@
-import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, test, waitForReactHydration } from "@core/tests/e2e/fixtures";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { signedUpSeller } from "@core/tests/support/test-seller";
@@ -7,6 +7,12 @@ import { productEditing } from "@core/tests/support/main-stock";
 /** Screenshots of the settings form for the review: only when the run asks for them (`E2E_SCREENSHOT_DIR`), never committed. */
 async function screenshot(page: import("@playwright/test").Page, name: string) {
   if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/${name}.png`, fullPage: true });
+}
+
+/** «Emitir comprobante» is drawn by the server: until React owns it, a click opens nothing. */
+async function openIssueMenu(page: import("@playwright/test").Page) {
+  await waitForReactHydration(page, "#order-sale-document-button");
+  await page.getByRole("button", { name: "Emitir comprobante" }).click();
 }
 
 // The server of this suite talks to the fake Factpro that server-setup.ts starts: no outbound network. The fake answers `data.numero` as "B001-124", as v3 does.
@@ -53,7 +59,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await page.goto(`/es-PE/orders/${orderId}`);
   const documentNumber = page.getByTestId("header-sale-document-number");
   const issue = async (type: "Boleta" | "Factura") => {
-    await page.getByRole("button", { name: "Emitir comprobante" }).click();
+    await openIssueMenu(page);
     await page.getByRole("menuitem", { name: type, exact: true }).click();
   };
   await issue("Boleta");
@@ -142,7 +148,7 @@ test("a seller issues a sales note, then a boleta for the same order, and prints
 
   await page.goto(`/es-PE/orders/${orderId}`);
   const documentNumber = page.getByTestId("header-sale-document-number");
-  await page.getByRole("button", { name: "Emitir comprobante" }).click();
+  await openIssueMenu(page);
   await page.getByRole("menuitem", { name: "Nota de venta", exact: true }).click();
   const noteDialog = page.getByRole("dialog", { name: "Emitir nota de venta" });
   await browserExpect(noteDialog.getByText("Se emitirá con la serie NV01.")).toBeVisible();
@@ -166,7 +172,7 @@ test("a seller issues a sales note, then a boleta for the same order, and prints
   await browserExpect(page.getByText("Datos guardados.")).toBeVisible();
 
   await page.goto(`/es-PE/orders/${orderId}`);
-  await page.getByRole("button", { name: "Emitir comprobante" }).click();
+  await openIssueMenu(page);
   await page.getByRole("menuitem", { name: "Boleta", exact: true }).click();
   const boletaDialog = page.getByRole("dialog", { name: "Emitir boleta" });
   const boletaPdf = page.waitForEvent("download");

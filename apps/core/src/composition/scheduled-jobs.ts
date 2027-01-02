@@ -8,6 +8,8 @@ import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/in
 import { checkTaxSubmissionsJob } from "@core/src/features/invoicing/sale-document-composition";
 import { sendTaxSubmissionAlertsJob } from "@core/src/features/invoicing/tax-document-problems-composition";
 import { applicationEventBus } from "@core/src/composition/event-bus";
+import { createRecoverDueDocumentsJob } from "@core/src/features/invoicing/due-document-composition";
+import { orders } from "@core/src/features/orders/composition";
 import { publishTeamNoticeDue, republishConfiguredDueReplies } from "@core/src/features/automatic-replies/composition";
 import { requestDueMessageHistory } from "@core/src/features/messaging-connection/composition";
 import { requestSocialAccountImportsJob } from "@core/src/features/social-publications/import-composition";
@@ -120,6 +122,10 @@ export const republishDueRepliesJob: ScheduledJobHandler = async ({ signal }) =>
   return republished.success ? ok(undefined) : err({ ...republished.error, retryable: true });
 };
 
+/** Due document requests whose event was lost, or whose last attempt failed, are published again. */
+export const recoverDueDocumentsJob: ScheduledJobHandler = (context) =>
+  createRecoverDueDocumentsJob(orders, (payload) => applicationEventBus().publishEvent("order_document_due", payload))(context);
+
 /** Contacts and history of newly connected numbers. A job over the connection's columns: a lost event would leave the request unmade. */
 export const requestMessageHistoryJob: ScheduledJobHandler = async ({ signal }) => {
   const requested = await requestDueMessageHistory(signal);
@@ -181,6 +187,7 @@ export function scheduledJobs(
   deleteScreenshotCases: ScheduledJobHandler = deleteExpiredScreenshotCasesJob(),
   sendTaxSubmissionAlerts: ScheduledJobHandler = sendTaxSubmissionAlertsJob,
   republishDueReplies: ScheduledJobHandler = republishDueRepliesJob,
+  recoverDueDocuments: ScheduledJobHandler = recoverDueDocumentsJob,
   requestHistory: ScheduledJobHandler = requestMessageHistoryJob,
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
@@ -194,6 +201,8 @@ export function scheduledJobs(
     { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: salesTimeZone, handler: deleteScreenshotCases },
     { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: salesTimeZone, handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
     { name: "republish-due-buyer-replies", cron: "* * * * *", tz: salesTimeZone, handler: republishDueReplies, policy: dueRepliesPolicy },
+    // Registered also with invoicing off: a due request then ends with its reason.
+    { name: "recover-due-documents", cron: "* * * * *", tz: salesTimeZone, handler: recoverDueDocuments, policy: dueRepliesPolicy },
     { name: "request-message-history", cron: "* * * * *", tz: salesTimeZone, handler: requestHistory, policy: messageHistoryPolicy },
   ];
   // The daily TikTok import run is requested by the worker only, at the configured time of the sales time zone.

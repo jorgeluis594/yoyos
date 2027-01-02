@@ -9,6 +9,7 @@ import type { TaxSubmissionProvider } from "@core/src/features/invoicing/applica
 import type { TaxSubmissionChange, SaleDocumentStoreOps } from "@core/src/features/invoicing/application/sale-document-store";
 import type { InvalidStoredData, InvoicingUnavailable, PersistenceUnavailable, SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { invoicingUnavailable } from "@core/src/features/invoicing/application/seller-access";
+import type { NoteVerdict } from "@core/src/features/invoicing/application/note-verdict";
 import type { XmlTrigger, XmlUnavailable } from "@core/src/features/invoicing/application/store-tax-submission-xml";
 
 /** The submission a claim returned: the submission without its `document`, which a check never needs. */
@@ -22,7 +23,8 @@ export type CheckTaxSubmissionError =
   | InvoicingUnavailable | PersistenceUnavailable | InvalidStoredData;
 
 export type CheckTaxSubmissionInput =
-  | Readonly<{ trigger: "manual"; access: SellerAccess; saleDocumentId: SaleDocumentId; orderId: OrderId }>
+  /** `recheckAccepted` looks up once an issued submission the tax authority accepted, to learn that it was voided by hand. */
+  | Readonly<{ trigger: "manual"; access: SellerAccess; saleDocumentId: SaleDocumentId; orderId: OrderId; recheckAccepted?: boolean }>
   | Readonly<{ trigger: "scheduled"; companyId: string; submission: ClaimedTaxSubmission }>;
 
 export type CheckTaxSubmissionDeps = Readonly<{
@@ -36,6 +38,7 @@ export type CheckTaxSubmissionDeps = Readonly<{
   setTaxSubmissionLock: (orderId: OrderId, lock: TaxSubmissionLock | null) => Promise<Result<null, PersistenceUnavailable>>;
   /** Conditional on the expected status; writes the check's columns and `nextCheckAt`, and clears the claim unless `keepClaim` (the XML step is still to run). */
   saveCheckResult: (change: TaxSubmissionChange, options?: Readonly<{ keepClaim: boolean }>) => Promise<Result<boolean, PersistenceUnavailable>>;
+  noteVerdict: NoteVerdict;
   /** Clears the claim and sets `nextCheckAt` (`null` ends the checks). */
   deferCheck: (saleDocumentId: SaleDocumentId, nextCheckAt: Date | null) => Promise<Result<null, PersistenceUnavailable>>;
   /** Clears the claim only, for a check whose own write already set the schedule. */
@@ -91,7 +94,9 @@ export async function checkTaxSubmission(input: CheckTaxSubmissionInput, signal:
   // Decide what is needed, without I/O.
   // A `queued` document is sent by the background send, never looked up: its check answers NOTHING_TO_CHECK and only moves the next due time.
   // One whose sends were given up gets no due time: scheduling it again would send it.
-  const needsLookup = submission.status === "unconfirmed" || (submission.status === "issued" && submission.taxAuthority.kind === "pending");
+  const rechecksAccepted = input.trigger === "manual" && input.recheckAccepted === true;
+  const needsLookup = submission.status === "unconfirmed"
+    || (submission.status === "issued" && (submission.taxAuthority.kind === "pending" || (rechecksAccepted && submission.taxAuthority.kind === "accepted")));
   const needsXml = submission.status === "issued" && submission.xmlStoredAt === null;
   if (!needsLookup && !needsXml) {
     if (isSendGivenUp(submission)) await deps.releaseClaim(submission.saleDocumentId);
@@ -178,6 +183,8 @@ function decide(submission: TaxSubmission, lookup: LookupOutcome, deps: CheckTax
     return rejected.success ? { kind: "transition", transition: rejected.data } : unsettled("invalid_transition", null);
   }
   const taxAuthority = state.kind === "answer" ? state.answer : state.fallback;
+  // A recheck of an accepted document only learns that it was voided: it never goes back to pending.
+  if (submission.status === "issued" && submission.taxAuthority.kind === "accepted" && taxAuthority.kind === "pending") return unsettled("pending_after_accepted", null);
   const moved = submission.status === "issued" ? applyTaxAuthorityAnswer(submission, taxAuthority, now, deps.cadence) : issue(submission, { provider: lookup.provider, taxAuthority }, now, deps.cadence);
   return moved.success ? { kind: "transition", transition: moved.data } : unsettled("invalid_transition", null);
 }
@@ -205,6 +212,7 @@ async function write(before: TaxSubmission, after: TaxSubmission, trigger: Check
       const set = await deps.setTaxSubmissionLock(before.document.orderId, lockOf(after));
       if (!set.success) return set;
     }
+    await deps.noteVerdict(before, after);
     return ok("saved");
   });
   if (!written.success) {
@@ -237,6 +245,10 @@ function logTransition(before: TaxSubmission, after: TaxSubmission, trigger: Che
   }
   if (after.status === "rejected") {
     deps.log.warn({ event: "tax_submission_rejected", ...identity, stage: "lookup", reason: after.reason, providerStatusCode: null, trigger }, "tax_submission_rejected");
+  }
+  if (before.status === "issued" && before.taxAuthority.kind === "accepted" && after.status === "issued" && after.taxAuthority.kind === "voided") {
+    // Without the order id: it is the checkout credential.
+    deps.log.info({ event: "tax_submission_voided", companyId: base.companyId, saleDocumentId: base.saleDocumentId, kind: after.document.kind, series: after.document.series, number: after.document.number, trigger }, "tax_submission_voided");
   }
   if (after.status === "queued" && before.status === "unconfirmed") {
     deps.log.info({ event: "tax_submission_requeued", ...identity, trigger, sinceLastSendMs: before.lastSentAt ? deps.clock().getTime() - before.lastSentAt.getTime() : null }, "tax_submission_requeued");

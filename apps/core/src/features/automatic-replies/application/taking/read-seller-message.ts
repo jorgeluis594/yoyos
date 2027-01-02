@@ -87,6 +87,9 @@ async function handoverContext(message: SellerMessage, purchase: TakingPurchase,
   return ok({ lines: kept.map(({ from: who, text }) => ({ from: who, text })), ids: kept.map(({ id }) => id) });
 }
 
+const record = (message: SellerMessage, outcomes: Parameters<ReadSellerMessageDependencies["recordOutcome"]>[1], deps: ReadSellerMessageDependencies) =>
+  message.outcomeRecordedByCaller ? Promise.resolve(ok(null)) : deps.recordOutcome(message.messageId, outcomes);
+
 /** The seller writing after the handover takes the chat back: Yoyos writes nothing more until it is handed over again. */
 async function takeBack(message: SellerMessage, unclear: TeamNotice | null, deps: ReadSellerMessageDependencies): Done<SellerMessageResult> {
   let returnedTakings: ReturnedTaking[] = [];
@@ -122,7 +125,7 @@ async function takeBack(message: SellerMessage, unclear: TeamNotice | null, deps
       const returned = await deps.updateTaking(taking.id, { returnedAt: now, dueAt: now });
       if (!returned.success) return returned;
     }
-    const recorded = await deps.recordOutcome(message.messageId, [{ kind: "seller_returned" }]);
+    const recorded = await record(message, [{ kind: "seller_returned" }], deps);
     return recorded.success ? ok({ kind: "returned" }) : recorded;
   });
   if (taken.success) for (const returned of returnedTakings) deps.log.info({ event: "order_taking_returned", companyId: message.companyId, chatId: message.chatId,
@@ -159,7 +162,7 @@ async function handOver(message: SellerMessage, { data, language }: Pick<Handove
       const noticed = await deps.recordTeamNotice({ kind: "handover_refused", data: { reason: decision.reason, productId: decision.productId },
         dedupeKey: `handover_refused:${message.messageId}`, ...about });
       if (!noticed.success) return noticed;
-      const recorded = await deps.recordOutcome(message.messageId, [{ kind: "not_handed_over", reason: decision.reason }]);
+      const recorded = await record(message, [{ kind: "not_handed_over", reason: decision.reason }], deps);
       return recorded.success ? ok({ result: { kind: "not_handed_over", reason: decision.reason }, takingId: taking?.id ?? null, continued: false }) : recorded;
     }
     const known = mergeHandover(taking?.data ?? emptyTakenData, { ...data, language });
@@ -178,7 +181,7 @@ async function handOver(message: SellerMessage, { data, language }: Pick<Handove
       if (!inserted.success) return inserted;
       takingId = inserted.data;
     }
-    const recorded = await deps.recordOutcome(message.messageId, [{ kind: "handed_over" }]);
+    const recorded = await record(message, [{ kind: "handed_over" }], deps);
     return recorded.success ? ok({ result: { kind: "handed_over" }, takingId, continued: taking !== null }) : recorded;
   });
 }

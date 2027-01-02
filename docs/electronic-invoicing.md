@@ -1,6 +1,6 @@
 # Electronic invoicing
 
-A company in Peru issues boletas and facturas from its orders through its own company in [Factpro](https://docs.factpro.la), which Yoyos creates for it with the founder's Factpro account token when the business first saves its fiscal data (see «Business onboarding at the provider»). Yoyos is not a PSE: each business issues with its own company token, and Yoyos issues on nobody's behalf. The seller never enters a token and never sees the provider's name. Issuing creates the document in Yoyos at once, prints Yoyos's own PDF and delivers it to Factpro and SUNAT in the background. The same order view also issues the **nota de venta**, an internal numbered document Yoyos draws and prints but never sends to SUNAT or the provider, which needs neither a fiscal profile nor a provider connection. Issuing, viewing and downloading are web only; mobile reads the tax submission state only for the cancel line and checkout never sees any document.
+A company in Peru issues boletas and facturas from its orders through its own company in [Factpro](https://docs.factpro.la), which Yoyos creates for it with the founder's Factpro account token when the business first saves its fiscal data (see «Business onboarding at the provider»). Yoyos is not a PSE: each business issues with its own company token, and Yoyos issues on nobody's behalf. The seller never enters a token and never sees the provider's name. Issuing creates the document in Yoyos at once, prints Yoyos's own PDF and delivers it to Factpro and SUNAT in the background. A business can also have Yoyos [issue the boleta or factura by itself](#automatic-issue-on-delivery) when an order is delivered and paid. The same order view also issues the **nota de venta**, an internal numbered document Yoyos draws and prints but never sends to SUNAT or the provider, which needs neither a fiscal profile nor a provider connection. Issuing by hand, viewing and downloading are web only; mobile reads the tax submission state for the cancel line and shows the document Yoyos issued by itself, with **Enviar boleta**; checkout never sees any document.
 
 Code: `apps/core/src/features/invoicing` (profile, series, sale documents, tax submissions, Factpro adapter, checks). Orders owns `Order.taxSubmissionLock` ([Orders](orders.md#orders-with-a-tax-document)). Contracts and schemas: `shared/contracts/orders.ts` (`taxSubmissionLock`), the Prisma schema and `features/invoicing/presentation/schemas.ts`.
 
@@ -19,23 +19,28 @@ Code: `apps/core/src/features/invoicing` (profile, series, sale documents, tax s
 - **«Rechazada»:** Factpro or SUNAT refused it; the document stays as a record and is not valid.
 - **replacement:** the boleta or factura the founder issues in the provider's panel for an order whose document was rejected. Never shown in Yoyos.
 - **«SUNAT: por confirmar»:** an issued tax document SUNAT has not confirmed; it can already be sent to the buyer.
+- **automatic issue:** the boleta or factura Yoyos creates without the seller. Interface: «Emisión automática», «Emitir al entregar».
+- **«Enviar boleta» / «Enviar factura»:** giving the document to the buyer. It is not «Enviando a SUNAT», the delivery to the provider.
 - **«Clientes Varios»:** the buyer of a boleta issued without a document.
 - `boleta` and `factura` are Peru's names for the two tax kinds of the general model, `consumer` and `business` (field `kind`; the third kind is `sales_note`); the Peru module and the Factpro adapters map them, and the visible texts keep saying «Boleta» and «Factura» through i18n.
 
 ## Scope
 
-In: the fiscal profile per company (Peru only); at most one boleta or factura and at most one nota de venta per order from the core web order view or when charging an [in-store sale](cash-register.md#charging); buyer data typed per tax document and prefilled from the order's billing data; Yoyos's own PDF printed at once; background delivery to the provider with a visible state and XML; the structured logs of every failure; the founder's [alert of a failed boleta or factura and the commands to list and check it](#failed-documents-alerts-and-commands); the nota de venta with its own series and PDF; the save confirmation of an order with a document; company isolation.
+In: the fiscal profile per company (Peru only); at most one boleta or factura and at most one nota de venta per order from the core web order view or when charging an [in-store sale](cash-register.md#charging); buyer data typed per tax document and prefilled from the order's billing data; Yoyos's own PDF printed at once; background delivery to the provider with a visible state and XML; the structured logs of every failure; the founder's [alert of a failed boleta or factura and the commands to list and check it](#failed-documents-alerts-and-commands); the nota de venta with its own series and PDF; the save confirmation of an order with a document; [automatic issue on delivery](#automatic-issue-on-delivery) with its notices and the [link that gives the buyer the PDF](#sending-the-document-to-the-buyer); company isolation.
 
 Out, each with its trigger to revisit:
 
 - **Issuing from a saved order, viewing or downloading the A4 on mobile.** The app issues only the voucher of an in-store sale when charging it, and that voucher leaves the phone on its [ticket](cash-register.md#ticket-in-the-app). Trigger: sellers asking for the rest. A seller on the phone uses the web in the phone's browser; the header button and the dialog work at phone width.
-- **Issuing a replacement through Yoyos after a rejection** (see «A rejected document»), **automatic issue when the order is paid, redrawing documents issued before the own PDF, storing PDFs.**
+- **Issuing a replacement through Yoyos after a rejection** (see «A rejected document»), **redrawing documents issued before the own PDF, storing PDFs.**
+- **Automatic issue for orders delivered before the setting was switched on, Meta templates and any automatic message after 24 hours** (founder).
+- **A list of orders without boleta, taking the RUC written in the chat to the order, and Enviar boleta for documents issued by hand** (those are downloaded and sent as today). Trigger: sellers asking for it.
+- **Yoyos sending the PDF to the buyer by itself** is designed in [a draft](drafts/automatic-tax-document-send.md); the seller sends it with **Enviar boleta**.
 - **Voiding or editing a nota de venta.** A mistaken one stays on the order until voiding exists (trigger: voiding scheduled, with the credit notes of tax documents); like every document it is voided and issued again, never edited.
-- **Converting a nota de venta into a boleta or factura** (copying its buyer or content), **a list of documents or reports of notas de venta, more than one nota de venta series per company, an 80 mm format outside the [in-store sale ticket](cash-register.md#ticket), sending the PDF from Yoyos.**
+- **Converting a nota de venta into a boleta or factura** (copying its buyer or content), **a list of documents or reports of notas de venta, more than one nota de venta series per company, an 80 mm format outside the [in-store sale ticket](cash-register.md#ticket).**
 - **Retenciones, percepciones, invoicing per payment.**
 - **Exonerated businesses (Amazonía), IGV rates other than 18 %, Nuevo RUS restrictions.** Trigger: a business in one of those regimes signs up.
 - **Free-transfer lines for gifts at S/ 0.00** (left out of the tax document), **currencies other than soles, credit sales.**
-- **Sending the tax document by email from Factpro, looking up the buyer's razón social from the RUC, billing data remembered per contact or reused across orders (trigger: sellers asking to reuse it), writing the buyer typed in the issue dialog back to the order, a tax documents list or a «Sin boleta ni factura» filter** The seller sends the PDF in the chat.
+- **Sending the tax document by email from Factpro, looking up the buyer's razón social from the RUC, billing data remembered per contact or reused across orders (trigger: sellers asking to reuse it), writing the buyer typed in the issue dialog back to the order, a tax documents list or a «Sin boleta ni factura» filter.** A document issued by hand is sent by the seller in the chat.
 - **Deleting the profile, key rotation of the token encryption key** (changing the key makes saved company tokens unreadable; there is no screen to enter one again, so the founder reconnects the business by hand), **linking a RUC that already exists in Factpro** (founder decision 2026-12-04: it is refused, not linked), **updating the company's data at the provider after the first save** (the legal and trade name are sent once), a change of the RUC or of the establishment code after the setup (it is not sent to the provider: the business keeps the company it was created with), the SUNAT SOL user and the production environment (set by hand by the founder in the Factpro panel; Yoyos never asks for or stores SOL credentials).
 - **Concurrent checks.** One run checks sequentially (about 45 checks a minute in total). The warn log `tax_submission_checks_run` with `budgetExhausted: true` on consecutive runs is the signal to revisit.
 
@@ -43,7 +48,7 @@ Deferred with real risk (to become Todoist tasks if the founder asks):
 
 - **Issuing a replacement through Yoyos after a rejection.** Every rejection leaves a sale whose valid boleta or factura exists only in the provider's panel and the chat, and depends on the founder acting by hand. Trigger: rejections frequent enough that manual handling does not scale, or credit notes and voiding being built.
 - **A number used by another system inside the same provider company.** If the first send's «number already used» answer is lost, the lookup can find the other system's document and record it as issued; the series help text tells sellers to use series only Yoyos issues from.
-- **Credit notes and voiding.** A mistaken tax document, or one of a cancelled order, is voided in the Factpro panel and Yoyos keeps showing it as «Emitida», with no way to record the voiding. A tax document Factpro reports as voided keeps its state and shows «SUNAT: anulada» with Factpro's text.
+- **Credit notes and voiding.** A mistaken tax document, or one of a cancelled order, is voided in the Factpro panel and Yoyos keeps showing it as «Emitida» until someone records it with [the check command](#a-document-voided-by-hand). A tax document Factpro reports as voided keeps its state and shows «SUNAT: anulada» with Factpro's text.
 - **Daily summary of boletas.** If Factpro requires it and nobody sends it, boletas are never confirmed by SUNAT and stay «SUNAT: por confirmar».
 
 ## Sale documents and tax submissions
@@ -233,7 +238,7 @@ Handler `send-tax-submission` (worker, event job system):
 | Enviando a SUNAT | Yoyos created the document; the provider has not received it, or is about to receive a resend | **Emitir**; a resend allowed by the lookup | Print; Yoyos retries the send up to 3 times, then stops | «· enviando a SUNAT»; no notice to the seller, even after 24 h or when Yoyos stopped sending; the founder is [alerted](#failed-documents-alerts-and-commands) only when it stopped sending |
 | Sin confirmar | A send may have reached the provider and no verdict arrived | A send without verdict; «number already used» on a resend | Print; **Comprobar ahora** | «· sin confirmar»; no notice to the seller, even after 24 h; the founder is [alerted](#failed-documents-alerts-and-commands) once, when a send or lookup first ends without a verdict |
 | Emitida | Factpro accepted it, with number, hash, QR and XML | Factpro's success, or a lookup that finds it | Print, **Descargar XML**, **Comprobar en SUNAT** while SUNAT has not confirmed | The number alone, or «· anulada en SUNAT»; the founder is [alerted](#failed-documents-alerts-and-commands) only when the checks stopped without SUNAT's confirmation or the XML |
-| Rechazada | Factpro or SUNAT refused it; it is not valid | Factpro's refusal (including «number already used» on the first send), SUNAT's later rejection | Print (the record); write to Yoyos | «· rechazada»; no notice to the seller; the founder is [alerted](#failed-documents-alerts-and-commands) |
+| Rechazada | Factpro or SUNAT refused it; it is not valid | Factpro's refusal (including «number already used» on the first send), SUNAT's later rejection | Print (the record); write to Yoyos | «· rechazada»; no notice to the seller unless [automatic issue](#automatic-issue-on-delivery) is on; the founder is [alerted](#failed-documents-alerts-and-commands) |
 
 Transitions: Enviando a SUNAT → Sin confirmar | Emitida | Rechazada; Sin confirmar → Enviando a SUNAT (identifiable «not found» at least 10 minutes after the last send) | Emitida | Rechazada; Emitida → Rechazada only when SUNAT rejects it. Rechazada is final and stays the order's document for good. SUNAT's confirmation is a line on «Emitida», not a state. There is no «Pendiente»: nothing waits for the provider in front of the seller. «Enviando a SUNAT» and «Sin confirmar» stay separate because the first means the provider does not have it and the second that it may, and only the second offers **Comprobar ahora**.
 
@@ -247,7 +252,7 @@ Transitions: Enviando a SUNAT → Sin confirmar | Emitida | Rechazada; Sin confi
 
 ### A rejected document
 
-The order keeps its rejected document for good: «Rechazada» in the info line and **Imprimir comprobante** still printing it as the record. The seller sees no error notice (**Decision, founder, 2026-12-18:** the order view shows no notice for a rejected, overdue or given-up tax document; the founder is [alerted](#failed-documents-alerts-and-commands) of a rejected or given-up one, not by the 24-hour mark, and contacts the business himself; they should be rare). Nothing else can be issued for the order through Yoyos; its PDF carries no «not valid» mark, because the buyer got the paper before any rejection. The remedy is manual:
+The order keeps its rejected document for good: «Rechazada» in the info line and **Imprimir comprobante** still printing it as the record. The seller sees no error notice (**Decision, founder, 2026-12-18:** the order view shows no notice for a rejected, overdue or given-up tax document; the founder is [alerted](#failed-documents-alerts-and-commands) of a rejected or given-up one, not by the 24-hour mark, and contacts the business himself; they should be rare). With [automatic issue](#automatic-issue-on-delivery) on, the team does get a [notice](#team-notices-about-the-document) of a rejection. Nothing else can be issued for the order through Yoyos; its PDF carries no «not valid» mark, because the buyer got the paper before any rejection. The remedy is manual:
 
 1. The founder receives the [alert](#failed-documents-alerts-and-commands) and contacts the business; the seller may also write to Yoyos with the order number.
 2. The founder reads the reason and gets the corrected data from the seller when the data was at fault (for example the right RUC).
@@ -267,6 +272,100 @@ Yoyos does not record the replacement: the valid document exists only in the pro
 ### Documents from before the own PDF
 
 Documents issued earlier keep their provider PDF and are shown with the same states: a «Pendiente» one became «Sin confirmar» and is looked up; a stopped «Sin confirmar» is looked up again; a «Rechazada» one counts as the order's document, **Emitir de nuevo** is not offered, and a legacy rejection by «not registered» reads «· rechazada» like any other. Their stored copy was completed with the issuer's trade name and fiscal address from the company's profile.
+
+## Automatic issue on delivery
+
+With the setting on, Yoyos issues the boleta or factura of an order by itself the first time the order is both delivered and fully paid, whichever comes last, and no matter who did it: a seller, an administrator, Yoyos reading [the buyer's message](message-to-order.md#reception-the-buyer-has-the-order) or an automatic payment. Reason: issuing order by order at night gets forgotten, and the seller finds out when the buyer asks for it. It exists only where invoicing exists (Peru, with invoicing switched on in the deployment). The document is the same as one issued by hand: content, series, number, discounts and delivery follow [Issuing](#issuing), and its date is the day it is issued.
+
+### The setting
+
+A card «Emisión automática» on **Configuración → Facturación electrónica**, above «Datos del negocio», for `settings.manage`. It lives with the fiscal data because it needs them; the app has no entry. Off at the start, per business (founder: without it issuing stays as it was).
+
+- The switch «Emitir al entregar» applies when touched, apart from the page's **Guardar**, with «Emisión automática activada.» or «… desactivada.».
+- Switching on needs complete fiscal data and invoicing active for the business; otherwise it is disabled and says «Completa y guarda tus datos para activarla.» or «Se podrá activar cuando tu facturación electrónica esté activa.». Switching off is always accepted, also when invoicing stops being available, and then the affected orders give their notice.
+- A failed save says «No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.» and the switch returns to the saved value; an unknown result says «No sabemos si se guardó. Verificando…» and blocks the switch until the value is read.
+- What is kept is since when it is on (`Company.automaticIssueSince`), owned by `orders`.
+
+### When it is issued
+
+| Case | Result |
+| --- | --- |
+| Delivered with the setting on, paid in full | Issued |
+| Delivered with a balance | Nothing on delivering and no notice (the order already says what is owed); issued when the payment that covers the total is confirmed |
+| Delivered with the setting off, or before it was switched on | Never issued by itself, also when the balance is paid later or the setting is switched on again |
+| Switched off after delivering, before a number is taken | Nothing is issued |
+| [In-store sale](cash-register.md) | Left out: the seller already chose the voucher in front of the customer. A sale saved as delivered and paid outside the counter is included |
+| Total S/ 0.00 | Nothing, without notice |
+| The order already has a boleta or factura | No other is issued; if it is «Rechazada», the team is notified |
+| A nota de venta | Does not count: the boleta goes out |
+| A payment voided before the issue | It waits for the next full payment |
+| A payment voided after the issue | The document stays, and paying again issues nothing |
+
+Yoyos evaluates each order once. After a notice it does not try again by itself: the seller corrects the order and issues on the web. Reason: one document per order, also after a rejection (founder).
+
+### Which document
+
+| Order, first that applies | What goes out |
+| --- | --- |
+| [Billing data](order-view.md#billing-data) with a valid RUC and razón social | Factura with them |
+| A factura was asked for and there is no RUC with razón social | Nothing; the team is notified. A boleta never takes its place, because undoing it needs a credit note (founder) |
+| Billing data with DNI, carné de extranjería or pasaporte | Boleta in that name, of any amount |
+| No billing data, up to S/ 700.00 | Boleta to «Clientes Varios» |
+| No billing data, above S/ 700.00 | Nothing; the team is notified (SUNAT's limit) |
+
+- The buyer's data is only the order's billing data. The DNI of who collects at an agency is not used: it may be another person's.
+- **A factura was asked for** when the buyer chose «Necesito factura» in the checkout, when the order has a RUC, or when they asked for it [in the chat](message-to-order.md#request-for-a-factura). Yoyos never takes the RUC from the chat.
+- **Accepted risk:** a factura asked for in the chat before the setting was switched on is not known, because those messages were read without that question; the order without RUC gets its boleta. The seller avoids it by adding the RUC before delivering; afterwards it is voided by writing to Yoyos.
+
+### How it is issued
+
+- **The request.** The transaction that saves a delivery with the setting on leaves one `OrderDocumentRequest` per order, owned by `orders`; the one that completes the order makes it due. Reason: the row, not an event, is what remembers the work, so a crash neither loses nor repeats it. Every path that delivers or completes an order goes through it. The event `order_document_due` only speeds it up; the job `recover-due-documents` (every minute, also with invoicing off, so a request ends with its reason) finds the rest.
+- **One transaction** locks the order and its request, checks the setting and the payment again, takes the number and stores the document, its submission, its public link and the closed request. The setting is read again under a shared lock just before the number. The request's id is the document's id, which is also what says that Yoyos issued it. Sending to SUNAT then follows [Sending in the background](#sending-in-the-background). Issuing never delays or undoes a delivery or a payment.
+- **Never two:** the order lock, the unique index of [one document per order](#one-document-per-order) and the unique request per order. If the seller issues by hand first, Yoyos skips the order; if Yoyos is first, the dialog says «Este pedido ya tiene una boleta o factura.».
+- **Technical failures** roll everything back and are retried once a minute until 10 minutes after the first failure, then the request ends as not issued with its notice. The time counts from the first failure, so a worker that was off for an hour still issues.
+- **Lock order:** contact, orders by id, request, setting, series.
+
+### A document voided by hand
+
+Voiding is done in the provider's panel, and the scheduled checks stop once SUNAT accepted a document, so Yoyos would never know and its link would keep giving the PDF. Whoever voids a document for a business runs `pnpm tax-documents:check` on it once: it looks the accepted document up, records it as «anulada en SUNAT» and logs `tax_submission_voided`. It never moves an accepted document back to pending, sends no notice and does not change the submission's state. Rejected: looking up every accepted document again, which costs provider calls for each one.
+
+## Sending the document to the buyer
+
+Only a document Yoyos issued by itself has this; one issued by hand is downloaded and sent as before. The seller sends it: Yoyos [does not send it by itself](drafts/automatic-tax-document-send.md).
+
+- **Enviar boleta** (**Enviar factura**) opens the buyer's WhatsApp chat with the message written, like [**Enviar enlace**](checkout.md#send-link), and the seller only presses send: «¡Hola! Aquí está la boleta B001-124 de tu pedido #1042 de Kira Store: {enlace}», in the language of the business's country. It goes to the number of the order's chat or, without a chat, to the order's buyer «Celular»; without any number there is no button.
+- It shows for a document «Enviando a SUNAT», «Sin confirmar» or «Emitida», for whoever has `sale_documents.issue`, and stays if the setting is switched off. A rejected or voided one has no button.
+- The line «Envíale la boleta a tu cliente.» (or «El pedido no tiene el celular del cliente.») goes away for good, for every user and device, once any seller opens WhatsApp with the button. Yoyos never says it was sent, because it cannot know. If WhatsApp does not open, nothing is recorded.
+- **The link** is `/documents/{shareId}` on the app's own host (a business may have no store subdomain). It needs no session and does not expire. Its id is a random one of its own, never the document's, which appears in logs and URLs. It serves the PDF inline with `no-store`, `no-referrer` and `noindex`; it answers 404 for an unknown id, 410 «Esta boleta ya no es válida. Escríbele a la tienda.» once the document is rejected or voided, and 429 past the openings allowed per IP.
+
+### The order's screens
+
+- **Web:** the button sits next to the document's number and one line shows under the header. **App:** a block under the header's buttons, only on a delivered order, with the number, the state («enviando a SUNAT», «sin confirmar», «rechazada», «anulada en SUNAT»), the line and the button. A read that fails shows nothing new and never hides the order. While the document is being issued both read again every 5 s for at most a minute.
+- **A document that did not go out** has one line until the order has a boleta or factura, whoever issues it. On the web **Emitir comprobante** is there; in the app the line ends with «Emítela en la web.».
+
+| Reason | Line |
+| --- | --- |
+| Above S/ 700.00 without the buyer's document | «No se emitió la boleta: el pedido pasa de S/ 700 y falta el documento del cliente.» |
+| Factura asked, RUC or razón social missing | «No se emitió la factura: falta el RUC o la razón social.» |
+| Invoicing not available for the business | «No se emitió la boleta: revisa tu facturación electrónica.» |
+| It could not be issued | «No se pudo emitir la boleta.» |
+
+## Team notices about the document
+
+[Team notices](notifications.md#team-notices) go to the phones of whoever can issue documents, open the order and never carry the buyer's name, document or text. Titles and bodies are in `orders/presentation/team-notice-texts.ts` (es, pt-BR).
+
+| When | Notice |
+| --- | --- |
+| A reason above kept the document from going out | «No se emitió la boleta del pedido #1042» (or «factura») with the reason |
+| SUNAT or the provider rejected a document, issued by Yoyos or by hand, with the setting on; or a delivery finds the order's document rejected | «SUNAT rechazó la boleta B001-124»: «Es del pedido #1042. Escríbenos para corregirla y, si tu cliente ya la tiene, avísale.» |
+| A document Yoyos issued became «Emitida», nobody was on a screen when the order was completed, and no seller had opened WhatsApp with it | «Envía la boleta B001-124»: «El pedido #1042 ya está entregado y pagado.» |
+
+- Each is told once. «Envía la boleta» waits for «Emitida», so nobody sends a document refused seconds later. Whoever completes the order last decides whether anyone was on a screen.
+- A document first found already voided gives no «Envía la boleta»: its link does not work.
+- The notice never undoes a verdict: one that cannot be written is logged (`team_notice_not_recorded`) and not retried, and a rejection still reaches the alerts and the order.
+- A document that is late, in doubt or whose sending stopped notifies only the founder.
+
+Configuration, with initial values in `invoicing-env.ts`: `INVOICING_AUTOMATIC_RETRY_SECONDS` (60), `INVOICING_AUTOMATIC_GIVE_UP_SECONDS` (600), `INVOICING_DUE_DOCUMENTS_PER_COMPANY` (50) and `INVOICING_SHARED_DOCUMENT_OPENINGS_PER_MINUTE` (60, per IP). A changed value reaches production only if the variable is declared for `web` and `worker` in `compose.prod.yaml`. None switches the feature on or off. Contracts: `shared/contracts/order-tax-document.ts` (`GET /api/orders/:id/tax-document`, `POST …/handed-over`).
 
 ## Nota de venta
 
@@ -346,7 +445,7 @@ Only the answer to the visible attempt changes either dialog; a late answer only
 
 ## Failed documents: alerts and commands
 
-The founder learns of a failed boleta or factura by email, within minutes and without looking for it, and two server commands show what is still failing and let him act. The seller and the business see nothing new and receive nothing. There is no screen. Reason: Yoyos has no administration screen across stores.
+The founder learns of a failed boleta or factura by email, within minutes and without looking for it, and two server commands show what is still failing and let him act. The alert and the commands show the seller and the business nothing and send them nothing (the [notices of a rejection](#team-notices-about-the-document) are apart, and only with automatic issue on). There is no screen. Reason: Yoyos has no administration screen across stores.
 
 ### The four problems
 
@@ -377,7 +476,7 @@ Both run from `apps/core` inside the web container, ask for a personal reader to
 - A document with «Envío detenido» stays listed also after it is issued by hand in Factpro, because Yoyos never looks it up.
 - A list that cannot be read is an error, never an empty list, and a stored row that cannot be read is counted in the last line.
 
-**`pnpm tax-documents:check --company <uuid> --document <SERIE-NÚMERO>`** runs the check of **Comprobar ahora** on one document that is «Sin confirmar» or has «Comprobaciones detenidas», and prints whether it was issued, rejected (with the reason), is unchanged, is being checked at that moment, or will be sent again with the same number because Factpro does not have it (only after the 10-minute grace). An «Envío detenido» document is refused and nothing is read from Factpro, written or scheduled. Repeating a check is always safe: it never creates another document. **Comprobar ahora** does not schedule a given-up document either.
+**`pnpm tax-documents:check --company <uuid> --document <SERIE-NÚMERO>`** runs the check of **Comprobar ahora** on one document that is «Sin confirmar», has «Comprobaciones detenidas», or is «Emitida» and accepted by SUNAT (to learn that it was [voided by hand](#a-document-voided-by-hand)), and prints whether it was issued, rejected (with the reason), is unchanged, was voided, is being checked at that moment, or will be sent again with the same number because Factpro does not have it (only after the 10-minute grace). An «Envío detenido» document is refused and nothing is read from Factpro, written or scheduled. Repeating a check is always safe: it never creates another document. **Comprobar ahora** does not schedule a given-up document either.
 
 ## Configuration: the INVOICING_ENABLED switch
 
@@ -401,10 +500,12 @@ Both run from `apps/core` inside the web container, ask for a personal reader to
 - Buyer RUC, DNI, name and address, and the nota de venta's «Cliente», are personal data: never written to logs, never sent to the assistants or MCP, which keep omitting sale documents.
 - Never logged: the tokens (the account token, each company token, clear or sealed) and `Authorization`, the payload, the XML, Factpro's response body or message, the buyer's data, links, QR, hash and amounts. Only the HTTP status of Factpro is logged.
 - Every delivery failure, rejection and document without verdict leaves a structured log line with company, order, sale document, kind, series, number, stage, result and reason (never amounts, buyer or customer data or provider payloads): `tax_submission_queued` (the event), `_issued`, `_rejected`, `_unconfirmed`, `_not_sent`, `_requeued`, `_overdue` (error, once per document), `_send_given_up` (error), `_result_not_saved`, `_send_skipped`, `_delivery_not_published`, `_check_inconclusive`, `_checks_run`, `_file_failed`, `_not_connected`, `_issuer_differs`, `_tax_authority_unknown_state` and `invalid_stored_tax_submission`. Issuing any kind logs `sale_document_issued` (info, after commit) and a failed drawing `sale_document_pdf_failed`; numbering and storage failures log `sale_document_store_failed` with the kind, an unreadable stored document `invalid_stored_sale_document`; saving the nota de venta series logs `sales_note_series_saved`. No `tax_submission_*` line is ever written for a nota de venta. Alerts and commands log `tax_submission_alert_sent`, `_alert_not_sent`, `_alert_failed`, `_alerts_unconfigured`, `_alerts_run_failed`, `_alert_store_failed`, `tax_documents_reported`, `tax_document_checked` and `tax_documents_query_refused`, never the recipient, the company name, the provider's text or the token.
+- Automatic issue and the link log `document_request_noted`, `document_due_not_published`, `automatic_issue_settled`, `automatic_issue_failed` (error when it gives up), `automatic_issue_changed`, `due_documents_run`, `team_notice_not_recorded` and `shared_document_opened`; `sale_document_issued` adds `automatic`, and a document learned to be voided logs `tax_submission_voided`. The share id and its URL are never logged.
 - Events and logs carry the `tax_submission_*`, `sale_document_*`, `sales_note_*` and `fiscal_profile_*` names in `features/invoicing`; business refusals (`ORDER_HAS_TAX_DOCUMENT`, `ORDER_HAS_SALES_NOTE`, `INVALID_CUSTOMER`, `INVALID_SALES_NOTE_SERIES`, `ORDER_CANCELLED`, `ORDER_CHANGED`, `CHECK_IN_PROGRESS`, invalid buyer or profile) return a `Result` without a log.
 
 ## Known limits
 
+- A document voided in the provider's panel after SUNAT accepted it keeps a working link until someone runs [the check command](#a-document-voided-by-hand) on it.
 - A rejected document stays the order's only one and the replacement exists only in the provider's panel and the chat (see «A rejected document»).
 - Documents in doubt are looked up with no time limit, and a document whose sends were given up needs the founder by hand.
 - A provider outage produces one alert email per document; alerts are not grouped.

@@ -8,6 +8,7 @@ import { internationalPhonePattern } from "@shared/phone";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import { billingDocumentNumberValid, maxBillingAddress, maxBillingName, type OrderBilling } from "@shared/orders-billing";
 import { customerDocumentTypes, normalizeDocumentNumber } from "@shared/customer-identity";
+import { orderSavings, type OrderSavings } from "@core/src/features/orders/domain/order-savings";
 import type { CustomerDocument, CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
 import type { DeliverySnapshot, TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, ContactId, OrderDiscounts, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
@@ -94,6 +95,8 @@ export type CheckoutView = Readonly<{
   total: Money;
   delivery: CheckoutDelivery | null;
   deliveryCost: Money | null;
+  /** What the order saves, absent when it saves nothing or is cancelled. */
+  savings?: OrderSavings;
   /** The dispatch day and arrival date, only when there is an arrival date: a day the seller noted without one stays internal. */
   dispatch?: Readonly<{ day: DispatchDate; arrival: DispatchDate }>;
   state: Exclude<CheckoutState, { kind: "not_enabled" }>;
@@ -177,6 +180,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
   const phone = order.buyer?.phone ?? customer?.phone ?? null;
   const document = prefill.document ?? customer?.document ?? undefined;
   const dispatch = publicDispatch(order);
+  const savings = orderSavings(order);
   return ok({ companyName: order.companyName, number: order.number,
     buyer: order.buyer || name || phone || document ? { name, phone, ...document ? { document } : {} } : null,
     ...prefill.invoice ? { invoice: prefill.invoice } : {},
@@ -184,7 +188,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal, discounts }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal,
       ...discounts && discounts.regularUnitPrice.amount > unitPrice.amount ? { regularUnitPrice: discounts.regularUnitPrice } : {} })),
     itemsTotal: order.itemsTotal, ...order.discounts?.order ? { discountAmount: order.discounts.order.amount } : {},
-    ...order.discounts?.freeDelivery ? { deliveryCharge: { amount: 0, currency: order.total.currency }, freeDelivery: order.discounts.freeDelivery } : {}, delivery, deliveryCost: order.deliveryCost, ...dispatch ? { dispatch } : {}, total: order.total, state: state.data });
+    ...order.discounts?.freeDelivery ? { deliveryCharge: { amount: 0, currency: order.total.currency }, freeDelivery: order.discounts.freeDelivery } : {}, delivery, deliveryCost: order.deliveryCost, ...dispatch ? { dispatch } : {}, total: order.total, ...state.data.kind !== "cancelled" && savings.withDelivery.amount > 0 ? { savings } : {}, state: state.data });
 }
 
 export function canAccessBuyerPayment(order: Pick<CheckoutOrder, "checkoutEnabledAt" | "checkoutConfirmedAt" | "cancelled" | "buyer">): Result<null, CheckoutError> {

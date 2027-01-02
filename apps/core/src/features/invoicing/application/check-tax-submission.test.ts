@@ -57,6 +57,7 @@ function createWorld(setup: Setup) {
       if (!expected.includes(state.submission.status)) return ok(false);
       state.submission = submission; state.claimed = options?.keepClaim === true; state.nextCheckAt = submission.nextCheckAt; return ok(true);
     },
+    noteVerdict: async () => undefined,
     deferCheck: async (_id, next) => { calls.push("defer"); state.claimed = false; state.nextCheckAt = next; return ok(null); },
     releaseClaim: async () => { calls.push("release"); state.claimed = false; return ok(null); },
     lookupTaxSubmission: async () => { calls.push("lookup"); script.lookupHook?.(); return script.lookup; },
@@ -106,6 +107,13 @@ describe("checkTaxSubmission", () => {
     expect(world.calls).not.toContain("lookup");
     expect(world.state).toMatchObject({ claimed: false, nextCheckAt: new Date(t0.getTime() + 61_000 + 5 * minute) });
   });
+  test("a recheck that finds an accepted document voided logs it without the order id", async () => {
+    const world = createWorld({ submission: issuedTaxSubmission({ taxAuthority: { kind: "accepted", code: "05", description: "ACEPTADO" }, xmlStoredAt: t0, nextCheckAt: null }), lookup: found("voided") });
+    expect(await run(world, { ...manual(world), recheckAccepted: true } as CheckTaxSubmissionInput)).toMatchObject({ success: true });
+    expect(world.logs.find((entry) => entry.event === "tax_submission_voided")?.fields)
+      .toEqual({ event: "tax_submission_voided", companyId: "company-1", saleDocumentId, kind: "consumer", series: "B001", number: 125, trigger: "manual" });
+  });
+
   test("an unconfirmed submission found by the provider becomes issued", async () => {
     const world = createWorld({ submission: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending", "REGISTRADO") });
     const result = await run(world);

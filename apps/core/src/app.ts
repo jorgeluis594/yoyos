@@ -10,6 +10,7 @@ import { labelPrinterRoutes } from "@core/src/features/label-printer/presentatio
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
 import { cashRegisterRoutes } from "@core/src/features/cash-register/presentation/api-routes";
 import { inStoreSaleRoutes } from "@core/src/features/in-store-sales/presentation/api-routes";
+import { orderTaxDocumentRoutes } from "@core/src/features/invoicing/presentation/order-tax-document-routes";
 import { orderTicketRoutes } from "@core/src/features/in-store-sales/presentation/ticket-api-route";
 import { paymentMethodRoutes } from "@core/src/features/companies/presentation/payment-method-routes";
 import { auth } from "@core/src/shared/infrastructure/auth";
@@ -58,6 +59,7 @@ import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
 import { workplacesRoutes } from "@core/src/features/branches/presentation/workplaces-routes";
 import { branchesRoutes } from "@core/src/features/branches/presentation/branches-routes";
+import { sellerCapRoutes } from "@core/src/features/discounts/presentation/seller-cap-routes";
 import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
 import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
 import { accountActivationRouter, createAccountSignupRouter } from "@core/src/composition/account-signups";
@@ -99,6 +101,7 @@ app.use("/api/catalog", (_request, response, next) => { response.set("Cache-Cont
 app.use("/api/store-appearance", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/push-devices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/wallet-payments", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/discounts", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/contacts", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/seller-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/messaging-connection", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
@@ -160,6 +163,7 @@ app.use("/api/invitations", invitationRoutes);
 
 app.use("/api", requireApiCompany);
 app.use("/api/team", teamRoutes);
+app.use("/api/discounts", sellerCapRoutes);
 app.use("/api/workplaces", workplacesRoutes);
 app.use("/api/places", branchesRoutes);
 app.use("/api/messages", mobileMessageRoutes(registerMobileMessage, messagingNumber.holdsPhoneMessage));
@@ -192,6 +196,7 @@ app.use("/api/orders", messageUndoRoutes);
 app.use("/api/orders", orderItemsRoutes);
 app.use("/api/orders", orderDeliveryRoutes);
 app.use("/api/orders", orderReviewRoutes);
+app.use("/api/orders", orderTaxDocumentRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/delivery-settings", deliveryOptionsRoutes);
@@ -208,7 +213,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/team-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/team-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing", "/api/discounts"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
     // What a seller does about one pending of a message.
     || /^\/api\/messages\/[^/]+\/pendings\//.test(pathname);
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")

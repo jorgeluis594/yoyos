@@ -1,3 +1,5 @@
+import { lockInvoiceRequestOrders, saveInvoiceRequest } from "@core/src/features/orders/infrastructure/document-request-repository";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
 import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
 import { emptyPhotoSearch, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
@@ -24,7 +26,7 @@ import { reportPayment } from "@core/src/features/orders/application/report-paym
 import { registerPayment } from "@core/src/features/orders/application/register-payment";
 import { voidPayment } from "@core/src/features/orders/application/void-payment";
 import type { ImageId as PaymentImageId } from "@core/src/features/orders/domain/payment";
-import { createReaderStagePorts, loadReadingContext, publishStockEvent, saveChatItemChanges, takenOrders } from "@core/src/features/orders/composition";
+import { createReaderStagePorts, loadReadingContext, receptionDependencies, publishStockEvent, saveChatItemChanges, takenOrders, voucherDependencies } from "@core/src/features/orders/composition";
 import { createReadingDeadline, withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { readReadingLimits } from "@core/src/features/orders/infrastructure/reading-budgets-env";
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -61,6 +63,7 @@ import { catalogOf, describeVariantId, findVariant, productById, productIdOf, va
 import type { EarlierMessage, EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
 import { readRegisteredImage, registerImageFile, scopeOfCompany, companyIdOfScope, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
+import { registerShipment } from "@core/src/features/orders/application/fulfill-order";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import { findDocumentClosedOrderIds, findOrderClosing } from "@core/src/features/orders/infrastructure/order-closing-repository";
 
@@ -169,7 +172,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
 }
 
 /** The state a chat starts in (cases/schema.ts `startState`): applied before the first message or step. */
-export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" }>;
+export type ChatStart = Readonly<{ earlier?: readonly EarlierMessage[]; order: readonly OrderLine[]; pendings: readonly PendingSeed[]; orderState?: "closed" | "sent" | "pickup"; earlierOrder?: readonly OrderLine[]; automaticIssue?: true }>;
 const noStart: ChatStart = { order: [], pendings: [] };
 
 type ConversationStepInput = Parameters<typeof runConversationSteps>[0][number];
@@ -195,7 +198,7 @@ type SeedWiring = Pick<Wiring, "readiness" | "limits">;
 type Persistence = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
 function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies["identifyProductsInImage"], company: EvalCompany, clock: () => Date,
-  findProductsForReading: ApplyChatMessageDependencies["findProductsForReading"] = (productIds) => products.findProductsForReading(productIds)): ApplyChatMessageDependencies {
+  findProductsForReading: ApplyChatMessageDependencies["findProductsForReading"] = (productIds) => products.findProductsForReading(productIds), automaticIssue = false): ApplyChatMessageDependencies {
   // The private company has no indexed photos: its catalog counts as searchable once it has active products.
   const readiness = company.scope === "private" ? { ...wiring.readiness, hasIndexedProducts: async () => ok(true) } : wiring.readiness;
   return {
@@ -204,6 +207,13 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     // Evals have no order taking, so no capture is ever read or registered.
     readCapture: async () => null,
     registerTakenCapture: takenOrders.registerTakenCapture,
+    reception: receptionDependencies(),
+    voucher: voucherDependencies(),
+    // Per case and not the company's setting: every case shares the company.
+    findAutomaticIssueSince: async () => ok(automaticIssue ? clock() : null),
+    saveInvoiceRequest,
+    lockInvoiceRequestOrders,
+    mentionsInvoice,
     findOutcome,
     savePhotoSearch: insertPhotoSearch,
     findSourceMessage: async (id) => {
@@ -353,7 +363,7 @@ async function addOrderLines(chat: Chat, lines: readonly OrderLine[], wiring: Se
       const messageId = await newMessage(chat, { image: true }, company, new Date());
       const applied = await inTenant(company, () => applyChatMessage({ companyId: company.companyId as CompanyId, messageId },
         dependencies(wiring, identify, company, () => new Date(), onlyVariant), AbortSignal.timeout(chatMessageDeadlineMs)));
-      if (!applied.success || applied.data.kind !== "applied" || applied.data.outcomes[0].kind !== "added") throw new Error(`Seeding ${line.product} failed: ${JSON.stringify(applied)}`);
+      if (!applied.success || applied.data.kind !== "applied" || !applied.data.outcomes.some(({ kind }) => kind === "added")) throw new Error(`Seeding ${line.product} failed: ${JSON.stringify(applied)}`);
     }
   }
 }
@@ -396,14 +406,41 @@ async function seedEarlier(chat: Chat, earlier: readonly EarlierMessage[], compa
 }
 
 /**
- * Seeds the chat's start: its earlier messages, the order lines, then the pendings, then the closing. `closed` is the order paid in full by hand, the same
- * path as the `confirm_payment` event without a report, so the chat's target is a closed order. Returns the payment it made.
+ * Seeds the chat's start: its earlier messages, the earlier order (paid and sent), the order lines, then the pendings, then the closing. `closed` is the order
+ * paid in full by hand, the same path as the `confirm_payment` event without a report, so the chat's target is a closed order. Returns the payment it made.
  */
 async function seedStart(chat: Chat, start: ChatStart, wiring: SeedWiring, company: EvalCompany, clock: () => Date = () => new Date()): Promise<PaymentState> {
   await seedEarlier(chat, start.earlier ?? [], company, clock());
+  if (start.earlierOrder) {
+    await seedOrder(chat, start.earlierOrder, wiring, company);
+    await applyEvent({ event: "confirm_payment" }, chat, company, clock, null);
+    await sendOrder(chat, company, clock);
+  }
   await seedOrder(chat, start.order, wiring, company);
   await seedPendings(chat, start.pendings, company);
-  return start.orderState === "closed" ? applyEvent({ event: "confirm_payment" }, chat, company, clock, null) : null;
+  if (start.orderState === undefined) return null;
+  if (start.orderState === "pickup") await choosePickup(chat, company);
+  const payment = await applyEvent({ event: "confirm_payment" }, chat, company, clock, null);
+  if (start.orderState === "sent") await sendOrder(chat, company, clock);
+  return payment;
+}
+
+/** The buyer of the chat's order picks it up at the store: the delivery as the checkout records it, with no cost. */
+async function choosePickup(chat: Chat, company: EvalCompany): Promise<void> {
+  const order = await orderOfChat(chat.chatId, company);
+  if (!order) throw new Error("There is no order to pick up");
+  const delivery = { method: "store", recipient: { name: "Comprador", phone: "+51999999999", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
+    pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } };
+  await inTenant(company, () => prisma.order.update({ where: { id: order.id }, data: { delivery } }));
+}
+
+/** The seller marks the chat's order as sent, through the delivery dependencies the reception uses. */
+async function sendOrder(chat: Chat, company: EvalCompany, clock: () => Date): Promise<void> {
+  const order = await orderOfChat(chat.chatId, company);
+  if (!order) throw new Error("There is no order to send");
+  const access = { companyId: company.companyId as CompanyId, userId: company.sellerId as UserId };
+  const sent = await inTenant(company, () => registerShipment(order.id as OrderId, access, { ...receptionDependencies().delivery, clock }));
+  if (!sent.success) throw new Error(`Sending the order failed: ${sent.error.code} ${sent.error.message}`);
 }
 
 export type AppliedLine = Readonly<{ product: ProductKey | null; variant: Readonly<Record<string, string>>; quantity: number; unitPrice: number;
@@ -413,6 +450,8 @@ export type AppliedMessage = Readonly<{
   result: Result<ApplyChatMessageOutcome, ApplyChatMessageError>;
   /** The chat's latest order after the message, or null when the chat has none. */
   order: readonly AppliedLine[] | null;
+  /** The chat or its latest order keeps a request of a business document. */
+  invoiceRequested?: boolean;
   /** The lines this message changed (its `OrderItemChange` rows), each with the «Con duda» mark it carries, own or inherited by a completed pending. */
   changedLines: readonly ChangedLine[];
   attempts: number;
@@ -447,9 +486,15 @@ async function photoIdentification(photo: NonNullable<MessageInput["photo"]>, wi
 
 const maxAttempts = 3;
 
+async function chatInvoiceRequested(chatId: string, company: EvalCompany): Promise<boolean> {
+  const order = await inTenant(company, () => prisma.order.findFirst({ where: { chatId }, select: { invoiceRequestedAt: true }, orderBy: { number: "desc" } }));
+  const chat = await inTenant(company, () => prisma.chat.findFirst({ where: { id: chatId }, select: { invoiceRequestedAt: true } }));
+  return Boolean(order?.invoiceRequestedAt ?? chat?.invoiceRequestedAt);
+}
+
 /** Applies the message `messageId` as the queue would: retryable failures are retried, each attempt repeating every paid stage. */
 async function applyStored(messageId: ChatMessageId, chatId: string, identify: ApplyChatMessageDependencies["identifyProductsInImage"], wiring: Wiring,
-  company: EvalCompany, clock: () => Date): Promise<AppliedMessage> {
+  company: EvalCompany, clock: () => Date, automaticIssue = false): Promise<AppliedMessage> {
   let attempts = 0;
   let latencyMs: number;
   let result: AppliedMessage["result"];
@@ -457,11 +502,11 @@ async function applyStored(messageId: ChatMessageId, chatId: string, identify: A
     attempts += 1;
     resetObservation();
     const started = performance.now();
-    result = await inTenant(company, () => applyChatMessage({ companyId: company.companyId as CompanyId, messageId }, dependencies(wiring, identify, company, clock),
+    result = await inTenant(company, () => applyChatMessage({ companyId: company.companyId as CompanyId, messageId }, dependencies(wiring, identify, company, clock, undefined, automaticIssue),
       AbortSignal.timeout(chatMessageDeadlineMs)));
     latencyMs = Math.round(performance.now() - started);
   } while (!result.success && isRetryableChatMessageError(result.error) && attempts < maxAttempts);
-  return { result, order: await chatOrderLines(chatId, company), changedLines: await messageChangedLines(messageId, company), attempts, latencyMs };
+  return { result, order: await chatOrderLines(chatId, company), invoiceRequested: await chatInvoiceRequested(chatId, company), changedLines: await messageChangedLines(messageId, company), attempts, latencyMs };
 }
 
 async function applyMessage(input: MessageInput, photos: "fixed" | "real", wiring: Wiring, company: EvalCompany): Promise<AppliedMessage> {
@@ -472,7 +517,7 @@ async function applyMessage(input: MessageInput, photos: "fixed" | "real", wirin
   const messageId = await newMessage(chat, input.photo
     ? { caption: input.caption, ...("file" in input.photo ? { imageFile: input.photo.file } : { image: true }) }
     : { text: input.text }, company, new Date());
-  return applyStored(messageId, chat.chatId, identify, wiring, company, () => new Date());
+  return applyStored(messageId, chat.chatId, identify, wiring, company, () => new Date(), input.automaticIssue);
 }
 
 /** One message of a conversation: the order before it (the real result of the earlier messages), the message's result and what its model calls were. */
@@ -498,7 +543,7 @@ async function applyConversation(steps: readonly ConversationStepInput[], wiring
       const messageId = await newMessage(chat, input.photo ? { caption: input.caption, ...("file" in input.photo ? { imageFile: input.photo.file } : { image: true }) } : { text: input.text }, company, clock.now());
       const before = previousOrder;
       // Each message is metered apart, so its record keeps its own model calls.
-      const { value: measured, calls } = await metered("system", () => observing(() => applyStored(messageId, chat.chatId, identify, wiring, company, clock.now)));
+      const { value: measured, calls } = await metered("system", () => observing(() => applyStored(messageId, chat.chatId, identify, wiring, company, clock.now, start.automaticIssue)));
       previousOrder = measured.value.order ?? before;
       return { applied: measured.value, previousOrder: before, observation: measured.observation, calls };
     },

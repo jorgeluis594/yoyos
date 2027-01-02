@@ -43,6 +43,8 @@ const effects: Readonly<Record<ChatMessageOutcome["kind"], OutcomeEffect>> = {
   // Of an order taking: its own messages say what there is to say.
   handed_over: "none", seller_returned: "none", not_handed_over: "none", payment_captured: "none", payment_repeated: "none",
   capture_without_order: "none", photo_unknown: "none", order_after_capture: "none",
+  // A confirmation of a delivery is never answered.
+  order_delivered: "none", delivery_doubt: "none", no_voucher: "none", voucher_not_read: "none", voucher_nothing: "none", order_shipped: "none", shipment_doubt: "none",
 };
 
 /** A pending the system ended says nothing to the buyer; only one the buyer declined does. */
@@ -319,10 +321,15 @@ function linkPurposeOf({ confirmed, standing }: NonNullable<ReplyState["order"]>
   return standing.kind === "none" || (standing.kind === "confirmed" && standing.balance.amount > 0) ? "pay" : "see";
 }
 
+/** A message nobody could tell the meaning of whose doubt the seller reads as one of the delivery: the rest of it may still change the order. */
+function unsureOfDelivery(turn: PlannedTurn): boolean {
+  return turn.reading.intent === "unsure" && turn.outcomes.some(({ kind }) => kind === "delivery_doubt");
+}
+
 /** Whether a covered message left something of the order nobody resolved: a part only the seller can. */
 function unresolved(turns: readonly PlannedTurn[], state: ReplyState, settled: ReadonlySet<ChatMessageOutcome>): boolean {
   const waiting = new Set(state.pendings.flatMap((pending) => pending.subject.kind === "variant" ? [pending.subject.productId] : pending.subject.candidates));
-  return turns.some((turn) => has(turn, "seller") || turn.outcomes.some((outcome) => !settled.has(outcome) && productsOfProblem(outcome).some((productId) => !waiting.has(productId))));
+  return turns.some((turn) => has(turn, "seller") || unsureOfDelivery(turn) || turn.outcomes.some((outcome) => !settled.has(outcome) && productsOfProblem(outcome).some((productId) => !waiting.has(productId))));
 }
 
 function languageOf(turns: readonly PlannedTurn[], state: ReplyState): BuyerLanguage {

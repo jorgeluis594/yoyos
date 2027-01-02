@@ -44,6 +44,8 @@ export type ReplyReadingContext = Readonly<{
 export type SellerMessage = Readonly<{
   messageId: ChatMessageId; companyId: CompanyId; chatId: ChatId; contactId: ContactId;
   externalId: string | null; text: string | null; sentAt: Date; receivedAt: Date; fromHistory: boolean;
+  /** The caller records what the result says, with what else it read of the message. */
+  outcomeRecordedByCaller?: true;
 }>;
 
 /** `ignored`: the message changes nothing for the order takings. */

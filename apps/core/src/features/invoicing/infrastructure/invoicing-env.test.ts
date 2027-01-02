@@ -56,3 +56,10 @@ test("invoicing is on only when INVOICING_ENABLED is exactly true", () => {
   for (const value of [undefined, "", "false", "TRUE", "True", "1", "yes", " true"]) expect(readInvoicingEnabled({ INVOICING_ENABLED: value }), String(value)).toBe(false);
   expect(readInvoicingEnabled({})).toBe(false);
 });
+
+test("an operational value that is not a positive number stops the start", () => {
+  expect(readInvoicingEnv({}).limits).toMatchObject({ automaticRetrySeconds: 60, automaticGiveUpSeconds: 600, dueDocumentsPerCompany: 50 });
+  expect(readInvoicingEnv({ INVOICING_AUTOMATIC_RETRY_SECONDS: "5", INVOICING_AUTOMATIC_GIVE_UP_SECONDS: "20" }).limits)
+    .toMatchObject({ automaticRetrySeconds: 5, automaticGiveUpSeconds: 20 });
+  for (const value of ["0", "-1", "abc"]) expect(() => readInvoicingEnv({ INVOICING_AUTOMATIC_GIVE_UP_SECONDS: value })).toThrow();
+});

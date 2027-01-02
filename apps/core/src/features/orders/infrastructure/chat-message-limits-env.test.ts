@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { readChatMessageLimits } from "@core/src/features/orders/infrastructure/chat-message-limits-env";
 
 test("defaults the pending lifetime and the reader ceilings", () => {
-  expect(readChatMessageLimits({})).toEqual({ maxItemQuantity: 99, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000 });
+  expect(readChatMessageLimits({})).toEqual({ maxItemQuantity: 99, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000, receptionRecentDays: 7, voucherSentBeforeDays: 7 });
   expect(readChatMessageLimits({ CHAT_PENDING_TTL_DAYS: "", READER_MAX_PRODUCTS: "" })).toMatchObject({ pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24 });
 });
 

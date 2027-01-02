@@ -3,7 +3,6 @@ import { z } from "zod";
 import type { DiscountState } from "@shared/discounts";
 import type { Money } from "@shared/money";
 import type { DiscountError, DiscountField } from "@core/src/features/discounts/domain/discount";
-import type { SellerCap } from "@core/src/features/discounts/domain/seller-cap";
 
 /** The JSON bodies of the web actions of «Descuentos». Business limits are the domain's; these only fix the shape. */
 const id = z.uuid();
@@ -11,10 +10,7 @@ const id = z.uuid();
 const day = z.string().max(40);
 const version = z.number().int().positive().nullable();
 
-export const listActionSchema = z.discriminatedUnion("intent", [
-  z.strictObject({ intent: z.literal("switch"), kind: z.enum(["promotion", "free_delivery"]), id, on: z.boolean() }),
-  z.strictObject({ intent: z.literal("save_cap"), percent: z.number().nullable(), version: z.number().int().min(0) }),
-]);
+export const listActionSchema = z.strictObject({ intent: z.literal("switch"), kind: z.enum(["promotion", "free_delivery"]), id, on: z.boolean() });
 
 export const promotionBodySchema = z.strictObject({
   id, version, name: z.string().max(200),
@@ -44,11 +40,11 @@ export type DiscountFailure = Readonly<{
 }>;
 
 export type DiscountActionResult =
-  | Readonly<{ ok: true; created?: boolean; state?: DiscountState; cap?: SellerCap }>
+  | Readonly<{ ok: true; created?: boolean; state?: DiscountState }>
   | DiscountFailure;
 
 const statusOf: Readonly<Record<DiscountError["code"], number>> = {
-  INVALID_DISCOUNT: 422, PRODUCTS_UNAVAILABLE: 409, ZONES_UNAVAILABLE: 409, AMOUNT_REACHES_PRICE: 422,
+  INVALID_DISCOUNT: 422, PRODUCTS_UNAVAILABLE: 409, ZONES_UNAVAILABLE: 409, ZONES_SWITCHED_OFF: 409, AMOUNT_REACHES_PRICE: 422,
   DISCOUNT_CHANGED: 409, DISCOUNT_ENDED: 409, DISCOUNT_NOT_FOUND: 404, PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 500,
 };
 

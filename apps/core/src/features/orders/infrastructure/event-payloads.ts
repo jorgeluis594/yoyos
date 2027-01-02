@@ -3,7 +3,7 @@ import type { UserId } from "@shared/identity";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
-import type { ChatMessageProcessed, OrderCancelled, PaymentReported, TeamNoticeDue } from "@core/src/features/orders/application/events";
+import type { ChatMessageProcessed, OrderCancelled, OrderDocumentDue, PaymentReported, TeamNoticeDue } from "@core/src/features/orders/application/events";
 import type { TeamNoticeId } from "@core/src/features/orders/domain/team-notice";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { isCompanyId, isOrderId, type CompanyId, type OrderId, type PaymentId } from "@core/src/features/orders/domain/order";
@@ -37,4 +37,11 @@ export function parseTeamNoticeDue(input: unknown): Result<TeamNoticeDue, EventB
   const parsed = teamNoticeDueSchema.safeParse(input);
   if (!parsed.success || !isCompanyId(parsed.data.companyId)) return err({ code: "INVALID_EVENT", message: "Invalid team notice due payload" });
   return ok({ companyId: parsed.data.companyId, noticeId: parsed.data.noticeId as TeamNoticeId });
+}
+
+const orderDocumentDueSchema = z.strictObject({ companyId: z.uuid(), orderId: z.uuid() });
+export function parseOrderDocumentDue(input: unknown): Result<OrderDocumentDue, EventBusError> {
+  const parsed = orderDocumentDueSchema.safeParse(input);
+  if (!parsed.success || !isCompanyId(parsed.data.companyId) || !isOrderId(parsed.data.orderId)) return err({ code: "INVALID_EVENT", message: "Invalid order document due payload" });
+  return ok({ companyId: parsed.data.companyId, orderId: parsed.data.orderId });
 }

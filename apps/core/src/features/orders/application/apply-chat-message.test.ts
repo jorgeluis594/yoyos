@@ -34,6 +34,7 @@ import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/
 import type { StructuredModel } from "@core/src/shared/infrastructure/structured-model/structured-model";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { testBranchId } from "@core/tests/support/test-branch";
+import { mentionsInvoice } from "@core/src/features/orders/infrastructure/reader/stages/intent/invoice-request-words";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1) as CompanyId;
@@ -102,7 +103,8 @@ function stagesOf(script: Script, log: string[], signals: AbortSignal[]): Reader
     extractRequests: async (_input, _intents, reading, signal) => { log.push(`extraction:${reading}`); signals.push(signal); return ok({ value: (reading === "confirming" ? script.confirmingExtraction : undefined) ?? script.extraction ?? [], call: call("extraction", reading) }); },
     chooseProducts: async (_mentions, _candidates, reading) => { log.push(`resolution:${reading}`); return ok({ value: script.resolutions ?? [], call: call("resolution", reading) }); },
     readHandover: async () => { throw new Error("Unexpected handover"); },
-    confirms: { intent: false, extraction: script.confirms ?? true, resolution: false, handover: false },
+    confirmReception: async () => ok({ value: "unsure" as const, call: call("reception", "confirming") }),
+    confirms: { intent: false, extraction: script.confirms ?? true, resolution: false, reception: false, handover: false },
   };
 }
 
@@ -171,6 +173,13 @@ function harness(options: Options = {}) {
     registerTakenCapture: async () => { throw new Error("Unexpected capture"); },
     mainBranchId: async () => ok(testBranchId),
     replies: null,
+    // Automatic issue is off: nothing asks for a business document.
+    findAutomaticIssueSince: async () => ok(null), lockInvoiceRequestOrders: async () => called("lockInvoiceRequestOrders", ok(null)),
+    saveInvoiceRequest: async () => called("saveInvoiceRequest", ok(null)), mentionsInvoice,
+    // No order of these chats waits for delivery.
+    reception: { findOrdersAwaitingDelivery: async () => ok([]) } as unknown as ApplyChatMessageDependencies["reception"],
+    // No country of these tests reads vouchers.
+    voucher: { findVoucherReaders: async () => ok([]) } as unknown as ApplyChatMessageDependencies["voucher"],
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findOrderClosing: async () => ok("confirmation_or_payment" as const), findDocumentClosedOrderIds: async () => ok(new Set()),
@@ -237,7 +246,7 @@ function harness(options: Options = {}) {
     saveMessageTrace: async () => called("saveMessageTrace", ok(null)),
     shadowReader: options.shadow ? () => options.shadow! : null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, ...options.limits },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, receptionRecentDays: 7, voucherSentBeforeDays: 7, ...options.limits },
     ...options.overrides,
   };
   const controller = new AbortController();
@@ -1407,4 +1416,58 @@ test("a remembered «listo» stays while only held pendings remain", async () =>
     overrides: { findOrderClosing: async () => ok("dispatch" as const), findDocumentClosedOrderIds: async () => ok(new Set([heldOrder])) } });
   await succeeded(h.run());
   expect(h.store.pendings).toMatchObject({ readyRemembered: true, pendings: [{ id: held.id }] });
+});
+
+describe("applyChatMessage: a request for a factura", () => {
+  const issuing = { findAutomaticIssueSince: async () => ok(new Date(0)) };
+  const readsAs = (invoiceRequested: "yes" | "no"): Script => ({ intent: { kind: "no_intent", reason: "other", language: "es", addresses: [], invoiceRequested } });
+  const long = `con factura ${"a".repeat(2001)}`;
+  const search = emptyPhotoSearch("between");
+
+  test("the orders are locked before the number is taken, and only when a factura is asked", async () => {
+    const add: Script = { intent: { ...requestsOf(intent("R1", "add", "un polo")), invoiceRequested: "yes" }, extraction: [addPolo("un polo")], resolutions: [poloInM()] };
+    const asked = harness({ message: textMessage("un polo M con factura"), script: add, overrides: issuing });
+    await succeeded(asked.run());
+    const plain = harness({ message: textMessage("un polo M"), script: { ...add, intent: { ...add.intent!, invoiceRequested: "no" } }, overrides: issuing });
+    await succeeded(plain.run());
+
+    expect(asked.calls.indexOf("lockInvoiceRequestOrders")).toBeGreaterThan(asked.calls.indexOf("lockContact"));
+    expect(asked.calls.indexOf("lockInvoiceRequestOrders")).toBeLessThan(asked.calls.indexOf("findChatOrderTargetForUpdate"));
+    expect(asked.calls.indexOf("lockInvoiceRequestOrders")).toBeLessThan(asked.calls.indexOf("allocateNumber"));
+    expect(plain.calls).not.toContain("lockInvoiceRequestOrders");
+    expect(plain.calls).not.toContain("saveInvoiceRequest");
+  });
+
+  test.each([
+    ["the caption of a photo between two products", photoMessage({ caption: "quiero este, con factura" }), { kind: "between", productIds: [productPolo, productCap], search }],
+    ["the caption of a screenshot of several products", photoMessage({ caption: "estos, con factura" }), { kind: "not_found", reason: "several_products", reading: null }],
+    ["the caption of a photo of no product of the shop", photoMessage({ caption: "este con factura" }), { kind: "not_found", reason: "low_confidence" }],
+    ["a text too long to read", textMessage(long), undefined],
+    ["a caption too long to read", photoMessage({ caption: long }), undefined],
+  ] as const)("a factura asked in a text the intent never reads is kept: %s", async (_name, message, identification) => {
+    const h = harness({ message, identification: identification as ImageIdentification | undefined, overrides: issuing });
+
+    await succeeded(h.run());
+
+    expect(h.calls).toContain("saveInvoiceRequest");
+    expect(h.stageLog).toEqual([]);
+  });
+
+  test("with automatic issue off the words of an unread text are not looked at", async () => {
+    const looked = vi.fn(() => true);
+    const h = harness({ message: textMessage(long), overrides: { mentionsInvoice: looked } });
+
+    await succeeded(h.run());
+
+    expect(looked).not.toHaveBeenCalled();
+    expect(h.calls).not.toContain("saveInvoiceRequest");
+  });
+
+  test("a no of the intent rules over the words", async () => {
+    const h = harness({ message: textMessage("sin factura, gracias"), script: readsAs("no"), overrides: issuing });
+
+    await succeeded(h.run());
+
+    expect(h.calls).not.toContain("saveInvoiceRequest");
+  });
 });

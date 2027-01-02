@@ -25,7 +25,7 @@ const isFailed = (stored: StoredChatMessageOutcome) => stored.outcomes.some(({ k
 
 /**
  * Records `failed` for a message that has no outcome yet, and the photo memory a failed message leaves, in one transaction: a retry after a
- * partial write cannot exist. `publishNotice` is true when this call wrote the row, or when an existing row calls for a notice that was not claimed.
+ * partial write cannot exist. `publishNotice` is true when the stored row calls for a notice that was not claimed.
  * A stored successful outcome writes no memory: that message may itself be the photo just sent, and its own transaction already wrote it.
  */
 export function recordFailedChatMessage(deps: RecordFailedChatMessageDependencies) {
@@ -33,11 +33,11 @@ export function recordFailedChatMessage(deps: RecordFailedChatMessageDependencie
     deps.transaction(async () => {
       const recorded = await deps.insertFailedOutcome(messageId, errorCode);
       if (!recorded.success) return recorded;
-      const { inserted, stored } = recorded.data;
+      const { stored } = recorded.data;
       if (stored && isFailed(stored)) {
         const saved = await deps.saveLastIncomingPhotoOfMessageChat(messageId, memoryAfterFailure());
         if (!saved.success) return saved;
       }
-      return ok({ publishNotice: inserted || (stored !== null && isNoticeDue(stored.outcomes, stored.noticeSentAt)) });
+      return ok({ publishNotice: stored !== null && isNoticeDue(stored.outcomes, stored.noticeSentAt) });
     });
 }

@@ -38,7 +38,6 @@ export const teamNoticeTargetResponseSchema = z.strictObject({
   ]),
 });
 export type TeamNoticeTargetResponse = z.infer<typeof teamNoticeTargetResponseSchema>;
-
 /** GET /api/seller-notices/:messageId/customer-message: who wrote and when, never what they wrote. */
 export const customerMessageResponseSchema = z.strictObject({
   version: z.literal(1),

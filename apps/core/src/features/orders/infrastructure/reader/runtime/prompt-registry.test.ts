@@ -8,7 +8,7 @@ const stagesDirectory = join(import.meta.dirname, "../stages");
 
 describe("prompt registry", () => {
   test("registers each stage's versions under the stage's own key", () => {
-    expect(Object.keys(promptRegistry).sort()).toEqual(["extraction", "handover", "intent", "resolution"]);
+    expect(Object.keys(promptRegistry).sort()).toEqual(["extraction", "handover", "intent", "reception", "resolution"]);
     for (const { stage, version, registered } of registeredVersions(promptRegistry)) expect(registered).toMatchObject({ stage, version });
   });
 

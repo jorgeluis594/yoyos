@@ -1,5 +1,6 @@
 import type { Result } from "@shared/result";
 import type { ExtractedRequest, HandoverInput, HandoverReading, IntentReading, ModelUsage, ProductMention, ProductResolution, ReaderStage, Reading, ReadingInput, RequestIntent, StageCall } from "@core/src/features/orders/domain/reader/readings";
+import type { Reception } from "@core/src/features/orders/domain/reception";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 
 export type { ModelUsage, ReaderStage, Reading, StageCall };
@@ -14,6 +15,8 @@ export type ReaderStages = Readonly<{
     => Promise<Result<StageResult<readonly ProductResolution[]>, StageError>>;
   /** One call for a seller's message with the keyword, with the model of the intent stage. */
   readHandover: (input: HandoverInput, signal: AbortSignal) => Promise<Result<StageResult<HandoverReading>, StageError>>;
+  /** The second reading of a message that said the buyer has the order. */
+  confirmReception: (input: ReadingInput, signal: AbortSignal) => Promise<Result<StageResult<Reception>, StageError>>;
   /** Which stages have a confirming configuration. */
   confirms: Readonly<Record<ReaderStage, boolean>>;
 }>;

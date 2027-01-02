@@ -8,11 +8,11 @@ import type { TransitDays } from "@shared/dispatch-days";
 export type OfferedAgency = Readonly<{ id: string; name: string; address: string;
   location: Readonly<{ country: Country; districtCode: string; district: string; province: string; department: string }>; courier: Readonly<{ id: string; name: string }> }>;
 type RateTotal = Readonly<{ id: string; optionId: string; name: string; zoneName: string; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null;
-  dispatch?: Readonly<{ days: string[]; transitDays: TransitDays }> | null; orderTotal: Money; deliveryCharge?: Money }>;
+  dispatch?: Readonly<{ days: string[]; transitDays: TransitDays }> | null; orderTotal: Money; deliveryCharge?: Money; savings?: Money }>;
 /** A quoted rate with the order total it would produce. */
 export type TotaledRate = RateTotal & (Readonly<{ method: "home" }> | Readonly<{ method: "agency"; agencies: readonly OfferedAgency[]; level?: AgencyLevel }>);
 /** `orderTotal` is the order total core computed for this rate: the checkout shows it and never adds amounts. */
-export type AgencyChoice = Readonly<{ agency: OfferedAgency; rateId: string; optionName: string; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; orderTotal: Money; deliveryCharge?: Money;
+export type AgencyChoice = Readonly<{ agency: OfferedAgency; rateId: string; optionName: string; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; orderTotal: Money; deliveryCharge?: Money; savings?: Money;
   /** The days of the option that gives this price, when it has them. */
   dispatch?: RateTotal["dispatch"] }>;
 export type AgencyChoiceLevel = "district" | "province" | "department";
@@ -38,7 +38,7 @@ export function agencyChoices(rates: readonly TotaledRate[]): AgencyChoices {
   for (const rate of quoted.filter(candidate => (candidate.level ?? "district") === level)) {
     for (const agency of rate.agencies) {
       const choice = { agency, rateId: rate.id, optionName: rate.name, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, orderTotal: rate.orderTotal,
-        ...rate.deliveryCharge ? { deliveryCharge: rate.deliveryCharge } : {}, ...rate.dispatch ? { dispatch: rate.dispatch } : {} };
+        ...rate.deliveryCharge ? { deliveryCharge: rate.deliveryCharge } : {}, ...rate.savings ? { savings: rate.savings } : {}, ...rate.dispatch ? { dispatch: rate.dispatch } : {} };
       const current = byAgency.get(agency.id);
       if (!current || better(choice, current) < 0) byAgency.set(agency.id, choice);
     }

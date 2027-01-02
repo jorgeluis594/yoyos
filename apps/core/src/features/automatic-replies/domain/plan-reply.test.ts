@@ -395,6 +395,23 @@ test("a part of the order nobody resolved takes the link away", () => {
   expect(noticeOf(stuck, change)).toMatchObject({ kind: "variant_missing" });
 });
 
+test("a message nobody can tell, told as a doubt of the delivery, takes the link away", () => {
+  const delivery: ChatMessageOutcome = { kind: "delivery_doubt", orderId: "order-0" as OrderId, reason: "not_clear", told: true };
+  const planAfter = (intent: ReplyReading["intent"]) => {
+    const first = turn([delivery, noIntent], { intent }, "m1");
+    const plan = planReply(state({ turns: [first, turn([added("cap-1", cap)], {}, "m2")], order: orderOf([capLine], 20), products: catalog(capProduct) }));
+    return { plan, notice: noticeOf(plan, first) };
+  };
+
+  const unsure = planAfter("unsure");
+  expect(unsure.plan.kind).toBe("none");
+  expect(unsure.notice).toMatchObject({ kind: "delivery_unclear" });
+
+  const thanks = planAfter("thanks");
+  expect(contentOf(thanks.plan).complete?.link).toBe(link);
+  expect(thanks.notice).toMatchObject({ kind: "delivery_unclear" });
+});
+
 test("changes are told by the units each variant has now", () => {
   const removed = { kind: "removed" as const, variantId: id<VariantId>("cap-1"), namedItem: true };
   const changed = { kind: "quantity_changed" as const, variantId: id<VariantId>("polo-M"), quantity: 3 as PositiveInteger, namedItem: true };

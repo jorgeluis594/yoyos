@@ -4,9 +4,10 @@ import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
+import type { Money } from "@shared/money";
 import { describe, expect, test } from "vitest";
 import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
-import { CheckoutBuyerDetails, CheckoutOrderSummary, CheckoutReviewFields, CheckoutShell, checkoutTotal } from "@core/app/components/checkout-sections";
+import { CheckoutBuyerDetails, CheckoutOrderSummary, CheckoutReviewFields, CheckoutShell, checkoutSavings, checkoutTotal } from "@core/app/components/checkout-sections";
 import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/private-store-themes";
 import { previewCheckout } from "@core/src/features/store-appearance/presentation/preview-fixtures";
 
@@ -35,6 +36,33 @@ describe("checkoutTotal", () => {
   });
   test("keeps the order total when the saved delivery is kept", () => {
     expect(checkoutTotal(pending, keep)).toEqual(pending.total);
+  });
+});
+
+describe("checkoutSavings", () => {
+  const amount = (value: number) => ({ amount: value, currency: "PEN" as const });
+  const saving = { ...pending, savings: { beforeDelivery: amount(60), withDelivery: amount(70) } };
+  const chosen = (savings?: Money) => ({ ...replace, ...savings ? { savings } : {} }) as CheckoutDeliveryDraft;
+
+  test("the line follows the chosen delivery and is absent at zero", () => {
+    expect(checkoutSavings(saving, null)).toEqual(amount(60));
+    expect(checkoutSavings(saving, chosen(amount(70)))).toEqual(amount(70));
+    expect(checkoutSavings(saving, chosen(amount(60)))).toEqual(amount(60));
+    // A rate without savings, and an order without any.
+    expect(checkoutSavings(saving, chosen())).toBeNull();
+    expect(checkoutSavings(saving, chosen(amount(0)))).toBeNull();
+    expect(checkoutSavings({ ...pending, savings: undefined }, null)).toBeNull();
+    expect(checkoutSavings({ ...saving, state: { kind: "confirmed", confirmedAt: "2026-01-01T12:00:00.000Z" } }, null)).toEqual(amount(70));
+    expect(checkoutSavings({ ...saving, state: { kind: "cancelled" } }, null)).toBeNull();
+  });
+
+  test("the appearance preview shows what its sample order saves under the total", () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(container);
+    act(() => root.render(withI18n(<CheckoutOrderSummary checkout={pending} deliveryDraft={null} />)));
+    expect(container.querySelector('[data-store-part="savings"]')?.textContent).toMatch(/^Ahorras.*13\.00$/);
+    expect(container.querySelector('[data-store-part="total"] + [data-store-part="savings"]')).not.toBeNull();
+    act(() => root.unmount());
   });
 });
 
@@ -204,7 +232,7 @@ describe("CheckoutOrderSummary", () => {
       "Lima Studio", "Pedido #1001", "Revisa los productos y el total de tu pedido.", "Tus datos", "Nombre", "Celular",
       "Datos del comprador", "Nombre", "Ana Pérez", "Celular", "+51987654321", "Productos",
       "Polo básico", "M", "2 × S/ 49.00", "S/ 98.00", "Taza blanca", "1 × Antes S/ 25.00, ahora S/ 20.00", "S/ 25.00", "S/ 20.00", "S/ 20.00", "Subtotal de productos", "S/ 118.00", "Descuento", "−S/ 8.00",
-      "Entrega", "Selecciona una opción", "Total a pagar", "Selecciona entrega",
+      "Entrega", "Selecciona una opción", "Total a pagar", "Selecciona entrega", "Ahorras", "S/ 13.00",
     ].join("");
 
   test.each(storefrontThemeIds)("keeps the same sections, fields and texts in the %s theme", (theme) => {

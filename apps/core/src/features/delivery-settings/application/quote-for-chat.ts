@@ -24,19 +24,20 @@ export function toRateContract(quoted: QuotedDeliveryRate, locations: Locations,
 }
 
 /** The order discounts capability: what a rate would charge and total, by the same rule as assigning it. */
-export type PreviewOrderTotal = (order: Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
+export type PreviewOrderTotal = (order: Readonly<{ products: Money; savings: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
   rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; zoneId?: string | null }>) =>
-  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery?: FreeDeliveryTerms | null }>, Readonly<{ message: string }>>;
-/** The products after the order discount, the free delivery the order already has and the active ones. */
-export type QuotedOrder = Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers: readonly FreeDeliveryTerms[] }>;
+  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery?: FreeDeliveryTerms | null; savings?: Money }>, Readonly<{ message: string }>>;
+/** The products after the order discount, what is already saved on them, the free delivery the order already has and the active ones. */
+export type QuotedOrder = Readonly<{ products: Money; savings: Money; kept?: FreeDeliveryTerms | null; offers: readonly FreeDeliveryTerms[] }>;
 
 /** Each rate with the order total it would produce. A rate whose total cannot be computed is null. */
 export function totalQuotedRates(rates: CreatedQuotation["rates"], locations: Locations, order: QuotedOrder, previewOrderTotal: PreviewOrderTotal,
-  { withDispatch }: Readonly<{ withDispatch: boolean }>) {
+  { withDispatch, withSavings = false }: Readonly<{ withDispatch: boolean; withSavings?: boolean }>) {
   return rates.map((quoted) => {
     const { rate, zoneId } = quoted;
     const preview = previewOrderTotal(order, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
-    return preview.success ? { ...toRateContract(quoted, locations, { withZone: false, withDispatch }), orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge } : null;
+    return preview.success ? { ...toRateContract(quoted, locations, { withZone: false, withDispatch }), orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge,
+      ...withSavings && preview.data.savings && preview.data.savings.amount > 0 ? { savings: preview.data.savings } : {} } : null;
   });
 }
 
@@ -65,7 +66,8 @@ export async function quoteForChat(input: QuoteForChatInput, deps: QuoteForChatD
   if (!offers.success) return unavailable(offers.error.message);
   const settings = await deps.getStoreSettings(input.companyId);
   if (!settings.success) return unavailable(settings.error.message);
-  const order = { products, kept, offers: offers.data };
+  // The chat says totals and never savings.
+  const order = { products, savings: { amount: 0, currency: products.currency }, kept, offers: offers.data };
   const { locations } = quoted.data;
   const totaled = totalQuotedRates(quoted.data.rates, locations, order, deps.previewOrderTotal, { withDispatch: true });
   const rates = totaled.filter(isTotaled);

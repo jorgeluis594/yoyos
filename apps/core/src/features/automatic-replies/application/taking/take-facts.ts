@@ -149,7 +149,7 @@ async function pickupFor(companyId: CompanyId, facts: DeliveryFacts, offered: Of
   const discount = order.discounts?.order?.amount.amount ?? 0;
   const currency = order.itemsTotal.currency;
   const preview = capabilities.previewOrderTotal({ products: { amount: Math.round((order.itemsTotal.amount - discount) * 100) / 100, currency },
-    kept: order.discounts?.freeDelivery ?? null, offers: offers.data }, { price: { amount: 0, currency }, deliveryPayment: "prepaid", extraFee: null, zoneId: null });
+    savings: { amount: 0, currency }, kept: order.discounts?.freeDelivery ?? null, offers: offers.data }, { price: { amount: 0, currency }, deliveryPayment: "prepaid", extraFee: null, zoneId: null });
   return preview.success ? ok({ pickupPoint: offered.pickupPoint, total: preview.data.total }) : err({ code: "INVALID_STORED_DATA", message: preview.error.message });
 }
 

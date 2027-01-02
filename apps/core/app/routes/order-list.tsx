@@ -23,6 +23,7 @@ import { Input } from "@core/app/components/ui/input";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { DataTable, type TableColumn } from "@core/app/components/ui/data-table";
 import { FilterBar } from "@core/app/components/ui/filter-bar";
+import { QuickFilter, QuickFilterGroup } from "@core/app/components/ui/quick-filter";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious } from "@core/app/components/ui/pagination";
@@ -136,10 +137,10 @@ export default function OrderList() {
       placeholder={{ full: t("orderList.search"), short: t("orderList.searchShort") }} wrapAction
       hiddenFields={[...orderListQuery({ ...filters, search: undefined, page: 1 })].map(([name, value]) => ({ name, value }))}
       action={<div className="flex flex-wrap items-center gap-3">
-        <div role="group" aria-label={t("orderList.quickFilters")} className="inline-flex gap-1 rounded-[var(--radius-control)] bg-muted p-1">
-          {(["unpaid", "undelivered"] as const).map((toggle) => <QuickToggle key={toggle} pressed={filters[toggle]} count={counts[toggle]} label={t(`orderList.${toggle}`)}
+        <QuickFilterGroup label={t("orderList.quickFilters")}>
+          {(["unpaid", "undelivered"] as const).map((toggle) => <QuickFilter key={toggle} pressed={filters[toggle]} count={counts[toggle]} label={t(`orderList.${toggle}`)}
             onPressedChange={() => navigate(listUrl({ ...filters, [toggle]: !filters[toggle], page: 1 }))} />)}
-        </div>
+        </QuickFilterGroup>
         <OrderFilterSheet key={JSON.stringify(filters)} filters={filters} base={base} categories={categories} branches={branches} offersInStoreOrigin={offersInStoreOrigin} onApply={(next) => navigate(listUrl(next))} />
       </div>} />
     <AppliedFilters filters={filters} categories={categories} branches={branches} today={today} listUrl={listUrl} />
@@ -181,14 +182,6 @@ export default function OrderList() {
       extraAction={courierUploadFormats.length > 0 ? <CourierUploadButton orderIds={summary.ids} formats={courierUploadFormats} /> : undefined} />}
     <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={printIds} canChangeSender={canChangeSender} />
   </section>;
-}
-
-function QuickToggle({ pressed, count, label, onPressedChange }: { pressed: boolean; count: number; label: string; onPressedChange: () => void }) {
-  return <button type="button" aria-pressed={pressed} onClick={onPressedChange}
-    className={`inline-flex min-h-8 items-center gap-2 rounded-[calc(var(--radius-control)-2px)] border px-2.5 text-sm font-medium whitespace-nowrap max-md:min-h-touch ${pressed ? "border-border bg-card text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-    {pressed && <Check className="size-3.5" aria-hidden="true" />}{label}<span className="sr-only">, </span>
-    <span className={`inline-flex h-5 min-w-5 items-center justify-center rounded-[var(--radius-badge)] px-1.5 text-xs font-semibold tabular-nums ${pressed ? "bg-primary text-primary-foreground" : "bg-foreground/10 text-foreground"}`}>{count}</span>
-  </button>;
 }
 
 type Category = LoaderData["categories"][number];
