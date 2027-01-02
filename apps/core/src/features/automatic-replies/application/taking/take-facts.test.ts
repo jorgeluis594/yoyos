@@ -31,7 +31,7 @@ function facts({ waiting = [] as readonly ReplyPendingState[], messages = [] as 
   const deps = {
     capabilities: {
       readTakenOrder: async () => ok({ order: { delivery: null, discounts: null, itemsTotal: money(35), total: money(35), items: [], payments, cancelled: false,
-        buyer: { name: "Ana" }, buyerContact: null }, payment: { status: "unpaid", paidAmount: money(0) } }),
+        buyer: { name: "Ana" }, buyerContact: null }, payment: { status: "unpaid", paidAmount: money(0) }, stock: { kind: "ready" } }),
       offeredDelivery: async () => ok({ country: "PE", locations: null, coverage: { home: null, agency: null }, pickupPoint: null }),
       paymentMethods: async () => ok([]),
     },
@@ -84,14 +84,14 @@ const homeByOne = { method: "home", recipient: { name: "Ana", phone: "+519876543
   destination: { districtCode: "040103", district: "CAYMA", address: "Av. Cayma 412", instructions: null } };
 
 const everywhere = { departmentCodes: locationsFor("PE")!.departments.map(({ code }) => code), provinceCodes: [], districtCodes: [] };
-type Saved = Readonly<{ paid?: boolean; buyerAt?: Date; delivery?: unknown; data: object; said?: readonly unknown[]; quote: object; payments?: readonly unknown[]; returned?: boolean }>;
+type Saved = Readonly<{ paid?: boolean; buyerAt?: Date; delivery?: unknown; data: object; said?: readonly unknown[]; quote: object; payments?: readonly unknown[]; returned?: boolean; partly?: boolean }>;
 
 /** The facts of a taking of an order, from what the buyer gave, what the messages said and what the store offers now. */
-function factsOf({ delivery = null, data, said = [], quote, payments = [], returned = false, paid = false, buyerAt = now }: Saved) {
+function factsOf({ delivery = null, data, said = [], quote, payments = [], returned = false, paid = false, partly = false, buyerAt = now }: Saved) {
   const deps = {
     capabilities: {
       readTakenOrder: async () => ok({ order: { delivery, deliveryCost: money(8), deliveryCharge: money(8), discounts: null, itemsTotal: money(35), total: money(43), items: [], payments,
-        cancelled: false, buyer: { name: "Ana", phone: "+51987654321" }, buyerContact: null }, payment: { status: paid ? "paid" : "unpaid", paidAmount: money(paid ? 46 : 0) } }),
+        cancelled: false, buyer: { name: "Ana", phone: "+51987654321" }, buyerContact: null }, payment: { status: paid ? "paid" : "unpaid", paidAmount: money(paid ? 46 : partly ? 20 : 0) }, stock: { kind: "ready" } }),
       offeredDelivery: async () => ok({ country: "PE", locations: locationsFor("PE"), coverage: { home: everywhere, agency: everywhere }, pickupPoint: null }),
       paymentMethods: async () => ok([]),
       quoteForChat: async () => ok(quote),
@@ -347,8 +347,8 @@ describe("the notices of a paid buyer", () => {
   const minutes = (count: number) => new Date(now.getTime() - count * 60_000);
   const sentAt = (sent: TakingMessage, count: number) => ({ ...sent, sendStartedAt: minutes(count), settledAt: minutes(count) });
   const spent = (first: TakingMessage) => [sentAt(first, 30), sentAt(message("data", {}), 20), sentAt({ ...message("more", {}), purpose: "still_missing" }, 15)];
-  const outcome = async (data: object, first: TakingMessage, quote: object, asked: boolean, returned = false) => {
-    const facts = await factsOf({ data, returned, said: asked ? [sentAt(first, 10)] : spent(first), quote, payments: [reported], buyerAt: minutes(5) });
+  const outcome = async (data: object, first: TakingMessage, quote: object, asked: boolean, returned = false, partly = false) => {
+    const facts = await factsOf({ data, returned, partly, said: asked ? [sentAt(first, 10)] : spent(first), quote, payments: [reported], buyerAt: minutes(5) });
     const { step, notices } = planTaking(facts.state);
     return { saved: facts.save?.delivery !== undefined && facts.save.delivery !== null, asked: step.kind === "write",
       told: notices.map((notice) => notice.kind === "data_missing" ? [...notice.data.missing] : notice.kind) };
@@ -387,6 +387,16 @@ describe("the notices of a paid buyer", () => {
   test.each(agencyRows)("of an agency in a chat taken back, DNI given: $name", async ({ given, quote, chosen }) => {
     expect(await outcome({ ...inCayma, ...given }, agencies, quote, true, true)).toEqual(expected(chosen, "agency", true, false));
   });
+
+  // Nobody will ask the buyer, so a delivery that cannot be saved is told with all that is missing, also without the document.
+  describe.each([{ state: "a chat taken back", returned: true, partly: false }, { state: "an order partly paid", returned: false, partly: true }])(
+    "of an agency in $state, without the DNI", ({ returned, partly }) => {
+      test.each(agencyRows)("$name", async ({ given, quote, chosen }) => {
+        const data = { ...inCayma, document: null, ...given };
+        expect(await outcome(data, agencies, quote, true, returned, partly))
+          .toEqual({ saved: false, asked: false, told: chosen === "saved" ? [] : [["agency", "document"]] });
+      });
+    });
 
   const options = (...ids: string[]) => message("list", { missing: ["delivery_option"], list: { widened: null, offers: ids.map((optionId) =>
     ({ optionId, agencyId: null, name: optionId, courier: null, address: null, total: money(46), atDestination: { amount: null, unpricedDelivery: false } })) } });

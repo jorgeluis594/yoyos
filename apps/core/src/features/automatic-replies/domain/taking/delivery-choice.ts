@@ -88,7 +88,7 @@ export function atDestinationOf(delivery: TakingDelivery): TakingOffer["atDestin
 }
 
 /** The delivery the order already has, with the order's own amounts. */
-function savedChoice(order: OrderAggregate): DeliveryChoice["single"] {
+export function savedChoice(order: OrderAggregate): DeliveryChoice["single"] {
   const saved = order.delivery!;
   const zero = { amount: 0, currency: order.total.currency };
   if (saved.method === "store") {

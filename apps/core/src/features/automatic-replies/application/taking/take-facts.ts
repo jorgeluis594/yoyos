@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
+import type { DispatchDate } from "@shared/dispatch-date";
+import { arrivalDate } from "@shared/dispatch-days";
+import { salesCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { Money } from "@shared/money";
@@ -10,9 +13,9 @@ import { openOptions, missingOptions } from "@core/src/features/automatic-replie
 import { isStopped as stopsReply } from "@core/src/features/automatic-replies/domain/plan-reply";
 import type { ReplyLine, ReplyQuestion } from "@core/src/features/automatic-replies/domain/reply-content";
 import { offeredMethods, resolveDistrict } from "@core/src/features/automatic-replies/domain/taking/delivery";
-import { bringsDelivery, buyerOf, deliveryChoice, districtOf, methodOf, type DeliveryChoice, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
+import { bringsDelivery, buyerOf, deliveryChoice, districtOf, methodOf, savedChoice, type DeliveryChoice, type DeliveryFacts } from "@core/src/features/automatic-replies/domain/taking/delivery-choice";
 import type { OrderTaking } from "@core/src/features/automatic-replies/domain/taking/order-taking";
-import { isChoice, planTaking, type TakingMessage, type TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
+import { isChoice, planTaking, type ClosingState, type TakingMessage, type TakingState } from "@core/src/features/automatic-replies/domain/taking/plan-taking";
 import { meantDelivery, promisedRate, type OfferedDelivery } from "@core/src/features/automatic-replies/domain/taking/promised-delivery";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import type { TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
@@ -22,6 +25,7 @@ import type { DeliveryOptionId } from "@core/src/features/delivery-settings/doma
 import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { TakenOrder } from "@core/src/features/orders/application/read-taken-order";
 import type { ReplyOrdersState } from "@core/src/features/orders/domain/reply-state";
 
 type Failure = Readonly<{ code: string; message: string }>;
@@ -46,6 +50,8 @@ export type TakingFacts = Readonly<{
   state: TakingState;
   /** What the taking has that can be saved in the order now. */
   save: SaveTakenDetailsInput | null;
+  /** The day Yoyos saved has come: the next one the option offers, which the closing says and the order has to keep. */
+  moveDay: Readonly<{ from: DispatchDate; to: DispatchDate }> | null;
   /** The newest message of the buyer with a turn, which a notice without an order opens. */
   newestMessageId: ChatMessageId | null;
 }>;
@@ -186,6 +192,46 @@ function atPromise(facts: DeliveryFacts, save: SaveTakenDetailsInput["delivery"]
 /** One notice per choice of the buyer: what they touched and wrote, never readable in the key. */
 const choiceKey = ({ chosen, agencyWords }: TakenData) => createHash("sha256").update(JSON.stringify([chosen, agencyWords])).digest("hex").slice(0, 16);
 
+type Closing = Readonly<{ state: ClosingState; moveDay: TakingFacts["moveDay"] }>;
+
+/** The day the closing says: the saved one while it has not come, else the next one when Yoyos chose it; a day of the seller that passed is not said. */
+async function closingDay(companyId: CompanyId, taking: OrderTaking, order: NonNullable<DeliveryFacts["order"]>, now: Date, capabilities: TakingCapabilities):
+  Done<Readonly<{ dispatch: TakingContent["dispatch"]; moveDay: TakingFacts["moveDay"] }>> {
+  const none = { dispatch: null, moveDay: null };
+  const delivery = order.delivery;
+  const saved = order.scheduledDispatchDate;
+  if (!saved || !delivery || delivery.method === "store") return ok(none);
+  const today = salesCalendarDay(now);
+  const chosenByYoyos = saved === taking.savedDay;
+  let day: DispatchDate | undefined = saved;
+  if (chosenByYoyos ? saved <= today : saved < today) {
+    if (!chosenByYoyos) return ok(none);
+    const offered = await capabilities.readOptionDispatch(companyId, delivery.pricing.optionId);
+    if (!offered.success) return offered;
+    day = offered.data?.days[0];
+  }
+  if (!day) return ok(none);
+  const arrival = order.deliveryTransitDays === null ? null : arrivalDate(day, order.deliveryTransitDays);
+  return ok({ dispatch: { day, arrival }, moveDay: day === saved ? null : { from: saved, to: day } });
+}
+
+/** What a fully paid order is told, read from the order itself: never from what the buyer gave and was not saved. */
+async function closingOf(companyId: CompanyId, taking: OrderTaking, taken: TakenOrder, language: TakingContent["language"], now: Date,
+  capabilities: TakingCapabilities): Done<Closing> {
+  const { order, stock } = taken;
+  const last = order.payments.flatMap((payment) => payment.status === "confirmed" ? [payment.data] : [])
+    .sort((a, b) => a.confirmedAt.getTime() - b.confirmedAt.getTime()).at(-1);
+  const confirmedByHand = last?.confirmedBy.kind === "seller";
+  if (!order.delivery) return ok({ state: { stock, content: null, confirmedByHand }, moveDay: null });
+  const day = await closingDay(companyId, taking, order, now, capabilities);
+  if (!day.success) return day;
+  const { delivery, destination } = savedChoice(order)!;
+  const products = order.items.map((item) => ({ variantId: item.variantId, product: item.productName, values: Object.values(item.variantAttributes), quantity: item.quantity }));
+  const content: TakingContent = { language, products, stillMissing: [], question: null, missing: [], methods: [], subtotal: null, discount: null, delivery,
+    total: null, paymentMethods: [], list: null, destination, dispatch: day.data.dispatch, quoted: [] };
+  return ok({ state: { stock, content, confirmedByHand }, moveDay: day.data.moveDay });
+}
+
 /** Everything the plan of a taking reads, in one query of each kind; a quote is asked only when the step needs a price or a delivery may be saved. */
 export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopped: boolean, deps: TakeFactsDependencies, quotes: TakingQuotes): Done<TakingFacts> {
   const { capabilities } = deps;
@@ -234,6 +280,12 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
     || (made.status === "rejected" && made.data.report.reportedAt >= taking.startedAt);
 
   const captured = taking.captureWithoutOrderAt !== null || Boolean(order?.payments.some(paidSince));
+  let closing: Closing | null = null;
+  if (taken.data && payment?.status === "paid") {
+    const read = await closingOf(companyId, taking, taken.data, spoken, now, capabilities);
+    if (!read.success) return read;
+    closing = read.data;
+  }
 
   const factsWith = ({ quote, notCovered }: TakingQuote): Readonly<{ facts: TakingFacts; choice: DeliveryChoice }> => {
     const priced: DeliveryFacts = { ...base, quote, pickup: pickup.data };
@@ -267,6 +319,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
     };
     return { choice, facts: {
       save: order && (save.buyer || save.delivery) ? save : null,
+      moveDay: closing?.moveDay ?? null,
       newestMessageId: turn.data?.messageId ?? null,
       state: {
         takingId: taking.id,
@@ -293,6 +346,7 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
           ? { datum: meant.datum, districtCode: meant.districtCode, choice: meant.chosen ? choiceKey(data) : null } : null,
         draft,
         missingProducts: waiting.missingProducts,
+        closing: closing?.state ?? null,
       },
     } };
   };
@@ -303,8 +357,11 @@ export async function takeFacts(companyId: CompanyId, taking: OrderTaking, stopp
   const mayBeSaved = order !== null && bringsDelivery(data) && unpriced.choice.missing.every(isChoice);
   const planned = planTaking(unpriced.facts.state);
   const speaks = planned.step.kind === "write" || planned.notices.some((notice) => notice.kind === "data_missing");
-  // A paid order ends in this run: a delivery that is gone is seen now or never.
-  const lastLookAtDelivery = unpriced.facts.state.order?.paid === "full" && bringsDelivery(data);
+  // Nobody will ask the buyer again in these, and a paid order may end in this run: a delivery that is gone is seen now or never. Without the
+  // document nothing can be saved, so only this asks for the quote that shows it.
+  const paid = unpriced.facts.state.order?.paid;
+  const lastLookAtDelivery = bringsDelivery(data)
+    && (paid === "full" || ((returned || paid === "partly") && unpriced.choice.missing.includes("document")));
   if (!mayBeSaved && !speaks && !lastLookAtDelivery) return ok(unpriced.facts);
   const quoted = await quoteFor(companyId, base, offered.data, capabilities, quotes);
   return quoted.success ? ok(factsWith(quoted.data).facts) : quoted;

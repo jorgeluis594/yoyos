@@ -22,7 +22,9 @@ vi.mock("@core/src/features/orders/infrastructure/order-repository", () => ({
   allocateOrderNumber: async () => ok(1001 as OrderNumber), orderExists: async () => ok(false), savePendingOrder: async () => ok(null), savePayment: async () => ok(null),
   saveStockDeduction: async () => ok(null), loadStockOrders: vi.fn(), listCompaniesWithOverdueStockDeductions: vi.fn(), listOverdueOrderIds: vi.fn(), lockOrdersSkipLocked: vi.fn(), saveStockDeductions: vi.fn(), saveLineDeductions: vi.fn(), listWaitingOrderIds: vi.fn(), findOrders: vi.fn(), findOrderForUpdate: vi.fn(), findOrderAggregate: vi.fn(), saveFulfillment: async () => ok(null),
   findChatOrderTarget: vi.fn(), findOrderAggregateByNumber: vi.fn(), existsOrder: vi.fn(), summarizeUnpaidOrders: vi.fn(), findDispatchCandidates: vi.fn(), countOrderAggregates: vi.fn(), findChatOrdersOpenedSince: vi.fn(), findChatOrderTargetForUpdate: vi.fn(), saveItemChanges: vi.fn(), recordProcessedMessage: vi.fn(), saveCancellation: vi.fn(),
+  updatePayment: vi.fn(), saveDelivery: vi.fn(), saveDispatchSchedule: vi.fn(), saveOrderCustomer: vi.fn(),
 }));
+vi.mock("@core/src/features/automatic-replies/taking-composition", () => ({ touchTakings: async () => ok([]) }));
 vi.mock("@core/src/features/products", () => ({
   findSellableVariants: async (variantIds: readonly string[]) => ok(variantIds.map((variantId) => ({ variantId, productId: variantId, productName: "Product", variantAttributes: {}, sku: null,
     unitPrice: { amount: 1, currency: "PEN" }, volumePrices: [] }))), findVariantPricing: vi.fn(), lockVariantStock: vi.fn(), deductStockBulk: vi.fn(), restoreStockBulk: vi.fn(), findVariantStock: vi.fn(), searchSaleCatalog: vi.fn(), findProductIdsOfVariants: vi.fn(),

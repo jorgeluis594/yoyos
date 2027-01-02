@@ -82,6 +82,13 @@ export const updateTaking = (id: OrderTakingId, patch: TakingPatch): Promise<Res
   return ok(undefined);
 });
 
+/** Marks due `at` the unfinished takings of these orders, and answers their chats. Needs the company context. */
+export const markTakingsDue = (orderIds: readonly OrderId[], at: Date): Promise<Result<readonly ChatId[], Failure>> => guarded("unable_to_mark_takings_due", async () => {
+  const rows = await prisma.orderTaking.updateManyAndReturn({ where: { companyId: getCompanyId(), orderId: { in: [...orderIds] }, finishedAt: null },
+    data: { dueAt: at }, select: { chatId: true } });
+  return ok(rows.map((row) => row.chatId as ChatId));
+});
+
 /**
  * Every message of the chat Yoyos saved that may come back as a copy: those with an external id and those whose send started after `since`.
  */
@@ -116,6 +123,11 @@ export const cancelUnstartedMessages = (chatId: ChatId, at: Date): Promise<Resul
 /** Marks when the taking first sent, or may have sent, something to its buyer. */
 export const markFirstSent = (id: OrderTakingId, at: Date): Promise<Result<null, Failure>> => guarded("unable_to_mark_taking_first_sent", async () => {
   await prisma.orderTaking.updateMany({ where: { companyId: getCompanyId(), id, firstSentAt: null }, data: { firstSentAt: at } });
+  return ok(null);
+});
+
+export const markPaid = (id: OrderTakingId, at: Date): Promise<Result<null, Failure>> => guarded("unable_to_mark_taking_paid", async () => {
+  await prisma.orderTaking.updateMany({ where: { companyId: getCompanyId(), id, paidAt: null }, data: { paidAt: at } });
   return ok(null);
 });
 

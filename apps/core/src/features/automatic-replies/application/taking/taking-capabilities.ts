@@ -9,7 +9,10 @@ import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat
 import type { PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import type { OrderAggregate, PaymentSummary } from "@core/src/features/orders/domain/order-state-machine";
+import type { TakenOrder } from "@core/src/features/orders/application/read-taken-order";
+import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DispatchDate } from "@shared/dispatch-date";
+import type { OfferedDispatch } from "@shared/dispatch-days";
 import type { SavedTakenDetails, SaveTakenDetailsInput } from "@core/src/features/orders/application/save-taken-details";
 
 type Failure = Readonly<{ code: string; message: string }>;
@@ -23,7 +26,11 @@ export type OfferedTakingDelivery = Readonly<{ country: string; /** The places o
  * imports the composition of none of them.
  */
 export type TakingCapabilities = Readonly<{
-  readTakenOrder: (orderId: OrderId, access: Readonly<{ companyId: CompanyId }>) => Done<Readonly<{ order: OrderAggregate; payment: PaymentSummary }> | null>;
+  readTakenOrder: (orderId: OrderId, access: Readonly<{ companyId: CompanyId }>) => Done<TakenOrder | null>;
+  /** Writes the day only if the order still has `from`; false when it changed meanwhile. */
+  moveDispatchDay: (access: Readonly<{ companyId: CompanyId; orderId: OrderId }>, from: DispatchDate, to: DispatchDate) => Done<boolean>;
+  /** The days an option dispatches from tomorrow; null without dispatch days. */
+  readOptionDispatch: (companyId: CompanyId, optionId: DeliveryOptionId) => Done<OfferedDispatch | null>;
   saveTakenDetails: (input: SaveTakenDetailsInput, access: Readonly<{ companyId: CompanyId; orderId: OrderId }>) => Done<SavedTakenDetails>;
   /** Must run with no transaction open. */
   completeTakenOrder: (access: Readonly<{ companyId: CompanyId; orderId: OrderId }>) => Done<unknown>;
