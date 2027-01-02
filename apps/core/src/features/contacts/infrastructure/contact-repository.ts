@@ -230,3 +230,24 @@ Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the contact" });
   }
 }
+
+/** Whose number a chat is: `ofStoreNumber` for that number of the store, `linkedIdentity` when a linked phone knows the person. */
+export type ChatNumber = Readonly<{ ofStoreNumber: boolean; linkedIdentity: boolean }>;
+
+/** A number that moved from a linked phone to the provider is recognized by the phone's report. Null without that chat. */
+export async function chatNumberOf(chatId: string, storePhone: string | null): Promise<Result<ChatNumber | null, PersistenceError>> {
+  const companyId = getCompanyId();
+  try {
+    const [row] = await prisma.$queryRaw<ChatNumber[]>`
+      SELECT COALESCE(c."externalStorePhone" = ${storePhone} OR EXISTS (SELECT 1 FROM "LinkedStoreNumber" n
+          WHERE n."companyId" = c."companyId" AND n."whatsappAccountId" = c."whatsappAccountId" AND n."phoneNumber" = ${storePhone}), false) AS "ofStoreNumber",
+        c."whatsappLid" IS NOT NULL AS "linkedIdentity"
+      FROM "Chat" h JOIN "Contact" c ON c."companyId" = h."companyId" AND c."id" = h."contactId"
+      WHERE h."companyId" = ${companyId}::uuid AND h."id" = ${chatId}::uuid`;
+    return ok(row ?? null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_find_chat_number", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE" }, "unable_to_find_chat_number");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read the contact" });
+  }
+}

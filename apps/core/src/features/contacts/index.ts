@@ -16,3 +16,5 @@ import { providerContactRepository } from "@core/src/features/contacts/infrastru
 export const resolveProviderContact = (input: ResolveProviderContactInput) => resolveProviderContactWithRepository(input, providerContactRepository);
 export type { ProviderContact } from "@core/src/features/contacts/domain/contact";
 export { saveLinkedStoreNumber } from "@core/src/features/contacts/infrastructure/linked-store-number-repository";
+export { chatNumberOf, type ChatNumber } from "@core/src/features/contacts/infrastructure/contact-repository";
+export { hasLinkedNumber } from "@core/src/features/contacts/infrastructure/linked-store-number-repository";
