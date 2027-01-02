@@ -5,7 +5,7 @@ import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order"
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
-import { setTimeout } from "node:timers/promises";
+import { setTimeout as pause } from "node:timers/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -3505,7 +3505,7 @@ test("two chats that use the same voucher number at once ship one order and leav
     const used = await real(courierId, number);
     if (++arrived === 2) open();
     // A message that never gets here must fail by saying so, not by running out of the test's time.
-    await Promise.race([both, setTimeout(3_000, undefined, { ref: false }).then(() => { throw new Error("Only one message reached the number check"); })]);
+    await Promise.race([both, pause(3_000, undefined, { ref: false }).then(() => { throw new Error("Only one message reached the number check"); })]);
     return used;
   };
   const first = await scene.photo(scene.text());
