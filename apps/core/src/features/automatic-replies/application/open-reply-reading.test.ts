@@ -13,7 +13,6 @@ const reply: SentReply = { at: at("11:00:00"), text: "¿Cuál?", externalMessage
 function dependencies(over: Partial<OpenReplyReadingDependencies> = {}) {
   return {
     findSettings: vi.fn(async () => ok({ mode: "attends" as const, keyword: null, switchedOnAt: at("10:00:00"), pauseMinutes: 30 as never })),
-    findFeatureSwitchedOnAt: vi.fn(async () => ok(at("09:00:00"))),
     findSentReplies: vi.fn(async () => ok([reply] as readonly SentReply[])),
     hasMessageBetween: vi.fn(async () => ok(false)),
     findUnfinishedTakings: vi.fn(async () => ok([] as readonly OrderTaking[])),
@@ -26,7 +25,6 @@ describe("openReplyReading", () => {
   test("with the setting off reads only the setting", async () => {
     const deps = dependencies({ findSettings: vi.fn(async () => ok({ mode: "off" as const, keyword: null, switchedOnAt: null, pauseMinutes: 30 as never })) });
     expect(await openReplyReading(message, deps)).toEqual(ok(null));
-    expect(deps.findFeatureSwitchedOnAt).not.toHaveBeenCalled();
     expect(deps.findSentReplies).not.toHaveBeenCalled();
   });
 
@@ -36,10 +34,11 @@ describe("openReplyReading", () => {
     expect(deps.findSentReplies).not.toHaveBeenCalled();
   });
 
-  test("a message that reached core before either was switched on, or without the feature, is not read with replies", async () => {
+  test("a message that reached core before the option was chosen is not read with replies, and one without a date has no start", async () => {
     expect(await openReplyReading({ ...message, receivedAt: at("09:30:00") }, dependencies())).toEqual(ok(null));
-    expect(await openReplyReading(message, dependencies({ findFeatureSwitchedOnAt: vi.fn(async () => ok(at("12:30:00"))) }))).toEqual(ok(null));
-    expect(await openReplyReading(message, dependencies({ findFeatureSwitchedOnAt: vi.fn(async () => ok(null)) }))).toEqual(ok(null));
+    const deps = dependencies({ findSettings: vi.fn(async () => ok({ mode: "takes_order" as const, keyword: null, switchedOnAt: null, pauseMinutes: 30 as never })) });
+    expect(await openReplyReading(message, deps)).toEqual(ok(null));
+    expect(deps.findUnfinishedTakings).toHaveBeenCalled();
   });
 
   test("gives the sent replies and the list of the last one while nobody wrote after it", async () => {

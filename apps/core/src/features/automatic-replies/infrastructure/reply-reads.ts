@@ -4,7 +4,6 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
-import { isFeatureOn, automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { parseStoredContent } from "@core/src/features/automatic-replies/infrastructure/taking-content-row";
 import type { StoredReply } from "@core/src/features/automatic-replies/application/find-chat-replies";
 import type { ReplyStatus } from "@core/src/features/automatic-replies/domain/reply-status";
@@ -55,15 +54,12 @@ export async function findReplies(messageIds: readonly ChatMessageId[]): Promise
 
 /**
  * Per chat, the pending asked by the last sent reply while no buyer message reached core after it, in one query for all the chats.
- * With the feature off it reads only the feature. Needs the company context.
+ * Needs the company context.
  */
 export const findAskedByYoyos: FindAskedByYoyos = async (chatIds) => {
   const none = new Map<ChatId, ChatPendingId>();
   if (chatIds.length === 0) return ok(none);
   const companyId = getCompanyId();
-  const feature = await isFeatureOn(companyId as Parameters<typeof isFeatureOn>[0], automaticRepliesFeature);
-  if (!feature.success) return feature;
-  if (!feature.data) return ok(none);
   try {
     const rows = await prisma.$queryRaw<{ chatId: ChatId; purpose: string | null; content: unknown }[]>(Prisma.sql`
       SELECT reply."chatId", reply."purpose", reply."content" FROM (

@@ -83,11 +83,11 @@ test("a chat whose replies cannot be read shows the rest and tries again in 30 s
   expect(await screen.findByTestId("reply-bubble")).toBeTruthy();
 });
 
-test("a business without the feature asks for no replies", async () => {
+test("the replies and their state show without any feature of the business", async () => {
   mockFeature.value = false;
+  mockReplies.mockResolvedValue(ok([reply("uno", "not_sent")]));
   const screen = render(<ConversationScreen />);
-  expect(await screen.findByText("Quiero un polo")).toBeTruthy();
-  expect(mockReplies).not.toHaveBeenCalled();
+  expect(await screen.findByTestId("reply-bubble")).toBeTruthy();
 });
 
 test("«Yoyos ya le preguntó» replaces the question in the four places until the buyer writes", async () => {

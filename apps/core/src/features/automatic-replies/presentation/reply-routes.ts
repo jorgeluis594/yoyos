@@ -3,8 +3,6 @@ import { chatRepliesRequestSchema, chatRepliesResponseSchema } from "@shared/con
 import type { Result } from "@shared/result";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { requireApiFeature } from "@core/src/features/business-features/http-composition";
-import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import type { ChatReply, FindChatRepliesError } from "@core/src/features/automatic-replies/application/find-chat-replies";
 import { automaticReplies } from "@core/src/features/automatic-replies/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -17,7 +15,7 @@ export type ReplyRoutesDependencies = Readonly<{
 export function createReplyRoutes(deps: ReplyRoutesDependencies) {
   const router = express.Router();
   // Guards only its own route: the router shares `/api/messages` with others.
-  router.post("/replies", requireApiPermission("chats.attend"), requireApiFeature(automaticRepliesFeature), async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/replies", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const input = chatRepliesRequestSchema.safeParse(request.body);
     if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid message ids");
     const found = await deps.findChatReplies([...new Set(input.data.messageIds)] as ChatMessageId[]);

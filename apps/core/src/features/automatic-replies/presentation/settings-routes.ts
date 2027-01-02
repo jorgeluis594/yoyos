@@ -2,8 +2,6 @@ import express, { type Response } from "express";
 import { changeReplySettingsRequestSchema, replyMessageCountResponseSchema, replySettingsResponseSchema } from "@shared/contracts/automatic-replies";
 import type { CompanyId, UserId } from "@shared/identity";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
-import { requireApiFeature } from "@core/src/features/business-features/http-composition";
-import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { replySettings, type ReplySettingsOperations } from "@core/src/features/automatic-replies/composition";
 import type { ChangeReplySettingsError, ReplySettingsView } from "@core/src/features/automatic-replies/application/reply-settings";
 import { freeMessagesPerMonth, messagingConnection } from "@core/src/features/messaging-connection/composition";
@@ -19,6 +17,7 @@ function send(response: Response, view: ReplySettingsView) {
 
 function refuse(response: Response, error: ChangeReplySettingsError) {
   switch (error.code) {
+    case "FEATURE_OFF": return apiError(response, 403, "FEATURE_OFF", "Feature is off");
     case "INVALID_PAUSE": return apiError(response, 400, "INVALID_INPUT", "Invalid pause");
     case "INVALID_KEYWORD": return apiError(response, 400, "INVALID_KEYWORD", "Invalid keyword");
     case "REPLY_CONNECTION_REQUIRED": return apiError(response, 409, "REPLY_CONNECTION_REQUIRED", "No connection to send replies");
@@ -31,7 +30,6 @@ function refuse(response: Response, error: ChangeReplySettingsError) {
 export function createReplySettingsRoutes(settings: ReplySettingsOperations) {
   const routes = express.Router();
   routes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
-  routes.use(requireApiFeature(automaticRepliesFeature));
 
   routes.get("/", requireApiPermission("settings.manage"), async (_request, response: Response<unknown, PrivateLocals>) => {
     const result = await settings.get(accessOf(response));
@@ -54,7 +52,6 @@ export const replySettingsRoutes = createReplySettingsRoutes(replySettings);
 export function createMessageCountRoutes(read: typeof messagingConnection.messageCount) {
   const routes = express.Router();
   routes.use((_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
-  routes.use(requireApiFeature(automaticRepliesFeature));
 
   routes.get("/", requireApiPermission("settings.manage"), async (_request, response: Response<unknown, PrivateLocals>) => {
     const result = await read(accessOf(response).companyId);

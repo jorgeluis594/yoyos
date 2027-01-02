@@ -3,7 +3,8 @@ import { z } from "zod";
 const version = z.literal(1);
 const pauseMinutes = z.number().int().min(1).max(1440);
 const mode = z.enum(["off", "takes_order", "attends"]);
-const availability = z.enum(["available", "not_connected", "store_link_required"]);
+/** `disconnected`: the business had a number and it is gone; `not_connected`: it never had one. */
+const availability = z.enum(["available", "not_connected", "disconnected", "store_link_required"]);
 /** The format is core's to judge (`INVALID_KEYWORD`); this only bounds the body. */
 const keyword = z.string().max(200);
 export type ReplyMode = z.infer<typeof mode>;
@@ -14,7 +15,9 @@ export const automaticRepliesHeader = "x-automatic-replies";
 
 /** `GET /api/automatic-replies/settings`, and the answer of its `PUT`: 200, 400, 409, 503. */
 export const replySettingsResponseSchema = z.strictObject({
-  version, mode, modes: z.strictObject({ takes_order: availability, attends: availability }),
+  version, mode,
+  /** `attends` only for a business with the feature of «Atiende solo». */
+  modes: z.strictObject({ takes_order: availability, attends: availability.optional() }),
   /** Null: never saved, the screen shows its default. */
   keyword: z.string().nullable(), pauseMinutes,
 });
@@ -58,7 +61,7 @@ export type ReplyMessageCountResponse = z.infer<typeof replyMessageCountResponse
 
 /** 400, 409 and 503 of these endpoints. */
 export const automaticRepliesErrorSchema = z.strictObject({
-  code: z.enum(["INVALID_INPUT", "INVALID_KEYWORD", "REPLY_CONNECTION_REQUIRED", "SUBDOMAIN_REQUIRED", "SERVICE_UNAVAILABLE"]),
+  code: z.enum(["INVALID_INPUT", "FEATURE_OFF", "INVALID_KEYWORD", "REPLY_CONNECTION_REQUIRED", "SUBDOMAIN_REQUIRED", "SERVICE_UNAVAILABLE"]),
   error: z.string(),
 });
 export type AutomaticRepliesError = z.infer<typeof automaticRepliesErrorSchema>;

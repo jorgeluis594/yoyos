@@ -11,13 +11,24 @@ test("an administrator keeps «Atiende solo» without a connected number, saves 
   let companyId: string | undefined;
   try {
     companyId = await prepareVerifiedCompany(page, { email, name: "Rosa", companyName: "Kira Store", country: "PE" });
-    await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, true);
+    const entry = page.getByRole("complementary").getByRole("link", { name: "Respuestas automáticas" });
 
-    // Nothing connects a number here: the option in use is seeded.
-    await withTenantIsolation(companyId, async () => { await prisma.automaticReplySettings.create({ data: { mode: "attends", switchedOnAt: new Date() } }); });
-
+    // Without the feature and with nothing saved the order is taken, and there is no «Atiende solo».
     await page.goto("/es-PE/dashboard");
-    await page.getByRole("complementary").getByRole("link", { name: "Respuestas automáticas" }).click();
+    await entry.click();
+    await browserExpect(page.getByRole("radio", { name: "Solo toma el pedido" })).toBeChecked();
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toHaveCount(0);
+    await browserExpect(page.getByText("Aún no disponible")).toBeVisible();
+    await browserExpect(page.getByText("WhatsApp desconectado")).toHaveCount(0);
+
+    await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, true);
+    // Nothing connects a number here: one that was disconnected and the option in use are seeded.
+    await withTenantIsolation(companyId, async () => {
+      await prisma.messagingNumberMark.create({ data: { id: crypto.randomUUID(), externalNumberId: crypto.randomUUID(), kind: "ended", at: new Date() } });
+      await prisma.automaticReplySettings.create({ data: { mode: "attends", switchedOnAt: new Date() } });
+    });
+
+    await page.reload();
     await browserExpect(page.getByText("WhatsApp desconectado")).toBeVisible();
     await browserExpect(page.getByText("Aún no disponible")).toBeVisible();
     await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeChecked();
@@ -115,10 +126,21 @@ test("an administrator keeps «Atiende solo» without a connected number, saves 
     await browserExpect(page.getByRole("radio", { name: "Apagado" })).toBeEnabled();
     await page.getByRole("button", { name: "Reintentar" }).click();
     await browserExpect(page.getByText("No se pudo cargar.")).toHaveCount(0);
+
+    // «Atiende solo» without the feature reads as «Solo toma el pedido», and is back with it.
+    await withTenantIsolation(companyId, async () => { await prisma.automaticReplySettings.updateMany({ data: { mode: "attends", switchedOnAt: new Date() } }); });
+    await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, false);
+    await page.reload();
+    await browserExpect(page.getByRole("radio", { name: "Solo toma el pedido" })).toBeChecked();
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toHaveCount(0);
+    await browserExpect(page.getByText("WhatsApp desconectado")).toBeVisible();
+    await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, true);
+    await page.reload();
+    await browserExpect(page.getByRole("radio", { name: "Atiende solo" })).toBeChecked();
   } finally {
     if (companyId) {
       await switches().setFeature(companyId as CompanyId, automaticRepliesFeature, false);
-      await withTenantIsolation(companyId, async () => { await prisma.automaticReplySettings.deleteMany(); });
+      await withTenantIsolation(companyId, async () => { await prisma.automaticReplySettings.deleteMany(); await prisma.messagingNumberMark.deleteMany(); });
     }
     await systemPrisma.user.deleteMany({ where: { email } });
     if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });

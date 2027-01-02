@@ -103,11 +103,9 @@ test("the replies of the asked messages are told with their state, and a cancell
   expect(await (await post("replies", other.cookie, ids)).json()).toEqual({ version: 1, replies: [] });
 });
 
-test("the replies endpoint requires the feature and its permission", async () => {
+test("the replies endpoint needs its permission and no feature", async () => {
   const off = await business(false);
-  const refused = await post("replies", off.cookie, [randomUUID()]);
-  expect(refused.status).toBe(403);
-  expect(await refused.json()).toMatchObject({ code: "FEATURE_OFF" });
+  expect((await post("replies", off.cookie, [randomUUID()])).status).toBe(200);
   expect((await post("replies", "", [randomUUID()])).status).toBe(401);
 
   const on = await business();

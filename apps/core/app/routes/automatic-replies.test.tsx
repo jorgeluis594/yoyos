@@ -21,7 +21,7 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remov
 
 const off: ReplySettingsResponse = { version: 1, mode: "off", modes: { takes_order: "not_connected", attends: "not_connected" }, keyword: null, pauseMinutes: 30 };
 // The pause and the keyword show only under their option.
-const attends: ReplySettingsResponse = { ...off, mode: "attends" };
+const attends: ReplySettingsResponse = { ...off, mode: "attends", modes: { takes_order: "disconnected", attends: "disconnected" } };
 const connected: ReplySettingsResponse = { ...off, modes: { takes_order: "available", attends: "store_link_required" } };
 const counted = (count: unknown) => vi.fn(async () => Response.json({ version: 1, count }));
 
@@ -58,6 +58,24 @@ test("each option shows its own reason and «Apagado» is always available", asy
   await mount(attends);
   expect(container.textContent).toContain("WhatsApp desconectado");
   expect([option("off").disabled, option("attends").disabled]).toEqual([false, false]);
+});
+
+test("without the feature «Atiende solo» is not there", async () => {
+  await mount({ ...off, mode: "takes_order", modes: { takes_order: "available" } });
+  expect(option("attends")).toBeNull();
+  expect(container.textContent).not.toContain("Atiende solo");
+  expect(option("takes_order").getAttribute("aria-checked")).toBe("true");
+});
+
+test("«Solo toma el pedido» in force says whether the number was never there or is gone", async () => {
+  await mount({ ...off, mode: "takes_order", modes: { takes_order: "not_connected" } });
+  expect(container.textContent).toContain("Aún no disponible");
+  expect(container.textContent).not.toContain("WhatsApp desconectado");
+  expect(option("off").disabled).toBe(false);
+  act(() => root!.unmount()); container.remove();
+
+  await mount({ ...off, mode: "takes_order", modes: { takes_order: "disconnected" } });
+  expect(container.textContent).toContain("WhatsApp desconectado");
 });
 
 test("an invalid keyword shows its error and keeps what was typed", async () => {

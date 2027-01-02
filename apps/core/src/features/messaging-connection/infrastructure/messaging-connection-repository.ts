@@ -94,6 +94,15 @@ export async function findConnectionView(): Promise<Result<MessagingConnectionVi
   return row === null ? ok(null) : parseConnectionViewRow(row);
 }
 
+/** A disconnection deletes the row and leaves its `ended` mark. */
+export async function findEverConnected(): Promise<Result<boolean, PersistenceError>> {
+  try {
+    const companyId = getCompanyId();
+    const row = await prisma.messagingConnection.findUnique({ where: { companyId }, select: { id: true } });
+    return ok(row !== null || await prisma.messagingNumberMark.findFirst({ where: { companyId, kind: "ended" }, select: { id: true } }) !== null);
+  } catch (cause) { return persistenceFailure("find_ever_connected", cause); }
+}
+
 /** Across companies, so without tenant context: the database function returns only the ids of the connected rows of the account. */
 export async function findHolders(externalAccountId: string): Promise<Result<readonly ConnectionHolder[], PersistenceError>> {
   try {
