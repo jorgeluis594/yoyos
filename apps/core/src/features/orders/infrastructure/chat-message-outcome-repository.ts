@@ -57,7 +57,8 @@ export type InsertedFailedOutcome = Readonly<{ inserted: boolean; stored: Stored
 /**
  * Part of the failed message's transaction: inserts `failed` unless the message already has an outcome, and returns what is stored after
  * the call. The insert selects from `ChatMessage`, so a message that does not exist inserts nothing (`stored: null`) without a foreign-key
- * error aborting the transaction.
+ * error aborting the transaction. A message of the seller is only ever read for their voucher, so it records that the voucher was not read
+ * and notifies nothing.
  */
 export async function insertFailedOutcome(messageId: ChatMessageId, errorCode: ChatMessageFailureCode): Promise<Result<InsertedFailedOutcome, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
@@ -66,11 +67,13 @@ export async function insertFailedOutcome(messageId: ChatMessageId, errorCode: C
   const parsed = chatMessageOutcomesSchema.safeParse(outcomes);
   if (!parsed.success) return err({ code: "INVALID_STORED_DATA", message: "Invalid chat message outcomes" });
   try {
-    const stored = JSON.stringify(parsed.data);
-    const inserted = await prisma.$executeRaw`INSERT INTO "ChatMessageOutcome" ("companyId", "messageId", "outcomes")
-      SELECT "companyId", "id", ${stored}::jsonb FROM "ChatMessage" WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid
-      ON CONFLICT ("companyId", "messageId") DO NOTHING`;
-    if (inserted === 1) return ok({ inserted: true, stored: { outcomes: parsed.data, noticeSentAt: null } });
+    const ofSeller: ChatMessageOutcomes = [{ kind: "voucher_not_read" }];
+    const [inserted] = await prisma.$queryRaw<{ direction: string }[]>`INSERT INTO "ChatMessageOutcome" ("companyId", "messageId", "outcomes")
+      SELECT "companyId", "id", CASE WHEN "direction"::text = 'outgoing' THEN ${JSON.stringify(ofSeller)}::jsonb ELSE ${JSON.stringify(parsed.data)}::jsonb END
+      FROM "ChatMessage" WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid
+      ON CONFLICT ("companyId", "messageId") DO NOTHING
+      RETURNING (SELECT "direction"::text FROM "ChatMessage" WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid) AS "direction"`;
+    if (inserted) return ok({ inserted: true, stored: { outcomes: inserted.direction === "outgoing" ? ofSeller : parsed.data, noticeSentAt: null } });
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_record_failed_chat_message_outcome", messageId, err: cause }, "unable_to_record_failed_chat_message_outcome");

@@ -26,7 +26,7 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { isConfiguredChangeNoticeArmed, loadReadingContext, orders, saveChatItemChanges, voucherDependencies } from "@core/src/features/orders/composition";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import { findChangeNoticeFacts } from "@core/src/features/orders/infrastructure/order-review-repository";
@@ -161,7 +161,8 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0, receptionRecentDays: 7, voucherSentBeforeDays: 7 },
+    voucher: voucherDependencies(),
     reception: receptionDependencies(),
     findAutomaticIssueSince: async () => ok(null),
     saveInvoiceRequest: async () => ok(null), lockInvoiceRequestOrders: async () => ok(null), mentionsInvoice: () => false,

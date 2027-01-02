@@ -70,6 +70,7 @@ import { isChangeNoticeArmed, type ChangeNoticeFacts } from "@core/src/features/
 import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
+import { readShipmentVoucher, type ShipmentVoucherDependencies, type ShipmentVoucherError } from "@core/src/features/orders/application/read-shipment-voucher";
 import { applyReception, type AppliedReception, type ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
 import type { FulfillOrderError } from "@core/src/features/orders/application/fulfill-order";
 import type { ReceptionReading } from "@core/src/features/orders/domain/reception";
@@ -125,6 +126,8 @@ export type ApplyChatMessageOutcome =
     closing: OrderClosing; additionsOnly: boolean;
     /** What a screenshot reading decided, for the case storage after commit; null for text and for photos with no screenshot reading. */ photoCase: PhotoCase | null;
     replyTurn: boolean; replyDue: boolean }>
+  /** A photo of the seller was read as a courier's voucher. */
+  | Readonly<{ kind: "voucher"; outcomes: ChatMessageOutcomes; noticeDue: boolean; replyDue: false }>
   | Readonly<{ kind: "already_processed"; noticeDue: boolean; replyDue: boolean }>
   | Readonly<{ kind: "skipped"; reason: "outgoing_message" | "empty_text" | "reader_disabled" }>;
 
@@ -158,6 +161,8 @@ export type ChatMessageLimits = ChatOrderLimits & Readonly<{
   maxReaderTextChars: number;
   /** How far back a delivered order of the buyer still makes a confirmation doubtful. */
   receptionRecentDays: number;
+  /** How many days before a voucher's date an order marked by hand may have been sent with it. */
+  voucherSentBeforeDays: number;
 }>;
 
 /** What the staged reading adds to the limits: the whole-reading budget, the candidates per mention, the trace retention and the shadow wait. */
@@ -181,6 +186,8 @@ export type ApplyChatMessageDependencies = SettleEditStockDependencies & Readonl
   mentionsInvoice: (text: string) => boolean;
   /** What the buyer's words about having their order need; see `applyReception`. */
   reception: ReceptionDependencies;
+  /** What a photo the seller sends needs; see `readShipmentVoucher`. */
+  voucher: Omit<ShipmentVoucherDependencies, "sentBeforeDays">;
   /** The company's order closing rule: read once for the reading, and again inside the transaction after the contact lock. */
   findOrderClosing: () => Promise<Result<OrderClosing, PersistenceError | InvalidStoredData>>;
   findDocumentClosedOrderIds: FindDocumentClosedOrderIds<PersistenceError>;
@@ -345,7 +352,7 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   if (!found.success) return err(toApplyError(found.error));
   const message = found.data;
   if (!message || message.companyId !== input.companyId) return err({ code: "MESSAGE_NOT_FOUND", message: "Message is not available" });
-  if (message.direction === "outgoing") return ok({ kind: "skipped", reason: "outgoing_message" });
+  if (message.direction === "outgoing") return applySellerMessage(message, deps, signal);
   // A photo that could not be brought has nothing to read, and the seller has to know.
   if (message.type === "image" && !message.imageId) return err({ code: "PHOTO_UNAVAILABLE", message: "The photo of the message is not available" });
   if (!message.imageId && !hasReadableText(message.text)) return ok({ kind: "skipped", reason: "empty_text" });
@@ -401,6 +408,18 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
   } finally {
     shadowEnd.abort();
   }
+}
+
+/** Of the seller's messages only a photo is read, as the voucher of a package they left with a courier. */
+async function applySellerMessage(message: ChatSourceMessage, deps: ApplyChatMessageDependencies, signal: AbortSignal): Promise<Result<ApplyChatMessageOutcome, ApplyChatMessageError>> {
+  const skipped = ok({ kind: "skipped", reason: "outgoing_message" } as const);
+  if (message.type !== "image") return skipped;
+  const read = await readShipmentVoucher(message, { ...deps.voucher, sentBeforeDays: deps.limits.voucherSentBeforeDays }, signal);
+  if (!read.success) return read.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(message.id, deps) : err(toApplyError(read.error));
+  if (!read.data) return skipped;
+  const { outcomes, log: entry } = read.data;
+  log.info({ event: "chat_voucher_decided", companyId: message.companyId, chatId: message.chatId, messageId: message.id, ...entry }, "chat_voucher_decided");
+  return ok({ kind: "voucher", outcomes, noticeDue: chooseSellerNotice(outcomes) !== null, replyDue: false });
 }
 
 /** A failed read of the reply context reads the message as with the setting off: it never stops or delays an order. */
