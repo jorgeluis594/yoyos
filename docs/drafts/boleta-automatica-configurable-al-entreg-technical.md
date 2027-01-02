@@ -204,7 +204,7 @@ As M6 describes them, with the same names and files.
 
 **Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days (`CHAT_RECEPTION_RECENT_DAYS`), in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
 
-**What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`, with `reason` one of `not_clear`, `problem`, `not_sent`, `several` or `short_stock`. The seller gets `delivery_short_stock` for the last one and `delivery_unclear` for the other four. When the intent is `unsure` and the seller is told of a doubt of the delivery, the message is recorded with `no_intent` in place of `reader_doubt`, so the notice is `delivery_unclear` and not the generic one. If that doubt was already told, or the order was marked, `reader_doubt` stays: the message may hold a purchase. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
+**What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`, with `reason` one of `not_clear`, `problem`, `not_sent`, `several` or `short_stock`. The seller gets `delivery_short_stock` for the last one and `delivery_unclear` for the other four. When the intent is `unsure` and the seller is told of a doubt of the delivery other than `short_stock`, the message is recorded with `no_intent` in place of `reader_doubt`, so the notice is `delivery_unclear` and not the generic one. If that doubt was already told, is `short_stock` (its notice opens the order, not the message), or the order was marked, `reader_doubt` stays: the message may hold a purchase. For automatic replies such a message is still unresolved, so no reply that covers it gives the complete order or its link. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
 
 ### 5.9 Request for a factura (orders, changed)
 
@@ -786,13 +786,13 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 **Out of scope:** the reading of products; new outcomes, notices or versions. The two blocks and `confirmReception` are edited in place, because they never reached `main`.
 **What changes:**
 - Instructions of `reception-v1`, `confirmReception` and `invoice-request-v1`, with general rules and no sentence of a case.
-- `applyChatMessage`: one notice for one doubt (5.8).
-- Cases: a reception with a purchase expects the new order and its notice, as `message-to-order.md` says of a closed order; a message that asks for nothing accepts `not_sales` besides `no_intent`, as both are silent.
+- `applyChatMessage`: one notice for one doubt (5.8). The plan of an automatic reply holds the link back for that message.
+- Cases: a reception with a purchase expects the new order and its notice, as `message-to-order.md` says of a closed order; a message that asks for nothing accepts `not_sales` besides `no_intent`, as both are silent. New cases guard the wider rules: a change, a return, a missing unit, another purchase at the shop, and a doubtful or damaged delivery with a purchase.
 **Acceptance criteria:**
 1. Product criteria of the reception: in doubt nothing is marked and the seller is told.
 2. A message that may hold a purchase is never silenced by a doubt of the delivery already told.
 3. The evaluation, with the founder's yes, still marks no order wrongly.
-**Tests:** `a message nobody can tell is told as a doubt of the delivery, and as any other doubt once that was told or the order is delivered`; the reception with a purchase; the model text of `confirmReception`; no instruction repeats a case.
+**Tests:** `a message nobody can tell is told as a doubt of the delivery, and as any other doubt once that was told or the order is delivered`; `a delivery without stock does not hide that the rest of the message was not understood`; `a message nobody can tell, told as a doubt of the delivery, takes the link away`; the reception with a purchase; the model text of `confirmReception`; no instruction repeats a case.
 **Depends on:** T4, T6.
 
 ### Final verification
