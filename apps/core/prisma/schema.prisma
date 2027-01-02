@@ -256,6 +256,7 @@ model Company {
   taxSubmissionXmls          TaxSubmissionXml[]
   unrecognizedPendings       UnrecognizedPending[]
   pendingResolutions         PendingResolution[]
+  savedPendings              SavedPending[]
   branchLabelPrinters        BranchLabelPrinter[]
   automaticReplySettings     AutomaticReplySettings?
   replyTurns                 ReplyTurn[]
@@ -978,6 +979,7 @@ model Chat {
 
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
+  savedPendings        SavedPending[]
   replyTurns                ReplyTurn[]
   buyerReplies              BuyerReply[]
   orderTakings              OrderTaking[]
@@ -1107,6 +1109,7 @@ model Order {
 
   unrecognizedPendings UnrecognizedPending[]
   pendingResolutions   PendingResolution[]
+  savedPendings        SavedPending[]
   buyerReplies          BuyerReply[]
   orderTaking           OrderTaking?
   teamNotices           TeamNotice[]
@@ -2153,6 +2156,27 @@ model PendingResolution {
   @@index([companyId, chatId, createdAt])
   @@index([companyId, messageId])
   @@index([companyId, orderId])
+}
+
+/// A pending that a sale saved from the chat resolved. Apart from `PendingResolution`, whose kinds the earlier version reads with every buyer message.
+model SavedPending {
+  companyId  String    @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company    Company   @relation(fields: [companyId], references: [id])
+  id         String    @db.Uuid
+  chatId     String    @db.Uuid
+  chat       Chat      @relation(fields: [companyId, chatId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  orderId    String    @db.Uuid
+  order      Order     @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  /// No foreign key: pendings live in JSON.
+  pendingId  String    @db.Uuid
+  /// The line of the order that took the pending's product (`resolvedItemSchema`).
+  item       Json
+  createdAt  DateTime  @db.Timestamptz(3)
+  repeatedAt DateTime? @db.Timestamptz(3)
+
+  @@id([companyId, id])
+  @@unique([companyId, orderId, pendingId])
+  @@index([companyId, chatId, orderId])
 }
 
 /// No row: takes the order, with a pause of 30 minutes (`settingsInForce`).
