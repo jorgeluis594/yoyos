@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { z } from "zod";
 import { orderTaxDocumentSchema, type OrderTaxDocumentJson } from "@shared/contracts/order-tax-document";
+import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { requestJson } from "@core/app/lib/request";
 
@@ -21,26 +22,35 @@ export type OrderDocumentLineProps = Readonly<{
   readDocument: (signal: AbortSignal) => Promise<void>;
 }>;
 
-/** The send button that sits next to the document's number, and the one line under the header. */
+/** The send button that sits next to the document's number, and the one line under the header: what it says about the document, or that it could not be read. */
 export function useOrderDocumentLine({ taxDocument: loaded, orderId, hasDocument, readDocument }: OrderDocumentLineProps): Readonly<{ send: ReactNode; line: ReactNode }> {
   const { t } = useTranslation();
   // The line goes away as soon as the chat opens.
   const [handedOver, setHandedOver] = useState<string | null>(null);
 
   // The loader gives the first value; from then on the line reads its own route, so a read nobody asked for never loads the order again.
+  // The reads ran out and one failed. It is said while the query stays failed, also while it is tried again.
+  const [readsRanOut, setReadsRanOut] = useState(false);
   const queryClient = useQueryClient();
   const queryKey = ["orders", orderId, "tax-document"];
   const reads = useRef(0);
-  const { data: taxDocument = null } = useQuery({ queryKey, initialData: loaded, refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  const { data: taxDocument = null, isError, refetch } = useQuery({ queryKey, initialData: loaded, refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     refetchInterval: (query) => query.state.data?.preparing === true && reads.current < preparingReads && preparingPauseMs,
     queryFn: async ({ signal }): Promise<OrderTaxDocumentJson | null> => {
       reads.current += 1;
-      const next = await requestJson(`/api/orders/${orderId}/tax-document`, orderTaxDocumentSchema, { signal });
-      if (next.document && !hasDocument) await readDocument(signal);
-      return next;
+      try {
+        const next = await requestJson(`/api/orders/${orderId}/tax-document`, orderTaxDocumentSchema, { signal });
+        if (next.document && !hasDocument) await readDocument(signal);
+        setReadsRanOut(false);
+        return next;
+      } catch (error) {
+        if (!signal.aborted && reads.current >= preparingReads) setReadsRanOut(true);
+        throw error;
+      }
     } });
   const preparing = taxDocument?.preparing === true;
   useEffect(() => { if (!preparing) reads.current = 0; }, [preparing]);
+  const retry = () => { reads.current = 0; void refetch(); };
   // A new loader answer replaces what is shown; one that could not read the document does not.
   useEffect(() => {
     if (loaded) void queryClient.cancelQueries({ queryKey, exact: true }).then(() => queryClient.setQueryData(queryKey, loaded));
@@ -51,6 +61,9 @@ export function useOrderDocumentLine({ taxDocument: loaded, orderId, hasDocument
     mutationFn: (id: string) => requestJson(`/api/orders/${id}/tax-document/handed-over`, z.null(), { method: "POST" }),
     onError: () => setHandedOver(null),
   });
+
+  const failure = readsRanOut && isError && !hasDocument ? <Alert variant="destructive"><AlertDescription role="alert">{t("saleDocument.loadError")}{" "}
+    <Button type="button" variant="link" size="inline" onClick={retry}>{t("saleDocument.retry")}</Button></AlertDescription></Alert> : null;
 
   if (!taxDocument) return { send: null, line: null };
   const { document: issued, send, notIssued } = taxDocument;
@@ -72,5 +85,5 @@ export function useOrderDocumentLine({ taxDocument: loaded, orderId, hasDocument
   const sendLine = issued && (send?.line === "to_send" || send?.line === "no_phone") && handedOver !== orderId ? t(`saleDocument.send.${send.line}`, { type }) : null;
   const missing = notIssued && !hasDocument ? t(`saleDocument.notIssued.${notIssued.reason}`, { type: t(`saleDocument.type.${notIssued.kind}`) }) : null;
   const text = sendLine ?? missing;
-  return { send: button, line: text ? <p className="text-sm" data-testid="order-document-line">{text}</p> : null };
+  return { send: button, line: failure ?? (text ? <p className="text-sm" data-testid="order-document-line">{text}</p> : null) };
 }

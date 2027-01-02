@@ -13,6 +13,7 @@ process.env.FACTPRO_API_URL = fake.url;
 const { app } = await import("@core/src/app");
 const { loader: sharedLoader } = await import("@core/app/routes/shared-document");
 const { applicationEventBus } = await import("@core/src/composition/event-bus");
+const { sharedDocuments } = await import("@core/src/features/invoicing/sale-document-composition");
 const { orders, publishApplicationEvent } = await import("@core/src/features/orders/composition");
 const { recordTeamNotice } = await import("@core/src/features/automatic-replies/team-notice-composition");
 const { createIssueDueDocumentHandler } = await import("@core/src/features/invoicing/due-document-composition");
@@ -117,6 +118,19 @@ test("an id of a document does not open the shared link", async () => {
     expect(response.status).toBe(404);
     expect(response.headers.get("cache-control")).toBe("no-store");
   }
+});
+
+test("an unexpected failure answers 500 with the privacy headers and does not log the link", async () => {
+  const id = randomUUID();
+  const written: unknown[] = [];
+  vi.spyOn(log, "error").mockImplementation((...args: unknown[]) => { written.push(args); });
+  vi.spyOn(sharedDocuments, "open").mockRejectedValue(new Error(`no document ${id}`));
+  const response = await opened(id);
+  expect(response.status).toBe(500);
+  expect(Object.fromEntries(response.headers)).toMatchObject({ "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" });
+  expect(await response.text()).toContain("No pudimos abrir tu documento. Inténtalo de nuevo.");
+  expect(written).not.toHaveLength(0);
+  expect(JSON.stringify(written)).not.toContain(id);
 });
 
 test("opening WhatsApp removes the line for every user", async () => {
