@@ -302,6 +302,8 @@ type Plan = Readonly<{
   /** The message was read with intent `requests`: it sets `lastRequestAt`. */
   intentRequests: boolean;
   kind: "text" | "photo";
+  /** The intent could not tell what the whole message asks for, if anything. */
+  unsure?: true;
   shownProductIds: readonly ProductId[];
   /** Which request each variant's change belongs to, to point its row at the request's quote. */
   quoteIds: ReadonlyMap<string, QuoteId>;
@@ -537,7 +539,7 @@ async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>>
   }
   if (primary.intent.kind === "no_intent") return ok({ plan: reportPlan({ kind: "no_intent" }, read.kind === "text" ? "text" : "photo"), data, hasTextMiss: false });
   if (primary.intent.kind === "not_sales") return ok({ plan: reportPlan({ kind: "not_sales" }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "not_sales" }, hasTextMiss: false });
-  if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), data: { ...data, answer: "doubt" }, hasTextMiss: false });
+  if (primary.intent.kind === "unsure" || !primary.chain) return ok({ plan: { ...reportPlan({ kind: "reader_doubt", orderId: null }, read.kind === "text" ? "text" : "photo"), ...(primary.intent.kind === "unsure" ? { unsure: true as const } : {}) }, data: { ...data, answer: "doubt" }, hasTextMiss: false });
   const chain = primary.chain;
   const language = primary.intent.language;
   const extracted = new Set([...chain.requests.map(({ request }) => request.request), ...chain.absorbed ?? []]);
@@ -932,7 +934,10 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const planned = plan.decide({ target: target.data, alive: aliveRecognized, memory: memory.data });
   const late = await findLateAnswer(message, target.data, aliveRecognized, planned.actions, now, deps);
   if (!late.success) return late;
-  const { actions, decided } = late.data.kind === "none" ? planned : lateActions(late.data);
+  const doubtTold = received?.data.outcome?.kind === "delivery_doubt" && received.data.outcome.told;
+  // A message nobody could tell the meaning of is one doubt, not two: when the seller is told of its delivery, that notice says it and opens the same message.
+  const read = plan.unsure && doubtTold ? { ...planned, actions: [{ kind: "report", outcome: { kind: "no_intent" } }] as const } : planned;
+  const { actions, decided } = late.data.kind === "none" ? read : lateActions(late.data);
   const replaceable = await findReplaceable(message, alive.pendings, deps);
   if (!replaceable.success) return replaceable;
   const customer = needsNewChatOrder(target.data, alive, actions, deps.limits) ? await deps.ensureCustomerForContact(message.contactId) : null;
