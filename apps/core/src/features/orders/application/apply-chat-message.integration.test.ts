@@ -5,6 +5,7 @@ import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order"
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
+import { setTimeout } from "node:timers/promises";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -3503,7 +3504,8 @@ test("two chats that use the same voucher number at once ship one order and leav
   scene.readings.isVoucherNumberUsed = async (courierId, number) => {
     const used = await real(courierId, number);
     if (++arrived === 2) open();
-    await both;
+    // A message that never gets here must fail by saying so, not by running out of the test's time.
+    await Promise.race([both, setTimeout(3_000, undefined, { ref: false }).then(() => { throw new Error("Only one message reached the number check"); })]);
     return used;
   };
   const first = await scene.photo(scene.text());
@@ -3519,3 +3521,48 @@ test("two chats that use the same voucher number at once ship one order and leav
   expect(await stockOf(f, scene.shirt)).toBe(before - 1);
 }, { paid: false }));
 
+test("an order of another chat with its document written with spaces still leaves the voucher in doubt", () => withScene(async (f, scene) => {
+  // Another contact's chat and no shared customer: only the document says the two orders are of the same person.
+  await inTenant(f, async () => {
+    const contact = await prisma.contact.create({ data: { id: randomUUID(), whatsappAccountId: "333@lid", whatsappLid: "444@lid" } });
+    const chat = await prisma.chat.create({ data: { id: randomUUID(), contactId: contact.id } });
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: chat.id, customerId: null, delivery: scene.delivery("12 345-678") } });
+  });
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const [own] = await chatOrders(f);
+  await pay(f, own!.id, 10);
+  await inTenant(f, () => prisma.order.update({ where: { id: own!.id }, data: { delivery: scene.delivery() } }));
+
+  const done = await scene.send(scene.text());
+
+  expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: own!.id, reason: "several", courier: scene.courier.name, told: true }]);
+  expect(await storedOrder(f, own!.id)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+}));
+
+test("an agency name that two agencies share still contradicts an order for another agency", () => withScene(async (f, scene) => {
+  const name = `Lima Norte ${randomUUID()}`;
+  const twins = [await insertAgency({ courierId: scene.courier.id, name, districtCode: "150117" }),
+    await insertAgency({ courierId: scene.courier.id, name, districtCode: "150117", enabled: false })];
+  try {
+    const done = await scene.send(scene.text({ agency: name }));
+    expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: scene.orderId, reason: "no_match", courier: scene.courier.name, told: true }]);
+    expect(await storedOrder(f, scene.orderId)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+  } finally { await deleteAgencies(twins); }
+}));
+
+test("with no courier's reader, the seller's photo is not downloaded nor read and nothing changes", () => withScene(async (f, scene) => {
+  const readImage = vi.fn(voucherDependencies().readImage);
+  const readImageText = vi.fn(voucherDependencies().readImageText);
+  const before = await storedOrder(f, scene.orderId);
+  const messageId = await scene.photo(scene.text());
+
+  // The production composition: the company's country has no reader yet.
+  const result = await apply(f, messageId, { voucher: { ...voucherDependencies(), readImage, readImageText } });
+
+  expect(result).toEqual({ success: true, data: { kind: "skipped", reason: "outgoing_message" } });
+  expect(readImage).not.toHaveBeenCalled();
+  expect(readImageText).not.toHaveBeenCalled();
+  expect(await inTenant(f, () => prisma.chatMessageOutcome.count({ where: { messageId } }))).toBe(0);
+  expect(await inTenant(f, () => prisma.teamNotice.count())).toBe(0);
+  expect(await storedOrder(f, scene.orderId)).toEqual(before);
+}));

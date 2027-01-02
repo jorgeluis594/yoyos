@@ -11,7 +11,7 @@ const agency = { kind: "agency" as const, courierCode: "shalom", agencyId: "a1",
 const at = (day: string) => new Date(`${day}T17:00:00.000Z`);
 const order = (id: string, patch: Partial<VoucherOrder> = {}): VoucherOrder => ({ id: id as OrderId, createdAt: at("2026-12-10"), cancelled: false, paid: true,
   delivery: agency, markedAt: null, hasVoucher: false, waiting: true, ...patch });
-const facts: VoucherFacts = { numberUsed: false, agencyId: "a1", sentBeforeDays: 7 };
+const facts: VoucherFacts = { numberUsed: false, agencyIds: ["a1"], sentBeforeDays: 7 };
 const ship = (id: string): ShipmentDecision => ({ kind: "ship", orderId: id as OrderId });
 const doubt = (id: string, reason: string) => ({ kind: "doubt", orderId: id, reason });
 const nothing: ShipmentDecision = { kind: "nothing" };
@@ -24,11 +24,11 @@ describe("decideShipment follows each row of its table", () => {
     ["the one candidate already sent", read(), [order("1042", marked("2026-12-13")), order("1050", { createdAt: at("2026-12-15") })], {}, nothing],
     ["no candidate", read({ document: "99999999" }), [order("1042")], {}, doubt("1042", "no_match")],
     ["several candidates", read(), [order("1042"), order("1050", { createdAt: at("2026-12-11") })], {}, doubt("1050", "several")],
-    ["one, and the same document", read({ name: null, agency: null }), [order("1042")], { agencyId: null }, ship("1042")],
+    ["one, and the same document", read({ name: null, agency: null }), [order("1042")], { agencyIds: [] }, ship("1042")],
     ["one without document on the voucher, same name and agency", read({ document: null }), [order("1042")], {}, ship("1042")],
     ["a name of another person", read({ name: "Lucía Paz" }), [order("1042")], {}, doubt("1042", "no_match")],
     ["a matching order without a confirmed payment", read(), [order("1042", { paid: false })], {}, doubt("1042", "unpaid")],
-    ["another agency", read(), [order("1042")], { agencyId: "a2" }, doubt("1042", "no_match")],
+    ["another agency", read(), [order("1042")], { agencyIds: ["a2"] }, doubt("1042", "no_match")],
     ["another courier", read(), [order("1042", { delivery: { ...agency, courierCode: "olva" } })], {}, doubt("1042", "no_match")],
     ["a home delivery", read(), [order("1042", { delivery: { kind: "other" }, waiting: false })], {}, nothing],
     ["an order without delivery, which has no document to compare", read(), [order("1042", { delivery: { kind: "none" } })], {}, doubt("1042", "no_match")],
@@ -55,7 +55,7 @@ test("an order created the day after the voucher is not its owner", () => {
 test("a voucher without document needs two words of the name and the same agency", () => {
   const oneWord = order("1042", { delivery: { ...agency, name: "Carla" } });
   expect(decideShipment(read({ document: null }) as never, [oneWord], facts)).toEqual(doubt("1042", "no_match"));
-  expect(decideShipment(read({ document: null }) as never, [order("1042")], { ...facts, agencyId: null })).toEqual(doubt("1042", "no_match"));
+  expect(decideShipment(read({ document: null }) as never, [order("1042")], { ...facts, agencyIds: [] })).toEqual(doubt("1042", "no_match"));
   expect(decideShipment(read({ document: null, name: null }) as never, [order("1042")], facts)).toEqual(doubt("1042", "no_match"));
   // With the same document, one word of the name does not contradict it.
   expect(decideShipment(read() as never, [oneWord], facts)).toEqual(ship("1042"));
@@ -71,4 +71,11 @@ test("a product photo and a payment capture are not vouchers", () => {
 test("a voucher dated after today counts as not read", () => {
   expect(voucherOf(voucherText({ date: "2026-12-14" }), [testVoucherReader], today)).toMatchObject({ kind: "read" });
   expect(voucherOf(voucherText({ date: "2026-12-15" }), [testVoucherReader], today)).toEqual({ kind: "incomplete", courierCode: "shalom" });
+});
+
+test("two agencies with the same name still contradict an order for another one, and without a document tie none", () => {
+  const twins = { ...facts, agencyIds: ["a1", "a2"] };
+  expect(decideShipment(read() as never, [order("1042")], twins)).toEqual(ship("1042"));
+  expect(decideShipment(read() as never, [order("1042", { delivery: { ...agency, agencyId: "a3" } })], twins)).toEqual(doubt("1042", "no_match"));
+  expect(decideShipment(read({ document: null }) as never, [order("1042")], twins)).toEqual(doubt("1042", "no_match"));
 });

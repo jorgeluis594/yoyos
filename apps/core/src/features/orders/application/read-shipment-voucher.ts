@@ -157,10 +157,10 @@ async function decideInTransaction(message: ChatSourceMessage, reading: Read, co
   const voucher = reading.kind === "read" ? reading.voucher : null;
   const used = voucher ? await deps.isVoucherNumberUsed(courier.id, voucher.number) : ok(false);
   if (!used.success) return used;
-  const agencyId = await agencyIdOf(voucher?.agency ?? null, courier.id, deps);
-  if (!agencyId.success) return agencyId;
+  const agencyIds = await agencyIdsOf(voucher?.agency ?? null, courier.id, deps);
+  if (!agencyIds.success) return agencyIds;
   const orders = found.data.orders.map((order) => voucherOrderOf(order, message.chatId, courier.code, codes.data));
-  const facts = { numberUsed: used.data, agencyId: agencyId.data, sentBeforeDays: deps.sentBeforeDays };
+  const facts = { numberUsed: used.data, agencyIds: agencyIds.data, sentBeforeDays: deps.sentBeforeDays };
   const decision = decideShipment(reading, orders, facts);
   const candidates = voucher ? candidatesOf(voucher, orders, facts).length : 0;
   const base = { candidates, hasDocument: Boolean(voucher?.document), ocrMs };
@@ -195,11 +195,10 @@ async function decideInTransaction(message: ChatSourceMessage, reading: Read, co
   return finish({ kind: "order_shipped", orderId: order.id }, { orderNumber, result: "shipped", reason: null });
 }
 
-/** The agency of the courier the voucher names; several or none count as not read. */
-async function agencyIdOf(name: string | null, courierId: string, deps: ShipmentVoucherDependencies): Promise<Result<string | null, PersistenceError>> {
-  if (!name) return ok(null);
+/** The agencies of the courier with the name the voucher gives: a disabled one and its replacement may share it. */
+async function agencyIdsOf(name: string | null, courierId: string, deps: ShipmentVoucherDependencies): Promise<Result<readonly string[], PersistenceError>> {
+  if (!name) return ok([]);
   const agencies = await deps.findCourierAgencies(courierId);
   if (!agencies.success) return agencies;
-  const [only, ...others] = agencies.data.filter((agency) => comparableName(agency.name) === comparableName(name));
-  return ok(only && others.length === 0 ? only.id : null);
+  return ok(agencies.data.filter((agency) => comparableName(agency.name) === comparableName(name)).map(({ id }) => id));
 }

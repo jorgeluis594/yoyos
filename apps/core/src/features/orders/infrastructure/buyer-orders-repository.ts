@@ -8,7 +8,7 @@ import type { ContactId, OrderId } from "@core/src/features/orders/domain/order"
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ToldReceptionDoubt } from "@core/src/features/orders/domain/reception";
-import type { ToldShipmentDoubt } from "@core/src/features/orders/domain/shipment-voucher";
+import { comparableDocument, type ToldShipmentDoubt } from "@core/src/features/orders/domain/shipment-voucher";
 import type { VoucherCandidate, VoucherCourier, VoucherTaken } from "@core/src/features/orders/application/read-shipment-voucher";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -126,7 +126,8 @@ export async function findVoucherCandidates(chatId: ChatId, contactId: ContactId
     const origins = [Prisma.sql`"chatId" = ${chatId}::uuid`,
       ...(contact?.customerId ? [Prisma.sql`"customerId" = ${contact.customerId}::uuid`] : []),
       // The expression and the condition of `Order_companyId_recipientDocument_idx`.
-      ...(document ? [Prisma.sql`"delivery" ->> 'method' = 'agency' AND "delivery" #>> '{recipient,identity,document}' = ${document}`] : [])];
+      ...(document ? [Prisma.sql`"delivery" ->> 'method' = 'agency'
+        AND upper(regexp_replace("delivery" #>> '{recipient,identity,document}', '[^[:alnum:]]', '', 'g')) = ${comparableDocument(document)}`] : [])];
     const rows = await prisma.$queryRaw<{ id: string; number: bigint }[]>`${Prisma.join(
       origins.map((origin) => Prisma.sql`SELECT "id", "number" FROM "Order" WHERE ${origin} AND ${open}`), " UNION ")} ORDER BY "id"`;
     return ok(rows.map(({ id, number }) => ({ id: id as OrderId, number: Number(number) })));

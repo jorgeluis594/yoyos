@@ -4,6 +4,6 @@
 RESET lock_timeout;
 RESET statement_timeout;
 
--- A voucher finds the orders of whoever collects the package, in any chat.
+-- A voucher finds the orders of whoever collects the package, in any chat, however their document was written.
 CREATE INDEX CONCURRENTLY IF NOT EXISTS "Order_companyId_recipientDocument_idx"
-  ON "Order" ("companyId", ("delivery" #>> '{recipient,identity,document}')) WHERE "delivery" ->> 'method' = 'agency';
+  ON "Order" ("companyId", (upper(regexp_replace("delivery" #>> '{recipient,identity,document}', '[^[:alnum:]]', '', 'g')))) WHERE "delivery" ->> 'method' = 'agency';

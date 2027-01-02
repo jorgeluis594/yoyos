@@ -45,8 +45,8 @@ export type VoucherOrder = Readonly<{
 export type VoucherFacts = Readonly<{
   /** The number already marked an order, whichever. */
   numberUsed: boolean;
-  /** The one agency of the courier the voucher's name of it points at; null when none or several do. */
-  agencyId: string | null;
+  /** The agencies of the courier with the name the voucher gives; none when it gives no name or no agency has it. Several may share one. */
+  agencyIds: readonly string[];
   /** How many days before the voucher's date an order marked by hand may have been sent with it. */
   sentBeforeDays: number;
 }>;
@@ -65,7 +65,8 @@ export type ShipmentDecision =
 const words = (name: string): readonly string[] => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 /** A name as it is compared: without case, accents or punctuation. */
 export const comparableName = (name: string): string => words(name).join(" ");
-const comparableDocument = (document: string) => document.replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
+/** A document as it is compared: without spaces, punctuation or case. The search of orders by document compares it the same way. */
+export const comparableDocument = (document: string) => document.replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
 
 /** The words of the shorter name are all in the longer one, in any order: a voucher may print the full legal name. */
 function namesAgree(one: string, other: string): boolean {
@@ -79,24 +80,24 @@ const sameDocument = (one: string, other: string) => comparableDocument(one) ===
  * The orders the voucher could be from: not cancelled, for an agency of its courier or without delivery, created by the voucher's day, with
  * nothing of theirs contradicting its document or agency, and either not sent or marked by hand from some days before it.
  */
-export function candidatesOf(voucher: ShipmentVoucher, orders: readonly VoucherOrder[], { agencyId, sentBeforeDays }: Omit<VoucherFacts, "numberUsed">): readonly VoucherOrder[] {
+export function candidatesOf(voucher: ShipmentVoucher, orders: readonly VoucherOrder[], { agencyIds, sentBeforeDays }: Omit<VoucherFacts, "numberUsed">): readonly VoucherOrder[] {
   const since = addDays(voucher.issuedOn, -sentBeforeDays);
   return orders.filter((order) => {
     const { delivery } = order;
     if (order.cancelled || delivery.kind === "other" || salesCalendarDay(order.createdAt) > voucher.issuedOn) return false;
     if (delivery.kind === "agency" && (delivery.courierCode !== voucher.courierCode
       || (voucher.document !== null && !sameDocument(voucher.document, delivery.document))
-      || (agencyId !== null && agencyId !== delivery.agencyId))) return false;
+      || (agencyIds.length > 0 && !agencyIds.includes(delivery.agencyId)))) return false;
     return order.markedAt === null || (!order.hasVoucher && salesCalendarDay(order.markedAt) >= since);
   });
 }
 
 /** The voucher has what ties it to this order and nothing that can be read contradicts it. */
-function matches(voucher: ShipmentVoucher, { delivery }: VoucherOrder, agencyId: string | null): boolean {
+function matches(voucher: ShipmentVoucher, { delivery }: VoucherOrder, agencyIds: readonly string[]): boolean {
   if (delivery.kind !== "agency") return false;
   if (voucher.name !== null && !namesAgree(voucher.name, delivery.name)) return false;
-  // A document that differs already left the order out of the candidates.
-  return voucher.document !== null || (voucher.name !== null && sameName(voucher.name, delivery.name) && agencyId === delivery.agencyId);
+  // A document that differs already left the order out of the candidates. Without one, the agency ties the order only when one has that name.
+  return voucher.document !== null || (voucher.name !== null && sameName(voucher.name, delivery.name) && agencyIds.length === 1 && agencyIds[0] === delivery.agencyId);
 }
 
 const latestWaiting = (orders: readonly VoucherOrder[]) => orders.filter((order) => order.waiting)
@@ -115,6 +116,6 @@ export function decideShipment(reading: Exclude<VoucherReading, { kind: "not_vou
   if (!only) return doubt("no_match");
   if (others.length > 0) return doubt("several");
   if (only.markedAt !== null) return { kind: "nothing" };
-  if (!matches(reading.voucher, only, facts.agencyId)) return doubt("no_match");
+  if (!matches(reading.voucher, only, facts.agencyIds)) return doubt("no_match");
   return only.paid ? { kind: "ship", orderId: only.id } : { kind: "doubt", orderId: only.id, reason: "unpaid" };
 }
