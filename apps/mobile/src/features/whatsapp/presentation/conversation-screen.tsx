@@ -8,7 +8,6 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
 import { ScreenState } from "@mobile/components/ui/screen-state";
-import { useFeature } from "@mobile/features/users/ui-composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useNoticeArrivals } from "@mobile/features/notifications/composition";
 import { locateNoticeMessage, type NoticeSearchProgress } from "@mobile/features/whatsapp/application/locate-notice-message";
@@ -108,9 +107,8 @@ export default function ConversationScreen() {
   }, [anchor, orders.marks]);
   const coreIds = useMemo(() => chatCoreIdsOf(messages, accountId), [messages, accountId]);
   const pendings = useChatPendings(runtime ? runtime.loadChatPendings ?? null : undefined, companyId as CompanyId | null, coreIds, focused);
-  const answers = useFeature("automatic_replies");
   const replyIds = useMemo(() => [...chatCoreIdsOf(messages, accountId).keys()], [messages, accountId]);
-  const replies = useChatReplies(answers ? runtime?.loadChatReplies ?? null : null, companyId as CompanyId | null, replyIds, focused);
+  const replies = useChatReplies(runtime?.loadChatReplies ?? null, companyId as CompanyId | null, replyIds, focused);
   const placedReplies = useMemo(() => placeReplies(messages, replies, coreIds), [messages, replies, coreIds]);
   // Only what was read speaks for the chat: without it, or with a core without the feature, it works as before.
   const current = pendings.status === "known" ? pendings.current : null;

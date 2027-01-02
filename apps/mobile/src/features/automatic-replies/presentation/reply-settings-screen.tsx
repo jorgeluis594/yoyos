@@ -8,7 +8,6 @@ import type { ReplyMode, ReplySettingsResponse } from "@shared/contracts/automat
 import { parseKeyword, type KeywordError } from "@shared/reply-keyword";
 import { pauseInputOf, pauseMinutesOf, type PauseInput, type PauseUnit } from "@shared/reply-pause";
 import { useMessageCount, useReplySettings, type MessageCountState } from "@mobile/features/automatic-replies/presentation/use-reply-settings";
-import { useFeature } from "@mobile/features/users/ui-composition";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
@@ -27,9 +26,9 @@ const modes = [{ value: "off", label: "repliesOff" }, { value: "takes_order", la
 function reasonOf(mode: ReplyMode, settings: ReplySettingsResponse) {
   if (mode === "off") return null;
   const availability = settings.modes[mode];
-  if (availability === "available") return null;
-  if (availability === "not_connected") return mode === settings.mode ? "repliesDisconnected" : "repliesNotConnected";
-  return mode === settings.mode ? null : "repliesLinkRequired";
+  if (availability === undefined || availability === "available") return null;
+  if (availability === "store_link_required") return mode === settings.mode ? null : "repliesLinkRequired";
+  return availability === "disconnected" && mode === settings.mode ? "repliesDisconnected" : "repliesNotConnected";
 }
 
 function MessageCountCard({ state, onRetry }: Readonly<{ state: MessageCountState; onRetry: () => void }>) {
@@ -54,7 +53,7 @@ function MessageCountCard({ state, onRetry }: Readonly<{ state: MessageCountStat
   </View>;
 }
 
-function ReplySettingsForm() {
+export default function ReplySettingsScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
   const router = useRouter();
@@ -66,7 +65,7 @@ function ReplySettingsForm() {
   const [outOfRange, setOutOfRange] = useState(false);
   const [keywordError, setKeywordError] = useState<KeywordError["code"] | null>(null);
   const count = useMessageCount();
-  const { settings, loadFailed, phase, failed, sending, load, change } = useReplySettings((saved) => {
+  const { settings, loadFailed, phase, failed, featureOff, sending, load, change } = useReplySettings((saved) => {
     // Another option hides the field, so what was typed there goes with it.
     if (saved.kind !== "keyword") { setTyped(null); setOutOfRange(false); }
     if (saved.kind !== "pause") { setTypedKeyword(null); setKeywordError(null); }
@@ -108,7 +107,8 @@ function ReplySettingsForm() {
     if (mode === settings.mode) return;
     change(mode === "takes_order" ? { kind: "mode", mode, keyword: storedKeyword } : { kind: "mode", mode });
   };
-  const options = modes.map(({ value, label }) => {
+  // Without the feature «Atiende solo» is not an option.
+  const options = modes.filter(({ value }) => value === "off" || settings.modes[value] !== undefined).map(({ value, label }) => {
     const reason = reasonOf(value, settings);
     return { value, label: t(label), ...(reason ? { description: t(reason) } : {}),
       disabled: value !== "off" && value !== settings.mode && settings.modes[value] !== "available" };
@@ -149,17 +149,11 @@ function ReplySettingsForm() {
         </View> : null}
         <MessageCountCard state={count.state} onRetry={() => void count.load()} />
         {phase === "in_doubt" ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t("repliesInDoubt")}</ThemedText> : null}
+        {featureOff ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("repliesFeatureOff")}</ThemedText> : null}
         {failed ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("repliesSaveFailed")}</ThemedText> : null}
       </ScrollView>
     </KeyboardAvoidingView>
   </SafeAreaView></ThemedView>;
-}
-
-/** Also what stays on screen when the feature is taken away while it is open. */
-export default function ReplySettingsScreen() {
-  const { t } = useTranslation();
-  const on = useFeature("automatic_replies");
-  return on ? <ReplySettingsForm /> : <ScreenState status="empty" title={t("repliesFeatureOff")} />;
 }
 
 const styles = StyleSheet.create({ page: { flex: 1 }, content: { padding: 16, gap: 24, paddingBottom: 24, width: "100%", maxWidth: 640, alignSelf: "center" },
