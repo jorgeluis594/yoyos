@@ -686,6 +686,22 @@ describe("the document Yoyos issues by itself", () => {
     expect(read).toHaveBeenCalledTimes(12);
   });
 
+  test("a card that keeps failing to be read is said once the reads run out, and can be retried", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const card = vi.fn<SaleDocumentServer["read"]>(noAnswer);
+    await mount({ card: none(), taxDocument: beingIssued, taxApi: fakeTaxApi(), api: fakeApi({ read: card }) });
+    for (let tick = 0; tick < 11; tick += 1) await pause();
+    expect(notices()).toBe("");
+    for (let tick = 0; tick < 4; tick += 1) await pause();
+    expect(card).toHaveBeenCalledTimes(12);
+    expect(notices()).toContain("No pudimos cargar la boleta o factura.");
+    card.mockImplementation(async () => ok<SaleDocumentCardJson>(queued));
+    await click(button("Reintentar"));
+    await settle();
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+    expect(notices()).not.toContain("No pudimos cargar");
+  });
+
   test("a loader answer without the document keeps the one on screen", async () => {
     const { render } = await mount({ card: queued, taxDocument: toSend });
     await render({ taxDocument: null });
