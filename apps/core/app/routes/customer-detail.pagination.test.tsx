@@ -7,7 +7,7 @@ import { createMemoryRouter, RouterProvider, useSearchParams } from "react-route
 import { afterEach, expect, test } from "vitest";
 import resources from "@core/app/locales";
 import { CustomerDetail } from "@core/src/features/customers/presentation/customer-detail";
-import { customerListReturnPath } from "@core/src/features/customers/presentation/customer-breadcrumb";
+import { listReturnPath } from "@core/src/shared/presentation/list-return";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -38,5 +38,5 @@ test("keeps the list return while paging through the customer's orders", async (
   const next = [...document.querySelectorAll("a")].find((link) => link.textContent === "Siguiente")!;
   await act(async () => { next.click(); });
   expect(router.state.location.search).toBe("?page=2");
-  expect(customerListReturnPath(router.state.location.state, router.state.location.pathname)).toBe(from);
+  expect(listReturnPath("customers", router.state.location.state, router.state.location.pathname)).toBe(from);
 });
