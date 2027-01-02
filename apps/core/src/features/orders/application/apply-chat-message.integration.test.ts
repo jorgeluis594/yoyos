@@ -36,13 +36,15 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { seedingPhoto } from "@core/tests/support/seeding-photo";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { chatMessageDeadLetterHandler, createReadingContextLoader, orders, reportConfiguredScreenshotCases, saveChatItemChanges, sellerOrderPorts, takenOrders } from "@core/src/features/orders/composition";
+import { chatMessageDeadLetterHandler, createReadingContextLoader, orders, createConfiguredOrder, reportConfiguredScreenshotCases, saveChatItemChanges, sellerOrderPorts, takenOrders } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { identifyProductsInImage, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
+import type { BuyerName, OrderNumber, PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -2985,6 +2987,13 @@ describe("an order taking", () => {
     expect(await takingsOf(f)).toEqual([]);
   }));
 
+  test("an order made from a chat is taken by Yoyos when the seller hands the chat over", () => withTaking(async (f, catalog) => {
+    await buyerSays(f, "hola");
+    const saved = await saveSale(f, [variantOf(catalog.polo, "M", "Negro")]);
+    await sellerSays(f, `${keyword} te toma el pedido`);
+    expect(await takingsOf(f)).toMatchObject([{ orderId: saved.order.id }]);
+  }));
+
   test("«Atiende solo» saved without the feature takes a handover", () => withTaking(async (f, catalog) => {
     await inTenant(f, () => prisma.automaticReplySettings.updateMany({ data: { mode: "attends" } }));
     await askPolo(f, catalog);
@@ -3367,3 +3376,118 @@ describe("an order taking", () => {
 function withTakenWords(words: Partial<TakenWords>): Reader {
   return () => ({ intent: { kind: "no_intent", reason: "other", language: "es", addresses: [], taking: { ...nothingTaken, ...words } } });
 }
+
+/** «Nueva venta» opened from the fixture's chat, saved as the web saves it. */
+const sale = (f: Fixture, variantIds: readonly string[], over: Partial<CreateCompleteOrderInput> = {}, seenOrderNumber: number | null = null) =>
+  withTenantIsolation(f.companyId, () => createConfiguredOrder({ id: randomUUID() as OrderId, chat: { chatId: f.chatId as ChatId, seenOrderNumber: seenOrderNumber as OrderNumber | null },
+    place: { kind: "main" }, pricing: "automatic_discounts", source: "seller_sale",
+    items: variantIds.map((variantId) => ({ variantId: variantId as VariantId, quantity: 1 as PositiveInteger })) as unknown as CreateCompleteOrderInput["items"], ...over },
+  { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId }, { attachOrder: attachTakingOrder }));
+async function saveSale(f: Fixture, variantIds: readonly string[], over: Partial<CreateCompleteOrderInput> = {}) {
+  const saved = await sale(f, variantIds, over);
+  if (!saved.success) throw new Error(`${saved.error.code}: ${saved.error.message}`);
+  return saved.data;
+}
+const paid = (amount: number): Partial<CreateCompleteOrderInput> => ({ payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount, currency: "PEN" },
+  choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] });
+const savedPendingRows = (f: Fixture) => inTenant(f, () => prisma.savedPending.findMany());
+
+test("a sale saved from a chat ends the pending it includes and «M» adds nothing", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    await showProduct(f, catalog.polo.productId);
+    const saved = await saveSale(f, [variantOf(catalog.polo, "M", "Negro")]);
+    const contact = await inTenant(f, () => prisma.contact.findUniqueOrThrow({ where: { id: f.contactId } }));
+    const [order] = await chatOrders(f);
+    expect(order).toMatchObject({ id: saved.order.id, chatId: f.chatId, sellerId: f.sellerId, customerId: contact.customerId, buyer: { contactId: f.contactId } });
+    expect(saved.chat).toEqual({ pendingsResolved: 1, attached: false, openForMessages: true });
+    expect(await pendingCount(f)).toBe(0);
+    expect(await savedPendingRows(f)).toMatchObject([{ orderId: saved.order.id, chatId: f.chatId, repeatedAt: null }]);
+
+    const same = await say(f, "M", variantOnly({ Talla: "M" }));
+    expect(noticeDue(same)).toBe(false);
+    // Another size is the seller's to decide: the notice of a late answer.
+    expect(outcomeKindsOf(await say(f, "L", variantOnly({ Talla: "L" })))).toEqual(["variant_only"]);
+    expect(await itemsOf(f)).toEqual([[variantOf(catalog.polo, "M", "Negro")]]);
+    expect(await inTenant(f, () => prisma.orderItemChange.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("a sale saved from a chat writes no kind of choice the earlier version cannot read", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    await showProduct(f, catalog.polo.productId);
+    await saveSale(f, [variantOf(catalog.polo, "M", "Negro")]);
+    expect(await inTenant(f, () => prisma.pendingResolution.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test.each([{ closing: "confirmation_or_payment" as const, delivered: false, joins: false }, { closing: "dispatch" as const, delivered: false, joins: true },
+  { closing: "dispatch" as const, delivered: true, joins: false }])(
+  "a pending outside a paid sale keeps waiting without an order unless the business closes with $closing, the sale is delivered: $delivered, and it joins: $joins", async ({ closing, delivered, joins }) => {
+    const f = await fixture();
+    try {
+      const catalog = await seedCatalog(f);
+      const jacket = await inTenant(f, () => seedProduct({ name: "Casaca", variants: ["M", "L"].map((Talla) => ({ attributes: { Talla }, salePrice: 60 })) }));
+      await inTenant(f, () => prisma.company.update({ where: { id: f.companyId }, data: { orderClosing: closing } }));
+      // Delivering takes the sold polo out of the store.
+      await inTenant(f, () => prisma.warehouseStock.updateMany({ where: { variantId: variantOf(catalog.polo, "M", "Negro") }, data: { quantity: 1 } }));
+      await showProduct(f, catalog.polo.productId);
+      await showProduct(f, jacket.productId);
+      expect(await pendingCount(f)).toBe(2);
+      const before = (await storedPendings(f))!.pendings as { lastChangedAt: string; order: unknown }[];
+      const saved = await saveSale(f, [variantOf(catalog.polo, "M", "Negro")], { ...paid(40), deliverImmediately: delivered });
+      expect(saved.chat).toMatchObject({ pendingsResolved: 1, openForMessages: joins });
+      const [sold] = await chatOrders(f);
+      // A delivery of the sale happens at its instant, so the order was never open for the pending left out.
+      expect(sold!.deliveredAt?.getTime()).toBe(delivered ? sold!.createdAt.getTime() : undefined);
+      expect((await storedPendings(f))!.pendings).toEqual([before[1]]);
+      await say(f, "casaca M", completeFirst({ Talla: "M" }));
+      expect((await chatOrders(f)).map((order) => order.items.length)).toEqual(joins ? [2] : [1, 1]);
+    } finally { await f.cleanup(); }
+  });
+
+test("a sale stops once when a message created an order meanwhile", async () => {
+  const f = await fixture();
+  try {
+    await apply(f, await message(f, { shows: f.variantIds[0]! }));
+    const [first] = await chatOrders(f);
+    const refused = await sale(f, [f.variantIds[1]!]);
+    expect(refused).toMatchObject({ success: false, error: { code: "CHAT_ORDER_CREATED", orderId: first!.id, number: Number(first!.number) } });
+    expect(await chatOrders(f)).toHaveLength(1);
+    const id = randomUUID() as OrderId;
+    expect(await sale(f, [f.variantIds[1]!], { id }, Number(first!.number))).toMatchObject({ success: true });
+    // A repeat of the saved sale answers it and writes nothing.
+    expect(await sale(f, [f.variantIds[1]!], { id })).toMatchObject({ success: true, data: { order: { id } } });
+    expect(await chatOrders(f)).toHaveLength(2);
+  } finally { await f.cleanup(); }
+});
+
+test("a sale opened from a chat fills in the contact's customer, and another company does not see the chat", async () => {
+  const f = await fixture();
+  const other = await fixture();
+  try {
+    const open = (company: Fixture) => inTenant(company, () => orders.openChatSale(f.chatId as ChatId));
+    expect(await open(f)).toEqual(ok({ customer: null, seenOrderNumber: null }));
+    const customerId = await giveContactCustomer(f, { name: "Carla Ríos", phone: "+51988111222" });
+    const saved = await saveSale(f, [f.variantIds[0]!]);
+    expect(await open(f)).toMatchObject({ success: true, data: { customer: { id: customerId, name: "Carla Ríos" }, seenOrderNumber: saved.order.number } });
+    expect(saved.order.buyer).toMatchObject({ name: "Carla Ríos", phone: "+51988111222" });
+    expect(await open(other)).toMatchObject({ success: false, error: { code: "CHAT_NOT_FOUND" } });
+    expect(await sale(other, [other.variantIds[0]!], { chat: { chatId: f.chatId as ChatId, seenOrderNumber: null } })).toMatchObject({ success: false, error: { code: "CHAT_NOT_FOUND" } });
+  } finally { await f.cleanup(); await other.cleanup(); }
+});
+
+test("a buyer typed in a sale from a chat takes the place of the contact's empty customer", async () => {
+  const f = await fixture();
+  try {
+    await giveContactCustomer(f, { name: null, phone: null });
+    const saved = await saveSale(f, [f.variantIds[0]!], { customer: { kind: "typed", name: "Diego Paz" as BuyerName, phone: "+51977000111" as PhoneNumber, document: null } });
+    const contact = await inTenant(f, () => prisma.contact.findUniqueOrThrow({ where: { id: f.contactId }, include: { customer: true } }));
+    expect(contact.customer).toMatchObject({ name: "Diego Paz", phone: "+51977000111" });
+    expect(saved.order.customerId).toBe(contact.customerId);
+    expect(saved.order.buyer).toMatchObject({ contactId: f.contactId, name: "Diego Paz" });
+  } finally { await f.cleanup(); }
+});

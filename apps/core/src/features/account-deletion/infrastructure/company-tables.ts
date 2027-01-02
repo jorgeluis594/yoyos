@@ -16,7 +16,7 @@ export const companyTables = [
   "StockMovement", "StockAdjustment", "BusinessFeature",
   "TaxSubmissionAlert", "TaxSubmissionXml", "TeamInvitation", "UnrecognizedPending", "WalletPaymentEvent", "WarehouseAssignment",
   "WarehouseStock", "AssistantConnection", "CompanyDeliverySettings", "DeliveryOption", "FreeDelivery", "OrderReview",
-  "PendingResolution", "ProductCategory", "ProductOptionValue", "ProductPromotion", "ProductTagging", "ProductVariant", "Quotation",
+  "PendingResolution", "SavedPending", "ProductCategory", "ProductOptionValue", "ProductPromotion", "ProductTagging", "ProductVariant", "Quotation",
   "SocialPublication", "TaxSubmission", "ChatMessage", "DeliveryZone", "ProductOption", "SaleDocument", "Order", "Product", "Chat",
   "RegisterShift", "CashRegister", "Contact", "Branch", "Customer", "CompanyPaymentMethod", "Warehouse", "Image",
 ] as const;

@@ -11,6 +11,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { data, useActionData, useLoaderData, useNavigate, useNavigation, useSubmit, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, useRouteError } from "react-router";
 import { countryCurrencies, type Country } from "@shared/country";
 import type { DispatchDate } from "@shared/dispatch-date";
+import { z } from "zod";
+import { attachTakingOrder } from "@core/src/features/automatic-replies/composition";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { completeOrderSchema, newOrderLoaderSchema, orderActionErrorSchema } from "@shared/contracts/orders";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
@@ -19,7 +23,7 @@ import { readSaleBranch } from "@core/src/features/branches/presentation/read-sa
 import { SaleBranch, useSaleBranch } from "@core/src/features/branches/presentation/sale-branch";
 import { branchStockQuery } from "@core/src/features/orders/presentation/use-catalog-search";
 import { privateUserContext } from "@core/app/private-user-context";
-import { createConfiguredOrder } from "@core/src/features/orders/composition";
+import { createConfiguredOrder, orders } from "@core/src/features/orders/composition";
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { OrderId, PaymentId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -30,7 +34,7 @@ import { OrderView, type ViewNotice } from "@core/src/features/orders/presentati
 import { readOrderCheck } from "@core/src/features/orders/presentation/cancellation-client";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { applyRateRecovery, clearSaleSaved, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
-import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, withLineStock, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { buildCreateRequest, clearCustomer, estimate, initialDraft, invalidFields, isEmptyDraft, setCustomer, withLineStock, type CustomerDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { PageCrumb } from "@core/app/routes/private-layout";
@@ -42,13 +46,32 @@ import { sellingAccessOf } from "@core/src/features/orders/application/selling-a
 /** The top bar's breadcrumb ends with «Nueva venta», as a saved order's ends with «Pedido #N»: the page itself has no breadcrumb. */
 export const handle: { crumb: PageCrumb } = { crumb: (_data, t) => t("orderView.header.newSale") };
 
+/** What the sale of a chat sends beside the sale itself. */
+const chatSaleSchema = z.strictObject({ chatId: z.uuid().transform((value) => value as ChatId),
+  seenOrderNumber: z.number().int().positive().transform((value) => value as OrderNumber).nullable() });
+
+/** The chat named by `?chat=`, with what its sale starts with. */
+async function readChatSale(url: URL, country: Country) {
+  const chatId = z.uuid().safeParse(url.searchParams.get("chat"));
+  const opened = chatId.success ? await orders.openChatSale(chatId.data as ChatId) : null;
+  if (!opened?.success) throw data(null, { status: !opened || opened.error.code === "CHAT_NOT_FOUND" ? 404 : 503 });
+  const { customer, seenOrderNumber } = opened.data;
+  const prefill: CustomerDraft | null = customer?.name && customer.phone
+    ? { kind: "picked", customerId: customer.id, name: customer.name, phone: customer.phone, document: customer.document, lastBilling: customer.lastBilling } : null;
+  return { chatId: chatId.data!, seenOrderNumber, customer: prefill, path: companyPath(url.pathname, country, `/messages/${chatId.data}`) };
+}
+
 export async function loader({ request, context }: LoaderFunctionArgs) {
   requirePagePermission(context, "orders.sell");
   const access = context.get(privateUserContext);
+  const url = new URL(request.url);
+  const fromChat = url.searchParams.has("chat");
+  if (fromChat) requirePagePermission(context, "chats.attend");
+  const chat = fromChat ? await readChatSale(url, access.company.country as Country) : null;
   const settings = await deliverySettings.get({ companyId: access.company.id, userId: access.user.id });
   const base = companyPath(new URL(request.url).pathname, access.company.country, "/orders");
   const saleBranch = await readSaleBranch({ companyId: access.company.id as CompanyId, userId: access.user.id as UserId, permissions: access.permissions, features: access.features }, request);
-  return { saleBranch, ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
+  return { ...chat ? { chat } : {}, saleBranch, ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     userName: access.user.name, country: access.company.country,
     discountLimit: await discountLimitOf(access),
@@ -59,8 +82,16 @@ export async function action({ request, context }: ActionFunctionArgs) {
   requireActionPermission(context, request, "orders.sell");
   const access = context.get(privateUserContext);
   let raw: unknown;
-  try { raw = JSON.parse(String((await request.formData()).get("order"))); }
+  let rawChat: unknown = null;
+  try {
+    const form = await request.formData();
+    raw = JSON.parse(String(form.get("order")));
+    if (form.has("chat")) rawChat = JSON.parse(String(form.get("chat")));
+  }
   catch { return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." }); }
+  if (rawChat !== null) requireActionPermission(context, request, "chats.attend");
+  const chat = rawChat === null ? null : chatSaleSchema.safeParse(rawChat);
+  if (chat && !chat.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." });
   const parsed = completeOrderSchema.safeParse(raw);
   if (!parsed.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." });
   const [first, ...rest] = parsed.data.items;
@@ -76,6 +107,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
     if (!selected.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa la entrega." });
     delivery = { delivery: selected.data, expectedPrice: input.expectedPrice };
   }
+  // Only a sale of a chat gives its order to a taking.
+  const takings: [takings: Readonly<{ attachOrder: typeof attachTakingOrder }>] | [] = chat ? [{ attachOrder: attachTakingOrder }] : [];
   const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale",
     place: { kind: "person", branchId: parsed.data.branchId as BranchId | undefined ?? null, permissions: access.permissions, features: access.features }, pricing: "automatic_discounts",
     items: [item(first), ...rest.map(item)], ...discounts ? { discounts } : {},
@@ -83,10 +116,13 @@ export async function action({ request, context }: ActionFunctionArgs) {
       deductStockIfPartial: payment.deductStockIfPartial })),
     delivery,
     ...parsed.data.scheduledDispatchDate ? { scheduledDispatchDate: parsed.data.scheduledDispatchDate as DispatchDate } : {},
-    deliverImmediately: parsed.data.deliverImmediately },
-  { companyId: access.company.id, userId: access.user.id });
+    deliverImmediately: parsed.data.deliverImmediately, ...chat ? { chat: chat.data } : {} },
+  { companyId: access.company.id, userId: access.user.id }, ...takings);
   if (!result.success && isPlaceRefusal(result.error.code))
     reportPlaceRefused({ companyId: access.company.id, userId: access.user.id, operation: "create_order", code: result.error.code, readsBranches: true });
+  // The shared schema of a refusal has no order to point at.
+  if (!result.success && result.error.code === "CHAT_ORDER_CREATED")
+    return { code: result.error.code, error: result.error.message, orderId: result.error.orderId, number: result.error.number };
   if (!result.success) return orderActionErrorSchema.parse({ code: result.error.code,
     ...(result.error.code === "TOTAL_CHANGED" && "currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}),
     ...(result.error.code === "VARIANT_NOT_FOUND" && "variantId" in result.error ? { variantId: result.error.variantId } : {}),
@@ -97,7 +133,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
     isPlaceRefusal(result.error.code) ? "Elige la sucursal de la venta." :
     result.error.code === "PAYMENT_EXCEEDS_BALANCE" ? "Los pagos suman más que el total de la venta. Revisa los montos de los pagos." :
     result.error.code === "PERSISTENCE_UNAVAILABLE" ? "No se pudo completar la venta. Inténtalo de nuevo." : "Revisa los datos de la venta." });
-  return Response.redirect(new URL(companyPath(new URL(request.url).pathname, access.company.country, `/orders/${result.data.order.id}`), request.url));
+  const saved = chat ? `/messages/${chat.data.chatId}` : `/orders/${result.data.order.id}`;
+  return Response.redirect(new URL(companyPath(new URL(request.url).pathname, access.company.country, saved), request.url));
 }
 
 /** A request that never reached the server is a connection problem; a gateway failure after it left is an uncertain result that the view resolves by reading the order. */
@@ -122,14 +159,24 @@ export default function OrderNew() {
   const branchId = branch?.id ?? null;
   const navigate = useNavigate();
   const navigation = useNavigation();
-  const [state, setState] = useState<OrderViewState>(() => initialDraft({ kind: "new", orderId: loaded.orderId, currency: loaded.currency }));
+  // As the sale was opened: a later reload of the loader must not count an order written meanwhile as seen.
+  const [chat] = useState(() => loaded.chat ?? null);
+  // A sale of a chat goes back to it, where the seller also came from: only leaving on purpose skips the question.
+  const [leaving, setLeaving] = useState<"discarded" | "saved" | null>(null);
+  const [seenOrderNumber, setSeenOrderNumber] = useState(() => chat?.seenOrderNumber ?? null);
+  const [state, setState] = useState<OrderViewState>(() => {
+    const draft = initialDraft({ kind: "new", orderId: loaded.orderId, currency: loaded.currency });
+    return chat?.customer ? setCustomer(draft, chat.customer) : draft;
+  });
   const [attempts, setAttempts] = useState(0);
   const [outcome, setOutcome] = useState<SaleOutcome | null>(null);
   const [doubt, setDoubt] = useState<Doubt>(null);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
   const orderPath = `${loaded.base}/${state.draft.orderId}`;
   // The guard stays active while the save is in flight; only the navigation to the order this sale creates passes.
-  const guard = useUnsavedChangesGuard({ dirty: !isEmptyDraft(state), inDoubt: doubt !== null, allowedPath: orderPath });
+  // The customer of the chat, filled in by the screen, is not something the seller would lose.
+  const typed = chat?.customer && state.draft.customer === chat.customer ? clearCustomer(state) : state;
+  const guard = useUnsavedChangesGuard({ dirty: !leaving && !isEmptyDraft(typed), inDoubt: !leaving && doubt !== null, allowedPath: orderPath });
   const saving = navigation.state !== "idle" && navigation.formMethod?.toUpperCase() === "POST";
   const money = (amount: { amount: number; currency: string }) => formatCurrency(amount.amount, amount.currency, i18n.language);
 
@@ -147,12 +194,15 @@ export default function OrderNew() {
   const queryClient = useQueryClient();
   const readOrder = useCallback(() => void readOrderCheck(queryClient, orderId, "existence").then((found) => {
     // `save()` already marked the sale, with the total the seller saw.
-    if (found.success) { navigate(orderPath, { replace: true }); return; }
+    if (found.success) {
+      if (chat) setLeaving("saved"); else navigate(orderPath, { replace: true });
+      return;
+    }
     if (found.error.code !== "ORDER_NOT_FOUND") { setDoubt("failed"); return; }
     // Missing: the form is intact and saving again can never make a second order.
     setDoubt(null);
     setOutcome(saleOutcome({ lost: "offline" }, { t, formatMoney: () => "", orderPath }));
-  }), [queryClient, navigate, orderPath, orderId, t]);
+  }), [queryClient, navigate, chat, orderPath, orderId, t]);
   useEffect(() => { if (doubt === "checking") readOrder(); }, [doubt, readOrder]);
 
   // Each answer of the action is read once, when it arrives: the outcome belongs to the answer that produced it.
@@ -165,14 +215,18 @@ export default function OrderNew() {
     setDoubt(next.check ? "checking" : null);
   }
 
-  function save() {
+  // After the guard has seen that the seller is leaving.
+  useEffect(() => { if (leaving && chat) navigate(chat.path, { replace: leaving === "saved" }); }, [leaving]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function save(seen: number | null = seenOrderNumber) {
     const request = buildCreateRequest(state, branchId);
     setOutcome(null);
     if (invalidFields(state).length > 0 || !request.success) { setAttempts((count) => count + 1); return; }
     setOutcome(null);
     const shown = estimate(state);
-    markSaleSaved(orderId, shown.success ? shown.data.total : null);
-    submit({ order: JSON.stringify(request.data) }, { method: "post", replace: true });
+    // A sale of a chat lands on the chat, which announces nothing.
+    if (!chat) markSaleSaved(orderId, shown.success ? shown.data.total : null);
+    submit({ order: JSON.stringify(request.data), ...chat ? { chat: JSON.stringify({ chatId: chat.chatId, seenOrderNumber: seen }) } : {} }, { method: "post", replace: true });
   }
 
   // Another branch has other units: the lines stay, and the picker and their warnings read the new ones.
@@ -188,7 +242,13 @@ export default function OrderNew() {
       .catch(() => setState((current) => withLineStock(current, new Map())));
   }
 
+  function saveAnother(number: number) {
+    setSeenOrderNumber(number as OrderNumber);
+    save(number);
+  }
+
   function discard() {
+    if (chat) { setLeaving("discarded"); return; }
     setState(initialDraft({ kind: "new", orderId: crypto.randomUUID(), currency: loaded.currency }));
     setAttempts(0);
     setOutcome(null);
@@ -209,7 +269,7 @@ export default function OrderNew() {
     unavailableVariantId={outcome?.unavailableVariantId ?? null} coverRequired={outcome?.coverRequired ?? false}
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
     userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}
-    newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")} onDiscard={discard} />;
+    newPaymentId={() => crypto.randomUUID()} onSave={() => save()} fromChat={chat ? { onSaveAnother: () => { if (notice?.kind === "chat_order_created") saveAnother(notice.number); } } : undefined} onCheckAgain={() => setDoubt("checking")} onDiscard={discard} />;
   return <CountryPlaces country={loaded.country}>{loaded.saleBranch.kind === "off" ? view : <div className="flex flex-col gap-3">{branchLine}{view}</div>}</CountryPlaces>;
 }
 
