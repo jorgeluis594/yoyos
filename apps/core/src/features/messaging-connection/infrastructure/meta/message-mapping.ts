@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isStorableText, parseExternalUserId, type ProviderMessage, type ProviderPerson } from "@core/src/features/chats";
+import { isStorableText, parseExternalUserId, type ProviderMessage, type ProviderPerson, type UnshownKind } from "@core/src/features/chats";
 import type { ProtocolMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { parseContactPhone, parseContactUsername } from "@core/src/features/contacts";
 
@@ -28,21 +28,35 @@ function listChoiceOf(value: unknown, base: Readonly<{ externalMessageId: Protoc
   return { ...base, content: { type: "text", text: title, ...id.length <= maxOptionId ? { chosenOption: id } : {} } };
 }
 
-/** Text, images and list choices of one person; a group, an audio, a reaction, an edit or a deletion is not read further. */
+/** What opens no window and adds no line: reactions, edits, deletions and notices of the number itself. */
+const droppedTypes: ReadonlySet<string> = new Set(["reaction", "edit", "revoke", "system", "request_welcome"]);
+const unshownTypes: Readonly<Record<string, UnshownKind>> = {
+  audio: "audio", video: "video", sticker: "sticker", document: "document", location: "location", contacts: "contact",
+};
+
+/**
+ * Text, images and list choices of one person are read. Of any other message of a buyer only its kind is kept; a group, a reaction, an edit,
+ * a deletion, and anything else the business wrote is not read further.
+ */
 export function providerMessageOf(value: unknown, direction: ProviderMessage["direction"]): MessageReading {
   const message = messageSchema.safeParse(value);
   if (!message.success) return "invalid";
   const { id, timestamp: seconds, type, group_id } = message.data;
   const chosen = type === "interactive" && direction === "incoming";
-  if (group_id !== undefined || (type !== "text" && type !== "image" && !chosen)) return "unsupported";
+  const read = type === "text" || type === "image" || chosen;
+  if (group_id !== undefined || (!read && (direction !== "incoming" || droppedTypes.has(type)))) return "unsupported";
   const base = { externalMessageId: id as ProtocolMessageId, direction, sentAt: new Date(seconds * 1000) };
-  if (chosen) return listChoiceOf(value, { ...base, direction: "incoming" });
+  if (!read) return { ...base, content: { type: "unshown", kind: unshownTypes[type] ?? "other" } };
+  if (chosen) {
+    const choice = listChoiceOf(value, { ...base, direction: "incoming" });
+    return choice === "unsupported" ? { ...base, content: { type: "unshown", kind: "other" } } : choice;
+  }
   if (type === "text") {
     const read = textSchema.safeParse(value);
     return read.success ? { ...base, content: { type, text: read.data.text.body } } : "invalid";
   }
-  const read = imageSchema.safeParse(value);
-  return read.success ? { ...base, content: { type: "image", mediaId: read.data.image.id, caption: read.data.image.caption || null } } : "invalid";
+  const image = imageSchema.safeParse(value);
+  return image.success ? { ...base, content: { type: "image", mediaId: image.data.image.id, caption: image.data.image.caption || null } } : "invalid";
 }
 
 /**

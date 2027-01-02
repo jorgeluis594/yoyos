@@ -8,12 +8,18 @@ export type ExternalUserId = string & { readonly __brand: "ExternalUserId" };
 /** Who the provider says wrote, or was written to. */
 export type ProviderPerson = Readonly<{ externalUserId: ExternalUserId; phone: PhoneNumber | null; username: ContactUsername | null }>;
 
+/** A buyer's message Yoyos does not show: only its kind is read. */
+export const unshownKinds = ["audio", "video", "sticker", "document", "location", "contact", "other"] as const;
+export type UnshownKind = (typeof unshownKinds)[number];
+
 /** A message as the provider delivers it. Its identifiers stay opaque strings; none is logged. */
 export type ProviderMessage = Readonly<{
   externalMessageId: ProtocolMessageId;
   direction: "incoming" | "outgoing";
   sentAt: Date;
-  content: Readonly<{ type: "text"; text: string; chosenOption?: string }> | Readonly<{ type: "image"; mediaId: string; caption: string | null }>;
+  content: Readonly<{ type: "text"; text: string; chosenOption?: string }> | Readonly<{ type: "image"; mediaId: string; caption: string | null }>
+    /** Only an incoming message that is not history. */
+    | Readonly<{ type: "unshown"; kind: UnshownKind }>;
 }>;
 
 /** null: text, or a photo whose image is stored. */

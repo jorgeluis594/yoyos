@@ -48,6 +48,8 @@ function groupOf(
 ): Reading {
   const message = providerMessageOf(value, direction);
   if (message === "unsupported" || message === "invalid") return message;
+  // History adds no line for what Yoyos does not show.
+  if (history && message.content.type === "unshown") return "unsupported";
   return person === null ? "invalid" : { externalNumberId, history, person, messages: [message] };
 }
 

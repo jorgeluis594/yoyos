@@ -83,6 +83,12 @@ const findOne = (event: string, where: Prisma.BuyerReplyWhereInput): Promise<Res
   return row ? recordOf(row) : ok(null);
 });
 
+/** The chat of a reply, without reading its content. */
+export const findReplyChatId = (replyId: BuyerReplyId): Promise<Result<ChatId | null, Failure>> => guarded("unable_to_find_reply_chat", async () => {
+  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), id: replyId }, select: { chatId: true } });
+  return ok((row?.chatId ?? null) as ChatId | null);
+});
+
 /** The one reply of the chat waiting to leave, if any; a message of a taking is not one. */
 export const findSavedReply = async (chatId: ChatId): Promise<Result<AnswerReply | null, Failure>> => {
   const found = await findOne("unable_to_find_saved_reply", { chatId, state: "saved", purpose: null });

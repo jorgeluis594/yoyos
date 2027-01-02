@@ -64,6 +64,7 @@ afterEach(async () => {
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => {
     await prisma.messagingConnection.deleteMany();
     await prisma.messagingNumberMark.deleteMany();
+    await prisma.unshownMessage.deleteMany({ where: { companyId } });
     await prisma.chatMessage.deleteMany({ where: { companyId } });
     await prisma.chat.deleteMany({ where: { companyId } });
     await prisma.contact.deleteMany({ where: { companyId } });
@@ -148,13 +149,15 @@ test("a message repeated three times is stored and published once", async () => 
   expect(read()).toHaveLength(1);
 });
 
-test("audio, a reaction, a document and a group message store nothing and answer 200", async () => {
+test("audio and a document keep only their kind; a reaction and a group message store nothing", async () => {
   capturePublications();
   const { companyId, number } = await connectedCompany();
   const other = (type: string) => ({ from_user_id: buyer, id: `wamid.${type}`, timestamp: String(secondsFromNow(0)), type });
   expect(await send(incoming(number, other("audio"), other("reaction"), other("document"), { ...text("w-group", "hola"), group_id: "g1" }))).toBe(200);
   expect(await texts(companyId)).toEqual([]);
   expect(published).toEqual([]);
+  const unshown = await withTenantIsolation(companyId, async () => await prisma.unshownMessage.findMany({ orderBy: { receivedAt: "asc" } }));
+  expect(unshown.map((message) => message.kind)).toEqual(["audio", "document"]);
 });
 
 test("a text sent before a cut is stored and one sent after is not", async () => {

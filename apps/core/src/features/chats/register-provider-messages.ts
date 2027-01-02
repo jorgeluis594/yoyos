@@ -7,6 +7,8 @@ import { applicationPublisher } from "@core/src/features/chats/infrastructure/ap
 import { chatRepository } from "@core/src/features/chats/infrastructure/chat-repository";
 import { publishPhotoDue } from "@core/src/features/chats/infrastructure/mobile-message-dispatch";
 import { reportPairedCopies, storeMessageCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
+import { insertUnshownMessages, markCopiesOfReply, recordChatActivity } from "@core/src/features/chats/infrastructure/chat-activity-repository";
+import { findReplyCopies } from "@core/src/features/chats/reply-copies";
 import { releaseChatMessages } from "@core/src/features/chats/release-chat-messages";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -30,6 +32,19 @@ export const registerProviderMessages: RegisterProviderMessages = (input) => reg
     return result.success ? result : err(failed(result.error.code));
   },
   storeCopies: storeMessageCopies,
+  findReplyCopies,
+  markCopiesOfReply: async (messageIds) => {
+    const marked = await markCopiesOfReply(messageIds);
+    return marked.success ? marked : err(unavailable);
+  },
+  storeUnshown: async (chatId, messages) => {
+    const inserted = await insertUnshownMessages(chatId, messages);
+    return inserted.success ? inserted : err(unavailable);
+  },
+  recordChatActivity: async (chatId, activity) => {
+    const recorded = await recordChatActivity(chatId, activity);
+    return recorded.success ? recorded : err(unavailable);
+  },
   recordIncomingTime: async (chatId, at) => {
     const result = await chatRepository.recordIncomingTime(chatId, at);
     return result.success ? result : err(failed(result.error.code));
