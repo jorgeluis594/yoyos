@@ -9,10 +9,6 @@ Sources of truth:
 - Mobile feature: `apps/mobile/src/features/notifications/`; locating the notice's message: `apps/mobile/src/features/whatsapp/application/locate-notice-message.ts`.
 - Contracts: `shared/contracts/push-devices.ts`, `shared/contracts/seller-notices.ts`. Schema: `PushDevice` in `apps/core/prisma/schema.prisma`.
 
-## Team notices
-
-An [order taking](automatic-replies.md#order-taking) and the message count tell the team what needs a person: a handover that did not start, missing data, a capture to check, a closing that did not go out, a message that failed and the free messages of the month. They are recorded with the change that causes them, once per cause, and pushed to every phone of administrators and sellers (`chats.attend`; those about sale documents to `sale_documents.issue`), never to warehouse keepers. Each names the order number and the products, never the buyer's text or data, and opens the order, the customer's message or the setting. A notice is pushed at most once per phone; the minute job sends the ones whose push never started.
-
 ## Flow
 
 ```text
@@ -68,16 +64,19 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 
 ## Team notices
 
-A notice to the team that does not belong to one buyer message, stored in `TeamNotice` with a `dedupeKey`, so the same thing is recorded once. Today: the [notices about a tax document](electronic-invoicing.md#team-notices-about-the-document) (`document_not_issued`, `document_rejected`, `document_to_send`). Other kinds of the store have no text or target here: they are not sent and their target answers `NOTICE_NOT_SUPPORTED`.
+A notice to the team that does not belong to one buyer message, stored in `TeamNotice` with a `dedupeKey`, so the same thing is recorded once, with the change that causes it. Two kinds of causes:
+
+- [Order taking](automatic-replies.md#order-taking) and the message count tell what needs a person: a handover that did not start, missing data, a capture to check, a closing that did not go out, a message that failed and the free messages of the month. Each names the order number and the products, never the buyer's text or data.
+- The [notices about a tax document](electronic-invoicing.md#team-notices-about-the-document) (`document_not_issued`, `document_rejected`, `document_to_send`). One whose order or document number cannot be read has no text and is not sent.
 
 | Topic | Rule | Reason |
 | --- | --- | --- |
-| Recipients | Every phone with an unexpired session of a person with active access and a role that grants `sale_documents.issue` (administrators and sellers), once each, with or without WhatsApp linked | It is about the business's documents, not about one phone's chat |
+| Recipients | Every phone with an unexpired session of a person with active access who attends chats (`chats.attend`; those about sale documents, `sale_documents.issue`): administrators and sellers, never warehouse keepers, once each, with or without WhatsApp linked | It is about the business, not about one phone's chat |
 | Sending | `team_notice_due` after the commit; queue `send-team-notice` with the policy of `send-chat-message-notice`. The row is claimed (`sentAt`) before sending; the claim is released only when no phone may have received it, as in [Sending](#sending) | A duplicate is worse than a lost one |
-| Lost publication | The minute job of due replies republishes notices unsent for more than a minute, with no maximum age | A document that did not go out is never silent |
+| Lost publication | The minute job of due replies republishes notices unsent for more than a minute, with no maximum age | A notice that did not go out is never silent |
 | Names | The notice stores ids; order number and document number are read when it is written. A notice whose stored document cannot be read is not sent and keeps its claim | It will not be readable later either |
 | Payload | `data = { v: 1, companyId, teamNoticeId }`, grouped by the notice's own id. No part of the push carries `orderId` | `companyId` plus `orderId` is the checkout credential |
-| Opening | `GET /api/team-notices/:id/target` (`chats.attend`; `404` for another company's). These notices open the order; the app opens Inicio for any other target, including a customer message | — |
+| Opening | `GET /api/team-notices/:id/target` (`chats.attend`; `404` for another company's). It opens the notice's order, else the buyer's message, else the setting of the automatic replies | — |
 
 Log events: `team_notice_sent` and `team_notice_dropped`. Contract: `shared/contracts/seller-notices.ts`.
 

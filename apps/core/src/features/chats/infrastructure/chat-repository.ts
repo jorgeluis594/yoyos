@@ -29,6 +29,7 @@ const bucketRow = z.object({ bucket: z.number().int().nonnegative(), count: z.nu
 
 type ChatError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
+/** The reads below are context for orders and automatic replies, which do not know audios: none of them counts one. */
 export const chatRepository = {
   async ensureChat(contactId: string): Promise<Result<Chat, ChatError>> {
     try {
@@ -107,7 +108,7 @@ export const chatRepository = {
   async hasOutgoingMessageBetween(chatId: string, after: Date, until: Date): Promise<Result<boolean, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "outgoing", fromHistory: false, receivedAt: { gt: after, lte: until } }, select: { id: true } });
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, type: { not: "audio" }, direction: "outgoing", fromHistory: false, receivedAt: { gt: after, lte: until } }, select: { id: true } });
       return ok(found !== null);
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
@@ -119,7 +120,7 @@ export const chatRepository = {
   async hasMessageBetween(chatId: string, after: Date, before: Date, exceptExternalId: string | null): Promise<Result<boolean, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, fromHistory: false, receivedAt: { gt: after, lt: before },
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, type: { not: "audio" }, fromHistory: false, receivedAt: { gt: after, lt: before },
         ...(exceptExternalId ? { externalId: { not: exceptExternalId } } : {}) }, select: { id: true } });
       return ok(found !== null);
     } catch (cause) {
@@ -140,7 +141,7 @@ export const chatRepository = {
       if (!message) return ok(null);
       if (message.direction === "incoming") return ok(messageId);
       const earlier = await prisma.chatMessage.findFirst({
-        where: { companyId, chatId: message.chatId, direction: "incoming", uploadedByUserId: null, sentAt: { lte: message.sentAt ?? message.receivedAt } },
+        where: { companyId, chatId: message.chatId, type: { not: "audio" }, direction: "incoming", uploadedByUserId: null, sentAt: { lte: message.sentAt ?? message.receivedAt } },
         orderBy: [{ sentAt: "desc" }, { id: "desc" }], select: { id: true } });
       return ok(earlier?.id ?? null);
     } catch (cause) {
@@ -160,7 +161,7 @@ export const chatRepository = {
     try {
       const rows = await prisma.$queryRaw<{ at: Date; sentAt: Date | null }[]>`
         SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "ChatMessage"
-        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" AND "type" <> 'audio' ${own}
         ORDER BY "at" DESC LIMIT 1`;
       return ok(rows[0] ?? null);
     } catch (cause) {
@@ -176,7 +177,7 @@ export const chatRepository = {
     try {
       return ok(await prisma.$queryRaw<{ externalId: string; text: string | null; at: Date; receivedAt: Date }[]>`
         SELECT "externalId", COALESCE("text", "caption") AS "text", LEAST("sentAt", "receivedAt") AS "at", "receivedAt" FROM "ChatMessage"
-        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = 'outgoing'::"MessageDirection" AND NOT "fromHistory"
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = 'outgoing'::"MessageDirection" AND NOT "fromHistory" AND "type" <> 'audio'
           AND LEAST("sentAt", "receivedAt") > ${since}::timestamptz`);
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
@@ -189,7 +190,7 @@ export const chatRepository = {
   async findLastIncomingMessageId(chatId: string): Promise<Result<ChatMessageId | null, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "incoming", fromHistory: false, uploadedByUserId: null },
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, type: { not: "audio" }, direction: "incoming", fromHistory: false, uploadedByUserId: null },
         orderBy: [{ receivedAt: "desc" }, { id: "desc" }], select: { id: true } });
       return ok(found ? found.id as ChatMessageId : null);
     } catch (cause) {
@@ -211,7 +212,7 @@ export const chatRepository = {
         FROM "ChatMessage"
         WHERE "companyId" = ${getCompanyId()}::uuid AND "chatId" = ${query.chatId}::uuid
           AND ("sentAt", "id") < (${query.anchor}::timestamptz, ${query.messageId}::uuid)
-          AND "sentAt" >= ${since}::timestamptz
+          AND "sentAt" >= ${since}::timestamptz AND "type" <> 'audio'
         ORDER BY "sentAt" DESC, "id" DESC
         LIMIT ${query.limit}
       `;

@@ -2,7 +2,7 @@ import type { ChatMessage, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { planMessageCopies, wayOf, type CopyOutcome, type CopyRow, type IncomingCopy } from "@core/src/features/chats/domain/message-copy";
+import { planMessageCopies, wayOf, type CopyContent, type CopyOutcome, type CopyRow, type IncomingCopy } from "@core/src/features/chats/domain/message-copy";
 import { copyWindowMs } from "@core/src/features/chats/infrastructure/chat-timing";
 import type { RegisterMobileMessageError } from "@core/src/features/chats/domain/mobile-message";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
@@ -20,7 +20,14 @@ const content = z.union([
   // A photo has its file or the reason it has none, never both.
   z.object({ type: z.literal("image"), text: z.null(), caption: z.string().nullable(), imageId: z.uuid().nullable(), photoState })
     .refine((row) => (row.imageId === null) !== (row.photoState === null)),
+  z.object({ type: z.literal("audio"), text: z.null(), caption: z.null(), imageId: z.null(), photoState: z.null(), audioMediaId: z.string().min(1), audioKey: z.string().min(1).nullable() }),
 ]);
+
+function contentOf(stored: z.infer<typeof content>, contentHash: string | null): CopyContent {
+  if (stored.type === "text") return { type: "text", text: stored.text, ...stored.chosenOption ? { chosenOption: stored.chosenOption } : {} };
+  if (stored.type === "audio") return { type: "audio", mediaId: stored.audioMediaId, key: stored.audioKey };
+  return { type: "image", caption: stored.caption, imageId: stored.imageId, photoState: stored.photoState, contentHash };
+}
 
 export function mapCopyRow(row: Row): CopyRow | null {
   const parsed = content.safeParse(row);
@@ -29,9 +36,7 @@ export function mapCopyRow(row: Row): CopyRow | null {
     id: row.id, externalId: row.externalId, whatsappMessageId: row.whatsappMessageId, pairedMessageId: row.pairedMessageId, direction: row.direction,
     sentAt: row.sentAt, receivedAt: row.receivedAt, fromHistory: row.fromHistory, uploadedByUserId: row.uploadedByUserId,
     registeredBySessionId: row.registeredBySessionId, sentFromAppByUserId: row.sentFromAppByUserId,
-    content: parsed.data.type === "text"
-      ? { type: "text", text: parsed.data.text, ...parsed.data.chosenOption ? { chosenOption: parsed.data.chosenOption } : {} }
-      : { type: "image", caption: parsed.data.caption, imageId: parsed.data.imageId, photoState: parsed.data.photoState, contentHash: row.image?.contentHash ?? null },
+    content: contentOf(parsed.data, row.image?.contentHash ?? null),
   };
 }
 
@@ -88,6 +93,7 @@ export async function storeMessageCopies(chatId: string, brought: readonly Incom
       id: row.id, companyId, chatId, externalId: row.externalId, whatsappMessageId: row.whatsappMessageId, direction: row.direction,
       source: row.direction === "incoming" ? "contact" as const : "seller" as const, type: row.content.type,
       text: row.content.type === "text" ? row.content.text : null, caption: row.content.type === "image" ? row.content.caption : null,
+      audioMediaId: row.content.type === "audio" ? row.content.mediaId : null,
       sentAt: row.sentAt, ...columns(row),
     })) });
     for (const row of plan.changed) await prisma.chatMessage.updateMany({ where: { companyId, id: row.id }, data: columns(row) });

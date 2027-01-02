@@ -287,7 +287,7 @@ In «Solo toma el pedido» the seller talks and, when the buyer has decided, han
 - The taking is of the chat's current **purchase**: its open order and the products still [«Por resolver»](message-to-order.md#pendings). It starts when at least one product is clear, also on an order the buyer confirmed by link and has not paid. A doubtful product is asked; an unrecognized one is left out and the seller is told.
 - It does not start, and the seller gets the reason, when: no product is clear; the order has a payment or is closed (unless Yoyos was already taking it); a product lacks stock; the store has no written payment method or no delivery method; 24 hours passed since the buyer's last message; or sending is stopped by the monthly limit.
 - **The seller takes the chat back** by writing anything after the handover, unless that message hands it over again. Yoyos writes nothing more, the closing included, but keeps saving the data and capture of the purchase. Handing over again continues where it was.
-- A seller's **audio, sticker or document does not take the chat back**: only texts and photos are received, so Yoyos can write over a seller who answered by voice. Accepted limit: any text returns the chat and the last look stops what has not left.
+- A seller's **audio, sticker or document does not take the chat back**: stickers and documents are not received, and an audio is only stored and ignored on purpose ([Audios](whatsapp.md#audios)), so Yoyos can write over a seller who answered by voice. Accepted limit: any text returns the chat and the last look stops what has not left.
 
 ### Messages
 

@@ -43,10 +43,21 @@ test("an echo becomes an outgoing message to its recipient", () => {
   ]);
 });
 
-test("audio, reaction, edit, deletion and group messages are ignored without an error", () => {
+test("an audio enters as sent by the buyer, by the seller and from the history", () => {
+  const audio = { id: "media-3", mime_type: "audio/ogg; codecs=opus", sha256: "abc", voice: true };
+  const from = (id: string, sender: object) => ({ ...sender, id, timestamp: String(seconds), type: "audio", audio });
+  const buyers = { from: "51988111222", from_user_id: buyer };
+  const sellers = { from: "51900000100", to: "51988111222", to_user_id: buyer };
+  const content = { type: "audio", mediaId: "media-3" };
+  expect(messagesOf("messages", { contacts, messages: [from("wamid.1", buyers)] })).toEqual([{ externalMessageId: "wamid.1", direction: "incoming", sentAt: at(), content }]);
+  expect(messagesOf("smb_message_echoes", { contacts, message_echoes: [from("wamid.2", sellers)] })).toEqual([{ externalMessageId: "wamid.2", direction: "outgoing", sentAt: at(), content }]);
+  expect(notice("history", { messages: [from("wamid.3", buyers)] }).delivery.groups).toEqual([expect.objectContaining({ history: true, messages: [expect.objectContaining({ content })] })]);
+});
+
+test("video, reaction, edit, deletion and group messages are ignored without an error", () => {
   const other = (type: string, extra: object = {}) => ({ from_user_id: buyer, id: `wamid.${type}`, timestamp: String(seconds), type, ...extra });
   const read = notice("messages", { contacts, messages: [
-    other("audio", { audio: { id: "a" } }), other("reaction", { reaction: { emoji: "👍" } }), other("document", { document: { id: "d" } }),
+    other("video", { video: { id: "v" } }), other("reaction", { reaction: { emoji: "👍" } }), other("document", { document: { id: "d" } }),
     other("edit", { edit: {} }), other("revoke", { revoke: {} }), { ...text("wamid.g", "hola"), group_id: "group-1" },
   ] });
   expect(read).toMatchObject({ invalid: 0, delivery: { groups: [], unsupported: 6 } });

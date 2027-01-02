@@ -17,6 +17,7 @@ const listReplySchema = z.object({ interactive: z.object({ type: z.literal("list
 /** What a chosen option may hold; a longer one was not sent by Yoyos. */
 const maxOptionId = 200;
 const imageSchema = z.object({ image: z.object({ id: text.pipe(z.string().min(1).max(512)), caption: text.optional() }) });
+const audioSchema = z.object({ audio: z.object({ id: text.pipe(z.string().min(1).max(512)) }) });
 
 export type MessageReading = ProviderMessage | "unsupported" | "invalid";
 
@@ -28,18 +29,22 @@ function listChoiceOf(value: unknown, base: Readonly<{ externalMessageId: Protoc
   return { ...base, content: { type: "text", text: title, ...id.length <= maxOptionId ? { chosenOption: id } : {} } };
 }
 
-/** Text, images and list choices of one person; a group, an audio, a reaction, an edit or a deletion is not read further. */
+/** Text, images, audios and list choices of one person; a group, a reaction, an edit or a deletion is not read further. */
 export function providerMessageOf(value: unknown, direction: ProviderMessage["direction"]): MessageReading {
   const message = messageSchema.safeParse(value);
   if (!message.success) return "invalid";
   const { id, timestamp: seconds, type, group_id } = message.data;
   const chosen = type === "interactive" && direction === "incoming";
-  if (group_id !== undefined || (type !== "text" && type !== "image" && !chosen)) return "unsupported";
+  if (group_id !== undefined || (type !== "text" && type !== "image" && type !== "audio" && !chosen)) return "unsupported";
   const base = { externalMessageId: id as ProtocolMessageId, direction, sentAt: new Date(seconds * 1000) };
   if (chosen) return listChoiceOf(value, { ...base, direction: "incoming" });
   if (type === "text") {
     const read = textSchema.safeParse(value);
     return read.success ? { ...base, content: { type, text: read.data.text.body } } : "invalid";
+  }
+  if (type === "audio") {
+    const read = audioSchema.safeParse(value);
+    return read.success ? { ...base, content: { type, mediaId: read.data.audio.id } } : "invalid";
   }
   const read = imageSchema.safeParse(value);
   return read.success ? { ...base, content: { type: "image", mediaId: read.data.image.id, caption: read.data.image.caption || null } } : "invalid";

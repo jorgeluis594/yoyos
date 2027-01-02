@@ -68,7 +68,7 @@ export const findAskedByYoyos: FindAskedByYoyos = async (chatIds) => {
         ORDER BY "chatId", "sentAt" DESC
       ) reply
       WHERE NOT EXISTS (SELECT 1 FROM "ChatMessage" message WHERE message."companyId" = reply."companyId" AND message."chatId" = reply."chatId"
-        AND message."direction" = 'incoming' AND NOT message."fromHistory" AND message."receivedAt" > (reply."sentAt" AT TIME ZONE 'UTC'))`);
+        AND message."direction" = 'incoming' AND message."type" <> 'audio' AND NOT message."fromHistory" AND message."receivedAt" > (reply."sentAt" AT TIME ZONE 'UTC'))`);
     for (const row of rows) {
       const stored = parseStoredContent(row.purpose, row.content);
       // One bad stored reply leaves its chat without the mark, never the other chats without theirs.

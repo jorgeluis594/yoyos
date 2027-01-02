@@ -27,7 +27,7 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
   const seller = u("seller");
   const hex = "a".repeat(64);
   const imageKeys = ["logo", "product", "chat", "wallet", "hero"];
-  const storageKeys = imageKeys.map((key) => `${companyId}-${key}`);
+  const storageKeys = [...imageKeys, "audio"].map((key) => `${companyId}-${key}`);
   const statements = [
     `INSERT INTO "Company" (id, name, country, "catalogPublished", "catalogSubdomain") VALUES (${c}, '${name}', 'PE', true, 's-${companyId.slice(0, 8)}')`,
     `INSERT INTO "user" (id, name, email, "updatedAt", "companyId", "companyRole") VALUES
@@ -82,6 +82,8 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "Chat" (id, "companyId", "contactId") VALUES (${u("chat")}, ${c}, ${u("contact")})`,
     `INSERT INTO "ChatMessage" (id, "companyId", "chatId", "externalId", direction, source, type, "imageId", "receivedAt", "whatsappMessageId", "uploadedByUserId") VALUES
       (${u("message")}, ${c}, ${u("chat")}, 'one', 'incoming', 'contact', 'image', ${u("image-chat")}, now(), 'one', ${seller})`,
+    `INSERT INTO "ChatMessage" (id, "companyId", "chatId", "externalId", direction, source, type, "audioMediaId", "audioKey", "receivedAt", "whatsappMessageId") VALUES
+      (${u("audio-message")}, ${c}, ${u("chat")}, 'two', 'incoming', 'contact', 'audio', 'media', '${storageKeys.at(-1)}', now(), 'two')`,
     `INSERT INTO "ChatMessageOutcome" ("companyId", "messageId", outcomes) VALUES (${c}, ${u("message")}, '[]')`,
     `INSERT INTO "ChatPendings" ("companyId", "chatId", pendings, "updatedAt") VALUES (${c}, ${u("chat")}, '[]', now())`,
     `INSERT INTO "MessageTrace" ("companyId", "messageId", "messageReceivedAt", "expiresAt", "startedAt", "queuedMs", "textState", stages, quotes, decisions) VALUES (${c}, ${u("message")}, now(), now() - interval '1 day', now(), 1, 'masked', '[]', '[]', '[]')`,

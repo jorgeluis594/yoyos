@@ -10,6 +10,6 @@ export type ProviderDelivery = Readonly<{
   /** What happened later with messages Yoyos sent. */
   statuses: readonly MessageStatus[];
   answeredSyncs: readonly Readonly<{ externalNumberId: string; kind: "contacts" | "history"; declined: boolean }>[];
-  /** Messages of a kind Yoyos does not read: audio, reactions, documents, groups and the like. */
+  /** Messages of a kind Yoyos does not read: videos, reactions, documents, groups and the like. */
   unsupported: number;
 }>;

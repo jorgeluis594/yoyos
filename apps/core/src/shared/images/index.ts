@@ -6,6 +6,9 @@ import { r2ImageStorageFromEnvironment } from "@core/src/shared/images/infrastru
 
 const storage = r2ImageStorageFromEnvironment();
 
+/** Stores a file that is not an image, as it comes and without an `Image` record: the caller keeps the key, which is the only way to it. */
+export const storeFile = (file: DownloadedImage) => storage.upload({ bytes: file.bytes, filename: file.filename, contentType: file.declaredContentType });
+
 /** Deleting a file that does not exist succeeds. */
 export const deleteImageFile = (storageKey: string) => storage.delete(storageKey);
 

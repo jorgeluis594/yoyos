@@ -296,7 +296,7 @@ Cross-feature reads go through capabilities: `contacts` reads names through `cus
 
 ## Receiving through Meta
 
-A business connected through Meta receives in Yoyos with every phone closed (the link by QR only receives with the app open, and a sale written at night would wait until morning): texts and photos of individual chats, the buyer's and the seller's written in WhatsApp Business or WhatsApp Web. Audios, videos, documents, stickers, reactions, locations, groups, edits and deletions are dropped. It applies only with the feature `official_whatsapp`. A message is stored before Meta is told it was received, so a failure makes Meta send it again for up to 7 days. What the seller wrote is stored as outgoing, also to someone who never wrote: context for the reader, never a request, and it starts no notice. From `message_created` on it follows [the path of a phone message](message-to-order.md#flow); its order has [no seller](orders.md) and its notice reaches [every phone that attends chats](notifications.md#recipient).
+A business connected through Meta receives in Yoyos with every phone closed (the link by QR only receives with the app open, and a sale written at night would wait until morning): texts, photos and audios of individual chats, the buyer's and the seller's written in WhatsApp Business or WhatsApp Web. Videos, documents, stickers, reactions, locations, groups, edits and deletions are dropped. It applies only with the feature `official_whatsapp`. A message is stored before Meta is told it was received, so a failure makes Meta send it again for up to 7 days. What the seller wrote is stored as outgoing, also to someone who never wrote: context for the reader, never a request, and it starts no notice. From `message_created` on it follows [the path of a phone message](message-to-order.md#flow); its order has [no seller](orders.md) and its notice reaches [every phone that attends chats](notifications.md#recipient).
 
 ### Which business
 
@@ -319,6 +319,12 @@ When in doubt they are two messages: a photo counted twice is seen in the order,
 
 The phone's copy of a photo Meta brought but core does not have yet gives its file to that message, which keeps its place in the chat. With another identifier it cannot be compared yet, so it waits behind the other; once Meta's file arrives and is the same one, only the phone's message stays, in the place of the first.
 
+### Audios
+
+Yoyos keeps every audio that arrives through Meta, because Meta deletes its copy days later and what it says would be lost for good. It is one more message of its chat, in its order and with its time, under the same rules of business, repetition and history as the others; the worker brings its file as it brings a photo's. The message stays when the file cannot be brought, also in the history, and the failure is logged (`message_audio_failed`).
+
+For now it is only kept. It is not shown, transcribed or sent to the apps, it publishes no `message_created`, and the reading of orders, the automatic replies and the count of new chats behave as if it had not arrived: no text or photo waits for it. Its file has no `Image` record; `ChatMessage.audioKey` holds its storage key, which no response gives, and it is deleted [with the account](access.md).
+
 ### Order within a chat
 
 A photo is stored at once without its image, and the worker brings it, retrying for about 3 hours (it covers a passing failure of Meta and still tells the seller the same day). A later text of that chat, from either way, waits for it at most 2 minutes (initial value, adjustable); after that it is read without it. A photo that cannot be brought stays in the chat without its image and the seller gets «No pudimos revisar un mensaje»; one of the history is dropped with its caption. That is also the end of a photo still to bring when the connection is cut, because the access is gone. A chat without a pending photo is read at once.
@@ -334,7 +340,7 @@ Yoyos asks Meta for the history and the address book right after each connection
 | Without `whatsapp_history` | What was sent from one hour before the connection. Reason: what buyers write while the number changes ways would be lost |
 | With `whatsapp_history` at the connection | The 30 × 24 hours before the connection |
 
-History creates no order, pending, customer or notice and costs no AI call, and new messages never wait for it. Nothing sent while another business held the number enters, also when both have the same owner, because businesses are isolated. Meta gives photos of about the last 14 days; an older one does not enter, nor its caption, and neither does a later photo the business sent, because Meta does not say to whom. Switching the feature on after connecting does not bring the past.
+History creates no order, pending, customer or notice and costs no AI call, and new messages never wait for it. Nothing sent while another business held the number enters, also when both have the same owner, because businesses are isolated. Meta gives photos of about the last 14 days; an older one does not enter, nor its caption, and neither does a later photo or audio the business sent, because Meta does not say to whom. Switching the feature on after connecting does not bring the past.
 
 ### One way per number
 
@@ -482,7 +488,7 @@ Meta ─▶ /messaging-channel/notices ─▶ prove signature ▶ cut if newer t
 
 Only `account_update` cuts: `PARTNER_REMOVED`, `PARTNER_APP_UNINSTALLED` of our app, `ACCOUNT_OFFBOARDED`, `ACCOUNT_DELETED` and `DISABLED_UPDATE` with `DISABLE`. `messages`, `smb_message_echoes` and `history` bring messages; `history` and `smb_app_state_sync` also say that a request was answered. Every other event and notice type is ignored, without reading the content of the latter.
 
-Logs of receiving: `provider_messages_stored` (with `oldestDelayMs`, the time from sending to storing), `_dropped` (by reason), `_retry_requested`, `_store_failed`, `message_photo_stored`, `_retry`, `_failed`, `held_messages_released`, `message_release_skipped`, `message_copy_paired`, `provider_contact_joined`, `message_history_requested`, `_declined`, `_request_failed`, `mobile_message_held` and `linked_number_reported`. Texts, captions, numbers, usernames, LIDs, Meta's identifiers, the access and notice bodies are never logged.
+Logs of receiving: `provider_messages_stored` (with `oldestDelayMs`, the time from sending to storing), `_dropped` (by reason), `_retry_requested`, `_store_failed`, `message_photo_stored`, `_retry`, `_failed`, `message_audio_stored`, `_retry`, `_failed`, `held_messages_released`, `message_release_skipped`, `message_copy_paired`, `provider_contact_joined`, `message_history_requested`, `_declined`, `_request_failed`, `mobile_message_held` and `linked_number_reported`. Texts, captions, numbers, usernames, LIDs, Meta's identifiers, the access and notice bodies are never logged.
 
 Logs of the connection: `messaging_connection_connected`, `_rejected`, `_connect_failed`, `_read_failed`, `_disconnected`, `_disconnect_failed`, `_cut`, `_cut_skipped`, `_cut_failed`, `messaging_notice_refused`, `messaging_notice_invalid` and `messaging_connection_token_key_invalid`. A run of `_cut_skipped` with `no_connection` while businesses still see «Conectado» means the account is being read wrong from the notices.
 
