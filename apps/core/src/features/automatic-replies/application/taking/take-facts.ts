@@ -194,13 +194,23 @@ const choiceKey = ({ chosen, agencyWords }: TakenData) => createHash("sha256").u
 
 type Closing = Readonly<{ state: ClosingState; moveDay: TakingFacts["moveDay"] }>;
 
-/** The day the closing says: the saved one while it has not come, else the next one when Yoyos chose it; a day of the seller that passed is not said. */
+/** Whether the last payment confirmed in the order was confirmed by the seller and not by the wallet notification. */
+export function wasConfirmedByHand({ payments }: TakenOrder["order"]): boolean {
+  const last = payments.flatMap((payment) => payment.status === "confirmed" ? [payment.data] : [])
+    .sort((a, b) => a.confirmedAt.getTime() - b.confirmedAt.getTime()).at(-1);
+  return last?.confirmedBy.kind === "seller";
+}
+
+/**
+ * The day the closing says: the saved one while it has not come, else the next one when Yoyos chose it. A day of the seller that passed is not said,
+ * and the day of an order that already left is neither moved nor said.
+ */
 async function closingDay(companyId: CompanyId, taking: OrderTaking, order: NonNullable<DeliveryFacts["order"]>, now: Date, capabilities: TakingCapabilities):
   Done<Readonly<{ dispatch: TakingContent["dispatch"]; moveDay: TakingFacts["moveDay"] }>> {
   const none = { dispatch: null, moveDay: null };
   const delivery = order.delivery;
   const saved = order.scheduledDispatchDate;
-  if (!saved || !delivery || delivery.method === "store") return ok(none);
+  if (!saved || !delivery || delivery.method === "store" || order.deliveryStatus !== "pending") return ok(none);
   const today = salesCalendarDay(now);
   const chosenByYoyos = saved === taking.savedDay;
   let day: DispatchDate | undefined = saved;
@@ -219,16 +229,14 @@ async function closingDay(companyId: CompanyId, taking: OrderTaking, order: NonN
 async function closingOf(companyId: CompanyId, taking: OrderTaking, taken: TakenOrder, language: TakingContent["language"], now: Date,
   capabilities: TakingCapabilities): Done<Closing> {
   const { order, stock } = taken;
-  const last = order.payments.flatMap((payment) => payment.status === "confirmed" ? [payment.data] : [])
-    .sort((a, b) => a.confirmedAt.getTime() - b.confirmedAt.getTime()).at(-1);
-  const confirmedByHand = last?.confirmedBy.kind === "seller";
+  const confirmedByHand = wasConfirmedByHand(order);
   if (!order.delivery) return ok({ state: { stock, content: null, confirmedByHand }, moveDay: null });
   const day = await closingDay(companyId, taking, order, now, capabilities);
   if (!day.success) return day;
   const { delivery, destination } = savedChoice(order)!;
   const products = order.items.map((item) => ({ variantId: item.variantId, product: item.productName, values: Object.values(item.variantAttributes), quantity: item.quantity }));
   const content: TakingContent = { language, products, stillMissing: [], question: null, missing: [], methods: [], subtotal: null, discount: null, delivery,
-    total: null, paymentMethods: [], list: null, destination, dispatch: day.data.dispatch, quoted: [] };
+    total: null, paymentMethods: [], list: null, destination, dispatch: day.data.dispatch, quoted: [], ...(order.deliveryStatus !== "pending" ? { left: true } : {}) };
   return ok({ state: { stock, content, confirmedByHand }, moveDay: day.data.moveDay });
 }
 

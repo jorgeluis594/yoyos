@@ -207,7 +207,7 @@ function listNotes(content: TakingContent, text: Texts) {
 }
 
 /** What is sent, how it is received, what is paid on receiving and the day. It asks nothing. */
-function closingText({ products, destination, delivery, dispatch }: TakingContent, text: Texts): string {
+function closingText({ products, destination, delivery, dispatch, left }: TakingContent, text: Texts): string {
   const { closing } = text;
   const named = listOf(products.map(countedLine), text.and);
   const sent = !destination ? [] : [destination.method === "home" ? closing.home(named, destination.address, destination.district)
@@ -216,7 +216,8 @@ function closingText({ products, destination, delivery, dispatch }: TakingConten
   const cost = delivery?.cost && delivery.cost.amount > 0 ? amountText(delivery.cost) : null;
   const owed = [...(delivery?.paidAtDestination ? [closing.owedDelivery(cost)] : []),
     ...(delivery?.extraFee?.paidAtDestination ? [closing.owedFee(delivery.extraFee.name, amountText(delivery.extraFee.amount))] : [])];
-  return [closing.start, ...sent, ...owed, dispatch ? closing.dispatch(dispatch.day, dispatch.arrival) : closing.preparing].join(" ");
+  const next = dispatch ? [closing.dispatch(dispatch.day, dispatch.arrival)] : left ? [] : [closing.preparing];
+  return [closing.start, ...sent, ...owed, ...next].join(" ");
 }
 
 /** Amounts, data and payment: always written by code, never by an AI. */

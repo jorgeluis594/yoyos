@@ -75,6 +75,13 @@ describe("the texts of an order taking", () => {
   });
 
   test.each([
+    ["es", "¡Todo listo! Confirmamos tu pago. Te enviamos 1 × Polo básico · Negro · M a Av. Cayma 412, Cayma."],
+    ["pt", "Tudo pronto! Confirmamos seu pagamento. Enviamos 1 × Polo básico · Negro · M para Av. Cayma 412, Cayma."],
+  ] as const)("the closing of an order that already left says no day and not that it is being prepared (%s)", (language, said) => {
+    expect(takingText({ ...content, language, total: null, delivery: delivery(), destination: home, left: true }, "closing")).toBe(said);
+  });
+
+  test.each([
     ["es", "Sale el mar 5 ene y llega aproximadamente el jue 7 ene."],
     ["pt", "Sai na ter"],
   ] as const)("a closing says its days (%s)", (language, said) => {

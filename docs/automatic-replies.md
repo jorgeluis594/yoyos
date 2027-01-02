@@ -313,6 +313,7 @@ A capture is never held: with an order it is registered at once, even if a produ
 - One per order, once it is **fully paid**, whoever confirmed it; nothing after a partial payment. It says what is sent, how it is received, what is still paid on receiving and the day, and asks nothing. Reason: the buyer must not be promised what the store did not agree or cannot ship.
 - It needs the stock: an order waiting for stock sends nothing and notifies the seller.
 - A saved dispatch day that has already come is replaced by the next one and saved; a day the seller set is respected, and no date is said once it passed.
+- An order that already left (its delivery is no longer pending) gets its closing without a dispatch day and without saying it is being prepared, and its day is not moved.
 - A missing delivery datum makes it wait.
 - Whenever a fully paid order does not get it (24 hours, chat taken back, mode changed, message limit, connection, stock or failed send), the seller is told the buyer does not know; not when the seller took the chat back and approved the payment themselves.
 
