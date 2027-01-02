@@ -1,6 +1,6 @@
 # «Descuentos» on the web and the savings line of the checkout: product definition
 
-**Status:** definition ready to implement, pending the review gate; no open questions. 2027-01-01. Todoist task 6jHpg6qVxcgF2MJ3. Changes the sections «Descuentos» (web) of [discounts.md](../discounts.md) and Amounts of [checkout.md](../checkout.md) when merged. The approved mocks are the six `real-*.png` files named in the task (`lista`, `movil`, `vacia`, `promocion`, `entrega`, `equipo`); they fix the layout and this document fixes the behavior. Where they differ, this document wins: on a phone the state badge is right-aligned. Technical design: `descuentos-lista-con-filtros-duplicar-y-technical.md`, still to be written.
+**Status:** definition ready to implement. The review gate approved it in round 1; the founder confirms [its decisions](#questions-decided-by-the-review-gate) in the final pull request. 2027-01-01. Todoist task 6jHpg6qVxcgF2MJ3. Changes the sections «Descuentos» (web) of [discounts.md](../discounts.md) and Amounts of [checkout.md](../checkout.md) when merged. The approved mocks are the six `real-*.png` files named in the task (`lista`, `movil`, `vacia`, `promocion`, `entrega`, `equipo`); they fix the layout and this document fixes the behavior. Where they differ, this document wins: on a phone the state badge is right-aligned. Technical design: `descuentos-lista-con-filtros-duplicar-y-technical.md`, still to be written.
 
 The work has two separate parts that share one final pull request:
 
@@ -148,7 +148,7 @@ A business without zones keeps today's notice and **Ir a Entregas** instead of t
 - **Cancelar** and **Crear promoción** / **Crear entrega gratis** (**Guardar cambios** when editing) go at the end.
 - The summary stays beside the cards. On narrow screens it goes after them and before the buttons.
 - Current validations and notices stay: field errors, prices the reduction reaches, the note when editing an active discount, unsaved changes, a change by someone else and an answer that never arrived.
-- An ended discount opens read-only, with its summary and «Este descuento terminó y ya no se puede cambiar.».
+- An ended discount opens read-only, with its summary and «Este descuento terminó y ya no se puede cambiar.» in place of the buttons. It has no **Cancelar**; the person leaves through the «Descuentos» breadcrumb.
 
 ### Summary
 
@@ -175,7 +175,7 @@ A card after the people and the pending invitations.
 - With a cap: «Hasta 10 % por pedido. Los administradores no tienen tope.» Without one: «Los vendedores no pueden dar descuentos.»
 - **Cambiar** opens a dialog, as the other changes of «Equipo» do, with the card's title, the field «Máximo por pedido (%)» holding the current value, «Déjalo vacío para que los vendedores no puedan dar descuentos.», **Cancelar** and **Guardar**.
 - Saving closes the dialog, updates the card and shows «Máximo guardado.» as a toast.
-- It loads and fails apart from the people: «No se pudo cargar el máximo.» with **Reintentar**.
+- It loads and fails apart from the people. While it loads it shows the web's usual loading skeleton, and it never reads «Los vendedores no pueden dar descuentos.» before the saved value is known. If it fails: «No se pudo cargar el máximo.» with **Reintentar**.
 
 The card leaves «Descuentos» completely, with no link in its place.
 
@@ -222,7 +222,7 @@ It appears once, in that summary. The payment box and the amounts card do not re
 | Saving | Nothing is stored until **Crear**. The original never changes |
 | Leaving | An untouched duplicate closes without asking; with changes it asks, as any form |
 | Product no longer available | Marked «Ya no está disponible.»; creating is refused until it is removed |
-| Zone switched off | Shown checked as «Callao (desactivada)»; creating is refused until it is unchecked, with «Quita las zonas desactivadas.» at the zones. Editing an existing free delivery keeps today's behavior |
+| Zone switched off | Shown checked as «Callao (desactivada)»; creating is refused until it is unchecked, with «Quita las zonas desactivadas.» at the zones. This applies only with «Solo algunas zonas»: «Todas las zonas» ignores the zones checked before, so none blocks or is stored. Editing an existing free delivery keeps today's behavior |
 | Price changed since | Today's rule: an amount that reaches the price of a chosen product is refused, naming it |
 | Same name | Allowed, as today |
 
@@ -330,7 +330,7 @@ Amounts follow the format each language already uses in that surface.
 1. With 2 active, 1 scheduled, 1 switched off and 1 ended, the list shows five rows in that order, the title says 5 and the counters 2, 1, 1, 1.
 2. **Terminados** leaves «Campaña navideña»; pressing **Activos** replaces the filter and pressing it again shows the five.
 3. «ano nuevo» finds «Live de Año Nuevo», and the counters change to count only the matches.
-4. With 25 ended discounts, page 2 of **Terminados** keeps the filter; reloading, or opening one and pressing **Cancelar**, returns to that page.
+4. With 25 ended discounts, page 2 of **Terminados** keeps the filter; reloading, or opening one and leaving through the «Descuentos» breadcrumb, returns to that page. Opening an active one from its filter and pressing **Cancelar** also returns to where it was.
 5. A search without matches says so, and **Ver todos los descuentos** shows all.
 6. The menu of an ended discount offers only **Ver** and **Duplicar**. **Apagar** on an active one asks first; with **Activos** on, the row leaves and the counters update.
 7. An amount promotion that one product's price does not exceed keeps «No se aplica a 1 producto».
@@ -347,7 +347,7 @@ Amounts follow the format each language already uses in that surface.
 
 13. Duplicating «Campaña navideña» on 01/01/2027 opens its name, 15 % and 24 products, from 01/01/2027 and without an end. Leaving creates nothing.
 14. Creating it adds one active discount with 0 orders; the original keeps its dates, state and 128 orders.
-15. With one product no longer available, or the zone «Callao» switched off, creating is refused and it is marked; after removing it, it is created.
+15. With one product no longer available, or the zone «Callao» switched off, creating is refused and it is marked; after removing it, it is created. With «Callao» checked, changing to «Todas las zonas» also lets it be created, for all zones.
 16. Duplicating a switched-off discount creates one that is on.
 
 **Empty state and forms**
@@ -373,13 +373,27 @@ Amounts follow the format each language already uses in that surface.
 
 27. The six views match the mocks in light and dark, on computer and phone, in Spanish and Portuguese. The savings line reads well in every store theme and in the private design, on phone and computer, in both languages. Screenshots go in the pull request.
 
-## Decided unless objected
+## Questions decided by the review gate
 
-- After creating, the list opens without search or filter so the new discount is visible; any other return keeps them.
-- Counters respect the search, as in Ventas. The search applies with Enter or the magnifier.
-- A duplicate keeps the same name, with no «(copia)», and starts on even when the original is switched off.
-- A duplicate with a switched-off zone cannot be created until it is unchecked; editing an existing free delivery keeps today's behavior.
-- The count follows the order as it is now: an edit or a cancellation can lower it. If it cannot be read, the whole list shows its error instead of a false 0.
-- The dates of the list show no year, as today and in the mock.
-- **Cambiar** opens a dialog, and the card goes after the pending invitations.
-- The savings line has «Ahorras» at the left and the amount in the amounts column. It appears once, in the amounts summary.
+The definition raised no questions for the founder. The gate approved the draft in round 1 without blockers and left three suggestions, which the coordinator settled. The founder confirms everything in this section in the final pull request.
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Which action does an ended discount offer, being read-only? | None new: it keeps today's controls and the person leaves through the breadcrumb | Coordinator | The breadcrumb already returns to the same search, filter and page | Adding a **Cancelar** button to the read-only view |
+| Does a switched-off zone that was checked still block a duplicate after changing to «Todas las zonas»? | No. It neither blocks nor is stored; it blocks only with «Solo algunas zonas» | Coordinator | «Todas las zonas» ignores the individual choices, and a save must not be refused over a zone that is not on screen | Refusing until it is unchecked, whatever the choice of zones |
+| What does the cap card show while it loads? | The web's usual loading skeleton. It keeps loading and failing apart from the people, and never says the sellers cannot give discounts before the saved value is known | Coordinator | A business with a cap never reads a false «no cap», and nothing new is designed | Loading and failing together with the rest of «Equipo» |
+
+Decided by the writer and accepted by the reviewer without objections:
+
+| Decision | Reason | Discarded |
+| --- | --- | --- |
+| After creating, the list opens without search or filter; any other return keeps them | The new discount is visible | Keeping the filter, which could hide it |
+| Counters respect the search, and the search applies with Enter or the magnifier | Same as Ventas | Counters of the whole business; searching while typing |
+| A duplicate keeps the same name | The task copies everything but the dates | Adding «(copia)» |
+| A duplicate starts on even when the original is switched off | It is a new discount | Copying the switched-off state |
+| A duplicate with a switched-off zone is not created until it is unchecked; editing an existing free delivery keeps today's behavior | The task asks it of duplicates | Applying it to edits too |
+| The count follows the order as it is now | It shows what was really given | A count that never goes down |
+| If the count cannot be read, the list shows its error | A false 0 would mislead | Showing 0 |
+| The dates of the list show no year | Same as today and as the mock | Adding the year |
+| **Cambiar** opens a dialog, and the card goes after the pending invitations | The other changes of «Equipo» work the same way | Editing inside the card |
+| «Ahorras» at the left and the amount in the amounts column, once, in the amounts summary | Amounts stay aligned | Repeating it in the payment box |
