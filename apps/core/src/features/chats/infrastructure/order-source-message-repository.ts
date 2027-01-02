@@ -31,7 +31,8 @@ export async function findOrderSourceMessage(messageId: string): Promise<Result<
       where: { id: messageId },
       select: { id: true, companyId: true, chatId: true, direction: true, type: true, uploadedByUserId: true, imageId: true, text: true, caption: true, sentAt: true, receivedAt: true, chat: { select: { contactId: true } } },
     });
-    if (!message) return ok(null);
+    // An audio is never read for an order.
+    if (!message || message.type === "audio") return ok(null);
     return ok({
       id: message.id as ChatMessageId, companyId: message.companyId as CompanyId, chatId: message.chatId, contactId: message.chat.contactId,
       direction: message.direction === "incoming" ? "incoming" : "outgoing",

@@ -29,6 +29,7 @@ const bucketRow = z.object({ bucket: z.number().int().nonnegative(), count: z.nu
 
 type ChatError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
+/** The reads below are context for orders and automatic replies, which do not know audios: none of them counts one. */
 export const chatRepository = {
   async ensureChat(contactId: string): Promise<Result<Chat, ChatError>> {
     try {
@@ -107,7 +108,7 @@ export const chatRepository = {
   async hasOutgoingMessageBetween(chatId: string, after: Date, until: Date): Promise<Result<boolean, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "outgoing", fromHistory: false, receivedAt: { gt: after, lte: until } }, select: { id: true } });
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, type: { not: "audio" }, direction: "outgoing", fromHistory: false, receivedAt: { gt: after, lte: until } }, select: { id: true } });
       return ok(found !== null);
     } catch (cause) {
       if (!isPersistenceFailure(cause)) throw cause;
@@ -119,7 +120,7 @@ export const chatRepository = {
   async hasMessageBetween(chatId: string, after: Date, before: Date, exceptExternalId: string | null): Promise<Result<boolean, ChatError>> {
     const companyId = getCompanyId();
     try {
-      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, fromHistory: false, receivedAt: { gt: after, lt: before },
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, type: { not: "audio" }, fromHistory: false, receivedAt: { gt: after, lt: before },
         ...(exceptExternalId ? { externalId: { not: exceptExternalId } } : {}) }, select: { id: true } });
       return ok(found !== null);
     } catch (cause) {
@@ -139,7 +140,7 @@ export const chatRepository = {
     try {
       const rows = await prisma.$queryRaw<{ at: Date; sentAt: Date | null }[]>`
         SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "ChatMessage"
-        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" AND "type" <> 'audio' ${own}
         ORDER BY "at" DESC LIMIT 1`;
       return ok(rows[0] ?? null);
     } catch (cause) {
@@ -160,7 +161,7 @@ export const chatRepository = {
         FROM "ChatMessage"
         WHERE "companyId" = ${getCompanyId()}::uuid AND "chatId" = ${query.chatId}::uuid
           AND ("sentAt", "id") < (${query.anchor}::timestamptz, ${query.messageId}::uuid)
-          AND "sentAt" >= ${since}::timestamptz
+          AND "sentAt" >= ${since}::timestamptz AND "type" <> 'audio'
         ORDER BY "sentAt" DESC, "id" DESC
         LIMIT ${query.limit}
       `;

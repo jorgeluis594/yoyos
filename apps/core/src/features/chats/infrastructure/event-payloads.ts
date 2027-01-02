@@ -2,7 +2,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
-import type { HeldMessagesDue, MessageCreated, MessagePhotoDue } from "@core/src/features/chats/application/events";
+import type { HeldMessagesDue, MessageAudioDue, MessageCreated, MessagePhotoDue } from "@core/src/features/chats/application/events";
 import type { ChatMessageId, CompanyId } from "@core/src/features/chats/domain/mobile-message";
 
 const messageCreatedSchema = z.strictObject({ companyId: z.uuid(), chatId: z.uuid(), messageId: z.uuid() });
@@ -23,6 +23,9 @@ export function parseMessagePhotoDue(input: unknown): Result<MessagePhotoDue, Ev
     ? ok({ companyId: parsed.data.companyId as CompanyId, chatId: parsed.data.chatId, messageId: parsed.data.messageId as ChatMessageId, mediaId: parsed.data.mediaId, history: parsed.data.history })
     : err({ code: "INVALID_EVENT", message: "Invalid message photo payload" });
 }
+
+/** An audio is asked for with the same fields. */
+export const parseMessageAudioDue = (input: unknown): Result<MessageAudioDue, EventBusError> => parseMessagePhotoDue(input);
 
 export function parseHeldMessagesDue(input: unknown): Result<HeldMessagesDue, EventBusError> {
   const parsed = heldDueSchema.safeParse(input);

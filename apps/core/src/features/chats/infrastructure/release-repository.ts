@@ -12,7 +12,8 @@ export async function findUnreleasedMessages({ chatId, since, messageId }: Reado
   Promise<Result<readonly UnreleasedMessage[], ReleaseError>> {
   try {
     const rows = await prisma.chatMessage.findMany({
-      where: { companyId: getCompanyId(), chatId, eventDispatchedAt: null, fromHistory: false,
+      // An audio is never published, so nothing reads it and nothing waits for it.
+      where: { companyId: getCompanyId(), chatId, type: { not: "audio" }, eventDispatchedAt: null, fromHistory: false,
         OR: [{ receivedAt: { gte: since } }, ...(messageId === undefined ? [] : [{ id: messageId }])] },
       orderBy: [{ receivedAt: "asc" }, { sentAt: "asc" }, { id: "asc" }],
       select: { id: true, receivedAt: true, sentAt: true, photoState: true },

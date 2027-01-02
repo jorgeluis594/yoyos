@@ -5,7 +5,7 @@ import { registerProviderMessages as register, type RegisterProviderMessages, ty
 import type { ChatMessageId, CompanyId } from "@core/src/features/chats/domain/mobile-message";
 import { applicationPublisher } from "@core/src/features/chats/infrastructure/application-publisher";
 import { chatRepository } from "@core/src/features/chats/infrastructure/chat-repository";
-import { publishPhotoDue } from "@core/src/features/chats/infrastructure/mobile-message-dispatch";
+import { publishAudioDue, publishPhotoDue } from "@core/src/features/chats/infrastructure/mobile-message-dispatch";
 import { reportPairedCopies, storeMessageCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
 import { releaseChatMessages } from "@core/src/features/chats/release-chat-messages";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -44,6 +44,7 @@ export const registerProviderMessages: RegisterProviderMessages = (input) => reg
     }
   },
   publishPhotoDue: (payload) => publishPhotoDue(applicationPublisher, payload),
+  publishAudioDue: (payload) => publishAudioDue(applicationPublisher, payload),
   release: releaseChatMessages,
   reportPaired: reportPairedCopies,
   reportStored: (entry) => log.info({ event: "provider_messages_stored", ...entry }, "provider_messages_stored"),
