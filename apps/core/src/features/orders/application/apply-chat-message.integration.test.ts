@@ -39,6 +39,7 @@ import { products } from "@core/src/features/products/composition";
 import { createReadingContextLoader, orders, publishApplicationEvent, receptionDependencies, reportConfiguredScreenshotCases, saveChatItemChanges, voucherDependencies, chatMessageDeadLetterHandler } from "@core/src/features/orders/composition";
 import type { InvoiceRequestReading } from "@core/src/features/orders/domain/reader/readings";
 import type { Reception } from "@core/src/features/orders/domain/reception";
+import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { testVoucherReader, voucherText } from "@core/src/features/orders/domain/shipment-voucher.fixture";
 import { salesCalendarDay } from "@shared/orders-date";
 import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
@@ -3282,17 +3283,15 @@ test("a factura asked in the caption of a doubtful photo stays with the order", 
 async function voucherScene(f: Fixture, options: { paid?: boolean; shirtStock?: number } = {}) {
   await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
   const { orderId, shirt, catalog } = await committedOrder(f, options);
-  const agencyId = randomUUID();
   const companyCourierId = randomUUID();
   const location = { country: "PE", districtCode: "130101", district: "Trujillo", province: "Trujillo", department: "La Libertad" };
-  const courier = await inTenant(f, async () => {
-    const found = await prisma.courier.findUniqueOrThrow({ where: { code: testVoucherReader.courierCode } });
+  const courier = await seededCourier(testVoucherReader.courierCode as "shalom");
+  const agencyName = `Trujillo Centro ${randomUUID()}`;
+  const agencyId = await insertAgency({ courierId: courier.id, name: agencyName, districtCode: "130101" });
+  await inTenant(f, async () => {
     await prisma.companyDeliverySettings.create({ data: { companyId: f.companyId, version: 1, homeEnabled: false, agencyEnabled: true, storeEnabled: false } });
-    await prisma.companyCourier.create({ data: { id: companyCourierId, courierId: found.id, enabled: true } });
-    await prisma.deliveryAgency.create({ data: { id: agencyId, courierId: found.id, name: `Trujillo Centro ${agencyId}`, address: "Av. Perú 1", districtCode: "130101", enabled: true } });
-    return found;
+    await prisma.companyCourier.create({ data: { id: companyCourierId, courierId: courier.id, enabled: true } });
   });
-  const agencyName = `Trujillo Centro ${agencyId}`;
   const delivery = (document = "12345678") => ({ method: "agency", recipient: { name: "Carla Rojas", phone: "+51977909427", identity: { kind: "document", documentType: "national_id", document } },
     destination: location, courier: { id: companyCourierId, name: courier.name }, agency: { id: agencyId, name: agencyName, address: "Av. Perú 1", location },
     pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null }, recordedBy: { kind: "buyer" } });
@@ -3318,10 +3317,10 @@ async function voucherScene(f: Fixture, options: { paid?: boolean; shirtStock?: 
   };
   const today = salesCalendarDay(new Date());
   const text = (patch: Parameters<typeof voucherText>[0] = {}) => voucherText({ date: today, agency: agencyName, ...patch });
-  const cleanup = () => inTenant(f, async () => {
-    await prisma.order.updateMany({ where: {}, data: { voucherCourierId: null, voucherNumber: null } });
-    await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); await prisma.deliveryAgency.delete({ where: { id: agencyId } });
-  });
+  const cleanup = async () => {
+    await inTenant(f, async () => { await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); });
+    await deleteAgencies([agencyId]);
+  };
   return { orderId, shirt, catalog, courier, delivery, photo, send, text, voucher, readings, reads, cleanup };
 }
 type Scene = Awaited<ReturnType<typeof voucherScene>>;
@@ -3372,18 +3371,25 @@ test("the same voucher ships one order", () => withScene(async (f, scene) => {
 }));
 
 test("an order of the buyer in another chat, with the same document, leaves the voucher in doubt", () => withScene(async (f, scene) => {
-  const other = await storedOrder(f, scene.orderId);
-  const id = randomUUID();
-  await inTenant(f, () => prisma.order.create({ data: { branchId: other.branchId, id, number: 9_999n, sellerId: f.sellerId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), delivery: scene.delivery() } }));
+  // The chat's order moves to a chat of another of the buyer's phones, and this one gets a new order.
+  await inTenant(f, async () => {
+    const contact = await prisma.contact.create({ data: { id: randomUUID(), whatsappAccountId: "333@lid", whatsappLid: "444@lid" } });
+    const chat = await prisma.chat.create({ data: { id: randomUUID(), contactId: contact.id } });
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: chat.id } });
+  });
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const [waiting] = await chatOrders(f);
+  await inTenant(f, () => prisma.order.update({ where: { id: waiting!.id }, data: { delivery: scene.delivery() } }));
 
   const done = await scene.send(scene.text());
 
-  expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: scene.orderId, reason: "several", courier: scene.courier.name, told: true }]);
-  expect(done.applied.kind === "voucher" && chooseSellerNotice(done.applied.outcomes)).toEqual({ kind: "voucher_unclear", orderId: scene.orderId, courier: scene.courier.name });
+  expect(voucherOutcomes(done)).toEqual([{ kind: "shipment_doubt", orderId: waiting!.id, reason: "several", courier: scene.courier.name, told: true }]);
+  expect(await storedOrder(f, waiting!.id)).toMatchObject({ deliveryStatus: "pending", voucherNumber: null });
+  expect(done.applied.kind === "voucher" && chooseSellerNotice(done.applied.outcomes)).toEqual({ kind: "voucher_unclear", orderId: waiting!.id, courier: scene.courier.name });
   // Told once: the same reason about the same order is silent, and does not take the place of a reception's doubt.
   const again = await scene.send(scene.text({ number: "1002" }));
   expect(voucherNotice(again)).toBe(false);
-  expect((await storedOrder(f, scene.orderId)).toldDoubts).toEqual(["voucher_several"]);
+  expect((await storedOrder(f, waiting!.id)).toldDoubts).toEqual(["voucher_several"]);
 }));
 
 test("a voucher of an order without a confirmed payment is not marked and says so", () => withScene(async (f, scene) => {
