@@ -1,6 +1,6 @@
 # «Descuentos» on the web and the savings line of the checkout: technical design
 
-**Status:** design closed, pending the architecture review gate and implementation. No open questions. 2027-01-02. Based on [descuentos-lista-con-filtros-duplicar-y.md](descuentos-lista-con-filtros-duplicar-y.md), which fixes every behavior and text. Base: `descuentos-lista-con-filtros-duplicar-y` at `f600b6dbf`.
+**Status:** design closed, pending implementation. The architecture review gate approved it in round 1; the founder confirms [its decisions](#17-questions-decided-by-the-review-gate) in the final pull request. 2027-01-02. Based on [descuentos-lista-con-filtros-duplicar-y.md](descuentos-lista-con-filtros-duplicar-y.md), which fixes every behavior and text. Base: `descuentos-lista-con-filtros-duplicar-y` at `f600b6dbf`.
 
 ## 1. Technical goal
 
@@ -28,8 +28,8 @@ There is no migration, event, job, permission or mobile change.
 | «No discounts at all» | `isEmpty` of the page, true only when the business has none. `total` 0 with `isEmpty` false is «no match». |
 | Who counts the orders | `orders`, which owns them, in one capability for the ids of the page. `discounts` declares the dependency and never imports `orders`: `orders` already reads discounts, and the import would close a feature cycle. `src/composition/discount-list.ts` connects them. |
 | When an order counts for a promotion | A line whose stored promotion has that id, without a stored manual discount, and with `unitPrice` below `regularUnitPrice`. `discountLine` stores a manual discount only when it won, so these three facts say who set the price. No calculation is repeated. |
-| Catalog orders not yet confirmed by the buyer | Not counted. They do not exist for the seller (`visibleOrder`), and the count would disagree with Ventas. |
-| Index for the count | None. Measured (section 7): about 320 ms for a business with 100,000 orders and 20 promotions on the page, about 190 ms with 20,000. A partial index gained nothing in the large business and about 40 ms in the other, which does not pay for its cost on every sale. |
+| Catalog orders not yet confirmed by the buyer | Not counted. They do not exist for the seller (`visibleOrder`), and the count would disagree with Ventas. The repository uses that same exported condition. |
+| Index for the count | None. Measured (section 7): about 320 ms for a business with 100,000 orders and 20 promotions on the page, about 190 ms with 20,000. A partial index gained nothing in the large business and about 40 ms in the other, which does not pay for its cost on every sale. Trigger to act: the count of promotions of one business takes more than 500 ms, in the final measurement or in production. The first step is then to read its plan (T1, implementation notes). |
 | Failed count | The whole list fails with `PERSISTENCE_UNAVAILABLE`. |
 | Duplicate | The `new` page with `?from=<id>`. The loader reads the original with `discounts.find` and the form copies it into its draft. There is no «duplicate» use case, route or stored link to the original: saving is today's creation. |
 | Switched-off zones | Refused by `saveFreeDelivery` on every creation, with its own code `ZONES_SWITCHED_OFF`. A blank form never offers a switched-off zone, so the rule needs no «is a duplicate» flag and a client cannot skip it. Editing does not check it. |
@@ -41,7 +41,7 @@ There is no migration, event, job, permission or mobile change.
 | Shape of the savings | `savings: { beforeDelivery, withDelivery }` in the public checkout and `savings` in each buyer rate. The browser chooses which one to show and never adds. |
 | A checkout tab opened before the deploy | It parses the buyer's rates strictly and would fail on a new key. Core sends the rate's `savings` only with the existing header `x-order-discounts: 1`, which the new page starts to send. The page's own loader data is not parsed in the browser and needs no header. |
 | Quick filter | `QuickToggle` of Ventas moves to `components/ui` unchanged. |
-| Deferred | Opening the orders behind a count, and the index. Trigger of the index: the count passes 500 ms on production data. Neither carries a risk of loss. |
+| Deferred | Opening the orders behind a count, and speeding up the count, with the trigger above. Neither carries a risk of loss. |
 
 ## 3. Verified current state
 
@@ -175,6 +175,8 @@ export function orderSavings(order: Pick<CheckoutOrder, "items" | "itemsTotal" |
 
 `checkoutView` sets `savings` when `withDelivery` is above zero and the order is not cancelled. `previewOrderTotal` receives `savings: Money` (the `beforeDelivery`) and returns `savings: Money`: the same amount, plus the rate's price when it gives the delivery. No charged amount changes.
 
+The view omits `savings` when the order saves nothing, so the quotation route passes `checkout.savings?.beforeDelivery`, or zero in the order's currency without it. A rate that gives the delivery on an order without other savings then carries its whole price as savings. The route omits the rate's `savings` when it is zero.
+
 ## 6. Domain and typing
 
 ### 6.1 New and modified types
@@ -242,6 +244,8 @@ WHERE o."companyId" = $company AND o."freeDelivery" IS NOT NULL AND o."freeDeliv
   AND NOT o."cancelled" AND NOT (o."fromCatalog" AND o."checkoutConfirmedAt" IS NULL)
 GROUP BY 1;
 ```
+
+The condition on `fromCatalog` and `checkoutConfirmedAt` is not written again: both statements interpolate `visibleOrder` of `orders/infrastructure/order-visibility.ts`, which Ventas and the sales summaries use. It is expanded here to show the whole query.
 
 Measured while designing, with the real schema, as `core_app` under the forced policy, on 280,000 orders and 840,000 lines of 10 companies; 40 % of the lines held a promotion, and the statements asked for 20 promotions and 15 free deliveries, more than a page holds. Each cell has two runs:
 
@@ -355,7 +359,7 @@ Paths relative to `apps/core`; `D` is `src/features/discounts`, `O` is `src/feat
 | `src/features/delivery-settings/presentation/quotation-routes.ts`, `infrastructure/quotation-api.ts` | `savings` and its header |
 | `app/checkout-agency-choices.ts`, `app/components/checkout-delivery-fields.tsx`, `checkout-sections.tsx`, `store-theme.css`, `preview-fixtures.ts` | The line |
 
-**Texts.** Every text goes through i18n in Spanish and Portuguese, in `discount-texts.ts` and, for «Ahorras», the `checkoutCustomer` texts. T1 and T2 both show the value and reach, so both write these lines exactly, and the second merge finds them equal:
+**Texts.** Every text goes through i18n in Spanish and Portuguese, in `discount-texts.ts` and, for «Ahorras», the `checkoutCustomer` texts. T1 and T2 both show the value and reach, so both write these lines exactly, and a single copy stays. `percentValue` and `amountValue` exist today and keep their position. `reach` is new and goes right after `amountValue`; in two positions it would be a duplicate key, which the typecheck after the second merge reports:
 
 ```ts
 percentValue: "{{percent}} % de descuento",        // pt: "{{percent}} % de desconto"
@@ -426,6 +430,7 @@ Cap card:
 - `test("an additional charge changes the total and not the savings")`
 - `test("a cancelled order and one without savings carry no savings")`
 - `test("previewing a rate adds its price only when it gives the delivery, and keeps the total it gave before")`
+- `test("a rate that gives the delivery saves its price on an order without other savings")`
 - `test("the buyer's rates carry savings only for a page that reads them")`
 - `test("the public checkout carries no promotion, reason or author next to the savings")`
 - `test("the line follows the chosen delivery and is absent at zero")`
@@ -459,7 +464,7 @@ The six views against their mocks, light and dark, phone and computer, in both l
 ## 15. Limits and checks during implementation
 
 - Not changed: `shared/discounts.ts`, what an order stores, what is charged, the mobile app, permissions, the strict shapes installed apps parse.
-- The final branch repeats the measurement of section 7 on `tests/support/sales-load-fixture.ts` or an equivalent seed, and the result goes in the pull request. Above 500 ms for 100,000 orders, the partial index `OrderItem (companyId, orderId) WHERE discounts IS NOT NULL` is added `CONCURRENTLY` in its own migration.
+- The final branch repeats the measurement of section 7 on `tests/support/sales-load-fixture.ts` or an equivalent seed, and the result goes in the pull request. Above 500 ms for the count of promotions of the business with 100,000 orders, its plan is read before choosing a remedy. The partial index `OrderItem (companyId, orderId) WHERE discounts IS NOT NULL` is one candidate and is added only if it measurably helps that business, `CONCURRENTLY` and in its own migration.
 - Check that `FilterBar` with `wrapAction` gives the phone layout of the mock with four filters, two per line, without changing Ventas.
 - Check that a promotion form opened with `?from=` still answers its `?search=` and `?check=` fetchers, which use `formPath` without the query.
 - Check that the theme's `--free` has enough contrast at the size of the line in every theme and in the private design.
@@ -471,10 +476,21 @@ The six views against their mocks, light and dark, phone and computer, in both l
 
 ```text
 Wave 1 (parallel):  T1 List and cap   T2 Forms and duplicate   T3 Savings in the checkout
+Merge order:        T2, then T1. T3 at any moment
 Then:               final verification on the integration branch
 ```
 
-Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, checkout) and touches money. T1 and T2 share the `discounts` folder, but together they pass 2,000 lines with tests and gain from running in parallel; the files both modify get separate additions: `D/domain/discount.ts`, `D/composition.ts`, `discount-actions.ts`, `discount-texts.ts`, `discounts.spec.ts` and `docs/discounts.md`. T3 shares with them only `discounts.spec.ts`, where it adds its own journey. No task is a blocker: the contract between T1 and T2 is the address `…/new?from=<id>`, the location state `{ from }` and the lines of texts in section 12.
+T2 merges first because it has no review of its own. T1 then takes the integration branch, adapts the duplicate journey to start from **Terminados** and the menu, keeps a single `reach` in `discount-texts.ts` and runs typecheck and the tests of `discounts` before merging.
+
+| Task | Estimated lines, tests included |
+| --- | --- |
+| T1 | 1,600 |
+| T2 | 1,200 |
+| T3 | 700 |
+
+These are estimates. T1 is slightly above the 1,500 of the guide and stays whole because the cap leaves the same page, actions and texts that the list changes. If its diff clearly passes that figure, the cap is the flow to separate into its own task after T1.
+
+Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, checkout) and touches money. T1 and T2 share the `discounts` folder, but together they are about 2,800 lines with tests and gain from running in parallel; the files both modify get separate additions: `D/domain/discount.ts`, `D/composition.ts`, `discount-actions.ts`, `discount-texts.ts`, `discounts.spec.ts` and `docs/discounts.md`. T3 shares with them only `discounts.spec.ts`, where it adds its own journey. No task is a blocker: the contract between T1 and T2 is the address `…/new?from=<id>`, the location state `{ from }` and the lines of texts in section 12.
 
 ### T1. Discount list with search, filters and orders, and the cap in «Equipo»
 
@@ -488,12 +504,13 @@ Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, che
 2. With **Activos** on and one active discount, **Apagar** leaves «No hay descuentos con estos filtros.», the counters 0 and 1 more in **Apagados**, and the toast.
 3. A seller gets 403 from both routes of the cap.
 4. The links of each row and of **Duplicar** carry `{ from }` with the current search, state and page.
+5. The duplicate journey of T2 starts from **Terminados** and the menu.
 
 **Files:** modifies `D/domain/discount.ts`, `D/application/list-discounts.ts`, `D/infrastructure/discount-repository.ts`, `D/composition.ts`, `D/presentation/{discount-list-screen,seller-cap-card,discount-actions,discount-format,discount-paths,discount-texts}`, `O/composition.ts`, `app/routes/{discount-list,order-list,team}.tsx`, `src/features/team/presentation/team-screen.tsx`, `src/app.ts`, `shared/contracts/registration.ts`, `src/composition/route-permissions.integration.test.ts`, `tests/e2e/discounts.spec.ts`, `docs/discounts.md`, `docs/access.md`; creates `O/application/count-orders-by-discount.ts`, `O/infrastructure/discount-usage-repository.ts`, `src/composition/discount-list.ts`, `D/presentation/{discount-list-query.ts,discount-empty-state.tsx,seller-cap-routes.ts,seller-cap-schemas.ts}`, `app/components/ui/quick-filter.tsx`; patterns: `O/infrastructure/sold-variants-repository.ts` (count), `src/features/team/presentation/team-routes.ts` and `invite-dialog.tsx` (cap).
 
 **Tests:** the list, menu, empty state, address and cap titles of section 14, the count and cap integration titles, and the cap E2E.
 
-**Implementation notes:** start the two counts of section 7 together with the page's details and unreached products, and not one after another: none needs another's result. If the final measurement passes 500 ms, read the plan before adding the partial index of section 15: with 40 % of the lines in promotion it hardly helps the large business, where the time goes to looking up the order of each line and to the sort of `count(DISTINCT)`.
+**Implementation notes:** start the two counts of section 7 together with the page's details and unreached products, and not one after another: none needs another's result. If the count of promotions passes the 500 ms of section 2, read its plan before adding the partial index of section 15: with 40 % of the lines in promotion it hardly helps the large business, where the time goes to looking up the order of each line and to the sort of `count(DISTINCT)`.
 
 **Review:** own — company isolation of the count and a new route with a permission.
 
@@ -514,7 +531,7 @@ Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, che
 
 **Files:** modifies `D/domain/discount.ts` (the error), `D/application/save-free-delivery.ts`, `D/composition.ts` (the zones of the save), `D/presentation/{promotion-form,free-delivery-form,form-parts,use-save-discount,discount-model,discount-actions,discount-texts}`, `app/routes/{promotion-form,free-delivery-form,private-layout}.tsx`, `app/routes/customer-detail.test.ts`, `app/routes/customer-detail.pagination.test.tsx`, `tests/e2e/discounts.spec.ts`, `docs/discounts.md`; creates `D/presentation/{discount-summary.ts,discount-summary-card.tsx}`, `src/shared/presentation/list-return.ts`; removes `src/features/customers/presentation/customer-breadcrumb.ts`; patterns: `customer-breadcrumb.ts` (return), `app/routes/order-new.tsx` (breadcrumb).
 
-**Tests:** the free delivery save, summary, duplicate, ended form and return titles of section 14, the two duplicate integration titles and the duplicate E2E, opened by its address. Whichever of T1 and T2 merges second makes that journey start from **Terminados** and the menu.
+**Tests:** the free delivery save, summary, duplicate, ended form and return titles of section 14, the two duplicate integration titles and the duplicate E2E, opened by its address. T1, which merges second, makes that journey start from **Terminados** and the menu.
 
 **Review:** final.
 
@@ -531,7 +548,8 @@ Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, che
 1. Choosing the free delivery, then pickup, then one paid at destination reads S/ 70.00, S/ 60.00 and S/ 60.00.
 2. A quotation without the header has the keys it has today.
 3. Every existing test of totals passes with the same amounts.
-4. The appearance preview reads «Ahorras S/ 13.00».
+4. On an order without other savings, choosing a delivery given for free that costs S/ 10.00 reads «Ahorras S/ 10.00».
+5. The appearance preview reads «Ahorras S/ 13.00».
 
 **Files:** modifies `O/domain/{checkout,order-state-machine}.ts`, `shared/contracts/{order-checkout,quotations}.ts`, `src/features/delivery-settings/presentation/quotation-routes.ts`, `src/features/delivery-settings/infrastructure/quotation-api.ts`, `app/checkout-agency-choices.ts`, `app/components/{checkout-delivery-fields,checkout-sections}.tsx`, `app/checkout-customer-texts.ts`, `src/features/store-appearance/presentation/{store-theme.css,preview-fixtures.ts}`, `tests/e2e/discounts.spec.ts`, `docs/checkout.md`; creates `O/domain/order-savings.ts`; pattern: `O/domain/order-discounts.ts`.
 
@@ -545,12 +563,22 @@ Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, che
 
 On the integration branch, with the three merged: criteria 4 and 14 of the product definition whole, which need T1 and T2 together; the measurement of section 15; the manual checks of section 14 with their screenshots; both drafts promoted into `docs/discounts.md` and `docs/checkout.md` and deleted. The results go in the pull request.
 
-## 17. Open items
+## 17. Questions decided by the review gate
 
-No questions. Decided unless the founder objects:
+The design raised no questions for the founder. The gate approved it in round 1 without blockers. The founder confirms everything in this section in the final pull request.
 
-1. A catalog order the buyer has not confirmed does not count for a discount, because Ventas does not show it either.
-2. The count gets no index now; it is added if the list passes 500 ms.
-3. A switched-off zone is refused on every creation and not only on a duplicate. A blank form never offers one.
-4. A checkout tab that was already open when this is deployed shows no savings for the delivery choices until it reloads.
-5. The appearance preview also shows «Ahorras», with its sample order.
+Asked by the coordinator and answered by the reviewer:
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Is the cost of the order count acceptable? | Yes, without an index and with a trigger of 500 ms | Design reviewer | The repeated measurement agrees: 232 to 378 ms with 100,000 orders. The list opens behind its skeleton and is visited now and then | A partial index now, which did not clearly help the large business |
+| Can T1 and T2 run in parallel? | Yes. T2 merges first and T1 adapts the duplicate journey | Design reviewer; the coordinator fixed the merge order | Their contract is fixed and the shared edits are mostly separate | Doing them in sequence, which costs more than those merges |
+| Does a catalog order the buyer has not confirmed count for a discount? | No | Design reviewer | Same condition as Ventas: until then the seller does not see the order | Counting it, which would show uses nobody can find |
+
+Decided by the writer and accepted by the reviewer without objections:
+
+| Decision | Reason | Discarded |
+| --- | --- | --- |
+| A switched-off zone is refused on every creation of a free delivery | A blank form never offers one, so only a zone switched off while the form is open is added, and refusing it is also right | A rule only for duplicates, which needs a flag a client could omit |
+| A checkout tab already open at the deploy shows no savings for the delivery choices until it reloads | It would reject the answer with a new key; no charged amount changes | Sending the savings always, which would break its delivery choices |
+| The appearance preview also shows «Ahorras», S/ 13.00 with its sample order | The seller sees what the buyer will see | Leaving the preview without the line |

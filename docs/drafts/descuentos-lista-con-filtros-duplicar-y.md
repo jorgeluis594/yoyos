@@ -206,6 +206,7 @@ It appears once, in that summary. The payment box and the amounts card do not re
 | Order discount | It does not stop a promotion or a free delivery from counting |
 | Free delivery | An order counts while it has that free delivery |
 | Cancelled orders | Never counted; cancelling one lowers the count |
+| Catalog orders the buyer has not confirmed | Not counted until the buyer confirms: before that, the order does not appear in Ventas either |
 | Other orders | All count, whatever their payment, delivery or origin |
 | Edited orders | The count follows the order as it is now: removing its only product in promotion lowers it |
 | Switched-off and ended discounts | Keep their count |
@@ -375,13 +376,14 @@ Amounts follow the format each language already uses in that surface.
 
 ## Questions decided by the review gate
 
-The definition raised no questions for the founder. The gate approved the draft in round 1 without blockers and left three suggestions, which the coordinator settled. The founder confirms everything in this section in the final pull request.
+The definition raised no questions for the founder. The gate approved the draft in round 1 without blockers and left three suggestions, which the coordinator settled. The review of the technical design settled one more rule, the last of the first table. The founder confirms everything in this section in the final pull request.
 
 | Question | Answer | Decided by | Reason | Discarded |
 | --- | --- | --- | --- | --- |
 | Which action does an ended discount offer, being read-only? | None new: it keeps today's controls and the person leaves through the breadcrumb | Coordinator | The breadcrumb already returns to the same search, filter and page | Adding a **Cancelar** button to the read-only view |
 | Does a switched-off zone that was checked still block a duplicate after changing to «Todas las zonas»? | No. It neither blocks nor is stored; it blocks only with «Solo algunas zonas» | Coordinator | «Todas las zonas» ignores the individual choices, and a save must not be refused over a zone that is not on screen | Refusing until it is unchecked, whatever the choice of zones |
 | What does the cap card show while it loads? | The web's usual loading skeleton. It keeps loading and failing apart from the people, and never says the sellers cannot give discounts before the saved value is known | Coordinator | A business with a cap never reads a false «no cap», and nothing new is designed | Loading and failing together with the rest of «Equipo» |
+| Does a catalog order the buyer has not confirmed count for a discount? | No, until the buyer confirms it | Design reviewer | Same condition as Ventas, where that order does not appear yet; counting it would show uses nobody can find | Counting it from the moment the cart is sent |
 
 Decided by the writer and accepted by the reviewer without objections:
 
