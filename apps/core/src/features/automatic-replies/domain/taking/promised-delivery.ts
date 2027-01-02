@@ -7,7 +7,7 @@ import type { OrderAggregate } from "@core/src/features/orders/domain/order-stat
 
 /** A delivery the buyer can mean: a home option, or an agency of an option. */
 export type DeliveryRow = Pick<QuotedRow, "optionId" | "agencyId">;
-export type PromisedRate = Pick<QuotedRow, "rateId" | "price">;
+export type PromisedRate = Pick<QuotedRow, "rateId" | "price" | "freeDelivery">;
 
 const counts = (message: TakingMessage) => message.state === "sent" || message.state === "in_doubt";
 const same = (one: DeliveryRow, other: DeliveryRow) => one.optionId === other.optionId && one.agencyId === other.agencyId;
@@ -24,7 +24,7 @@ export function promisedRate(data: TakenData, order: OrderAggregate | null, mess
   const saved = order?.delivery;
   if (saved && saved.method !== "store" && saved.destination.districtCode === districtCode
     && same({ optionId: saved.pricing.optionId, agencyId: saved.method === "agency" ? saved.agency.id : null }, row)) {
-    return { rateId: saved.pricing.rateId, price: order.deliveryCost };
+    return { rateId: saved.pricing.rateId, price: order.deliveryCost, freeDelivery: order.discounts?.freeDelivery ?? null };
   }
   return messages.filter(counts).map((message) => of(message.content.quoted)).findLast((quoted) => quoted !== null) ?? null;
 }

@@ -151,13 +151,18 @@ export const settleReply = (replyId: BuyerReplyId, from: ReplyExpectation, statu
   return ok(moved.count === 1);
 });
 
-/** The saved reply of the chat without reading its content, so a chat can be given up even when the content cannot be read. */
-export const findSavedReplyMark = (chatId: ChatId): Promise<Result<SavedReplyMark | null, Failure>> => guarded("unable_to_find_saved_reply_mark", async () => {
-  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), chatId, state: "saved" },
+const savedMark = (chatId: ChatId, only: Readonly<{ purpose?: null }>) => guarded<SavedReplyMark | null>("unable_to_find_saved_reply_mark", async () => {
+  const row = await prisma.buyerReply.findFirst({ where: { companyId: getCompanyId(), chatId, state: "saved", ...only },
     select: { id: true, orderId: true, sendStartedAt: true, chat: { select: { contactId: true } } } });
   return ok(row && { id: row.id as BuyerReplyId, orderId: row.orderId as OrderId | null,
     sendStartedAt: row.sendStartedAt, contactId: row.chat.contactId as ContactId });
 });
+
+/** The saved reply of the chat without reading its content, so a chat can be given up even when the content cannot be read. */
+export const findSavedReplyMark = (chatId: ChatId) => savedMark(chatId, {});
+
+/** The same, never a message of a taking: those are delivered or ended by their own rules. */
+export const findSavedAnswerMark = (chatId: ChatId) => savedMark(chatId, { purpose: null });
 
 /** The unfinished turns of the chat without their readings, in the order they were read. */
 export const findOpenTurnRefs = (chatId: ChatId): Promise<Result<readonly TurnRef[], Failure>> => guarded("unable_to_find_open_turns", async () => {

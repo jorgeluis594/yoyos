@@ -1,6 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { compare, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { orderStateMachine, type OrderAggregate, type RatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { maxCustomerNameLength, parseBuyer, type CheckoutAccess, type ConfirmedBuyer } from "@core/src/features/orders/domain/checkout";
@@ -11,8 +12,11 @@ import { resolveShippingCost } from "@core/src/features/orders/application/resol
 
 export type SaveTakenDetailsInput = Readonly<{
   buyer: Readonly<{ name: string; phone: string }> | null;
-  /** `asQuoted`: the rate is charged with the price and conditions it was quoted with, though the store changed them since. */
-  delivery: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null; asQuoted?: boolean }> | null;
+  /**
+   * `asQuoted`: the rate is charged with the price and conditions it was quoted with, and with the free delivery it showed or none, though the
+   * store changed them since.
+   */
+  delivery: Readonly<{ selection: RatedDeliverySelection; expectedPrice: Money | null; asQuoted?: Readonly<{ freeDelivery: FreeDeliveryTerms | null }> }> | null;
 }>;
 /** `savedDay`: the dispatch day this taking chose; `null` when it saved none. `totalRaisedAfterPayment`: the delivery raised the total of an order that already had a confirmed payment. */
 export type SavedTakenDetails = Readonly<{ order: OrderAggregate; total: Money; savedDay: DispatchDate | null; totalRaisedAfterPayment: boolean }>;
@@ -48,9 +52,10 @@ export async function saveTakenDetails(input: SaveTakenDetailsInput, access: Che
     let savedDay: DispatchDate | null = null;
     if (input.delivery) {
       const resolved = await resolveShippingCost(input.delivery.selection, { companyId: access.companyId, author: { kind: "buyer" },
-        asQuoted: input.delivery.asQuoted }, order.total.currency, input.delivery.expectedPrice, deps);
+        asQuoted: input.delivery.asQuoted !== undefined }, order.total.currency, input.delivery.expectedPrice, deps);
       if (!resolved.success) return resolved;
-      const offers = await deps.activeFreeDeliveries();
+      const { asQuoted } = input.delivery;
+      const offers = asQuoted ? ok(asQuoted.freeDelivery ? [asQuoted.freeDelivery] : []) : await deps.activeFreeDeliveries();
       if (!offers.success) return offers;
       const changed = orderStateMachine.setDelivery(order, { resolved: resolved.data });
       if (!changed.success) return changed;

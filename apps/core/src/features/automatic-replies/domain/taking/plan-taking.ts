@@ -44,7 +44,7 @@ export type TakingState = Readonly<{
   savedRow: Readonly<{ optionId: string; agencyId: string | null }> | null;
   /** The buyer touched a row whose price changed since its list was sent. */
   chosenChanged: boolean;
-  /** After a capture, the delivery the buyer means is no longer offered: what of it the seller is told is missing. */
+  /** After a capture or in a returned taking, the delivery the buyer means is no longer offered: what of it the seller is told is missing. */
   promiseGone?: "agency" | "delivery_option" | null;
   /** Everything a message could say now; each purpose says its part of it. */
   draft: TakingContent;

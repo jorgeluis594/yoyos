@@ -31,12 +31,14 @@ export type TakingReplyInput = Readonly<{
 }>;
 
 export type AdvanceOrderTakingDependencies = Pick<AdvanceChatRepliesDependencies,
-  "transaction" | "lockContact" | "findSettings" | "findSavedReplyMark" | "settleReply" | "recordReplyLink" | "findOpenTurnRefs" | "readReplyState"
+  "transaction" | "lockContact" | "findSettings" | "settleReply" | "recordReplyLink" | "findOpenTurnRefs" | "readReplyState"
   | "findUndecidedNotices" | "settleNotice" | "moveTurns" | "findUnclaimedNotices" | "publishNotice" | "findLastBuyerLanguage" | "findLastBuyerMessage"
   | "findRecentChat" | "findChatTurns" | "markSendStarted" | "sender" | "newReplyId"
   | "clock" | "signalAfter" | "log">
   & Omit<TakeFactsDependencies, "clock"> & Readonly<{
     takingTexts: TakingTexts;
+    /** The saved reply of «Atiende solo» the chat has, never a message of a taking. */
+    findSavedAnswerMark: AdvanceChatRepliesDependencies["findSavedReplyMark"];
     /** Every message of the chat Yoyos saved that may come back as a copy: those with an external id and those sent since `since`. */
     findOwnMessages: (chatId: ChatId, since: Date) => Done<readonly OwnMessage[]>;
     findOutgoingMessagesSince: (chatId: ChatId, since: Date) => Done<readonly Readonly<{ externalId: string; text: string | null; at: Date; receivedAt: Date }>[]>;
@@ -85,7 +87,7 @@ async function leaveReplies(chatId: ChatId, taking: OrderTaking, deps: AdvanceOr
   return deps.transaction(async (): Done => {
     const locked = await deps.lockContact(taking.contactId);
     if (!locked.success) return locked;
-    const saved = await deps.findSavedReplyMark(chatId);
+    const saved = await deps.findSavedAnswerMark(chatId);
     if (!saved.success) return saved;
     if (saved.data) {
       const ended = await endSaved(saved.data.id, saved.data.sendStartedAt, deps);

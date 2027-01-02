@@ -142,14 +142,16 @@ function homeChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Distri
     const offers = quote.home.map((offered): TakingOffer => ({ optionId: offered.optionId as DeliveryOptionId, agencyId: null, name: offered.name, courier: null, address: null,
       total: offered.orderTotal, atDestination: atDestinationOf(deliveryOf("home", offered)) }));
     const quoted = quote.home.map(({ optionId: id, id: rateId, price }): QuotedRow =>
-      ({ optionId: id as DeliveryOptionId, agencyId: null, districtCode, rateId: rateId as DeliveryRateId, price }));
+      ({ optionId: id as DeliveryOptionId, agencyId: null, districtCode, rateId: rateId as DeliveryRateId, price,
+        freeDelivery: quote.freeDeliveryOfRate.get(rateId) ?? null }));
     return offers.length > 0 ? { list: { offers, widened: null }, quoted, missing: ["delivery_option"] } : { districtNotCovered: true };
   }
   if (!address) return {};
   const district = titleCase(quote.locations.deliveryDistrict(districtCode)!.district);
   return {
     single: { delivery: deliveryOf("home", rate), total: rate.orderTotal, destination: { method: "home", address, district } },
-    quoted: [{ optionId: rate.optionId as DeliveryOptionId, agencyId: null, districtCode, rateId: rate.id as DeliveryRateId, price: rate.price }],
+    quoted: [{ optionId: rate.optionId as DeliveryOptionId, agencyId: null, districtCode, rateId: rate.id as DeliveryRateId, price: rate.price,
+      freeDelivery: quote.freeDeliveryOfRate.get(rate.id) ?? null }],
     save: who.recipient && { selection: { method: "home", recipient: who.recipient, rateId: rate.id as DeliveryRateId,
       destination: { districtCode, address, instructions: destination?.instructions ?? null } }, expectedPrice: rate.price },
   };
@@ -183,7 +185,8 @@ function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Dist
       name: offered.agency.name, courier: offered.agency.courier.name, address: offered.agency.address, total: offered.orderTotal,
       atDestination: atDestinationOf(deliveryOf("agency", offered)) }));
     const quoted = agencies.choices.map((offered): QuotedRow => ({ optionId: quote.optionOfRate.get(offered.rateId)!,
-      agencyId: offered.agency.id as DeliveryAgencyId, districtCode, rateId: offered.rateId as DeliveryRateId, price: offered.price }));
+      agencyId: offered.agency.id as DeliveryAgencyId, districtCode, rateId: offered.rateId as DeliveryRateId, price: offered.price,
+      freeDelivery: quote.freeDeliveryOfRate.get(offered.rateId) ?? null }));
     return { list: { offers, widened }, quoted, missing: ["agency", ...documentMissing] };
   }
   const recipient: AgencyRecipient | null = who.recipient && who.document
@@ -191,7 +194,7 @@ function agencyChoice(facts: DeliveryFacts, quote: ChatQuote, districtCode: Dist
   return {
     missing: documentMissing,
     quoted: [{ optionId: quote.optionOfRate.get(choice.rateId)!, agencyId: choice.agency.id as DeliveryAgencyId, districtCode, rateId: choice.rateId as DeliveryRateId,
-      price: choice.price }],
+      price: choice.price, freeDelivery: quote.freeDeliveryOfRate.get(choice.rateId) ?? null }],
     single: { delivery: deliveryOf("agency", choice), total: choice.orderTotal, destination: { method: "agency", name: choice.agency.name, address: choice.agency.address } },
     save: recipient && { selection: { method: "agency", recipient, rateId: choice.rateId as DeliveryRateId, districtCode,
       agencyId: choice.agency.id as DeliveryAgencyId }, expectedPrice: choice.price },

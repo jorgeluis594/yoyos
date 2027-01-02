@@ -26,7 +26,7 @@ export function toRateContract(quoted: QuotedDeliveryRate, locations: Locations,
 /** The order discounts capability: what a rate would charge and total, by the same rule as assigning it. */
 export type PreviewOrderTotal = (order: Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
   rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; zoneId?: string | null }>) =>
-  Result<Readonly<{ deliveryCharge: Money; total: Money }>, Readonly<{ message: string }>>;
+  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery?: FreeDeliveryTerms | null }>, Readonly<{ message: string }>>;
 /** The products after the order discount, the free delivery the order already has and the active ones. */
 export type QuotedOrder = Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers: readonly FreeDeliveryTerms[] }>;
 
@@ -77,6 +77,11 @@ export async function quoteForChat(input: QuoteForChatInput, deps: QuoteForChatD
     if (!preview.success) return { success: false, error: { code: "INVALID_QUOTED_TOTAL", message: preview.error.message } };
     pickup = { pickupPoint: store.pickupPoint, total: preview.data.total };
   }
-  return ok({ quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates),
+  // Apart from the rates, which the checkout reads too.
+  const freeDeliveryOfRate = new Map(quoted.data.rates.flatMap(({ rate, zoneId }) => {
+    const preview = deps.previewOrderTotal(order, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
+    return preview.success && preview.data.freeDelivery ? [[rate.id, preview.data.freeDelivery] as const] : [];
+  }));
+  return ok({ freeDeliveryOfRate, quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates),
     optionOfRate: new Map(quoted.data.rates.map(({ rate }) => [rate.id, rate.optionId])), pickup });
 }

@@ -94,7 +94,7 @@ function touched({ listed = [50] as readonly (number | null)[], payments = [] as
         cancelled: false, buyer: { name: "Ana", phone: "+51987654321" }, buyerContact: null }, payment: { status: "unpaid", paidAmount: money(0) } }),
       offeredDelivery: async () => ok({ country: "PE", locations: null, coverage: { home: {}, agency: null }, pickupPoint: null }),
       paymentMethods: async () => ok([]),
-      quoteForChat: async () => ok({ home: [option("one", 43), option("two", 52)], locations: { deliveryDistrict: () => ({ district: "CAYMA" }) } }),
+      quoteForChat: async () => ok({ freeDeliveryOfRate: new Map(), home: [option("one", 43), option("two", 52)], locations: { deliveryDistrict: () => ({ district: "CAYMA" }) } }),
     },
     readReplyState: async () => ok({ outcomes: new Map(), order: null, pendings: [], unrecognized: 0, link: null, countryLanguage: "es", variants: new Map(), products: new Map() }),
     findLastTurn: async () => ok(null),

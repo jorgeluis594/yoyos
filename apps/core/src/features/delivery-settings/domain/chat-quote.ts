@@ -1,5 +1,6 @@
 import type { Money } from "@shared/money";
 import type { Locations } from "@shared/locations";
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { AgencyChoices, TotaledRate } from "@core/src/features/delivery-settings/domain/agency-choices";
 import type { DeliveryOptionId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -15,5 +16,7 @@ export type ChatQuote = Readonly<{
   agencies: AgencyChoices;
   /** The option of each quoted rate, which an agency choice does not carry. */
   optionOfRate: ReadonlyMap<string, DeliveryOptionId>;
+  /** The free delivery each quoted rate was given; a rate that charges has none. */
+  freeDeliveryOfRate: ReadonlyMap<string, FreeDeliveryTerms>;
   pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;
 }>;

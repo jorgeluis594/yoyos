@@ -28,7 +28,7 @@ import { republishDueReplies, type RepublishDueRepliesDependencies } from "@core
 import type { BuyerReplyId } from "@core/src/features/automatic-replies/application/reply-sender";
 import { composeReplyText, type WriteReply } from "@core/src/features/automatic-replies/application/write-reply";
 import { findCatalogTerms } from "@core/src/features/automatic-replies/infrastructure/catalog-terms";
-import { findChatTurns, findLastBuyerLanguage, findLastTurn, findListOptions, findOpenTurnRefs, findReplyById, findReplyOfMessage, findReplyOfStatus, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
+import { findChatTurns, findLastBuyerLanguage, findLastTurn, findListOptions, findOpenTurnRefs, findReplyById, findReplyOfMessage, findReplyOfStatus, findSavedAnswerMark, findSavedReply, findSavedReplyMark, findUnclaimedNotices,
   failReply, listCompaniesWithDueTurns, markReceipt, markSendStarted, moveTurns, rewriteReply, saveReply, settleReply, takeDueChats } from "@core/src/features/automatic-replies/infrastructure/reply-repository";
 import { replyWriterFromEnv } from "@core/src/features/automatic-replies/infrastructure/writer/create-writer";
 import { fixedReplyText } from "@core/src/features/automatic-replies/presentation/reply-texts";
@@ -186,7 +186,7 @@ export function createChatReplies(capabilities: ChatRepliesCapabilities, ports: 
   };
   const takingDependencies: AdvanceOrderTakingDependencies = { ...dependencies, capabilities: taking, findUnfinishedTakings, findSavedTakingReply, updateTaking,
     takingTexts, findOwnMessages, findOutgoingMessagesSince, findLastIncomingMessageId,
-    findLastTurn, findTakingMessages, findReplyById, markFirstSent, saveTakingReply, rewriteTakingReply, recordTeamNotice,
+    findSavedAnswerMark, findLastTurn, findTakingMessages, findReplyById, markFirstSent, saveTakingReply, rewriteTakingReply, recordTeamNotice,
     composeTakingText: (input, signal) => composeTakingText(input, { writeReply,
       findCatalogTerms: (companyId, text) => findCatalogTerms(companyId, text, signal), formatAmount, texts: takingTexts }, signal) };
   return {

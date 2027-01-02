@@ -4,6 +4,7 @@ import { err } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { chatRepliesWith } from "@core/src/composition/event-handlers";
+import { applicationEventBus } from "@core/src/composition/event-bus";
 import { emptyTakenData, type TakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { takeDueTakings } from "@core/src/features/automatic-replies/infrastructure/taking-repository";
@@ -409,6 +410,108 @@ test("an agency that no longer exists saves no delivery and tells the seller onc
   expect(await f.orderOf(orderId)).toMatchObject({ delivery: null });
   expect(await f.notices("data_missing")).toHaveLength(1);
   expect(f.sent).toHaveLength(1);
+});
+
+/** A store with free delivery for everything, which can end or start between the list and the touch. */
+async function touchedAfterPromotion(change: "ends" | "starts", capture: boolean) {
+  const f = await fixture({ delivery: "two_homes" });
+  const orderId = await f.order();
+  await f.taking({ orderId });
+  const start = () => f.run(() => prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Envío gratis", minimum: 1, currency: "PEN", allZones: true,
+    startsOn: new Date("2020-01-01T00:00:00Z"), endsOn: null, createdAt: new Date() } }));
+  if (change === "ends") await start();
+  await f.advance();
+  const [list] = await f.messages();
+  const [first] = list!.options as Readonly<{ optionId: string }>[];
+  if (change === "ends") await f.run(() => prisma.freeDelivery.updateMany({ data: { endsOn: new Date("2020-01-02T00:00:00Z") } }));
+  else await start();
+  f.after(minute);
+  if (capture) await f.run(() => prisma.orderTaking.updateMany({ data: { captureWithoutOrderAt: f.clock() } }));
+  await f.change({ chosen: { optionId: first!.optionId as never, agencyId: null, replyId: list!.id } });
+  await f.advance();
+  return { f, order: await f.orderOf(orderId) };
+}
+const amounts = (order: Readonly<{ deliveryCharge: unknown; total: unknown }>) => ({ charge: Number(order.deliveryCharge), total: Number(order.total) });
+
+test("the free delivery the buyer saw is kept after a capture when the promotion ended", async () => {
+  const { order } = await touchedAfterPromotion("ends", true);
+  expect(order).toMatchObject({ delivery: { method: "home" } });
+  expect(amounts(order)).toEqual({ charge: 0, total: 35 });
+});
+
+test("a promotion that started after a capture does not change what the buyer saw", async () => {
+  const { order } = await touchedAfterPromotion("starts", true);
+  expect(amounts(order)).toEqual({ charge: 8, total: 43 });
+});
+
+test("without a capture an ended promotion says the new total and saves nothing yet", async () => {
+  const { f, order } = await touchedAfterPromotion("ends", false);
+  expect(order).toMatchObject({ delivery: null });
+  expect(f.sent.at(-1)!.text).toContain("43.00");
+});
+
+/** The taking message sent once, put back as saved: what a run that stopped before its result leaves. */
+async function interrupted(sendStartedAt: Date | null) {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order() });
+  await f.advance();
+  await f.run(() => prisma.buyerReply.updateMany({ data: { state: "saved", sentAt: null, settledAt: null, externalMessageId: null, sendStartedAt } }));
+  return f;
+}
+
+test("a saved message of a taking that did not start is delivered once and not written again", async () => {
+  const f = await interrupted(null);
+  await f.advance();
+
+  expect(await f.messages()).toMatchObject([{ state: "sent" }]);
+  expect(f.sent).toHaveLength(2);
+});
+
+test("a saved message of a taking that had started is left in doubt, told and logged", async () => {
+  const f = await interrupted(new Date());
+  const warn = vi.spyOn(log, "warn");
+  await f.advance();
+  const settled = warn.mock.calls.map(([fields]) => fields as unknown as Readonly<{ event: string; state: string }>).filter(({ event }) => event === "buyer_reply_settled");
+  warn.mockRestore();
+
+  expect((await f.messages()).filter(({ state }) => state === "in_doubt")).toHaveLength(1);
+  expect(await f.notices("message_not_sent")).toHaveLength(1);
+  expect(settled).toMatchObject([{ state: "in_doubt" }]);
+});
+
+test("a returned taking whose agency is gone saves no delivery and tells the seller once", async () => {
+  const f = await fixture({ delivery: "agencies" });
+  const orderId = await f.order();
+  await f.taking({ orderId, data: { ...given, address: null, document: "45678901" } });
+  await f.advance();
+  const [list] = await f.messages();
+  const [, second] = list!.options as Readonly<{ optionId: string; agencyId: string }>[];
+  await f.run(() => prisma.deliveryOptionAgency.deleteMany({ where: { agencyId: second!.agencyId } }));
+  await deleteAgencies([second!.agencyId]);
+  f.after(minute);
+  await f.run(() => prisma.orderTaking.updateMany({ data: { returnedAt: f.clock() } }));
+  await f.change({ chosen: { optionId: second!.optionId as never, agencyId: second!.agencyId as never, replyId: list!.id } });
+  await f.advance();
+  await f.change({});
+  await f.advance();
+
+  expect(await f.orderOf(orderId)).toMatchObject({ delivery: null });
+  expect(await f.notices("data_missing")).toHaveLength(1);
+  expect(f.sent).toHaveLength(1);
+});
+
+test("a notice of a message not sent opens the buyer's message and is published at once", async () => {
+  const f = await fixture();
+  const buyers = await f.run(() => prisma.chatMessage.findFirstOrThrow({ where: { chatId: f.chatId, direction: "incoming" } }));
+  await f.run(() => prisma.chatMessage.updateMany({ where: { id: buyers.id }, data: { uploadedByUserId: null } }));
+  await f.taking({ orderId: null });
+  const publish = vi.spyOn(applicationEventBus().provider, "publish").mockImplementation(async () => ({ success: true, data: undefined }));
+  await f.giveUp();
+  const published = publish.mock.calls.map(([name]) => name);
+  publish.mockRestore();
+
+  expect(await f.notices("message_not_sent")).toMatchObject([{ orderId: null, messageId: buyers.id }]);
+  expect(published).toContain("team_notice_due");
 });
 
 test("the first message uses the language the handover read", async () => {

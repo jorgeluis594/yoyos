@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseDispatchDate } from "@shared/dispatch-date";
 import type { DistrictCode } from "@shared/locations";
+import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
 import type { DeliveryRateId } from "@core/src/features/delivery-settings/domain/quotation";
 import { takingPurposes, type TakingPurpose } from "@core/src/features/automatic-replies/domain/taking/order-taking";
 import type { ListOption, TakingContent } from "@core/src/features/automatic-replies/domain/taking/taking-content";
@@ -39,7 +40,8 @@ const destination = z.discriminatedUnion("method", [
 ]);
 
 const quotedRow = z.strictObject({ optionId, agencyId: agencyId.nullable(), districtCode: name.transform((value) => value as DistrictCode),
-  rateId: z.uuid().transform((value) => value as DeliveryRateId), price: moneySchema.nullable() });
+  rateId: z.uuid().transform((value) => value as DeliveryRateId), price: moneySchema.nullable(),
+  freeDelivery: freeDeliveryTermsSchema.nullable() });
 
 /** Validates the `content` of a message of a taking (a row with `purpose`) on write and on read. */
 export const takingContentSchema: z.ZodType<TakingContent> = z.strictObject({
