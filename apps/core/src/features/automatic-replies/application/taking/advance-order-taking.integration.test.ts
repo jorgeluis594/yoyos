@@ -97,6 +97,13 @@ async function fixture({ delivery = "one_home", script = [], onWrite, stock = 20
       type: "text", text, uploadedByUserId: userId, sentAt: at, receivedAt: at } });
     return id;
   });
+  /** A voice note, as the provider brings it: only stored. */
+  const audio = (direction: "incoming" | "outgoing") => run(async () => {
+    const id = randomUUID();
+    await prisma.chatMessage.create({ data: { id, chatId, externalId: `ext-${id}`, whatsappMessageId: `wa-${id}`, direction, source: direction === "incoming" ? "contact" : "seller",
+      type: "audio", audioMediaId: `media-${id}`, sentAt: new Date(now), receivedAt: new Date(now) } });
+    return id;
+  });
   await message("incoming", new Date(start - 10 * minute));
   const handover = await message("outgoing", new Date(start - 5 * minute));
 
@@ -127,6 +134,7 @@ async function fixture({ delivery = "one_home", script = [], onWrite, stock = 20
     sent, order, taking, pending, run, seller, chatId, pay,
     clock: () => new Date(now),
     says: (direction: "incoming" | "outgoing", text: string) => message(direction, new Date(now), text),
+    audio,
     giveUp: async () => expect((await replies.giveUp({ companyId, chatId }, "RETRIES_EXHAUSTED")).success).toBe(true),
     fails: async () => expect((await replies.advanceTaking({ companyId, chatId }, { signal: new AbortController().signal, attempt: 1, lastAttempt: true })).success).toBe(false),
     notices: (kind: string) => run(async () => await prisma.teamNotice.findMany({ where: { kind } })),
@@ -350,6 +358,43 @@ test("a message a user uploaded is not the buyer's last one", async () => {
   await f.says("incoming", "uploaded from the web");
 
   expect(await f.run(() => findLastIncomingMessageId(f.chatId))).toEqual({ success: true, data: last.id });
+});
+
+test("a seller's audio while Yoyos has the chat neither takes it back nor stops the message", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order() });
+  f.after(minute);
+  await f.audio("outgoing");
+  await f.advance();
+
+  expect(f.sent).toHaveLength(1);
+  expect(await f.takings()).toMatchObject([{ returnedAt: null }]);
+});
+
+test("a buyer's audio starts no message and is not their last one, alone or between two texts", async () => {
+  const f = await fixture();
+  await f.taking({ orderId: await f.order() });
+  await f.advance();
+  expect(f.sent).toHaveLength(1);
+  // `says` writes an upload by a user; these two come from the buyer.
+  const fromBuyer = async (text: string) => {
+    const id = await f.says("incoming", text);
+    await f.run(() => prisma.chatMessage.updateMany({ where: { id }, data: { uploadedByUserId: null } }));
+    return id;
+  };
+  f.after(minute);
+  const first = await fromBuyer("ya te pago");
+  await f.audio("incoming");
+  await f.advance();
+
+  expect(f.sent).toHaveLength(1);
+  expect(await f.run(() => findLastIncomingMessageId(f.chatId))).toEqual({ success: true, data: first });
+  f.after(2 * minute);
+  const second = await fromBuyer("en un rato");
+  await f.advance();
+  expect(f.sent).toHaveLength(1);
+  expect(await f.run(() => findLastIncomingMessageId(f.chatId))).toEqual({ success: true, data: second });
+  expect(await f.takings()).toMatchObject([{ returnedAt: null }]);
 });
 
 /** A list of two home options, the first at S/ 10.00, and what happens before the buyer touches it once it costs S/ 12.00. */

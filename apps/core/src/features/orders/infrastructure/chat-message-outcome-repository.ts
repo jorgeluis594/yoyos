@@ -68,12 +68,12 @@ export async function insertFailedOutcome(messageId: ChatMessageId, errorCode: C
   if (!parsed.success) return err({ code: "INVALID_STORED_DATA", message: "Invalid chat message outcomes" });
   try {
     const ofSeller: ChatMessageOutcomes = [{ kind: "voucher_not_read" }];
-    const [inserted] = await prisma.$queryRaw<{ direction: string }[]>`INSERT INTO "ChatMessageOutcome" ("companyId", "messageId", "outcomes")
-      SELECT "companyId", "id", CASE WHEN "direction"::text = 'outgoing' THEN ${JSON.stringify(ofSeller)}::jsonb ELSE ${JSON.stringify(parsed.data)}::jsonb END
+    const [inserted] = await prisma.$queryRaw<{ ofVoucher: boolean }[]>`INSERT INTO "ChatMessageOutcome" ("companyId", "messageId", "outcomes")
+      SELECT "companyId", "id", CASE WHEN "direction"::text = 'outgoing' AND "type"::text = 'image' THEN ${JSON.stringify(ofSeller)}::jsonb ELSE ${JSON.stringify(parsed.data)}::jsonb END
       FROM "ChatMessage" WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid
       ON CONFLICT ("companyId", "messageId") DO NOTHING
-      RETURNING (SELECT "direction"::text FROM "ChatMessage" WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid) AS "direction"`;
-    if (inserted) return ok({ inserted: true, stored: { outcomes: inserted.direction === "outgoing" ? ofSeller : parsed.data, noticeSentAt: null } });
+      RETURNING (SELECT "direction"::text = 'outgoing' AND "type"::text = 'image' FROM "ChatMessage" WHERE "companyId" = ${companyId}::uuid AND "id" = ${messageId}::uuid) AS "ofVoucher"`;
+    if (inserted) return ok({ inserted: true, stored: { outcomes: inserted.ofVoucher ? ofSeller : parsed.data, noticeSentAt: null } });
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_record_failed_chat_message_outcome", messageId, err: cause }, "unable_to_record_failed_chat_message_outcome");

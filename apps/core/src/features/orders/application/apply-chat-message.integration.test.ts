@@ -1,3 +1,4 @@
+import { emptyTakenData } from "@core/src/features/automatic-replies/domain/taking/taken-data";
 import { insertPhotoSearch } from "@core/src/features/orders/infrastructure/chat-photo-search-repository";
 import { emptyPhotoSearch, type PhotoSearch } from "@core/src/features/products/domain/photo-search";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
@@ -3024,6 +3025,23 @@ describe("an order taking", () => {
   const ana = { buyerName: "Ana Torres", address: "Jr. Lima 123", district: "Miraflores", document: "45871236" };
   const anaText = "Soy Ana Torres, DNI 45871236, vivo en Jr. Lima 123, Miraflores";
 
+  test("a buyer's audio during a taking is left out of what the next text is read with", () => withTaking(async (f, catalog) => {
+    await askPolo(f, catalog);
+    await sellerSays(f, `${keyword} te toma el pedido`);
+    const id = randomUUID();
+    await inTenant(f, () => prisma.chatMessage.create({ data: { id, chatId: f.chatId, externalId: `ext-${id}`, whatsappMessageId: `wa-${id}`, direction: "incoming",
+      source: "contact", type: "audio", audioMediaId: `media-${id}`, sentAt: new Date(), receivedAt: new Date() } }));
+    const read: string[][] = [];
+    const listening: Reader = (text, input) => { read.push(input.context.map((line) => line.text ?? "")); return noIntent(text, input); };
+    await buyerSays(f, "una consulta", listening);
+    await buyerSays(f, "otra cosa", listening);
+
+    expect(read.length).toBeGreaterThan(1);
+    expect(read.flat()).not.toContain("");
+    expect(await outcomesOfMessage(f, id)).toEqual([]);
+    expect(await takingsOf(f)).toMatchObject([{ returnedAt: null }]);
+  }));
+
   test("an outgoing message without the keyword calls no AI", () => withTaking(async (f, catalog) => {
     await askPolo(f, catalog);
     const caps = handover();
@@ -4140,3 +4158,32 @@ test("with no courier's reader, the seller's photo is not downloaded nor read an
   expect(await inTenant(f, () => prisma.teamNotice.count())).toBe(0);
   expect(await storedOrder(f, scene.orderId)).toEqual(before);
 }));
+
+/** An order taking of the scene's order, over a chat in «Solo toma el pedido». */
+async function withSceneTaking(f: Fixture, scene: Scene, taking: Readonly<{ returnedAt: Date | null }>, work: () => Promise<void>) {
+  await inTenant(f, async () => {
+    await prisma.automaticReplySettings.create({ data: { mode: "takes_order", switchedOnAt: new Date(Date.now() - 60_000) } });
+    const handover = await prisma.chatMessage.findFirstOrThrow({ where: { chatId: f.chatId }, include: { chat: true } });
+    await prisma.orderTaking.create({ data: { id: randomUUID(), chatId: f.chatId, contactId: handover.chat.contactId, orderId: scene.orderId, handoverMessageId: handover.id,
+      handedOverAt: new Date(Date.now() - 60_000), data: emptyTakenData as object, ...taking } });
+  });
+  try { await work(); } finally {
+    await inTenant(f, async () => { await prisma.teamNotice.deleteMany(); await prisma.orderTaking.deleteMany(); await prisma.automaticReplySettings.deleteMany(); });
+  }
+}
+
+test("a voucher that ships an order marks its taking due", () => withScene((f, scene) => withSceneTaking(f, scene, { returnedAt: new Date() }, async () => {
+  await scene.send(scene.text());
+
+  expect(await inTenant(f, () => prisma.orderTaking.findFirstOrThrow())).toMatchObject({ dueAt: expect.any(Date) });
+})));
+
+test("a seller's voucher photo during a taking takes the chat back and ships the order, in one record", () => withScene((f, scene) => withSceneTaking(f, scene, { returnedAt: null }, async () => {
+  const messageId = await scene.photo(scene.text());
+  const result = await apply(f, messageId, { voucher: scene.voucher(), replies: createReplyReadingCapabilities(sellerOrderPorts()) });
+
+  expect(result).toMatchObject({ success: true, data: { kind: "voucher", replyDue: true } });
+  const row = await inTenant(f, () => prisma.chatMessageOutcome.findFirstOrThrow({ where: { messageId } }));
+  expect((row.outcomes as unknown as readonly { kind: string }[]).map(({ kind }) => kind)).toEqual(["order_shipped", "seller_returned"]);
+  expect(await inTenant(f, () => prisma.orderTaking.findFirstOrThrow())).toMatchObject({ returnedAt: expect.any(Date) });
+})));

@@ -267,10 +267,10 @@ const noted = async (input: Parameters<typeof noteFulfillment>[0]) => {
 };
 // Every path that saves a delivery or a completion goes through these, so none can forget the document request. Only voiding a
 // payment keeps the plain `saveCompletion`: it completes nothing.
-const saveFulfillmentNoting = (attended: boolean) => async (id: OrderId, companyId: CompanyId, change: Parameters<typeof saveFulfillment>[2]) => {
+const saveFulfillmentNoting = (attended: boolean) => touching(async (id: OrderId, companyId: CompanyId, change: Parameters<typeof saveFulfillment>[2]) => {
   const saved = await saveFulfillment(id, companyId, change);
   return saved.success ? noted({ companyId, orderId: id, deliveredNow: change.deliveryStatus === "delivered", completedNow: change.completedAt !== null, attended }) : saved;
-};
+}, first);
 const saveCompletionNoting = (attended: boolean) => async (id: OrderId, companyId: CompanyId, completedAt: Date) => {
   const saved = await saveCompletion(id, companyId, completedAt);
   return saved.success ? noted({ companyId, orderId: id, deliveredNow: false, completedNow: true, attended }) : saved;
