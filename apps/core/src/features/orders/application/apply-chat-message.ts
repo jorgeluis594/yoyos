@@ -934,8 +934,8 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, /** Se
   const planned = plan.decide({ target: target.data, alive: aliveRecognized, memory: memory.data });
   const late = await findLateAnswer(message, target.data, aliveRecognized, planned.actions, now, deps);
   if (!late.success) return late;
-  const doubtTold = received?.data.outcome?.kind === "delivery_doubt" && received.data.outcome.told;
-  // A message nobody could tell the meaning of is one doubt, not two: when the seller is told of its delivery, that notice says it and opens the same message.
+  const doubtTold = received?.data.outcome?.kind === "delivery_doubt" && received.data.outcome.told && received.data.outcome.reason !== "short_stock";
+  // A message nobody could tell the meaning of is one doubt, not two: when the seller is told of its delivery, that notice says it and opens the same message. The one of missing stock opens the order instead, so there the message keeps its own doubt.
   const read = plan.unsure && doubtTold ? { ...planned, actions: [{ kind: "report", outcome: { kind: "no_intent" } }] as const } : planned;
   const { actions, decided } = late.data.kind === "none" ? read : lateActions(late.data);
   const replaceable = await findReplaceable(message, alive.pendings, deps);

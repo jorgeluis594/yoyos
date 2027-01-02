@@ -3031,6 +3031,23 @@ test("a message nobody can tell is told as a doubt of the delivery, and as any o
   expect(noticeOf(delivered)).toMatchObject({ kind: "not_applied" });
 }));
 
+test("a delivery without stock does not hide that the rest of the message was not understood", () => withFixture(async (f) => {
+  await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
+  const { orderId, shirt } = await committedOrder(f, { paid: false });
+  await inTenant(f, () => prisma.order.update({ where: { id: orderId }, data: { delivery: storePickup } }));
+  // A partial payment deducts no stock, so the delivery has to.
+  await pay(f, orderId, 5);
+  await inTenant(f, () => setTestStock(shirt, 0));
+  const unsure: Reader = (text, input) => ({ ...noIntent(text, input), intent: { kind: "unsure", language: "es", addresses: [] } });
+
+  const done = await say(f, "ya lo recogí, y eso otro también", saying("received", unsure));
+
+  expect(outcomesOfApplied(done)).toContainEqual(expect.objectContaining({ kind: "delivery_doubt", orderId, reason: "short_stock", told: true }));
+  expect(outcomeKindsOf(done)).toEqual(["delivery_doubt", "reader_doubt"]);
+  expect(done.applied.kind === "applied" && chooseSellerNotice(done.applied.outcomes)).toMatchObject({ kind: "not_applied" });
+  expect(await storedOrder(f, orderId)).toMatchObject({ deliveryStatus: "pending", deliveredMessageId: null });
+}));
+
 test("only a recent delivery of the chat or its customer holds a reception back", () => withFixture(async (f) => {
   await giveContactCustomer(f, { name: "Carla", phone: "+51977909427" });
   const { orderId } = await committedOrder(f);
