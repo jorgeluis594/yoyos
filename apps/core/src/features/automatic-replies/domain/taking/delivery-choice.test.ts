@@ -28,7 +28,7 @@ describe("the district of a delivery", () => {
 const agency = (id: string, name: string) => ({ agency: { id, name, address: "Av. Cayma 412", location: locations.deliveryDistrict("040103" as never)!,
   courier: { id: "courier", name: "Shalom" } }, rateId: "rate", optionName: "Agencia", price: money(8), deliveryPayment: "prepaid", extraFee: null,
   orderTotal: money(43), deliveryCharge: money(8) });
-const quote = { quotationId: "quotation", locations, home: [], pickup: null, optionOfRate: new Map([["rate", "option"]]),
+const quote = { quotationId: "quotation", locations, home: [], pickup: null, optionOfRate: new Map([["rate", "option"]]), freeDeliveryOfRate: new Map(),
   agencies: { level: "district", choices: [agency("one", "Shalom Cayma Plaza"), agency("two", "Shalom Cayma Puente")] } } as unknown as ChatQuote;
 const facts = (agencyWords: string): DeliveryFacts => ({ data: { ...emptyTakenData, method: "agency", place: { district: "Cayma", province: null }, agencyWords },
   order: null, methods: ["agency"], locations, district: { kind: "covered", code: "040103" as never }, quote, pickup: null });
@@ -51,7 +51,7 @@ describe("the agency of a delivery", () => {
 
 const homeRate = (optionId: string, name: string) => ({ method: "home", id: `rate-${optionId}`, optionId, name, price: money(8), deliveryPayment: "prepaid",
   extraFee: null, orderTotal: money(43), deliveryCharge: money(8) });
-const homeQuote = (...options: string[]) => ({ quotationId: "quotation", locations, agencies: { level: "none", choices: [] }, pickup: null, optionOfRate: new Map(),
+const homeQuote = (...options: string[]) => ({ quotationId: "quotation", locations, agencies: { level: "none", choices: [] }, pickup: null, optionOfRate: new Map(), freeDeliveryOfRate: new Map(),
   home: options.map((option) => homeRate(option, option)) }) as unknown as ChatQuote;
 const order = (delivery: unknown = null) => ({ delivery, discounts: null, itemsTotal: money(35), total: money(43), buyer: { name: "Ana Torres" },
   buyerContact: { phone: "+51987654321" } }) as unknown as OrderAggregate;
