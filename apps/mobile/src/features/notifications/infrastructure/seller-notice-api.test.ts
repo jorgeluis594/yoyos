@@ -46,3 +46,17 @@ test("takes a missing customer message as gone, and no other failure", async () 
   expect(await answering(404, "ANOTHER_NOT_FOUND").findCustomerMessage(messageId)).toMatchObject({ success: false, error: { code: "API_ERROR" } });
   expect(await answering(503, "SERVICE_UNAVAILABLE").findCustomerMessage(messageId)).toMatchObject({ success: false, error: { code: "SERVICE_UNAVAILABLE" } });
 });
+
+test("resolves where a team notice opens, and none for a target it does not know", async () => {
+  const request = jest.fn();
+  const api = createSellerNoticeApi(request);
+  for (const target of [{ kind: "order", orderId }, { kind: "customer_message", messageId }, { kind: "automatic_replies" }]) {
+    request.mockResolvedValueOnce(ok({ version: 1, target }));
+    expect(await api.resolveTeamTarget(messageId)).toEqual(ok(target));
+  }
+  expect(request).toHaveBeenCalledWith(`/api/team-notices/${messageId}/target`);
+  request.mockResolvedValueOnce(ok({ version: 1, target: { kind: "a_target_of_later" } }));
+  expect(await api.resolveTeamTarget(messageId)).toEqual(ok(null));
+  request.mockResolvedValueOnce(ok({ version: 1, target: { kind: "order" } }));
+  expect(await api.resolveTeamTarget(messageId)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
+});

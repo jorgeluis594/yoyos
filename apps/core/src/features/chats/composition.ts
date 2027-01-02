@@ -15,6 +15,8 @@ export const findLastSellerMessageTime = async (chatId: string, excludedExternal
 };
 /** The buyer's last message, with the send time WhatsApp gave it, if any. */
 export const findLastBuyerMessage = (chatId: string) => chatRepository.findLastMessageTime(chatId, "incoming", []);
+/** The buyer's message that a message of the provider points to; see `chatRepository.findBuyerMessageAtOrBefore`. */
+export const findBuyerMessageAtOrBefore = (messageId: string) => chatRepository.findBuyerMessageAtOrBefore(messageId);
 /** The messages of a chat just before a message, for the reader's context; see `chatRepository.findRecentChatMessages`. */
 export const findRecentChatMessages = (query: RecentChatMessagesQuery) => chatRepository.findRecentChatMessages(query);
 
