@@ -169,6 +169,36 @@ export const chatRepository = {
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
     }
   },
+  /** The messages written by the store's side since then, as `findLastMessageTime` times them; never imported history. */
+  async findOutgoingMessagesSince(chatId: string, since: Date):
+    Promise<Result<readonly Readonly<{ externalId: string; text: string | null; at: Date; receivedAt: Date }>[], ChatError>> {
+    const companyId = getCompanyId();
+    try {
+      return ok(await prisma.$queryRaw<{ externalId: string; text: string | null; at: Date; receivedAt: Date }[]>`
+        SELECT "externalId", COALESCE("text", "caption") AS "text", LEAST("sentAt", "receivedAt") AS "at", "receivedAt" FROM "ChatMessage"
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = 'outgoing'::"MessageDirection" AND NOT "fromHistory"
+          AND LEAST("sentAt", "receivedAt") > ${since}::timestamptz`);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_read_chat_messages", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_messages");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
+    }
+  },
+
+  /** The buyer's last message, never one of imported history or uploaded by a user; null without one. */
+  async findLastIncomingMessageId(chatId: string): Promise<Result<ChatMessageId | null, ChatError>> {
+    const companyId = getCompanyId();
+    try {
+      const found = await prisma.chatMessage.findFirst({ where: { companyId, chatId, direction: "incoming", fromHistory: false, uploadedByUserId: null },
+        orderBy: [{ receivedAt: "desc" }, { id: "desc" }], select: { id: true } });
+      return ok(found ? found.id as ChatMessageId : null);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      log.error({ event: "unable_to_read_chat_messages", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_messages");
+      return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read chat messages" });
+    }
+  },
+
   /**
    * Reads under the company's RLS. The row comparison and the order match the index `(companyId, chatId, sentAt, id)`;
    * a message without `sentAt` never satisfies the comparison.

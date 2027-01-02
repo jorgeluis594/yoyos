@@ -146,7 +146,8 @@ export type HandoverInput = Readonly<{
   purchase: Readonly<{ products: readonly string[]; lacking: readonly string[] }>;
   context: readonly Readonly<{ from: "buyer" | "store"; text: string }>[];
 }>;
-export type HandoverReading = Readonly<{ handsOver: "yes" | "no" | "unsure"; words: TakenWords | "unavailable" }>;
+/** `language`: the buyer's; null when their messages do not tell or it is one Yoyos does not write. */
+export type HandoverReading = Readonly<{ handsOver: "yes" | "no" | "unsure"; language: BuyerLanguage | null; words: TakenWords | "unavailable" }>;
 
 /** Whether the message or one of its context has what a photo search answered: only then do the prompt versions that read it apply. */
 export const hasPhotoResult = (input: ReadingInput): boolean => input.photo !== null || input.context.some((message) => message.photo !== undefined);

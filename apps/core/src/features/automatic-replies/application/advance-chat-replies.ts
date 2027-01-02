@@ -1,8 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import { err, ok } from "@shared/functional";
+import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
-import { replyRedeliveryMs, replySendDeadlineMs } from "@core/src/features/automatic-replies/application/policy";
+import { replyRedeliveryMs } from "@core/src/features/automatic-replies/application/policy";
+import { deliverReply } from "@core/src/features/automatic-replies/application/deliver-reply";
 import type { BuyerReplyId, ReplySender, SendOutcome } from "@core/src/features/automatic-replies/application/reply-sender";
 import type { ChatLine, ReplyText } from "@core/src/features/automatic-replies/application/write-reply";
 import type { SentReply } from "@core/src/features/automatic-replies/application/open-reply-reading";
@@ -433,26 +434,6 @@ async function lastLook(input: AdvanceChat, seen: AnswerReply, deps: AdvanceChat
   return ok(started.data ? { reply, mark: situation.now, notices: rebuiltPlan.notices } : "lost");
 }
 
-/** The exit towards the buyer, with no transaction open. Whatever cannot be told apart from a message that left is in doubt. */
-async function send(input: AdvanceChat, { reply, mark }: Exclude<Look, string>, deps: AdvanceChatRepliesDependencies, signal: AbortSignal): Promise<SendOutcome> {
-  const deadline = AbortSignal.any([signal, deps.signalAfter(replySendDeadlineMs)]);
-  // The job was stopped before the call: certainly nothing left.
-  if (deadline.aborted) return { kind: "not_sent", reason: "other", retryable: true };
-  let abort: (() => void) | undefined;
-  const expired = new Promise<SendOutcome>((resolve) => {
-    abort = () => resolve({ kind: "in_doubt" });
-    deadline.addEventListener("abort", abort, { once: true });
-  });
-  try {
-    return await Promise.race([deps.sender.send({ companyId: input.companyId, replyId: reply.id, chatId: reply.chatId, message: { kind: "text", text: reply.text }, startedAt: mark }, deadline), expired]);
-  } catch (cause) {
-    deps.log.error({ event: "buyer_reply_send_failed", companyId: input.companyId, replyId: reply.id, err: cause }, "buyer_reply_send_failed");
-    return { kind: "in_doubt" };
-  } finally {
-    if (abort) deadline.removeEventListener("abort", abort);
-  }
-}
-
 /** The last transaction: the result, the link action, the notices and the turns, together. */
 async function settle(input: AdvanceChat, { reply, mark, notices }: Exclude<Look, string>, outcome: SendOutcome, deps: AdvanceChatRepliesDependencies, attempt: number): Done<Finished> {
   return deps.transaction(async (): Done<Finished> => {
@@ -490,13 +471,12 @@ async function finish(input: AdvanceChat, saved: AnswerReply, deps: AdvanceChatR
   const looked = await deps.transaction(() => lastLook(input, saved, deps, context.attempt));
   if (!looked.success) return looked;
   if (typeof looked.data === "string") return ok(looked.data);
-  const outcome = await send(input, looked.data, deps, context.signal);
-  if (outcome.kind === "not_sent" && outcome.retryable && !context.lastAttempt) {
-    const released = await release(looked.data, deps);
-    if (!released.success) return released;
-    return released.data ? err({ code: "REPLY_NOT_SENT_YET", message: "The reply was refused for now and is retried" }) : ok("lost");
-  }
-  return settle(input, looked.data, outcome, deps, context.attempt);
+  const { reply, mark } = looked.data;
+  const delivered = await deliverReply({ companyId: input.companyId, replyId: reply.id, chatId: reply.chatId, message: { kind: "text", text: reply.text }, mark }, context,
+    { ...deps, release: () => release(looked.data as Exclude<Look, string>, deps) });
+  if (!delivered.success) return delivered;
+  if (delivered.data === "lost") return ok("lost");
+  return settle(input, looked.data, delivered.data, deps, context.attempt);
 }
 
 async function advance(input: AdvanceChat, deps: AdvanceChatRepliesDependencies, context: AdvanceContext): Done {

@@ -22,3 +22,15 @@ export function takingOf(takings: readonly OrderTaking[], orderId: OrderId | nul
   if (orderId !== null) return null;
   return [...unfinished].sort((a, b) => b.handedOverAt.getTime() - a.handedOverAt.getTime())[0] ?? null;
 }
+
+export type TakingStateName = "taking" | "under_review" | "partly_paid" | "returned" | "stopped" | "finished";
+
+/** Where a taking is, for logs. */
+export function takingStateOf(facts: Readonly<{ finished: boolean; stopped: boolean; returned: boolean; captured: boolean;
+  order: Readonly<{ paid: "none" | "partly" | "full" }> | null }>): TakingStateName {
+  if (facts.finished) return "finished";
+  if (facts.stopped) return "stopped";
+  if (facts.returned) return "returned";
+  if (facts.order?.paid === "partly") return "partly_paid";
+  return facts.captured ? "under_review" : "taking";
+}

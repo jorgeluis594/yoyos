@@ -23,7 +23,8 @@ export async function recordTaking(input: RecordTakingInput, deps: RecordTakingD
   const taking = takings.data.find(({ id }) => id === input.takingId);
   if (taking) {
     const data = mergeTakenData(taking.data, { ...input.data, chosen: input.chosen });
-    const updated = await deps.updateTaking(taking.id, { data, ...(input.due === "now" ? { dueAt: deps.clock() } : {}) });
+    const updated = await deps.updateTaking(taking.id, { data,
+      ...(input.due === "now" ? { dueAt: deps.clock() } : input.keepUntil ? { dueAt: input.keepUntil } : {}) });
     if (!updated.success) return updated;
   }
   if (!input.reading) return ok(null);

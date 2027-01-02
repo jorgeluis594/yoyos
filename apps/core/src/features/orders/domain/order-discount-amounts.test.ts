@@ -99,8 +99,8 @@ describe("an order that holds discounts", () => {
 
   test("the preview of a rate charges the products after discounts and applies the free delivery", () => {
     const rate = { price: pen(10), deliveryPayment: "prepaid" as const, extraFee: null, zoneId: id(90) };
-    expect(previewOrderTotal({ products: pen(72) }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(10), total: pen(82) } });
-    expect(previewOrderTotal({ products: pen(72), offers: [free] }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(0), total: pen(72) } });
+    expect(previewOrderTotal({ products: pen(72) }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(10), total: pen(82), freeDelivery: null } });
+    expect(previewOrderTotal({ products: pen(72), offers: [free] }, rate)).toEqual({ success: true, data: { deliveryCharge: pen(0), total: pen(72), freeDelivery: free } });
   });
 
   test("another variant keeps the line's promotion and manual discount", () => {

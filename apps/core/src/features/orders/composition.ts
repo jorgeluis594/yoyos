@@ -657,6 +657,8 @@ export const takenOrders = {
     const result = await withTenantIsolation(access.companyId, () => completeTakenOrder(access, { transaction: producerTransaction,
       findOrderForUpdate: findAnyCheckoutOrderForUpdate, saveEnabled: saveCheckoutEnabled, saveConfirmed: saveCheckoutConfirmed,
       publishPaymentReported: (payload) => applicationEventBus().publishEvent("payment_reported", payload), clock: () => new Date() }));
+    if (!result.success) log.warn({ event: "order_taking_details_refused", companyId: access.companyId, orderId: access.orderId, errorCode: result.error.code },
+      "order_taking_details_refused");
     if (result.success && (result.data.confirmed || result.data.reportsPublished > 0)) log.info({ event: "order_taking_details_saved",
       companyId: access.companyId, orderId: access.orderId, hasBuyer: false, deliveryMethod: null, ...result.data }, "order_taking_details_saved");
     return result;
@@ -1851,9 +1853,9 @@ async function readHandoverMessage(stages: ReaderStages | null | undefined, mess
   // The trace is secondary: its failure never repeats a paid call.
   if (!saved.success) log.warn({ event: "reader_trace_save_failed", companyId: message.companyId, messageId: message.messageId, errorCode: saved.error.code }, "reader_trace_save_failed");
   if (!read.success) return err({ code: "AI_PROVIDER_UNAVAILABLE", message: read.error.message });
-  const { handsOver, words } = read.data.value;
+  const { handsOver, words, language } = read.data.value;
   const buyerTexts = input.context.filter(({ from }) => from === "buyer").map(({ text }) => text);
-  return ok({ handsOver, data: words === "unavailable" ? null : takenDataOf(words, buyerTexts) });
+  return ok({ handsOver, language, data: words === "unavailable" ? null : takenDataOf(words, buyerTexts) });
 }
 
 /** What `orders` gives `automatic-replies` to read a seller's message; built by the composition root. Calls run in the company's context. */
@@ -1884,3 +1886,16 @@ export function sellerOrderPorts(stages: ReaderStages | null | undefined = chatM
     },
   };
 }
+
+/** The last change of the chat's waiting products and of the ones declined since `since`, which the seller can still bring back. */
+export async function readLastPendingChange(chatId: ChatId, since: Date) {
+  const stored = await findChatPendings(chatId);
+  if (!stored.success) return stored;
+  const resolutions = await findLiveResolutions(chatId, null, since);
+  if (!resolutions.success) return resolutions;
+  const changed = [...stored.data.pendings.map((pending) => pending.lastChangedAt),
+    ...resolutions.data.filter((resolution) => resolution.kind === "declined").map((resolution) => resolution.createdAt)];
+  return ok(changed.length > 0 ? new Date(Math.max(...changed.map((at) => at.getTime()))) : null);
+}
+/** How long a waiting product lives. */
+export const chatPendingTtlMs = () => chatMessageDependencies.limits.pendingTtlMs;

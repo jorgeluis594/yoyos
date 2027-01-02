@@ -5,10 +5,11 @@ import type { Money } from "@shared/money";
 import type { Locations } from "@shared/locations";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { CreatedQuotation, CreateQuotationError, CreateQuotationInput } from "@core/src/features/delivery-settings/application/create-quotation";
-import type { DeliveryExtraFee, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
-import type { DeliverySettings, PickupPoint } from "@core/src/features/delivery-settings/domain/delivery-settings";
-import type { QuotationId, QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
-import { agencyChoices, type AgencyChoices, type TotaledRate } from "@core/src/features/delivery-settings/domain/agency-choices";
+import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
+import type { ChatQuote } from "@core/src/features/delivery-settings/domain/chat-quote";
+import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
+import { agencyChoices, type TotaledRate } from "@core/src/features/delivery-settings/domain/agency-choices";
 
 /** `withZone` is the seller's quotation read by a client that shows discounts; `withDispatch`, a client that reads dispatch days. */
 export function toRateContract(quoted: QuotedDeliveryRate, locations: Locations, { withZone, withDispatch }: Readonly<{ withZone: boolean; withDispatch: boolean }>) {
@@ -25,7 +26,7 @@ export function toRateContract(quoted: QuotedDeliveryRate, locations: Locations,
 /** The order discounts capability: what a rate would charge and total, by the same rule as assigning it. */
 export type PreviewOrderTotal = (order: Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
   rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; zoneId?: string | null }>) =>
-  Result<Readonly<{ deliveryCharge: Money; total: Money }>, Readonly<{ message: string }>>;
+  Result<Readonly<{ deliveryCharge: Money; total: Money; freeDelivery?: FreeDeliveryTerms | null }>, Readonly<{ message: string }>>;
 /** The products after the order discount, the free delivery the order already has and the active ones. */
 export type QuotedOrder = Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers: readonly FreeDeliveryTerms[] }>;
 
@@ -40,15 +41,7 @@ export function totalQuotedRates(rates: CreatedQuotation["rates"], locations: Lo
 }
 
 export type QuoteForChatInput = CreateQuotationInput & Readonly<{ companyId: CompanyId; products: Money; kept?: FreeDeliveryTerms | null }>;
-export type ChatQuote = Readonly<{
-  quotationId: QuotationId;
-  locations: Locations;
-  /** Home options in the order of the quotation. */
-  home: readonly Extract<TotaledRate, { method: "home" }>[];
-  /** Agencies in the checkout's order, each once at its lowest price. */
-  agencies: AgencyChoices;
-  pickup: Readonly<{ pickupPoint: PickupPoint; total: Money }> | null;
-}>;
+export type { ChatQuote };
 export type QuoteForChatError = CreateQuotationError | Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_QUOTED_TOTAL"; message: string }>;
 export type QuoteForChatDependencies = Readonly<{
   createQuotation: (input: CreateQuotationInput) => Promise<Result<CreatedQuotation, CreateQuotationError>>;
@@ -84,5 +77,16 @@ export async function quoteForChat(input: QuoteForChatInput, deps: QuoteForChatD
     if (!preview.success) return { success: false, error: { code: "INVALID_QUOTED_TOTAL", message: preview.error.message } };
     pickup = { pickupPoint: store.pickupPoint, total: preview.data.total };
   }
-  return ok({ quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates), pickup });
+  // Apart from the rates, which the checkout reads too.
+  const freeDeliveryOfRate = new Map(quoted.data.rates.flatMap(({ rate, zoneId }) => {
+    const preview = deps.previewOrderTotal(order, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
+    return preview.success && preview.data.freeDelivery ? [[rate.id, preview.data.freeDelivery] as const] : [];
+  }));
+  const optionsOfAgency = new Map<string, DeliveryOptionId[]>();
+  for (const quotedRate of quoted.data.rates) {
+    if (!("agencies" in quotedRate)) continue;
+    for (const { agency } of quotedRate.agencies) optionsOfAgency.set(agency.id, [...optionsOfAgency.get(agency.id) ?? [], quotedRate.rate.optionId]);
+  }
+  return ok({ optionsOfAgency, freeDeliveryOfRate, quotationId: quoted.data.quotation.id, locations, home: rates.filter((rate) => rate.method === "home"), agencies: agencyChoices(rates),
+    optionOfRate: new Map(quoted.data.rates.map(({ rate }) => [rate.id, rate.optionId])), pickup });
 }

@@ -16,7 +16,7 @@ vi.mock("@core/src/features/delivery-settings", () => ({ deliverySettings: { get
 const { findCheckoutOrderForUpdate } = vi.hoisted(() => ({ findCheckoutOrderForUpdate: vi.fn() }));
 vi.mock("@core/src/features/orders/infrastructure/checkout-repository", () => ({
   findCheckoutOrderForUpdate, findCheckoutOrder: vi.fn(), findCheckoutContact: async () => ok(null), saveCheckoutCustomer: async () => ok(null), saveCheckoutBilling: async () => ok(null), findCheckoutState: vi.fn(),
-  saveCheckoutBuyer: async () => ok(null), saveCheckoutConfirmed: async () => ok(null),
+  saveCheckoutBuyer: async () => ok(null), saveCheckoutConfirmed: async () => ok(null), saveCheckoutEnabled: vi.fn(), findAnyCheckoutOrderForUpdate: vi.fn(),
 }));
 vi.mock("@core/src/features/orders/infrastructure/order-repository", () => ({
   allocateOrderNumber: async () => ok(1001 as OrderNumber), orderExists: async () => ok(false), savePendingOrder: async () => ok(null), savePayment: async () => ok(null),
@@ -42,7 +42,7 @@ vi.mock("@core/src/features/orders/application/cancel-order", () => ({ cancelOrd
 
 import { findCheckoutOrder } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { products } from "@core/src/features/products/composition";
-import { orders } from "@core/src/features/orders/composition";
+import { orders, takenOrders } from "@core/src/features/orders/composition";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 const input = { place: { kind: "main" }, pricing: "automatic_discounts", id: id(1) as OrderId, items: [{ variantId: id(2) as VariantId, quantity: 1 as PositiveInteger }] } as const;
@@ -158,4 +158,19 @@ test("reads the checkout view without looking up or logging product photos", asy
     expect(products.findVariantPhotos).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   } finally { error.mockRestore(); }
+});
+
+test("a refusal to complete a taken order is logged, and a success with nothing to do is not", async () => {
+  const warnLog = vi.spyOn(log, "warn").mockImplementation(() => {});
+  const access = { kind: "buyer" as const, companyId: context.companyId, orderId: input.id };
+  try {
+    withinTransaction.mockResolvedValueOnce(err({ code: "ORDER_NOT_FOUND", message: "No order" }));
+    await takenOrders.completeTakenOrder(access);
+    withinTransaction.mockResolvedValueOnce(ok({ confirmed: false, reports: [] }));
+    await takenOrders.completeTakenOrder(access);
+    const refusals = warnLog.mock.calls.filter(([fields]) => (fields as Readonly<{ event?: string }>).event === "order_taking_details_refused");
+    expect(refusals).toEqual([[{ event: "order_taking_details_refused", companyId: access.companyId, orderId: access.orderId, errorCode: "ORDER_NOT_FOUND" }, "order_taking_details_refused"]]);
+  } finally {
+    warnLog.mockRestore();
+  }
 });

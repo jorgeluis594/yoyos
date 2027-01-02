@@ -10,6 +10,14 @@ import { fetchPhoto } from "@core/src/features/messaging-connection/photo-compos
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, createApplyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler,
   findConfiguredUndecidedNotices, publishChatMessageProcessed, sellerOrderPorts, readConfiguredReplyState, recordConfiguredReplyLink, settleConfiguredNotice } from "@core/src/features/orders/composition";
+import { locationsFor } from "@shared/countries/locations";
+import { walletProviderLabel, type WalletProvider } from "@shared/wallet-providers";
+import type { TakingCapabilities } from "@core/src/features/automatic-replies/application/taking/taking-capabilities";
+import type { TakingPaymentMethod } from "@core/src/features/automatic-replies/domain/taking/taking-content";
+import { companyPaymentMethods } from "@core/src/features/companies/composition";
+import { deliverySettings } from "@core/src/features/delivery-settings/composition";
+import { chatPendingTtlMs, readLastPendingChange, takenOrders } from "@core/src/features/orders/composition";
+import type { CompanyId as OrderCompanyId } from "@core/src/features/orders/domain/order";
 import { createChatReplies, providerReplySender, createReplyReadingCapabilities, type ChatReplies, type ChatRepliesPorts } from "@core/src/features/automatic-replies/composition";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
 import { advanceChatRepliesPolicy, advanceChatRepliesQueueId, giveUpOnChatPolicy, giveUpOnChatQueueId } from "@core/src/features/automatic-replies/application/policy";
@@ -115,6 +123,40 @@ export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
 export const { sendTaxSubmission, invoicingEventHandlers } = createInvoicingEventHandlers(() => orders);
 /**
+ * What an order taking is given of `orders`, delivery settings and payment methods. Built on use, as the handlers, because of the cycle of
+ * `orders` with the event bus.
+ */
+export const takingCapabilities = (): TakingCapabilities => ({
+  readTakenOrder: (orderId, access) => takenOrders.readTakenOrder(orderId, access),
+  saveTakenDetails: (input, access) => takenOrders.saveTakenDetails(input, access),
+  completeTakenOrder: (access) => takenOrders.completeTakenOrder(access),
+  offeredDelivery: async (companyId) => {
+    const options = await deliverySettings.getCheckoutDeliveryOptions(companyId);
+    if (!options.success) return options;
+    const { settings, coverage, country } = options.data;
+    return ok({ country: country ?? "", locations: locationsFor(country ?? ""), coverage, pickupPoint: settings.store.enabled ? settings.store.pickupPoint : null });
+  },
+  quoteForChat: (input) => deliverySettings.quoteForChat(input, {
+    activeFreeDeliveries: (companyId) => orders.activeFreeDeliveries(companyId as string as OrderCompanyId),
+    previewOrderTotal: orders.previewOrderTotal,
+  }),
+  activeFreeDeliveries: (companyId) => orders.activeFreeDeliveries(companyId as string as OrderCompanyId),
+  previewOrderTotal: (order, rate) => orders.previewOrderTotal(order, rate),
+  paymentMethods: async (companyId) => {
+    const methods = await companyPaymentMethods.offeredToBuyers(companyId);
+    if (!methods.success) return methods;
+    return ok(methods.data.flatMap((method): TakingPaymentMethod[] => {
+      if (method.method === "bank_transfer") {
+        return [{ kind: "transfer", bank: method.bank, holder: method.holder, accountNumber: method.accountNumber, cci: method.cci ?? null }];
+      }
+      // A wallet without a phone is paid by its QR, which a message cannot carry.
+      return method.phone ? [{ kind: "wallet", provider: walletProviderLabel(method.provider as WalletProvider), holder: method.holder, phone: method.phone }] : [];
+    }));
+  },
+  lastPendingChangeAt: (chatId) => readLastPendingChange(chatId, new Date(Date.now() - chatPendingTtlMs())),
+  pendingTtlMs: chatPendingTtlMs(),
+});
+/**
  * What `automatic-replies` is given of `orders` and of the event bus, composed here so neither feature imports the other's composition.
  * The capabilities are read on each use, as the handlers above, because of the cycle of `orders` with this module.
  */
@@ -124,6 +166,7 @@ export const chatRepliesWith = (ports: ChatRepliesPorts): ChatReplies => createC
   findUndecidedNotices: findConfiguredUndecidedNotices,
   recordReplyLink: ({ id, orderId }) => recordConfiguredReplyLink({ id: id as string as OrderLinkActionId, orderId }),
   publishNotice: publishChatMessageProcessed,
+  taking: takingCapabilities(),
 }, ports);
 let chatReplies: ChatReplies | undefined;
 const configuredChatReplies = () => chatReplies ??= chatRepliesWith({ sender: providerReplySender });
@@ -131,11 +174,12 @@ const configuredChatReplies = () => chatReplies ??= chatRepliesWith({ sender: pr
 export const advanceChatReplies = defineEventHandler<AppEvents, "buyer_reply_due">("buyer_reply_due",
   async (payload, _metadata, context) => {
     const replies = configuredChatReplies();
-    const taking = await replies.advanceTaking(payload);
+    const run = { signal: context.signal, attempt: context.attempt, lastAttempt: context.attempt > advanceChatRepliesPolicy.retries };
+    const taking = await replies.advanceTaking(payload, run);
     if (!taking.success) return err({ code: taking.error.code, message: taking.error.message, retryable: true });
     // While an order is being taken, nothing else answers the chat.
     if (taking.data.inProgress) return ok(undefined);
-    const advanced = await replies.advance(payload, { signal: context.signal, attempt: context.attempt, lastAttempt: context.attempt > advanceChatRepliesPolicy.retries });
+    const advanced = await replies.advance(payload, run);
     return advanced.success ? ok(undefined) : err({ code: advanced.error.code, message: advanced.error.message, retryable: true });
   },
   { id: advanceChatRepliesQueueId, parsePayload: parseBuyerReplyDue, policy: { ...advanceChatRepliesPolicy, deadLetter: {

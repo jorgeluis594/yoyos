@@ -74,7 +74,7 @@ const es: Texts = {
   dataMissingTitle: (number) => `Faltan datos del pedido${ref(number)}`,
   data: {
     name: "nombre y apellido", phone: "teléfono", method: "forma de entrega", district: "distrito", province: "provincia", address: "dirección",
-    agency: "agencia", document: "DNI de quien recoge", recipient_name: "nombre de quien recibe", recipient_phone: "teléfono de quien recibe",
+    agency: "agencia", delivery_option: "cuál entrega prefiere", document: "DNI de quien recoge", recipient_name: "nombre de quien recibe", recipient_phone: "teléfono de quien recibe",
   },
   option: (option, product) => `${option.toLocaleLowerCase("es")} de ${product}`,
   dataMissing: (list) => `Falta: ${list}. Escríbele tú al cliente.`,
@@ -125,7 +125,7 @@ const ptBR: Texts = {
   dataMissingTitle: (number) => `Faltam dados do pedido${ref(number)}`,
   data: {
     name: "nome e sobrenome", phone: "telefone", method: "forma de entrega", district: "distrito", province: "província", address: "endereço",
-    agency: "agência", document: "documento de quem retira", recipient_name: "nome de quem recebe", recipient_phone: "telefone de quem recebe",
+    agency: "agência", delivery_option: "qual entrega prefere", document: "documento de quem retira", recipient_name: "nome de quem recebe", recipient_phone: "telefone de quem recebe",
   },
   option: (option, product) => `${option.toLocaleLowerCase("pt-BR")} de ${product}`,
   dataMissing: (list) => `Falta: ${list}. Escreva você para o cliente.`,

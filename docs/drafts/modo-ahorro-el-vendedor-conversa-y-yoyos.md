@@ -200,7 +200,17 @@ In Portuguese: «Entrega: S/ 8.00.», «Entrega: grátis.», «Retirada na loja:
 - When the district has no agency, the message says so before listing those of the province or department, as the checkout does.
 - Writing the agency counts as touching it, also one that was not among the 9 if the checkout offers it. If the words fit several, it is a missing datum.
 - Choosing sends no message. The last choice before the capture counts.
-- Touching an option of an old list whose price or agency changed saves nothing at another price: it follows «Order changed after the total».
+- Touching an option of an old list whose price or agency changed saves nothing at another price: it follows «Order changed after the total». Exception: after a capture, also in a chat the seller took back, what the buyer already paid does not change when the business later changes its delivery price: the delivery chosen is saved with the cost, the way of paying it and the extra fee of the row as they saw it, free delivery included: one that showed free stays free when the promotion ended, and one that showed a charge keeps it when a promotion started. Nobody is told of a difference. If the list they chose from said no amounts, there is no promised price and the current one is saved. If the agency or option is no longer offered, also in a chat the seller took back without a capture, no delivery is saved and the seller is told.
+- Which delivery a buyer who already paid means, and the same in a chat the seller took back:
+  1. If what they wrote fits exactly one agency, that one. A full name wins over part of one.
+  2. If it fits several, the one they touched if it is among them. Otherwise it is not clear.
+  3. If it fits none: the one they touched in a list of their district. With no touch it is not clear, and the order keeps what it had.
+     If they wrote nothing: the one they touched, else the one already in the order, else the only one Yoyos had told them.
+  4. It is saved only while the store still offers it, at the price they saw, or at the current one if they saw none.
+  5. The only option or agency left is taken without asking only if they were never given a choice and the order has none. It never takes the place of another.
+- When what they chose is not clear or no longer offered, nothing is saved and the seller is told, once for each choice of the buyer. If a message is left and the seller has not taken the chat back, Yoyos also asks the buyer again with the list, even when it has one row.
+- A buyer who paid and has chosen nothing is asked first, and the seller is told only if they do not answer or nobody will ask. What else is missing, such as the DNI, is still told.
+- If the district stops being covered after the payment, or in a chat taken back, nothing is saved and the seller is told.
 - Paying without choosing: the payment is registered and the agency is asked once, with the list, if the extra message is left; otherwise the seller is notified. That list carries no total: only the address and what is paid at the agency, if anything. See [a capture before its time](#a-capture-before-its-time).
 
 ### How to pay
@@ -471,6 +481,7 @@ To be confirmed by the founder in the final pull request.
 | 5. The buyer never answers the first message. Does Yoyos write again or tell the seller? | No second message and no notice | Design reviewer, approved by the coordinator | The notice to the seller follows the extra request, and a buyer who leaves midway gets no reminder. Whoever answers in part and stops does reach the notice | A notice for each buyer who left |
 | 6. A capture arrives and only the DNI of who collects at the agency is missing. Is the payment compared at once? | No, it waits like one without delivery | Design reviewer, approved by the coordinator | The order cannot hold the agency delivery without the DNI, so its total lacks it | Comparing it at once |
 | 7. Is what was saved of a purchase whose products expired deleted? | The buyer's data is; the messages Yoyos sent stay | Design reviewer, approved by the coordinator | They follow the rules of any reply and serve to recognize Yoyos's own copies | Deleting the messages too |
+| 8. The buyer already sent the capture, or the seller took the chat back, and then touches an option whose price changed. Is the delivery saved at the current price? | No: it is saved at the price and conditions the buyer saw, without saying any amount; at the current one only when the list they chose from said none | Founder | What the buyer already paid does not change when the business later changes its delivery price | Saving it at the current price (the coordinator's earlier answer). Asking again: spends a message and cannot say the price. Telling the seller and saving nothing: leaves the order without delivery |
 
 **Decided unless objected,** accepted by the review gate:
 

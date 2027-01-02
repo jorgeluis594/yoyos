@@ -33,7 +33,7 @@
     "eval:compare": "tsx evals/scripts/compare-reports.ts",
     "test:mutation": "stryker run",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "NODE_OPTIONS=--max-old-space-size=6144 tsc --noEmit",
     "deps:check": "depcruise app src tests --config .dependency-cruiser.cjs --ignore-known",
     "deps:baseline": "depcruise app src tests --config .dependency-cruiser.cjs --output-type baseline --output-to .dependency-cruiser-known-violations.json",
     "knip": "DATABASE_URL=${DATABASE_URL:-postgresql://localhost/knip} knip",
