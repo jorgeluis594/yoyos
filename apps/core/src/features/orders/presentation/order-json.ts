@@ -84,16 +84,21 @@ function productsCharged(order: OrderAggregate) {
   return charged.data;
 }
 
-/** `discounts`, `dispatch`, `inStore` and `additions` say that the client reads them (`x-order-discounts`, `x-delivery-dispatch`, `x-order-in-store`, `x-order-chat-additions`); without them the shape is exactly the one installed apps parse.
+function fulfillmentAuthors(order: OrderAggregate) {
+  return { deliveredBy: order.deliveredAt && order.deliveredMessageId ? "buyer_message" : null,
+    shippedByVoucher: order.shippedAt && order.shipmentVoucher ? { courier: order.shipmentVoucher.courierName } : null };
+}
+
+/** `discounts`, `dispatch`, `inStore`, `additions` and `authors` say that the client reads them (`x-order-discounts`, `x-delivery-dispatch`, `x-order-in-store`, `x-order-chat-additions`, `x-order-fulfillment-authors`); without them nothing of those parts is sent, so installed apps keep parsing the order. `authors` is `deliveredBy` and `shippedByVoucher`, both present, also when null.
  * `place` is sent when the caller read it for a client that knows branches.
  * `stockDue` is described by the caller: inside the producer's transaction or in a read snapshot. Summaries and lists pass null and never expose it. */
-export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean; dispatch: boolean; inStore: boolean; additions?: boolean; place?: OrderPlace }>) {
+export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean; dispatch: boolean; inStore: boolean; authors: boolean; additions?: boolean; place?: OrderPlace }>) {
   const lifecycle = orderStateMachine.getLifecycle(order);
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
-  // The contract exposes `source`, not the chat id, the catalog flag or the customer link: the installed apps parse it strictly.
-  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "discounts", "deliveryZoneId", "deliveryTransitDays", "inStore", "branchId", "stockWarehouseId"].includes(key)));
-  return orderAggregateSchema.parse({ ...fields, ...client.place ? { place: client.place } : {}, items: order.items.map((item) => ({ ...omitInternal(item), mentionedPrice: item.mentionedPrice ?? null })),
+  // The contract exposes `source`, not the chat id, the catalog flag, the customer link, the message that delivered or the voucher (only `deliveredBy` and `shippedByVoucher`): the apps parse it strictly.
+  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "discounts", "deliveryZoneId", "deliveryTransitDays", "inStore", "branchId", "stockWarehouseId", "deliveredMessageId", "shipmentVoucher"].includes(key)));
+  return orderAggregateSchema.parse({ ...fields, ...client.authors ? fulfillmentAuthors(order) : {}, ...client.place ? { place: client.place } : {}, items: order.items.map((item) => ({ ...omitInternal(item), mentionedPrice: item.mentionedPrice ?? null })),
     ...client.discounts ? { discounts: discountsJson(order) } : { itemsTotal: productsCharged(order) },
     ...client.dispatch ? { deliveryTransitDays: order.deliveryTransitDays ?? null } : {}, ...client.inStore && order.inStore ? { inStore: true as const } : {}, source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
@@ -106,7 +111,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
 export function toOrderAggregateListJson(page: AggregatePage & Readonly<{ toReview?: ReadonlySet<string> }>) {
   const { toReview = new Set<string>(), ...rest } = page;
   return listOrderAggregatesResponseSchema.parse({ ...rest, items: page.items.map((item) => {
-    const { number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue, delivery } = toOrderAggregateJson(item, null, { discounts: false, dispatch: false, inStore: false });
+    const { number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue, delivery } = toOrderAggregateJson(item, null, { discounts: false, dispatch: false, inStore: false, authors: false });
     return orderAggregateSummarySchema.parse({ number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue,
       courier: delivery?.method === "agency" ? delivery.courier : null, toReview: toReview.has(id) });
   }) });

@@ -188,7 +188,7 @@ test.each([
 const zero = { amount: 0, currency: "PEN" as const };
 const total = { amount: 12, currency: "PEN" as const };
 const completed = (): OrderAggregateResponse => ({ revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: id(3), companyId, sellerId: "seller", buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null,
-  createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
+  createdAt: "2026-09-29T12:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", deliveredBy: null, shippedByVoucher: null, completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
   status: "completed", paymentStatus: "paid", paidAmount: total, balanceDue: zero, overpaidAmount: zero,
   cancelled: false, delivery: null, deliveryStatus: "delivered", stockDeducted: true, stockDue: null,
   itemsTotal: total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, total,

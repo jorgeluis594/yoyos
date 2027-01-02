@@ -17,9 +17,9 @@ const { loader: fileLoader } = await import("@core/app/routes/order-sale-documen
 const { listCompaniesWithDueChecks, deferCheck } = await import("@core/src/features/invoicing/infrastructure/tax-submission-checks-repository");
 const { withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
 const { runTaxSubmissionChecks } = await import("@core/src/features/invoicing/sale-document-composition");
-const { orders } = await import("@core/src/features/orders/composition");
+const { orders, publishApplicationEvent } = await import("@core/src/features/orders/composition");
 const { createSendTaxSubmissionHandler } = await import("@core/src/features/invoicing/tax-submission-composition");
-const sendTaxSubmissionHandler = createSendTaxSubmissionHandler(orders);
+const sendTaxSubmissionHandler = createSendTaxSubmissionHandler(orders, publishApplicationEvent);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Delivery tests require administrative test credentials");

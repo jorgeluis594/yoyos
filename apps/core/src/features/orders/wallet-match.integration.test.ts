@@ -1,3 +1,5 @@
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
@@ -42,6 +44,7 @@ async function createSeller(unitPrice = 25) {
   const result = { companyId: companyId as CompanyId, userId: userId as UserId, cookie, variantId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.$executeRaw`DELETE FROM "WalletPaymentEvent"`;
+      await prisma.orderDocumentRequest.deleteMany();
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
@@ -251,7 +254,14 @@ test("lists candidates of an ambiguous report and confirms one with Es este pago
   expect(await candidates(owner, first.orderId, first.paymentId)).toEqual([expect.objectContaining({ id, provider: "yape", amount: { amount: 25, currency: "PEN" }, senderName: "Lucía Quispe Mamani", code: "482" })]);
   const picked = await call(`/api/orders/${first.orderId}/payments/${first.paymentId}/wallet-match`, owner.cookie, { walletPaymentId: id });
   expect(picked.status).toBe(200);
-  expect((await picked.json()).order).toMatchObject({ paymentStatus: "paid", stockDeducted: true,
+  const { order } = await picked.json();
+  parseAsClient(order, false);
+  // The repeated pick answers the same order, now to a client that reads who delivered and shipped.
+  const repeated = await fetch(`${base}/api/orders/${first.orderId}/payments/${first.paymentId}/wallet-match`, { method: "POST",
+    headers: { ...jsonHeaders, cookie: owner.cookie, [orderFulfillmentAuthorsHeader]: "1" }, body: JSON.stringify({ walletPaymentId: id }) });
+  expect(repeated.status).toBe(200);
+  parseAsClient((await repeated.json()).order, true);
+  expect(order).toMatchObject({ paymentStatus: "paid", stockDeducted: true,
     payments: [{ status: "confirmed", data: { confirmedBy: { kind: "seller", userId: owner.userId }, walletPayment: { id, code: "482" } } }] });
   expect(await candidates(owner, second.orderId, second.paymentId)).toEqual([]);
   await pump();
@@ -379,4 +389,44 @@ test("an automatic Yape confirmation with two Yape wallets records only the prov
   await pump();
   expect(await (await call(`/api/orders/${order.orderId}/payment-methods`, owner.cookie)).json())
     .toEqual({ payments: [{ paymentId: order.paymentId, kind: "digital_wallet", paymentMethod: null }] });
+});
+
+/**
+ * A delivered order whose screen payment was voided, waiting for the buyer's report. A read payment confirms only the whole total of an order
+ * with nothing confirmed, so this is how one completes an order that was already delivered.
+ */
+async function deliveredAndUnpaid(owner: Seller) {
+  await inTenant(owner.companyId, () => orders.automaticIssue.saveSince(new Date()));
+  const order = await reportedOrder(owner, { report: false });
+  const access = { companyId: owner.companyId, userId: owner.userId };
+  const paymentId = randomUUID() as PaymentId;
+  const paid = await inTenant(owner.companyId, () => orders.registerPayment({ orderId: order.orderId, paymentId,
+    amount: { amount: 10, currency: "PEN" }, choice: { kind: "catalog", method: "bank_transfer" }, deductStockIfPartial: false }, access));
+  expect(paid.success).toBe(true);
+  const delivered = await inTenant(owner.companyId, () => orders.deliver(order.orderId, access));
+  expect(delivered, JSON.stringify(delivered)).toMatchObject({ success: true });
+  expect((await inTenant(owner.companyId, () => orders.voidPayment({ orderId: order.orderId, paymentId }, access))).success).toBe(true);
+  await order.report();
+  expect(await requestOf(owner, order.orderId)).toMatchObject({ state: "waiting", attended: true });
+  return order;
+}
+const requestOf = (owner: Seller, orderId: string) => inTenant(owner.companyId, () => prisma.orderDocumentRequest.findFirst({ where: { orderId } }));
+
+test("the automatic match that completes a delivered order leaves its document request due, for nobody in front of a screen", async () => {
+  const owner = await createSeller();
+  const order = await deliveredAndUnpaid(owner);
+  await readPayment(owner);
+  await pump();
+  expect(await requestOf(owner, order.orderId)).toMatchObject({ state: "due", attended: false });
+});
+
+test("«Es este pago» that completes a delivered order leaves its document request due, for the seller on the screen", async () => {
+  const owner = await createSeller();
+  const order = await deliveredAndUnpaid(owner);
+  // Read with another name, so only the seller's pick pairs it.
+  const id = await readPayment(owner, { senderName: "Otra Persona Distinta" });
+  await pump();
+  expect(await requestOf(owner, order.orderId)).toMatchObject({ state: "waiting" });
+  expect((await call(`/api/orders/${order.orderId}/payments/${order.paymentId}/wallet-match`, owner.cookie, { walletPaymentId: id })).status).toBe(200);
+  expect(await requestOf(owner, order.orderId)).toMatchObject({ state: "due", attended: true });
 });

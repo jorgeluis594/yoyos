@@ -18,6 +18,8 @@ import { Prisma } from "@prisma/client";
 import { request as httpRequest } from "node:http";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
+import { orderFulfillmentAuthorsHeader } from "@shared/contracts/order-fulfillment-authors";
+import { parseAsClient } from "@core/src/features/orders/presentation/main-order-schema.fixture";
 import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api";
 import { buyerQuotationResponseSchema, quotationResponseSchema } from "@shared/contracts/quotations";
 import { deliverySettingsSchema } from "@shared/contracts/delivery-settings";
@@ -53,7 +55,7 @@ async function call(path: string, cookie?: string, input?: unknown, method?: str
 
 /** The order as the mobile app reads it: with the headers that make core send its discounts and its transit days. */
 const readAsMobile = async (orderId: string, cookie: string) =>
-  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1", "x-delivery-dispatch": "1" } })).json();
+  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1", "x-delivery-dispatch": "1", [orderFulfillmentAuthorsHeader]: "1" } })).json();
 
 function hostContext(companyId: string) {
   const context = new RouterContextProvider();
@@ -1475,6 +1477,60 @@ async function reportedOrder(seller: Awaited<ReturnType<typeof fixture>>, quanti
   return { orderId, paymentId, imageId, buyerPath, buyer, reject: (cookie: string, reason: string | null = null, id = paymentId) =>
     call(`/api/orders/${orderId}/payments/${id}/reject`, cookie, { reason }, "POST") };
 }
+
+/** Every way core answers an order from these routes; each builds its own order so the two clients never share state. */
+const orderAnswers: readonly (readonly [string, (seller: Awaited<ReturnType<typeof fixture>>, send: Send) => Promise<Response>])[] = (() => {
+  const line = (seller: Awaited<ReturnType<typeof fixture>>) => ({ id: randomUUID(), items: [{ variantId: seller.variantId, quantity: 1 }] });
+  const created = async (seller: Awaited<ReturnType<typeof fixture>>) => {
+    const body = line(seller);
+    expect((await call("/api/orders/pending", seller.cookie, body, "POST")).status).toBe(201);
+    return body.id;
+  };
+  const payment = (paymentId = randomUUID()) => ({ paymentId, amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false });
+  const action = (name: string) => async (seller: Awaited<ReturnType<typeof fixture>>, send: Send) => send(`/api/orders/${await created(seller)}/${name}`, "POST");
+  /** Only a paid order is dispatched. */
+  const dispatched = (name: string) => async (seller: Awaited<ReturnType<typeof fixture>>, send: Send) => {
+    const orderId = await created(seller);
+    expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, payment(), "POST")).status).toBe(200);
+    return send(`/api/orders/${orderId}/${name}`, "POST");
+  };
+  return [
+    ["creation", (seller, send) => send("/api/orders", "POST", line(seller))],
+    ["pending creation", (seller, send) => send("/api/orders/pending", "POST", line(seller))],
+    ["immediate sale", (seller, send) => send("/api/orders/immediate-sale", "POST", line(seller))],
+    ["detail", async (seller, send) => send(`/api/orders/${await created(seller)}/aggregate`, "GET")],
+    ["payment", async (seller, send) => send(`/api/orders/${await created(seller)}/payments`, "POST", payment())],
+    ["void", async (seller, send) => {
+      const orderId = await created(seller), body = payment();
+      expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, body, "POST")).status).toBe(200);
+      return send(`/api/orders/${orderId}/payments/${body.paymentId}/void`, "POST");
+    }],
+    ["reject", async (seller, send) => {
+      const { orderId, paymentId } = await reportedOrder(seller);
+      return send(`/api/orders/${orderId}/payments/${paymentId}/reject`, "POST", { reason: null });
+    }],
+    ["ship", dispatched("ship")],
+    ["deliver", dispatched("deliver")],
+    ["dispatch", async (seller, send) => send(`/api/orders/${await created(seller)}/shipping`, "PATCH", { scheduledDispatchDate: "2026-10-15" })],
+    ["cancellation", action("cancel")],
+  ];
+})();
+type Send = (path: string, method: string, body?: unknown) => Promise<Response>;
+
+test.each(orderAnswers)("the %s answer carries who delivered and shipped only with the header", async (_kind, answer) => {
+  const seller = await fixture("PE");
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.warehouseStock.updateMany({ where: { variantId: seller.variantId }, data: { quantity: 20n } });
+  });
+  for (const readsAuthors of [false, true]) {
+    const response = await answer(seller, (path, method, body) => fetch(`${base}${path}`, { method, headers: { origin, cookie: seller.cookie,
+      ...readsAuthors ? { [orderFulfillmentAuthorsHeader]: "1" } : {}, ...body === undefined ? {} : { "content-type": "application/json" } },
+    ...body === undefined ? {} : { body: JSON.stringify(body) } }));
+    expect(response.ok).toBe(true);
+    const body = await response.json() as { order?: unknown };
+    parseAsClient(body.order ?? body, readsAuthors);
+  }
+});
 
 const confirmBody = (paymentId: string, amount = 10) => ({ paymentId, source: "buyer_report", amount: { amount, currency: "PEN" }, method: "bank_transfer", deductStockIfPartial: false });
 

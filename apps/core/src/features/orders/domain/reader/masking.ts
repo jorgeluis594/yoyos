@@ -1,8 +1,10 @@
 import { z } from "zod";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { receptionReadings, type Reception } from "@core/src/features/orders/domain/reception";
 import type {
   AddressSpan, ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, NoIntentReason, PendingRef, ProductRef, ProductResolution, Quote, ResolvedValue, ReaderStage, RequestIntent, RequestKind, RequestRef,
 } from "@core/src/features/orders/domain/reader/readings";
+import { invoiceRequestReadings, type InvoiceRequestReading } from "@core/src/features/orders/domain/reader/readings";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 
 export const addressPlaceholder = "[dirección]";
@@ -45,11 +47,12 @@ type AddressCount = Readonly<{ message: "current" | ContextMessageRef; count: nu
 
 /** What the trace keeps of a stage answer. The intent addresses are only counted: no span text is stored. */
 export type StoredStageOutput =
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
-  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; reception?: Reception; invoiceRequested?: InvoiceRequestReading; kind: "requests"; requests: readonly StoredRequestIntent[]; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; reception?: Reception; invoiceRequested?: InvoiceRequestReading; kind: "no_intent"; reason: NoIntentReason; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
+  | Readonly<{ stage: "intent"; possiblePurchase?: boolean; reception?: Reception; invoiceRequested?: InvoiceRequestReading; kind: "not_sales" | "unsure"; language: BuyerLanguage; addressSpans: readonly AddressCount[] }>
   | Readonly<{ stage: "extraction"; requests: readonly ExtractedRequest[] }>
-  | Readonly<{ stage: "resolution"; resolutions: readonly ProductResolution[] }>;
+  | Readonly<{ stage: "resolution"; resolutions: readonly ProductResolution[] }>
+  | Readonly<{ stage: "reception"; reception: Reception }>;
 
 const messageKey = (message: "current" | ContextMessageRef): string => message;
 const spansOf = (spans: readonly AddressSpan[], message: "current" | ContextMessageRef) => spans.filter((span) => messageKey(span.message) === messageKey(message)).map((span) => span.text);
@@ -94,7 +97,8 @@ function maskResolution(resolution: ProductResolution, addresses: readonly Addre
 
 function maskIntent(reading: IntentReading, addresses: readonly AddressSpan[]): StoredStageOutput {
   const addressSpans = countByMessage(reading.addresses);
-  const purchase = reading.possiblePurchase ? { possiblePurchase: true } : {};
+  const purchase = { ...(reading.possiblePurchase ? { possiblePurchase: true } : {}), ...(reading.reception ? { reception: reading.reception } : {}),
+    ...(reading.invoiceRequested ? { invoiceRequested: reading.invoiceRequested } : {}) };
   switch (reading.kind) {
     case "requests": return { stage: "intent", kind: "requests", language: reading.language, addressSpans, ...purchase,
       requests: reading.requests.map((request: RequestIntent) => ({ id: request.id, kind: request.kind, quote: maskQuote(request.quote, addresses) })) };
@@ -111,7 +115,9 @@ function maskIntent(reading: IntentReading, addresses: readonly AddressSpan[]): 
 export function maskStageOutput(stage: "intent", output: IntentReading, addresses: readonly AddressSpan[]): StoredStageOutput;
 export function maskStageOutput(stage: "extraction", output: readonly ExtractedRequest[], addresses: readonly AddressSpan[]): StoredStageOutput;
 export function maskStageOutput(stage: "resolution", output: readonly ProductResolution[], addresses: readonly AddressSpan[]): StoredStageOutput;
-export function maskStageOutput(stage: ReaderStage, output: IntentReading | readonly ExtractedRequest[] | readonly ProductResolution[], addresses: readonly AddressSpan[]): StoredStageOutput {
+export function maskStageOutput(stage: "reception", output: Reception, addresses: readonly AddressSpan[]): StoredStageOutput;
+export function maskStageOutput(stage: ReaderStage, output: IntentReading | Reception | readonly ExtractedRequest[] | readonly ProductResolution[], addresses: readonly AddressSpan[]): StoredStageOutput {
+  if (stage === "reception") return { stage, reception: output as Reception };
   if (stage === "intent") return maskIntent(output as IntentReading, addresses);
   if (stage === "extraction") return { stage, requests: (output as readonly ExtractedRequest[]).map((request) => maskExtracted(request, addresses)) };
   return { stage, resolutions: (output as readonly ProductResolution[]).map((resolution) => maskResolution(resolution, addresses)) };
@@ -162,12 +168,15 @@ const productResolution: z.ZodType<ProductResolution> = z.discriminatedUnion("ki
 ]) as unknown as z.ZodType<ProductResolution>;
 
 const possiblePurchase = z.boolean().optional();
+const reception = z.enum(receptionReadings);
+const invoiceRequested = z.enum(invoiceRequestReadings).optional();
 const intentRequest = z.strictObject({ id: ref<RequestRef>(), kind: requestKind, quote: storedQuote });
 
 export const storedStageOutputSchema: z.ZodType<StoredStageOutput> = z.union([
-  z.strictObject({ stage: z.literal("intent"), kind: z.literal("requests"), requests: z.array(intentRequest), language, addressSpans, possiblePurchase }),
-  z.strictObject({ stage: z.literal("intent"), kind: z.literal("no_intent"), reason: z.enum(["greeting", "thanks", "question", "payment_report", "other"]), language, addressSpans, possiblePurchase }),
-  z.strictObject({ stage: z.literal("intent"), kind: z.enum(["not_sales", "unsure"]), language, addressSpans, possiblePurchase }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.literal("requests"), requests: z.array(intentRequest), language, addressSpans, possiblePurchase, reception: reception.optional(), invoiceRequested }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.literal("no_intent"), reason: z.enum(["greeting", "thanks", "question", "payment_report", "other"]), language, addressSpans, possiblePurchase, reception: reception.optional(), invoiceRequested }),
+  z.strictObject({ stage: z.literal("intent"), kind: z.enum(["not_sales", "unsure"]), language, addressSpans, possiblePurchase, reception: reception.optional(), invoiceRequested }),
   z.strictObject({ stage: z.literal("extraction"), requests: z.array(extractedRequest) }),
+  z.strictObject({ stage: z.literal("reception"), reception }),
   z.strictObject({ stage: z.literal("resolution"), resolutions: z.array(productResolution) }),
 ]) as unknown as z.ZodType<StoredStageOutput>;

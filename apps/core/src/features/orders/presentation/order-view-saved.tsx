@@ -99,6 +99,7 @@ export type HeaderSaleDocument = Readonly<{
   button: ReactNode;
   menuItems: readonly ReactNode[];
   number: string | null;
+  send?: ReactNode;
   notices: ReactNode;
   overlays: ReactNode;
 }>;
@@ -131,6 +132,7 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
     ...(typeof inStore?.cashierName === "string" ? [t("orderSaved.header.chargedBy", { name: personNameText(t, inStore.cashierName) })] : [])];
   const parts: ReactNode[] = [...facts,
     ...(saleDocument?.number ? [<span key="sale-document" className="text-foreground" data-testid="header-sale-document-number">{saleDocument.number}</span>] : []),
+    ...(saleDocument?.send ? [<span key="sale-document-send">{saleDocument.send}</span>] : []),
     ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />,
       ...(order.buyerContact?.phone ? [<SendLink key="send" link={link} phone={order.buyerContact.phone} review={linkReview} />] : [])] : [])];
   const pending = unsaved && !order.cancelled;

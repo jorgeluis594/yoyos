@@ -110,6 +110,7 @@ function checkedText(checked: CheckedTaxDocument, t: ProblemTranslate): string {
     case "rejected": return t("taxDocumentProblems.commands.rejected", { document, reason: t(`taxDocumentProblems.reasons.${checked.reason}`) });
     case "requeued": return t("taxDocumentProblems.commands.requeued", { kind: t(`taxDocumentProblems.kinds.${checked.kind}`).toLowerCase(), number: `${checked.series}-${checked.number}` });
     case "unchanged": return t("taxDocumentProblems.commands.unchanged");
+    case "voided": return t("taxDocumentProblems.commands.voided", { document });
   }
 }
 

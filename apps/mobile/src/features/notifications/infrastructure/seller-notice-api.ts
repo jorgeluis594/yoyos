@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import { z } from "zod";
 import type { Result } from "@shared/result";
-import { customerMessageResponseSchema, sellerNoticeTargetResponseSchema, type CustomerMessageResponse } from "@shared/contracts/seller-notices";
+import { customerMessageResponseSchema, sellerNoticeTargetResponseSchema, teamNoticeTargetResponseSchema, type CustomerMessageResponse } from "@shared/contracts/seller-notices";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { NoticeTarget } from "@mobile/features/notifications/application/open-notice";
 
@@ -9,6 +9,8 @@ type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, Tra
 
 const invalidResponse = () => err({ code: "INVALID_RESPONSE" as const, message: "Invalid seller notice response" });
 const pathOf = (messageId: string) => `/api/seller-notices/${encodeURIComponent(messageId)}`;
+/** Any target of a version 1 answer: a newer core may name one this app does not know. */
+const anyTargetSchema = z.object({ version: z.literal(1), target: z.object({ kind: z.string() }) });
 
 export function createSellerNoticeApi(request: Request) {
   return {
@@ -30,6 +32,16 @@ export function createSellerNoticeApi(request: Request) {
       }
       const parsed = customerMessageResponseSchema.safeParse(raw.data);
       return parsed.success ? ok(parsed.data) : invalidResponse();
+    },
+    /** The order a team notice points at, or `null` for any other target. */
+    resolveTeamOrder: async (noticeId: string): Promise<Result<string | null, TransportError>> => {
+      const raw = await request(`/api/team-notices/${encodeURIComponent(noticeId)}/target`);
+      if (!raw.success) return raw;
+      const known = teamNoticeTargetResponseSchema.safeParse(raw.data);
+      if (known.success) return ok(known.data.target.kind === "order" ? known.data.target.orderId : null);
+      const other = anyTargetSchema.safeParse(raw.data);
+      if (!other.success || other.data.target.kind === "order") return err({ code: "INVALID_RESPONSE", message: "Invalid team notice response" });
+      return ok(null);
     },
   };
 }

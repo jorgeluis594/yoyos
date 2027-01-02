@@ -9,6 +9,7 @@ import resources from "@core/app/locales";
 import OrderDetail, { shouldRevalidate } from "@core/app/routes/order-detail";
 import { homeDelivery, order1042, orderId, pen, revisions, yape } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { deadpoolM, lineCatalog } from "@core/src/features/orders/presentation/order-1042.fixture";
+import type { OrderTaxDocumentJson } from "@shared/contracts/order-tax-document";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { withQueries } from "@core/tests/render-with-queries";
 
@@ -20,7 +21,7 @@ const i18n = createInstance();
 void i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 
 type Order = ReturnType<typeof order1042>;
-type LoaderData = { order: Order; revisions: typeof revisions; lineCatalog: typeof lineCatalog | null; saleDocumentCard: SaleDocumentCardJson | null };
+type LoaderData = { order: Order; revisions: typeof revisions; lineCatalog: typeof lineCatalog | null; saleDocumentCard: SaleDocumentCardJson | null; taxDocument?: OrderTaxDocumentJson | null };
 const loaderData = (patch: Partial<LoaderData> = {}) => ({ order: order1042(), revisions, lineCatalog, base: "/es-PE/orders", manualPaymentId: "00000000-0000-4000-8000-0000000000f2",
   receiptUrls: {}, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", link: { kind: "unavailable" as const },
   saleDocumentCard: { kind: "unavailable" } as SaleDocumentCardJson | null, saleDocumentsPath: `/es-PE/orders/${orderId}/sale-documents`, invoicingSettingsPath: "/es-PE/settings/invoicing", canCancel: true, canVoidPayments: true, canCreateProducts: true, canChangeSender: true, ...patch });
@@ -31,18 +32,20 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 let current: ReturnType<typeof loaderData>;
 let loads: number;
+/** Every load of the order after the first one fails. */
+let laterLoadsFail: boolean;
 let bodies: Record<string, unknown>[];
 let answer: (body: Record<string, unknown>) => unknown;
 let router: ReturnType<typeof createMemoryRouter>;
 
-beforeEach(() => { sessionStorage.clear(); current = loaderData(); loads = 0; bodies = []; answer = () => ({ operation: "save_changes", code: "INVALID_INPUT" }); });
-afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
+beforeEach(() => { sessionStorage.clear(); current = loaderData(); loads = 0; laterLoadsFail = false; bodies = []; answer = () => ({ operation: "save_changes", code: "INVALID_INPUT" }); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function mount() {
   router = createMemoryRouter([
     { path: "/es-PE/orders", element: <p>Ventas</p> },
     { id: "detail", path: "/es-PE/orders/:orderId", Component: OrderDetail, shouldRevalidate: shouldRevalidate as never,
-      loader: () => { loads += 1; return structuredClone(current); },
+      loader: () => { loads += 1; if (laterLoadsFail && loads > 1) throw data(null, { status: 503 }); return structuredClone(current); },
       action: async ({ request }) => {
         // A form post is the cancellation: its answer is lost, which the route's client action hands to the view like this.
         if (!request.headers.get("content-type")?.includes("application/json")) return { operation: "cancel", lost: true };
@@ -211,6 +214,22 @@ describe("saved order route", () => {
     await click(button("Guardar cambios"));
     await vi.waitFor(() => expect(container.textContent).toContain("El pedido ya se envió; no se guardaron los cambios."));
     expect(button("Guardar solo el cliente")).toBeUndefined();
+  });
+
+  test("the order and an open edit stay on screen while its document is being issued", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const taxDocument: OrderTaxDocumentJson = { version: 1, document: null, send: null, notIssued: null, preparing: true };
+    const read = vi.fn(async () => Response.json(taxDocument));
+    vi.stubGlobal("fetch", read);
+    current = loaderData({ taxDocument });
+    laterLoadsFail = true;
+    await mount();
+    await raiseDeadpool();
+    await act(async () => { vi.advanceTimersByTime(5000); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(container.querySelector("h1")?.textContent).toBe("Pedido #1042");
+    expect(quantityInputs()[2]!.value).toBe("2");
+    expect(loads).toBe(1);
+    expect(read).toHaveBeenCalledWith("/api/orders/" + orderId + "/tax-document", expect.anything());
   });
 
   const issuedCard = (kind: "consumer" | "business" = "consumer", status: "issued" | "unconfirmed" = "issued"): SaleDocumentCardJson => ({ kind: "tax_document",

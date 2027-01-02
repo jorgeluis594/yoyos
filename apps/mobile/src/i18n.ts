@@ -7,6 +7,7 @@ import { translations as accountDeletionTranslations } from '@mobile/features/ac
 import { translations as userTranslations } from '@mobile/features/users/presentation/translations';
 import { translations as orderTranslations } from '@mobile/features/orders/presentation/translations';
 import { orderDetailTranslations } from '@mobile/features/orders/presentation/order-detail-translations';
+import { orderTaxDocumentTranslations } from '@mobile/features/orders/presentation/order-detail-tax-document-translations';
 import { orderReviewTranslations } from '@mobile/features/orders/presentation/order-review-translations';
 import { orderDiscountTranslations } from '@mobile/features/orders/presentation/order-discount-translations';
 import { translations as customerTranslations } from '@mobile/features/customers/presentation/translations';
@@ -38,6 +39,7 @@ const resources = {
     ...accountDeletionTranslations.es,
     ...orderTranslations.es,
     ...orderDetailTranslations.es,
+    ...orderTaxDocumentTranslations.es,
     ...customerTranslations.es,
     ...orderReviewTranslations.es,
     ...orderDiscountTranslations.es,
@@ -65,6 +67,7 @@ const resources = {
     ...accountDeletionTranslations['pt-BR'],
     ...orderTranslations['pt-BR'],
     ...orderDetailTranslations['pt-BR'],
+    ...orderTaxDocumentTranslations['pt-BR'],
     ...customerTranslations['pt-BR'],
     ...orderReviewTranslations['pt-BR'],
     ...orderDiscountTranslations['pt-BR'],

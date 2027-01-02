@@ -31,6 +31,7 @@ function world(submission: TaxSubmission, lookup: LookupOutcome, minutesAfterSen
     lockOrderTaxSubmissionLock: async () => ok(null),
     setTaxSubmissionLock: async () => ok(null),
     saveCheckResult: async (change) => { calls.push(`save:${change.submission.status}`); state.submission = change.submission as TaxSubmission; return ok(true); },
+    noteVerdict: async () => undefined,
     deferCheck: async () => { calls.push("defer"); return ok(null); },
     releaseClaim: async () => { calls.push("release"); return ok(null); },
     lookupTaxSubmission: async () => { calls.push("lookup"); return lookup; },
@@ -46,7 +47,7 @@ function world(submission: TaxSubmission, lookup: LookupOutcome, minutesAfterSen
     findSubmissionByNumber: async () => ok({ kind: "submission", submission: state.submission }),
     checkSubmission: async (target) => {
       calls.push("check");
-      return checkTaxSubmission({ trigger: "manual", access: { companyId: target.companyId, country: target.country, userId: "operator" }, saleDocumentId: target.saleDocumentId, orderId: target.orderId }, new AbortController().signal, checkDeps);
+      return checkTaxSubmission({ trigger: "manual", access: { companyId: target.companyId, country: target.country, userId: "operator" }, saleDocumentId: target.saleDocumentId, orderId: target.orderId, recheckAccepted: target.recheckAccepted }, new AbortController().signal, checkDeps);
     },
   };
   return { deps, calls, state };
@@ -87,4 +88,17 @@ test("only a document in doubt or with stopped checks is checked, and a missing 
   expect(await checkTaxDocument(input, { ...deps, findSubmissionByNumber: async () => ok(null) })).toMatchObject({ success: false, error: { code: "DOCUMENT_NOT_FOUND" } });
   expect(await checkTaxDocument(input, { ...deps, findCompany: async () => ok(null) })).toMatchObject({ success: false, error: { code: "DOCUMENT_NOT_FOUND" } });
   expect(await checkTaxDocument(input, { ...deps, findSubmissionByNumber: async () => ok({ kind: "not_checkable", saleDocumentId }) })).toMatchObject({ success: false, error: { code: "NOT_CHECKABLE" } });
+});
+
+const accepted: TaxSubmission = { ...base, status: "issued", issuedAt: sentAt, provider, xmlStoredAt: sentAt, taxAuthority: { kind: "accepted", code: "05", description: "ACEPTADO" } };
+
+test("an accepted document is looked up once to learn that it was voided, and a pending answer leaves it accepted", async () => {
+  const found = (taxAuthority: Extract<LookupOutcome, { outcome: "found" }>["taxAuthority"]): LookupOutcome => ({ outcome: "found", provider, taxAuthority });
+  const voided = world(accepted, found({ kind: "answer", answer: { kind: "voided", code: "11", description: "ANULADO" } }));
+  expect(await checkTaxDocument(input, voided.deps)).toMatchObject({ success: true, data: { outcome: "voided" } });
+  expect(voided.state.submission).toMatchObject({ status: "issued", taxAuthority: { kind: "voided" }, nextCheckAt: null });
+
+  const pending = world(accepted, found({ kind: "answer", answer: registered }));
+  expect(await checkTaxDocument(input, pending.deps)).toMatchObject({ success: true, data: { outcome: "unchanged" } });
+  expect(pending.state.submission).toMatchObject({ taxAuthority: { kind: "accepted" }, nextCheckAt: null });
 });

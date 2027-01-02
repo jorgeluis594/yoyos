@@ -4,6 +4,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import type { MentionCandidates, MentionMatches, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import type { Reception, ReceptionReading } from "@core/src/features/orders/domain/reception";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import { askedMentions, asksValues, sameModelChoices, sameModelMentions, withPhoto, type MessagePhoto } from "@core/src/features/orders/application/reader/reading-photo";
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
@@ -14,7 +15,7 @@ import { listPickOf, pickedMentions, pickedResolutions, retargetPick, type ListP
 import { maskStageOutput, type StoredStageOutput } from "@core/src/features/orders/domain/reader/masking";
 import { droppedFields, dedupeRequests, verifyIntentQuotes, verifyQuotes, type QuoteDrop, type VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import { hasPhotoResult } from "@core/src/features/orders/domain/reader/readings";
-import type { AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
+import type { InvoiceRequestReading, AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
 import type { StageInputSummary, TraceCandidateReason, TraceStage } from "@core/src/features/orders/domain/reader/trace";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }> | Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -78,6 +79,10 @@ export type StartedReading = Readonly<{
   confirming: ConfirmingChain | null;
   /** Every stage call so far, in finishing order; the confirming chain keeps adding while it runs. */
   records: StageRecord[];
+  /** What the message says about having the order; absent unless the intent stage was asked. */
+  reception?: ReceptionReading;
+  /** Whether a business document is asked for; absent unless the intent stage was asked. */
+  invoiceRequested?: InvoiceRequestReading;
 }>;
 
 const highRiskKinds: ReadonlySet<RequestIntent["kind"]> = new Set(["remove", "change_quantity", "change_variant"]);
@@ -214,6 +219,13 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   };
 
   let read: IntentReading | null = null;
+  /** Only «received» is read a second time; that reading failing leaves it unconfirmed and never fails the message. */
+  async function readReception(answer: Reception): Promise<ReceptionReading> {
+    if (answer !== "received") return { said: answer, confirmed: null };
+    const confirmed = await stages.confirmReception(input, signal);
+    record("reception", confirmed, inputSummary(base), confirmed.success ? maskStageOutput("reception", confirmed.data.value, []) : null);
+    return { said: answer, confirmed: confirmed.success && confirmed.data.value === "received" };
+  }
   const fail = (error: StageError | PersistenceError): Result<never, RunReadingError> => err({ ...error, records, intent: read });
 
   const intentResult = await stages.readIntent(input, "primary", signal);
@@ -223,6 +235,9 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const empty: ReadingCatalog = { products: [], searchMs: null, matchCount: null, timedOut: false };
   const said = intentResult.data.value;
   read = said;
+  /* Only a chat with an order that waits was asked; anything else in the answer is not a reception. */
+  const reception = input.awaitsDelivery && said.reception ? await readReception(said.reception) : undefined;
+  const heard = { ...(reception ? { reception } : {}), ...(input.asksInvoice && said.invoiceRequested ? { invoiceRequested: said.invoiceRequested } : {}) };
   // A caption of a product photo that the intent reads as a question may still carry values the shown product does not sell («¿la tienen en negro?»): the photo's
   // add is read for them. A reading the model returned unusable leaves that add unread (the shown product added with a doubt, as for any caption that cannot
   // be read); a transient failure is still an error the handler retries.
@@ -239,15 +254,15 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
     const resolved = searched.data.mentions.length ? await stages.chooseProducts(searched.data.mentions, searched.data.products, "primary", signal, hasPhotoResult(input)) : null;
     if (resolved) record("resolution", resolved, resolutionSummary(input, searched.data), resolved.success ? maskStageOutput("resolution", resolved.data.value, addresses) : null);
     if (resolved && !resolved.success) return fail(resolved.error);
-    return ok({ primary: { intent: { kind: "requests", language: intentRead.language, addresses: intentRead.addresses, requests: [] }, said, intents: [], ...kept,
+    return ok({ ...heard, primary: { intent: { kind: "requests", language: intentRead.language, addresses: intentRead.addresses, requests: [] }, said, intents: [], ...kept,
       chain: { requests: [], resolutions: resolved?.success ? resolved.data.value : [] }, catalog: { products: searched.data.products, ...searched.data.catalog } }, confirming: null, records });
   }
   const unread = (error: StageError | PersistenceError): Result<StartedReading, RunReadingError> => asPhotoAdd && error.code === "INVALID_AI_RESPONSE"
-    ? ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty, said }, confirming: null, records }) : fail(error);
-  if (started.intentOnly) return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
+    ? ok({ ...heard, primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty, said }, confirming: null, records }) : fail(error);
+  if (started.intentOnly) return ok({ ...heard, primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
   // A value the caption asks and the product may not have is answered even when the intent leaves no request.
   if (intent.kind !== "requests" && asksValues(photo)) return askedOnly(intent);
-  if (intent.kind !== "requests") return ok({ primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
+  if (intent.kind !== "requests") return ok({ ...heard, primary: { intent, intents: [], overflow: null, droppedIntents: 0, droppedRequests: [], quoteDrops: [], chain: null, catalog: empty }, confirming: null, records });
 
   const overflow = intent.requests[maxReaderActions]?.id ?? null;
   const { kept, dropped } = verifyIntentQuotes(intent.requests.slice(0, maxReaderActions), input);
@@ -255,7 +270,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const droppedRequests = dropped.map(({ id }) => id);
   const intentDrops = dropped.map(({ kind }): QuoteDrop => ({ requestKind: kind, field: "intent" }));
   if (intents.length === 0 && asksValues(photo)) return askedOnly(intent, { overflow, droppedIntents: dropped.length, droppedRequests, quoteDrops: intentDrops });
-  if (intents.length === 0) return ok({ primary: { intent, intents, overflow, droppedIntents: dropped.length, droppedRequests, quoteDrops: intentDrops, chain: null, catalog: empty }, confirming: null, records });
+  if (intents.length === 0) return ok({ ...heard, primary: { intent, intents, overflow, droppedIntents: dropped.length, droppedRequests, quoteDrops: intentDrops, chain: null, catalog: empty }, confirming: null, records });
 
   // The read of a question caption only checks the catalog (does the shown product sell the asked value?): an asked quantity («¿tienen 3?») or price is not an order.
   const extract = async (reading: Reading, extractSignal: AbortSignal) => {
@@ -301,7 +316,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
     abort: () => abort.abort(),
     result: confirmChain(deps, stages, input, confirmingExtraction, chain, searched.data, photoProductIds, photo, confirmSignal, addresses, record, pick),
   } : null;
-  return ok({ primary, confirming, records });
+  return ok({ ...heard, primary, confirming, records });
 }
 
 function resolutionSummary(input: ReadingInput, searched: Searched): StageInputSummary {

@@ -24,6 +24,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: jes
   useLocalSearchParams: () => ({ id: mockOrderId }),
   useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
+jest.mock("@mobile/features/orders/tax-document-composition", () => ({ orderTaxDocuments: { read: async () => ({ success: false }), markHandedOver: jest.fn() } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   get loadOrderDetail() { return jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").detailOf(this); },
   loadOrderAggregate: (...args: unknown[]) => mockLoadOrder(...args),
@@ -48,7 +49,7 @@ const reportId = fixtureId(99);
 const reportedPayment = { id: reportId, orderId: mockOrderId, status: "reported" as const, currency: "PEN" as const, amount: null, method: null,
   data: { receiptImageId: fixtureId(98), reportedAt: "2026-12-07T15:43:00.000Z", amountMismatch: null } };
 const baseOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1003, id: mockOrderId, companyId: fixtureId(1), sellerId: "seller",
-  buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, completedAt: null,
+  buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-12-07T15:30:00.000Z", deliveredAt: null, deliveredBy: null, shippedByVoucher: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: pen(0), balanceDue: pen(25), overpaidAmount: pen(0), cancelled: false, delivery: null,
   deliveryStatus: "pending", stockDeducted: false, stockDue: null, itemsTotal: pen(25), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(25), payments: [reportedPayment],
   items: [{ id: fixtureId(5), variantId: fixtureId(105), productName: "Polera gris", variantAttributes: { Talla: "M" }, sku: null, quantity: 1, unitPrice: pen(25), subtotal: pen(25), mentionedPrice: null }] };

@@ -171,6 +171,16 @@ describe("SavedDeliveryCard", () => {
     expect(document.querySelectorAll("button")).toHaveLength(0);
   });
 
+  test("the order says that a message of the buyer delivered it", async () => {
+    await mount(stateOf({ deliveryStatus: "delivered", shippedAt: at, deliveredAt: at, deliveredBy: "buyer_message", stockDeducted: true }));
+    expect(text()).toContain("Entregado a Jorge Gonzalez el 30 oct, 10:00 · por un mensaje del cliente.");
+  });
+
+  test("the order says that a voucher shipped it", async () => {
+    await mount(stateOf({ deliveryStatus: "shipped", shippedAt: at, shippedByVoucher: { courier: "Shalom" }, stockDeducted: true }));
+    expect(text()).toContain("Enviado el 30 oct, 10:00 · por el voucher de Shalom.");
+  });
+
   test("a cancelled order says when, and that the stock came back when it had been deducted", async () => {
     await mount(stateOf({ cancelled: true, status: "cancelled", cancelledAt: at, stockDeductedAt: at }));
     expect(header()).toBe("Entrega");

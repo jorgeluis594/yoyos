@@ -37,12 +37,19 @@ const envSchema = z.object({
   INVOICING_XML_FAST_WINDOW_SECONDS: positive(3_600),
   INVOICING_XML_GIVE_UP_SECONDS: positive(259_200),
   INVOICING_CARD_REFRESH_MS: positive(10_000),
+  // Automatic issue: the wait between attempts, how long after the first failure it gives up, and the due requests one run takes per company.
+  INVOICING_AUTOMATIC_RETRY_SECONDS: positive(60),
+  INVOICING_AUTOMATIC_GIVE_UP_SECONDS: positive(600),
+  INVOICING_DUE_DOCUMENTS_PER_COMPANY: positive(50),
+  // Openings of the public link of a document one client IP gets in a minute.
+  INVOICING_SHARED_DOCUMENT_OPENINGS_PER_MINUTE: positive(60),
 });
 
 export type InvoicingLimits = Readonly<{
   sendTimeoutMs: number; lookupTimeoutMs: number; xmlFetchTimeoutMs: number; onboardingTimeoutMs: number; probeTimeoutMs: number;
   pdfFirstByteTimeoutMs: number; pdfIdleTimeoutMs: number; notFoundGraceSeconds: number; claimLeaseSeconds: number; overdueAfterSeconds: number;
   checkRunBudgetMs: number; checkRunHardEndMs: number; checksPerCompanyRound: number; cardRefreshMs: number;
+  automaticRetrySeconds: number; automaticGiveUpSeconds: number; dueDocumentsPerCompany: number; sharedDocumentOpeningsPerMinute: number;
   delivery: Readonly<{ fastSeconds: number; fastWindowSeconds: number; slowSeconds: number }>; taxAuthority: Readonly<{ firstCheckSeconds: number; slowSeconds: number; giveUpSeconds: number }>; xml: Cadence;
 }>;
 type Cadence = Readonly<{ fastSeconds: number; slowSeconds: number; fastWindowSeconds: number; giveUpSeconds: number }>;
@@ -65,6 +72,7 @@ export function readInvoicingEnv(env: Record<string, string | undefined>): Invoi
     notFoundGraceSeconds: parsed.INVOICING_NOT_FOUND_GRACE_SECONDS, overdueAfterSeconds: parsed.INVOICING_OVERDUE_AFTER_SECONDS,
     claimLeaseSeconds: parsed.INVOICING_CLAIM_LEASE_SECONDS, checkRunBudgetMs: parsed.INVOICING_CHECK_RUN_BUDGET_MS,
     checkRunHardEndMs: parsed.INVOICING_CHECK_RUN_HARD_END_MS, checksPerCompanyRound: parsed.INVOICING_CHECKS_PER_COMPANY_ROUND, cardRefreshMs: parsed.INVOICING_CARD_REFRESH_MS,
+    automaticRetrySeconds: parsed.INVOICING_AUTOMATIC_RETRY_SECONDS, automaticGiveUpSeconds: parsed.INVOICING_AUTOMATIC_GIVE_UP_SECONDS, dueDocumentsPerCompany: parsed.INVOICING_DUE_DOCUMENTS_PER_COMPANY, sharedDocumentOpeningsPerMinute: parsed.INVOICING_SHARED_DOCUMENT_OPENINGS_PER_MINUTE,
     delivery: { fastSeconds: parsed.INVOICING_DELIVERY_FAST_SECONDS, fastWindowSeconds: parsed.INVOICING_DELIVERY_FAST_WINDOW_SECONDS, slowSeconds: parsed.INVOICING_DELIVERY_SLOW_SECONDS },
     taxAuthority: { firstCheckSeconds: parsed.INVOICING_TAX_AUTHORITY_FIRST_CHECK_SECONDS, slowSeconds: parsed.INVOICING_TAX_AUTHORITY_SLOW_SECONDS, giveUpSeconds: parsed.INVOICING_TAX_AUTHORITY_GIVE_UP_SECONDS },
     xml: { fastSeconds: parsed.INVOICING_XML_FAST_SECONDS, slowSeconds: parsed.INVOICING_XML_SLOW_SECONDS,

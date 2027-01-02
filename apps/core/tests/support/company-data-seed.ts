@@ -106,6 +106,7 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "OrderReview" (id, "companyId", "orderId", "reviewedById", origin, "shownPoints", "correctedItems", "changesThrough", "confirmedThrough", "confirmedAt") VALUES (${u("review")}, ${c}, ${u("order")}, ${seller}, 'detail', '[]', 0, 0, 0, now())`,
     `INSERT INTO "OrderLinkAction" (id, "companyId", "orderId", "userId", action, "takenAt") VALUES (${u("link-action")}, ${c}, ${u("order")}, ${seller}, 'copy', now())`,
     `INSERT INTO "AutomaticReplySettings" ("companyId", "switchedOnAt", "updatedAt") VALUES (${c}, now(), now())`,
+    `INSERT INTO "TeamNotice" ("companyId", id, kind, data, "orderId", "messageId", "dedupeKey") VALUES (${c}, ${u("team-notice")}, 'total_changed', '{}', ${u("order")}, ${u("message")}, 'total')`,
     `INSERT INTO "BuyerReply" ("companyId", "messageId", id, "chatId", "orderId", content, text, "writtenBy", state) VALUES (${c}, ${u("message")}, ${u("reply")}, ${u("chat")}, ${u("order")}, '{}', 'Listo', 'fixed', 'saved')`,
     `INSERT INTO "ReplyTurn" ("companyId", "messageId", "chatId", reading, state, "replyMessageId", "dueAt") VALUES (${c}, ${u("message")}, ${u("chat")}, '{}', 'replied', ${u("message")}, now())`,
     `INSERT INTO "PendingResolution" ("companyId", id, "chatId", "messageId", "pendingId", kind, "orderId", item, "pendingsBefore", "pendingsAfter", "readyBefore", "userId", "createdAt") VALUES
@@ -126,6 +127,8 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "TaxSubmission" ("saleDocumentId", "companyId", status, "nextCheckAt") VALUES (${u("queued-document")}, ${c}, 'queued', now() - interval '1 hour')`,
     `INSERT INTO "TaxSubmissionAlert" ("companyId", "saleDocumentId", problem, reason, "startedAt", status) VALUES (${c}, ${u("queued-document")}, 'send_stopped', 'not_recorded', now(), 'pending')`,
     `INSERT INTO "TaxSubmissionXml" ("companyId", "saleDocumentId", content, sha256, "byteSize", "fetchedAt") VALUES (${c}, ${u("document")}, '<xml/>', 'hash', 6, now())`,
+    `INSERT INTO "OrderDocumentRequest" (id, "companyId", "orderId", state, attended, "dueAt") VALUES (${u("document-request")}, ${c}, ${u("order")}, 'due', true, now())`,
+    `INSERT INTO "SaleDocumentShare" (id, "companyId", "saleDocumentId") VALUES (${u("share")}, ${c}, ${u("document")})`,
 
     `INSERT INTO "SocialAccountConnection" (id, "companyId", channel, "accountId", "displayName", status, access, "connectedByUserId", "connectedAt", "updatedAt") VALUES (${u("social")}, ${c}, 'tiktok', '${id("social")}', 'Store', 'connected', '\\x00', ${owner}, now(), now())`,
     // A connected number is unique across businesses, so each seed makes its own.

@@ -52,3 +52,6 @@ export const readImageBytes = (imageId: string, options?: Readonly<{ signal: Abo
 export type { LinkImportError, PhotoLinkRefusal } from "@core/src/shared/images/application/link-images";
 export type { ImageReadError } from "@core/src/shared/images/application/images";
 export type { DownloadedImage } from "@core/src/shared/images/application/images";
+
+export { readImageText } from "@core/src/shared/images/infrastructure/image-text-reader";
+export type { ImageTextError, ReadImageText } from "@core/src/shared/images/infrastructure/image-text-reader";

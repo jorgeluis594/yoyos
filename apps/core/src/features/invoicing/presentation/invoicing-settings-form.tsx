@@ -89,15 +89,19 @@ export function InvoicingSettingsForm({ profile: loaded, onUnsavedChange }: Read
   const [rereadBefore, setRereadBefore] = useState(reread.data);
   if (answer !== followed) { setFollowed(answer); setRereadBefore(reread.data); }
   const inDoubt = answer !== undefined && "error" in answer && answer.error === "in_doubt";
-  const settled = inDoubt && reread.state === "idle" && reread.data !== undefined && reread.data !== rereadBefore;
-  // A re-read that failed proves nothing: the save stays unconfirmed, with the form as typed.
-  const savedFound = settled && rereadProfile !== undefined && sent !== null && sameProfile(rereadProfile, sent);
-  const saved = (answer !== undefined && "saved" in answer) || savedFound;
-  if (settled && rereadProfile !== undefined && reread.data !== seenReread) { setSeenReread(reread.data); setProfile(rereadProfile); }
-  const failed = (answer !== undefined && "error" in answer && answer.error === "save_failed") || (settled && !saved);
+  // A doubtful answer is used up by its first settled re-read, whatever it found: the page reads the route again after other saves, and those reads say nothing about this one.
+  const [verdict, setVerdict] = useState<Readonly<{ of: SaveAnswer; found: Profile | undefined; saved: boolean }> | null>(null);
+  const concluded = inDoubt && verdict?.of === answer ? verdict : null;
+  if (inDoubt && !concluded && answer === followed && reread.state === "idle" && reread.data !== undefined && reread.data !== rereadBefore) {
+    // A re-read that failed proves nothing: the save stays unconfirmed, with the form as typed.
+    setVerdict({ of: answer, found: rereadProfile, saved: rereadProfile !== undefined && sent !== null && sameProfile(rereadProfile, sent) });
+  }
+  if (reread.data !== seenReread && rereadProfile !== undefined) { setSeenReread(reread.data); setProfile(rereadProfile); }
+  const saved = (answer !== undefined && "saved" in answer) || concluded?.saved === true;
+  const failed = (answer !== undefined && "error" in answer && answer.error === "save_failed") || (concluded !== null && !concluded.saved);
   // The data is saved either way: only the setup at the provider is pending, and saving again retries it.
   const setupError = answer !== undefined && "error" in answer && answer.error === "setup_incomplete" ? answer.error : null;
-  const verifying = inDoubt && !settled;
+  const verifying = inDoubt && !concluded;
   const busy = fetcher.state !== "idle" || verifying;
   const unsaved = isDirty && !busy;
   useEffect(() => { onUnsavedChange?.(unsaved); return () => onUnsavedChange?.(false); }, [unsaved, onUnsavedChange]);
@@ -120,8 +124,8 @@ export function InvoicingSettingsForm({ profile: loaded, onUnsavedChange }: Read
     }
     else if (answer.error === "in_doubt") reread.load(pathname);
   }, [answer, getValues, reset, reread, pathname, setError]);
-  // A save without answer that turns out saved leaves the form as the stored profile.
-  useEffect(() => { if (savedFound && rereadProfile) reset(valuesOf(rereadProfile)); }, [savedFound, rereadProfile, reset]);
+  // A save without answer that turns out saved leaves the form as the stored profile. The verdict is set once per doubtful answer, so nothing typed later is erased.
+  useEffect(() => { if (verdict?.saved && verdict.found) reset(valuesOf(verdict.found)); }, [verdict, reset]);
 
   // The error texts are chosen by field and rule, so their keys are built at run time.
   const tr = t as unknown as (key: string, options?: Record<string, unknown>) => string;

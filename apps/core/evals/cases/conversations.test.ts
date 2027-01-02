@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { allCases } from "@core/evals/cases";
 import { conversationCases } from "@core/evals/cases/conversations";
 import { allPinnedMissIds, pinnedMissIds, pinnedNotApplicableIds } from "@core/evals/cases/pinned-misses";
-import { isMessageStep, type ConversationCase } from "@core/evals/cases/schema";
+import { expectationsOfStep, isMessageStep, type ConversationCase } from "@core/evals/cases/schema";
 import { splitOf, splitOfCase } from "@core/evals/cases/split";
 
 const conversations = allCases.filter((testCase): testCase is ConversationCase => testCase.pass === "conversation");
@@ -29,14 +29,14 @@ describe("conversation cases", () => {
 
   test("every message step states its notice and the order it leaves", () => {
     for (const conversation of conversations) {
-      for (const step of conversation.steps.filter(isMessageStep)) expect(step.expected.order, conversation.id).toBeDefined();
+      for (const expectation of conversation.steps.filter(isMessageStep).flatMap(expectationsOfStep)) expect(expectation.order, conversation.id).toBeDefined();
     }
   });
 
   test("a doubted caption on a photo advancing a pending expects the pending's notice again", () => {
     const repeats = conversations.flatMap(({ steps }) => steps.filter(isMessageStep).filter((step) => step.expectsRepeatNotice));
 
-    expect(repeats.some((step) => step.input.photo !== undefined && step.input.caption !== undefined && step.expected.notice === "variant_missing")).toBe(true);
+    expect(repeats.some((step) => step.input.photo !== undefined && step.input.caption !== undefined && expectationsOfStep(step).some(({ notice }) => notice === "variant_missing"))).toBe(true);
   });
 
   test("conversation ids are unique and written only in the table", () => {

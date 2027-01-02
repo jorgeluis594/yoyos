@@ -58,10 +58,11 @@ function setup(resolveTarget: jest.Mock = jest.fn(async () => ok({ kind: "order"
     readSessionId: async () => "s", locale: () => "es", confirm: async () => true,
   });
   const inbox = createNoticeInbox();
+  const resolveTeamOrder = jest.fn(async () => ok(orderId));
   const tree = () => (<LeaveGuardProvider>
     <GuardedScreen guard={guard} />
     <NoticeResponseCapture controller={controller} inbox={inbox} />
-    <NoticeOpener inbox={inbox} resolveTarget={resolveTarget} />
+    <NoticeOpener inbox={inbox} resolveTarget={resolveTarget} resolveTeamOrder={resolveTeamOrder} />
   </LeaveGuardProvider>);
   return { gateway, inbox, tree, resolveTarget };
 }

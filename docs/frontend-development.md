@@ -106,7 +106,7 @@ const open = useMutation({ mutationFn: (input: OpenRegister) =>
   requestJson(path, openShiftResponseSchema, jsonBody("POST", input)) });
 ```
 
-- The library repeats nothing by itself and nothing waits for a connection (`app/lib/query-client.ts`): a late charge or an old cash amount is worse than asking again. The only library repeats are reads whose rule is to repeat: the verification of a charge and the interval of a sale document that waits for the tax authority.
+- The library repeats nothing by itself and nothing waits for a connection (`app/lib/query-client.ts`): a late charge or an old cash amount is worse than asking again. The only library repeats are reads whose rule is to repeat: the verification of a charge, the interval of a sale document that waits for the tax authority and the one of a document Yoyos is issuing by itself (every 5 s, at most 12 reads).
 - Where a repeat with the same id is how a save is verified or completed (confirming and undoing a review, the voucher after a charge, the trace of the order link), the operation repeats it itself, inside its `mutationFn` or its own function, never as a library retry.
 - Leaving a screen drops its data, so price, stock, cash and order state are never shown old. A query that keeps its answer longer says why in place, and stock that was kept is dropped with its page.
 - A `POST` that only reads is a query. The seller's delivery quotation also stores rates whose id goes into the order, so it is asked once per method, district and settings version (and again after a stale rate is refused), never by itself; a failed one waits for **Reintentar**.
