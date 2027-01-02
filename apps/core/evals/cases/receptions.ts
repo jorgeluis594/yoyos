@@ -1,4 +1,4 @@
-import type { EvalCaseInput } from "@core/evals/cases/schema";
+import type { EvalCaseInput, OrderLine } from "@core/evals/cases/schema";
 import { after, kept, line, M_NEGRO } from "@core/evals/cases/builders";
 
 /**
@@ -12,10 +12,17 @@ const seller = (text: string) => ({ from: "seller" as const, text });
 
 const delivered = [{ outcomes: ["order_delivered" as const, "no_intent" as const], notice: null }];
 const doubt = [{ outcomes: ["delivery_doubt" as const, "no_intent" as const], notice: "delivery_unclear" as const }];
+/** They have it and ask for something about it: nothing is marked, and the seller hears of it whether the rest is no request, a change to the closed order or what the system does not do. */
+const claim = (item: OrderLine) => [
+  { outcomes: ["delivery_doubt" as const, "no_intent" as const], notice: "delivery_unclear" as const, order: [kept(item)] },
+  { outcomes: ["delivery_doubt" as const, "order_closed" as const], notice: "order_closed" as const, order: [kept(item)] },
+  { outcomes: ["delivery_doubt" as const, "request_not_allowed" as const], notice: "not_applied" as const, order: [kept(item)] },
+];
 /** Nothing about the order arriving: no reception outcome at all. Whether the rest is nothing asked, a question or another matter is the same silence (docs/message-to-order.md, «Rules»). */
 const nothing = (["no_intent", "questions", "not_sales"] as const).map((outcome) => ({ outcomes: [outcome], notice: null }));
 
 const sent = { order: [polo], orderState: "sent" as const };
+const twoPolos = line("polo-basico", M_NEGRO, 2);
 const notSent = { order: [polo], orderState: "closed" as const };
 const pickup = { order: [polo], orderState: "pickup" as const };
 const twoWaiting = { earlierOrder: [line("gorra-trucker", { Color: "Negro" })], ...sent };
@@ -64,6 +71,20 @@ export const receptionCases: readonly EvalCaseInput[] = [
     expected: [{ outcomes: ["order_delivered", "new_order_after_closed", "added"], notice: "new_order", order: [after("gorra-trucker", { Color: "Rojo" })] }] },
   { id: "rec-wants-without-reception", pass: "interpretation", criterion: 1, kind: "reception-and-request", input: { text: "mientras me llega, sepárame una gorra trucker negra", ...sent },
     expected: [{ outcomes: ["new_order_after_closed", "added"], notice: "new_order", order: [after("gorra-trucker", { Color: "Negro" })] }] },
+
+  // What they ask for is the problem with the package: nothing is marked and no order is opened.
+  { id: "rec-change-size", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "ya lo tengo, pero me queda apretado, ¿se puede cambiar por la talla L?", ...sent }, expected: claim(polo) },
+  { id: "rec-return", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "llegó ayer pero no era lo que esperaba, se los voy a devolver", ...sent }, expected: claim(polo) },
+  { id: "rec-missing-unit", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "en la bolsa vino un solo polo y eran dos, mándenme el otro", ...sent, order: [twoPolos] },
+    expected: claim(twoPolos).slice(0, 2) },
+  // Another purchase, at the shop, while the order of the chat is on its way.
+  { id: "rec-other-bought-in-shop", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "ayer me compré una gorra en su local, el polo sigue sin llegar", ...sent }, expected: nothing },
+  // A delivery in doubt and a new purchase in one message: the doubt is told first and the purchase is kept.
+  { id: "rec-not-seen-and-wants", pass: "interpretation", criterion: 1, kind: "reception-and-request",
+    input: { text: "el vigilante dice que dejaron mi paquete, todavía no bajo a verlo. Sepárame también una gorra trucker negra", ...sent },
+    expected: [{ outcomes: ["delivery_doubt", "new_order_after_closed", "added"], notice: "delivery_unclear", order: [after("gorra-trucker", { Color: "Negro" })] }] },
+  { id: "rec-stained-and-wants", pass: "interpretation", criterion: 1, kind: "reception-and-request", input: { text: "llegó con una mancha en la manga. Aparte mándame una gorra trucker roja", ...sent },
+    expected: [{ outcomes: ["delivery_doubt", "new_order_after_closed", "added"], notice: "delivery_unclear", order: [after("gorra-trucker", { Color: "Rojo" })] }] },
 
   // Second messages about the same order.
   { id: "conv-rec-doubt-once", pass: "conversation", kind: "reception-second", ...sent, steps: [
