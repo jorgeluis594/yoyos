@@ -106,6 +106,7 @@ attempt.
 | `send-team-notice` | `team_notice_due` | Same as `send-chat-message-notice` | [notifications](notifications.md#team-notices) |
 | `issue-due-document` | `order_document_due` | No ordering key, concurrency 4, no retries (the request row and the minute job `recover-due-documents` are the retry), `expireInSeconds` 30 | [electronic-invoicing](electronic-invoicing.md#how-it-is-issued) |
 | `bring-message-photo` | `message_photo_due` | No ordering key, group = company and history or new (4), concurrency 16, 20 retries from 5 s capped at 900 s (about 3 hours), `expireInSeconds` 60, dead letter `bring-message-photo-dead-letter` ends the photo | [whatsapp](whatsapp.md#order-within-a-chat) |
+| `bring-message-audio` | `message_audio_due` | No ordering key, group = company and history or new (2), concurrency 4, retries and expiration of `bring-message-photo`, dead letter `bring-message-audio-dead-letter` ends the audio | [whatsapp](whatsapp.md#audios) |
 | `release-held-messages` | `held_messages_due`, published with a delay | No ordering key, concurrency 4, 8 retries from 5 s | [whatsapp](whatsapp.md#order-within-a-chat) |
 | `match-reported-payment` | `payment_reported` | No ordering key, 3 retries from 5 s (exponential), `expireInSeconds` 30 | [payment-reader](payment-reader.md#matching) |
 | `match-received-wallet-payment` | `wallet_payment_received` | Same as `match-reported-payment` | [payment-reader](payment-reader.md#matching) |

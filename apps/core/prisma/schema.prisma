@@ -547,6 +547,8 @@ enum MessageSource {
 enum MessageType {
   text
   image
+  /// A voice note of the provider: kept for later, and left out of every reader of messages.
+  audio
 }
 
 model Image {
@@ -1016,6 +1018,10 @@ model ChatMessage {
   pairedMessageId       String?
   /// "pending" or "unavailable" on a photo without its image; null otherwise (CHECK ChatMessage_content_check).
   photoState            String?             @db.VarChar(20)
+  /// The provider's identifier of an audio's file; set on every audio and only there (CHECK ChatMessage_content_check).
+  audioMediaId          String?
+  /// Where the audio is stored; null until it is brought, and for good when it could not be.
+  audioKey              String?
   /// The person who sent the message from the app; null when it was not sent from it.
   sentFromAppByUserId   String?
   /// Delivered by WhatsApp as history and not yet as new: stored, and never published.

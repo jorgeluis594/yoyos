@@ -1,3 +1,4 @@
+import type { FetchPhoto } from "@core/src/features/chats/application/fetch-photo";
 import { fetchProviderPhoto } from "@core/src/features/messaging-connection/application/fetch-provider-photo";
 import { openAccess } from "@core/src/features/messaging-connection/infrastructure/access-seal";
 import { messagingConnectionEnv } from "@core/src/features/messaging-connection/infrastructure/messaging-connection-env";
@@ -6,15 +7,19 @@ import { readMetaEnv } from "@core/src/features/messaging-connection/infrastruct
 import { createMetaAccessOperations } from "@core/src/features/messaging-connection/infrastructure/meta/meta-messaging-provider";
 
 // Apart from ./composition: the event handlers import this, and the whole application reaches them.
-function configuredFetchPhoto() {
+function configured(kind: "fetchPhoto" | "fetchAudio"): FetchPhoto {
   const { tokenKey } = messagingConnectionEnv;
   return fetchProviderPhoto({
-    fetchPhoto: createMetaAccessOperations(readMetaEnv(process.env)).fetchPhoto,
+    fetchMedia: createMetaAccessOperations(readMetaEnv(process.env))[kind],
     findConnectedAccess: repository.findConnectedAccess,
     openAccess: (sealed) => openAccess(sealed, tokenKey),
   });
 }
-let configured: ReturnType<typeof configuredFetchPhoto> | undefined;
 
-/** In the company's context. The provider settings are read at the first photo; ./composition already checks them at startup. */
-export const fetchPhoto: ReturnType<typeof configuredFetchPhoto> = (...args) => (configured ??= configuredFetchPhoto())(...args);
+/** In the company's context. The provider settings are read at the first file; ./composition already checks them at startup. */
+function whenUsed(kind: "fetchPhoto" | "fetchAudio"): FetchPhoto {
+  let fetchMedia: FetchPhoto | undefined;
+  return (...args) => (fetchMedia ??= configured(kind))(...args);
+}
+export const fetchPhoto = whenUsed("fetchPhoto");
+export const fetchAudio = whenUsed("fetchAudio");

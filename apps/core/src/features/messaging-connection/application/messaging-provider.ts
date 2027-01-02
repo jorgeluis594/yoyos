@@ -31,7 +31,10 @@ export type MessagingSync = Readonly<{
 
 export type MessagingMediaError = MessagingProviderError | Readonly<{ code: "PHOTO_GONE" | "IMAGE_TOO_LARGE"; message: string }>;
 
-/** Brings a photo the provider holds. It needs only the access. */
+type MediaQuery = Readonly<{ mediaId: string; accessToken: string; signal: AbortSignal }>;
+
+/** Brings a file the provider holds. It needs only the access. An audio fails with the codes of a photo. */
 export type MessagingMedia = Readonly<{
-  fetchPhoto: (query: Readonly<{ mediaId: string; accessToken: string; signal: AbortSignal }>) => Promise<Result<DownloadedImage, MessagingMediaError>>;
+  fetchPhoto: (query: MediaQuery) => Promise<Result<DownloadedImage, MessagingMediaError>>;
+  fetchAudio: (query: MediaQuery) => Promise<Result<DownloadedImage, MessagingMediaError>>;
 }>;

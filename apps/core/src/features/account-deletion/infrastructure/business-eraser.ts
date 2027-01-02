@@ -60,7 +60,8 @@ export function createBusinessEraser(connectionString: string, deps: BusinessEra
     }
   }
   const storageKeys = async (db: pg.Client, companyId: string) =>
-    (await db.query<{ storageKey: string }>(`SELECT "storageKey" FROM "Image" WHERE "companyId" = $1`, [companyId])).rows.map((row) => row.storageKey);
+    (await db.query<{ storageKey: string }>(`SELECT "storageKey" FROM "Image" WHERE "companyId" = $1
+      UNION ALL SELECT "audioKey" FROM "ChatMessage" WHERE "companyId" = $1 AND "audioKey" IS NOT NULL`, [companyId])).rows.map((row) => row.storageKey);
 
   return {
     /** What would be deleted, without deleting it. */

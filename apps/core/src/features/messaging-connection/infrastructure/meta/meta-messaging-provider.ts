@@ -7,6 +7,8 @@ import { failureOf, grantedAccessOf, invalidAnswer, isAlreadyRequested, mediaOf,
 
 const numbersPerPage = 100;
 const maxPages = 10;
+/** Twice the largest audio WhatsApp accepts (16 MB), so none it delivers is refused here. */
+const maxAudioBytes = 32 * 1024 * 1024;
 
 type ApiConfig = Pick<MetaEnv, "apiUrl" | "apiVersion" | "timeoutMs">;
 export type MetaConfig = ApiConfig & Readonly<{ appId: string; appSecret: string }>;
@@ -15,8 +17,8 @@ type Call = Readonly<{ method: "GET" | "POST"; path: string; query?: Record<stri
 
 const bearer = (accessToken: string | undefined): Record<string, string> => accessToken === undefined ? {} : { authorization: `Bearer ${accessToken}` };
 const unavailable = () => err({ code: "PROVIDER_UNAVAILABLE", message: "The provider is not available." } as const);
-const photoGone = () => err({ code: "PHOTO_GONE", message: "The provider no longer has the photo." } as const);
-const tooLarge = () => err({ code: "IMAGE_TOO_LARGE", message: "The photo is over the image limit." } as const);
+const photoGone = () => err({ code: "PHOTO_GONE", message: "The provider no longer has the file." } as const);
+const tooLarge = () => err({ code: "IMAGE_TOO_LARGE", message: "The file is over its size limit." } as const);
 
 /** One request to the Graph API. `status` is that of a refusal, or `null` when there was no answer. */
 function graphCaller(config: ApiConfig) {
@@ -109,42 +111,45 @@ export function createMetaAccessOperations(config: ApiConfig): MessagingSync & M
   /** The access goes only over `https`, or to the configured API itself. */
   const mayReceiveAccess = (url: URL) => url.protocol === "https:" || url.origin === new URL(config.apiUrl).origin;
 
-  /** The bytes, stopping as soon as they pass the image limit. */
-  async function limitedBytes(response: Response): Promise<Uint8Array | null> {
+  /** The bytes, stopping as soon as they pass the limit. */
+  async function limitedBytes(response: Response, maxBytes: number): Promise<Uint8Array | null> {
     const chunks: Uint8Array[] = [];
     let size = 0;
     for await (const chunk of response.body ?? []) {
       size += chunk.byteLength;
       // Leaving the loop cancels the download.
-      if (size > imageUploadLimits.maxBytes) return null;
+      if (size > maxBytes) return null;
       chunks.push(chunk);
     }
     return new Uint8Array(Buffer.concat(chunks));
   }
 
+  async function fetchMedia({ mediaId, accessToken, signal: limit }: Parameters<MessagingMedia["fetchPhoto"]>[0], filename: string, maxBytes: number): ReturnType<MessagingMedia["fetchPhoto"]> {
+    const found = await call({ method: "GET", path: encodeURIComponent(mediaId), accessToken, signal: limit });
+    if (!found.success) return found.error.status === 404 ? photoGone() : err(withoutStatus(found.error));
+    const media = mediaOf(found.data);
+    if (!media.success) return media;
+    const address = new URL(media.data.url);
+    if (!mayReceiveAccess(address)) return err(invalidAnswer());
+    try {
+      const response = await fetch(address, { headers: bearer(accessToken), redirect: "error", signal: limit });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return response.status === 404 ? photoGone() : err(failureOf(response.status, null));
+      }
+      const bytes = await limitedBytes(response, maxBytes);
+      return bytes === null ? tooLarge() : ok({ bytes, filename, declaredContentType: media.data.mimeType });
+    } catch {
+      return unavailable();
+    }
+  }
+
   return {
     requestContacts: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "smb_app_state_sync"),
     requestHistory: ({ externalNumberId, accessToken }) => requestSync(externalNumberId, accessToken, "history"),
-    async fetchPhoto({ mediaId, accessToken, signal }) {
-      const limit = AbortSignal.any([signal, AbortSignal.timeout(config.timeoutMs)]);
-      const found = await call({ method: "GET", path: encodeURIComponent(mediaId), accessToken, signal: limit });
-      if (!found.success) return found.error.status === 404 ? photoGone() : err(withoutStatus(found.error));
-      const media = mediaOf(found.data);
-      if (!media.success) return media;
-      const address = new URL(media.data.url);
-      if (!mayReceiveAccess(address)) return err(invalidAnswer());
-      try {
-        const response = await fetch(address, { headers: bearer(accessToken), redirect: "error", signal: limit });
-        if (!response.ok) {
-          await response.body?.cancel();
-          return response.status === 404 ? photoGone() : err(failureOf(response.status, null));
-        }
-        const bytes = await limitedBytes(response);
-        return bytes === null ? tooLarge() : ok({ bytes, filename: "photo", declaredContentType: media.data.mimeType });
-      } catch {
-        return unavailable();
-      }
-    },
+    fetchPhoto: (query) => fetchMedia({ ...query, signal: AbortSignal.any([query.signal, AbortSignal.timeout(config.timeoutMs)]) }, "photo", imageUploadLimits.maxBytes),
+    // An audio may take longer than one call to the API: only the caller's time limits it.
+    fetchAudio: (query) => fetchMedia(query, "audio", maxAudioBytes),
   };
 }
 

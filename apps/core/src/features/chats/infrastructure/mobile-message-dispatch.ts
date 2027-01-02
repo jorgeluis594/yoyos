@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { HeldMessagesDue, MessageCreated, MessagePhotoDue } from "@core/src/features/chats/application/events";
+import type { HeldMessagesDue, MessageAudioDue, MessageCreated, MessagePhotoDue } from "@core/src/features/chats/application/events";
 import type { ChatMessageId, CompanyId, RegisterMobileMessageError } from "@core/src/features/chats/domain/mobile-message";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import type { EventMetadata, EventPublisher } from "@core/src/shared/events/application/contracts";
@@ -49,6 +49,13 @@ export async function publishPhotoDue(publisher: ChatEventPublisher, payload: Me
   const result = await publisher.publish("message_photo_due", payload, { eventId: payload.messageId, occurredAt: new Date().toISOString() });
   if (!result.success) log.error({ event: "message_photo_event_dispatch_failed", companyId: payload.companyId, messageId: payload.messageId,
     errorCode: result.error.code }, "message_photo_event_dispatch_failed");
+  return result.success ? result : err(eventBusUnavailable);
+}
+
+export async function publishAudioDue(publisher: ChatEventPublisher, payload: MessageAudioDue): Promise<Result<void, RegisterMobileMessageError>> {
+  const result = await publisher.publish("message_audio_due", payload, { eventId: payload.messageId, occurredAt: new Date().toISOString() });
+  if (!result.success) log.error({ event: "message_audio_event_dispatch_failed", companyId: payload.companyId, messageId: payload.messageId,
+    errorCode: result.error.code }, "message_audio_event_dispatch_failed");
   return result.success ? result : err(eventBusUnavailable);
 }
 
