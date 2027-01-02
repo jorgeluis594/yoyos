@@ -198,15 +198,17 @@ As M6 describes them, with the same names and files.
 
 - Only `received` starts `confirmReception`, a separate stage with its own instructions and the same last messages. A result other than `received`, or a failure of that stage after its attempt, is `unsure`.
 - An invalid block is `unsure` and never fails the reading of the order. It applies also to the caption of a photo. Limit: the caption of a photo that matches no product, several products or several candidates is not read for a reception; nothing is marked and that photo already notifies the seller. Exception, in a store whose catalog cannot recognize photos yet: an unmatched photo is silent and its readable caption is read by the intent alone, and a photo of several products is neither read nor notified.
-- The block does not change what the rest of the stage answers, so «ya me llegó, y quiero una gorra» keeps its request.
+- `received` covers any way of having the package: brought, picked up, or bought at the shop, with few words or with thanks. Word that it was delivered, when the buyer has not seen it, is `unsure`.
+- Speaking of the package is not a request: a message that only does that is `no_intent`, even if its reception is `unsure`. What else it asks for keeps its reading, so «ya me llegó, y quiero una gorra» keeps its request.
+- For `confirmReception`, wanting something more is not a problem with the package. Asking to change or return it is.
 
 **Decision.** `decideReception(reading, facts)` (6) runs inside `applyInTransaction`, after the contact lock and **before** the target of the message is chosen: lock the orders that wait and the ones of the chat or the same customer delivered in the last 7 days (`CHAT_RECEPTION_RECENT_DAYS`), in order of `id`; decide; `deliverOrder`; save. After it, the target is read as today. A pickup that was open and has just been delivered is no longer open, so the gorra goes to a new order.
 
-**What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`, with `reason` one of `not_clear`, `problem`, `not_sent`, `several` or `short_stock`. The seller gets `delivery_short_stock` for the last one and `delivery_unclear` for the other four. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
+**What is recorded:** outcome `order_delivered { orderId }`, or `delivery_doubt { orderId, reason, told }`, with `reason` one of `not_clear`, `problem`, `not_sent`, `several` or `short_stock`. The seller gets `delivery_short_stock` for the last one and `delivery_unclear` for the other four. When the intent is `unsure` and the seller is told of a doubt of the delivery, the message is recorded with `no_intent` in place of `reader_doubt`, so the notice is `delivery_unclear` and not the generic one. If that doubt was already told, or the order was marked, `reader_doubt` stays: the message may hold a purchase. With automatic replies on, a message with either and nothing else to answer closes its turn without a reply.
 
 ### 5.9 Request for a factura (orders, changed)
 
-With the setting on, the intent stage also uses `invoice-request-v1`: `invoiceRequested: yes | unsure | no`. `yes`, `unsure` and an invalid block count as asked: a boleta in place of a factura cannot be undone, and a seller who gets the notice can issue it.
+With the setting on, the intent stage also uses `invoice-request-v1`: `invoiceRequested: yes | unsure | no`. Asking for a factura is not a request of the order, and does not say that the order is complete. `yes`, `unsure` and an invalid block count as asked: a boleta in place of a factura cannot be undone, and a seller who gets the notice can issue it.
 
 It writes `invoiceRequestedAt`, in the transaction of the message, in every order of the chat that is not cancelled and that is either not completed or has a document request `due` (its document is still to be issued), including the one the message creates or delivers. Without any, in the `Chat`; the order the chat creates next takes it and clears it. Nothing is notified: the notice comes when the document does not go out.
 
@@ -597,9 +599,10 @@ Wave 3   T3 setting and verdicts                │ T4 delivery from the buyer's
 Wave 4   T5 document in the order and its link  │ T6 what the chat leaves in the order
 Wave 5   T7 dispatch from the voucher           (with the founder's photos)
 Wave 6   T8 automatic send of the PDF           (after M4; may leave this pull request)
+After the paid evaluation   T9 reader fixes
 ```
 
-9 tasks, at most 2 at once. Estimated lines, with tests: T0 700, T1 1,500, T2 1,100, T3 800, T4 1,500, T5 1,300, T6 900, T7 1,300 (some 400 more if it builds the photo reading), T8 900. They are estimates, not measurements. If T1 or T4 grows well past its number, its implementer says so before going on.
+10 tasks, at most 2 at once. Estimated lines, with tests: T0 700, T1 1,500, T2 1,100, T3 800, T4 1,500, T5 1,300, T6 900, T7 1,300 (some 400 more if it builds the photo reading), T8 900, T9 150. They are estimates, not measurements. If T1 or T4 grows well past its number, its implementer says so before going on.
 
 Not fewer:
 
@@ -776,6 +779,21 @@ Heavy commands run with `flock /tmp/yoyos-heavy.lock`. Every task has its string
 **Depends on:** T5; **M4 in `main`**. If it is not there when the rest ends, T8 leaves this pull request and becomes its own.
 
 **Implementation notes:** the minute job looks for due sends, so `SaleDocumentShare.sendDueAt` needs two partial indexes where the send is due and not settled, the pair of `OrderDocumentRequest`: `(companyId, sendDueAt)` for one company and `(sendDueAt, companyId)` for the list of companies. Publish at most 50 per company in each run, oldest first.
+
+### T9. Reader fixes after the evaluation
+
+**Scope:** what the first paid evaluation of receptions and facturas showed (5.8, 5.9). No record marked an order wrongly; the failures were doubts nobody was told, clear receptions missed, and generic notices.
+**Out of scope:** the reading of products; new outcomes, notices or versions. The two blocks and `confirmReception` are edited in place, because they never reached `main`.
+**What changes:**
+- Instructions of `reception-v1`, `confirmReception` and `invoice-request-v1`, with general rules and no sentence of a case.
+- `applyChatMessage`: one notice for one doubt (5.8).
+- Cases: a reception with a purchase expects the new order and its notice, as `message-to-order.md` says of a closed order; a message that asks for nothing accepts `not_sales` besides `no_intent`, as both are silent.
+**Acceptance criteria:**
+1. Product criteria of the reception: in doubt nothing is marked and the seller is told.
+2. A message that may hold a purchase is never silenced by a doubt of the delivery already told.
+3. The evaluation, with the founder's yes, still marks no order wrongly.
+**Tests:** `a message nobody can tell is told as a doubt of the delivery, and as any other doubt once that was told or the order is delivered`; the reception with a purchase; the model text of `confirmReception`; no instruction repeats a case.
+**Depends on:** T4, T6.
 
 ### Final verification
 
