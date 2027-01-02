@@ -106,7 +106,7 @@ test("a text and a photo received through Meta build one order without a seller"
     const buyer = "PE.13491208655302741918";
     const now = Math.floor(Date.now() / 1000);
     const from = { from: "51988111222", from_user_id: buyer };
-    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: accountId, time: now, changes: [{ field: "messages", value: {
+    const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: accountId, changes: [{ field: "messages", value: {
       messaging_product: "whatsapp", metadata: { display_phone_number: phone, phone_number_id: numberId },
       contacts: [{ user_id: buyer, wa_id: "51988111222", profile: { name: "Carla" } }],
       messages: [{ ...from, id: "wamid.text", timestamp: String(now), type: "text", text: { body: "quiero el polo básico negro en M" } },
