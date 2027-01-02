@@ -13,6 +13,13 @@ import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/doma
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { testBranchId } from "@core/tests/support/test-branch";
 
+// The steps of the chat have their own tests against the database; here only the instant they lock matters.
+const saleInstant = vi.hoisted(() => new Date("2026-10-06T15:00:00Z"));
+vi.mock("@core/src/features/orders/application/chat-sale", () => ({
+  startChatSale: async () => ({ success: true, data: { kind: "started", locked: { now: saleInstant }, chat: {} } }),
+  finishChatSale: async () => ({ success: true, data: { pendingsResolved: 0, attached: false, openForMessages: false } }),
+}));
+
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const context = { companyId: id(1) as CompanyId, userId: "seller" as UserId };
 const input: CreateCompleteOrderInput = { place: { kind: "main" }, pricing: "automatic_discounts", id: id(2) as OrderId, 
@@ -219,5 +226,20 @@ test("a sale delivered or shipped on saving is created without its day and a pen
     const f = fixture();
     await createCompleteOrder({ ...input, ...flags, scheduledDispatchDate } as unknown as CreateCompleteOrderInput, context, f.deps);
     expect(f.create.mock.calls[0][0].scheduledDispatchDate).toBe(expected);
+  }
+});
+
+test("a sale of a chat hands one instant to its creation, payments, shipment and delivery; the others hand none", async () => {
+  const home = { method: "home", rateId: id(9), recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { districtCode: "150122", address: "Street", instructions: null } };
+  for (const chat of [{ chatId: id(71), seenOrderNumber: null }, undefined]) {
+    for (const flags of [{ deliverImmediately: true }, { shipImmediately: true, delivery: { delivery: home, expectedPrice: { amount: 3, currency: "PEN" } } }]) {
+      const f = fixture();
+      const ship = vi.fn(async () => ok(f.order));
+      const create = vi.fn(async () => ok(f.order));
+      const saved = await createCompleteOrder({ ...input, ...flags, payments: [payment], ...chat ? { chat } : {} } as unknown as CreateCompleteOrderInput, context, { ...f.deps, create, ship, ...chat ? { chatSale: {} as CreateCompleteOrderDependencies["chatSale"] } : {} });
+      expect(saved).toMatchObject({ success: true });
+      const dates = [create, f.registerPayment, flags.deliverImmediately ? f.deliver : ship].map((step) => (step.mock.calls[0] as unknown[] | undefined)?.[2]);
+      expect(dates).toEqual(chat ? [saleInstant, saleInstant, saleInstant] : [undefined, undefined, undefined]);
+    }
   }
 });

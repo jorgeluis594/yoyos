@@ -3424,19 +3424,25 @@ test("a sale saved from a chat writes no kind of choice the earlier version cann
   } finally { await f.cleanup(); }
 });
 
-test.each([{ closing: "confirmation_or_payment" as const, joins: false }, { closing: "dispatch" as const, joins: true }])(
-  "a pending outside a paid sale keeps waiting without an order unless the business closes with $closing and it joins: $joins", async ({ closing, joins }) => {
+test.each([{ closing: "confirmation_or_payment" as const, delivered: false, joins: false }, { closing: "dispatch" as const, delivered: false, joins: true },
+  { closing: "dispatch" as const, delivered: true, joins: false }])(
+  "a pending outside a paid sale keeps waiting without an order unless the business closes with $closing, the sale is delivered: $delivered, and it joins: $joins", async ({ closing, delivered, joins }) => {
     const f = await fixture();
     try {
       const catalog = await seedCatalog(f);
       const jacket = await inTenant(f, () => seedProduct({ name: "Casaca", variants: ["M", "L"].map((Talla) => ({ attributes: { Talla }, salePrice: 60 })) }));
       await inTenant(f, () => prisma.company.update({ where: { id: f.companyId }, data: { orderClosing: closing } }));
+      // Delivering takes the sold polo out of the store.
+      await inTenant(f, () => prisma.warehouseStock.updateMany({ where: { variantId: variantOf(catalog.polo, "M", "Negro") }, data: { quantity: 1 } }));
       await showProduct(f, catalog.polo.productId);
       await showProduct(f, jacket.productId);
       expect(await pendingCount(f)).toBe(2);
       const before = (await storedPendings(f))!.pendings as { lastChangedAt: string; order: unknown }[];
-      const saved = await saveSale(f, [variantOf(catalog.polo, "M", "Negro")], paid(40));
+      const saved = await saveSale(f, [variantOf(catalog.polo, "M", "Negro")], { ...paid(40), deliverImmediately: delivered });
       expect(saved.chat).toMatchObject({ pendingsResolved: 1, openForMessages: joins });
+      const [sold] = await chatOrders(f);
+      // A delivery of the sale happens at its instant, so the order was never open for the pending left out.
+      expect(sold!.deliveredAt?.getTime()).toBe(delivered ? sold!.createdAt.getTime() : undefined);
       expect((await storedPendings(f))!.pendings).toEqual([before[1]]);
       await say(f, "casaca M", completeFirst({ Talla: "M" }));
       expect((await chatOrders(f)).map((order) => order.items.length)).toEqual(joins ? [2] : [1, 1]);

@@ -494,8 +494,9 @@ function forFulfillment<A extends unknown[], T>(operation: FulfillmentOperation,
 }
 
 // Shipping and delivering deduct pending stock, so each deduction logs under the operation that asked for it, like set_order_delivery does.
-const fulfillmentDependenciesFor = (operation: FulfillmentOperation): FulfillOrderDependencies => ({ transaction: fulfillmentTransaction, findOrderForUpdate,
-  saveFulfillment, settleUnreviewedChanges, clock: () => new Date(),
+// `at` is the instant of a sale of a chat that ships or delivers as it is saved.
+const fulfillmentDependenciesFor = (operation: FulfillmentOperation, at?: Date): FulfillOrderDependencies => ({ transaction: fulfillmentTransaction, findOrderForUpdate,
+  saveFulfillment, settleUnreviewedChanges, clock: () => at ?? new Date(),
   findOrderWarehouse, lockVariantStock: forFulfillment(operation, lockVariantStock, "lock_stock"), deductStockBulk: forFulfillment(operation, deductStockBulk, "deduct_stock"),
   saveStockDeduction: (id, companyId, at, warehouseId) => saveStockDeduction(id, companyId, at, warehouseId, operation) });
 
@@ -622,8 +623,8 @@ export async function createConfiguredOrder(input: CreateCompleteOrderInput, con
     recordPayment: async (payment, access, at) => logExceededBalance(await recordPayment(payment, access, {
       findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock: () => at ?? new Date() }),
       "create_order", payment, access),
-    ship: orders.ship,
-    deliver: orders.deliver,
+    ship: (id, access, at) => registerShipment(id, access, fulfillmentDependenciesFor("ship_order", at)),
+    deliver: (id, access, at) => registerDelivery(id, access, fulfillmentDependenciesFor("deliver_order", at)),
   });
   if (!result.success && result.error.code === "PAYMENT_METHOD_NOT_FOUND" && "paymentMethodId" in result.error) {
     const missing = result.error.paymentMethodId;

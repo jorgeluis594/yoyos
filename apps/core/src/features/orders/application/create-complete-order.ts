@@ -44,8 +44,8 @@ export type CreateCompleteOrderDependencies = Readonly<{
   /** Discounts capability: read once, only for a sale with a delivery. */
   activeFreeDeliveries: () => Promise<Result<readonly FreeDeliveryTerms[], ActiveDiscountsError>>;
   recordPayment: (input: RecordPaymentInput, context: OrderAccess, at?: Date) => Promise<Result<RegisterPaymentOutput, RegisterPaymentError>>;
-  ship: (id: CreateOrderInput["id"], context: OrderAccess) => Promise<Result<OrderAggregate, FulfillOrderError>>;
-  deliver: (id: CreateOrderInput["id"], context: OrderAccess) => Promise<Result<OrderAggregate, FulfillOrderError>>;
+  ship: (id: CreateOrderInput["id"], context: OrderAccess, at?: Date) => Promise<Result<OrderAggregate, FulfillOrderError>>;
+  deliver: (id: CreateOrderInput["id"], context: OrderAccess, at?: Date) => Promise<Result<OrderAggregate, FulfillOrderError>>;
   /** What a sale of a chat needs; the other sales have none. */
   chatSale?: ChatSaleDependencies;
 }>;
@@ -134,9 +134,9 @@ async function writeSale(input: CreateCompleteOrderInput, context: OrderAccess, 
     lastOutcome = paid.data.outcome ?? lastOutcome;
   }
   // Shipping and delivering deduct the stock by themselves; a short outcome of the payment listener is refused here with its own error.
-  if (input.shipImmediately) return map(await deps.ship(input.id, context), (order) => ({ order, stockDue: null }));
+  if (input.shipImmediately) return map(await deps.ship(input.id, context, ...instant), (order) => ({ order, stockDue: null }));
   if (!input.deliverImmediately) return ok(current);
   const refusal = current.order.stockDeducted ? null : stockRefusalOf(lastOutcome);
   if (refusal) return err(refusal);
-  return map(await deps.deliver(input.id, context), (order) => ({ order, stockDue: null }));
+  return map(await deps.deliver(input.id, context, ...instant), (order) => ({ order, stockDue: null }));
 }
