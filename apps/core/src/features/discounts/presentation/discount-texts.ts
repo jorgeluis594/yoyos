@@ -55,6 +55,7 @@ export const discountTextsEs = {
     hint: "Déjalo vacío para que los vendedores no puedan dar descuentos.", cancel: "Cancelar", close: "Cerrar",
     save: "Guardar", saving: "Guardando…", invalid: "Escribe un porcentaje entero de 1 a 100.", loadError: "No se pudo cargar el máximo.",
     changed: "El máximo cambió mientras lo editabas.",
+    reloadError: "No se pudo recargar el máximo. Revisa tu conexión e inténtalo de nuevo.",
   },
   summary: {
     title: "Resumen", minimum: "Compras desde {{amount}}", from: "Desde el {{start}}, sin fecha de fin", day: "Solo el {{day}}", range: "Del {{start}} al {{end}}",
@@ -144,6 +145,7 @@ export const discountTextsPt: typeof discountTextsEs = {
     hint: "Deixe vazio para que os vendedores não possam dar descontos.", cancel: "Cancelar", close: "Fechar",
     save: "Salvar", saving: "Salvando…", invalid: "Escreva uma porcentagem inteira de 1 a 100.", loadError: "Não foi possível carregar o máximo.",
     changed: "O máximo mudou enquanto você o editava.",
+    reloadError: "Não foi possível recarregar o máximo. Verifique sua conexão e tente novamente.",
   },
   summary: {
     title: "Resumo", minimum: "Compras a partir de {{amount}}", from: "Desde {{start}}, sem data de término", day: "Só em {{day}}", range: "De {{start}} a {{end}}",

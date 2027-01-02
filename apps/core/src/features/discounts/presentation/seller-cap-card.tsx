@@ -54,7 +54,7 @@ export function SellerCapCard() {
   </>;
 }
 
-type Problem = "invalid" | "notSaved" | "changed";
+type Problem = "invalid" | "notSaved" | "changed" | "reloadFailed";
 
 /** What a refused save says: nothing was stored. */
 function problemOf(error: unknown): Problem {
@@ -114,12 +114,15 @@ function CapDialog({ cap, onClose, onSaved, onVerified }: Readonly<{
       setVersion(current.version);
       setProblem(null);
     } catch {
-      setProblem("notSaved");
+      setProblem("reloadFailed");
     }
     setReloading(false);
   }
 
-  const message = problem === null ? null : problem === "invalid" ? t("discounts.cap.invalid") : problem === "changed" ? t("discounts.cap.changed") : t("discounts.notSaved");
+  // Still behind what core has: only a reload brings the current version.
+  const stale = problem === "changed" || problem === "reloadFailed";
+  const message = problem === null ? null : problem === "invalid" ? t("discounts.cap.invalid") : problem === "changed" ? t("discounts.cap.changed")
+    : problem === "reloadFailed" ? t("discounts.cap.reloadError") : t("discounts.notSaved");
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent closeLabel={t("discounts.cap.close")} aria-describedby={undefined}>
@@ -128,13 +131,13 @@ function CapDialog({ cap, onClose, onSaved, onVerified }: Readonly<{
         <Field data-invalid={Boolean(message)}>
           <FieldLabel htmlFor="seller-cap">{t("discounts.cap.label")}</FieldLabel>
           <Input id="seller-cap" inputMode="numeric" autoComplete="off" value={text} disabled={busy}
-            onChange={(event) => { setText(event.target.value); if (problem !== "changed") setProblem(null); }}
+            onChange={(event) => { setText(event.target.value); if (!stale) setProblem(null); }}
             aria-invalid={problem === "invalid" || undefined} aria-describedby="seller-cap-hint" />
           <FieldDescription id="seller-cap-hint">{t("discounts.cap.hint")}</FieldDescription>
           {message && <FieldError>{message}</FieldError>}
         </Field>
         {verifying && <p role="status" className="text-sm text-muted-foreground">{t("discounts.verifying")}</p>}
-        {problem === "changed" && <Button type="button" variant="outline" className="min-h-touch self-start" disabled={reloading} onClick={() => void reload()}>{t("discounts.reload")}</Button>}
+        {stale && <Button type="button" variant="outline" className="min-h-touch self-start" disabled={reloading} onClick={() => void reload()}>{t("discounts.reload")}</Button>}
         <DialogFooter>
           <Button type="button" variant="outline" className="min-h-touch" disabled={busy} onClick={onClose}>{t("discounts.cap.cancel")}</Button>
           <Button type="submit" className="min-h-touch" disabled={busy || reloading}>{busy ? t("discounts.cap.saving") : t("discounts.cap.save")}</Button>

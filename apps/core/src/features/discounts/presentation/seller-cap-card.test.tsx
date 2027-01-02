@@ -99,6 +99,16 @@ test("a cap changed by someone else asks to reload and takes the current one", a
   expect(sent.at(-1)).toEqual({ percent: 30, version: 2 });
 });
 
+test("a failed reload says so and keeps the button to try again", async () => {
+  await mount({ get: [cap(10, 1), refused("SERVICE_UNAVAILABLE", 503), cap(30, 2)], put: [refused("DISCOUNT_CHANGED", 409)] });
+  await save("20");
+  await click("Recargar");
+  expect(dialog()!.textContent).toContain("No se pudo recargar el máximo.");
+  expect(input().value).toBe("20");
+  await click("Recargar");
+  expect(input().value).toBe("30");
+});
+
 test("a lost answer is verified and the card shows what core has, without a success toast", async () => {
   vi.useFakeTimers();
   try {
