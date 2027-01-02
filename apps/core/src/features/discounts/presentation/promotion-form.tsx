@@ -4,17 +4,18 @@ import type { DiscountState } from "@shared/discounts";
 import type { Currency } from "@shared/money";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
-import { Card, CardContent } from "@core/app/components/ui/card";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@core/app/components/ui/field";
+import { FieldError, FieldGroup, FieldLegend, FieldSet } from "@core/app/components/ui/field";
 import { ReducedPrice } from "@core/app/components/ui/reduced-price";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@core/app/components/ui/toggle-group";
 import type { PricedProduct } from "@core/src/features/products/domain/priced-product";
 import { discountLimits, type DiscountField } from "@core/src/features/discounts/domain/discount";
 import { checkAmountBelowPrices, type StoredPromotion } from "@core/src/features/discounts/domain/promotion";
 import type { PromotionBody } from "@core/src/features/discounts/presentation/discount-actions";
 import { formatAmount } from "@core/src/features/discounts/presentation/discount-format";
 import { productPrices, promotionBody, promotionIssues, promotionValue, unreachedMark, verifyPromotion, type PromotionDraft } from "@core/src/features/discounts/presentation/discount-model";
-import { DiscardDialog, FormActions, FormHeader, SaveFailure, TextField } from "@core/src/features/discounts/presentation/form-parts";
+import { DiscardDialog, FormActions, FormCard, FormHeader, FormLayout, SaveFailure, TextField } from "@core/src/features/discounts/presentation/form-parts";
+import { promotionSummary } from "@core/src/features/discounts/presentation/discount-summary";
+import { DiscountSummaryCard } from "@core/src/features/discounts/presentation/discount-summary-card";
 import { ProductPickerDialog } from "@core/src/features/discounts/presentation/product-picker-dialog";
 import { useSaveDiscount } from "@core/src/features/discounts/presentation/use-save-discount";
 
@@ -22,16 +23,23 @@ export type PromotionFormData = Readonly<{
   /** Null for a new promotion. */
   promotion: StoredPromotion | null;
   state: DiscountState | null;
+  /** The discount a new one starts from; `products` are then its products. */
+  copyOf: StoredPromotion | null;
   products: readonly PricedProduct[];
   newId: string; today: string; currency: Currency; listPath: string; formPath: string;
 }>;
 
-const initialDraft = ({ promotion, products, today }: PromotionFormData): PromotionDraft => promotion ? {
-  name: promotion.name, kind: promotion.value.kind,
-  value: String(promotion.value.kind === "percent" ? promotion.value.percent : promotion.value.amount.amount),
-  products, missingIds: promotion.productIds.filter((id) => !products.some((product) => product.id === id)),
-  startsOn: promotion.startsOn, endsOn: promotion.endsOn,
-} : { name: "", kind: "percent", value: "", products: [], missingIds: [], startsOn: today, endsOn: "" };
+/** A copy keeps everything but the dates: it starts today, and its end is chosen again. */
+export function initialDraft({ promotion, copyOf, products, today }: PromotionFormData): PromotionDraft {
+  const source = promotion ?? copyOf;
+  if (!source) return { name: "", kind: "percent", value: "", products: [], missingIds: [], startsOn: today, endsOn: "" };
+  return {
+    name: source.name, kind: source.value.kind,
+    value: String(source.value.kind === "percent" ? source.value.percent : source.value.amount.amount),
+    products, missingIds: source.productIds.filter((id) => !products.some((product) => product.id === id)),
+    startsOn: copyOf ? today : source.startsOn, endsOn: copyOf ? "" : source.endsOn,
+  };
+}
 
 export function PromotionForm({ data }: Readonly<{ data: PromotionFormData }>) {
   const { t, i18n } = useTranslation();
@@ -100,41 +108,42 @@ export function PromotionForm({ data }: Readonly<{ data: PromotionFormData }>) {
     </li>;
   };
 
-  const kinds = (["percent", "amount"] as const).map((kind) => ({ value: kind, label: t(`discounts.form.${kind}`) }));
   return <form noValidate onSubmit={submit} className="flex flex-col gap-6">
-    <FormHeader title={promotion ? t("discounts.form.editPromotion") : t("discounts.form.newPromotion")} listPath={data.listPath} />
+    <FormHeader title={promotion ? t("discounts.form.editPromotion") : t("discounts.form.newPromotion")} />
     {data.state === "active" && <p className="text-sm text-muted-foreground">{t("discounts.form.activePromotionNote")}</p>}
-    <fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-6">
-      <Card><CardContent className="p-4"><FieldGroup>
-        <TextField id="discount-name" label={t("discounts.form.name")} hint={t("discounts.form.nameHint")} maxLength={discountLimits.name}
-          value={draft.name} onChange={(name) => edit({ name })} error={errors.name} />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor="discount-kind">{t("discounts.form.reduction")}</FieldLabel>
-            <Select items={kinds} value={draft.kind} disabled={readOnly} onValueChange={(kind) => { if (kind) edit({ kind: kind as PromotionDraft["kind"] }); }}>
-              <SelectTrigger id="discount-kind"><SelectValue /></SelectTrigger>
-              <SelectContent>{kinds.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
-            </Select>
-          </Field>
-          <TextField id="discount-value" inputMode="decimal" label={draft.kind === "percent" ? t("discounts.form.percentLabel") : t("discounts.form.amountLabel", { currency })}
-            value={draft.value} onChange={(next) => edit({ value: next })} error={errors.value} />
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <TextField id="discount-starts" type="date" label={t("discounts.form.startsOn")} value={draft.startsOn} onChange={(startsOn) => edit({ startsOn })} error={errors.startsOn} />
-          <TextField id="discount-ends" type="date" label={t("discounts.form.endsOn")} min={draft.startsOn || undefined} value={draft.endsOn} onChange={(endsOn) => edit({ endsOn })} error={errors.endsOn} />
-        </div>
-      </FieldGroup></CardContent></Card>
-      <Card><CardContent className="flex flex-col gap-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t("discounts.form.products")}</h2>
-          {!readOnly && <Button type="button" variant="outline" onClick={() => setPicking(true)}>{t("discounts.form.chooseProducts")}</Button>}
-        </div>
-        {errors.products && <FieldError>{errors.products}</FieldError>}
-        {chosen > 0 && <ul className="divide-y">{draft.products.map((product) => row(product.id, product))}{draft.missingIds.map((id) => row(id, null))}</ul>}
-      </CardContent></Card>
-    </fieldset>
-    <SaveFailure failure={failure} createdPath={saving.createdPath} verifying={saving.verifying} fieldShown={fieldShown} />
-    <FormActions listPath={data.listPath} readOnly={readOnly} busy={saving.busy} submit={promotion ? t("discounts.form.save") : t("discounts.form.createPromotion")} />
+    <FormLayout
+      cards={<fieldset disabled={readOnly} className="flex min-w-0 flex-col gap-6">
+        <FormCard title={t("discounts.form.reduction")}><FieldGroup>
+          <TextField id="discount-name" label={t("discounts.form.name")} hint={t("discounts.form.nameHint")} maxLength={discountLimits.name}
+            value={draft.name} onChange={(name) => edit({ name })} error={errors.name} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FieldSet>
+              <FieldLegend variant="label">{t("discounts.form.reductionKind")}</FieldLegend>
+              <ToggleGroup type="single" variant="outline" spacing={0} value={draft.kind} disabled={readOnly} aria-label={t("discounts.form.reductionKind")}
+                onValueChange={(kind) => { if (kind) edit({ kind: kind as PromotionDraft["kind"] }); }}>
+                {(["percent", "amount"] as const).map((kind) => <ToggleGroupItem key={kind} value={kind} className="min-h-touch md:min-h-control">{t(`discounts.form.${kind}`)}</ToggleGroupItem>)}
+              </ToggleGroup>
+            </FieldSet>
+            <TextField id="discount-value" inputMode="decimal" label={draft.kind === "percent" ? t("discounts.form.percentLabel") : t("discounts.form.amountLabel", { currency })}
+              value={draft.value} onChange={(next) => edit({ value: next })} error={errors.value} />
+          </div>
+        </FieldGroup></FormCard>
+        <FormCard title={t("discounts.form.products")} action={!readOnly && <Button type="button" variant="outline" onClick={() => setPicking(true)}>{t("discounts.form.chooseProducts")}</Button>}>
+          {errors.products && <FieldError>{errors.products}</FieldError>}
+          {chosen > 0 && <ul className="divide-y">{draft.products.map((product) => row(product.id, product))}{draft.missingIds.map((id) => row(id, null))}</ul>}
+        </FormCard>
+        <FormCard title={t("discounts.form.dates")}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField id="discount-starts" type="date" label={t("discounts.form.startsOn")} hint={t("discounts.form.datesHint")} value={draft.startsOn} onChange={(startsOn) => edit({ startsOn })} error={errors.startsOn} />
+            <TextField id="discount-ends" type="date" label={t("discounts.form.endsOn")} min={draft.startsOn || undefined} value={draft.endsOn} onChange={(endsOn) => edit({ endsOn })} error={errors.endsOn} />
+          </div>
+        </FormCard>
+      </fieldset>}
+      summary={(className) => <DiscountSummaryCard className={className} summary={promotionSummary(draft, currency)} note={t("discounts.summary.promotionNote")} />}
+      end={<>
+        <SaveFailure failure={failure} createdPath={saving.createdPath} verifying={saving.verifying} fieldShown={fieldShown} />
+        <FormActions listPath={saving.returnPath} readOnly={readOnly} busy={saving.busy} submit={promotion ? t("discounts.form.save") : t("discounts.form.createPromotion")} />
+      </>} />
     {picking && <ProductPickerDialog formPath={data.formPath} chosen={draft.products} onChange={(products) => edit({ products })} onClose={() => setPicking(false)} />}
     <DiscardDialog guard={saving.guard} />
   </form>;
