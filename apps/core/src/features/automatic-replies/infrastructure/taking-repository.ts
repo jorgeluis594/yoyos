@@ -120,7 +120,6 @@ export const cancelUnstartedMessages = (chatId: ChatId, at: Date): Promise<Resul
   return ok(null);
 });
 
-/** Marks when the taking first sent, or may have sent, something to its buyer. */
 /**
  * For a mark that another write of the same row follows in its transaction: PostgreSQL checks the keys of a row written twice, which locks the order,
  * and the order is locked before the taking.
@@ -129,6 +128,7 @@ const lockOrderOf = (id: OrderTakingId) => prisma.$queryRaw(Prisma.sql`SELECT o.
   JOIN "OrderTaking" t ON t."companyId" = o."companyId" AND t."orderId" = o."id"
   WHERE t."companyId" = ${getCompanyId()}::uuid AND t."id" = ${id}::uuid FOR KEY SHARE OF o`);
 
+/** Marks when the taking first sent, or may have sent, something to its buyer. */
 export const markFirstSent = (id: OrderTakingId, at: Date): Promise<Result<null, Failure>> => guarded("unable_to_mark_taking_first_sent", async () => {
   await lockOrderOf(id);
   await prisma.orderTaking.updateMany({ where: { companyId: getCompanyId(), id, firstSentAt: null }, data: { firstSentAt: at } });

@@ -116,8 +116,11 @@ test("an administrator keeps «Atiende solo» without a connected number, saves 
     await keyword.fill("bot");
     await page.getByRole("button", { name: "Guardar" }).click();
     await browserExpect(page.getByText("Cambios guardados.").first()).toBeVisible();
+    // The count of this load is waited for, or it could use up the one-time failure below.
+    const counted = page.waitForResponse("**/api/automatic-replies/message-count");
     await page.reload();
     await browserExpect(keyword).toHaveValue("bot");
+    await counted;
 
     // A count that cannot be read offers to try again and leaves the setting usable.
     await page.route("**/api/automatic-replies/message-count", (route) => route.fulfill({ status: 503, body: "{}" }), { times: 1 });

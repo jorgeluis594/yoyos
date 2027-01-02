@@ -937,3 +937,30 @@ test.each([
   expect(await f.notices("closing_not_sent")).toHaveLength(told);
   expect(await f.takings()).toMatchObject([{ dueAt: null }]);
 });
+
+test("giving up on a stopped taking whose closing was left saved tells it once", async () => {
+  const { f, orderId } = await totalled();
+  await f.pay(orderId, 43);
+  await f.advance();
+  expect(f.sent).toHaveLength(2);
+  await f.run(() => prisma.buyerReply.updateMany({ where: { purpose: "closing" },
+    data: { state: "saved", sentAt: null, settledAt: null, externalMessageId: null, sendStartedAt: f.clock() } }));
+  await f.stop();
+  await f.run(() => prisma.orderTaking.updateMany({ data: { finishedAt: null, dueAt: f.clock() } }));
+  await f.giveUp();
+
+  expect(await f.notices("message_not_sent")).toHaveLength(1);
+  expect(await f.notices("closing_not_sent")).toEqual([]);
+});
+
+test("giving up on a cancelled paid order owes no closing", async () => {
+  const { f, orderId } = await totalled();
+  f.after(minute);
+  await f.stop();
+  await f.pay(orderId, 43);
+  await f.run(async () => expect(await orders.cancel(orderId as OrderId, f.seller)).toMatchObject({ success: true }));
+  await f.run(() => prisma.orderTaking.updateMany({ data: { dueAt: f.clock() } }));
+  await f.giveUp();
+
+  expect(await f.notices("closing_not_sent")).toEqual([]);
+});

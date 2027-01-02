@@ -535,7 +535,7 @@ async function tellClosingOwed(companyId: CompanyId, taking: OrderTaking, deps: 
   if (!taking.orderId) return ok(null);
   const read = await deps.capabilities.readTakenOrder(taking.orderId, { companyId });
   if (!read.success) return read;
-  if (read.data?.payment.status !== "paid" || (taking.returnedAt !== null && wasConfirmedByHand(read.data.order))) return ok(null);
+  if (read.data?.payment.status !== "paid" || read.data.order.cancelled || (taking.returnedAt !== null && wasConfirmedByHand(read.data.order))) return ok(null);
   const messageId = await noticeMessageOf(taking, null, deps);
   if (!messageId.success) return messageId;
   return deps.recordTeamNotice({ kind: "closing_not_sent", data: {}, dedupeKey: `closing_not_sent:${taking.id}`, orderId: taking.orderId, messageId: messageId.data });
@@ -571,7 +571,7 @@ export async function giveUpOnTaking(input: AdvanceChat, deps: AdvanceOrderTakin
       const told = await tellNotSent(taking, saved.data.id as BuyerReplyId, deps);
       if (!told.success) return told;
     }
-    for (const owed of found.data.filter((other) => !isInProgress(other, settings.data) && other.dueAt !== null && other.dueAt.getTime() <= dueBy)) {
+    for (const owed of found.data.filter((other) => other !== taking && !isInProgress(other, settings.data) && other.dueAt !== null && other.dueAt.getTime() <= dueBy)) {
       const told = await tellClosingOwed(input.companyId, owed, deps);
       if (!told.success) return told;
     }
