@@ -493,6 +493,8 @@ Three tasks, and why not fewer: T3 is another area (orders, buyer quotation, che
 
 **Tests:** the list, menu, empty state, address and cap titles of section 14, the count and cap integration titles, and the cap E2E.
 
+**Implementation notes:** start the two counts of section 7 together with the page's details and unreached products, and not one after another: none needs another's result. If the final measurement passes 500 ms, read the plan before adding the partial index of section 15: with 40 % of the lines in promotion it hardly helps the large business, where the time goes to looking up the order of each line and to the sort of `count(DISTINCT)`.
+
 **Review:** own — company isolation of the count and a new route with a permission.
 
 **Depends on:** nothing.
