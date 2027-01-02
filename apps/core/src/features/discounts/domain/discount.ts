@@ -9,7 +9,7 @@ export type DiscountField = "name" | "value" | "products" | "minimum" | "zones" 
 export type DiscountError =
   | Readonly<{ code: "INVALID_DISCOUNT"; field: DiscountField; message: string }>
   | Readonly<{ code: "PRODUCTS_UNAVAILABLE"; productIds: readonly string[]; message: string }>
-  | Readonly<{ code: "ZONES_UNAVAILABLE"; zoneIds: readonly string[]; message: string }>
+  | Readonly<{ code: "ZONES_UNAVAILABLE" | "ZONES_SWITCHED_OFF"; zoneIds: readonly string[]; message: string }>
   | Readonly<{ code: "AMOUNT_REACHES_PRICE"; productName: string; price: Money; message: string }>
   | Readonly<{ code: "DISCOUNT_CHANGED" | "DISCOUNT_ENDED" | "DISCOUNT_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 

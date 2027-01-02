@@ -129,8 +129,10 @@ Menu entry after «Ventas» for whoever has `discounts.manage`; managed on the w
 | «Terminado» | Last day passed | View only; nothing leaves this state |
 
 - Nothing is deleted. Switching off always asks and says what happens to existing orders; switching on asks nothing.
+- **Forms:** cards beside a «Resumen» that follows what is typed and shows a line only when its data is complete and valid; on a narrow screen it goes between the last card and the buttons. The breadcrumb's «Descuentos», **Cancelar** and **Guardar cambios** return to the list address the person came from; creating returns to the whole list, so a filter never hides the new discount.
+- **Duplicate:** `new?from=<id>` opens the form with everything but the dates (first day today, no last day). It is a creation like any other, starts switched on and never changes the original. A product no longer available, or a zone switched off since, must be removed before creating; core refuses a switched-off zone on every creation, while editing keeps the ones it had.
 - **Promotion form:** name (up to 60 characters, only the team sees it), percentage or amount per unit, products (dialog with search by name, hidden ones included and marked, since the seller sells them), dates. A chosen product the amount reaches later is marked with the price, variant or quantity affected.
-- **Free delivery form:** name, minimum, all or some zones, dates with an optional end. It says «No aplica a envíos que se pagan en destino. El cargo adicional se sigue cobrando.».
+- **Free delivery form:** name, minimum, all or some zones, dates with an optional end. Its summary says «No cubre los envíos que se pagan en destino. El cargo adicional se sigue cobrando.».
 - **Failures:** a second administrator's save is refused with «Este descuento cambió mientras lo editabas.» and **Recargar**; a lost answer is verified against core, and repeating a creation never makes two; a chosen product or zone that no longer exists is named.
 
 ### Orders that used it

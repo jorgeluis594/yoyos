@@ -1,4 +1,3 @@
-import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { salesCalendarDay } from "@shared/orders-date";
 import type { Currency } from "@shared/money";
@@ -58,10 +57,7 @@ export const discounts = {
   async saveFreeDelivery(input: SaveFreeDeliveryInput, access: DiscountAccess) {
     const result = await saveFreeDelivery(input, {
       transaction: (work) => discountTransaction("save_free_delivery", work), lockFreeDelivery,
-      readZoneIds: async () => {
-        const zones = await readZones(access);
-        return zones.success ? ok(zones.data.map((zone) => zone.id)) : zones;
-      },
+      readZones: () => readZones(access),
       writeFreeDelivery, currency: access.currency, today, now,
     });
     if (result.success) {

@@ -10,7 +10,7 @@ import { ok, err } from "@shared/functional";
 import { customerDetailLoaderSchema } from "@shared/contracts/customer-detail";
 import { handle, loader } from "@core/app/routes/customer-detail";
 import { CustomerDetail } from "@core/src/features/customers/presentation/customer-detail";
-import { customerListReturnPath } from "@core/src/features/customers/presentation/customer-breadcrumb";
+import { listReturnPath } from "@core/src/shared/presentation/list-return";
 import { orders } from "@core/src/features/orders/composition";
 import * as customersComposition from "@core/src/features/customers/composition";
 import type { Customer, CustomerId, CustomerName, DocumentNumber, PhoneNumber } from "@core/src/features/customers/domain/customer";
@@ -45,17 +45,17 @@ function html(i18n: Awaited<ReturnType<typeof i18nFor>>, customer: object, order
 const text = (markup: string) => markup.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 
 test("breadcrumb returns to the list address it came from in this tab", () => {
-  expect(customerListReturnPath({ from: "/es-PE/customers?search=4567&page=3" }, `/es-PE/customers/${id}`)).toBe("/es-PE/customers?search=4567&page=3");
-  expect(customerListReturnPath({ from: "/es-PE/customers" }, `/es-PE/customers/${id}`)).toBe("/es-PE/customers");
+  expect(listReturnPath("customers", { from: "/es-PE/customers?search=4567&page=3" }, `/es-PE/customers/${id}`)).toBe("/es-PE/customers?search=4567&page=3");
+  expect(listReturnPath("customers", { from: "/es-PE/customers" }, `/es-PE/customers/${id}`)).toBe("/es-PE/customers");
 });
 
 test("breadcrumb opens the first page without search when the detail has no list state", () => {
   const detail = `/es-PE/customers/${id}`;
-  expect(customerListReturnPath(null, detail)).toBe("/es-PE/customers");
-  expect(customerListReturnPath(undefined, detail)).toBe("/es-PE/customers");
+  expect(listReturnPath("customers", null, detail)).toBe("/es-PE/customers");
+  expect(listReturnPath("customers", undefined, detail)).toBe("/es-PE/customers");
   // Only a list address of the same locale counts: nothing else the state might hold.
   for (const from of ["/pt-BR/customers?page=2", "https://evil.test/es-PE/customers", "//evil.test/es-PE/customers", "/es-PE/orders?page=2", "/es-PE/customers/other", 7])
-    expect(customerListReturnPath({ from }, detail), String(from)).toBe("/es-PE/customers");
+    expect(listReturnPath("customers", { from }, detail), String(from)).toBe("/es-PE/customers");
 });
 
 test("shows Sin documento, Sin dirección de entrega, Sin datos de facturación and the no-orders text for a customer with only name and phone", async () => {
