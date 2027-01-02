@@ -4,6 +4,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import { decideShipment, voucherOf, type ShipmentDecision, type ShipmentVoucher, type VoucherFacts, type VoucherOrder, type VoucherReading } from "@core/src/features/orders/domain/shipment-voucher";
 import { testVoucherReader, voucherText } from "@core/src/features/orders/domain/shipment-voucher.fixture";
 
+const today = "2026-12-14" as DispatchDate;
 const voucher: ShipmentVoucher = { courierCode: "shalom", number: "1001", issuedOn: "2026-12-14" as DispatchDate, document: "12345678", name: "ROJAS QUISPE CARLA", agency: "Trujillo Centro" };
 const read = (patch: Partial<ShipmentVoucher> = {}): VoucherReading => ({ kind: "read", voucher: { ...voucher, ...patch } });
 const agency = { kind: "agency" as const, courierCode: "shalom", agencyId: "a1", document: "12345678", name: "Carla Rojas" };
@@ -61,8 +62,13 @@ test("a voucher without document needs two words of the name and the same agency
 });
 
 test("a product photo and a payment capture are not vouchers", () => {
-  expect(voucherOf("Polo básico S/ 45.00 talla M", [testVoucherReader])).toEqual({ kind: "not_voucher" });
-  expect(voucherOf("Yapeaste S/ 45.00 a Kira Store. Número de operación 1001", [testVoucherReader])).toEqual({ kind: "not_voucher" });
-  expect(voucherOf(voucherText(), [testVoucherReader])).toMatchObject({ kind: "read", voucher: { courierCode: "shalom", number: "1001" } });
-  expect(voucherOf(voucherText(), [])).toEqual({ kind: "not_voucher" });
+  expect(voucherOf("Polo básico S/ 45.00 talla M", [testVoucherReader], today)).toEqual({ kind: "not_voucher" });
+  expect(voucherOf("Yapeaste S/ 45.00 a Kira Store. Número de operación 1001", [testVoucherReader], today)).toEqual({ kind: "not_voucher" });
+  expect(voucherOf(voucherText(), [testVoucherReader], today)).toMatchObject({ kind: "read", voucher: { courierCode: "shalom", number: "1001" } });
+  expect(voucherOf(voucherText(), [], today)).toEqual({ kind: "not_voucher" });
+});
+
+test("a voucher dated after today counts as not read", () => {
+  expect(voucherOf(voucherText({ date: "2026-12-14" }), [testVoucherReader], today)).toMatchObject({ kind: "read" });
+  expect(voucherOf(voucherText({ date: "2026-12-15" }), [testVoucherReader], today)).toEqual({ kind: "incomplete", courierCode: "shalom" });
 });

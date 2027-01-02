@@ -227,6 +227,12 @@ Only for an **outgoing** message with a photo. Today's `skipped` stands for ever
 
 `told` is false when `Order.toldDoubts` already has that reason, and then there is no notice: at most one per order and reason. The stored value carries its origin (`delivery_problem`), so a doubt of a reception does not silence one of a shipment with the same reason.
 
+Of the buyer's orders, in-store sales are left aside: they were handed over at the counter and are never a courier's package.
+
+Known limits:
+- The search of the orders of other chats compares the document as it was saved. One written with spaces or punctuation (`12 345 678`) is not found, and the voucher may seem to belong to only one order.
+- Disabled agencies of the courier are read too. One with the same name as its replacement makes the agency count as not read: without a document this ends in doubt, and with one the agency no longer contradicts.
+
 ### 5.11 `sendIssuedDocument` (invoicing, new; T8)
 
 - Starts when a share gets `sendDueAt`, written by `noteVerdict` on `issued`. Event `document_send_due`; the minute job recovers it.

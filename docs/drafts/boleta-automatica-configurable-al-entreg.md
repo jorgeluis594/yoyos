@@ -195,7 +195,7 @@ Only photos **the seller sends** in the chat, new ones, never history. The photo
 5. The voucher's number was not used for another order.
 6. The order can be sent under the [rules that exist](../orders.md#lifecycle): one confirmed payment, partial or full, and stock.
 
-**Which orders the voucher could be from.** The buyer's orders are those of the chat, those of the same customer and those with the same document of who collects. Of them, not cancelled, for a Shalom agency or without a delivery chosen, and leaving out those created on a day after the voucher's date and those whose document or agency is another than the voucher's, the voucher could be from:
+**Which orders the voucher could be from.** The buyer's orders are those of the chat, those of the same customer and those with the same document of who collects. Of them, in-store sales aside, not cancelled, for a Shalom agency or without a delivery chosen, and leaving out those created on a day after the voucher's date and those whose document or agency is another than the voucher's, the voucher could be from:
 
 - each one not yet sent;
 - each one marked «Enviado» or «Entregado» **without a voucher**, if it was sent, or delivered without being sent, from 7 days before the voucher's date onward (initial value, adjustable).

@@ -6,7 +6,7 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 export type ShipmentVoucher = Readonly<{ courierCode: string; number: string; issuedOn: DispatchDate;
   /** Of who collects the package, as are the name and the agency it goes to. */
   document: string | null; name: string | null; agency: string | null }>;
-/** `incomplete`: a voucher of the courier whose number or date cannot be read. */
+/** `incomplete`: a voucher of the courier whose number or date cannot be read, or whose date is still to come. */
 export type VoucherReading = Readonly<{ kind: "not_voucher" }> | Readonly<{ kind: "incomplete"; courierCode: string }>
   | Readonly<{ kind: "read"; voucher: ShipmentVoucher }>;
 export type VoucherReader = (text: string) => VoucherReading;
@@ -15,12 +15,13 @@ export type CourierVoucherReader = Readonly<{ courierCode: string; read: Voucher
 
 const maxVoucherNumber = 40;
 
-/** What the text of a photo says to the first reader that takes it for its courier's voucher. */
-export function voucherOf(text: string, readers: readonly CourierVoucherReader[]): VoucherReading {
+/** What the text of a photo says to the first reader that takes it for its courier's voucher, read on the day `today`. */
+export function voucherOf(text: string, readers: readonly CourierVoucherReader[], today: DispatchDate): VoucherReading {
   for (const reader of readers) {
     const reading = reader.read(text);
-    // A longer number than an order keeps is one that was not read well.
-    if (reading.kind === "read" && reading.voucher.number.length > maxVoucherNumber) return { kind: "incomplete", courierCode: reader.courierCode };
+    // A longer number than an order keeps, or a day that has not come, was not read well. A later date would also move the days in which an
+    // order marked by hand counts, and ship another one.
+    if (reading.kind === "read" && (reading.voucher.number.length > maxVoucherNumber || reading.voucher.issuedOn > today)) return { kind: "incomplete", courierCode: reader.courierCode };
     if (reading.kind !== "not_voucher") return reading;
   }
   return { kind: "not_voucher" };

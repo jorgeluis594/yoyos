@@ -3448,3 +3448,74 @@ test("no log of a voucher carries its text or its number", () => withScene(async
   expect(logged).toContain("chat_voucher_decided");
   for (const secret of ["99887766", "55443322", "12345678", "87654321", "Carla", "Trujillo", "TEST-VOUCHER"]) expect(logged).not.toContain(secret);
 }));
+
+test("an in-store sale of the buyer does not hold a voucher back", () => withScene(async (f, scene) => {
+  const registerId = randomUUID();
+  const shiftId = randomUUID();
+  await inTenant(f, async () => {
+    const branch = await prisma.branch.findFirstOrThrow();
+    await prisma.cashRegister.create({ data: { id: registerId, branchId: branch.id, createdAt: new Date() } });
+    await prisma.registerShift.create({ data: { id: shiftId, registerId, currency: "PEN", openingAmount: 0, openedAt: new Date(), openedByUserId: f.sellerId } });
+    // The buyer's first order becomes a sale at the counter today: handed over there, without a chat or a delivery.
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: null, delivery: Prisma.DbNull, deliveryStatus: "delivered", deliveredAt: new Date(), completedAt: new Date(),
+      stockDeducted: true, registerShiftId: shiftId, cashierId: f.sellerId } });
+  });
+  try {
+    await apply(f, await message(f, { shows: scene.shirt }));
+    const [waiting] = await chatOrders(f);
+    await pay(f, waiting!.id, 10);
+    await inTenant(f, () => prisma.order.update({ where: { id: waiting!.id }, data: { delivery: scene.delivery() } }));
+
+    const ofAnother = await scene.send(scene.text({ number: "1002", document: "99999999" }));
+    expect(voucherOutcomes(ofAnother)).toEqual([{ kind: "shipment_doubt", orderId: waiting!.id, reason: "no_match", courier: scene.courier.name, told: true }]);
+    expect(voucherNotice(ofAnother)).toBe(true);
+    const ofTheOrder = await scene.send(scene.text());
+    expect(voucherOutcomes(ofTheOrder)).toEqual([{ kind: "order_shipped", orderId: waiting!.id }]);
+  } finally {
+    await inTenant(f, async () => {
+      await prisma.order.update({ where: { id: scene.orderId }, data: { registerShiftId: null, cashierId: null } });
+      await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany();
+    });
+  }
+}));
+
+test("two chats that use the same voucher number at once ship one order and leave the other's stock whole", () => withScene(async (f, scene) => {
+  // The chat's order moves to another contact's chat, without the customer they would share, and this chat gets a new one.
+  const otherChatId = randomUUID();
+  await inTenant(f, async () => {
+    const contact = await prisma.contact.create({ data: { id: randomUUID(), whatsappAccountId: "333@lid", whatsappLid: "444@lid" } });
+    await prisma.chat.create({ data: { id: otherChatId, contactId: contact.id } });
+    await prisma.order.update({ where: { id: scene.orderId }, data: { chatId: otherChatId, customerId: null } });
+  });
+  await apply(f, await message(f, { shows: scene.shirt }));
+  const [own] = await chatOrders(f);
+  await inTenant(f, () => prisma.order.update({ where: { id: own!.id }, data: { delivery: scene.delivery("87654321") } }));
+  // A partial payment deducts no stock, so each shipment has to.
+  await pay(f, scene.orderId, 5);
+  await pay(f, own!.id, 5);
+  const before = await stockOf(f, scene.shirt);
+
+  // Both read that the number is free before either marks its order.
+  const real = voucherDependencies().isVoucherNumberUsed;
+  let arrived = 0;
+  let open = () => {};
+  const both = new Promise<void>((resolve) => { open = resolve; });
+  scene.readings.isVoucherNumberUsed = async (courierId, number) => {
+    const used = await real(courierId, number);
+    if (++arrived === 2) open();
+    await both;
+    return used;
+  };
+  const first = await scene.photo(scene.text());
+  await inTenant(f, () => prisma.chatMessage.update({ where: { id: first }, data: { chatId: otherChatId } }));
+  const second = await scene.photo(scene.text({ document: "87654321" }));
+
+  const results = await Promise.all([first, second].map((id) => apply(f, id, { voucher: scene.voucher() })));
+
+  const kinds = results.map((result) => (result.success && result.data.kind === "voucher" ? result.data.outcomes[0]!.kind : kind(result)));
+  expect([...kinds].sort()).toEqual(["order_shipped", "voucher_nothing"]);
+  const stored = await Promise.all([scene.orderId, own!.id].map((id) => storedOrder(f, id)));
+  expect(stored.map(({ deliveryStatus, voucherNumber }) => [deliveryStatus, voucherNumber]).sort()).toEqual([["pending", null], ["shipped", "1001"]]);
+  expect(await stockOf(f, scene.shirt)).toBe(before - 1);
+}, { paid: false }));
+

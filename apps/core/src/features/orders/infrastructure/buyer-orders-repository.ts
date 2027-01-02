@@ -113,15 +113,15 @@ export async function findOrdersAwaitingVoucher(chatId: ChatId, courierIds: read
 
 /**
  * The orders a voucher is decided over, in `id` order, which is the order they are locked in: of the chat, of the contact's customer or with
- * this document of who collects, not cancelled, and not sent or marked without a voucher since `since`. Each origin is its own query, so each
- * one uses its index.
+ * this document of who collects, in-store sales aside, not cancelled, and not sent or marked without a voucher since `since`. Each origin is its own
+ * query, so each one uses its index.
  */
 export async function findVoucherCandidates(chatId: ChatId, contactId: ContactId, document: string | null, since: Date):
   Promise<Result<readonly VoucherCandidate[], PersistenceError>> {
   try {
     const companyId = getCompanyId();
     const contact = await prisma.contact.findFirst({ where: { companyId, id: contactId }, select: { customerId: true } });
-    const open = Prisma.sql`"companyId" = ${companyId}::uuid AND NOT "cancelled" AND ("deliveryStatus" = 'pending'
+    const open = Prisma.sql`"companyId" = ${companyId}::uuid AND NOT "cancelled" AND "registerShiftId" IS NULL AND ("deliveryStatus" = 'pending'
       OR ("voucherNumber" IS NULL AND COALESCE("shippedAt", "deliveredAt") >= (${since.toISOString()}::timestamptz AT TIME ZONE 'UTC')))`;
     const origins = [Prisma.sql`"chatId" = ${chatId}::uuid`,
       ...(contact?.customerId ? [Prisma.sql`"customerId" = ${contact.customerId}::uuid`] : []),

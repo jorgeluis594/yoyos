@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { addDays, salesMidnightUtc } from "@shared/orders-date";
+import { addDays, salesCalendarDay, salesMidnightUtc } from "@shared/orders-date";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CompanyId, ContactId, OrderId } from "@core/src/features/orders/domain/order";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -36,8 +36,8 @@ export type ShipmentVoucherDependencies = Readonly<{
   transaction: <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceError>>;
   lockContact: (contactId: ContactId) => Promise<Result<null, PersistenceError | ContactNotFound>>;
   /**
-   * The buyer's orders the voucher could be from (of the chat, of the contact's customer or with this document of who collects): not sent, or
-   * marked without a voucher since `since`. In `id` order, which is the order they are locked in.
+   * The buyer's orders the voucher could be from (of the chat, of the contact's customer or with this document of who collects), in-store sales
+   * aside: not sent, or marked without a voucher since `since`. In `id` order, which is the order they are locked in.
    */
   findVoucherCandidates: (chatId: ChatId, contactId: ContactId, document: string | null, since: Date) => Promise<Result<readonly VoucherCandidate[], PersistenceError>>;
   /** The courier code of each courier of the company, by the id a delivery keeps. */
@@ -77,7 +77,7 @@ async function readVoucher(imageId: ImageId | null, readers: readonly CourierVou
   const text = await deps.readImageText(image.data.bytes, signal);
   const ocrMs = Math.round(performance.now() - started);
   if (!text.success) return ok({ reading: text.error.code === "UNREADABLE_IMAGE" ? { kind: "not_voucher" } : null, ocrMs });
-  return ok({ reading: voucherOf(text.data, readers), ocrMs });
+  return ok({ reading: voucherOf(text.data, readers, salesCalendarDay(deps.clock())), ocrMs });
 }
 
 /**
