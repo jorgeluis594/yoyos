@@ -1,3 +1,8 @@
+import { err } from "@shared/functional";
+import { markChatRead as markChatReadWith, type MarkChatReadError } from "@core/src/features/chats/application/mark-chat-read";
+import { findLatestReception, lockChat, saveReadMark } from "@core/src/features/chats/infrastructure/chat-activity-repository";
+import { withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { chatRepository, type RecentChatMessage, type RecentChatMessagesQuery } from "@core/src/features/chats/infrastructure/chat-repository";
 
 export type { RecentChatMessage, RecentChatMessagesQuery };
@@ -27,3 +32,20 @@ export const firstMessageReceivedAt = () => chatRepository.firstMessageReceivedA
 
 /** Per bucket [bounds[i], bounds[i+1]), the chats whose first incoming message falls in it; length `bounds.length − 1`. Runs inside the caller's tenant scope and snapshot. */
 export const countNewChatsPerBucket = (bounds: readonly Date[]) => chatRepository.countNewChatsPerBucket(bounds);
+
+export { findLatestReception, recordChatActivity } from "@core/src/features/chats/infrastructure/chat-activity-repository";
+
+const unread: MarkChatReadError = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to mark the chat as read" };
+
+/** In the company's context. */
+export const markChatRead = (chatId: string, upTo: Date) => markChatReadWith({ chatId, upTo }, {
+  lockChat, findLatestReception, saveReadMark,
+  transaction: async (operation) => {
+    try {
+      return await withinTransaction(operation);
+    } catch (cause) {
+      if (!isPersistenceFailure(cause)) throw cause;
+      return err(unread);
+    }
+  },
+});

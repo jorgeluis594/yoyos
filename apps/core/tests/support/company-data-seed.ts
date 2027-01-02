@@ -83,6 +83,7 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "ChatMessage" (id, "companyId", "chatId", "externalId", direction, source, type, "imageId", "receivedAt", "whatsappMessageId", "uploadedByUserId") VALUES
       (${u("message")}, ${c}, ${u("chat")}, 'one', 'incoming', 'contact', 'image', ${u("image-chat")}, now(), 'one', ${seller})`,
     `INSERT INTO "ChatMessageOutcome" ("companyId", "messageId", outcomes) VALUES (${c}, ${u("message")}, '[]')`,
+    `INSERT INTO "UnshownMessage" (id, "companyId", "chatId", "externalMessageId", kind, "sentAt", "receivedAt") VALUES (${u("unshown")}, ${c}, ${u("chat")}, 'two', 'audio', now(), now())`,
     `INSERT INTO "ChatPendings" ("companyId", "chatId", pendings, "updatedAt") VALUES (${c}, ${u("chat")}, '[]', now())`,
     `INSERT INTO "MessageTrace" ("companyId", "messageId", "messageReceivedAt", "expiresAt", "startedAt", "queuedMs", "textState", stages, quotes, decisions) VALUES (${c}, ${u("message")}, now(), now() - interval '1 day', now(), 1, 'masked', '[]', '[]', '[]')`,
     `INSERT INTO "MessageMaskedText" ("companyId", "messageId", text, "expiresAt") VALUES (${c}, ${u("message")}, 'hola', now() - interval '1 day')`,

@@ -29,13 +29,23 @@ test("an echo becomes an outgoing message to its recipient", () => {
   ]);
 });
 
-test("audio, reaction, edit, deletion and group messages are ignored without an error", () => {
+test("audio, sticker and contact are kept as kind and time; reactions, edits and groups are dropped", () => {
   const other = (type: string, extra: object = {}) => ({ from_user_id: buyer, id: `wamid.${type}`, timestamp: String(seconds), type, ...extra });
   const read = notice("messages", { contacts, messages: [
-    other("audio", { audio: { id: "a" } }), other("reaction", { reaction: { emoji: "👍" } }), other("document", { document: { id: "d" } }),
-    other("edit", { edit: {} }), other("revoke", { revoke: {} }), { ...text("wamid.g", "hola"), group_id: "group-1" },
+    other("audio", { audio: { id: "a" } }), other("sticker", { sticker: { id: "s" } }), other("contacts", { contacts: [] }), other("order"),
+    other("reaction", { reaction: { emoji: "👍" } }), other("edit", { edit: {} }), other("revoke", { revoke: {} }), other("system"),
+    { ...text("wamid.g", "hola"), group_id: "group-1" },
   ] });
-  expect(read).toMatchObject({ invalid: 0, delivery: { groups: [], unsupported: 6 } });
+  expect(read).toMatchObject({ invalid: 0, delivery: { unsupported: 5 } });
+  expect(read.delivery.groups.flatMap((group) => group.messages.map((message) => message.content))).toEqual(
+    ["audio", "sticker", "contact", "other"].map((kind) => ({ type: "unshown", kind })));
+});
+
+test("what Yoyos does not show adds no line in the history nor when the business wrote it", () => {
+  const audio = { from: "51988111222", from_user_id: buyer, id: "wamid.h", timestamp: String(seconds), type: "audio" };
+  const past = notice("history", { history: [{ threads: [{ id: "51988111222", context: { user_id: buyer }, messages: [audio] }] }] });
+  const echo = notice("smb_message_echoes", { contacts, message_echoes: [{ ...audio, from: "51900000100", to_user_id: buyer }] });
+  expect([past.delivery, echo.delivery]).toMatchObject([{ groups: [], unsupported: 1 }, { groups: [], unsupported: 1 }]);
 });
 
 test("one unreadable message does not drop the others of its delivery", () => {

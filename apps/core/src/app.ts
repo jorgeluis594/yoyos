@@ -30,6 +30,7 @@ import { stockRoutes } from "@core/src/features/products/presentation/stock-api-
 import { variantRoutes } from "@core/src/features/products/presentation/variant-api-routes";
 import { walletPaymentRoutes } from "@core/src/features/wallet-payments/presentation/api-routes";
 import { customerRoutes } from "@core/src/features/customers/presentation/api-routes";
+import { inboxRoutes } from "@core/src/features/inbox/presentation/inbox-routes";
 import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
 import { messageUndoRoutes } from "@core/src/features/orders/presentation/message-undo-routes";
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
@@ -169,6 +170,7 @@ app.use("/api/messages", messageOrderRoutes);
 app.use("/api/messages", messagePendingRoutes);
 app.use("/api/messages", replyRoutes);
 app.use("/api/contacts", contactNameRoutes);
+app.use("/api/inbox", inboxRoutes);
 app.use("/api/push-devices", pushDeviceRoutes);
 app.use("/api/wallet-payments", walletPaymentRoutes);
 app.use("/api/seller-notices", sellerNoticeRoutes);
@@ -208,7 +210,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/team-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/in-store-sales", "/api/cash-register", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/team-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/replies", "/api/messages/orders", "/api/messages/pendings", "/api/messages/resolutions", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations", "/api/label-printer", "/api/automatic-replies", "/api/order-closing", "/api/inbox"].some((base) => pathname === base || pathname.startsWith(`${base}/`))
     // What a seller does about one pending of a message.
     || /^\/api\/messages\/[^/]+\/pendings\//.test(pathname);
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")

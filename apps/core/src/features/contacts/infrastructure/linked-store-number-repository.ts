@@ -24,3 +24,13 @@ export async function saveLinkedStoreNumber(
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The linked number could not be saved." });
   }
 }
+
+/** Whether a phone linked with the business ever reported its number. */
+export async function hasLinkedNumber(): Promise<Result<boolean, PersistenceError>> {
+  try {
+    return ok(await prisma.linkedStoreNumber.findFirst({ where: { companyId: getCompanyId() }, select: { companyId: true } }) !== null);
+  } catch (cause) {
+    if (!isPersistenceFailure(cause) && !isLostConnection(cause)) throw cause;
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "The linked numbers could not be read." });
+  }
+}

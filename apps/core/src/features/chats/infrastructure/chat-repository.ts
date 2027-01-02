@@ -157,10 +157,17 @@ export const chatRepository = {
     Promise<Result<Readonly<{ at: Date; sentAt: Date | null }> | null, ChatError>> {
     const companyId = getCompanyId();
     const own = excludedExternalIds.length ? Prisma.sql`AND "externalId" NOT IN (${Prisma.join([...excludedExternalIds])})` : Prisma.empty;
+    // A buyer's message Yoyos does not show also renews the 24 hours. Its times carry a zone and those of `ChatMessage` are UTC without one.
+    const unshown = direction === "incoming" ? Prisma.sql`UNION ALL (
+        SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "UnshownMessage"
+        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid
+        ORDER BY LEAST("sentAt", "receivedAt") DESC LIMIT 1)` : Prisma.empty;
     try {
       const rows = await prisma.$queryRaw<{ at: Date; sentAt: Date | null }[]>`
-        SELECT LEAST("sentAt", "receivedAt") AS "at", "sentAt" FROM "ChatMessage"
-        WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}
+        SELECT * FROM ((SELECT LEAST("sentAt", "receivedAt") AT TIME ZONE 'UTC' AS "at", "sentAt" AT TIME ZONE 'UTC' AS "sentAt" FROM "ChatMessage"
+          WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid AND "direction" = ${direction}::"MessageDirection" AND NOT "fromHistory" ${own}
+          ORDER BY LEAST("sentAt", "receivedAt") DESC LIMIT 1)
+        ${unshown}) AS "latest"
         ORDER BY "at" DESC LIMIT 1`;
       return ok(rows[0] ?? null);
     } catch (cause) {

@@ -1,5 +1,8 @@
+import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { activityKind, chatActivity, type ChatActivity } from "@core/src/features/chats/domain/chat-activity";
 import { incomingMessageTime } from "@core/src/features/chats/domain/mobile-message";
+import type { StoredOutgoing } from "@core/src/features/chats/domain/reply-copy";
 import type { Chat, NewMobileMessage, ReceivedMobileMessage, RegisterMobileMessageError, StoreOutcome } from "@core/src/features/chats/domain/mobile-message";
 import type { ContactReport, WhatsAppContact } from "@core/src/features/contacts";
 import type { PhoneNumber } from "@core/src/features/customers/domain/customer";
@@ -15,6 +18,10 @@ export type StoreMobileMessageDependencies = Readonly<{
   storeCopy: (input: ReceivedMobileMessage, chatId: string) => Promise<Result<StoreOutcome, StoreError>>;
   /** Lowers the chat's first incoming time to `at` when it is unset or later; see `chatRepository.recordIncomingTime`. */
   recordIncomingTime: (chatId: string, at: Date) => Promise<Result<null, StoreError>>;
+  /** The ids of these outgoing messages that are copies of a message Yoyos wrote. */
+  findReplyCopies: (chatId: string, rows: readonly StoredOutgoing[]) => Promise<Result<readonly string[], Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>>>;
+  markCopiesOfReply: (messageIds: readonly string[]) => Promise<Result<null, StoreError>>;
+  recordChatActivity: (chatId: string, activity: ChatActivity) => Promise<Result<null, StoreError>>;
   now: () => Date;
   transaction: <T>(operation: () => Promise<Result<T, StoreError>>) => Promise<Result<T, StoreError>>;
 }>;
@@ -34,8 +41,23 @@ export function storeMobileMessage(input: NewMobileMessage, dependencies: StoreM
     if (!locked.success) return locked;
     // Taken under the lock, so the order of reception is the order of storage within a chat.
     const stored = await dependencies.storeCopy({ ...input, receivedAt: dependencies.now() }, chat.data.id);
-    if (!stored.success || !stored.data.created || stored.data.message.direction !== "incoming") return stored;
-    const recorded = await dependencies.recordIncomingTime(chat.data.id, incomingMessageTime(stored.data.message));
+    if (!stored.success) return stored;
+    const { message, created, becameNew } = stored.data;
+    const createdAsNew = created || becameNew;
+    if (createdAsNew && message.direction === "outgoing" && !message.fromHistory) {
+      const text = input.content.type === "text" ? input.content.text : input.content.caption;
+      const copies = await dependencies.findReplyCopies(chat.data.id, [{ id: message.id, whatsappMessageId: input.whatsappMessageId, text, receivedAt: message.receivedAt }]);
+      if (!copies.success) return copies;
+      if (copies.data.length) {
+        const marked = await dependencies.markCopiesOfReply(copies.data);
+        return marked.success ? stored : marked;
+      }
+    }
+    const activity = chatActivity([{ kind: activityKind(message, createdAsNew), sentAt: message.sentAt, receivedAt: message.receivedAt }]);
+    const moved = activity ? await dependencies.recordChatActivity(chat.data.id, activity) : ok(null);
+    if (!moved.success) return moved;
+    if (!created || message.direction !== "incoming") return stored;
+    const recorded = await dependencies.recordIncomingTime(chat.data.id, incomingMessageTime(message));
     return recorded.success ? stored : recorded;
   });
 }

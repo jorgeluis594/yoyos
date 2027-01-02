@@ -6,7 +6,7 @@ import type { ContactReport, ContactUsername, WhatsAppContact } from "@core/src/
 
 const sentAt = new Date("2026-11-09T04:50:00.000Z");
 const receivedAt = new Date("2026-11-09T05:20:00.000Z");
-const input = { id: "m1" as ChatMessageId, companyId: "company", accountId: "account", remoteChatId: "remote", direction: "incoming", sentAt, receivedAt, contact: {} } as unknown as NewMobileMessage;
+const input = { id: "m1" as ChatMessageId, companyId: "company", accountId: "account", remoteChatId: "remote", direction: "incoming", sentAt, receivedAt, contact: {}, content: { type: "text", text: "Hola" } } as unknown as NewMobileMessage;
 const stored = { ...input, chatId: "chat-1" } as unknown as MobileMessage;
 
 function dependencies(created: boolean) {
@@ -17,6 +17,9 @@ function dependencies(created: boolean) {
     lockContact: vi.fn<StoreMobileMessageDependencies["lockContact"]>(async () => ok(null)),
     storeCopy: vi.fn<StoreMobileMessageDependencies["storeCopy"]>(async () => ok({ created, becameNew: false, filledPhoto: false, message: stored })),
     now: () => receivedAt,
+    findReplyCopies: vi.fn<StoreMobileMessageDependencies["findReplyCopies"]>(async () => ok([])),
+    markCopiesOfReply: vi.fn<StoreMobileMessageDependencies["markCopiesOfReply"]>(async () => ok(null)),
+    recordChatActivity: vi.fn<StoreMobileMessageDependencies["recordChatActivity"]>(async () => ok(null)),
     recordIncomingTime: vi.fn<StoreMobileMessageDependencies["recordIncomingTime"]>(async () => ok(null)),
     transaction: (async (operation: () => Promise<unknown>) => operation()) as StoreMobileMessageDependencies["transaction"],
   };

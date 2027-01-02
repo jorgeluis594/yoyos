@@ -4,6 +4,8 @@ import { ensureWhatsAppContact, lockContact, recordContactDetails } from "@core/
 import { storeMobileMessage } from "@core/src/features/chats/application/store-mobile-message";
 import { chatRepository } from "@core/src/features/chats/infrastructure/chat-repository";
 import { reportPairedCopies } from "@core/src/features/chats/infrastructure/message-copy-repository";
+import { markCopiesOfReply, recordChatActivity } from "@core/src/features/chats/infrastructure/chat-activity-repository";
+import { findReplyCopies } from "@core/src/features/chats/reply-copies";
 import { mobileMessageRepository } from "@core/src/features/chats/infrastructure/mobile-message-repository";
 import type { NewMobileMessage, RegisterMobileMessageError, StoreOutcome } from "@core/src/features/chats/domain/mobile-message";
 import { withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -34,6 +36,9 @@ export async function storeOnce(input: NewMobileMessage): Promise<Result<StoreOu
           return result.success ? result : err(result.error.code === "PERSISTENCE_UNAVAILABLE" ? unavailable : invalidStoredData);
         },
         storeCopy: mobileMessageRepository.storeCopy,
+        findReplyCopies,
+        markCopiesOfReply,
+        recordChatActivity,
         now: () => new Date(),
         recordIncomingTime: (chatId, at) => chatRepository.recordIncomingTime(chatId, at),
         transaction: withinTransaction,

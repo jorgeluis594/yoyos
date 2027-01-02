@@ -180,6 +180,7 @@ model Company {
   images                     Image[]
   contacts                   Contact[]
   chats                      Chat[]
+  unshownMessages UnshownMessage[]
   messages                   ChatMessage[]
   products                   Product[]
   productVariants            ProductVariant[]
@@ -973,7 +974,14 @@ model Chat {
   createdAt       DateTime      @default(now())
   /// The send time of the contact's earliest incoming message (never later than its stored time); null until the contact writes. Kept by `chats` in the message transaction and never part of a unique constraint.
   firstIncomingAt DateTime?     @db.Timestamptz(3)
+  /// Time of the newest item of the conversation; null: nothing to list.
+  lastActivityAt  DateTime?     @db.Timestamptz(3)
+  /// Buyer messages received after `readAt`. CHECK `unreadCount >= 0` in SQL.
+  unreadCount     Int           @default(0)
+  /// Reception time up to which the chat is read; null: never read.
+  readAt          DateTime?     @db.Timestamptz(3)
   messages        ChatMessage[]
+  unshownMessages UnshownMessage[]
   orders          Order[]
   pendings        ChatPendings?
 
@@ -988,6 +996,8 @@ model Chat {
   @@unique([companyId, contactId])
   @@index([companyId, firstIncomingAt])
   @@index([companyId, createdAt])
+  // A partial index with the same columns for the unread chats lives in the SQL migration.
+  @@index([companyId, lastActivityAt(sort: Desc), id])
 }
 
 model ChatMessage {
@@ -1019,6 +1029,8 @@ model ChatMessage {
   sentFromAppByUserId   String?
   /// Delivered by WhatsApp as history and not yet as new: stored, and never published.
   fromHistory           Boolean             @default(false)
+  /// A copy of a message Yoyos wrote: never shown and never marks the chat as read.
+  copyOfReply           Boolean             @default(false)
   eventDispatchedAt     DateTime?           @db.Timestamp(3)
   registeredBySessionId String?
   orderMessages         OrderMessage[]
@@ -1039,6 +1051,24 @@ model ChatMessage {
   @@unique([companyId, id])
   @@unique([companyId, chatId, whatsappMessageId])
   @@index([companyId, chatId, sentAt, id])
+  // The index by `LEAST(sentAt, receivedAt)` and the partial one of incoming messages by reception live in the SQL migrations.
+}
+
+/// A buyer's message of the provider that Yoyos does not show: only what kind it was and when it arrived, never its content.
+model UnshownMessage {
+  id                String   @id @default(uuid()) @db.Uuid
+  companyId         String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company           Company  @relation(fields: [companyId], references: [id])
+  chatId            String   @db.Uuid
+  chat              Chat     @relation(fields: [companyId, chatId], references: [companyId, id])
+  externalMessageId String
+  /// CHECK in SQL.
+  kind              String   @db.VarChar(20)
+  sentAt            DateTime @db.Timestamptz(3)
+  receivedAt        DateTime @db.Timestamptz(3)
+
+  @@unique([companyId, chatId, externalMessageId])
+  // The index `(companyId, chatId, LEAST(sentAt, receivedAt), id)` lives in the SQL migration.
 }
 
 model Order {
