@@ -15,7 +15,7 @@ import { pauseInputOf, pauseMinutesOf, type PauseInput, type PauseUnit } from "@
 import { useClientReady } from "@core/app/use-client-ready";
 import { localizedPath } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
-import { requireActionPermission, requirePageFeature, requirePagePermission } from "@core/app/page-access";
+import { requireActionPermission, requirePagePermission } from "@core/app/page-access";
 import { requestJson } from "@core/app/lib/request";
 import { accessRefusalKeys, refusalOf } from "@core/app/lib/access-refusal";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
@@ -34,7 +34,6 @@ import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { SuccessToast } from "@core/app/components/ui/toast";
-import { automaticRepliesFeature } from "@core/src/features/business-features/composition";
 import { replySettings } from "@core/src/features/automatic-replies/composition";
 import { toReplySettingsResponse } from "@core/src/features/automatic-replies/presentation/settings-response";
 
@@ -48,7 +47,6 @@ function accessOf(context: LoaderFunctionArgs["context"]) {
 
 export async function loader({ context }: LoaderFunctionArgs) {
   requirePagePermission(context, "settings.manage");
-  requirePageFeature(context, automaticRepliesFeature);
   const result = await replySettings.get(accessOf(context));
   if (!result.success) throw new Response("Reply settings unavailable", { status: result.error.code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500 });
   return toReplySettingsResponse(result.data);
@@ -56,7 +54,6 @@ export async function loader({ context }: LoaderFunctionArgs) {
 
 export async function action({ context, request }: ActionFunctionArgs) {
   requireActionPermission(context, request, "settings.manage");
-  requirePageFeature(context, automaticRepliesFeature);
   const input = changeReplySettingsRequestSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return { error: "save_failed" as const, current: null };
   const access = accessOf(context);
@@ -64,7 +61,8 @@ export async function action({ context, request }: ActionFunctionArgs) {
   if (result.success) return { saved: toReplySettingsResponse(result.data) };
   // A refusal means the screen is behind: it gets what core reads now.
   const current = await replySettings.get(access);
-  return { error: "save_failed" as const, current: current.success ? toReplySettingsResponse(current.data) : null };
+  return { error: result.error.code === "FEATURE_OFF" ? "feature_off" as const : "save_failed" as const,
+    current: current.success ? toReplySettingsResponse(current.data) : null };
 }
 
 // A lost response is in doubt, not failed: the save may have been applied. Redirects and refusals keep their usual handling.
@@ -96,6 +94,8 @@ function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Chang
   const [sent, setSent] = useState<Change | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [failed, setFailed] = useState(false);
+  // «Atiende solo» was taken from the business while the screen showed it.
+  const [featureOff, setFeatureOff] = useState(false);
   // Each save reads under its own key, so an earlier read never answers for a later one.
   const [save, setSave] = useState(0);
   const answer = fetcher.state === "idle" ? fetcher.data : undefined;
@@ -125,7 +125,8 @@ function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Chang
     else {
       if ("current" in answer && answer.current) setSettings(answer.current);
       setPhase("idle");
-      setFailed(true);
+      if (answer.error === "feature_off") setFeatureOff(true);
+      else setFailed(true);
     }
   }
   const read = reread.data;
@@ -136,10 +137,11 @@ function useReplySettings(loaded: ReplySettingsResponse, onSaved: (change: Chang
     setSave((current) => current + 1);
     setPhase("saving");
     setFailed(false);
+    setFeatureOff(false);
     void fetcher.submit({ version: 1, change: next }, { method: "post", encType: "application/json" });
   };
 
-  return { settings, phase, failed, sending: phase === "idle" ? null : sent, change,
+  return { settings, phase, failed, featureOff, sending: phase === "idle" ? null : sent, change,
     refusal: phase === "in_doubt" ? refusalOf(reread.error) : null, verifyAgain: () => void reread.refetch() };
 }
 
@@ -149,9 +151,9 @@ const modes = [{ mode: "off", label: "off" }, { mode: "takes_order", label: "tak
 function reasonOf(mode: ReplyMode, settings: ReplySettingsResponse) {
   if (mode === "off") return null;
   const availability = settings.modes[mode];
-  if (availability === "available") return null;
-  if (availability === "not_connected") return mode === settings.mode ? "disconnected" : "notConnected";
-  return mode === settings.mode ? null : "linkRequired";
+  if (availability === undefined || availability === "available") return null;
+  if (availability === "store_link_required") return mode === settings.mode ? null : "linkRequired";
+  return availability === "disconnected" && mode === settings.mode ? "disconnected" : "notConnected";
 }
 
 /**
@@ -165,7 +167,8 @@ function ModeCard({ settings, checked, ready, saving, onChoose }: Readonly<{
   return <Card><CardContent className="py-4">
     <RadioGroup aria-label={t("automaticReplies.title")} value={checked} disabled={!ready} aria-disabled={saving || undefined}
       onValueChange={(value) => { if (!saving) onChoose(value as ReplyMode); }}>
-      {modes.map(({ mode, label }) => {
+      {/* Without the feature «Atiende solo» is not an option. */}
+      {modes.filter(({ mode }) => mode === "off" || settings.modes[mode] !== undefined).map(({ mode, label }) => {
         const reason = reasonOf(mode, settings);
         const locked = !ready || (mode !== "off" && mode !== settings.mode && settings.modes[mode] !== "available");
         return <Field key={mode} orientation="horizontal" className="items-start">
@@ -226,7 +229,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
   const [outOfRange, setOutOfRange] = useState(false);
   const [keywordError, setKeywordError] = useState<KeywordError["code"] | null>(null);
   const [toast, setToast] = useState<number | null>(null);
-  const { settings, phase, failed, sending, change, refusal, verifyAgain } = useReplySettings(loaded, (saved) => {
+  const { settings, phase, failed, featureOff, sending, change, refusal, verifyAgain } = useReplySettings(loaded, (saved) => {
     // Another option hides the field, so what was typed there goes with it.
     if (saved.kind !== "keyword") { setTyped(null); setOutOfRange(false); }
     if (saved.kind !== "pause") { setTypedKeyword(null); setKeywordError(null); }
@@ -303,6 +306,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: ReplySettingsResponse }>) {
     {phase === "in_doubt" && !refusal && <FieldDescription role="status">{t("automaticReplies.inDoubt")}</FieldDescription>}
     {refusal && <Alert variant="destructive"><AlertDescription>{t(accessRefusalKeys[refusal])}</AlertDescription></Alert>}
     {refusal === "signed_out" && <Button variant="outline" className="self-start max-md:min-h-touch" onClick={verifyAgain}>{t("automaticReplies.retry")}</Button>}
+    {featureOff && <Alert variant="destructive"><AlertDescription>{t(accessRefusalKeys.feature_off)}</AlertDescription></Alert>}
     {failed && <Alert variant="destructive"><AlertDescription>{t("automaticReplies.saveFailed")}</AlertDescription></Alert>}
     <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open) blocker.reset?.(); }}>
       <DialogContent className="sm:max-w-md" aria-describedby={undefined}>

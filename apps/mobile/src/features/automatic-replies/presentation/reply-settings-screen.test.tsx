@@ -9,7 +9,6 @@ import i18n from "@mobile/i18n";
 const mockPush = jest.fn();
 const mockToast = jest.fn();
 const mockRefresh = jest.fn(async () => undefined);
-let mockFeature = true;
 /** The effect of the screen in focus, to focus it again. */
 let mockFocus: () => void = () => undefined;
 jest.mock("expo-router", () => ({
@@ -20,7 +19,6 @@ jest.mock("expo-router", () => ({
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("@mobile/features/automatic-replies/composition", () => ({ replySettings: { get: jest.fn(), change: jest.fn(), getCount: jest.fn() } }));
 jest.mock("@mobile/features/users/ui-composition", () => ({
-  useFeature: () => mockFeature,
   useAccess: () => ({ refresh: mockRefresh }),
 }));
 jest.mock("@mobile/components/ui/toast", () => ({ useToast: () => mockToast }));
@@ -30,9 +28,9 @@ const change = jest.mocked(replySettings.change);
 const getCount = jest.mocked(replySettings.getCount);
 const off: ReplySettingsResponse = { version: 1, mode: "off", modes: { takes_order: "not_connected", attends: "not_connected" }, keyword: null, pauseMinutes: 30 };
 // The pause and the keyword show only under their option.
-const attends: ReplySettingsResponse = { ...off, mode: "attends" };
+const attends: ReplySettingsResponse = { ...off, mode: "attends", modes: { takes_order: "disconnected", attends: "disconnected" } };
 const connected: ReplySettingsResponse = { ...off, modes: { takes_order: "available", attends: "store_link_required" } };
-beforeEach(() => { get.mockReset(); change.mockReset(); getCount.mockReset(); getCount.mockResolvedValue(ok(null)); mockToast.mockReset(); mockPush.mockReset(); mockRefresh.mockClear(); mockFeature = true; });
+beforeEach(() => { get.mockReset(); change.mockReset(); getCount.mockReset(); getCount.mockResolvedValue(ok(null)); mockToast.mockReset(); mockPush.mockReset(); mockRefresh.mockClear(); });
 // The first render compiles the screen, which a loaded machine does slowly.
 jest.setTimeout(20_000);
 const find = { timeout: 5000 };
@@ -180,10 +178,34 @@ test("a save that never left keeps the typed pause and says it was not saved", a
   expect(field.props.value).toBe("45");
 });
 
-test("says the feature is off when the business no longer has it", () => {
-  mockFeature = false;
+test("without the feature «Atiende solo» is not there", async () => {
+  get.mockResolvedValueOnce(ok({ ...off, mode: "takes_order", modes: { takes_order: "available" } }));
   const screen = render(<ReplySettingsScreen />);
+  await screen.findByText("Apagado", {}, find);
+  expect(screen.queryByText("Atiende solo")).toBeNull();
+  expect(screen.getAllByRole("radio")).toHaveLength(2);
+});
+
+test("«Solo toma el pedido» in force says whether the number was never there or is gone", async () => {
+  get.mockResolvedValueOnce(ok({ ...off, mode: "takes_order", modes: { takes_order: "not_connected" } }));
+  const never = render(<ReplySettingsScreen />);
+  await never.findByText("Aún no disponible", {}, find);
+  expect(never.queryByText("WhatsApp desconectado")).toBeNull();
+  never.unmount();
+  get.mockResolvedValueOnce(ok({ ...off, mode: "takes_order", modes: { takes_order: "disconnected" } }));
+  const gone = render(<ReplySettingsScreen />);
+  await gone.findByText("WhatsApp desconectado", {}, find);
+});
+
+test("«Atiende solo» taken while the screen showed it says so and leaves the option out", async () => {
+  get.mockResolvedValueOnce(ok({ ...off, mode: "takes_order", modes: { takes_order: "available", attends: "available" } }))
+    .mockResolvedValueOnce(ok({ ...off, mode: "takes_order", modes: { takes_order: "available" } }));
+  change.mockResolvedValueOnce({ success: false, error: "feature_off" });
+  const screen = render(<ReplySettingsScreen />);
+  await screen.findByText("Atiende solo", {}, find);
+  await act(async () => { fireEvent.press(option(screen, "Atiende solo")); });
   expect(screen.getByText("Esta función no está activada en tu negocio.")).toBeTruthy();
+  expect(screen.queryByText("Atiende solo")).toBeNull();
 });
 
 test("a save with an expired session checks the access and, still on the screen, says it was not saved", async () => {

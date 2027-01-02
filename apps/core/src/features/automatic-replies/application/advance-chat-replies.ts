@@ -68,7 +68,6 @@ export type AdvanceChatRepliesDependencies = Readonly<{
   moveTurns: (messageIds: readonly ChatMessageId[], move: Readonly<{ state: TurnState; dueAt: Date | null; replyMessageId?: ChatMessageId | null }>) => Done<null>;
   findUnclaimedNotices: (chatId: ChatId, now: Date) => Done<readonly ChatMessageId[]>;
   findSettings: (companyId: CompanyId) => Done<ReplySettings | null>;
-  findFeatureSwitchedOnAt: (companyId: CompanyId) => Done<Date | null>;
   /** The latest messages of Yoyos in the chat that were sent up to `until`, newest first. */
   findSentReplies: (chatId: ChatId, until: Date) => Done<readonly SentReply[]>;
   /** Of every message of Yoyos in the chat, whatever its state. */
@@ -129,7 +128,7 @@ const plannedTurn = (turn: ChatTurn, state: ReplyOrdersState, waitedForPause: bo
 /** What the business, the seller and the replies already sent say about the chat right now. */
 type Situation = Readonly<{
   now: Date;
-  /** Null while the feature or «Atiende solo» is off; a message that reached core before is never answered. */
+  /** Null while «Atiende solo» is not in force; a message that reached core before is never answered. */
   allowedSince: Date | null;
   sellerLast: Date | null;
   /** Null while no pause can be in force. */
@@ -142,8 +141,6 @@ async function readSituation({ companyId, chatId }: AdvanceChat, deps: AdvanceCh
   const now = deps.clock();
   const settings = await deps.findSettings(companyId);
   if (!settings.success) return settings;
-  const feature = await deps.findFeatureSwitchedOnAt(companyId);
-  if (!feature.success) return feature;
   const sent = await deps.findSentReplies(chatId, now);
   if (!sent.success) return sent;
   const own = await deps.findOwnExternalIds(chatId);
@@ -153,8 +150,7 @@ async function readSituation({ companyId, chatId }: AdvanceChat, deps: AdvanceCh
   const language = await deps.findLastBuyerLanguage(chatId);
   if (!language.success) return language;
   // Only «Atiende solo» answers: with «Solo toma el pedido» a waiting turn is closed like with «Apagado».
-  const switchedOnAt = settings.data?.mode === "attends" ? settings.data.switchedOnAt : null;
-  const allowedSince = switchedOnAt && feature.data ? new Date(Math.max(switchedOnAt.getTime(), feature.data.getTime())) : null;
+  const allowedSince = settings.data?.mode === "attends" ? settings.data.switchedOnAt : null;
   const pauseMs = (settings.data?.pauseMinutes ?? defaultPauseMinutes) * 60_000;
   return ok({ now, allowedSince, sellerLast: sellerLast.data, pauseEnd: sellerLast.data && new Date(sellerLast.data.getTime() + pauseMs), sent: sent.data,
     buyerLanguage: language.data });

@@ -62,7 +62,7 @@ test("a company never reads or writes another's settings, turns or replies", asy
       await prisma.automaticReplySettings.create({ data: { pauseMinutes: 45 } });
       await prisma.buyerReply.create({ data: one.reply(one.messageIds[0]) });
       await prisma.replyTurn.create({ data: one.turn(one.messageIds[0]) });
-      expect(await findReplySettings(one.companyId)).toEqual(ok({ mode: "off", switchedOnAt: null, keyword: null, pauseMinutes: 45 }));
+      expect(await findReplySettings(one.companyId)).toEqual(ok({ mode: "takes_order", switchedOnAt: null, keyword: null, pauseMinutes: 45 }));
     });
     await withTenantIsolation(other.companyId, async () => {
       expect(await findReplySettings(one.companyId)).toEqual(ok(null));

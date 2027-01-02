@@ -42,6 +42,8 @@ export function useReplySettings(onSaved: (change: ReplyChange) => void) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [sending, setSending] = useState<ReplyChange | null>(null);
   const [failed, setFailed] = useState(false);
+  // «Atiende solo» was taken from the business while the screen showed it.
+  const [featureOff, setFeatureOff] = useState(false);
   const alive = useRef(true);
   const { refresh } = useAccess();
   useEffect(() => {
@@ -80,6 +82,7 @@ export function useReplySettings(onSaved: (change: ReplyChange) => void) {
     setSending(next);
     setPhase("saving");
     setFailed(false);
+    setFeatureOff(false);
     const result = await replySettings.change(next);
     if (!alive.current) return;
     if (result.success) { conclude(next, result.data); return; }
@@ -91,10 +94,11 @@ export function useReplySettings(onSaved: (change: ReplyChange) => void) {
       if (alive.current) setFailed(true);
       return;
     }
-    setFailed(true);
+    if (result.error === "feature_off") setFeatureOff(true);
+    else setFailed(true);
     // A refusal means the screen is behind what core holds.
-    if (result.error === "refused") await load();
+    if (result.error === "refused" || result.error === "feature_off") await load();
   }
 
-  return { settings, loadFailed, phase, failed, sending: phase === "idle" ? null : sending, load, change: (next: ReplyChange) => void change(next) };
+  return { settings, loadFailed, phase, failed, featureOff, sending: phase === "idle" ? null : sending, load, change: (next: ReplyChange) => void change(next) };
 }

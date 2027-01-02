@@ -1,4 +1,5 @@
 import { ok } from "@shared/functional";
+import { defaultKeywords } from "@shared/reply-keyword";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import type { Logger } from "@core/src/features/automatic-replies/application/reply-log";
@@ -30,8 +31,10 @@ const contextRows = 200;
 const windowMs = 24 * 3_600_000;
 
 export type ReadSellerMessageDependencies = SellerOrderPorts & Readonly<{
-  findSettings: (companyId: CompanyId) => Done<ReplySettings | null>;
-  findFeatureSwitchedOnAt: (companyId: CompanyId) => Done<Date | null>;
+  /** The settings in force. */
+  findSettings: (companyId: CompanyId) => Done<ReplySettings>;
+  /** Whether there is a number to take an order from. */
+  connectionState: (companyId: CompanyId) => Done<"connected" | "not_connected">;
   findUnfinishedTakings: (chatId: ChatId) => Done<readonly OrderTaking[]>;
   findTakingOfOrder: (orderId: OrderId) => Done<OrderTaking | null>;
   /** Ended ones too: the data of an earlier purchase ends where its taking did. */
@@ -188,20 +191,26 @@ export async function readSellerMessage(message: SellerMessage, deps: ReadSeller
   const startedAt = deps.clock();
   const settings = await deps.findSettings(message.companyId);
   if (!settings.success) return settings;
-  const switchedOnAt = settings.data?.mode === "takes_order" ? settings.data.switchedOnAt : null;
-  if (!switchedOnAt || message.fromHistory || message.receivedAt < switchedOnAt) return ignored;
-  const keyword = settings.data!.keyword;
-  const hasWord = Boolean(keyword && message.text && hasKeyword(message.text, keyword));
-  const takings = await deps.findUnfinishedTakings(message.chatId);
-  if (!takings.success) return takings;
-  if (!hasWord && takings.data.length === 0) return ignored;
-  const feature = await deps.findFeatureSwitchedOnAt(message.companyId);
-  if (!feature.success) return feature;
-  if (!feature.data || message.receivedAt < feature.data) return ignored;
+  const { mode, switchedOnAt, keyword } = settings.data;
+  if (mode !== "takes_order" || message.fromHistory || (switchedOnAt && message.receivedAt < switchedOnAt)) return ignored;
+  const words = keyword ? [keyword] : Object.values(defaultKeywords);
+  const hasWord = words.some((word) => message.text !== null && hasKeyword(message.text, word));
+  // Every business takes orders: without a number the keyword hands nothing over, and the message counts as any other.
+  let handsOver = false;
+  if (hasWord) {
+    const connection = await deps.connectionState(message.companyId);
+    if (!connection.success) return connection;
+    handsOver = connection.data === "connected";
+  }
+  if (!handsOver) {
+    const takings = await deps.findUnfinishedTakings(message.chatId);
+    if (!takings.success) return takings;
+    if (takings.data.length === 0) return ignored;
+  }
   const own = await isOwn(message, deps);
   if (!own.success) return own;
   if (own.data) return ignored;
-  if (!hasWord) return takeBack(message, null, deps);
+  if (!handsOver) return takeBack(message, null, deps);
 
   const purchase = await deps.readPurchase(message.chatId, new Date(message.sentAt.getTime() - contextHours * 3_600_000));
   if (!purchase.success) return purchase;

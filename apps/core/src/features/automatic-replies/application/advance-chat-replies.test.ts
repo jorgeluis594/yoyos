@@ -25,7 +25,7 @@ function dependencies(over: Partial<AdvanceChatRepliesDependencies>) {
     transaction: (work) => work(), lockContact: done, findChatTurns: async () => ok([]), findSavedReply: async () => ok(null), findReplyOfMessage: async () => ok(null),
     saveReply: async () => ok(true), rewriteReply: async () => ok(true), findSavedReplyMark: async () => ok(null),
     findOpenTurnRefs: async () => ok([]), findLastBuyerLanguage: async () => ok(null), markSendStarted: spies.markSendStarted, settleReply: spies.settleReply, moveTurns: spies.moveTurns, findUnclaimedNotices: async () => ok([]),
-    findSettings: async () => ok({ mode: "attends" as const, keyword: null, switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }), findFeatureSwitchedOnAt: async () => ok(minutesAgo(1000)),
+    findSettings: async () => ok({ mode: "attends" as const, keyword: null, switchedOnAt: minutesAgo(1000), pauseMinutes: 30 as never }),
     findSentReplies: async () => ok([]), findOwnExternalIds: async () => ok([]), findLastSellerMessageTime: async () => ok(null), findLastBuyerMessage: async () => ok({ at: minutesAgo(1), sentAt: minutesAgo(1) }),
     findRecentChat: async () => ok([]),
     readReplyState: async () => ok({ outcomes: new Map([["message" as never, [{ kind: "no_intent" }] as never]]), order: null, pendings: [], unrecognized: 0, products: new Map(), variants: new Map(),

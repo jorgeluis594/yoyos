@@ -29,7 +29,7 @@ Hypothesis: sellers stop typing delivery data and payment instructions. It would
 4. **Photo reading** with OCR before AI, as a single piece that the checkout will use later (6jHHpRq5rGfxppH3).
 5. **Monthly counter** of messages, with two notices, and the internal count of orders.
 
-Only numbers on the official connection, individual chats, and stores whose country has [delivery](../delivery.md#country-support). Buyers' messages count as today: texts and photos. It uses the feature `automatic_replies`, off for every business.
+Only numbers on the official connection, individual chats, and stores whose country has [delivery](../delivery.md#country-support). Buyers' messages count as today: texts and photos. «Solo toma el pedido» is for every business, with no feature to switch on, and it is the option a business has until it chooses another one. Only «Atiende solo» depends on the feature `automatic_replies`. Decided by the founder on 02/01/2027 ([rules](#which-option-is-in-force)).
 
 ## Out of this version
 
@@ -65,10 +65,10 @@ Only numbers on the official connection, individual chats, and stores whose coun
 
 **«Respuestas automáticas» (web and app).** The same entry, permission (`settings.manage`) and saving rules as [today](../automatic-replies.md#setting).
 
-- The switch becomes one choice with three options: «Apagado», «Solo toma el pedido», «Atiende solo». It applies when touched. A business that had it on is on «Atiende solo»; off stays off.
+- The entry is there for every business. The switch becomes one choice with «Apagado», «Solo toma el pedido» and, only with the feature `automatic_replies`, «Atiende solo»: without it the option does not appear, on web or app. It applies when touched. A business that had it on is on «Atiende solo»; every other business, existing ones included, is on «Solo toma el pedido».
 - With «Solo toma el pedido»: «Palabra clave», a field with «asistente» at the start («assistente» with the interface in Portuguese), saved with **Guardar**. With «Atiende solo»: «Pausa si escribes en el chat», as today. With «Apagado», neither. No explanatory text on the screen.
 - Keyword errors, under the field and with what was typed kept: «Escribe una palabra.», «Usa una sola palabra, de 3 a 30 letras o números.».
-- Each option that cannot be chosen shows its own reason under its name and stays disabled; the others work. Both modes: «Aún no disponible» without a connected number that can send. Only «Atiende solo»: «Elige primero el link de tu tienda», with **Ir a Apariencia de la tienda**. «Solo toma el pedido» needs no link, because it sends none. The option in use with the number disconnected shows «WhatsApp desconectado», and «Apagado» can always be chosen.
+- Each option that cannot be chosen shows its own reason under its name and stays disabled; the others work. Both modes: «Aún no disponible» without a connected number that can send. «Solo toma el pedido» in force on a business that never connected a number shows «Aún no disponible» too. Only «Atiende solo»: «Elige primero el link de tu tienda», with **Ir a Apariencia de la tienda**. «Solo toma el pedido» needs no link, because it sends none. The option in use with the number disconnected shows «WhatsApp desconectado», and «Apagado» can always be chosen.
 - **Counter,** when the number is connected, whichever option is chosen: «Mensajes de Yoyos este mes», «312 de 1,000 gratis», «Te quedan 688». Above the limit: «1,040 este mes», «Ya usaste los 1,000 gratis». When sending stopped: «Yoyos dejó de enviar: agrega una tarjeta en Meta». While it loads, the usual indicator. If it cannot be read: «No se pudo cargar.» with **Reintentar**, never zero.
 - Failure, unknown result and discard confirmation: the texts that exist.
 
@@ -77,6 +77,22 @@ Only numbers on the official connection, individual chats, and stores whose coun
 Portuguese: «Só anota o pedido», «Atende sozinho», «Desligado», «Palavra-chave», «Escreva uma palavra.», «Use uma só palavra, de 3 a 30 letras ou números.», «Mensagens do Yoyos este mês», «312 de 1.000 grátis», «Restam 688», «1.040 este mês», «Você já usou as 1.000 grátis», «O Yoyos parou de enviar: adicione um cartão na Meta».
 
 ## Rules
+
+### Which option is in force
+
+Decided by the founder on 02/01/2027.
+
+| Saved | Feature `automatic_replies` | In force |
+| --- | --- | --- |
+| Nothing | With or without | «Solo toma el pedido», with the default keyword and pause |
+| «Apagado» | With or without | «Apagado» |
+| «Solo toma el pedido» | With or without | «Solo toma el pedido» |
+| «Atiende solo» | With | «Atiende solo» |
+| «Atiende solo» | Without | «Solo toma el pedido». With the feature again, the business is back on «Atiende solo» |
+
+- Without the feature «Atiende solo» cannot be chosen: the server rejects it.
+- «Solo toma el pedido» acts only with the number connected through Meta (`official_whatsapp`, off for every business). Without a connected number nothing happens: the keyword starts no taking, gives no notice, costs no AI and sends nothing.
+- **Default keyword** (decided by the coordinator on 02/01/2027): while no keyword is saved, both «asistente» and «assistente» hand a chat over, whatever the language of the interface, and each screen keeps showing the word of its language. Once a keyword is saved, only that one does.
 
 ### Handover
 
@@ -383,14 +399,14 @@ Risks closed: a buyer starting the assistant (only the seller's messages count),
 
 ## To prove with Yoyos's own number
 
-Meta's pages were read on 31/12/2026: [pricing][price], [lists][list] and [WhatsApp Business app numbers][app]. They state the 1,000 free service messages per number and month, that without a payment method the rest are not delivered, the limits of the list, and that messages sent through Meta are mirrored in the app. These points are not stated and need people; no agent can do them. The feature is given to no business until they pass.
+Meta's pages were read on 31/12/2026: [pricing][price], [lists][list] and [WhatsApp Business app numbers][app]. They state the 1,000 free service messages per number and month, that without a payment method the rest are not delivered, the limits of the list, and that messages sent through Meta are mirrored in the app. These points are not stated and need people; no agent can do them. The official connection and the feature `automatic_replies` are given to no business until they pass.
 
 | Point | If it fails |
 | --- | --- |
 | The list is seen and answered well on a number also used in WhatsApp Business | The agencies go as a numbered text, which costs the same |
-| Yoyos's messages come back recognized as its own | Yoyos would silence itself: the feature stays off |
-| The greeting and away messages of WhatsApp Business do not count as the seller writing | The store turns them off, or the feature stays off |
-| The conditions of [automatic replies](../automatic-replies.md#setting): stock counts kept in Yoyos, and the greeting messages of the row above. The feature opens both modes | The feature stays off |
+| Yoyos's messages come back recognized as its own | Yoyos would silence itself: the official connection stays off |
+| The greeting and away messages of WhatsApp Business do not count as the seller writing | The store turns them off, or the official connection stays off |
+| The conditions of [automatic replies](../automatic-replies.md#setting): stock counts kept in Yoyos, and the greeting messages of the row above. Both modes need them | The official connection and the feature stay off |
 | The reading with real AI: what is a handover and what only names the assistant, and names, addresses and districts. It is a paid run that the founder approves first | The instructions are corrected before any business |
 | Yoyos can know whether there is a card, or at least recognize that refusal | It stops at the first refusal, whatever its reason |
 
@@ -431,11 +447,14 @@ Meta's pages were read on 31/12/2026: [pricing][price], [lists][list] and [Whats
 33. The seller writes the phrase and «gracias» at once. Yoyos sends nothing and the seller is told.
 34. The district is not covered, or its name fits two covered ones. In the first case the seller is notified; in the second the buyer is asked for the province.
 35. The seller adds a gorra after the total was sent and one message is left. The new total goes out; with none left, the seller is notified.
-36. The keyword is saved empty or with two words. The error shows under the field with what was typed. Without a connection, both modes are disabled and «Apagado» works.
+36. The keyword is saved empty or with two words. The error shows under the field with what was typed. Without a connection, both modes are disabled and «Apagado» works; without the feature `automatic_replies`, «Atiende solo» is not there at all.
 37. The buyer writes in Portuguese. The messages and the closing are in Portuguese.
 38. The seller took the chat back and a capture arrives without an order. The seller is notified; the buyer receives nothing.
 39. After a capture, the district given has one agency. The message names it with its address and no total.
 40. Carla pays S/ 43.00 without choosing an agency. The seller is told to wait for the delivery before approving. They approve S/ 35.00 anyway, and then Carla chooses. The notice asks to check the capture and says no amount to collect; the seller records the other S/ 8.00 and the closing goes out.
+41. A business that never saved anything opens «Respuestas automáticas»: «Solo toma el pedido» is chosen and «Atiende solo» is not there. Its seller writes the phrase without a connected number: nothing happens.
+42. A business on «Atiende solo» loses the feature `automatic_replies`: it is on «Solo toma el pedido», and a handover opens a taking. With the feature again it is on «Atiende solo».
+43. With no keyword saved, «asistente» and «assistente» both hand the chat over. With «bot» saved, neither does.
 
 They are checked with simulated answers, without evaluations with real AI, which are a condition [before the first business](#to-prove-with-yoyoss-own-number).
 
@@ -447,7 +466,7 @@ To be confirmed by the founder in the final pull request.
 | --- | --- | --- | --- | --- |
 | 1. Does the closing go out after a partial payment? | No, only when the order is fully paid. What is paid on receiving is the delivery and the extra fee at destination | Product reviewer, approved by the coordinator | Cash on delivery is not offered to buyers, and the seller who approved the payment knows the balance | Also with a partial one, saying what is left to pay on receiving: promises what the store did not agree |
 | 2. What happens with a capture that arrives after the seller wrote? | It is saved in silence and Yoyos writes nothing until a new handover. If the payment is then confirmed automatically, the seller learns that the buyer was not told | Product reviewer, approved by the coordinator | Respects that the seller took the chat back, without losing the payment | Doing nothing: the capture stays only in the chat. Sending the closing too: Yoyos would write in the seller's chat |
-| 3. Can «Atiende solo» be switched on once sending exists? | Yes, with the number connected and the feature. Its own conditions must also be met before the first business | Product reviewer, approved by the coordinator | Its rule already says so | Leaving it unavailable: a block to remove later |
+| 3. Can «Atiende solo» be switched on once sending exists? | Yes, with the number connected and the feature `automatic_replies`, which opens only «Atiende solo» (founder, 02/01/2027). Its own conditions must also be met before the first business | Product reviewer, approved by the coordinator | Its rule already says so | Leaving it unavailable: a block to remove later |
 | 4. The option was changed with an order being taken, it is chosen again, and the seller hands that chat over again. Does Yoyos continue? | Yes, with the messages already used | Design reviewer, approved by the coordinator | The seller asks for it, a refusal would have no explanation, and the limit is not renewed | Treating the purchase as finished, with a new notice |
 | 5. The buyer never answers the first message. Does Yoyos write again or tell the seller? | No second message and no notice | Design reviewer, approved by the coordinator | The notice to the seller follows the extra request, and a buyer who leaves midway gets no reminder. Whoever answers in part and stops does reach the notice | A notice for each buyer who left |
 | 6. A capture arrives and only the DNI of who collects at the agency is missing. Is the payment compared at once? | No, it waits like one without delivery | Design reviewer, approved by the coordinator | The order cannot hold the agency delivery without the DNI, so its total lacks it | Comparing it at once |

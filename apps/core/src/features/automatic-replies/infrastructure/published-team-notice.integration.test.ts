@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => {
     await prisma.teamNotice.deleteMany();
     await prisma.automaticReplySettings.deleteMany();
-    await prisma.chatMessage.deleteMany(); await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
+    await prisma.chatMessage.deleteMany(); await prisma.chat.deleteMany(); await prisma.contact.deleteMany(); await prisma.messagingConnection.deleteMany();
     await adminSql('DELETE FROM "BusinessFeature" WHERE "companyId" = $1::uuid', [companyId]);
     await prisma.company.delete({ where: { id: companyId } });
   });
@@ -76,6 +76,8 @@ test("a refused handover publishes its notice", () => inCompany(async (companyId
   const before = new Date(Date.now() - 3_600_000);
   await adminSql('INSERT INTO "BusinessFeature" ("companyId", "feature", "switchedOnAt") VALUES ($1::uuid, $2, $3)', [companyId, "automatic_replies", before]);
   await saveReplyMode(companyId, "takes_order", before, keyword.data);
+  await prisma.messagingConnection.create({ data: { id: randomUUID(), phoneNumber: `+51${Math.floor(900_000_000 + Math.random() * 99_999_999)}`,
+    externalAccountId: randomUUID(), externalNumberId: randomUUID(), status: "connected", access: Buffer.from("sealed"), connectedAt: before } });
   const contact = await prisma.contact.create({ data: { externalStorePhone: "+51900000000", externalUserId: randomUUID(), phone: "+51987654321" } });
   const chat = await prisma.chat.create({ data: { contactId: contact.id } });
   const message = await prisma.chatMessage.create({ data: { id: randomUUID(), chatId: chat.id, externalId: randomUUID(), whatsappMessageId: randomUUID(),
