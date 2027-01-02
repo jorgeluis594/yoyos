@@ -117,7 +117,9 @@ function FulfillmentFoot({ order, unsaved, busy, onFulfill }: Readonly<{ order: 
   const reasonText = unsaved ? t("orderView.status.saveFirst")
     : block?.code === "PAYMENT_REQUIRED" ? t(`orderSaved.delivery.needsPayment.${primary}`) : reason ? t(reason.key, { items: reason.items, warehouse: reason.warehouse }) : null;
   const blocked = reasonText !== null || busy;
-  const shipped = order.deliveryStatus === "shipped" && order.shippedAt ? t("orderSaved.delivery.shippedOn", { date: full(order.shippedAt) }) : null;
+  const shipped = order.deliveryStatus !== "shipped" || !order.shippedAt ? null : order.shippedByVoucher
+    ? t("orderSaved.delivery.shippedByVoucher", { date: full(order.shippedAt), courier: order.shippedByVoucher.courier })
+    : t("orderSaved.delivery.shippedOn", { date: full(order.shippedAt) });
   const note = reasonText ?? shipped;
   const run = (operation: FulfillmentOperation) => { if (!blocked) onFulfill(operation); };
   const disabledLook = "aria-disabled:cursor-not-allowed aria-disabled:text-muted-foreground aria-disabled:opacity-60 max-sm:flex-1";

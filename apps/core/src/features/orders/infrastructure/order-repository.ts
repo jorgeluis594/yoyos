@@ -44,7 +44,7 @@ import type { OrderItemChanges } from "@core/src/features/orders/domain/order-ed
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { parseContactPhone, parseContactUsername, type ContactDetails } from "@core/src/features/contacts";
 
-const aggregateInclude = { buyer: { include: { contact: { select: { phone: true, username: true } } } }, items: { orderBy: [{ position: "asc" as const }, { id: "asc" as const }] }, payments: { orderBy: { id: "asc" as const } } };
+const aggregateInclude = { buyer: { include: { contact: { select: { phone: true, username: true } } } }, items: { orderBy: [{ position: "asc" as const }, { id: "asc" as const }] }, payments: { orderBy: { id: "asc" as const } }, voucherCourier: { select: { name: true } } };
 type DbAggregate = Prisma.OrderGetPayload<{ include: typeof aggregateInclude }>;
 class InvalidStoredOrderError extends Error {}
 class InvalidStoredDeliveryError extends InvalidStoredOrderError {}
@@ -158,6 +158,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.deliveredMessageId ? { deliveredMessageId: row.deliveredMessageId as ChatMessageId } : {}),
+    ...(row.voucherCourier ? { shipmentVoucher: { courierName: row.voucherCourier.name } } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
     ...(row.registerShiftId && row.cashierId ? { inStore: { shiftId: row.registerShiftId as RegisterShiftId, cashierId: row.cashierId as UserId } } : {}),
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,
