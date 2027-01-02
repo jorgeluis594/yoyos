@@ -1,6 +1,6 @@
 # Message to order
 
-Every incoming photo or text of an individual chat updates that chat's open order the way the seller would: it adds the product named or shown, with the variant and quantity the buyer stated, removes or changes the item the buyer refers to, and finishes what an earlier message left unfinished. Each change ends in exactly one decision: applied, applied marked «Con duda», kept «Por resolver», escalated to the seller with a notice, or silent. A doubt with a single best reading becomes a mark the seller resolves in the order review ([order-review](order-review.md)); a doubt without one becomes a notice ([notifications](notifications.md#recipient)). The seller still closes the sale: they review the order and send the checkout link themselves. The exception is a business with [automatic replies](automatic-replies.md) switched on, where Yoyos asks the buyer for what is missing or sends the total and link of a complete order. What a message could not add, the seller can also resolve from the chat on their phone ([Resolving from the chat](#resolving-from-the-chat)). Reason: the seller reading the chat often knows which product it is, and waiting for the buyer or going to a computer costs sales.
+Every incoming photo or text of an individual chat updates that chat's open order the way the seller would: it adds the product named or shown, with the variant and quantity the buyer stated, removes or changes the item the buyer refers to, and finishes what an earlier message left unfinished. Each change ends in exactly one decision: applied, applied marked «Con duda», kept «Por resolver», escalated to the seller with a notice, or silent. A doubt with a single best reading becomes a mark the seller resolves in the order review ([order-review](order-review.md)); a doubt without one becomes a notice ([notifications](notifications.md#recipient)). The seller still closes the sale: they review the order and send the checkout link themselves. The exception is a business with [automatic replies](automatic-replies.md) switched on, where Yoyos asks the buyer for what is missing or sends the total and link of a complete order. The same reading also takes [that the buyer has their order](#reception-the-buyer-has-the-order), [a request for a factura](#request-for-a-factura) and, from a photo of the seller, [a shipment voucher](#shipment-voucher). What a message could not add, the seller can also resolve from the chat on their phone ([Resolving from the chat](#resolving-from-the-chat)). Reason: the seller reading the chat often knows which product it is, and waiting for the buyer or going to a computer costs sales.
 
 The goal is zero silent wrong changes: a wrong change applied without a mark or a notice. Urgent notices stay at or under 10 % of the messages read in production (target 5–10 %, checked in real use); the evals gate false urgent notices instead (see «Cap»).
 
@@ -487,6 +487,62 @@ An answer of a stage that is still invalid after one in-stage retry is `failed`;
 | A `failed` outcome is final and never reprocessed | By then the chat's later messages have applied and the notice was sent. |
 | The buyer's text is not copied anywhere new | Outcomes and pendings hold IDs, kinds, catalog names and values only. |
 
+## Reception: the buyer has the order
+
+What the buyer writes can mark their order «Entregado», so the seller does not write it again in Yoyos. It applies to every business, in every country, in Spanish and Portuguese, whatever the [automatic issue](electronic-invoicing.md#automatic-issue-on-delivery) setting (a business that issues nothing benefits too). Marking cannot be undone, and with automatic issue on a wrong one issues a wrong boleta, so **any doubt marks nothing and tells the seller**. Only new messages of the buyer count, and only in chats with an order that **waits**: a confirmed payment, not delivered, not cancelled. Other chats are read exactly as before, at the same cost.
+
+| The buyer says | Reading |
+| --- | --- |
+| They, or someone for them, have it («ya lo recogí, gracias», «me llegó todo bien», «já recebi»), or «sí» to the shop's «¿ya lo recogiste?». Bought at the shop, few words or thanks count too | Received |
+| They have it or part of it and something is wrong (size, color, broken, missing), or they ask to change or return it | Received with a problem |
+| Not clear («mi hermana fue ayer»), or someone else or the courier says it was delivered and the buyer has not seen it | Unsure |
+| It is at the agency, they will pick it up later, they ask when it arrives, they only thank | Nothing |
+
+«Received» needs two readings that agree; otherwise it is unsure. Wanting to buy something more is not a problem with the package.
+
+| Reading, first that applies | Orders of the chat and of the buyer | Result |
+| --- | --- | --- |
+| Problem or unsure | At least one waits | Nothing marked; the seller is told |
+| Received | Several wait | Nothing marked; told |
+| Received | One waits, and another order of the chat or customer was delivered in the last 7 days | If the waiting one is sent or a store pickup: nothing marked, told. If not sent: nothing, without notice, because the buyer speaks of the delivered one |
+| Received | One waits, sent, or a store pickup (which has no sending) | «Entregado»; without stock, nothing is marked and the seller is told what is missing |
+| Received | One waits, home or agency and not sent (or delivery not chosen) | Nothing marked; told. The buyer may speak of an earlier purchase and the package is still in the shop |
+
+- The 7 days are an initial value (`CHAT_RECEPTION_RECENT_DAYS`); in-store sales do not count. **Declared risk:** a buyer who confirms an earlier order more than 7 days after it was delivered, while another is «Enviado», marks the other one.
+- A [closed order](#open-order) is found too, and nothing else of it changes. An order without a chat is marked only by hand.
+- Marking has the effects of **Marcar entregado**; an order with a balance stays «Entregado» and owing. Without doubt there is no notice: the order says «por un mensaje del cliente».
+- «Ya me llegó, y quiero una gorra» delivers the order and then reads the request, which goes to a new order if none is open.
+- The seller is told each doubt of an order once (unclear, problem, not sent, several, no stock are apart). The notices are «Revisa una entrega»: «Un cliente escribió sobre la entrega de su pedido. Si ya lo tiene, márcalo como entregado.» (opens the chat on the message), and, without stock, «No marcamos el pedido #1042 como entregado»: «Falta stock de Polo básico.» (opens the order).
+- A message nobody can tell the meaning of, whose delivery doubt is told with «Revisa una entrega», gets that notice alone. If the doubt was already told, was about stock, or the order was marked, its `reader_doubt` stays: the message may hold a purchase.
+- A confirmation gets no [automatic reply](automatic-replies.md).
+- **Captions.** The caption of a photo that matches no product, several products or several candidates is not read for a reception; the photo already notifies. In a store whose catalog cannot recognize photos yet, an unmatched photo is silent and its readable caption is read by the intent alone, and a photo of several products is neither read nor notified.
+
+## Shipment voucher
+
+A photo **the seller sends** in the buyer's chat of the courier's shipping voucher marks the order «Enviado». **No courier has a voucher reader today** (`peruVoucherReaders` is empty): no photo is downloaded or read, nothing is marked or told, and **Marcar enviado** is the way. The rules below are built and apply as soon as a courier has its reader; what waits for the first one is in the [draft](drafts/shalom-voucher.md).
+
+- Only new photos of the seller, and only when the chat has an order for an agency of a courier with a reader that is not yet sent. Photos of the buyer never count (a false voucher). The text is read in the worker without AI ([Images](images.md#text-of-a-photo)), once: a time-out or a failure records the message as not read, without notice, because a retry would hold the buyer's next messages.
+- **The buyer's orders** are those of the chat, of the same customer and with the same document of who collects, in-store sales and cancelled ones aside. The voucher **could be from** each one for an agency of that courier or without delivery, created by the voucher's date, whose document and agency do not contradict it, that is not yet sent, or was sent or delivered **without a voucher** from 7 days before that date (`CHAT_VOUCHER_SENT_BEFORE_DAYS`; an order marked by hand does not say which voucher was its own).
+- It is marked when it could be from exactly one, not yet sent, with a confirmed payment and stock, and either the document of who collects matches, or the voucher shows none and the name (two words or more) and the agency match. Nothing readable may contradict the order. Documents are compared without spaces, punctuation or case; names and agencies without case or accents.
+
+| Case | Result |
+| --- | --- |
+| Not a voucher of the courier | Nothing, without notice (most photos of a seller are products) |
+| Number or date not read, a date after today, or a number over 40 characters | Nothing marked; told |
+| A number that already marked an order, or it could only be from an order already marked by hand | Nothing, without notice |
+| It could be from several, or from none, or anything else fails | Nothing marked; told |
+| Matches, without confirmed payment or stock | Nothing marked; told which |
+
+Marking has the effects of **Marcar enviado**, and the order says «por el voucher de {courier}». The seller is told each reason once per order: «Revisa el voucher de {courier}», «No marcamos el pedido #1042 como enviado» («No tiene un pago confirmado.» or «Falta stock de …»), each opening the order.
+
+## Request for a factura
+
+With [automatic issue](electronic-invoicing.md#which-document) on (only then is it asked), the reader also tells whether the buyer asks for a factura («¿me das factura?», «a nombre de mi empresa», a RUC for it, or «sí» to the shop's question). Asking for it is not a request of the order and does not say it is complete. Asking for a boleta or sending a capture is not asking for a factura. **Doubt counts as asked**, because a boleta issued in place of a factura cannot be undone and a seller who gets the notice can still issue it.
+
+- It is kept on every order of the chat that is not cancelled and is not completed or whose document is still due, including the one the message creates or delivers; without any, on the chat, and the next order the chat creates takes it. Nothing is notified then: the notice comes if the document does not go out.
+- A text or caption the intent does not read (a photo between several products, of several or not found, or too long) is looked at for words with no AI call, and never overrides a «no» of the intent: words starting with `factur` or `fatur`, «RUC» and «CNPJ» (also dotted or with digits attached), «razón social», «razão social», «nota fiscal», «mi empresa», «minha empresa», «nombre de la empresa», «nome da empresa». «sin factura» counts; «empresa» alone, «comprobante» and bare numbers do not.
+- **Limits:** a request with none of those words in a text nobody reads, plain texts with the readers disabled, and a message whose reading fails for good (the seller is told to look at the chat) are not known. A request kept on a chat stays until its next order.
+
 ## Suggested questions
 
 One question in the store's voice, in the buyer's language (Portuguese when the buyer writes in Portuguese, else Spanish), naming catalog products and values only. It never claims stock («Polo básico: ¿en qué talla, S, M o L?», not «Tenemos S, M y L»). With more than 3 values for an attribute it names none. Templates use no articles or gendered pronouns: the catalog name goes first. Reason: code holds no gender rules. Questions are stored in the outcome as structured data and rendered by core.
@@ -593,7 +649,7 @@ With [automatic replies](automatic-replies.md#seller-notices) on, a message Yoyo
 The notice choice is pure (`chooseSellerNotice`). One message gets at most one notice, and a notice never contains the buyer's text, phone or WhatsApp ID.
 
 1. **Problems** (all urgent): non-silent `not_identified` and `not_clear`, `variant_missing`, `variant_not_available`, `asked_variant_not_found`, `quantity_above_limit`, `unclear_item`, `unnamed_add`, `variant_only`, `image_with_request`, `order_closed`, `no_open_order`, `reader_doubt`, `request_not_allowed`, `invalid_action`, `product_not_available`, `variant_for_several_pendings`, `payment_requested`, `failed`, and `ready_with_pendings`. Exactly one → its own notice. Two or more → «Revisa el chat» naming up to three identified products and counting the rest («Gorra y otra»), carrying the suggested question of the first problem in the message's order.
-2. **No problem:** «Pedido #N cambió» (after the link was taken, [order-review](order-review.md#after-the-link-was-taken)), then `only_item_kept` («Revisa el pedido #N»), then `ready` («Pedido #N listo»), then `new_order_after_closed` («Pedido nuevo #N»).
+2. **No problem:** a [delivery doubt](#reception-the-buyer-has-the-order) not told before, then a [voucher doubt](#shipment-voucher), then «Pedido #N cambió» (after the link was taken, [order-review](order-review.md#after-the-link-was-taken)), then `only_item_kept` («Revisa el pedido #N»), then `ready` («Pedido #N listo»), then `new_order_after_closed` («Pedido nuevo #N»).
 3. When the chosen notice is a problem and the message also created a new order, its body ends with «Se creó el pedido nuevo #N.». When it is a problem and the order changed after the link was taken, its body ends with «El pedido cambió después de enviar el enlace.».
 4. On an order already confirmed, paid or deducted before the message, the change ending is «El pedido #1023 también cambió.» («O pedido #1023 também mudou.»), and it counts as the notice of the change. A notice carries one ending at most: this one takes the place of «También escribió algo más.» and of «El pedido cambió después de enviar el enlace.». Reason: the change is what the seller has to act on, and the notice opens the chat, where the rest is read.
 4. Otherwise no notice: successful changes, marks, `no_intent`, `not_sales` and every pending change are silent. With notices off, the mark, the point and the question still show the doubt.

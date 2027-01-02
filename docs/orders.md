@@ -72,6 +72,8 @@ An order has three independent dimensions plus a derived status:
 - No payment is ever rejected, deleted or left unrecorded because of stock. The payment, the balance, the paid status and completion are recorded whether or not stock can be deducted. Reason: founder rule; money that arrived must be recorded.
 - A payment above the pending balance is refused (`409 PAYMENT_EXCEEDS_BALANCE`, see [Payments](#payments)). Reason: founder decision 2026-11-18, money above the balance is settled with the buyer outside Yoyos, so it is not recorded. It does not contradict the rule above: that one is about never refusing a payment because of stock, this one about never recording more than the order owes.
 - Voiding a confirmed payment can return the order from `completed` to `active`. It never restores stock.
+- Shipping and delivering are also done without a screen: the buyer's words [deliver](message-to-order.md#reception-the-buyer-has-the-order) and a courier's [voucher](message-to-order.md#shipment-voucher) would ship, under these same rules; the order keeps which message delivered it, or the courier and number of the voucher.
+- With [automatic issue](electronic-invoicing.md#automatic-issue-on-delivery) on, a delivery leaves the order's document request, and its completion makes it due.
 - Delivery details (home, agency or store pickup) can change only while delivery is `pending`; afterwards they return `DELIVERY_LOCKED`.
 - A dispatch date can be scheduled only while delivery is `pending`, alone or saved together with the delivery ([Delivery · Dispatch days and arrival](delivery.md#dispatch-days-and-arrival)).
 - Only an administrator cancels an order or voids a payment ([Access](access.md)); a seller's order shows neither action.
