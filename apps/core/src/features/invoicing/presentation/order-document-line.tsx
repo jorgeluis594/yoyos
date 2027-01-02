@@ -29,25 +29,27 @@ export function useOrderDocumentLine({ taxDocument: loaded, orderId, hasDocument
   const [handedOver, setHandedOver] = useState<string | null>(null);
 
   // The loader gives the first value; from then on the line reads its own route, so a read nobody asked for never loads the order again.
+  // The reads ran out and one failed. It is said while the query stays failed, also while it is tried again.
+  const [readsRanOut, setReadsRanOut] = useState(false);
   const queryClient = useQueryClient();
   const queryKey = ["orders", orderId, "tax-document"];
   const reads = useRef(0);
-  const { data: taxDocument = null, isError, errorUpdatedAt, dataUpdatedAt, refetch } = useQuery({ queryKey, initialData: loaded, refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  const { data: taxDocument = null, isError, refetch } = useQuery({ queryKey, initialData: loaded, refetchOnMount: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
     refetchInterval: (query) => query.state.data?.preparing === true && reads.current < preparingReads && preparingPauseMs,
     queryFn: async ({ signal }): Promise<OrderTaxDocumentJson | null> => {
       reads.current += 1;
-      const next = await requestJson(`/api/orders/${orderId}/tax-document`, orderTaxDocumentSchema, { signal });
-      if (next.document && !hasDocument) await readDocument(signal);
-      return next;
+      try {
+        const next = await requestJson(`/api/orders/${orderId}/tax-document`, orderTaxDocumentSchema, { signal });
+        if (next.document && !hasDocument) await readDocument(signal);
+        setReadsRanOut(false);
+        return next;
+      } catch (error) {
+        if (!signal.aborted && reads.current >= preparingReads) setReadsRanOut(true);
+        throw error;
+      }
     } });
   const preparing = taxDocument?.preparing === true;
   useEffect(() => { if (!preparing) reads.current = 0; }, [preparing]);
-  // The reads ran out and the last one failed. It stays said while it is tried again, until one read answers.
-  const [unreadable, setUnreadable] = useState(false);
-  useEffect(() => {
-    if (!isError) setUnreadable(false);
-    else if (reads.current >= preparingReads) setUnreadable(true);
-  }, [isError, errorUpdatedAt, dataUpdatedAt]);
   const retry = () => { reads.current = 0; void refetch(); };
   // A new loader answer replaces what is shown; one that could not read the document does not.
   useEffect(() => {
@@ -60,7 +62,7 @@ export function useOrderDocumentLine({ taxDocument: loaded, orderId, hasDocument
     onError: () => setHandedOver(null),
   });
 
-  const failure = unreadable && !hasDocument ? <Alert variant="destructive"><AlertDescription role="alert">{t("saleDocument.loadError")}{" "}
+  const failure = readsRanOut && isError && !hasDocument ? <Alert variant="destructive"><AlertDescription role="alert">{t("saleDocument.loadError")}{" "}
     <Button type="button" variant="link" size="inline" onClick={retry}>{t("saleDocument.retry")}</Button></AlertDescription></Alert> : null;
 
   if (!taxDocument) return { send: null, line: null };

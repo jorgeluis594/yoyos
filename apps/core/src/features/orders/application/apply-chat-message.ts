@@ -70,7 +70,7 @@ import { isChangeNoticeArmed, type ChangeNoticeFacts } from "@core/src/features/
 import { acceptsOnlyAdditions } from "@core/src/features/orders/domain/message-order";
 import type { OrderClosing } from "@core/src/features/orders/domain/order-closing";
 import { readPendingLifeFacts, type FindDocumentClosedOrderIds } from "@core/src/features/orders/application/pending-life-facts";
-import { readShipmentVoucher, type ShipmentVoucherDependencies, type ShipmentVoucherError } from "@core/src/features/orders/application/read-shipment-voucher";
+import { readShipmentVoucher, type ShipmentVoucherDependencies } from "@core/src/features/orders/application/read-shipment-voucher";
 import { applyReception, type AppliedReception, type ReceptionDependencies } from "@core/src/features/orders/application/apply-reception";
 import type { FulfillOrderError } from "@core/src/features/orders/application/fulfill-order";
 import type { ReceptionReading } from "@core/src/features/orders/domain/reception";
