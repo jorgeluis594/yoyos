@@ -6,7 +6,7 @@ import { currencies, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
-import type { CompanyId, DiscountAuthority, DiscountRequest, OrderDiscountError, OrderItem, OrderId, OrderItemId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, DiscountAuthority, DiscountRequest, OrderCustomer, OrderDiscountError, OrderItem, OrderId, OrderItemId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import { checkDiscountCap, checkProductsCharged, discountLine, hasManualDiscounts, withRequestedOrderDiscount, type DiscountAuthor } from "@core/src/features/orders/domain/order-discounts";
 import { internationalPhonePattern } from "@shared/phone";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
@@ -20,6 +20,9 @@ import type { Customer, CustomerDelivery, CustomerId, CustomerName, PhoneNumber 
 import type { CustomerReadError, SettleInput, SettleTypedResult } from "@core/src/features/customers/application/settle-customer";
 import type { ResolutionOutcome } from "@core/src/features/customers/domain/resolution";
 import type { OrderBilling } from "@shared/orders-billing";
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
+import type { ChatId, OrderChatSource } from "@core/src/features/orders/domain/message-order";
+import type { ContactId } from "@core/src/features/orders/domain/order";
 
 /** Where the sale was typed: the web «Nueva venta» (`seller_sale`) or the installed app's API (`installed_app`). It only labels the customer log. */
 export type CreateOrderSource = "seller_sale" | "installed_app";
@@ -35,7 +38,12 @@ export type SalePlace =
   | Readonly<{ kind: "person"; branchId: BranchId | null; permissions: readonly Permission[]; features: readonly string[] }>
   /** The in-store sale, from the locked shift. */
   | Readonly<{ kind: "register"; branchId: BranchId }>;
-export type CreateOrderInput = Readonly<{ id: OrderId; place: SalePlace; pricing: OrderPricing; discounts?: CreateOrderDiscounts; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
+/** The chat a sale is saved from and the customer of its contact, read and locked by the caller. */
+export type SaleChat = Readonly<{ chatId: ChatId; contactId: ContactId; customer: Readonly<{ id: CustomerId; name: string | null; phone: string | null;
+  /** No phone and no document: the typed buyer takes its place. */ empty: boolean }> }>;
+export type CreateOrderInput = Readonly<{ id: OrderId;
+  /** Set only by a sale saved from a chat: the order is of that chat. */
+  ofChat?: SaleChat; place: SalePlace; pricing: OrderPricing; discounts?: CreateOrderDiscounts; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
   /** The home delivery the sale is created with, recorded as its customer's last delivery. The delivery itself is saved by the next step. */
   homeDelivery?: CustomerDelivery;
   /** Set only by the in-store sale: the order joins the shift, `sellerId` sold it and whoever creates it charged it. */
@@ -65,7 +73,8 @@ export type CreateOrderDependencies = Readonly<{
   sellerDiscountCap: () => Promise<Result<number | null, ActiveDiscountsError>>;
   reportDiscountRefused: (event: Readonly<{ companyId: CompanyId; userId: UserId; orderId: OrderId; error: OrderDiscountError }>) => void;
   allocateNumber: (companyId: CompanyId) => Promise<Result<OrderNumber, PersistenceError>>;
-  saveOrder: (order: OrderAggregate) => Promise<Result<null, PersistenceError | Readonly<{ code: "ORDER_ALREADY_EXISTS"; message: string }> | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: string }>>>;
+  /** With `source` the order is saved as one of that chat. */
+  saveOrder: (order: OrderAggregate, source?: OrderChatSource) => Promise<Result<null, PersistenceError | Readonly<{ code: "ORDER_ALREADY_EXISTS"; message: string }> | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: string }>>>;
   /** Company-scoped: a customer of another company is absent. */
   findCustomerForOrder: (input: Readonly<{ customerId: CustomerId }>) => Promise<Result<Customer | null, CustomerReadError>>;
   settleTypedCustomer: (input: SettleInput) => Promise<Result<SettleTypedResult, CustomerReadError>>;
@@ -89,7 +98,9 @@ const place = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("person"), branchId: z.uuid().nullable(), permissions: z.array(z.string()), features: z.array(z.string()) }),
   z.strictObject({ kind: z.literal("register"), branchId: z.uuid() }),
 ]);
-const selection = z.strictObject({ id: z.uuid(), place, pricing: z.enum(["automatic_discounts", "regular"]), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
+const saleChat = z.strictObject({ chatId: z.uuid(), contactId: z.uuid(),
+  customer: z.strictObject({ id: z.uuid(), name: z.string().nullable(), phone: z.string().nullable(), empty: z.boolean() }) });
+const selection = z.strictObject({ id: z.uuid(), ofChat: saleChat.optional(), place, pricing: z.enum(["automatic_discounts", "regular"]), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
   homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(), discounts: discountsInput.optional(),
   inStore: z.strictObject({ shiftId: z.uuid(), sellerId: z.string().min(1), expectedTotal: z.strictObject({ amount: z.number().nonnegative(), currency: z.enum(currencies) }) }).optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
   variantId: z.uuid(), quantity: z.number().int().positive().safe(),
@@ -151,8 +162,9 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   if (!linked.success) return linked;
   const numbered = { ...discounted.data, number: number.data };
   const placed = input.inStore ? { ...numbered, inStore: { shiftId: input.inStore.shiftId, cashierId: context.userId } } : numbered;
-  const order = linked.data ? { ...placed, customerId: linked.data.customerId, billing: linked.data.billing } : placed;
-  const saved = await deps.saveOrder(order);
+  const ofCustomer = linked.data ? { ...placed, customerId: linked.data.customerId, billing: linked.data.billing } : placed;
+  const order = input.ofChat ? { ...ofCustomer, chatId: input.ofChat.chatId } : ofCustomer;
+  const saved = input.ofChat && linked.data ? await deps.saveOrder(order, { chatId: input.ofChat.chatId, customerId: linked.data.customerId }) : await deps.saveOrder(order);
   if (!saved.success) return saved;
   const remembered = await rememberDetails(order, input.homeDelivery, deps);
   return remembered.success ? ok(order) : remembered;
@@ -167,7 +179,7 @@ function discountedOrder(input: CreateOrderInput, context: OrderAccess, branchId
   if (items.every((item) => item.unitPrice.amount === 0))
     return err({ code: "DISCOUNTS_COVER_PRODUCTS", message: "The discounts cover all the products" });
   const built = buildPendingOrder({ number: unnumbered, id: input.id, companyId: context.companyId, branchId, sellerId: input.inStore?.sellerId ?? context.userId,
-    customer: input.customer ? { kind: "buyer", name: input.customer.name.trim(), phone: input.customer.phone } : { kind: "general_public" },
+    customer: orderCustomerOf(input),
     createdAt: deps.clock(), items, scheduledDispatchDate: input.scheduledDispatchDate });
   if (!built.success) return built;
   const asked = withRequestedOrderDiscount(built.data, input.discounts?.order ?? undefined, author);
@@ -179,12 +191,22 @@ function discountedOrder(input: CreateOrderInput, context: OrderAccess, branchId
   return charged.success ? ok(spread.data) : charged;
 }
 
+/** An order of a chat keeps its buyer's contact, with who the seller typed or else what the contact's customer has. */
+function orderCustomerOf({ customer, ofChat: chat }: CreateOrderInput): OrderCustomer {
+  const typed = customer ? { name: customer.name.trim(), phone: customer.phone } : null;
+  if (!chat) return typed ? { kind: "buyer", ...typed } : { kind: "general_public" };
+  const copy = chatOrderBuyerCopy(chat.customer);
+  const buyer = typed ?? (copy.kind === "copy" ? copy : null);
+  return { kind: "contact", contactId: chat.contactId, name: buyer?.name ?? null, phone: buyer?.phone ?? null };
+}
+
 type LinkedCustomer = Readonly<{ customerId: CustomerId; billing: OrderBilling | null }>;
 
 /** A picked customer is verified and lends its last billing, and its identity is not written. A typed one is resolved (the match keeps its name), which takes the identity lock after the creation's counter row lock. */
 async function linkCustomer(input: CreateOrderInput, number: OrderNumber, deps: Omit<CreateOrderDependencies, "transaction">): Promise<Result<LinkedCustomer | null, CreateOrderError>> {
   const customer = input.customer;
-  if (!customer) return ok(null);
+  // A sale of a chat without a chosen customer is of the contact's one.
+  if (!customer) return ok(input.ofChat ? { customerId: input.ofChat.customer.id, billing: null } : null);
   const failed = <E extends CustomerReadError>(operation: "settle_typed_customer" | "find_customer", error: E) => {
     deps.reportCustomer({ kind: "write_failed", orderNumber: number, operation, errorCode: error.code });
     return err(error);
@@ -195,7 +217,7 @@ async function linkCustomer(input: CreateOrderInput, number: OrderNumber, deps: 
     if (!found.data) return err({ code: "CUSTOMER_NOT_FOUND", message: "Customer is not available" });
     return ok({ customerId: found.data.id, billing: found.data.lastBilling });
   }
-  const settled = await deps.settleTypedCustomer({ current: null, document: customer.document, phone: customer.phone as PhoneNumber, name: customer.name.trim() as CustomerName });
+  const settled = await deps.settleTypedCustomer({ current: input.ofChat?.customer.empty ? input.ofChat.customer.id : null, document: customer.document, phone: customer.phone as PhoneNumber, name: customer.name.trim() as CustomerName });
   if (!settled.success) return failed("settle_typed_customer", settled.error);
   deps.reportCustomer({ kind: "resolved", orderNumber: number, customerId: settled.data.customer.id, outcome: settled.data.outcome, source: input.source ?? "seller_sale" });
   return ok({ customerId: settled.data.customer.id, billing: null });

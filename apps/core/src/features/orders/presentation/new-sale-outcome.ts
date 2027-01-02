@@ -9,7 +9,9 @@ import type { DiscountRefusalDetails } from "@core/src/features/orders/presentat
 
 /** What «Nueva venta» gets back from its action: a known refusal of core, or the lost answer of the client action. */
 export type SaleActionResult =
-  | Readonly<{ code: string; error: string; currentPrice?: Money; variantId?: string }> & DiscountRefusalDetails
+  | Readonly<{ code: string; error: string; currentPrice?: Money; variantId?: string;
+    /** The order written in the chat while its sale was filled (`CHAT_ORDER_CREATED`). */
+    orderId?: string; number?: number }> & DiscountRefusalDetails
   | Readonly<{ lost: "offline" | "in-doubt" }>;
 
 /** What the screen shows and does after a refused or lost save; the draft itself stays as the seller left it, except for the delivery rate. */
@@ -42,6 +44,9 @@ export function saleOutcome(result: SaleActionResult, context: Readonly<{ t: TFu
     case isDiscountRefusal(result.code): return outcome({ notice: { kind: "discount_refused", refusal: { ...result, code: result.code } } });
     case result.code === "VARIANT_NOT_FOUND" && result.variantId !== undefined:
       return outcome({ unavailableVariantId: result.variantId ?? null, notice: { kind: "alert", text: t("orders.variantMissing"), focus: `order-line-${result.variantId}` } });
+    case result.code === "CHAT_ORDER_CREATED" && result.orderId !== undefined && result.number !== undefined:
+      return outcome({ notice: { kind: "chat_order_created", number: result.number, to: orderPath.replace(/[^/]+$/, result.orderId) } });
+    case result.code === "CHAT_NOT_FOUND": return outcome({ notice: alert(t("orderView.failure.chatNotFound")) });
     case result.code === "INSUFFICIENT_STOCK": return outcome({ notice: alert(t("orderView.delivery.noStock"), "order-delivery-deliverImmediately") });
     case result.code === "PAYMENT_REQUIRED": return outcome({ coverRequired: true, notice: alert(t("orderView.delivery.coverPayments"), "order-delivery-deliverImmediately") });
     case result.code === "TOTAL_CHANGED" && result.currentPrice !== undefined:

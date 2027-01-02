@@ -114,6 +114,7 @@ export async function seedBusiness(admin: pg.ClientBase, name: string): Promise<
     `INSERT INTO "ReplyTurn" ("companyId", "messageId", "chatId", reading, state, "replyMessageId", "dueAt") VALUES (${c}, ${u("message")}, ${u("chat")}, '{}', 'replied', ${u("message")}, now())`,
     `INSERT INTO "PendingResolution" ("companyId", id, "chatId", "messageId", "pendingId", kind, "orderId", item, "pendingsBefore", "pendingsAfter", "readyBefore", "userId", "createdAt") VALUES
       (${c}, ${u("resolution")}, ${u("chat")}, ${u("message")}, ${u("pending")}, 'added', ${u("order")}, '{}', '[]', '[]', false, ${seller}, now())`,
+    `INSERT INTO "SavedPending" ("companyId", id, "chatId", "orderId", "pendingId", item, "createdAt") VALUES (${c}, ${u("saved-pending")}, ${u("chat")}, ${u("order")}, ${u("pending")}, '{}', now())`,
     `INSERT INTO "OrderItemChange" (id, "companyId", "orderId", "messageId", position, seq, kind, after, decision, "reviewId", "resolutionId") VALUES (${u("change")}, ${c}, ${u("order")}, ${u("message")}, 0, 1, 'added', '{}', 'applied', ${u("review")}, ${u("resolution")})`,
     `INSERT INTO "UnrecognizedPending" ("companyId", id, "chatId", "messageId", source, quantity, "orderId", "attachedAt", "lastChangedAt", "createdAt") VALUES (${c}, ${u("unrecognized")}, ${u("chat")}, ${u("message")}, 'photo', 1, ${u("order")}, now(), now(), now())`,
 

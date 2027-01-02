@@ -91,3 +91,32 @@ test("loads Nueva venta without searching the catalog", async () => {
   expect(loaded).not.toHaveProperty("products");
 });
 
+
+const chatId = "00000000-0000-4000-8000-000000000006";
+const saveFromChat = (body: unknown, chat: unknown, permissions = permissionsOf("admin")) => {
+  const context = new RouterContextProvider();
+  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions, features: [] } as unknown as ReadyAccess);
+  return action({ context, request: new Request("http://localhost/es-PE/orders/new", { method: "POST",
+    body: new URLSearchParams({ order: JSON.stringify(body), chat: JSON.stringify(chat) }) }) } as ActionFunctionArgs);
+};
+const sale = { id: orderId, items: input.items };
+
+test("a sale of a chat is saved as the chat's and goes back to it", async () => {
+  const create = vi.spyOn(composition, "createConfiguredOrder").mockResolvedValue({ success: true, data: { order: { id: orderId }, stockDue: null } } as never);
+  const response = await saveFromChat(sale, { chatId, seenOrderNumber: 1007 });
+  expect((response as Response).headers.get("location")).toBe(`http://localhost/es-PE/messages/${chatId}`);
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ chat: { chatId, seenOrderNumber: 1007 } }), { companyId, userId: "seller" },
+    { attachOrder: expect.any(Function) });
+});
+
+test("an order written in the chat meanwhile is answered with its number", async () => {
+  vi.spyOn(composition, "createConfiguredOrder").mockResolvedValue({ success: false,
+    error: { code: "CHAT_ORDER_CREATED", message: "Private detail", orderId: orderId as never, number: 1007 as never } });
+  expect(await saveFromChat(sale, { chatId, seenOrderNumber: null })).toMatchObject({ code: "CHAT_ORDER_CREATED", orderId, number: 1007 });
+});
+
+test("a sale of a chat is refused with a forged chat field", async () => {
+  const create = vi.spyOn(composition, "createConfiguredOrder");
+  expect(await saveFromChat(sale, { chatId: "nope", seenOrderNumber: null })).toMatchObject({ code: "INVALID_ORDER" });
+  expect(create).not.toHaveBeenCalled();
+});

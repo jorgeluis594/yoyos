@@ -176,3 +176,10 @@ describe("the closing rule", () => {
     expect(acceptsOnlyAdditions(orderWith({ payments: [rejected] }))).toBe(true);
   });
 });
+
+test("an order saved with its payment is never open for messages when payment closes it, and is open when dispatch does", () => {
+  // A sale from a chat happens in one instant: the payment has the time of the order.
+  const saved = orderWith({ payments: [confirmedAt(0)] });
+  expect(messageOpenIntervals(saved, chatId, "confirmation_or_payment")).toEqual([]);
+  expect(messageOpenIntervals(saved, chatId, "dispatch")).toEqual([{ from: at, until: null }]);
+});

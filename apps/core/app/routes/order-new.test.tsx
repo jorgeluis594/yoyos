@@ -26,7 +26,7 @@ afterEach(() => { sessionStorage.clear(); act(() => root?.unmount()); root = und
 type Answer = (body: { id: string }) => unknown;
 /** «Nueva venta» in a data router with a sales list behind it, so the history entry that Guardar venta leaves can be checked. */
 async function mount(action: Answer, fetchOrder: () => Promise<Response> = async () => new Response("{}", { status: 404 }),
-  saleBranch: () => object = () => ({ kind: "off" })) {
+  saleBranch: () => object = () => ({ kind: "off" }), chat?: { chatId: string; seenOrderNumber: null; customer: null; path: string }) {
   const submitted: { id: string }[] = [];
   const fetchStub = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith("/api/orders/catalog") ? new Response(JSON.stringify([crown]))
     : String(input) === "/api/company/payment-methods?include=card" ? new Response(JSON.stringify({ methods: [], limit: 20 }))
@@ -35,10 +35,11 @@ async function mount(action: Answer, fetchOrder: () => Promise<Response> = async
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([
     { path: "/orders", element: <p>Lista de ventas</p> },
-    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null, saleBranch: saleBranch() }),
+    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null, saleBranch: saleBranch(), ...chat ? { chat } : {} }),
       action: async ({ request }) => { const body = JSON.parse(String((await request.formData()).get("order"))); submitted.push(body); return action(body); } },
     { path: "/orders/:id", element: <p>Pedido guardado</p> },
-  ], { initialEntries: ["/orders", "/orders/new"], initialIndex: 1 });
+    { path: "/messages/:id", element: <p>El chat</p> },
+  ], { initialEntries: [chat?.path ?? "/orders", "/orders/new"], initialIndex: 1 });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
@@ -215,4 +216,47 @@ test("a save refused for the branch keeps the products and the notice, and anoth
   await vi.waitFor(() => expect(container.textContent).toContain("Sucursal: Surco"));
   expect(container.textContent).not.toContain("Ya no vendes en Miraflores");
   await vi.waitFor(() => expect(fetchStub.mock.calls.some(([input]) => String(input).includes(`branchId=${surco.id}`) && String(input).includes("variantIds="))).toBe(true));
+});
+
+const chat = { chatId: "00000000-0000-4000-8000-000000000009", seenOrderNumber: null, customer: null, path: "/messages/00000000-0000-4000-8000-000000000009" };
+const mountFromChat = (action: Answer, fetchOrder?: () => Promise<Response>) => mount(action, fetchOrder, undefined, chat);
+
+test.each([{ way: "Back", to: -1 }, { way: "a link to the chat", to: chat.path }])("a typed sale of a chat asks before $way and keeps it on Seguir editando", async ({ to }) => {
+  const { router } = await mountFromChat(() => redirect(chat.path));
+  await addCrown();
+  await act(async () => { void router.navigate(to as string); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("¿Descartar los cambios?"));
+  await click(button("Seguir editando"));
+  expect(router.state.location.pathname).toBe("/orders/new");
+  expect(container.textContent).toContain("Corona de Príncipe");
+});
+
+test("a sale of a chat with its save in doubt asks before going to the chat", async () => {
+  const { router } = await mountFromChat(() => data({ lost: "in-doubt" }, { status: 503 }), () => new Promise<Response>(() => {}));
+  await addCrown();
+  await click(button("Guardar venta"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Verificando…"));
+  await act(async () => { void router.navigate(chat.path); });
+  expect(document.body.textContent).toContain("Puede que no se haya guardado. ¿Salir igualmente?");
+  expect(router.state.location.pathname).toBe("/orders/new");
+});
+
+test.each([
+  { way: "the redirect after saving", answer: () => redirect(chat.path), fetchOrder: undefined },
+  { way: "a doubtful save that is found", answer: () => data({ lost: "in-doubt" }, { status: 503 }), fetchOrder: async () => new Response(JSON.stringify(order1042()), { status: 200 }) },
+])("a sale of a chat reaches the chat without a question after $way", async ({ answer, fetchOrder }) => {
+  const { router } = await mountFromChat(answer, fetchOrder);
+  await addCrown();
+  await click(button("Guardar venta"));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(chat.path));
+  expect(container.textContent).toContain("El chat");
+});
+
+test("a discarded sale of a chat reaches the chat without a second question", async () => {
+  const { router } = await mountFromChat(() => redirect(chat.path));
+  await addCrown();
+  await click(button("Descartar"));
+  await click(button("Descartar venta"));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe(chat.path));
+  expect(document.body.textContent).not.toContain("¿Descartar los cambios?");
 });

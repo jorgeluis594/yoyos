@@ -91,3 +91,8 @@ test("the saved mark carries the shown total for its own order, and an unreadabl
     expect(readSaleSaved("o1")).toBeNull();
   }
 });
+
+test("offers the order written in the chat meanwhile", () => {
+  expect(saleOutcome(refuse("CHAT_ORDER_CREATED", { orderId: "o2", number: 1007 }), context).notice)
+    .toEqual({ kind: "chat_order_created", number: 1007, to: "/es-PE/orders/o2" });
+});
