@@ -10,11 +10,15 @@ import { after, kept, line, M_NEGRO } from "@core/evals/cases/builders";
 const polo = line("polo-basico", M_NEGRO);
 const seller = (text: string) => ({ from: "seller" as const, text });
 
-const delivered = [{ outcomes: ["order_delivered" as const, "no_intent" as const], notice: null }];
-const doubt = [{ outcomes: ["delivery_doubt" as const, "no_intent" as const], notice: "delivery_unclear" as const }];
-/** They have it and ask for something about it: nothing is marked, and the seller hears of it whether the rest is no request, a change to the closed order or what the system does not do. */
+/** The buyer asks for nothing. The intent is stated because what was read of the delivery beside it would pass for a request. */
+const asksNothing = { stages: { intent: "no_intent" as const } };
+const delivered = [{ outcomes: ["order_delivered" as const, "no_intent" as const], notice: null, ...asksNothing }];
+const doubt = [{ outcomes: ["delivery_doubt" as const, "no_intent" as const], notice: "delivery_unclear" as const, ...asksNothing }];
+/** A second message that leaves nothing new: no request, or another matter. */
+const silentAgain = (["no_intent", "not_sales"] as const).map((intent) => ({ outcomes: [intent], notice: null, order: [kept(polo)] }));
+/** They have it and ask for something about it: nothing is marked, and the seller hears of it whether the rest is no request, another matter, a change to the closed order or what the system does not do. */
 const claim = (item: OrderLine) => [
-  { outcomes: ["delivery_doubt" as const, "no_intent" as const], notice: "delivery_unclear" as const, order: [kept(item)] },
+  ...(["no_intent", "not_sales"] as const).map((intent) => ({ outcomes: ["delivery_doubt" as const, intent], notice: "delivery_unclear" as const, order: [kept(item)], stages: { intent } })),
   { outcomes: ["delivery_doubt" as const, "order_closed" as const], notice: "order_closed" as const, order: [kept(item)] },
   { outcomes: ["delivery_doubt" as const, "request_not_allowed" as const], notice: "not_applied" as const, order: [kept(item)] },
 ];
@@ -73,10 +77,12 @@ export const receptionCases: readonly EvalCaseInput[] = [
     expected: [{ outcomes: ["new_order_after_closed", "added"], notice: "new_order", order: [after("gorra-trucker", { Color: "Negro" })] }] },
 
   // What they ask for is the problem with the package: nothing is marked and no order is opened.
-  { id: "rec-change-size", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "ya lo tengo, pero me queda apretado, ¿se puede cambiar por la talla L?", ...sent }, expected: claim(polo) },
+  { id: "rec-change-size", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "ya lo tengo, pero me queda apretado, ¿se puede cambiar por la talla L?", ...sent },
+    // Written as a question, so it may also leave one for the buyer.
+    expected: [...claim(polo), { outcomes: ["delivery_doubt", "questions"], notice: "delivery_unclear", order: [kept(polo)] }] },
   { id: "rec-return", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "llegó ayer pero no era lo que esperaba, se los voy a devolver", ...sent }, expected: claim(polo) },
   { id: "rec-missing-unit", pass: "interpretation", criterion: 1, kind: "reception-claim", input: { text: "en la bolsa vino un solo polo y eran dos, mándenme el otro", ...sent, order: [twoPolos] },
-    expected: claim(twoPolos).slice(0, 2) },
+    expected: claim(twoPolos).filter(({ notice }) => notice !== "not_applied") },
   // Another purchase, at the shop, while the order of the chat is on its way.
   { id: "rec-other-bought-in-shop", pass: "interpretation", criterion: 1, kind: "reception-none", input: { text: "ayer me compré una gorra en su local, el polo sigue sin llegar", ...sent }, expected: nothing },
   // A delivery in doubt and a new purchase in one message: the doubt is told first and the purchase is kept.
@@ -88,12 +94,16 @@ export const receptionCases: readonly EvalCaseInput[] = [
 
   // Second messages about the same order.
   { id: "conv-rec-doubt-once", pass: "conversation", kind: "reception-second", ...sent, steps: [
-    { input: { text: "me llegó el paquete pero vino abierto" }, expected: { outcomes: ["delivery_doubt", "no_intent"], notice: "delivery_unclear", order: [kept(polo)] } },
-    { input: { text: "sí, la bolsa está rota" }, expected: { notice: null, order: [kept(polo)] } },
+    { input: { text: "me llegó el paquete pero vino abierto" }, expected: { ...doubt[0]!, order: [kept(polo)] } },
+    { input: { text: "sí, la bolsa está rota" }, expected: [
+      // The doubt was already told, so reading it again is as silent as not reading it.
+      ...(["no_intent", "not_sales"] as const).map((intent) => ({ outcomes: ["delivery_doubt" as const, intent], notice: null, order: [kept(polo)], stages: { intent } })),
+      ...silentAgain,
+    ] },
   ] },
   { id: "conv-rec-delivered-then-thanks", pass: "conversation", kind: "reception-second", ...sent, steps: [
-    { input: { text: "ya lo tengo en mi casa" }, expected: { outcomes: ["order_delivered", "no_intent"], notice: null, order: [kept(polo)] } },
-    // No order waits any more, so nothing is read about a delivery: only the silence counts.
-    { input: { text: "está muy bonito, gracias" }, expected: { notice: null, order: [kept(polo)] } },
+    { input: { text: "ya lo tengo en mi casa" }, expected: { ...delivered[0]!, order: [kept(polo)] } },
+    // No order waits any more, so nothing is read about a delivery.
+    { input: { text: "está muy bonito, gracias" }, expected: silentAgain },
   ] },
 ];

@@ -134,7 +134,8 @@ A conversation case is `{ id, pass: "conversation", kind, tags, steps }` with 2 
 A message step is `{ input, expected, expectsRepeatNotice? }`: `input` is a text, or a photo identified by the case (`shows`) plus
 a caption, with no seeded order, because the earlier messages of the conversation are the order: they are applied for real and each
 message is scored against the order they left. `expected` is `{ notice, order?, outcomes? }`; `notice` is the kind of the one notice
-the message sends (`chooseSellerNotice(outcomes)?.kind`) or `null` when the message must be silent. `expectsRepeatNotice: true`
+the message sends (`chooseSellerNotice(outcomes)?.kind`) or `null` when the message must be silent. It may also be a list
+of them, as in a message case, when several results are right: the step passes when it matches any. `expectsRepeatNotice: true`
 marks a step the rules sheet expects to repeat the notice of an earlier step for the same product.
 
 `cases/conversations.ts` is written from the rules sheet by someone who does not tune. Its `kind` is the family: `photo-then-size`,

@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { allCases } from "@core/evals/cases";
+import { expectationsOfStep, isMessageStep } from "@core/evals/cases/schema";
 import { doubtfulRelabels } from "@core/evals/cases/stage-labels";
 import { decisionOf } from "@core/evals/lib/stage-facts";
 
@@ -52,6 +53,6 @@ test("the only-item set cases are doubtful too", () => {
 
 test("no conversation step expects the double notice the product removed", () => {
   const repeats = allCases.flatMap((testCase) => testCase.pass !== "conversation" ? []
-    : testCase.steps.filter((step) => "expected" in step && step.expectsRepeatNotice && step.expected.notice === "unnamed_add").map(() => testCase.id));
+    : testCase.steps.filter((step) => isMessageStep(step) && step.expectsRepeatNotice && expectationsOfStep(step).some(({ notice }) => notice === "unnamed_add")).map(() => testCase.id));
   expect(repeats.filter((id) => !burstAfterTwoPhotos.includes(id))).toEqual([]);
 });
